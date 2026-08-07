@@ -132,3 +132,33 @@ the uncooked UE5.8 umap + its BSP/collision/landscape/BlockingVols meshes + `Col
 `SHA256SUMS` / `PASS` / `unresolved-refs.txt` provenance, plus the global collision patch
 pak `UT4CollisionFixes-Mac_P.pak` (fixes prim-less stock stair/door meshes for **all** FR
 maps, not just this one). Future batch bakes follow the same `bakes/<Map>/` layout.
+
+---
+
+## Self-audit (completeness guarantee)
+
+Every conversion ends with a per-map **SELF-AUDIT** so the tool - not a
+playtester - proves nothing was silently lost:
+
+- `[15.7]` `audit/dumper` **census mode**: enumerates every package inside the
+  community pak (exports + imports) and BFS-walks every external reference
+  through the archived **original 4.15 base pak** - the full reference graph
+  the original map could draw from, both map-pak side and base side.
+- `[15.8]` **`self_audit.py`** (`audit_census.py` + `class_registry.json`):
+  classifies every original **actor** (UNHANDLED class = hard fail), every
+  **map-pak asset** (recovered / tree / closure / known-gap / MISSING = hard)
+  and every **base reference** (shipped-base / closure / substituted /
+  MISSING-BASE = hard), then folds in the material-visibility, lighting,
+  geometry (NaN / landscape / BSP), pre-game-camera, collision-gate and
+  deps/pak-shadow detectors. Output: `<MAP>-selfaudit.{json,txt}`,
+  `<MAP>-accounting.json`, and `<MAP>-heal-plan.json` (deterministic fixes
+  for `apply_heal_plan.py`). Verdict `PASS | PASS-WITH-GAPS | FAIL`.
+
+Standalone re-run on an already-converted map (offline, no editor):
+
+    python3 self_audit.py <MapName> --workdir /mnt/vms/work-mapport
+
+The audit dumper is a **separate build** under `audit/dumper` (clone of
+`dumper/` + census mode) so it never races the batch pipeline `dotnet run`
+rebuild of the main dumper. `run_batch.sh` records the audit verdict per map;
+`DONE_FIXED` additionally requires the whole conversion to exit 0.
