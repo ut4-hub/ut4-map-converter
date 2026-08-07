@@ -266,6 +266,18 @@ MAPPORT_FIX=1 \
   MAPPORT_STATUS=$W/${MAP}_vismesh.txt bash $W/run_editor.sh $W/verify_visible.py $W/${MAP}_vismesh.log
 grep -q "^done fails=0" $W/${MAP}_vismesh.txt || { echo "FATAL: visible-mesh check failed (invisible meshes would ship)"; tail -20 $W/${MAP}_vismesh.txt; exit 26; }
 
+echo "=== [11.95] auto-KillZ safety net (never trapped underneath the map)"
+# BSP collision seams (per-chunk complex-as-simple; BSP-vs-landscape/stair joints)
+# let a pawn drop through the floor.  A default/absent KillZ (blank maps ship it
+# far below, e.g. -2600) means the pawn falls a long way and SNAGS on the BSP
+# underside ABOVE the kill plane -> permanently trapped "underneath the map".
+# Pin KillZ just below the lowest walkable reference (player starts/pickups/bases)
+# so any fall-through drops <margin and respawns instead of wedging.  Universal,
+# location-independent; zero risk to legit play (nothing walkable sits that low).
+MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_KILLZ_MARGIN=200 \
+  MAPPORT_STATUS=$W/${MAP}_killz.txt bash $W/run_editor.sh $W/auto_killz.py $W/${MAP}_killz.log
+grep -q "^done" $W/${MAP}_killz.txt || echo "WARN: auto-KillZ leg produced no done marker"
+
 echo "=== [12/16] lights"
 # MAPPORT_CENTER_DAMP is per-map Morbias tuning - intentionally left UNSET here.
 MAPPORT_STATUS=$W/${MAP}_lights.txt bash $W/run_editor.sh $W/lights_fix.py $W/${MAP}_lights.log
