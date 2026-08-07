@@ -86,17 +86,24 @@ def bounds_finite(b):
 
 def bounds_degenerate(b):
     """Bounds that render INVISIBLE or are corrupt even though isfinite() passes.
-    A zero-ish box extent (<1uu on any axis) collapses the primitive bounds so it
-    never passes frustum/occlusion culling -> the mesh is culled everywhere =
-    invisible (this is how HorusObelisk/Horus_Pillar shipped see-through). An
-    absurd extent (>1e6uu) is a corrupt reconstruction (e.g. a vertex flung to
-    1e152). Both slip past bounds_finite(), so this is a SEPARATE gate."""
+    Two failure modes, both slip past bounds_finite():
+      * COLLAPSED to a line/point: >=2 axes near-zero -> the box has no cross
+        section, the primitive bounds collapse and the mesh is culled everywhere
+        = invisible (this is how HorusObelisk (0,0,0) / Horus_Pillar (0,0,2e152)
+        shipped see-through).  NOTE a SINGLE near-zero axis is a legit FLAT mesh
+        (floor plane, cloth sheet, decal, spawn shield) and renders fine -- do
+        NOT flag those.
+      * ABSURD extent: any axis > 1e6uu = corrupt reconstruction (vertex flung
+        to ~1e152)."""
     if not bounds_finite(b):
         return True
     e = b.box_extent
     for a in (e.x, e.y, e.z):
-        if abs(a) < 1.0 or abs(a) > 1.0e6:
+        if abs(a) > 1.0e6:
             return True
+    near_zero = sum(1 for a in (e.x, e.y, e.z) if abs(a) < 1.0)
+    if near_zero >= 2:
+        return True
     return False
 
 def pkg_of(obj):
