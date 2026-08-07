@@ -274,7 +274,7 @@ echo "=== [11.95] auto-KillZ safety net (never trapped underneath the map)"
 # Pin KillZ just below the lowest walkable reference (player starts/pickups/bases)
 # so any fall-through drops <margin and respawns instead of wedging.  Universal,
 # location-independent; zero risk to legit play (nothing walkable sits that low).
-MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_KILLZ_MARGIN=200 \
+MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_KILLZ_MARGIN=120 \
   MAPPORT_STATUS=$W/${MAP}_killz.txt bash $W/run_editor.sh $W/auto_killz.py $W/${MAP}_killz.log
 grep -q "^done" $W/${MAP}_killz.txt || echo "WARN: auto-KillZ leg produced no done marker"
 
