@@ -12,7 +12,7 @@ SCRIPT="$1"
 LOG="${2:-/mnt/vms/work-mapport/run_editor_mainloop.log}"
 STATUS="${3:-${MAPPORT_STATUS:-/mnt/vms/work-mapport/mainloop_status.txt}}"
 docker rm -f ut4-mapport-loop >/dev/null 2>&1
-timeout 1800 docker run --rm --name ut4-mapport-loop --network host \
+timeout 1800 docker run --rm --name ${MAPPORT_DOCKER_NAME:-ut4-mapport-loop} --network host \
   -v "$UE:/ue" -v "$E:/ue/UnrealTournament/Content" \
   -v /mnt/vms:/mnt/vms \
   -v "$HOME/workspace/ue58-home:/uehome" -w /ue -u 1000:1000 -e HOME=/uehome \

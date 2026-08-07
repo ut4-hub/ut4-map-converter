@@ -25,12 +25,43 @@ class UmapDump
             ZlibHelper.Initialize(zlib);
             Console.Error.WriteLine($"ZlibHelper initialized from {zlib}");
         }
+        var egameStr = Environment.GetEnvironmentVariable("UE_EGAME") ?? "GAME_UE4_15";
+        var egame = (EGame) Enum.Parse(typeof(EGame), egameStr);
+        Console.Error.WriteLine($"EGame: {egame}");
         var provider = new DefaultFileProvider(dir, SearchOption.TopDirectoryOnly, true,
-            new VersionContainer(EGame.GAME_UE4_15));
+            new VersionContainer(egame));
         provider.Initialize();
         provider.Mount();
         Console.Error.WriteLine($"Mounted. {provider.Files.Count} files visible.");
         return provider;
+    }
+
+    // Resolve the map umap inside the pak.  Community paks are frequently
+    // renamed for release (e.g. FR-RAILROADS-WindowsNoEditor.pak contains
+    // FR-RAILTWO.umap), so an exact/substring name match can fail.  Fallback:
+    // if the pak carries exactly ONE .umap, that is unambiguously the map.
+    static string FindUmap(DefaultFileProvider provider, string want)
+    {
+        var key = provider.Files.Keys.FirstOrDefault(k =>
+            k.EndsWith(".umap", StringComparison.OrdinalIgnoreCase) &&
+            k.Contains(want, StringComparison.OrdinalIgnoreCase));
+        if (key != null) return key;
+        var umaps = provider.Files.Keys
+            .Where(k => k.EndsWith(".umap", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (umaps.Count == 1)
+        {
+            Console.Error.WriteLine(
+                $"WARN: no umap matching '{want}'; pak has exactly one umap - using {umaps[0]}");
+            return umaps[0];
+        }
+        Console.Error.WriteLine(umaps.Count == 0
+            ? "Could not find umap (pak has none). Sample keys:"
+            : $"Could not find umap matching '{want}' and pak has {umaps.Count} umaps (ambiguous):");
+        foreach (var k in (umaps.Count > 0 ? umaps.Take(40) : provider.Files.Keys.Take(40)))
+            Console.Error.WriteLine("  " + k);
+        Environment.Exit(2);
+        return null;
     }
 
     static void Main(string[] args)
@@ -44,10 +75,7 @@ class UmapDump
         {
             // landheights <dirWithPak> <umapNameSubstr> <out.json>
             var prov = Mount(args[1]);
-            var mk = prov.Files.Keys.FirstOrDefault(k =>
-                k.EndsWith(".umap", StringComparison.OrdinalIgnoreCase) &&
-                k.Contains(args[2], StringComparison.OrdinalIgnoreCase));
-            if (mk == null) { Console.Error.WriteLine("no umap"); Environment.Exit(2); }
+            var mk = FindUmap(prov, args[2]);
             var mp = prov.LoadPackage(mk);
             var exps = mp.GetExports().ToArray();
             var texByName = new Dictionary<string, UTexture2D>();
@@ -107,6 +135,30 @@ class UmapDump
             Console.Error.WriteLine($"landheights: {comps.Count} components -> {args[3]}");
             return;
         }
+        if (args.Length > 0 && args[0] == "savepkg")
+        {
+            // savepkg <dirWithPak> <outDir> <pkgPath1> [...] - write raw package bytes
+            var prov = Mount(args[1]);
+            Directory.CreateDirectory(args[2]);
+            foreach (var gp in args.Skip(3))
+            {
+                var relp = gp.StartsWith("/Game/") ? gp.Substring("/Game/".Length) : gp;
+                var k2 = prov.Files.Keys.FirstOrDefault(k =>
+                    k.EndsWith("/" + relp + ".uasset", StringComparison.OrdinalIgnoreCase) ||
+                    k.Equals("UnrealTournament/Content/" + relp + ".uasset", StringComparison.OrdinalIgnoreCase));
+                if (k2 == null) { Console.Error.WriteLine($"NOT-IN-PAK {gp}"); continue; }
+                foreach (var ext in new[] { "", "exp", "bulk" })
+                {
+                    var kk = ext == "" ? k2 : k2.Substring(0, k2.Length - "asset".Length) + ext;
+                    if (!prov.Files.ContainsKey(kk)) continue;
+                    var data = prov.Files[kk].Read();
+                    var of = Path.Combine(args[2], Path.GetFileName(kk));
+                    File.WriteAllBytes(of, data);
+                    Console.Error.WriteLine($"saved {of} ({data.Length})");
+                }
+            }
+            return;
+        }
         if (args.Length > 0 && args[0] == "dumppkg")
         {
             // dumppkg <dirWithPak> <outDir> <pkgPath1> [pkgPath2 ...]
@@ -138,15 +190,7 @@ class UmapDump
         var want = args[1];
         var outJson = args[2];
         var provider = Mount(dir);
-        var key = provider.Files.Keys.FirstOrDefault(k =>
-            k.EndsWith(".umap", StringComparison.OrdinalIgnoreCase) &&
-            k.Contains(want, StringComparison.OrdinalIgnoreCase));
-        if (key == null)
-        {
-            Console.Error.WriteLine("Could not find umap. Sample keys:");
-            foreach (var k in provider.Files.Keys.Take(40)) Console.Error.WriteLine("  " + k);
-            Environment.Exit(2);
-        }
+        var key = FindUmap(provider, want);
         Console.Error.WriteLine($"Loading package key: {key}");
         var pkg = provider.LoadPackage(key);
         var exports = pkg.GetExports().ToArray();
@@ -242,6 +286,32 @@ class UmapDump
         }).ToArray();
         var mats = (sm.Materials ?? Array.Empty<ResolvedObject>())
             .Select(m => m?.GetPathName() ?? "").ToArray();
+        // 4.15 cooked meshes: StaticMaterials MaterialInterface refs often fail to
+        // resolve (mats all empty) even though the package IMPORT TABLE carries the
+        // slot materials (e.g. HorusObelisk -> /Game/Substance/Hieroglyfs).  Fall
+        // back to material-classed imports in import-table order so the editor leg
+        // can bind original slot materials instead of a generic default.
+        if ((mats.Length == 0 || mats.All(string.IsNullOrEmpty)) && sm.Owner is Package op)
+        {
+            var fallback = new List<string>();
+            foreach (var imp in op.ImportMap)
+            {
+                var cls = imp.ClassName.Text;
+                if (cls != "Material" && cls != "MaterialInstanceConstant" && cls != "MaterialInstanceDynamic") continue;
+                var outerIdx = imp.OuterIndex; string pkgName = null;
+                while (!outerIdx.IsNull)
+                {
+                    var o = op.ImportMap[-outerIdx.Index - 1];
+                    pkgName = o.ObjectName.Text; outerIdx = o.OuterIndex;
+                }
+                if (pkgName != null) fallback.Add(pkgName + "." + imp.ObjectName.Text);
+            }
+            if (fallback.Count > 0)
+            {
+                mats = fallback.ToArray();
+                Console.Error.WriteLine($"  mesh {sm.Name}: slot materials from IMPORT TABLE ({string.Join(",", fallback)})");
+            }
+        }
         var outFile = Path.Combine(outDir, "meshes", sm.Name + ".json");
         File.WriteAllText(outFile, JsonConvert.SerializeObject(new {
             name = sm.Name, target = gamePath, positions, normals, uvs, indices, sections, materials = mats

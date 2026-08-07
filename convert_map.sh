@@ -31,6 +31,8 @@
 #                          (fix_blitz_doors.py)
 #    8. bsp textured       per-surface BSP materials, DOUBLE-SIDED
 #                          (rebuild_bsp_textured.py; supersedes bsp_override.py)
+#    [11.8] stock era fix  4.15-original materials where the modern tree asset
+#                          was repurposed (stock_matfix.py + matfix_apply.py)
 #    9. sheets             EditorCube glass sheets - windows + glass floors
 #                          (restore_sheets.py; the "starfield void floor" fix)
 #   10. lineups            LineUpZone intro cameras (restore_lineups.py)
@@ -210,6 +212,33 @@ else
   echo "no landscape in this map"
 fi
 
+echo "=== [11.8] stock-material era fix (4.15 base-pak originals vs repurposed tree assets)"
+# Some stock materials the map imports were REPURPOSED by Epic after the map's
+# era (e.g. the ShellResources Ancient family retextured to grey metal for the
+# later sci-fi shell): the import resolves, but renders the WRONG material.
+# stock_matfix.py recovers the ORIGINAL cooked MIs + textures from the archived
+# 4.15 client base pak (MAPPORT_BASE415_DIR), flags true divergences (disjoint
+# texture sets), and matfix_apply.py builds /Game/RecoveredMaps/MatFix
+# era-correct substitutes + repoints the map's component slots.  Stock tree
+# assets are never modified.  No-op if the base pak dir is absent.
+BASE415=${MAPPORT_BASE415_DIR:-/mnt/vms/ut4-archive/base415}
+if ls "$BASE415"/*.pak >/dev/null 2>&1; then
+  python3 $W/stock_matfix.py "$MAPPORT_JSON" "$PROJ_CONTENT" "$BASE415" \
+    $W/dumper $W/recovered-stock/$MAP $W/$MAP-matfix.json \
+    2>&1 | tee $W/${MAP}_matfix_scan.log | grep -E "DIVERGED|DROP|WARN|wrote" || true
+  if [ -s "$W/$MAP-matfix.json" ] && [ "$(cat $W/$MAP-matfix.json)" != "{}" ]; then
+    MAPPORT_MATFIX_JSON=$W/$MAP-matfix.json \
+      MAPPORT_MATFIX_CREATED=$W/$MAP-material-modified.txt \
+      MAPPORT_STATUS=$W/${MAP}_matfix.txt \
+      bash $W/run_editor.sh $W/matfix_apply.py $W/${MAP}_matfix.log
+    grep -q "^done" $W/${MAP}_matfix.txt || { echo "FATAL: matfix leg failed"; exit 23; }
+  else
+    echo "no diverged stock materials"
+  fi
+else
+  echo "no 4.15 base pak at $BASE415 - skipping era fix"
+fi
+
 echo "=== [12/16] lights"
 # MAPPORT_CENTER_DAMP is per-map Morbias tuning - intentionally left UNSET here.
 MAPPORT_STATUS=$W/${MAP}_lights.txt bash $W/run_editor.sh $W/lights_fix.py $W/${MAP}_lights.log
@@ -259,6 +288,10 @@ done
 if [ -d "$PROJ_CONTENT/RecoveredMaps/CollFix" ]; then
   mkdir -p "$OUT/CollFix"
   cp "$PROJ_CONTENT/RecoveredMaps/CollFix/"*.uasset "$OUT/CollFix/" 2>/dev/null || true
+fi
+if [ -d "$PROJ_CONTENT/RecoveredMaps/MatFix" ] && [ -s "$W/$MAP-matfix.json" ]; then
+  mkdir -p "$OUT/MatFix"
+  cp "$PROJ_CONTENT/RecoveredMaps/MatFix/"*.uasset "$OUT/MatFix/" 2>/dev/null || true
 fi
 cp $W/$MAP-deps.json "$OUT/deps.json" 2>/dev/null || true
 [ -f "$W/$MAP.unresolved" ] && cp "$W/$MAP.unresolved" "$OUT/unresolved-refs.txt" || true

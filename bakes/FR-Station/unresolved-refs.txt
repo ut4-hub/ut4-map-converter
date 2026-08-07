@@ -1,0 +1,1 @@
+# FR-Station: 0 unresolved external refs (custom source-pak-only / StarterContent / closure-recoverable). Fidelity metric, NOT a gate failure. 0 = clean stock map.

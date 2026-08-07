@@ -141,10 +141,32 @@ def build_mesh(j):
                 except Exception:
                     pass
     sm.build_from_static_mesh_descriptions([desc])
-    # material slots: one per group, all default (overrides refine per-actor)
+    # material slots: bind the ORIGINAL slot materials where the dump carries
+    # them (mesh JSON materials[] - StaticMaterials or import-table fallback);
+    # a lost binding here is what painted obelisks/buildings with the generic
+    # Temple-master default (mossy grey) instead of the author look.
+    orig_mats = [str(x or "").split(".")[0] for x in (j.get("materials") or [])]
     stat_mats = []
-    for si in slots:
-        stat_mats.append(unreal.StaticMaterial(material_interface=default_mat,
+    for k, si in enumerate(slots):
+        slot_mat = default_mat
+        cand = orig_mats[k] if k < len(orig_mats) else (orig_mats[-1] if orig_mats else None)
+        if cand and cand.startswith("/Game/"):
+            # cooker refuses /Game/Maps/** packages: relocate those under RecoveredMaps
+            if cand.startswith("/Game/Maps/"):
+                reloc = "/Game/RecoveredMaps/MatFix/" + cand.rsplit("/", 1)[-1]
+                if not exists(reloc) and exists(cand):
+                    unreal.EditorAssetLibrary.make_directory("/Game/RecoveredMaps/MatFix")
+                    if unreal.EditorAssetLibrary.duplicate_asset(cand, reloc):
+                        unreal.EditorAssetLibrary.save_asset(reloc)
+                        created.append(reloc)
+                        m("  relocated uncookable %s -> %s" % (cand, reloc))
+                cand = reloc
+            cm = unreal.load_asset(cand) if exists(cand) else None
+            if cm:
+                slot_mat = cm
+            else:
+                m("  slot %d original material unresolved %s (default kept)" % (si, cand))
+        stat_mats.append(unreal.StaticMaterial(material_interface=slot_mat,
                                                material_slot_name="Slot%d" % si))
     try:
         sm.set_editor_property("static_materials", stat_mats)
@@ -334,7 +356,9 @@ present = []   # every recovered package now in the tree (created OR pre-existin
 def note_present(target):
     if target and exists(target) and target not in present:
         present.append(target)
-manifest.sort(key=lambda e: {"texture": 0, "mesh": 1}.get(e.get("kind"), 2))
+# textures first, then MATERIALS, then meshes: mesh slot binding (below) must be
+# able to load recovered materials, so they have to exist before meshes build.
+manifest.sort(key=lambda e: {"texture": 0, "material": 1, "mesh": 2}.get(e.get("kind"), 3))
 for e in manifest:
     kind = e.get("kind")
     path = e.get("path")

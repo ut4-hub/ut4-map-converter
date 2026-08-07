@@ -7,7 +7,7 @@ E=$HOME/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Co
 SCRIPT="$1"
 LOG="${2:-/mnt/vms/work-mapport/run_editor.log}"
 docker rm -f ut4-mapport >/dev/null 2>&1
-docker run --rm --name ut4-mapport --network host \
+docker run --rm --name ${MAPPORT_DOCKER_NAME:-ut4-mapport} --network host \
   -v "$UE:/ue" -v "$E:/ue/UnrealTournament/Content" \
   -v /mnt/vms:/mnt/vms \
   -v "$HOME/workspace/ue58-home:/uehome" -w /ue -u 1000:1000 -e HOME=/uehome \

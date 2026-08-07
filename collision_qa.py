@@ -290,10 +290,27 @@ def run_probes():
         vals = [o.x, o.y, o.z, e.x, e.y, e.z]
         if any(not math.isfinite(v) for v in vals):
             continue
+        # Outlier guard (found on FR-Station): a skybox/backdrop sheet with a
+        # giant extent (or geometry parked far outside the play space) must not
+        # drive the probe grid to world size (+-1024000 bounds -> 186M cells =
+        # a gate that never finishes).  Outliers are still probed wherever the
+        # sane grid covers them - they just don't GROW the grid.
+        if max(e.x, e.y, e.z) > 50000.0 or max(abs(o.x), abs(o.y), abs(o.z)) > 200000.0:
+            m("GRID-BOUNDS-OUTLIER skipped %s (%s) center=(%.0f,%.0f,%.0f) extent=(%.0f,%.0f,%.0f)"
+              % (label, path.rsplit("/", 1)[-1], o.x, o.y, o.z, e.x, e.y, e.z))
+            continue
         for k, (ov, ev) in enumerate(((o.x, e.x), (o.y, e.y), (o.z, e.z))):
             mn[k] = min(mn[k], ov - ev); mx[k] = max(mx[k], ov + ev)
+    # hard cap: never allow a pathological bound to produce an endless grid -
+    # widen the step until the cell count is sane (probing stays full-coverage,
+    # just coarser, and the verdict line records the widened step).
+    gstep = GRID
+    while (mx[0] - mn[0]) / gstep * ((mx[1] - mn[1]) / gstep) > 250000.0:
+        gstep *= 2.0
+    if gstep != GRID:
+        m("GRID step widened %.0f -> %.0f to cap cells at 250k" % (GRID, gstep))
     m("GRID bounds x[%.0f..%.0f] y[%.0f..%.0f] z[%.0f..%.0f] step=%.0f"
-      % (mn[0], mx[0], mn[1], mx[1], mn[2], mx[2], GRID))
+      % (mn[0], mx[0], mn[1], mx[1], mn[2], mx[2], gstep))
     ztop = mx[2] + 200.0; zbot = mn[2] - 500.0
     pass_through = []
     hover = []
@@ -317,8 +334,8 @@ def run_probes():
                     hz, hwho = small_sweep_floor((x, y), lz + 120.0, lz - 50.0)
                     if hz is not None and hz > lz + 45.0:
                         hover.append((x, y, lz, hz, hwho))
-            y += GRID
-        x += GRID
+            y += gstep
+        x += gstep
     m("GRID cells=%d line_hits=%d pass_through=%d hover=%d" % (cells, grid_line_hits, len(pass_through), len(hover)))
     from collections import Counter as _C
     for nm, n in _C(w for _, _, _, _, w in hover).most_common(15):
@@ -468,10 +485,16 @@ def run_probes():
             (ramp/stairs) can be anywhere in either node's area.  Search the
             bbox of BOTH point clouds; success = reaching ANY end-node point."""
             import heapq
+            # Margin GOTCHA (FR-RAILROADS 1191<->1207): the real walk route can
+            # detour around a chasm well outside the node clouds' bbox (+400
+            # clipped a legitimate z=1891 detour at 350uu past the margin ->
+            # false REACH-FAIL on a perfectly walkable reconstruction).  Use a
+            # generous margin; the A* only runs on direct-blocked edges, so the
+            # extra area costs nothing on clean maps.
             xs = [p[0] for p in region_pts] + [sx]
             ys = [p[1] for p in region_pts] + [sy]
-            x0 = min(xs) - 400.0; x1 = max(xs) + 400.0
-            y0 = min(ys) - 400.0; y1 = max(ys) + 400.0
+            x0 = min(xs) - 1200.0; x1 = max(xs) + 1200.0
+            y0 = min(ys) - 1200.0; y1 = max(ys) + 1200.0
             def hdist(x, y):
                 return min(math.hypot(x - gx, y - gy) for gx, gy, _gz in goals)
             def key(x, y, z):
@@ -481,7 +504,7 @@ def run_probes():
             pops = 0
             NB = [(STEP, 0), (-STEP, 0), (0, STEP), (0, -STEP),
                   (STEP, STEP), (STEP, -STEP), (-STEP, STEP), (-STEP, -STEP)]
-            while openq and pops < 8000:
+            while openq and pops < 30000:
                 _, g, px, py, pz = heapq.heappop(openq)
                 pops += 1
                 for gx, gy, gz in goals:

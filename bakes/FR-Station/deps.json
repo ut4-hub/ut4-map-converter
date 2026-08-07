@@ -1,0 +1,11 @@
+{
+  "actors_json": "/mnt/vms/work-mapport/FR-Station-actors.json",
+  "basepak_list": "/mnt/vms/work-mapport/basepak-mac.list",
+  "external_refs_total": 66,
+  "present": 65,
+  "self_refs_excluded": [
+    "/Game/RestrictedAssets/Maps/P4V/Y2020A-Y2-DP-Production/UnrealTournament/Team2/Raaff_Sammie/FR-Station"
+  ],
+  "waived": [],
+  "missing": []
+}
