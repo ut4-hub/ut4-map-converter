@@ -304,11 +304,16 @@ echo "=== [15.8] SELF-AUDIT (unified completeness + detector report; hard gate)"
 # geometry (landscape/BSP/NaN), pre-game camera, collision verdict, deps/pak
 # shadowing.  Deterministic fixes land in <MAP>-heal-plan.json for
 # apply_heal_plan.py; everything else FLAGs.  Exit 4 = hard failure.
-# MAPPORT_AUDIT_SOFT=1 records the audit verdict without failing the map
-# (for sweep/backfill runs); default = hard gate.
+# MAPPORT_AUDIT_SOFT=1 (or a $W/AUDIT_SOFT marker file) records the audit
+# verdict without failing the map; default = hard gate.  The marker exists so
+# an ALREADY-RUNNING batch (whose run_batch.sh predates the audit column /
+# rc-aware DONE_FIXED) can't strand a map half-exported: remove the marker
+# once the batch restarts on the updated run_batch.sh.
 if ! python3 $W/self_audit.py "$MAP" --workdir $W; then
   echo "SELF-AUDIT FAILED for $MAP"; tail -30 $W/$MAP-selfaudit.txt
-  [ "${MAPPORT_AUDIT_SOFT:-0}" = "1" ] || exit 24
+  if [ "${MAPPORT_AUDIT_SOFT:-0}" != "1" ] && [ ! -f "$W/AUDIT_SOFT" ]; then
+    exit 24
+  fi
 fi
 
 echo "=== [16/16] export to $OUT"

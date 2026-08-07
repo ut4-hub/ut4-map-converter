@@ -1,78 +1,121 @@
 #!/usr/bin/env bash
-# run_batch.sh [start_ts]
+# run_batch.sh  (batch2 - FIXED legs)
 #
-# Overnight, resumable, continue-on-failure batch over all 124 Blitz paks.
-# For each map: run convert_map.sh, record STRUCTURAL PASS/FAIL + the fidelity
-# metric (count of unresolved custom refs) + which optional legs it exercised +
-# wall-time into batch_results.tsv, and stream progress to batch.log.
+# Detached, resumable, continue-on-failure batch over all 124 Blitz paks through
+# the now-fixed convert_map.sh (BodySetup/BV resolve-by-index, landscape import,
+# collision_localize, real collision_qa oracle+reach+hover gate, dumper name
+# fallback, skybox grid guard).
 #
-# Resumable: a map with an existing /mnt/vms/recovered/<Map>/PASS marker is
-# skipped, so a re-run continues the tail and never redoes a finished map.
-# One bad map is logged and the batch CONTINUES (NOT set -e).
+# RESUMABILITY: keyed on a FRESH marker /mnt/vms/recovered/<Map>/DONE_FIXED that
+# ONLY this fixed run writes (the buggy run's old PASS markers are ignored/cleared,
+# so no map is skipped as "already done" from the buggy pass). A map is DONE_FIXED
+# only when it passes BOTH the structural QA gate AND the QA-COLLISION gate. The 4
+# already-good maps (RAILROADS/Station/Horus/Morbias) are pre-seeded with DONE_FIXED
+# so the runner skips them.
 #
-# Does NOT publish to ghcr / no OCI push / no Mac cooks. Produces uncooked
-# umaps under /mnt/vms/recovered/<Map>/ + the results table only.
+# QA-COLLISION is the per-map go/no-go: a map whose collision gate FAILs is
+# FLAGGED (recorded in the results table) but NOT marked done and NOT shipped;
+# the batch CONTINUES to the next map.
+#
+# MEMORY: nixtop has ~7GB available (a Windows VM pins ~23GB of 30GB). The editor
+# / nav-build runs strictly ONE AT A TIME (sequential loop, single foreground
+# editor, stable docker container names torn down between maps). A low editor
+# texture-streaming pool is requested via MAPPORT_EDITOR_ARGS. Large maps' nav
+# builds may still OOM at ~7GB free -> those FAIL and are recorded; the batch
+# keeps going.
+#
+# Produces uncooked umaps under /mnt/vms/recovered/<Map>/ + the QA verdict table
+# ONLY. NO Mac cook, NO ghcr/OCI push this pass.
 set -uo pipefail
 W=/mnt/vms/work-mapport
 PAKROOT=/mnt/vms/ut4-archive/blitz-maps/paks
 REC=/mnt/vms/recovered
 TSV=$W/batch_results.tsv
 LOG=$W/batch.log
-START_TS="${1:-$(date +%Y%m%dT%H%M%S)}"
 
-ts() { date +%Y-%m-%dT%H:%M:%S; }
+# One editor at a time: cap the editor texture streaming pool (no-op under nullrhi
+# but honoured where relevant), applied to the ticking-editor legs (nav + collision QA).
+export MAPPORT_EDITOR_ARGS="${MAPPORT_EDITOR_ARGS:-} -ini:Engine:[ConsoleVariables]:r.Streaming.PoolSize=400"
+
+ts()  { date +%Y-%m-%dT%H:%M:%S; }
 log() { echo "[$(ts)] $*" | tee -a "$LOG"; }
 
+# fresh results table schema (QA-COLLISION aware). Header written once; resumes append.
 if [ ! -f "$TSV" ]; then
-  printf 'map\tstructural\tfidelity_unresolved\tflag\tdoors\tglass\tlineups\twall_s\ttimestamp\n' > "$TSV"
+  printf 'map\tstructural\tqa_collision\treach_fail\tnodes_nofloor\tstairs_fail\tgrid_passthrough\tgrid_hover\tfidelity_unresolved\twall_s\ttimestamp\n' > "$TSV"
 fi
 
 total=$(ls "$PAKROOT"/*.pak 2>/dev/null | wc -l | tr -d ' ')
-log "===== BATCH START (start_ts=$START_TS) over $total paks ====="
+log "===== BATCH2 START (fixed legs) over $total paks ====="
 
-done_n=0; pass_n=0; fail_n=0; skip_n=0
+# pull field VALUE after "<name>=" from the single QA-COLLISION verdict line
+getf() { sed -nE "s/.*[[:space:]]$2=([^[:space:]]+).*/\1/p" <<<"$1"; }
+
+done_n=0; pass_n=0; qafail_n=0; structfail_n=0; skip_n=0
 for pak in "$PAKROOT"/*.pak; do
   base=$(basename "$pak")
   map=$(echo "$base" | sed -E 's/-(Windows|Linux|Mac)NoEditor\.pak$//; s/\.pak$//')
 
-  if [ -f "$REC/$map/PASS" ]; then
+  if [ -f "$REC/$map/DONE_FIXED" ]; then
     skip_n=$((skip_n+1))
-    log "SKIP  $map (already PASS)"
+    log "SKIP  $map (already DONE_FIXED)"
     continue
   fi
+
+  # tear down any container left behind by a prior (possibly OOM-killed) map so the
+  # next editor starts clean; sequential => never concurrent.
+  docker rm -f ut4-mapport ut4-mapport-loop >/dev/null 2>&1 || true
 
   log "START $map"
   t0=$(date +%s)
   if bash "$W/convert_map.sh" "$map" "$pak" > "$W/${map}_batch.log" 2>&1; then rc=0; else rc=$?; fi
   t1=$(date +%s); wall=$((t1-t0))
 
-  # structural verdict (qa_gate writes the marker; absent => an earlier leg died)
-  if grep -q "QA-GATE: PASS" "$W/${map}_qa.txt" 2>/dev/null; then struct=PASS; else struct=FAIL; fi
+  # structural verdict (qa_gate.py [15])
+  if grep -qa "QA-GATE: PASS" "$W/${map}_qa.txt" 2>/dev/null; then struct=PASS; else struct=FAIL; fi
 
-  # fidelity = unresolved external-ref count (from the deps report)
+  # QA-COLLISION verdict + metrics (collision_qa.py [15.5]); absent => gate never
+  # reached (an earlier leg died) => treat as FAIL/NA.
+  cqa=$(grep -a "QA-COLLISION:" "$W/${map}_cqa.txt" 2>/dev/null | tail -1)
+  if [ -n "$cqa" ]; then
+    qacoll=$(sed -nE 's/.*QA-COLLISION:[[:space:]]*([A-Za-z]+).*/\1/p' <<<"$cqa")
+    reach_fail=$(getf "$cqa" reach_fail);            reach_fail=${reach_fail:-NA}
+    nodes_nofloor=$(getf "$cqa" nodes_nofloor);      nodes_nofloor=${nodes_nofloor:-NA}
+    stairs_fail=$(getf "$cqa" stairs_fail);          stairs_fail=${stairs_fail:-NA}
+    grid_passthrough=$(getf "$cqa" grid_passthrough); grid_passthrough=${grid_passthrough:-NA}
+    grid_hover=$(getf "$cqa" grid_hover);            grid_hover=${grid_hover:-NA}
+  else
+    qacoll=NA; reach_fail=NA; nodes_nofloor=NA; stairs_fail=NA; grid_passthrough=NA; grid_hover=NA
+  fi
+
+  # fidelity = unresolved external-ref count from the deps report
   fid=$(python3 -c "import json;print(len(json.load(open('$W/$map-deps.json')).get('missing',[])))" 2>/dev/null || echo NA)
 
-  # which optional reconstruction legs actually did something (metric columns)
-  flag=n
-  grep -q "placed UTRedFlagBase team=0"  "$W/${map}_blitzbases.txt" 2>/dev/null \
-    && grep -q "placed UTBlueFlagBase team=1" "$W/${map}_blitzbases.txt" 2>/dev/null && flag=Y
-  doors=n;   grep -qE "ref-array props restored=[1-9]"  "$W/${map}_blitzdoors.txt" 2>/dev/null && doors=Y
-  glass=n;   grep -qE "restored sheet/cube actors=[1-9]" "$W/${map}_sheets.txt"    2>/dev/null && glass=Y
-  lineups=n; grep -qE "zones restored=[1-9]"             "$W/${map}_lineups.txt"   2>/dev/null && lineups=Y
+  # SELF-AUDIT verdict (self_audit.py [15.8]); absent => leg never reached
+  audit=$(sed -nE 's/^SELF-AUDIT: ([A-Z-]+).*/\1/p' "$W/${map}-selfaudit.txt" 2>/dev/null | tail -1)
+  audit=${audit:-NA}
 
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-    "$map" "$struct" "$fid" "$flag" "$doors" "$glass" "$lineups" "$wall" "$(ts)" >> "$TSV"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$map" "$struct" "$qacoll" "$reach_fail" "$nodes_nofloor" "$stairs_fail" \
+    "$grid_passthrough" "$grid_hover" "$fid" "$audit" "$wall" "$(ts)" >> "$TSV"
 
   done_n=$((done_n+1))
-  if [ "$struct" = PASS ]; then
+  # DONE_FIXED requires the WHOLE conversion to have exited 0 (incl. the
+  # self-audit gate + export leg) - a nonzero rc after passing both QA gates
+  # means the audit failed / export never ran, so the map is NOT done.
+  if [ "$struct" = PASS ] && [ "$qacoll" = PASS ] && [ "$rc" = 0 ]; then
     mkdir -p "$REC/$map"
-    echo "$(ts) fidelity_unresolved=$fid wall=${wall}s" > "$REC/$map/PASS"
+    echo "$(ts) struct=PASS qa_collision=PASS audit=$audit fidelity_unresolved=$fid wall=${wall}s" > "$REC/$map/DONE_FIXED"
     pass_n=$((pass_n+1))
-    log "DONE  $map -> PASS  fidelity=$fid flag=$flag doors=$doors glass=$glass lineups=$lineups wall=${wall}s ($done_n done: $pass_n pass/$fail_n fail)"
+    log "DONE  $map -> PASS (struct=PASS qa_collision=PASS audit=$audit) fid=$fid reach_fail=$reach_fail nodes_nofloor=$nodes_nofloor stairs_fail=$stairs_fail grid_pt=$grid_passthrough grid_hover=$grid_hover wall=${wall}s [$done_n done: $pass_n ok/$qafail_n qa-flagged/$structfail_n struct-fail]"
+  elif [ "$struct" = PASS ]; then
+    qafail_n=$((qafail_n+1))
+    log "FLAG  $map -> QA-COLLISION $qacoll audit=$audit (struct PASS) FLAGGED not-shipped: reach_fail=$reach_fail nodes_nofloor=$nodes_nofloor stairs_fail=$stairs_fail grid_pt=$grid_passthrough grid_hover=$grid_hover wall=${wall}s [$done_n done: $pass_n ok/$qafail_n qa-flagged/$structfail_n struct-fail]"
   else
-    fail_n=$((fail_n+1))
-    log "DONE  $map -> FAIL  (rc=$rc) fidelity=$fid wall=${wall}s ($done_n done: $pass_n pass/$fail_n fail)"
+    structfail_n=$((structfail_n+1))
+    log "FAIL  $map -> STRUCTURAL FAIL (rc=$rc) qa_collision=$qacoll fid=$fid wall=${wall}s [$done_n done: $pass_n ok/$qafail_n qa-flagged/$structfail_n struct-fail]"
   fi
 done
 
-log "===== BATCH COMPLETE: $pass_n PASS / $fail_n FAIL / $skip_n skipped (of $total) ====="
+docker rm -f ut4-mapport ut4-mapport-loop >/dev/null 2>&1 || true
+log "===== BATCH2 COMPLETE: $pass_n ok / $qafail_n qa-flagged / $structfail_n struct-fail / $skip_n skipped (of $total) ====="
