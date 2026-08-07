@@ -78,6 +78,18 @@ def base_name(n):
     return n.rstrip("_")
 
 
+# export-class kinds whose loss is a DOCUMENTED known-gap system (mirrors the
+# known_gap actor classes in class_registry.json): the pipeline has no
+# sound/particle/reflection legs yet, so such assets soft-flag, never hard-fail
+_GAP_KIND_PREFIXES = ("Sound", "Particle", "Distribution", "ReverbEffect",
+                      "AnimSequence", "AnimMontage", "SkeletalMesh", "Skeleton",
+                      "PhysicsAsset", "ReflectionCapture")
+
+
+def _is_gap_kind(cls):
+    return str(cls).startswith(_GAP_KIND_PREFIXES)
+
+
 def parse_gameplay_status(path):
     """per-actor spawned names + class-level spawned/skipped dicts"""
     spawned_actors, spawned_by_class, skipped_by_class = set(), {}, {}
@@ -264,6 +276,10 @@ def build_accounting(map_name, workdir=W, content_dir=None, registry_path=None,
                 disp = "waived"
             elif not referenced:
                 disp = "orphan-unreferenced"
+            elif kinds and all(_is_gap_kind(k) for k in kinds):
+                # asset only serves known-gap systems (sounds/particles/...):
+                # its loss is the SAME documented gap, soft not hard
+                disp = "known-gap-asset"
             else:
                 disp = "MISSING-FROM-RECONSTRUCTION"
         # SHIPPABILITY: the cooker refuses ALL /Game/Maps/** packages, so a
@@ -290,6 +306,11 @@ def build_accounting(map_name, workdir=W, content_dir=None, registry_path=None,
         if disp == "MISSING-FROM-RECONSTRUCTION":
             hard_flags.append("map-pak asset %s (%s) referenced by the map but not "
                               "recovered/in-tree/in-closure" % (pkg, ",".join(sorted(kinds)) or "?"))
+
+    if mappak_summary.get("known-gap-asset"):
+        soft_flags.append("known-gap assets in map pak x%d (sound/particle/anim "
+                          "systems have no reconstruction leg yet)"
+                          % mappak_summary["known-gap-asset"])
 
     # ---------- 2. BASE-side reference census ----------
     base_detail, base_summary = {}, collections.Counter()

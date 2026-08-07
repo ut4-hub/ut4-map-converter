@@ -304,7 +304,12 @@ echo "=== [15.8] SELF-AUDIT (unified completeness + detector report; hard gate)"
 # geometry (landscape/BSP/NaN), pre-game camera, collision verdict, deps/pak
 # shadowing.  Deterministic fixes land in <MAP>-heal-plan.json for
 # apply_heal_plan.py; everything else FLAGs.  Exit 4 = hard failure.
-python3 $W/self_audit.py "$MAP" --workdir $W || { echo "FATAL: SELF-AUDIT FAILED for $MAP"; tail -30 $W/$MAP-selfaudit.txt; exit 24; }
+# MAPPORT_AUDIT_SOFT=1 records the audit verdict without failing the map
+# (for sweep/backfill runs); default = hard gate.
+if ! python3 $W/self_audit.py "$MAP" --workdir $W; then
+  echo "SELF-AUDIT FAILED for $MAP"; tail -30 $W/$MAP-selfaudit.txt
+  [ "${MAPPORT_AUDIT_SOFT:-0}" = "1" ] || exit 24
+fi
 
 echo "=== [16/16] export to $OUT"
 cp "$UMAP_SRC" "$OUT/$MAP.umap"
