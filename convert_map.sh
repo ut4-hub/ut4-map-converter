@@ -288,7 +288,7 @@ echo "=== [12.5] sky (SkyAtmosphere + reconstructed sun + captured skylight)"
 # + a captured SkyLight, none of which import_map2 restores; without this leg the
 # sky is a black void and the ground light is flat.  Runs AFTER lights so it owns
 # the sun/sky.  No-op on maps with no sky signature in the dump.
-MAPPORT_STATUS=$W/${MAP}_sky.txt bash $W/run_editor.sh $W/restore_sky.py $W/${MAP}_sky.log
+MAPPORT_SKY_EXPOSURE_BIAS=-1.5 MAPPORT_SKY_EXPOSURE_MAX=1.0 MAPPORT_STATUS=$W/${MAP}_sky.txt bash $W/run_editor.sh $W/restore_sky.py $W/${MAP}_sky.log
 grep -q "^done" $W/${MAP}_sky.txt || echo "WARN: sky leg produced no done marker"
 
 echo "=== [13/16] navmesh (bounds + ticking-editor build)"
