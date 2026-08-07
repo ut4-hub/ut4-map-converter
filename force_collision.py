@@ -52,15 +52,98 @@ def has_simple_collision(bs):
             pass
     return tot > 0
 
+# ---- liquid-surface preservation --------------------------------------------
+# A liquid POOL (chocolate/water/lava/slime...) is a visual SURFACE mesh you are
+# meant to WADE INTO -- in the original the surface has no blocking collision and
+# a WaterVolume/PhysicsVolume below handles swimming.  Force-solidifying it (the
+# generic CAS pass) makes the pawn stand ON TOP of the liquid instead of entering
+# = "can't get into the pool, just hover on top" (reported on FR-ChocolateFactory).
+# So detect liquid surfaces by mesh/material name and make them PASSABLE (query-
+# only overlap: still hit-testable for splash FX, but the movement sweep goes
+# through) instead of blocking.  Keyword-driven so it generalises across maps.
+LIQUID_KW = [w.strip().lower() for w in os.environ.get(
+    "MAPPORT_LIQUID_KEYWORDS",
+    "chocolate,water,waterfall,lava,slime,goo,ooze,acid,liquid,fluid,mud,sewage,"
+    "swamp,magma,tar,oil,pool,puddle,coolant,plasma_pool").split(",") if w.strip()]
+
+# CRITICAL false-positive guard: a liquid keyword frequently appears in the MAP
+# NAME itself (FR-ChocolateFactory -> "chocolate"), and every reconstructed
+# shell/collision mesh is named after the map (SM_FR_ChocolateFactory_BSP_0,
+# _BlockingVols, _Collision, _Landscape...).  Without this guard the gate
+# neutralised the ENTIRE level structure as "liquid" = fall through everything.
+# Two defenses: (1) never neutralise structural shell/collision geometry;
+# (2) strip the full map name out of every name before keyword-matching, so only
+# names that carry the keyword INDEPENDENTLY of the map name (a genuine separate
+# liquid mesh like SM_ChocolateWaterfall / SM_WaterPlane) can match.
+_MAP_SHORT = PKG.rsplit("/", 1)[-1].lower()
+_MAP_SAFE = _MAP_SHORT.replace("-", "_")
+STRUCTURAL_KW = ("_bsp_", "blockingvol", "_collision", "_landscape", "_terrain",
+                 "_nav", "_hull")
+
+def _strip_mapname(s):
+    return s.replace(_MAP_SAFE, "").replace(_MAP_SHORT, "")
+
+def _names_for(c, sm):
+    """Every name that identifies a component's surface: mesh asset + all slot
+    and override material names."""
+    names = []
+    try:
+        names.append(sm.get_name())
+    except Exception:
+        pass
+    try:
+        for slot in sm.get_editor_property("static_materials"):
+            mi = slot.get_editor_property("material_interface")
+            if mi:
+                names.append(mi.get_name())
+    except Exception:
+        pass
+    try:
+        for mi in c.get_editor_property("override_materials"):
+            if mi:
+                names.append(mi.get_name())
+    except Exception:
+        pass
+    return names
+
+def is_liquid_surface(c, sm):
+    # never make the level's own shell / collision / landscape geometry passable
+    try:
+        mname = sm.get_name().lower()
+    except Exception:
+        mname = ""
+    if any(s in mname for s in STRUCTURAL_KW):
+        return None
+    for n in _names_for(c, sm):
+        ln = _strip_mapname(n.lower())
+        for kw in LIQUID_KW:
+            if kw in ln:
+                return kw
+    return None
+
 modified = set()
 comps = 0
 kept_simple = 0
+liquids = 0
 for a in actors:
     for c in a.get_components_by_class(unreal.StaticMeshComponent):
         sm = c.get_editor_property("static_mesh")
         if not sm:
             continue
         comps += 1
+        # liquid surface: make it PASSABLE (wade-in), never force it solid
+        lkw = is_liquid_surface(c, sm)
+        if lkw:
+            try:
+                # query-only + overlap: the sweep passes through so the pawn
+                # enters, but line traces still register (splash/impact FX)
+                c.set_editor_property("collision_enabled", unreal.CollisionEnabled.QUERY_ONLY)
+                c.set_collision_profile_name("OverlapAll")
+            except Exception:
+                pass
+            liquids += 1
+            m("LIQUID passable: %s (kw=%s)" % (sm.get_name(), lkw))
+            continue
         # component must block the pawn/world-static channels
         try:
             c.set_editor_property("collision_enabled", unreal.CollisionEnabled.QUERY_AND_PHYSICS)
@@ -84,8 +167,8 @@ for a in actors:
             if path not in modified:
                 modified.add(path)
                 unreal.EditorAssetLibrary.save_asset(path)
-m("static-mesh comps=%d  switched-to-CAS=%d  kept-authored-simple(stairs/ramps)=%d"
-  % (comps, len(modified), kept_simple))
+m("static-mesh comps=%d  switched-to-CAS=%d  kept-authored-simple(stairs/ramps)=%d  liquid-passable=%d"
+  % (comps, len(modified), kept_simple, liquids))
 unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
 
 if MODOUT:

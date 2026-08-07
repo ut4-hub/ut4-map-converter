@@ -117,6 +117,18 @@ echo "=== [3/16] import actors + collision"
 MAPPORT_STATUS=$W/${MAP}_import.txt bash $W/run_editor.sh $W/import_map2.py $W/${MAP}_import.log
 grep -q "done" $W/${MAP}_import.txt || { echo "FATAL: import leg failed"; exit 3; }
 
+echo "=== [3.4] relocate map-local /Game/Maps/<Map> assets -> shippable MatFix + repoint"
+# The cooker refuses /Game/Maps/** packages, so any material/mesh the map keeps
+# referencing at its original /Game/Maps/<Map>/ path never ships -> white/missing
+# surface (M_Chocolate BSP surface) or missing decoration (spawn-shield BP).
+# Relocate them into MatFix + repoint placed-actor refs here (BEFORE bsp_textured,
+# so leg 8 can resolve M_Chocolate by name from the MatFix copy via
+# MAPPORT_MATERIAL_DIRS).  Generic; no-op on maps with no /Game/Maps/<Map> assets.
+MAPPORT_MATFIX_DIR="/Game/RecoveredMaps/MatFix" \
+  MAPPORT_CREATED_OUT=$W/$MAP-recovered-created.txt \
+  MAPPORT_STATUS=$W/${MAP}_reloc.txt bash $W/run_editor.sh $W/relocate_maplocal.py $W/${MAP}_reloc.log
+grep -q "^done" $W/${MAP}_reloc.txt || echo "WARN: relocate_maplocal leg produced no done marker"
+
 echo "=== [3.5] BlockingVolumes from BAKED convex hulls (phantom-face fix)"
 # import_map2 assembles BV faces by plane-grouping brush points, which MERGES
 # separate coplanar faces of multi-lobed brushes into phantom convex sheets
@@ -159,7 +171,10 @@ echo "=== [8/16] BSP shell rebuild (per-surface materials, DOUBLE-SIDED)"
 # MAPPORT_MATERIAL_DIRS (extra /Game dirs to resolve stock materials by name).
 # Unset => generic grey fallback + default Liandri RK dir. Supersedes the old
 # single-material bsp_override.py stand-in.
-MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_STATUS=$W/${MAP}_bsptex.txt \
+# MatFix FIRST in MATERIAL_DIRS so map-local surface materials relocated in leg
+# [3.4] (e.g. M_Chocolate) resolve by name here instead of the grey fallback.
+MAPPORT_MATERIAL_DIRS="/Game/RecoveredMaps/MatFix:${MAPPORT_MATERIAL_DIRS:-/Game/RestrictedAssets/Environments/Liandri/Materials/RK}" \
+  MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_STATUS=$W/${MAP}_bsptex.txt \
   bash $W/run_editor.sh $W/rebuild_bsp_textured.py $W/${MAP}_bsptex.log
 grep -q "^done" $W/${MAP}_bsptex.txt || { echo "FATAL: bsp-textured leg failed"; exit 8; }
 

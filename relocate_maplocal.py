@@ -1,0 +1,293 @@
+"""relocate_maplocal.py -- heal a map's own /Game/Maps/<Map>/** assets.
+
+The cooker REFUSES /Game/Maps/** packages, so any material/mesh/texture the
+reconstructed map keeps referencing at its original /Game/Maps/<Map>/ path never
+ships -> the reference resolves to nothing in the client (white/missing surface,
+missing decoration).  verify_visible only relocates such refs when they sit on a
+StaticMeshComponent it walks; BSP-surface materials and Blueprint-actor meshes
+are NOT walked, so they slip through (FR-ChocolateFactory: M_Chocolate on BSP
+surfaces, M_TeamDeco_SpawnShield2_Inst on the spawn-shield BP).
+
+This leg (run after import, before bsp_textured) is generic:
+  1. duplicate every /Game/Maps/<Map>/* asset into the shippable MatFix dir;
+  2. recursively repoint the copies' own /Game/Maps deps (MIC parent + texture
+     params, mesh slots) to their MatFix copies;
+  3. repoint every placed actor's components (static mesh, override materials,
+     mesh-asset slots, decal materials) from /Game/Maps -> MatFix;
+  4. best-effort: a StaticMeshComponent left with no mesh but whose name matches
+     a relocated MatFix mesh (BP class-default meshes the reconstruction drops)
+     gets that mesh + its map-local material assigned, so the decoration renders.
+
+BSP surfaces are handled separately: convert_map.sh adds MatFix to
+MAPPORT_MATERIAL_DIRS for the bsp_textured leg, which then resolves M_Chocolate
+by name from the MatFix copy this leg creates.
+
+env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_MATFIX_DIR (default
+/Game/RecoveredMaps/MatFix), MAPPORT_CREATED_OUT (append created pkg paths)
+"""
+import unreal, os, re
+
+OUTPKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
+SF = os.environ.get("MAPPORT_STATUS", "/tmp/relocate_maplocal.txt")
+MATFIX = os.environ.get("MAPPORT_MATFIX_DIR", "/Game/RecoveredMaps/MatFix")
+CREATED_OUT = os.environ.get("MAPPORT_CREATED_OUT", "")
+MAP_SHORT = OUTPKG.rsplit("/", 1)[-1]
+MAPS_DIR = "/Game/Maps/" + MAP_SHORT
+
+open(SF, "w").close()
+def m(s):
+    with open(SF, "a") as f:
+        f.write(str(s) + "\n"); f.flush()
+    unreal.log("RELOC: " + str(s))
+
+EAL = unreal.EditorAssetLibrary
+MEL = unreal.MaterialEditingLibrary
+
+def pkg_of(o):
+    try:
+        return o.get_path_name().split(".")[0]
+    except Exception:
+        return ""
+
+def unshippable(pkg):
+    return bool(pkg) and pkg.startswith("/Game/Maps/")
+
+created = []
+_redirect = {}   # src pkg -> dst pkg (or None if unrecoverable)
+
+def matfix_copy(src):
+    """Duplicate a /Game/Maps asset into MatFix; memoized. Returns dst pkg."""
+    if src in _redirect:
+        return _redirect[src]
+    if not EAL.does_asset_exist(src):
+        _redirect[src] = None
+        return None
+    dst = MATFIX + "/" + src.rsplit("/", 1)[-1]
+    if not EAL.does_asset_exist(dst):
+        EAL.make_directory(MATFIX)
+        if not EAL.duplicate_asset(src, dst):
+            _redirect[src] = None
+            m("FAIL duplicate %s" % src)
+            return None
+        created.append(dst)
+        m("relocated %s -> %s" % (src, dst))
+    _redirect[src] = dst
+    return dst
+
+def fix_asset_internal_refs(dst_pkg):
+    """Repoint a relocated asset's own /Game/Maps deps to their MatFix copies."""
+    a = unreal.load_asset(dst_pkg)
+    if a is None:
+        return
+    changed = False
+    if isinstance(a, unreal.MaterialInstanceConstant):
+        par = a.get_editor_property("parent")
+        if par is not None and unshippable(pkg_of(par)):
+            np = matfix_copy(pkg_of(par))
+            if np:
+                MEL.set_material_instance_parent(a, unreal.load_asset(np))
+                fix_asset_internal_refs(np)
+                changed = True
+        for tp in list(a.get_editor_property("texture_parameter_values")):
+            tex = tp.get_editor_property("parameter_value")
+            if tex is not None and unshippable(pkg_of(tex)):
+                np = matfix_copy(pkg_of(tex))
+                if np:
+                    pname = tp.get_editor_property("parameter_info").get_editor_property("name")
+                    MEL.set_material_instance_texture_parameter_value(a, pname, unreal.load_asset(np))
+                    changed = True
+    if isinstance(a, unreal.StaticMesh):
+        slots = list(a.get_editor_property("static_materials"))
+        for i, slot in enumerate(slots):
+            mi = slot.get_editor_property("material_interface")
+            if mi is not None and unshippable(pkg_of(mi)):
+                np = matfix_copy(pkg_of(mi))
+                if np:
+                    slots[i] = unreal.StaticMaterial(
+                        material_interface=unreal.load_asset(np),
+                        material_slot_name=slot.get_editor_property("material_slot_name"))
+                    fix_asset_internal_refs(np)
+                    changed = True
+        if changed:
+            a.set_editor_property("static_materials", slots)
+    if changed:
+        EAL.save_asset(dst_pkg)
+
+# ---- 1. relocate every map-local asset ---------------------------------------
+srcs = []
+try:
+    for ap in EAL.list_assets(MAPS_DIR, recursive=True, include_folder=False):
+        p = str(ap).split(".")[0]
+        if p.rsplit("/", 1)[-1] == MAP_SHORT:
+            continue   # skip the map package itself
+        srcs.append(p)
+except Exception as ex:
+    m("list_assets %s failed %r" % (MAPS_DIR, ex))
+m("map-local assets under %s: %d" % (MAPS_DIR, len(srcs)))
+for s in srcs:
+    matfix_copy(s)
+# 2. repoint the relocated copies' internal deps -- ALL relocated copies, not
+# just ones created THIS run (a copy left in MatFix by a prior run may still
+# carry /Game/Maps texture/parent refs that never got fixed).  Recursion inside
+# fix_asset_internal_refs handles parents/textures relocated on the fly.
+for dst in list({v for v in _redirect.values() if v}):
+    fix_asset_internal_refs(dst)
+# also index relocated MESH copies by basename for the no-mesh heuristic
+mesh_by_name = {}
+for src, dst in _redirect.items():
+    if dst and isinstance(unreal.load_asset(dst), unreal.StaticMesh):
+        mesh_by_name[dst.rsplit("/", 1)[-1]] = dst
+
+def redirect_mi(mi):
+    if mi is None:
+        return mi, False
+    p = pkg_of(mi)
+    if unshippable(p):
+        np = matfix_copy(p)
+        if np:
+            return unreal.load_asset(np), True
+    return mi, False
+
+# ---- 3+4. repoint placed actors ----------------------------------------------
+world = unreal.EditorLoadingAndSavingUtils.load_map(OUTPKG)
+actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
+m("actors=%d" % len(actors))
+dirty = False
+n_mesh = n_ovr = n_slot = n_decal = n_assigned = 0
+for a in actors:
+    label = a.get_actor_label()
+    try:
+        smcs = a.get_components_by_class(unreal.StaticMeshComponent)
+    except Exception:
+        smcs = []
+    for c in smcs:
+        sm = c.get_editor_property("static_mesh")
+        # (4) no-mesh BP-default component: assign the relocated map-local mesh
+        if sm is None:
+            cand = mesh_by_name.get(c.get_name()) or mesh_by_name.get("SM_" + c.get_name())
+            if cand:
+                c.set_editor_property("static_mesh", unreal.load_asset(cand))
+                sm = c.get_editor_property("static_mesh")
+                n_assigned += 1; dirty = True
+                m("assigned dropped BP mesh %s -> %s" % (c.get_name(), cand))
+        if sm is not None and unshippable(pkg_of(sm)):
+            np = matfix_copy(pkg_of(sm))
+            if np:
+                c.set_editor_property("static_mesh", unreal.load_asset(np))
+                sm = c.get_editor_property("static_mesh")
+                n_mesh += 1; dirty = True
+        # mesh-asset slot materials
+        if sm is not None:
+            slots = list(sm.get_editor_property("static_materials"))
+            sch = False
+            for i, slot in enumerate(slots):
+                nm, ch = redirect_mi(slot.get_editor_property("material_interface"))
+                if ch:
+                    slots[i] = unreal.StaticMaterial(
+                        material_interface=nm,
+                        material_slot_name=slot.get_editor_property("material_slot_name"))
+                    sch = True; n_slot += 1
+            if sch:
+                sm.set_editor_property("static_materials", slots)
+                EAL.save_asset(pkg_of(sm))
+        # component override materials
+        ovr = list(c.get_editor_property("override_materials"))
+        och = False
+        for i, mi in enumerate(ovr):
+            nm, ch = redirect_mi(mi)
+            if ch:
+                ovr[i] = nm; och = True; n_ovr += 1
+        if och:
+            c.set_editor_property("override_materials", ovr)
+            dirty = True
+    # decal components
+    try:
+        for dc in a.get_components_by_class(unreal.DecalComponent):
+            dm = dc.get_editor_property("decal_material")
+            nm, ch = redirect_mi(dm)
+            if ch:
+                dc.set_editor_property("decal_material", nm)
+                n_decal += 1; dirty = True
+    except Exception:
+        pass
+
+m("repointed: mesh=%d override=%d slot=%d decal=%d bp-mesh-assigned=%d" %
+  (n_mesh, n_ovr, n_slot, n_decal, n_assigned))
+
+# ---- 5. reconstruct dropped BP-default decoration meshes as proxy actors ------
+# import_map2 cannot recreate BlueprintCreatedComponents (the BP class is not
+# recovered), so a map-local decoration mesh referenced ONLY by a Blueprint (the
+# spawn-shield, the conveyor belt) vanishes -> missing decoration + the asset,
+# though relocated, ships orphaned and the self-audit still flags it.  For each
+# relocated map-local mesh SM_<X> that NO placed component uses, find its host
+# actor (label carries <X>, convention BP_<X>) and spawn a StaticMeshActor at
+# that actor's ALREADY-CORRECT placed transform with the mesh + its map-local
+# material, so the decoration renders in the right place.  Generic + defensive.
+EAS = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+# idempotency: drop any proxy from a prior run before recomputing/ respawning
+for a in list(actors):
+    try:
+        if a.get_actor_label().startswith("Recon_"):
+            EAS.destroy_actor(a)
+    except Exception:
+        pass
+actors = EAS.get_all_level_actors()
+used_meshes = set()
+for a in actors:
+    for c in a.get_components_by_class(unreal.StaticMeshComponent):
+        sm = c.get_editor_property("static_mesh")
+        if sm:
+            used_meshes.add(pkg_of(sm))
+n_proxy = 0
+for mesh_name, mesh_dst in mesh_by_name.items():
+    if mesh_dst in used_meshes:
+        continue
+    core = mesh_name[3:] if mesh_name.startswith("SM_") else mesh_name
+    # spawn a proxy at EVERY matching host (multiple team bases share one mesh)
+    hosts = [a for a in actors if core.lower() in a.get_actor_label().lower()]
+    if not hosts:
+        m("no host actor for dropped decoration %s -- left orphaned" % mesh_name)
+        continue
+    mesh_asset = unreal.load_asset(mesh_dst)
+    mat_asset = None
+    for mcand in ("M_%s_Inst" % core, "M_%s" % core):
+        mp = MATFIX + "/" + mcand
+        if EAL.does_asset_exist(mp):
+            mat_asset = unreal.load_asset(mp)
+            break
+    for host in hosts:
+        t = host.get_actor_transform()
+        try:
+            proxy = EAS.spawn_actor_from_class(unreal.StaticMeshActor, t.translation, t.rotation.rotator())
+        except Exception as ex:
+            m("proxy spawn failed for %s: %r" % (mesh_name, ex))
+            continue
+        if proxy is None:
+            continue
+        proxy.set_actor_label("Recon_" + mesh_name)
+        smc = proxy.static_mesh_component
+        smc.set_editor_property("static_mesh", mesh_asset)
+        try:
+            proxy.set_actor_scale3d(t.scale3d)
+        except Exception:
+            pass
+        if mat_asset is not None:
+            try:
+                smc.set_material(0, mat_asset)
+            except Exception:
+                pass
+        n_proxy += 1
+        dirty = True
+        m("proxy decoration %s at host %s %s" % (mesh_name, host.get_actor_label(), t.translation))
+m("bp-proxy decorations spawned=%d" % n_proxy)
+
+if dirty:
+    ok = unreal.EditorLoadingAndSavingUtils.save_map(world, OUTPKG)
+    m("map resaved ok=%s" % ok)
+
+if CREATED_OUT and created:
+    with open(CREATED_OUT, "a") as f:
+        f.write("\n".join(created) + "\n")
+    m("appended %d created pkgs -> %s" % (len(created), CREATED_OUT))
+m("relocated=%d created=%d" % (len([v for v in _redirect.values() if v]), len(created)))
+m("done")

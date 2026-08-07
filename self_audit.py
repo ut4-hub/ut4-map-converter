@@ -311,11 +311,21 @@ def check_deps_pak(a):
         try:
             rep = json.load(open(dp))
             healed_l = {h.lower() for h in healed}
+            # relocation-aware: a map-local /Game/Maps/<Map>/<name> dep the
+            # cooker refuses is HEALED when its relocated copy (same basename)
+            # ships in the closure under RecoveredMaps/MatFix -> repointed +
+            # cooked + rendered at the new path.  Without this the audit flags
+            # every intentionally-relocated map-local asset as "unhealed".
+            reloc_bn = {c.rsplit("/", 1)[-1].lower() for c in (closure or [])
+                        if "/game/recoveredmaps/" in c.lower()}
             benign = lambda p: (p.lower().endswith("_layerinfo")
                                 or "_sharedassets/" in p.lower())
+            relocated = lambda p: (p.lower().startswith("/game/maps/")
+                                   and p.rsplit("/", 1)[-1].lower() in reloc_bn)
             miss = [x for x in rep.get("missing", [])
                     if x["package"].lower() not in healed_l
-                    and not benign(x["package"])]
+                    and not benign(x["package"])
+                    and not relocated(x["package"])]
             n_healed = len(rep.get("missing", [])) - len(miss)
             if miss:
                 probs.append("%d missing deps STILL unhealed after recover/closure "

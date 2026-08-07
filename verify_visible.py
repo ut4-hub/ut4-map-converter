@@ -217,6 +217,138 @@ def fix_mic(mic):
         EAL.save_asset(pkg_of(mic))
     return changed
 
+# ---- material reconstruction (stub-MIC -> real texture-sampling material) -----
+# A reconstructed map imports MaterialInstances whose PARENT master material is a
+# /Game/Maps or otherwise-unavailable package.  A parentless MI has no shader
+# graph, so the client renders it ENGINE-DEFAULT WHITE (the palm-tree-white /
+# delivery-graphic / chocolate-material class).  Rather than only flag it and
+# drop a flat tan approximation, REBUILD a real material from the textures the
+# instance still carries (its texture_parameter_values survive the missing
+# parent) -- a TextureSample->BaseColor graph, masked+two-sided for foliage,
+# translucent for glass/shield/energy surfaces.  Generic + deterministic; the
+# same routine that fixed FR-Horus's palms by hand, now a gate.
+FOLIAGE_KW = ("palm", "tree", "leaf", "leaves", "foliage", "plant", "fern",
+              "grass", "ivy", "vine", "bush", "frond", "branch", "flower", "hedge")
+TRANSLUCENT_KW = ("glass", "shield", "spawn", "holo", "hologram", "energy",
+                  "forcefield", "force_field", "ice", "crystal", "translucent",
+                  "lens", "window", "windshield", "cloak", "beam")
+_recon_cache = {}
+
+def _classify_param(pname):
+    p = pname.lower()
+    if any(k in p for k in ("normal", "_n", "nrm", "bump")):
+        return "normal"
+    if any(k in p for k in ("emiss", "glow", "_e", "self_illum", "selfillum")):
+        return "emissive"
+    if any(k in p for k in ("opac", "mask", "alpha", "_a", "transp")):
+        return "opacity"
+    if any(k in p for k in ("base", "diff", "albedo", "color", "colour",
+                            "_d", "_bc", "basecolor")):
+        return "base"
+    return "other"
+
+def _mat_textures(mi):
+    """role -> Texture from a MaterialInstance's texture_parameter_values."""
+    roles = {}
+    try:
+        tps = list(mi.get_editor_property("texture_parameter_values"))
+    except Exception:
+        tps = []
+    firstany = None
+    for tp in tps:
+        tex = tp.get_editor_property("parameter_value")
+        if tex is None:
+            continue
+        # a texture ref that cooks away (/Game/Maps) must be relocated first
+        if unshippable_path(pkg_of(tex)):
+            np = relocate(pkg_of(tex))
+            tex = unreal.load_asset(np) if np else None
+            if tex is None:
+                continue
+        pname = tp.get_editor_property("parameter_info").get_editor_property("name")
+        role = _classify_param(str(pname))
+        if firstany is None:
+            firstany = tex
+        roles.setdefault(role, tex)
+    # if nothing classified as base but there IS a texture, use the first one
+    if "base" not in roles and firstany is not None:
+        roles["base"] = firstany
+    return roles
+
+def reconstruct_material(mi, owner, slot_desc):
+    """Build a real texture-sampling Material for a parentless stub MI.
+    Returns the new MaterialInterface, or None if no source texture is
+    available (caller then keeps the tan fallback + FAIL)."""
+    if not FIX:
+        return None
+    name = pkg_of(mi).rsplit("/", 1)[-1]
+    roles = _mat_textures(mi)
+    if "base" not in roles:
+        rec("WARN-MAT-RECON-NOTEX", owner,
+            "%s: %s stub has no usable texture param -- cannot reconstruct" % (slot_desc, name))
+        return None
+    dst = MATFIX_DIR + "/M_" + re.sub(r"[^A-Za-z0-9_]", "_", name) + "_Rebuilt"
+    if dst in _recon_cache:
+        return _recon_cache[dst]
+    if exists(dst):
+        a = unreal.load_asset(dst)
+        _recon_cache[dst] = a
+        return a
+    ctx = (str(owner) + " " + name + " " + slot_desc).lower()
+    is_foliage = any(k in ctx for k in FOLIAGE_KW)
+    is_transl = any(k in ctx for k in TRANSLUCENT_KW)
+    EAL.make_directory(MATFIX_DIR)
+    mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+        dst.rsplit("/", 1)[-1], MATFIX_DIR, unreal.Material, unreal.MaterialFactoryNew())
+    if mat is None:
+        rec("FAIL-MAT-RECON", owner, "%s: create_asset failed for %s" % (slot_desc, dst))
+        return None
+    base_ts = MEL.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -400, 0)
+    base_ts.set_editor_property("texture", roles["base"])
+    if is_transl:
+        MEL.connect_material_property(base_ts, "RGB", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+        MEL.connect_material_property(base_ts, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+        mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+        opac = roles.get("opacity")
+        if opac is not None:
+            ots = MEL.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -400, 300)
+            ots.set_editor_property("texture", opac)
+            MEL.connect_material_property(ots, "R", unreal.MaterialProperty.MP_OPACITY)
+        else:
+            k = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant, -200, 300)
+            k.set_editor_property("r", 0.5)
+            MEL.connect_material_property(k, "", unreal.MaterialProperty.MP_OPACITY)
+    else:
+        MEL.connect_material_property(base_ts, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+        if is_foliage:
+            # foliage diffuse carries its cutout in alpha -> opacity mask
+            MEL.connect_material_property(base_ts, "A", unreal.MaterialProperty.MP_OPACITY_MASK)
+            mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+            mat.set_editor_property("two_sided", True)
+        elif "opacity" in roles:
+            ots = MEL.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -400, 300)
+            ots.set_editor_property("texture", roles["opacity"])
+            MEL.connect_material_property(ots, "R", unreal.MaterialProperty.MP_OPACITY_MASK)
+            mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    if "normal" in roles:
+        nts = MEL.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -400, -300)
+        nts.set_editor_property("texture", roles["normal"])
+        nts.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+        MEL.connect_material_property(nts, "RGB", unreal.MaterialProperty.MP_NORMAL)
+    if "emissive" in roles and not is_transl:
+        ets = MEL.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -400, 500)
+        ets.set_editor_property("texture", roles["emissive"])
+        MEL.connect_material_property(ets, "RGB", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    MEL.recompile_material(mat)
+    EAL.save_asset(dst)
+    created.append(dst)
+    _recon_cache[dst] = mat
+    kind = "translucent" if is_transl else ("foliage-masked" if is_foliage else "opaque")
+    rec("FIXED-MAT-RECONSTRUCTED", owner,
+        "%s: rebuilt %s from tex(%s) kind=%s -> %s" %
+        (slot_desc, name, ",".join(sorted(roles)), kind, dst))
+    return mat
+
 def check_material(mi, owner, slot_desc):
     """Returns a shippable, resolving MaterialInterface (possibly the tan
     fallback) or the original; records verdicts."""
@@ -248,8 +380,13 @@ def check_material(mi, owner, slot_desc):
         except Exception:
             parent = None
         if parent is None:
+            # first try to REBUILD a real material from the instance's textures;
+            # only if that is impossible do we flag + drop the tan fallback
+            recon = reconstruct_material(mi, owner, slot_desc)
+            if recon is not None:
+                return recon
             rec("FAIL-MAT-STUB-NOPARENT", owner,
-                "%s: %s is a MaterialInstance with NO/unresolvable parent (stub -> renders WHITE); map NOT fully converted" % (slot_desc, pkg))
+                "%s: %s is a MaterialInstance with NO/unresolvable parent (stub -> renders WHITE) and no texture to rebuild from; map NOT fully converted" % (slot_desc, pkg))
             return tan_mat if FIX else mi
     if isinstance(mi, unreal.MaterialInstanceConstant):
         fix_mic(mi)
