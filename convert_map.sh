@@ -1,0 +1,266 @@
+#!/usr/bin/env bash
+# convert_map.sh <MapName> [pak-path]
+#
+# CLIENT PAK NAMING RULE (batch-critical, all platforms): UT clients validate
+# every pak in Content/Paks not named UnrealTournament-*/Engine-* via
+# UUTGameEngine::CheckVersionOfPakFile -- the base filename is chopped at its
+# LAST DASH and <dashless>-version.txt is compared to the network version; a
+# pak with no version file is accepted, but a basename with NO DASH never
+# reaches that branch and is REJECTED (unmounted + "Could Not Load Custom
+# Content" dialog). Every shipped pak name MUST contain a dash; a trailing
+# _P.pak suffix keeps patch-override priority (see mapport-mac/recook_mac.sh
+# [5b] guard; e.g. UT4CollisionFixes-Mac_P.pak, NOT UT4CollisionFixes_P.pak).
+#
+# Single per-map driver for the UT4 cooked-pak -> UE5.8 uncooked-umap
+# reconstruction. Runs EVERY proven leg + the QA gate. Generic: nothing
+# map-specific is required; per-map knobs (MAPPORT_BSP_MATERIAL,
+# MAPPORT_CENTER_DAMP, MAPPORT_CLASS_SUBS, MAPPORT_MATERIAL_DIRS) are OPTIONAL
+# and every leg degrades to a generic default / no-op when its knob is unset.
+#
+# Leg order (the proven FR-Morbias order):
+#    1. dump               CUE4Parse actor JSON from the cooked 4.15 pak
+#    2. deps               offline dependency-completeness check vs base pak
+#    3. import             actors + BSP/BlockingVolume collision (import_map2.py)
+#    4. gameplay           BP gameplay actors + UTLevelSummary + Team enum +
+#                          b-prefix bools + class-subs (import_gameplay.py)
+#    5. blitz starts       team IDs on PlayerStarts + DefaultGameMode
+#                          (fix_blitz.py)
+#    6. blitz bases        FLAG: spawner team 0 (red) / delivery team 1 (blue)
+#                          (fix_blitz_bases.py) - without it Blitz is unplayable
+#    7. blitz doors        rally-point -> team-door ControlledActors link
+#                          (fix_blitz_doors.py)
+#    8. bsp textured       per-surface BSP materials, DOUBLE-SIDED
+#                          (rebuild_bsp_textured.py; supersedes bsp_override.py)
+#    9. sheets             EditorCube glass sheets - windows + glass floors
+#                          (restore_sheets.py; the "starfield void floor" fix)
+#   10. lineups            LineUpZone intro cameras (restore_lineups.py)
+#   11. out-of-world       z-filter sub-floor geometry + KillZ=0 safety net
+#                          (fix_out_of_world.py)
+#   12. lights             movable lights + classic-unit intensities + fills
+#                          (lights_fix.py; MAPPORT_CENTER_DAMP left OFF for batch)
+#   13. navmesh            NavMeshBoundsVolume (build_navmesh.py) then a
+#                          TICKING-editor nav build (nav_editor_build.py, full
+#                          editor main loop under nullrhi = the only headless
+#                          way to get UT's node graph = TAB minimap + bot pathing)
+#   14. closure           dependency-closure list for the Mac pak step
+#   15. qa gate           qa_gate.py - hard PASS/FAIL before the map counts done
+#   16. export            umap + SM_* deps + provenance + SHA256SUMS ->
+#                          /mnt/vms/recovered/<Map>/
+#
+# Client-side visual check (separate machine, not run here): cook + pak, then
+#   UnrealTournament "<mapurl>?SpectatorOnly=1?BotFill=4" -game -RenderOffscreen \
+#     -benchmark -fps=4 -seconds=75 -dumpmovie
+# and verify frame mean luminance is ~40..120 + no "not available" LoadErrors.
+set -euo pipefail
+cd /mnt/vms/work-mapport
+
+MAP="${1:?usage: convert_map.sh <MapName> [pak]}"
+PAK="${2:-$(ls /mnt/vms/ut4-archive/blitz-maps/paks/${MAP}-*.pak 2>/dev/null | head -1)}"
+[ -f "$PAK" ] || { echo "FATAL: no pak for $MAP"; exit 2; }
+W=/mnt/vms/work-mapport
+OUT=/mnt/vms/recovered/$MAP
+PROJ_CONTENT=$HOME/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content
+export MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP"
+export MAPPORT_JSON="$W/$MAP-actors.json"
+UMAP_SRC="$PROJ_CONTENT/RecoveredMaps/$MAP.umap"
+mkdir -p "$OUT"
+
+echo "=== [1/16] dump $PAK"
+PAKDIR=$(mktemp -d /mnt/vms/work-mapport/pakdir.XXXX); trap 'rm -rf "$PAKDIR"' EXIT
+cp "$PAK" "$PAKDIR/"
+# dotnet is provided by nix-shell (not on the login PATH); the CUE4Parse dumper
+# targets net8.0 and runs on the net9 SDK via DOTNET_ROLL_FORWARD=Major.
+# ZLIBNG_PATH -> libz-ng.so is required to decompress the Zlib community pak.
+ZLIBNG_PATH=${ZLIBNG_PATH:-/nix/store/00xpncfcvafhr6vx9q05hkhazm70zw5g-zlib-ng-2.2.5/lib/libz-ng.so}
+(cd $W/dumper && nix-shell -p dotnet-sdk_9 --run \
+  "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release '$PAKDIR' '$MAP' '$MAPPORT_JSON'")
+
+echo "=== [1.5] landscape heightfield extraction (no-op if map has no Landscape)"
+(cd $W/dumper && nix-shell -p dotnet-sdk_9 --run \
+  "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release --no-build landheights '$PAKDIR' '$MAP' '$W/$MAP-landheights.json'") \
+  >/dev/null 2>&1 || echo "  (no landscape or landheights failed - continuing)"
+
+echo "=== [2/16] deps check"
+python3 $W/deps_check.py "$MAPPORT_JSON" $W/basepak-mac.list $W/$MAP-deps.json "$MAP" "$W/$MAP.waivers" || true  # gate enforces
+
+echo "=== [2.5] recover missing source-pak assets (meshes/materials/textures)"
+# The black/no-floor holes are custom meshes (map-author + Anubis/Nova content)
+# that only ever lived in the source cooked pak.  Compute the referenced-but-
+# absent /Game packages, pull their geometry/textures/material-params out of the
+# pak with the dumper's recover mode, and re-create them in the content tree so
+# import (below) places them instead of skipping.  Generic + no-op-safe: if a map
+# references nothing missing, the list is empty and this is skipped.
+$HOME/workspace/ue58/Engine/Binaries/Linux/UnrealPak "$PAK" -List 2>/dev/null \
+  | grep -oE "UnrealTournament/Content/[A-Za-z0-9_/.-]+\.uasset" \
+  | sed "s|UnrealTournament/Content|/Game|;s|\.uasset||" | sort -u > $W/$MAP-pak-pkgs.txt || true
+python3 $W/recover_list.py "$MAPPORT_JSON" "$PROJ_CONTENT" $W/$MAP-recover.txt $W/$MAP-pak-pkgs.txt || true
+RDIR=$W/recovered-assets/$MAP
+if [ -s "$W/$MAP-recover.txt" ]; then
+  mkdir -p "$RDIR"
+  RPAKDIR=$(mktemp -d /mnt/vms/work-mapport/rec.XXXX)
+  cp "$PAK" "$RPAKDIR/"
+  (cd $W/dumper && nix-shell -p dotnet-sdk_9 --run \
+    "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release --no-build recover '$RPAKDIR' '$RDIR' $(tr '\n' ' ' < $W/$MAP-recover.txt)") || echo "WARN: dumper recover returned nonzero"
+  rm -rf "$RPAKDIR"
+  MAPPORT_RECOVER_DIR="$RDIR" MAPPORT_RECOVER_CREATED=$W/$MAP-recovered-created.txt \
+    MAPPORT_STATUS=$W/${MAP}_recovered.txt bash $W/run_editor.sh $W/import_recovered.py $W/${MAP}_recovered.log
+  grep -q "^done" $W/${MAP}_recovered.txt || echo "WARN: recover leg produced no done marker"
+else
+  echo "no missing source-pak assets to recover"
+fi
+
+echo "=== [3/16] import actors + collision"
+MAPPORT_STATUS=$W/${MAP}_import.txt bash $W/run_editor.sh $W/import_map2.py $W/${MAP}_import.log
+grep -q "done" $W/${MAP}_import.txt || { echo "FATAL: import leg failed"; exit 3; }
+
+echo "=== [3.5] BlockingVolumes from BAKED convex hulls (phantom-face fix)"
+# import_map2 assembles BV faces by plane-grouping brush points, which MERGES
+# separate coplanar faces of multi-lobed brushes into phantom convex sheets
+# (invisible ramps hovering over walkable stairs).  Rebuild the BV mesh from
+# the pak's baked BrushBodySetup ConvexElems - authoritative geometry.
+# NOTE (2026-08-06): BodySetup refs are resolved by EXPORT INDEX, not name -
+# cooked BodySetup names collide across brushes (Horus: 74/157 BVs previously
+# got another brush's hulls = invisible walls on walk routes).  Any map whose
+# BlockingVols were built before this fix must re-run this leg.
+MAPPORT_STATUS=$W/${MAP}_bvh.txt bash $W/run_editor.sh $W/rebuild_bv_from_hulls.py $W/${MAP}_bvh.log
+grep -q "^done" $W/${MAP}_bvh.txt || { echo "FATAL: BV hull rebuild failed"; exit 23; }
+
+echo "=== [4/16] gameplay actors (pickups/jumppads/lifts/doors/flagbases + LevelSummary)"
+MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_STATUS=$W/${MAP}_gameplay.txt \
+  bash $W/run_editor.sh $W/import_gameplay.py $W/${MAP}_gameplay.log
+grep -q "^done" $W/${MAP}_gameplay.txt || { echo "FATAL: gameplay leg failed"; exit 4; }
+
+# Blitz (Flag Run) legs. Generic across all FR-* / Blitz maps; no-op-safe on
+# any non-Blitz map (fix_blitz only touches UTTeamPlayerStarts + WorldSettings;
+# fix_blitz_bases only acts on flag bases; fix_blitz_doors only restores
+# ControlledActors arrays that exist).
+case "$MAP" in FR-*|*Blitz*|*FlagRun*)
+
+  echo "=== [5/16] blitz starts (team IDs on PlayerStarts + DefaultGameMode=UTFlagRunGame)"
+  MAPPORT_STATUS=$W/${MAP}_blitz.txt bash $W/run_editor.sh $W/fix_blitz.py $W/${MAP}_blitz.log
+  grep -q "^done" $W/${MAP}_blitz.txt || { echo "FATAL: fix_blitz leg failed"; exit 5; }
+
+  echo "=== [6/16] blitz bases (FLAG: spawner team 0 / delivery team 1)"
+  MAPPORT_STATUS=$W/${MAP}_blitzbases.txt bash $W/run_editor.sh $W/fix_blitz_bases.py $W/${MAP}_blitzbases.log
+  grep -q "^done" $W/${MAP}_blitzbases.txt || { echo "FATAL: fix_blitz_bases leg failed"; exit 6; }
+
+  echo "=== [7/16] blitz doors (rally-point -> team-door ControlledActors link)"
+  MAPPORT_STATUS=$W/${MAP}_blitzdoors.txt bash $W/run_editor.sh $W/fix_blitz_doors.py $W/${MAP}_blitzdoors.log
+  grep -q "^done" $W/${MAP}_blitzdoors.txt || echo "WARN: blitz-doors leg produced no done marker"
+  ;;
+esac
+
+echo "=== [8/16] BSP shell rebuild (per-surface materials, DOUBLE-SIDED)"
+# per-map knobs (optional): MAPPORT_BSP_MATERIAL (fallback material),
+# MAPPORT_MATERIAL_DIRS (extra /Game dirs to resolve stock materials by name).
+# Unset => generic grey fallback + default Liandri RK dir. Supersedes the old
+# single-material bsp_override.py stand-in.
+MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_STATUS=$W/${MAP}_bsptex.txt \
+  bash $W/run_editor.sh $W/rebuild_bsp_textured.py $W/${MAP}_bsptex.log
+grep -q "^done" $W/${MAP}_bsptex.txt || { echo "FATAL: bsp-textured leg failed"; exit 8; }
+
+echo "=== [9/16] restore glass sheets (EditorCube windows + glass floors)"
+MAPPORT_STATUS=$W/${MAP}_sheets.txt bash $W/run_editor.sh $W/restore_sheets.py $W/${MAP}_sheets.log
+grep -q "^done" $W/${MAP}_sheets.txt || { echo "FATAL: restore_sheets leg failed"; exit 9; }
+
+echo "=== [10/16] restore lineups (LineUpZone intro cameras)"
+MAPPORT_STATUS=$W/${MAP}_lineups.txt bash $W/run_editor.sh $W/restore_lineups.py $W/${MAP}_lineups.log
+grep -q "^done" $W/${MAP}_lineups.txt || { echo "FATAL: restore_lineups leg failed"; exit 10; }
+
+echo "=== [11/16] out-of-world (z-filter sub-floor + KillZ=0 safety net)"
+MAPPORT_STATUS=$W/${MAP}_oow.txt bash $W/run_editor.sh $W/fix_out_of_world.py $W/${MAP}_oow.log
+grep -q "^done" $W/${MAP}_oow.txt || { echo "FATAL: fix_out_of_world leg failed"; exit 11; }
+
+echo "=== [11.5] force walkable collision on all placed static-mesh geometry"
+# UT4 floors are frequently STATIC MESHES (Temple/Environment), not world BSP, so
+# the BSP collision mesh + BlockingVolumes do NOT cover them; stock meshes' own
+# collision often doesn't cover the walking surface -> fall-through.  Switch every
+# placed mesh to complex-as-simple so its render geometry IS its collision, and
+# raycast-verify.  Records modified packages so the Mac pak re-ships them.
+MAPPORT_STATUS=$W/${MAP}_fcoll.txt MAPPORT_COLLISION_MODIFIED=$W/$MAP-collision-modified.txt \
+  bash $W/run_editor.sh $W/force_collision.py $W/${MAP}_fcoll.log
+grep -q "^done" $W/${MAP}_fcoll.txt || echo "WARN: force_collision leg produced no done marker"
+
+echo "=== [11.6] client-side collision localize (base-pak skew fix)"
+# THE SKEW: the client resolves stock packages from the BASE pak; collision
+# edits in the editor tree never reach it.  Stock meshes cooked into the base
+# pak with ZERO simple prims are PASS-THROUGH for pawns in the client (the
+# FR-Horus stairs bug) even when editor-side raycast/sweep QA passes.
+# Fix: clone such meshes into /Game/RecoveredMaps/CollFix with complex-as-
+# simple and repoint the map (self-contained: clones ship in the map pak).
+# Authenticity: meshes the ORIGINAL 4.15 pak carried WITHOUT collision stay
+# pass-through (matches the original game) unless walk-critical.
+python3 $W/refs_from_dump.py "$MAPPORT_JSON" $W/$MAP-meshrefs.txt || true
+if [ -s "$W/$MAP-meshrefs.txt" ]; then
+  (cd $W/dumper && nix-shell -p dotnet-sdk_9 --run \
+    "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release --no-build dumppkg '$PAKDIR' '$W/truth415/$MAP' $(tr '\n' ' ' < $W/$MAP-meshrefs.txt)") \
+    >/dev/null 2>&1 || echo "WARN: dumppkg truth extraction returned nonzero"
+fi
+MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_TRUTH_DIR=$W/truth415/$MAP \
+  MAPPORT_COLLFIX_CREATED=$W/$MAP-collfix-created.txt \
+  MAPPORT_STATUS=$W/${MAP}_cloc.txt bash $W/run_editor.sh $W/collision_localize.py $W/${MAP}_cloc.log
+grep -q "^done" $W/${MAP}_cloc.txt || { echo "FATAL: collision_localize leg failed"; exit 20; }
+
+echo "=== [11.7] landscape rebuild (terrain render + collision; sand fall-through fix)"
+if [ -s "$W/$MAP-landheights.json" ]; then
+  MAPPORT_LANDJSON=$W/$MAP-landheights.json MAPPORT_STATUS=$W/${MAP}_land.txt \
+    bash $W/run_editor.sh $W/import_landscape.py $W/${MAP}_land.log
+  grep -q "^done" $W/${MAP}_land.txt || { echo "FATAL: landscape leg failed"; exit 22; }
+else
+  echo "no landscape in this map"
+fi
+
+echo "=== [12/16] lights"
+# MAPPORT_CENTER_DAMP is per-map Morbias tuning - intentionally left UNSET here.
+MAPPORT_STATUS=$W/${MAP}_lights.txt bash $W/run_editor.sh $W/lights_fix.py $W/${MAP}_lights.log
+grep -q "^done" $W/${MAP}_lights.txt || { echo "FATAL: lights leg failed"; exit 12; }
+
+echo "=== [12.5] sky (SkyAtmosphere + reconstructed sun + captured skylight)"
+# Outdoor maps store their sky as AtmosphericFog + a sun-flagged DirectionalLight
+# + a captured SkyLight, none of which import_map2 restores; without this leg the
+# sky is a black void and the ground light is flat.  Runs AFTER lights so it owns
+# the sun/sky.  No-op on maps with no sky signature in the dump.
+MAPPORT_STATUS=$W/${MAP}_sky.txt bash $W/run_editor.sh $W/restore_sky.py $W/${MAP}_sky.log
+grep -q "^done" $W/${MAP}_sky.txt || echo "WARN: sky leg produced no done marker"
+
+echo "=== [13/16] navmesh (bounds + ticking-editor build)"
+MAPPORT_STATUS=$W/${MAP}_navbounds.txt bash $W/run_editor.sh $W/build_navmesh.py $W/${MAP}_navbounds.log
+bash $W/run_editor_mainloop.sh $W/nav_editor_build.py $W/${MAP}_naved.log $W/${MAP}_naved.txt
+grep -q "done - quitting" $W/${MAP}_naved.txt || { echo "FATAL: editor nav build failed"; exit 13; }
+
+echo "=== [14/16] dependency closure (packages the Mac pak step must ship)"
+MAPPORT_CLOSURE_OUT=$W/${MAP}-closure.txt MAPPORT_STATUS=$W/${MAP}_closure.txt \
+  bash $W/run_editor.sh $W/deps_closure.py $W/${MAP}_closure.log
+
+echo "=== [15/16] QA gate (structural PASS/FAIL; deps = recorded fidelity metric)"
+MAPPORT_STATUS=$W/${MAP}_qa.txt MAPPORT_DEPSREPORT=$W/$MAP-deps.json \
+  MAPPORT_UMAP_FILE=/ue/UnrealTournament/Content/RecoveredMaps/$MAP.umap \
+  MAPPORT_FIDELITY_OUT=$W/$MAP.unresolved \
+  bash $W/run_editor.sh $W/qa_gate.py $W/${MAP}_qa.log
+cat $W/${MAP}_qa.txt
+grep -q "QA-GATE: PASS" $W/${MAP}_qa.txt || { echo "FATAL: QA GATE FAILED for $MAP"; exit 15; }
+
+echo "=== [15.5] collision QA (client-model census + player-sweep probes)"
+# Pawns move by SWEEPS against SIMPLE collision; line traces hit COMPLEX.  This
+# gate (a) statically fails any base-pak mesh a StaticMeshActor uses that the
+# CLIENT will resolve with zero sweep collision, (b) physically sweep-probes
+# every stair/ramp tread + a full-map grid in a ticking editor.  Hard gate.
+MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_TRUTH_DIR=$W/truth415/$MAP \
+  MAPPORT_MAINLOOP=1 MAPPORT_STATUS=$W/${MAP}_cqa.txt \
+  bash $W/run_editor_mainloop.sh $W/collision_qa.py $W/${MAP}_cqa.log $W/${MAP}_cqa.txt
+grep -q "QA-COLLISION: PASS" $W/${MAP}_cqa.txt || { echo "FATAL: COLLISION QA FAILED for $MAP"; cat $W/${MAP}_cqa.txt | grep -E "CLIENT-PASSTHROUGH|TREAD-FAIL|GRID-FAIL" | head -20; exit 21; }
+
+echo "=== [16/16] export to $OUT"
+cp "$UMAP_SRC" "$OUT/$MAP.umap"
+MAPBASE=${MAP//-/_}
+for f in "$PROJ_CONTENT/RecoveredMaps/SM_${MAPBASE}_"*.uasset; do
+  [ -f "$f" ] && cp "$f" "$OUT/"
+done
+if [ -d "$PROJ_CONTENT/RecoveredMaps/CollFix" ]; then
+  mkdir -p "$OUT/CollFix"
+  cp "$PROJ_CONTENT/RecoveredMaps/CollFix/"*.uasset "$OUT/CollFix/" 2>/dev/null || true
+fi
+cp $W/$MAP-deps.json "$OUT/deps.json" 2>/dev/null || true
+[ -f "$W/$MAP.unresolved" ] && cp "$W/$MAP.unresolved" "$OUT/unresolved-refs.txt" || true
+sha256sum "$OUT"/* | tee "$OUT/SHA256SUMS"
+echo "CONVERT OK: $MAP"

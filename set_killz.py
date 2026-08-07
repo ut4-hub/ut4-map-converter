@@ -1,0 +1,12 @@
+import unreal, os
+PKG=os.environ.get("MAPPORT_OUTPKG","/Game/RecoveredMaps/FR-Horus_WIP03")
+KZ=float(os.environ.get("MAPPORT_KILL_Z","-3000"))
+SF=os.environ.get("MAPPORT_STATUS","/mnt/vms/work-mapport/setkillz.txt"); open(SF,"w").close()
+def m(s): open(SF,"a").write(str(s)+"\n"); unreal.log("SETKILLZ: "+str(s))
+world=unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+ws=world.get_world_settings()
+old=ws.get_editor_property("kill_z")
+ws.set_editor_property("kill_z", KZ)
+m("KillZ %s -> %s" % (old, ws.get_editor_property("kill_z")))
+unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+m("done")

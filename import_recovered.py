@@ -1,0 +1,362 @@
+"""Recovered-asset importer (generic map-reconstruction leg).
+
+Reads the dumper `recover` output for a map (meshes -> geometry JSON, textures ->
+PNG, materials -> param JSON, all keyed to their ORIGINAL /Game paths) and
+re-creates those packages in the editor content tree so the map's actors resolve
+them instead of being skipped.  This is what fills the "black / no-floor" holes:
+the missing floor/wall/pillar meshes only ever lived in the source cooked pak.
+
+For each entry (from manifest.json), if the target /Game asset does NOT already
+exist in the project content tree:
+  * mesh     -> UStaticMesh built from positions/normals/uvs/indices/sections,
+               one material slot per section, complex-as-simple collision so it
+               is both visible AND walkable.  Slot material = a resolvable stock
+               default (Temple master) refined per-instance by the actor's
+               OverrideMaterials at import_map2 time.
+  * texture  -> imported PNG at the original path (srgb from meta).
+  * material -> MaterialInstanceConstant parented to a stock master (custom
+               source-pak material GRAPHS are unrecoverable; this is an honest
+               visual substitute that keeps surfaces textured, not checkered).
+
+Idempotent: skips anything already present.  Records the list of packages it
+created to MAPPORT_RECOVER_CREATED so the Mac recook knows what to sync+cook.
+
+env: MAPPORT_RECOVER_DIR   recovered-assets/<Map> dir (has manifest.json)
+     MAPPORT_STATUS        status file
+     MAPPORT_RECOVER_CREATED  (optional) path to write created-package list
+     MAPPORT_DEFAULT_MESH_MAT  (optional) stock material for recovered mesh slots
+"""
+import unreal, os, json, math
+
+def _finite3(p):
+    try:
+        return (math.isfinite(float(p[0])) and math.isfinite(float(p[1]))
+                and math.isfinite(float(p[2])))
+    except Exception:
+        return False
+
+RDIR = os.environ.get("MAPPORT_RECOVER_DIR",
+                      "/mnt/vms/work-mapport/recovered-assets/FR-Horus_WIP03")
+SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/import_recovered_status.txt")
+CREATED_OUT = os.environ.get("MAPPORT_RECOVER_CREATED", "")
+DEFAULT_MESH_MAT = os.environ.get(
+    "MAPPORT_DEFAULT_MESH_MAT",
+    "/Game/StarterContent/Materials/M_Rock_Sandstone")
+
+open(SF, "w").close()
+def m(s):
+    with open(SF, "a") as f:
+        f.write(str(s) + "\n"); f.flush()
+    unreal.log("RECOVER: " + str(s))
+
+at = unreal.AssetToolsHelpers.get_asset_tools()
+created = []
+
+def exists(pkg):
+    return unreal.EditorAssetLibrary.does_asset_exist(pkg)
+
+def split(target):
+    d, n = target.rsplit("/", 1)
+    return d, n
+
+# ---- default slot material (must resolve) -----------------------------------
+default_mat = unreal.load_asset(DEFAULT_MESH_MAT)
+if default_mat is None:
+    # last-ditch engine default so a slot is never left invalid
+    default_mat = unreal.load_asset("/Engine/BasicShapes/BasicShapeMaterial")
+m("default mesh slot material=%s loaded=%s" % (DEFAULT_MESH_MAT, default_mat is not None))
+
+# ---- build one static mesh from recovered geometry --------------------------
+def build_mesh(j):
+    target = j["target"]
+    if exists(target):
+        m("mesh exists %s" % target); return
+    pos = j.get("positions") or []
+    idx = j.get("indices") or []
+    uvs = j.get("uvs") or []
+    nrm = j.get("normals") or []
+    secs = j.get("sections") or [{"materialIndex": 0, "firstIndex": 0,
+                                  "numTriangles": len(idx) // 3}]
+    if not pos or not idx:
+        m("mesh SKIP (empty) %s" % target); return
+    d, name = split(target)
+    sm = at.create_asset(name, d, unreal.StaticMesh, None)
+    if sm is None:
+        m("mesh create FAILED %s" % target); return
+    desc = sm.create_static_mesh_description()
+    vids = []
+    nan_v = 0
+    for p in pos:
+        # sanitize NaN/inf vertices -> origin so bounds stay finite (NaN bounds
+        # break render culling AND collision = invisible + fall-through floors)
+        if not _finite3(p):
+            p = (0.0, 0.0, 0.0); nan_v += 1
+        vid = desc.create_vertex()
+        desc.set_vertex_position(vid, unreal.Vector(float(p[0]), float(p[1]), float(p[2])))
+        vids.append(vid)
+    nv = len(vids)
+    if nan_v:
+        m("  WARN %s had %d NaN/inf verts (clamped)" % (target, nan_v))
+    # group sections by material slot so multi-material meshes keep their slots
+    # (OverrideMaterials on the actor are index-matched to these slots)
+    slots = sorted({int(s.get("materialIndex", 0)) for s in secs})
+    slot_group = {}
+    for si in slots:
+        slot_group[si] = desc.create_polygon_group()
+    ntri = 0
+    for s in secs:
+        mi = int(s.get("materialIndex", 0))
+        grp = slot_group[mi]
+        fi = int(s.get("firstIndex", 0))
+        nt = int(s.get("numTriangles", 0))
+        for k in range(nt):
+            tri_ids = idx[fi + 3 * k: fi + 3 * k + 3]
+            if len(tri_ids) < 3:
+                continue
+            vinst = []
+            ok = True
+            for vi in tri_ids:
+                vi = int(vi)
+                if vi < 0 or vi >= nv:
+                    ok = False; break
+                inst = desc.create_vertex_instance(vids[vi])
+                if vi < len(uvs) and uvs[vi]:
+                    try:
+                        desc.set_vertex_instance_uv(inst, unreal.Vector2D(float(uvs[vi][0]),
+                                                                          float(uvs[vi][1])), 0)
+                    except Exception:
+                        pass
+                if vi < len(nrm) and nrm[vi]:
+                    try:
+                        desc.set_vertex_instance_normal(
+                            inst, unreal.Vector(float(nrm[vi][0]), float(nrm[vi][1]),
+                                                float(nrm[vi][2])))
+                    except Exception:
+                        pass
+                vinst.append(inst)
+            if ok and len(vinst) == 3:
+                try:
+                    desc.create_triangle(grp, vinst)
+                    ntri += 1
+                except Exception:
+                    pass
+    sm.build_from_static_mesh_descriptions([desc])
+    # material slots: one per group, all default (overrides refine per-actor)
+    stat_mats = []
+    for si in slots:
+        stat_mats.append(unreal.StaticMaterial(material_interface=default_mat,
+                                               material_slot_name="Slot%d" % si))
+    try:
+        sm.set_editor_property("static_materials", stat_mats)
+    except Exception as ex:
+        m("  slot assign failed %s: %r" % (name, ex))
+    # collision: complex-as-simple so floors/walls block the player
+    bs = sm.get_editor_property("body_setup")
+    if bs is None:
+        sm.set_editor_property("body_setup", unreal.BodySetup())
+        bs = sm.get_editor_property("body_setup")
+    bs.set_editor_property("collision_trace_flag",
+                           unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+    unreal.EditorAssetLibrary.save_asset(target)
+    created.append(target)
+    m("mesh OK %s verts=%d tris=%d slots=%d" % (target, nv, ntri, len(slots)))
+
+# ---- texture import ---------------------------------------------------------
+def import_texture(target, png_path):
+    if exists(target):
+        m("tex exists %s" % target); return
+    if not os.path.exists(png_path):
+        m("tex file MISSING %s" % png_path); return
+    d, name = split(target)
+    task = unreal.AssetImportTask()
+    task.filename = png_path
+    task.destination_path = d
+    task.destination_name = name
+    task.automated = True
+    task.save = True
+    task.replace_existing = True
+    at.import_asset_tasks([task])
+    if exists(target):
+        meta_p = png_path + ".meta.json"
+        if os.path.exists(meta_p):
+            try:
+                meta = json.load(open(meta_p))
+                tex = unreal.load_asset(target)
+                tex.set_editor_property("srgb", bool(meta.get("srgb", True)))
+                unreal.EditorAssetLibrary.save_asset(target)
+            except Exception:
+                pass
+        created.append(target)
+        m("tex OK %s" % target)
+    else:
+        m("tex FAIL %s" % target)
+
+# ---- material reconstruction ------------------------------------------------
+# The custom material GRAPH is unrecoverable, but the cooked pak carries the
+# textures it sampled (albedo/normal/roughness - including BAKED Substance
+# outputs like MASTER_MATERIAL_Base_Color).  Rebuild each custom material as an
+# instance of a generic PBR parent wired to its own recovered textures; only
+# when no textures survive do we fall back to the sandstone substitute.
+PBR_PARENT = "/Game/RecoveredMaps/M_RecoveredPBR"
+MAT_UPGRADE = os.environ.get("MAPPORT_MAT_UPGRADE", "0") == "1"
+
+def ensure_pbr_parent():
+    if exists(PBR_PARENT):
+        return unreal.load_asset(PBR_PARENT)
+    d, name = split(PBR_PARENT)
+    mel = unreal.MaterialEditingLibrary
+    mat = at.create_asset(name, d, unreal.Material, unreal.MaterialFactoryNew())
+    base = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -700, -250)
+    base.set_editor_property("parameter_name", "BaseColor")
+    wt = unreal.load_asset("/Engine/EngineResources/WhiteSquareTexture")
+    if wt:
+        base.set_editor_property("texture", wt)
+    tint = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -700, 20)
+    tint.set_editor_property("parameter_name", "Tint")
+    tint.set_editor_property("default_value", unreal.LinearColor(1, 1, 1, 1))
+    mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -350, -120)
+    mel.connect_material_expressions(base, "RGB", mul, "A")
+    mel.connect_material_expressions(tint, "", mul, "B")
+    mel.connect_material_property(mul, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    rough = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -700, 250)
+    rough.set_editor_property("parameter_name", "Roughness")
+    rough.set_editor_property("default_value", 0.8)
+    mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    norm = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -700, 450)
+    norm.set_editor_property("parameter_name", "Normal")
+    try:
+        norm.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+        fn = unreal.load_asset("/Engine/EngineMaterials/FlatNormal")
+        if fn:
+            norm.set_editor_property("texture", fn)
+    except Exception:
+        pass
+    mel.connect_material_property(norm, "RGB", unreal.MaterialProperty.MP_NORMAL)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(PBR_PARENT)
+    m("built PBR parent %s" % PBR_PARENT)
+    return mat
+
+def classify_textures(refs):
+    base = norm = fallback = None
+    for r in refs or []:
+        pkg = str(r).split(".")[0]
+        n = pkg.rsplit("/", 1)[-1].lower()
+        if base is None and (any(k in n for k in ("albedo", "base_color", "basecolor", "diffuse")) or n.endswith("_d")):
+            base = pkg
+        elif norm is None and ("normal" in n or n.endswith("_n")):
+            norm = pkg
+        elif fallback is None and not any(k in n for k in
+                ("rough", "metal", "_ao", "ambient", "occlusion", "height", "mask", "_m", "_r")):
+            fallback = pkg   # unlabeled color texture (e.g. Substance "pharoe")
+    return (base or fallback), norm
+
+def is_our_substitute(target):
+    """Only OUR reconstructions may be rebuilt: a MaterialInstanceConstant
+    parented to the sandstone default or to the PBR parent.  Real stock/tree
+    materials must NEVER be clobbered (regression across every map)."""
+    a = unreal.load_asset(target)
+    if a is None:
+        return True
+    try:
+        if isinstance(a, unreal.MaterialInstanceConstant):
+            par = a.get_editor_property("parent")
+            pp = par.get_path_name().split(".")[0] if par else ""
+            return pp in (DEFAULT_MESH_MAT, PBR_PARENT) or par is None
+    except Exception:
+        pass
+    return False
+
+def make_material(target, json_file=None):
+    if exists(target):
+        if not (MAT_UPGRADE and json_file and is_our_substitute(target)):
+            m("mat exists (kept) %s" % target); return
+        unreal.EditorAssetLibrary.delete_asset(target)
+        m("mat upgrade: rebuilding %s" % target)
+    j = None
+    if json_file and os.path.exists(json_file):
+        try:
+            j = json.load(open(json_file))
+        except Exception:
+            j = None
+    base_t = norm_t = None
+    tint = None
+    if j:
+        base_t, norm_t = classify_textures(j.get("textureRefs"))
+        try:
+            c = (((j.get("properties") or {}).get("Properties") or {}).get("BaseColor") or {}).get("Constant")
+            if isinstance(c, dict) and base_t is None:
+                tint = unreal.LinearColor(c.get("R", 128) / 255.0, c.get("G", 128) / 255.0, c.get("B", 128) / 255.0, 1.0)
+        except Exception:
+            pass
+    d, name = split(target)
+    mel = unreal.MaterialEditingLibrary
+    mic = at.create_asset(name, d, unreal.MaterialInstanceConstant,
+                          unreal.MaterialInstanceConstantFactoryNew())
+    if mic is None:
+        m("mat create FAILED %s" % target); return
+    base_tex = unreal.load_asset(base_t) if (base_t and exists(base_t)) else None
+    if base_tex or (norm_t and exists(norm_t)):
+        parent = ensure_pbr_parent()
+        mel.set_material_instance_parent(mic, parent)
+        if base_tex:
+            mel.set_material_instance_texture_parameter_value(mic, "BaseColor", base_tex)
+        if norm_t and exists(norm_t):
+            nt = unreal.load_asset(norm_t)
+            if nt:
+                mel.set_material_instance_texture_parameter_value(mic, "Normal", nt)
+        unreal.EditorAssetLibrary.save_asset(target)
+        created.append(target)
+        m("mat PBR %s base=%s normal=%s" % (target, base_t, norm_t))
+        return
+    parent = unreal.load_asset(DEFAULT_MESH_MAT)
+    if parent:
+        try:
+            mel.set_material_instance_parent(mic, parent)
+        except Exception as ex:
+            m("  parent set failed %s: %r" % (name, ex))
+    if tint:
+        try:
+            mel.set_material_instance_vector_parameter_value(mic, "Tint", tint)
+        except Exception:
+            pass
+    unreal.EditorAssetLibrary.save_asset(target)
+    created.append(target)
+    m("mat SUBSTITUTE %s (parent=%s) [no recoverable textures]" % (target, DEFAULT_MESH_MAT))
+
+# ---- drive from manifest ----------------------------------------------------
+manifest = json.load(open(os.path.join(RDIR, "manifest.json")))
+mesh_n = tex_n = mat_n = miss_n = 0
+seen = set()
+present = []   # every recovered package now in the tree (created OR pre-existing);
+               # this is the full set the Mac recook must sync + cook, so it must
+               # NOT depend on whether THIS run created them.
+def note_present(target):
+    if target and exists(target) and target not in present:
+        present.append(target)
+manifest.sort(key=lambda e: {"texture": 0, "mesh": 1}.get(e.get("kind"), 2))
+for e in manifest:
+    kind = e.get("kind")
+    path = e.get("path")
+    if kind == "missing":
+        m("NOT-IN-PAK (unrecoverable) %s" % path); miss_n += 1; continue
+    if kind == "mesh":
+        j = json.load(open(os.path.join(RDIR, e["file"])))
+        if j["target"] in seen: continue
+        seen.add(j["target"])
+        build_mesh(j); mesh_n += 1; note_present(j["target"])
+    elif kind == "texture":
+        # manifest texture entries carry the pkg path; PNG is textures/<Name>.png
+        name = e.get("name") or path.rsplit("/", 1)[-1]
+        import_texture(path, os.path.join(RDIR, "textures", name + ".png")); tex_n += 1
+        note_present(path)
+    elif kind == "material":
+        make_material(path, os.path.join(RDIR, e.get("file", ""))); mat_n += 1; note_present(path)
+
+m("processed meshes=%d textures=%d materials=%d not-in-pak=%d created=%d present=%d"
+  % (mesh_n, tex_n, mat_n, miss_n, len(created), len(present)))
+if CREATED_OUT:
+    with open(CREATED_OUT, "w") as f:
+        f.write("\n".join(present) + ("\n" if present else ""))
+    m("wrote recovered-package list (%d) -> %s" % (len(present), CREATED_OUT))
+m("done")

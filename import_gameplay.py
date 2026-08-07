@@ -1,0 +1,311 @@
+"""Gameplay-actor leg for the UT4 map-reconstruction batch (UE5.8 UT editor, headless).
+
+The CUE4Parse dump exports blueprint-instance actors (pickups, weapon bases, jump
+pads, lifts, doors, rally points, flag bases, team decos...) as bare "UObject"
+entries because their BlueprintGeneratedClass lives OUTSIDE the map pak. This leg
+restores them GENERICALLY:
+
+  - for every PersistentLevel UObject export, derive the base blueprint name
+    (strip instance-number suffixes), locate "<Base>.uasset" in the shipped
+    base-pak listing, and load its _C class from the project content
+  - spawn at the root component's transform (resolved via export index)
+  - pass through settable instance properties: WeaponType (weapon on the base),
+    JumpTarget, colors, scalars, team ids... (component refs skipped - the BP
+    reconstructs its own components)
+  - restore/patch the UTLevelSummary (Title/Author/OptimalTeamPlayerCount) so
+    offline bot auto-fill works (missing summary => 1-bot matches)
+
+env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_STATUS, MAPPORT_BASEPAK_LIST
+"""
+import unreal, os, json, re
+
+PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
+JSON_IN = os.environ["MAPPORT_JSON"]
+SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/import_gameplay_status.txt")
+BASEPAK = os.environ.get("MAPPORT_BASEPAK_LIST", "/mnt/vms/work-mapport/basepak-mac.list")
+open(SF, "w").close()
+def m(s):
+    with open(SF, "a") as f:
+        f.write(str(s) + "\n"); f.flush()
+    unreal.log("GAMEPLAY: " + str(s))
+
+exports = json.load(open(JSON_IN, encoding="utf-8"))
+m("exports=%d" % len(exports))
+
+# base-pak class lookup: basename -> /Game or /Engine package path
+pak_index = {}
+for line in open(BASEPAK, encoding="utf-8", errors="replace"):
+    line = line.strip()
+    if not line.endswith(".uasset"):
+        continue
+    base = line.rsplit("/", 1)[1][:-len(".uasset")]
+    if line.startswith("UnrealTournament/Content/"):
+        pkg = "/Game/" + line[len("UnrealTournament/Content/"):-len(".uasset")]
+    elif line.startswith("Engine/Content/"):
+        pkg = "/Engine/" + line[len("Engine/Content/"):-len(".uasset")]
+    else:
+        continue
+    pak_index.setdefault(base, []).append(pkg)
+
+def export_by_path(op):
+    mm = re.search(r"\.(\d+)$", op or "")
+    if mm:
+        i = int(mm.group(1))
+        if 0 <= i < len(exports):
+            return exports[i]
+    return None
+
+def base_name(n):
+    n = re.sub(r"_\d+$", "", n)      # WeaponBase7_143 -> WeaponBase7
+    n = re.sub(r"\d+$", "", n)       # WeaponBase7 -> WeaponBase
+    return n.rstrip("_")
+
+def vec(d, default=(0.0, 0.0, 0.0)):
+    if not isinstance(d, dict):
+        return unreal.Vector(*default)
+    return unreal.Vector(float(d.get("X", 0)), float(d.get("Y", 0)), float(d.get("Z", 0)))
+
+def rotator(d):
+    if not isinstance(d, dict):
+        return unreal.Rotator(0, 0, 0)
+    return unreal.Rotator(roll=float(d.get("Roll", 0)), pitch=float(d.get("Pitch", 0)),
+                          yaw=float(d.get("Yaw", 0)))
+
+def to_pkg(op):
+    op = re.sub(r"\.\d+$", "", op or "")
+    if op.startswith("UnrealTournament/Content/"):
+        return "/Game/" + op[len("UnrealTournament/Content/"):]
+    if op.startswith("Engine/Content/"):
+        return "/Engine/" + op[len("Engine/Content/"):]
+    return op
+
+def snake(name):
+    s1 = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", name)
+    return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", s1).lower()
+
+def convert_val(v):
+    """dump JSON value -> unreal value (or raise to skip)"""
+    if isinstance(v, dict):
+        keys = set(v.keys())
+        if {"X", "Y", "Z"} <= keys:
+            return vec(v)
+        if {"Pitch", "Yaw", "Roll"} <= keys:
+            return rotator(v)
+        if {"R", "G", "B", "A"} <= keys and "Hex" in keys:
+            mx = max(float(v["R"]), float(v["G"]), float(v["B"]), 1.0)
+            if mx <= 255 and any(float(v[k]) > 1.0 for k in "RGB"):
+                return unreal.Color(r=int(v["R"]), g=int(v["G"]), b=int(v["B"]), a=int(v["A"]))
+            return unreal.LinearColor(float(v["R"]), float(v["G"]), float(v["B"]), float(v["A"]))
+        if "ObjectPath" in keys:
+            oname = v.get("ObjectName", "")
+            path = to_pkg(v["ObjectPath"])
+            if ":PersistentLevel." in oname:
+                raise ValueError("component/level ref")
+            if oname.startswith("BlueprintGeneratedClass'"):
+                cls = unreal.EditorAssetLibrary.load_blueprint_class(path)
+                if cls is None:
+                    raise ValueError("class not found " + path)
+                return cls
+            a = unreal.load_asset(path)
+            if a is None:
+                raise ValueError("asset not found " + path)
+            return a
+        raise ValueError("unhandled dict")
+    if isinstance(v, str):
+        # blueprint/native enum strings: "E_TeamDeco::NewEnumerator1" -> byte 1;
+        # "SomeEnum::EntryName" -> unreal.SomeEnum.ENTRY_NAME when exposed
+        mm = re.match(r"^\w+::NewEnumerator(\d+)$", v)
+        if mm:
+            return int(mm.group(1))
+        mm = re.match(r"^(\w+)::(\w+)$", v)
+        if mm:
+            et = getattr(unreal, mm.group(1), None)
+            for cand in (mm.group(2).upper(), snake(mm.group(2)).upper()):
+                if et is not None and hasattr(et, cand):
+                    return getattr(et, cand)
+            raise ValueError("enum unresolved " + v)
+        return v
+    if isinstance(v, (int, float, bool)):
+        return v
+    raise ValueError("unhandled type")
+
+world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+existing = {a.get_actor_label() for a in eas.get_all_level_actors()}
+
+spawned, skipped = {}, {}
+for e in exports:
+    if e.get("Type") != "UObject" or e.get("Outer") != "PersistentLevel":
+        continue
+    name = e.get("Name", "")
+    label = "RESTORED_" + name
+    if label in existing:
+        continue
+    props = e.get("Properties", {}) or {}
+    b = base_name(name)
+    # optional class substitutions for BPs whose exact class never shipped, e.g.
+    # MAPPORT_CLASS_SUBS="BP_TeamDeco_WeaponShield=BP_TeamDeco_WeaponShield_Lance,Foo=Bar"
+    subs = dict(kv.split("=", 1) for kv in os.environ.get("MAPPORT_CLASS_SUBS", "").split(",") if "=" in kv)
+    if b in subs and not pak_index.get(b):
+        b = subs[b]
+    cands = pak_index.get(b, [])
+    cls = None
+    if len(cands) >= 1:
+        # prefer Blueprints/Pickups paths on ambiguity
+        cands = sorted(cands, key=lambda p: ("/Blueprints/" not in p and "/Pickups/" not in p, len(p)))
+        cls = unreal.EditorAssetLibrary.load_blueprint_class(cands[0])
+    if cls is None:
+        cls = getattr(unreal, b, None)          # native class fallback
+        try:
+            is_actor = cls and issubclass(cls, unreal.Actor)
+        except Exception:
+            is_actor = False
+        if not is_actor:
+            skipped[b] = skipped.get(b, 0) + 1
+            continue
+    root = export_by_path((props.get("RootComponent") or {}).get("ObjectPath"))
+    rp = (root or {}).get("Properties", {}) or {}
+    loc = vec(rp.get("RelativeLocation"))
+    rot = rotator(rp.get("RelativeRotation"))
+    try:
+        a = eas.spawn_actor_from_class(cls, loc, rot)
+    except Exception as ex:
+        m("SPAWN-FAIL %s (%s): %r" % (name, b, ex))
+        skipped[b] = skipped.get(b, 0) + 1
+        continue
+    if a is None:
+        m("SPAWN-NONE %s (%s)" % (name, b))
+        skipped[b] = skipped.get(b, 0) + 1
+        continue
+    if rp.get("RelativeScale3D"):
+        a.set_actor_scale3d(vec(rp["RelativeScale3D"], (1, 1, 1)))
+    a.set_actor_label(label)
+    # instance property pass-through
+    applied = []
+    for k, v in props.items():
+        if k in ("RootComponent", "BlueprintCreatedComponents", "InstanceComponents"):
+            continue
+        try:
+            val = convert_val(v)
+        except Exception:
+            continue
+        ok = False
+        cands = [k, snake(k)]
+        if re.match(r"^b[A-Z]", k):
+            cands.append(snake(k[1:]))    # UE python strips the b-prefix on bools
+        for prop_name in cands:
+            try:
+                a.set_editor_property(prop_name, val)
+                ok = True
+                break
+            except Exception:
+                pass
+        if not ok and isinstance(v, str) and "::" in v:
+            # enum property: the enum type is only reachable via the current
+            # value's python type (user enums are not unreal.* attributes)
+            entry = v.split("::")[-1]
+            mm = re.match(r"NewEnumerator(\d+)$", entry)
+            for prop_name in cands:
+                try:
+                    cur = a.get_editor_property(prop_name)
+                except Exception:
+                    continue
+                ec = type(cur)
+                target = None
+                if mm:
+                    want = int(mm.group(1))
+                    for member_name in dir(ec):
+                        try:
+                            attr = getattr(ec, member_name)
+                            if isinstance(attr, ec) and int(attr.value) == want:
+                                target = attr
+                                break
+                        except Exception:
+                            pass
+                if target is None:
+                    for name_c in (entry.upper(), snake(entry).upper()):
+                        if hasattr(ec, name_c):
+                            target = getattr(ec, name_c)
+                            break
+                if target is not None:
+                    try:
+                        a.set_editor_property(prop_name, target)
+                        ok = True
+                    except Exception:
+                        pass
+                if ok:
+                    break
+        if ok:
+            applied.append(k)
+    spawned[b] = spawned.get(b, 0) + 1
+    if applied:
+        m("spawned %s (%s) props=%s" % (name, b, applied))
+
+m("SPAWNED by class: %s" % json.dumps(spawned))
+m("SKIPPED (no class): %s" % json.dumps(skipped))
+
+# --- UTLevelSummary: restore title/author/optimal players (bot auto-fill) ---
+summary_dump = next((e for e in exports if e.get("Type") == "UTLevelSummary"), None)
+if summary_dump:
+    sp = summary_dump.get("Properties", {}) or {}
+    obj = unreal.load_object(None, PKG + ".LevelSummary")
+    if obj is None:
+        try:
+            pkg_obj = unreal.load_package(PKG)
+            obj = unreal.new_object(unreal.UTLevelSummary, outer=pkg_obj, name="LevelSummary")
+        except Exception as ex:
+            m("LevelSummary create failed %r" % ex)
+    if obj:
+        for k in ("Title", "Author"):
+            if k in sp:
+                try:
+                    obj.set_editor_property(k.lower(), sp[k])
+                except Exception as ex:
+                    m("summary set %s failed %r" % (k, ex))
+        for k in ("OptimalTeamPlayerCount", "OptimalPlayers"):
+            if k in sp:
+                for pn in (k, snake(k)):
+                    try:
+                        obj.set_editor_property(pn, int(sp[k]))
+                        break
+                    except Exception:
+                        pass
+        # Screenshot = the map's 'starting picture' (lobby tile + loading + intro
+        # backdrop).  The author embeds it in the map package; the recover leg
+        # reimports it at its original /Game path - wire it back up.
+        ss_ref = sp.get("ScreenshotReference") or ((sp.get("Screenshot") or {}).get("ObjectPath") or "")
+        ss_pkg = str(ss_ref).split(".")[0]
+        ss_pkg = ss_pkg.replace("UnrealTournament/Content/", "/Game/") if ss_pkg.startswith("UnrealTournament/") else ss_pkg
+        if ss_pkg.startswith("/Game/"):
+            tex = unreal.load_asset(ss_pkg)
+            if tex and ss_pkg.startswith("/Game/Maps/"):
+                # the cooker refuses /Game/Maps/** packages (LegacyIterativeCook
+                # 'Unable to find package') - relocate the screenshot into the
+                # map-pak namespace which provably cooks
+                dst = "/Game/RecoveredMaps/SS_%s" % PKG.rsplit("/", 1)[1].replace("-", "_")
+                if not unreal.EditorAssetLibrary.does_asset_exist(dst):
+                    unreal.EditorAssetLibrary.duplicate_asset(ss_pkg, dst)
+                    unreal.EditorAssetLibrary.save_asset(dst)
+                tex = unreal.load_asset(dst)
+                ss_pkg = dst
+            if tex:
+                try:
+                    obj.set_editor_property("screenshot", tex)
+                    m("LevelSummary screenshot restored: %s" % ss_pkg)
+                except Exception as ex:
+                    m("summary screenshot failed %r" % ex)
+            else:
+                m("LevelSummary screenshot MISSING from tree: %s" % ss_pkg)
+        desc = sp.get("Description")
+        if isinstance(desc, dict) and desc.get("SourceString") is not None:
+            try:
+                obj.set_editor_property("description", str(desc.get("LocalizedString") or desc.get("SourceString")))
+            except Exception:
+                pass
+        m("LevelSummary restored: title=%r optimal_team=%s" % (sp.get("Title"), sp.get("OptimalTeamPlayerCount")))
+else:
+    m("no UTLevelSummary in dump")
+
+ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+m("save_map ok=%s" % ok)
+m("done")

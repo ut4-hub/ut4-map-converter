@@ -1,0 +1,46 @@
+import unreal, os, re
+SF="/mnt/vms/work-mapport/revert_and_fix_doors.txt"; open(SF,"w").close()
+def m(s): open(SF,"a").write(str(s)+"\n"); unreal.log("RFD: "+str(s))
+PKG="/Game/RecoveredMaps/FR-Horus_WIP03"
+world=unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+eas=unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+# ---- revert the 63 broad overrides (log-driven) ----
+pairs=[]
+for L in open("/mnt/vms/work-mapport/door_panel_collfix.txt"):
+    mm=re.match(r"OVERRIDE (\S+)\.(\S+) (\S+) -> (\S+) ",L)
+    if mm: pairs.append((mm.group(1),mm.group(2),mm.group(3)))
+by_actor={}
+for lbl,comp,orig in pairs: by_actor.setdefault(lbl,[]).append((comp,orig))
+reverted=0
+for a in eas.get_all_level_actors():
+    lbl=a.get_actor_label()
+    if lbl not in by_actor: continue
+    for c in a.get_components_by_class(unreal.StaticMeshComponent):
+        for comp,orig in by_actor[lbl]:
+            if c.get_name()==comp:
+                c.set_editor_property("static_mesh",unreal.load_asset(orig))
+                reverted+=1
+m("reverted=%d of %d"%(reverted,len(pairs)))
+# ---- targeted DOOR PANEL fix (base-pak truth: SM_SecurityDoor is prim-less) --
+src="/Game/RestrictedAssets/Proto/Overlord/SM_SecurityDoor"
+dst="/Game/RecoveredMaps/CollFix/SM_SecurityDoor"
+if not unreal.EditorAssetLibrary.does_asset_exist(dst):
+    cl=unreal.EditorAssetLibrary.duplicate_asset(src,dst)
+    bs=cl.get_editor_property("body_setup")
+    if bs is None:
+        cl.set_editor_property("body_setup",unreal.BodySetup()); bs=cl.get_editor_property("body_setup")
+    bs.set_editor_property("collision_trace_flag",unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+    unreal.EditorAssetLibrary.save_asset(dst)
+    m("clone created %s"%dst)
+clone=unreal.load_asset(dst)
+fixed=0
+for a in eas.get_all_level_actors():
+    if "TeamDoor" not in a.get_class().get_name(): continue
+    for c in a.get_components_by_class(unreal.StaticMeshComponent):
+        if c.get_name()=="SM_Door":
+            c.set_editor_property("static_mesh",clone)
+            fixed+=1
+            m("DOOR PANEL %s.SM_Door -> %s"%(a.get_actor_label(),dst))
+m("door panels fixed=%d"%fixed)
+ok=unreal.EditorLoadingAndSavingUtils.save_map(world,PKG)
+m("save_map=%s"%ok); m("done")

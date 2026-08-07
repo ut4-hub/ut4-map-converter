@@ -1,0 +1,202 @@
+"""collision_localize.py - make client-side collision REAL for base-pak meshes.
+
+THE SKEW THIS FIXES: the shipped client resolves stock packages from the BASE
+pak, not from the editor tree.  Editing collision flags on a stock mesh in the
+editor tree therefore NEVER reaches the client (the map pak only ships closure
+packages absent from the base pak).  Any stock mesh that was cooked into the
+base pak with zero simple-collision prims and a default trace flag is
+PASS-THROUGH for pawns in the client (sweeps see nothing), even though editor
+raycast QA - and editor sweeps against a locally-CAS-mutated tree - pass.
+
+THE FIX (self-contained, no base-pak overrides, no shared-tree mutation):
+for each such mesh used by a plain StaticMeshActor in the map, DUPLICATE the
+mesh into the map-pak namespace (/Game/RecoveredMaps/CollFix/<Name>), set
+complex-as-simple on the CLONE, and repoint the map's components at it.  The
+clone always ships in the map pak; the base pak is untouched; other maps are
+unaffected.  Clones are shared across maps (same name = same fixed asset).
+
+AUTHENTICITY RULE: if the original 4.15 community pak carries a cooked copy of
+the mesh (dumppkg JSON in MAPPORT_TRUTH_DIR) and that copy shows NO collision
+(no simple prims, default trace flag), the original game let players pass
+through it - we honor that and DON'T clone, except for meshes whose name marks
+them as walk-critical (stairs/ramp/floor/walk/platform).  Meshes not carried by
+the community pak are 4.15 BASE-GAME assets: those were solid in the original
+game (their collision was lost in the 4.15->5.8 content migration), so they
+get cloned.
+
+Also reports render-bounds sanity (NaN detection) for every map-pak-shipped
+mesh - NaN bounds break culling AND Chaos trimesh cooking (= more silent
+pass-through), and only surface as LogStaticMesh warnings at load.
+
+env:
+  MAPPORT_OUTPKG            /Game/RecoveredMaps/<Map>
+  MAPPORT_BASEPAK_LIST      basepak-mac.list (client base-pak file list)
+  MAPPORT_TRUTH_DIR         dumppkg JSON dir from the ORIGINAL 4.15 pak ("" ok)
+  MAPPORT_COLLFIX_CREATED   out: list of clone packages created/used
+  MAPPORT_STATUS            status file
+"""
+import unreal, os, json, math
+
+PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
+BASEPAK = os.environ.get("MAPPORT_BASEPAK_LIST", "/mnt/vms/work-mapport/basepak-mac.list")
+TRUTH = os.environ.get("MAPPORT_TRUTH_DIR", "")
+CREATED_OUT = os.environ.get("MAPPORT_COLLFIX_CREATED", "")
+SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/collision_localize.txt")
+CLONE_ROOT = "/Game/RecoveredMaps/CollFix"
+WALK_CRITICAL = ("stair", "ramp", "step", "floor", "walk", "platform", "bridge")
+
+open(SF, "w").close()
+def m(s):
+    open(SF, "a").write(str(s) + "\n"); unreal.log("CLOC: " + str(s))
+
+basepak = set()
+for L in open(BASEPAK):
+    L = L.strip()
+    if L.startswith("UnrealTournament/Content/") and L.endswith(".uasset"):
+        basepak.add("/Game/" + L[len("UnrealTournament/Content/"):-len(".uasset")])
+m("basepak packages=%d" % len(basepak))
+
+def truth_415(pkg_path):
+    """None = not carried by the community pak (base-game asset).
+    True = 4.15 copy had real collision.  False = authentic no-collision."""
+    if not TRUTH:
+        return None
+    rel = pkg_path[len("/Game/"):] if pkg_path.startswith("/Game/") else pkg_path
+    f = os.path.join(TRUTH, rel.replace("/", "_") + ".json")
+    if not os.path.exists(f):
+        return None
+    try:
+        d = json.load(open(f))
+    except Exception:
+        return None
+    for e in d:
+        if e.get("Type") == "BodySetup":
+            p = e.get("Properties", {}) or {}
+            flag = str(p.get("CollisionTraceFlag", ""))
+            ag = p.get("AggGeom", {}) or {}
+            prims = sum(len(ag.get(k, []) or []) for k in
+                        ("ConvexElems", "BoxElems", "SphereElems", "SphylElems"))
+            if prims > 0 or "ComplexAsSimple" in flag:
+                return True
+    return False
+
+def prim_count(sm):
+    bs = sm.get_editor_property("body_setup")
+    if not bs:
+        return 0
+    tot = 0
+    try:
+        agg = bs.get_editor_property("agg_geom")
+        for p in ("convex_elems", "box_elems", "sphere_elems", "sphyl_elems", "tapered_capsule_elems"):
+            try:
+                tot += len(agg.get_editor_property(p))
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return tot
+
+world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+actors = eas.get_all_level_actors()
+m("loaded %s actors=%d" % (PKG, len(actors)))
+
+# ---- render-bounds sanity for every mesh the MAP PAK ships ------------------
+nan_meshes = []
+seen = set()
+for a in actors:
+    for c in a.get_components_by_class(unreal.StaticMeshComponent):
+        sm = c.get_editor_property("static_mesh")
+        if not sm:
+            continue
+        path = sm.get_path_name().split(".")[0]
+        if path in seen:
+            continue
+        seen.add(path)
+        if path in basepak:
+            continue  # base-pak copy is what ships; tree state irrelevant
+        try:
+            b = sm.get_bounds()
+            vals = [b.origin.x, b.origin.y, b.origin.z,
+                    b.box_extent.x, b.box_extent.y, b.box_extent.z]
+            bad = any((not math.isfinite(v)) for v in vals)
+        except Exception as ex:
+            bad = True
+        nv = 0
+        try:
+            nv = sm.get_num_vertices(0)
+        except Exception:
+            pass
+        if bad:
+            nan_meshes.append(path)
+            m("NAN-BOUNDS %s verts=%d" % (path, nv))
+m("nan-bounds map-pak meshes=%d" % len(nan_meshes))
+
+# ---- clone + CAS + repoint --------------------------------------------------
+CAS = unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE
+clones = {}       # orig pkg -> clone pkg
+skipped_auth = []
+created = []
+
+def clone_for(orig_pkg, sm):
+    if orig_pkg in clones:
+        return clones[orig_pkg]
+    name = orig_pkg.rsplit("/", 1)[-1]
+    clone_pkg = CLONE_ROOT + "/" + name
+    if unreal.EditorAssetLibrary.does_asset_exist(clone_pkg):
+        cl = unreal.EditorAssetLibrary.load_asset(clone_pkg)
+    else:
+        cl = unreal.EditorAssetLibrary.duplicate_asset(orig_pkg, clone_pkg)
+        if cl is None:
+            m("CLONE-FAIL %s" % orig_pkg)
+            return None
+    bs = cl.get_editor_property("body_setup")
+    if bs is None:
+        cl.set_editor_property("body_setup", unreal.BodySetup())
+        bs = cl.get_editor_property("body_setup")
+    bs.set_editor_property("collision_trace_flag", CAS)
+    unreal.EditorAssetLibrary.save_asset(clone_pkg)
+    clones[orig_pkg] = clone_pkg
+    created.append(clone_pkg)
+    return clone_pkg
+
+repointed = 0
+for a in actors:
+    if a.get_class().get_name() != "StaticMeshActor":
+        continue  # never touch gameplay BP components (pickup bases etc.)
+    for c in a.get_components_by_class(unreal.StaticMeshComponent):
+        sm = c.get_editor_property("static_mesh")
+        if not sm:
+            continue
+        path = sm.get_path_name().split(".")[0]
+        if path.startswith(CLONE_ROOT):
+            continue  # already localized
+        if path not in basepak:
+            continue  # ships via map pak from the tree - tree CAS is effective
+        if prim_count(sm) > 0:
+            continue  # base-pak copy has authored simple collision - fine
+        t = truth_415(path)
+        name = path.rsplit("/", 1)[-1].lower()
+        critical = any(k in name for k in WALK_CRITICAL)
+        if t is False and not critical:
+            if path not in skipped_auth:
+                skipped_auth.append(path)
+            continue  # authentic no-collision deco in the original game
+        cp = clone_for(path, sm)
+        if not cp:
+            continue
+        cl = unreal.EditorAssetLibrary.load_asset(cp)
+        c.set_editor_property("static_mesh", cl)
+        repointed += 1
+
+m("clones=%d repointed_components=%d" % (len(clones), repointed))
+for o, c in sorted(clones.items()):
+    m("LOCALIZED %s -> %s" % (o, c))
+for p in skipped_auth:
+    m("AUTHENTIC-NOCOLL (kept pass-through, matches original 4.15) %s" % p)
+
+unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+if CREATED_OUT:
+    open(CREATED_OUT, "w").write("\n".join(sorted(set(created))) + ("\n" if created else ""))
+m("saved map; collfix packages=%d" % len(set(created)))
+m("done")

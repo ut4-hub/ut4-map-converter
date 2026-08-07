@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# recook_mac.sh <MapName>
+#
+# Repeatable per-map Mac recook for the UT4 UE5.8 map-reconstruction pipeline.
+# Replaces the old hand-listed pak: this syncs the reconstructed umap AND the
+# recovered source-pak assets (the custom meshes/materials that fill the black
+# holes) from nixtop into the Mac content tree, iteratively cooks, builds the pak
+# from the FULL recursive dependency closure (every closure package not already
+# in the shipped base pak), swaps it into the staged client, and re-signs
+# unsandboxed.  Idempotent; safe to re-run.
+#
+# Prereqs (produced by nixtop `convert_map.sh <Map>`):
+#   nixtop:/mnt/vms/recovered/<Map>/            umap + SM_<Map>_* meshes
+#   nixtop:/mnt/vms/work-mapport/<Map>-closure.txt          recursive closure
+#   nixtop:/mnt/vms/work-mapport/<Map>-recovered-created.txt recovered pkg list
+set -euo pipefail
+MAP="${1:?usage: recook_mac.sh <MapName>}"
+
+NIX=nixtop
+NIX_W=/mnt/vms/work-mapport
+NIX_CONTENT=/home/lucaspick/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content
+NIX_RECOVERED=/mnt/vms/recovered/$MAP
+
+MAC_ROOT=/Volumes/UE58/UnrealEngine
+MAC_CONTENT=$MAC_ROOT/UnrealTournament/Content
+EDITOR=$MAC_ROOT/UnrealTournament/Binaries/Mac/UnrealTournamentEditor.app/Contents/MacOS/UnrealTournamentEditor
+UPROJECT=$MAC_ROOT/UnrealTournament/UnrealTournament.uproject
+UNREALPAK=$MAC_ROOT/Engine/Binaries/Mac/UnrealPak.app/Contents/MacOS/UnrealPak
+COOKED_ROOT=$MAC_ROOT/UnrealTournament/Saved/Cooked/Mac
+STAGED_APP=$MAC_ROOT/UnrealTournament/Saved/StagedBuilds/Mac/UnrealTournament.app
+PAK_DEST=$STAGED_APP/Contents/UE/UnrealTournament/Content/Paks/$MAP-Recovered-MacNoEditor.pak
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ENTITLEMENTS=$HERE/unsandboxed.entitlements
+MAKEPAKLIST=$HERE/mac_make_paklist.py
+WORK=$HERE/work-$MAP; mkdir -p "$WORK"
+
+echo "### recook_mac $MAP"
+[ -d /Volumes/UE58Mac ] || { echo "FATAL: /Volumes/UE58Mac not mounted (cook silent-purge risk)"; exit 2; }
+
+echo "### [1/6] sync reconstructed map (umap + SM_${MAP//-/_}_*) nixtop -> Mac"
+mkdir -p "$MAC_CONTENT/RecoveredMaps"
+rsync -a "$NIX:$NIX_RECOVERED/$MAP.umap" "$MAC_CONTENT/RecoveredMaps/"
+rsync -a "$NIX:$NIX_RECOVERED/SM_${MAP//-/_}_"'*'".uasset" "$MAC_CONTENT/RecoveredMaps/"
+
+echo "### [2/6] sync every closure /Game package missing from the Mac tree -> Mac"
+# Generic + robust: the recovered custom meshes/materials AND any editor-tree /
+# base-pak skew live only in the nixtop content tree.  Any closure package absent
+# from the Mac content tree would fail to cook, so sync exactly those.  (Almost
+# all closure packages are stock and already present; only the recovered ~dozen
+# custom packages copy.)
+scp -q "$NIX:$NIX_W/$MAP-closure.txt" "$WORK/closure.txt"
+: > "$WORK/synced.txt"
+SYNC_N=0
+while IFS= read -r pkg; do
+  case "$pkg" in /Game/*) rel="${pkg#/Game/}" ;; *) continue ;; esac
+  [ -f "$MAC_CONTENT/$rel.uasset" ] && continue
+  mkdir -p "$MAC_CONTENT/$(dirname "$rel")"
+  got=0
+  for ext in uasset uexp ubulk; do
+    rsync -a "$NIX:$NIX_CONTENT/$rel.$ext" "$MAC_CONTENT/$rel.$ext" 2>/dev/null && got=1 || true
+  done
+  [ "$got" = 1 ] && { SYNC_N=$((SYNC_N+1)); echo "$pkg" >> "$WORK/synced.txt"; echo "  + $pkg"; }
+done < "$WORK/closure.txt"
+echo "  synced $SYNC_N packages absent from the Mac tree"
+
+# force-sync packages the reconstruction MODIFIED in place (collision flags,
+# recovered geometry, material edits) — these already exist on the Mac tree so
+# the missing-only pass above skips them, but their content changed on nixtop.
+FORCE_N=0
+for manifest in "$MAP-collision-modified.txt" "$MAP-recovered-created.txt" "$MAP-material-modified.txt" "$MAP-collfix-created.txt"; do
+  scp -q "$NIX:$NIX_W/$manifest" "$WORK/force.txt" 2>/dev/null || continue
+  while IFS= read -r pkg; do
+    case "$pkg" in /Game/*) rel="${pkg#/Game/}" ;; *) continue ;; esac
+    mkdir -p "$MAC_CONTENT/$(dirname "$rel")"
+    for ext in uasset uexp ubulk; do
+      rsync -a "$NIX:$NIX_CONTENT/$rel.$ext" "$MAC_CONTENT/$rel.$ext" 2>/dev/null || true
+    done
+    FORCE_N=$((FORCE_N+1))
+  done < "$WORK/force.txt"
+done
+echo "  force-synced $FORCE_N modified packages"
+
+echo "### [3/6] iterative Mac cook of /Game/RecoveredMaps/$MAP + recovered packages"
+# -iterate reuses the full base Mac cook (fast).  The recovered/synced packages
+# are NEWLY referenced, and the iterative cooker drops newly-referenced deps
+# ("Content is missing from cook / LegacyIterativeCook"), so cook them EXPLICITLY
+# as additional targets alongside the map.
+COOK_TARGETS="/Game/RecoveredMaps/$MAP"
+while IFS= read -r p; do [ -n "$p" ] && COOK_TARGETS="$COOK_TARGETS+$p"; done < "$WORK/synced.txt"
+"$EDITOR" "$UPROJECT" -run=Cook -TargetPlatform=Mac \
+  -Map="$COOK_TARGETS" -iterate -unattended -nullrhi -stdout \
+  > "$WORK/cook.log" 2>&1 || echo "  (cook returned nonzero; verifying output)"
+# self-heal: if any package is still 'missing from cook', force-cook those too
+MISSING=$(grep -oE "Target package: /Game/[A-Za-z0-9_/.-]+" "$WORK/cook.log" 2>/dev/null | awk '{print $3}' | sort -u || true)
+if [ -n "$MISSING" ]; then
+  echo "  second pass: force-cooking still-missing packages"
+  CT2="/Game/RecoveredMaps/$MAP"; for p in $MISSING; do CT2="$CT2+$p"; done
+  "$EDITOR" "$UPROJECT" -run=Cook -TargetPlatform=Mac -Map="$CT2" -iterate \
+    -unattended -nullrhi -stdout > "$WORK/cook2.log" 2>&1 || true
+fi
+COOKED_UMAP=$COOKED_ROOT/UnrealTournament/Content/RecoveredMaps/$MAP.umap
+[ -f "$COOKED_UMAP" ] || { echo "FATAL: cooked umap missing $COOKED_UMAP"; tail -30 "$WORK/cook.log"; exit 3; }
+echo "  cooked umap: $(ls -la "$COOKED_UMAP" | awk '{print $5}') bytes"
+
+echo "### [4/6] build pak list from recursive closure (packages not in base pak)"
+scp -q "$NIX:$NIX_W/$MAP-closure.txt" "$WORK/closure.txt"
+scp -q "$NIX:$NIX_W/basepak-mac.list" "$WORK/basepak-mac.list"
+python3 "$MAKEPAKLIST" "$MAP" "$WORK/closure.txt" "$WORK/basepak-mac.list" "$COOKED_ROOT" "$WORK/paklist.txt"
+
+echo "### [5/6] UnrealPak -> staged client"
+rm -f "$PAK_DEST"
+"$UNREALPAK" "$PAK_DEST" -create="$WORK/paklist.txt" > "$WORK/unrealpak.log" 2>&1 || { echo "FATAL: UnrealPak failed"; tail -20 "$WORK/unrealpak.log"; exit 4; }
+echo "  pak: $(ls -la "$PAK_DEST" | awk '{print $5}') bytes"
+
+echo "### [5b] UT custom-content compatibility guard (UTGameEngine::CheckVersionOfPakFile)"
+# UT's client validates every pak in Content/Paks not named UnrealTournament-*/Engine-*:
+# it chops the base filename at the LAST DASH and compares <dashless>-version.txt to the
+# build's network version; a pak with NO version file is accepted (itpick port), but a pak
+# whose base filename has NO DASH never reaches that branch (DashPosition==-1) and is
+# REJECTED: unmounted + "Could Not Load Custom Content" dialog (UTGameEngine.cpp:689,
+# UTGameInstance.cpp:304).  So every pak we ship MUST contain a dash in its basename
+# (a trailing _P.pak suffix is fine and keeps patch-override priority, +100 pak order).
+PAKS_DIR="$(dirname "$PAK_DEST")"
+# migrate the legacy dashless collision-fix pak if a stale one is ever present
+if [ -f "$PAKS_DIR/UT4CollisionFixes_P.pak" ]; then
+  echo "  renaming legacy UT4CollisionFixes_P.pak -> UT4CollisionFixes-Mac_P.pak (dashless = rejected by client)"
+  rm -f "$PAKS_DIR/UT4CollisionFixes-Mac_P.pak"
+  mv "$PAKS_DIR/UT4CollisionFixes_P.pak" "$PAKS_DIR/UT4CollisionFixes-Mac_P.pak"
+fi
+# ensure the door-collision patch pak is deployed (base-pak SM_SecurityDoor ships prim-less;
+# only a _P patch pak can override the base pak -- map paks have LOWER pak order than base)
+if [ ! -f "$PAKS_DIR/UT4CollisionFixes-Mac_P.pak" ] && [ -f "$HERE/UT4CollisionFixes-Mac_P.pak" ]; then
+  cp "$HERE/UT4CollisionFixes-Mac_P.pak" "$PAKS_DIR/UT4CollisionFixes-Mac_P.pak"
+  echo "  deployed UT4CollisionFixes-Mac_P.pak (door-panel collision override)"
+fi
+GUARD_FAIL=0
+for pak in "$PAKS_DIR"/*.pak; do
+  base="$(basename "$pak" .pak)"
+  case "$base" in
+    UnrealTournament-*|Engine-*) continue ;;    # treated as stock, always accepted
+    *-*) ;;                                      # has a dash: reaches the accept branch
+    *) echo "  FAIL: $base.pak has NO dash in its name -> client will UNMOUNT it + show 'Could Not Load Custom Content'"; GUARD_FAIL=1 ;;
+  esac
+  # a stale <dashless>-version.txt from an older build would force a version compare and reject
+  dashless="${base%-*}"
+  vf="$STAGED_APP/Contents/UE/UnrealTournament/$dashless-version.txt"
+  if [ -f "$vf" ]; then
+    echo "  WARN: $vf exists; it must match the client network version or $base.pak is rejected"
+  fi
+done
+[ "$GUARD_FAIL" = 0 ] || { echo "FATAL: pak naming fails UT custom-content check"; exit 5; }
+echo "  compat guard OK: all paks pass CheckVersionOfPakFile naming rules"
+
+echo "### [6/6] re-sign staged app UNSANDBOXED (com.itpick.UnrealTournament58) ~2min"
+codesign --force --deep --sign - --identifier com.itpick.UnrealTournament58 \
+  --entitlements "$ENTITLEMENTS" "$STAGED_APP"
+echo "  verify:"
+codesign -d --entitlements - "$STAGED_APP" 2>/dev/null | grep -iE "app-sandbox|identifier" || true
+codesign -dvv "$STAGED_APP" 2>&1 | grep -iE "^Identifier|^Signature" || true
+echo "### recook_mac DONE: $MAP  (pak=$PAK_DEST)"

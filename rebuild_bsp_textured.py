@@ -1,0 +1,244 @@
+"""TEXTURED world-shell rebuild for the UT4 map-reconstruction batch.
+
+Rebuilds the world-BSP collision StaticMesh with PER-SURFACE MATERIALS and the
+original BSP UVs (both fully present in the CUE4Parse dump: Surfs[].Material +
+per-vertex TexCoord), replacing the flat single-material grey shell. Also keeps
+the out-of-world z-filter. Material resolution, generic:
+  1. by name against the shipped base-pak listing (stock materials)
+  2. by name against extra project dirs (MAPPORT_MATERIAL_DIRS, e.g. the RK set
+     that gets cooked into the map pak via the dependency-closure step)
+  3. fallback: MAPPORT_BSP_MATERIAL (default grey)
+
+env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_BASEPAK_LIST, MAPPORT_WORLD_MIN_Z,
+     MAPPORT_MATERIAL_DIRS (colon-separated /Game dirs), MAPPORT_STATUS
+"""
+import unreal, os, json, re, math
+
+def _finite_pos(p):
+    try:
+        return math.isfinite(float(p[0])) and math.isfinite(float(p[1])) and math.isfinite(float(p[2]))
+    except Exception:
+        return False
+
+PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
+JSON_IN = os.environ["MAPPORT_JSON"]
+BASEPAK = os.environ.get("MAPPORT_BASEPAK_LIST", "/mnt/vms/work-mapport/basepak-mac.list")
+_min_z_env = os.environ.get("MAPPORT_WORLD_MIN_Z")
+MIN_Z = float(_min_z_env) if _min_z_env not in (None, "") else None  # dynamic below
+MAT_DIRS = [p for p in os.environ.get(
+    "MAPPORT_MATERIAL_DIRS",
+    "/Game/RestrictedAssets/Environments/Liandri/Materials/RK").split(":") if p]
+FALLBACK = os.environ.get("MAPPORT_BSP_MATERIAL",
+                          "/Game/RestrictedAssets/Environments/ShellResources/Materials/Ancient/M_Shell_Anc_DesertWall_A")
+SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/bsp_textured_status.txt")
+COLL_DIR = PKG.rsplit("/", 1)[0]
+MESH_NAME = "SM_%s_Collision" % PKG.rsplit("/", 1)[1].replace("-", "_")
+open(SF, "w").close()
+def m(s):
+    with open(SF, "a") as f:
+        f.write(str(s) + "\n"); f.flush()
+    unreal.log("BSPTEX: " + str(s))
+
+# --- material name -> package path index ---
+name_index = {}
+for line in open(BASEPAK, encoding="utf-8", errors="replace"):
+    line = line.strip()
+    if not line.endswith(".uasset"):
+        continue
+    base = line.rsplit("/", 1)[1][:-len(".uasset")]
+    if line.startswith("UnrealTournament/Content/"):
+        name_index.setdefault(base, "/Game/" + line[len("UnrealTournament/Content/"):-len(".uasset")])
+    elif line.startswith("Engine/Content/"):
+        name_index.setdefault(base, "/Engine/" + line[len("Engine/Content/"):-len(".uasset")])
+for d in MAT_DIRS:
+    try:
+        for ap in unreal.EditorAssetLibrary.list_assets(d, recursive=True, include_folder=False):
+            pkg_path = str(ap).split(".")[0]
+            name_index.setdefault(pkg_path.rsplit("/", 1)[1], pkg_path)
+    except Exception as ex:
+        m("list_assets %s failed %r" % (d, ex))
+
+def resolve(mat_ref):
+    name = None
+    if isinstance(mat_ref, dict):
+        mm = re.search(r"'([^.']+)'$", mat_ref.get("ObjectName", ""))
+        if mm:
+            name = mm.group(1)
+    path = name_index.get(name) if name else None
+    return name or "None", path or FALLBACK
+
+# --- parse model ---
+exports = json.load(open(JSON_IN, encoding="utf-8"))
+wm = None
+for e in exports:
+    if e.get("Type") == "Model" and (e.get("VertexBuffer") or {}).get("Vertices"):
+        if wm is None or len(e["VertexBuffer"]["Vertices"]) > len(wm["VertexBuffer"]["Vertices"]):
+            wm = e
+verts = wm["VertexBuffer"]["Vertices"]
+# dynamic floor cutoff: keep ALL real BSP floors (multi-level maps have courtyard
+# / lower floors below z=100; the old fixed MIN_Z=100 deleted them = "missing
+# floor in the middle").  Only ever drop polys below the lowest BSP vertex.
+if MIN_Z is None:
+    _bmz = min((v["Position"]["Z"] for v in verts), default=0.0)
+    MIN_Z = _bmz - 100.0
+surfs = wm["Surfs"]
+by_mat = {}     # material path -> list of polys [(pos, uv), ...]
+off = 0
+dropped = 0
+for nd in wm["Nodes"]:
+    n = nd["NumVertices"]
+    if n >= 3:
+        poly = []
+        for i in range(n):
+            v = verts[off + i]
+            p = v["Position"]
+            uv = v.get("TexCoord") or {}
+            poly.append(((p["X"], p["Y"], p["Z"]), (uv.get("X", 0.0), uv.get("Y", 0.0))))
+        if max(p[0][2] for p in poly) < MIN_Z:
+            dropped += 1
+        else:
+            _, mpath = resolve(surfs[nd["iSurf"]].get("Material") if 0 <= nd["iSurf"] < len(surfs) else None)
+            by_mat.setdefault(mpath, []).append(poly)
+    off += n
+m("materials used=%d dropped-below-z=%d polys=%d" %
+  (len(by_mat), dropped, sum(len(v) for v in by_mat.values())))
+for mp, pl in sorted(by_mat.items(), key=lambda kv: -len(kv[1])):
+    m("  %4d  %s" % (len(pl), mp))
+
+# --- rebuild as ONE MESH PER MATERIAL + per-actor override materials ---
+# (post-build material-slot arrays do NOT survive the cook -> invisible shell;
+#  component override materials are the path proven to ship correctly)
+world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+at = unreal.AssetToolsHelpers.get_asset_tools()
+eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+
+# --- STAIR-DECONFLICT: the original BSP contains interior/back-facing core
+# faces UNDER the placed stair meshes (CSG ramp cores).  Double-siding the
+# shell turns those into solid INVISIBLE ramps floating above the treads ->
+# the player hovers walking the stairs (worst going down).  Drop floor-like
+# BSP polys whose centroid lies inside a stair actor footprint in the band
+# [stair_bottom+20 .. stair_top+170].  (The stair meshes carry exact per-tread
+# complex-as-simple collision; the BSP core there is never a legit floor.)
+STAIR_SLICES = []
+if os.environ.get("MAPPORT_STAIR_DECONFLICT", "1") == "1":
+    _keys = ("stairs", "stair", "ramp", "step")
+    for _a in eas.get_all_level_actors():
+        for _c in _a.get_components_by_class(unreal.StaticMeshComponent):
+            _sm = _c.get_editor_property("static_mesh")
+            if not _sm:
+                continue
+            _n = _sm.get_path_name().split("/")[-1].lower()
+            if not any(k in _n for k in _keys):
+                continue
+            _o, _e, _r = unreal.SystemLibrary.get_component_bounds(_c)
+            STAIR_SLICES.append((_o.x - _e.x + 20, _o.x + _e.x - 20,
+                                 _o.y - _e.y + 20, _o.y + _e.y - 20,
+                                 _o.z - _e.z + 20, _o.z + _e.z + 170))
+    m("STAIR-DECONFLICT slices=%d" % len(STAIR_SLICES))
+
+def _poly_in_stair_slice(poly):
+    if not STAIR_SLICES or len(poly) < 3:
+        return False
+    n = len(poly)
+    cx = sum(p[0][0] for p in poly) / n
+    cy = sum(p[0][1] for p in poly) / n
+    cz = sum(p[0][2] for p in poly) / n
+    hit = None
+    for (x0, x1, y0, y1, z0, z1) in STAIR_SLICES:
+        if x0 <= cx <= x1 and y0 <= cy <= y1 and z0 <= cz <= z1:
+            hit = True; break
+    if not hit:
+        return False
+    # floor-like only (walls flanking the stairs must survive)
+    ax, ay, az = poly[0][0]; bx, by, bz = poly[1][0]; cx2, cy2, cz2 = poly[2][0]
+    ux, uy, uz = bx - ax, by - ay, bz - az
+    vx, vy, vz = cx2 - ax, cy2 - ay, cz2 - az
+    nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+    import math as _math
+    ln = _math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+    return abs(nz / ln) > 0.35
+
+def build_bucket_mesh(name, polys):
+    full = COLL_DIR + "/" + name
+    if unreal.EditorAssetLibrary.does_asset_exist(full):
+        unreal.EditorAssetLibrary.delete_asset(full)
+    sm = at.create_asset(name, COLL_DIR, unreal.StaticMesh, None)
+    desc = sm.create_static_mesh_description()
+    grp = desc.create_polygon_group()
+    ntris = 0
+    skipped = 0
+    for poly in polys:
+        # drop any polygon carrying a NaN/inf vertex -> otherwise a single bad
+        # coord makes the whole mesh's serialized Bounds NaN, which breaks
+        # collision registration (fall-through) AND render culling at runtime
+        if not all(_finite_pos(pos) for (pos, uv) in poly):
+            skipped += 1
+            continue
+        if _poly_in_stair_slice(poly):
+            skipped += 1
+            continue
+        vids = []
+        for (pos, uv) in poly:
+            vid = desc.create_vertex()
+            desc.set_vertex_position(vid, unreal.Vector(*pos))
+            vids.append((vid, uv))
+        for k in range(1, len(vids) - 1):
+            # source BSP faces have inconsistent winding (whole room floors were
+            # backface-culled -> starfield void); emit BOTH windings. Coplanar
+            # reversed copies cannot z-fight: culling picks exactly one per side.
+            for order in ((vids[0], vids[k], vids[k + 1]), (vids[0], vids[k + 1], vids[k])):
+                tri = []
+                for (vid, uv) in order:
+                    vi = desc.create_vertex_instance(vid)
+                    try:
+                        desc.set_vertex_instance_uv(vi, unreal.Vector2D(uv[0], uv[1]), 0)
+                    except Exception:
+                        pass
+                    tri.append(vi)
+                desc.create_triangle(grp, tri)
+                ntris += 1
+    sm.build_from_static_mesh_descriptions([desc])
+    bs = sm.get_editor_property("body_setup")
+    if bs is None:
+        sm.set_editor_property("body_setup", unreal.BodySetup())
+        bs = sm.get_editor_property("body_setup")
+    bs.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+    unreal.EditorAssetLibrary.save_asset(full)
+    return sm, ntris
+
+# remove the old single shell actor + old split actors (idempotent reruns)
+for a in list(eas.get_all_level_actors()):
+    if a.get_actor_label() == "COLLISION_WorldBSP" or a.get_actor_label().startswith("COLLISION_BSP_"):
+        eas.destroy_actor(a)
+MAP_BASE = PKG.rsplit("/", 1)[1].replace("-", "_")
+total = 0
+for i, (mpath, polys) in enumerate(sorted(by_mat.items(), key=lambda kv: -len(kv[1]))):
+    name = "SM_%s_BSP_%d" % (MAP_BASE, i)
+    sm, ntris = build_bucket_mesh(name, polys)
+    total += ntris
+    a = eas.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
+    a.set_actor_label("COLLISION_BSP_%d" % i)
+    a.set_mobility(unreal.ComponentMobility.STATIC)
+    c = a.get_editor_property("static_mesh_component")
+    c.set_editor_property("static_mesh", sm)
+    mat = unreal.load_asset(mpath)
+    if mat is None:
+        # resolved name matched a path that does not actually load -> without a
+        # material the surface renders as WorldGridMaterial (checkerboard); use
+        # the sandstone fallback instead so no surface is ever a checkerboard.
+        mat = unreal.load_asset(FALLBACK)
+        m("bucket %d: '%s' failed to load -> FALLBACK %s" % (i, mpath, FALLBACK))
+    if mat:
+        c.set_material(0, mat)
+    m("bucket %d: %s tris=%d mat=%s (loaded=%s)" % (i, name, ntris, mpath, mat is not None))
+m("total tris=%d buckets=%d" % (total, len(by_mat)))
+
+# retire the old single collision mesh asset (superseded by the buckets)
+old = COLL_DIR + "/" + MESH_NAME
+if unreal.EditorAssetLibrary.does_asset_exist(old):
+    unreal.EditorAssetLibrary.delete_asset(old)
+    m("deleted superseded %s" % MESH_NAME)
+
+ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+m("save_map ok=%s" % ok)
+m("done")

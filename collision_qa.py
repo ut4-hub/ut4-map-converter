@@ -1,0 +1,601 @@
+"""collision_qa.py - automated PLAYER-collision coverage QA for reconstructed maps.
+
+Why the old raycast QA lied twice:
+ 1. Pawns move by SWEEPS against SIMPLE collision (convex prims, or the render
+    tri-mesh only under CTF_USE_COMPLEX_AS_SIMPLE).  Line traces with
+    trace_complex=True hit the render tri-mesh.  A mesh with zero simple prims
+    passes a raycast QA while the player falls straight through it.
+ 2. The CLIENT resolves stock packages from the BASE PAK, not the editor tree.
+    Collision flags mutated in the editor tree are invisible to the client, so
+    even editor SWEEPS can pass while the client passes through.
+
+This QA therefore has two parts:
+  A. CLIENT-MODEL census: any mesh used by a plain StaticMeshActor that the
+     client will resolve from the base pak with zero simple prims =
+     CLIENT-PASSTHROUGH defect (fix: collision_localize.py clones it into the
+     map pak).  BP-actor components (pickup bases etc.) are exempt -
+     no-collision there is by design.
+  B. PHYSICAL sweeps: tread-by-tread stair/ramp walk probes + a full-map
+     downward grid, sphere-sweep (player) vs complex line trace (eye).
+     Anywhere the eye sees floor but the sweep finds none = pass-through.
+
+Verdict line:  QA-COLLISION: PASS|FAIL ...
+
+env:
+  MAPPORT_OUTPKG        /Game/RecoveredMaps/<Map>
+  MAPPORT_STATUS        status/output file
+  MAPPORT_BASEPAK_LIST  basepak-mac.list ("" disables the client-model census)
+  MAPPORT_QA_GRID       grid step uu (default 300)
+  MAPPORT_QA_MAXFAIL    allowed physical pass-through cells (default 0)
+"""
+import unreal, os, math, json
+
+PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
+SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/collision_qa.txt")
+BASEPAK_LIST = os.environ.get("MAPPORT_BASEPAK_LIST", "/mnt/vms/work-mapport/basepak-mac.list")
+TRUTH = os.environ.get("MAPPORT_TRUTH_DIR", "")
+WALK_CRITICAL = ("stair", "ramp", "step", "floor", "walk", "platform", "bridge")
+GRID = float(os.environ.get("MAPPORT_QA_GRID", "150"))
+DUMP_JSON = os.environ.get("MAPPORT_JSON", "")
+MAXFAIL = int(os.environ.get("MAPPORT_QA_MAXFAIL", "0"))
+open(SF, "w").close()
+def m(s):
+    open(SF, "a").write(str(s) + "\n"); unreal.log("CQA: " + str(s))
+
+world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+actors = eas.get_all_level_actors()
+m("loaded %s actors=%d" % (PKG, len(actors)))
+
+basepak = set()
+if BASEPAK_LIST and os.path.exists(BASEPAK_LIST):
+    for L in open(BASEPAK_LIST):
+        L = L.strip()
+        if L.startswith("UnrealTournament/Content/") and L.endswith(".uasset"):
+            basepak.add("/Game/" + L[len("UnrealTournament/Content/"):-len(".uasset")])
+m("basepak packages=%d" % len(basepak))
+
+TQ = unreal.TraceTypeQuery.TRACE_TYPE_QUERY1  # Visibility
+PAWN_R = 42.0
+
+def line_complex(start, end):
+    return unreal.SystemLibrary.line_trace_single(
+        world, start, end, TQ, True, [], unreal.DrawDebugTrace.NONE, True)
+
+def sweep_simple(start, end, r=PAWN_R):
+    return unreal.SystemLibrary.sphere_trace_single(
+        world, start, end, r, TQ, False, [], unreal.DrawDebugTrace.NONE, True)
+
+AUTHENTIC_HOVER = ("COLLISION_BlockingVolumes", "COLLISION_BSP_", "COLLISION_Landscape")
+def hover_is_authentic(label):
+    """A pawn 'hovering on nothing' requires an INVISIBLE surface.  WARN (not
+    FAIL) for surfaces that are faithful or visible:
+      - the author's own BlockingVolumes (players walked these exact invisible
+        surfaces in 4.15), the BSP shell (render==collision) and the
+        reconstructed landscape (steep-slope probe offsets);
+      - any actor that is NOT one of our invisible COLLISION_* utility meshes:
+        a visible static mesh's collision matches something the player can
+        see (pillar caps, arches, walls clipped by edge-lane probes).
+    Hard-FAIL only for hover on an unrecognized invisible utility surface
+    (e.g. a misplaced/stale collision helper mesh)."""
+    lb = str(label)
+    if any(lb.startswith(a) for a in AUTHENTIC_HOVER):
+        return True
+    return not lb.startswith("COLLISION_")
+
+def small_sweep_floor(start_xyz, z0, z1):
+    """Hover detector: an r=8 sphere hugs the walkable surface (immune to the
+    slope/step-bridging geometry of the full pawn capsule).  Returns
+    (contact_z, blocking_actor_name) or (None, None)."""
+    x, y = start_xyz
+    h = unreal.SystemLibrary.sphere_trace_single(
+        world, unreal.Vector(x, y, z0), unreal.Vector(x, y, z1), 8.0,
+        TQ, False, [], unreal.DrawDebugTrace.NONE, True)
+    z = hit_z(h)
+    if z is None:
+        return None, None
+    if z >= z0 - 1.0:
+        # initial overlap: the probe START touches an adjacent wall/arch (a
+        # vertical surface within the probe radius of the lane) - that is not
+        # a floor reading, and a pawn is not standing there.
+        return None, None
+    return z - 8.0, hit_actor_name(h)
+
+def sweep_floor_z(h):
+    """Sweep hits report the sphere CENTER in this build (HitResult exposes
+    'location', not 'impact_point') - subtract the probe radius to get the
+    contact/floor height comparable with line-trace impact z."""
+    z = hit_z(h)
+    return None if z is None else z - PAWN_R
+
+def hit_z(h):
+    """Robust impact-z extraction across python HitResult API variants."""
+    if not h:
+        return None
+    for attr in ("impact_point", "location"):
+        try:
+            return getattr(h, attr).z
+        except Exception:
+            pass
+    try:
+        for v in h.to_tuple():
+            if isinstance(v, unreal.Vector):
+                return v.z
+    except Exception:
+        pass
+    return None
+
+def hit_comp_name(h):
+    for attr in ("component", "hit_component"):
+        try:
+            comp = getattr(h, attr)
+            if comp:
+                o = comp.get_outer()
+                return "%s/%s" % (o.get_name() if o else "?", comp.get_name())
+        except Exception:
+            pass
+    return "?"
+
+def hit_actor_name(h):
+    for attr in ("component", "hit_component"):
+        try:
+            comp = getattr(h, attr)
+            if comp:
+                return comp.get_outer().get_name()
+        except Exception:
+            pass
+    try:
+        for v in h.to_tuple():
+            if isinstance(v, unreal.Actor):
+                return v.get_name()
+    except Exception:
+        pass
+    return "?"
+
+def comp_bounds(c):
+    origin, extent, radius = unreal.SystemLibrary.get_component_bounds(c)
+    return origin, extent
+
+def prim_count(sm):
+    bs = sm.get_editor_property("body_setup")
+    if not bs:
+        return 0
+    tot = 0
+    try:
+        agg = bs.get_editor_property("agg_geom")
+        for p in ("convex_elems", "box_elems", "sphere_elems", "sphyl_elems", "tapered_capsule_elems"):
+            try:
+                tot += len(agg.get_editor_property(p))
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return tot
+
+def truth_415_nocoll(pkg_path):
+    """True if the ORIGINAL 4.15 community pak carried this mesh with NO
+    collision (authentic pass-through - allowed unless walk-critical)."""
+    if not TRUTH:
+        return False
+    rel = pkg_path[len("/Game/"):] if pkg_path.startswith("/Game/") else pkg_path
+    f = os.path.join(TRUTH, rel.replace("/", "_") + ".json")
+    if not os.path.exists(f):
+        return False
+    try:
+        d = json.load(open(f))
+    except Exception:
+        return False
+    for e in d:
+        if e.get("Type") == "BodySetup":
+            pp = e.get("Properties", {}) or {}
+            flag = str(pp.get("CollisionTraceFlag", ""))
+            ag = pp.get("AggGeom", {}) or {}
+            prims = sum(len(ag.get(k, []) or []) for k in
+                        ("ConvexElems", "BoxElems", "SphereElems", "SphylElems"))
+            if prims > 0 or "ComplexAsSimple" in flag:
+                return False
+    name = pkg_path.rsplit("/", 1)[-1].lower()
+    if any(k in name for k in WALK_CRITICAL):
+        return False
+    return True
+
+# ---------------- A. client-model census ------------------------------------
+comp_rows = []          # (label, mesh_path, comp, is_plain_sma)
+client_bad = {}         # mesh_path -> [labels]
+client_authentic = {}   # authentic no-collision in the ORIGINAL game - allowed
+for a in actors:
+    label = a.get_actor_label()
+    plain = (a.get_class().get_name() == "StaticMeshActor")
+    for c in a.get_components_by_class(unreal.StaticMeshComponent):
+        sm = c.get_editor_property("static_mesh")
+        if not sm:
+            continue
+        path = sm.get_path_name().split(".")[0]
+        comp_rows.append((label, path, c, plain))
+        if plain and basepak and path in basepak and prim_count(sm) == 0:
+            if truth_415_nocoll(path):
+                client_authentic.setdefault(path, []).append(label)
+            else:
+                client_bad.setdefault(path, []).append(label)
+for p, ls in sorted(client_bad.items()):
+    m("CLIENT-PASSTHROUGH %-70s placements=%d e.g. %s" % (p, len(ls), ",".join(ls[:3])))
+for p, ls in sorted(client_authentic.items()):
+    m("CLIENT-AUTHENTIC-NOCOLL (allowed, matches original 4.15) %-52s placements=%d" % (p, len(ls)))
+m("CLIENT-MODEL: passthrough meshes on StaticMeshActors=%d (authentic-nocoll allowed=%d)"
+  % (len(client_bad), len(client_authentic)))
+
+# ---------------- B1. stair/ramp walk probes ---------------------------------
+def run_probes():
+
+    name2label = {}
+    for a in actors:
+        name2label[a.get_name()] = a.get_actor_label()
+    STAIRY = ("stairs", "stair", "ramp", "step")
+    stair_comps = [(l, p, c) for (l, p, c, plain) in comp_rows
+                   if any(k in p.lower().rsplit("/", 1)[-1] for k in STAIRY)
+                   or any(k in l.lower() for k in STAIRY)]
+    m("STAIR-WALK actors=%d" % len(stair_comps))
+    stair_fail = []
+    for label, path, c in stair_comps:
+        o, e = comp_bounds(c)
+        if e.x >= e.y:
+            ax, ay, half = 1.0, 0.0, e.x
+        else:
+            ax, ay, half = 0.0, 1.0, e.y
+        top = o.z + e.z; bot = o.z - e.z
+        N = 9
+        bad_treads = []
+        line_hits = 0
+        for i in range(N):
+            t = -1.0 + 2.0 * i / (N - 1)
+            px = o.x + ax * half * t * 0.92
+            py = o.y + ay * half * t * 0.92
+            s = unreal.Vector(px, py, top + 150.0)
+            eend = unreal.Vector(px, py, bot - 400.0)
+            lh = line_complex(s, eend)
+            lz = hit_z(lh)
+            if lz is None:
+                continue
+            line_hits += 1
+            if lz < bot - 50:
+                continue
+            sh = sweep_simple(s, eend)
+            sz = sweep_floor_z(sh)
+            if sz is None or sz < lz - 120:
+                bad_treads.append((px, py, lz, sz, "FALL", ""))
+            else:
+                hz, hwho = small_sweep_floor((px, py), lz + 120.0, lz - 50.0)
+                if hz is not None and hz > lz + 35.0:
+                    bad_treads.append((px, py, lz, hz, "HOVER", hwho))
+        # A stair the player floats over is BROKEN no matter WHOSE surface
+        # causes it (author BV, BSP core, anything): the user feels the hover.
+        # Any tread hover >35uu is a HARD failure - no authenticity exemption
+        # on stairs.  (The user caught exactly this on the mid staircase while
+        # the WARN classification masked it.)
+        hard = bad_treads
+        ok = "OK" if not bad_treads else "FAIL"
+        if hard:
+            stair_fail.append((label, path, hard))
+        m("STAIR %-4s %-30s %-26s z[%.0f..%.0f] line_hits=%d treads_bad=%d/%d"
+          % (ok, label, path.rsplit("/", 1)[-1], bot, top, line_hits, len(bad_treads), N))
+        for px, py, lz, sz, kind, who in bad_treads[:9]:
+            m("   TREAD-%s (%.0f,%.0f) see_z=%.0f sweep_z=%s %s"
+              % (kind, px, py, lz, ("%.0f" % sz) if sz is not None else "MISS", who))
+    m("STAIR-WALK failing=%d of %d" % (len(stair_fail), len(stair_comps)))
+
+    # ---------------- B2. full-map pass-through grid -----------------------------
+    mn = [1e9, 1e9, 1e9]; mx = [-1e9, -1e9, -1e9]
+    for label, path, c, plain in comp_rows:
+        o, e = comp_bounds(c)
+        vals = [o.x, o.y, o.z, e.x, e.y, e.z]
+        if any(not math.isfinite(v) for v in vals):
+            continue
+        for k, (ov, ev) in enumerate(((o.x, e.x), (o.y, e.y), (o.z, e.z))):
+            mn[k] = min(mn[k], ov - ev); mx[k] = max(mx[k], ov + ev)
+    m("GRID bounds x[%.0f..%.0f] y[%.0f..%.0f] z[%.0f..%.0f] step=%.0f"
+      % (mn[0], mx[0], mn[1], mx[1], mn[2], mx[2], GRID))
+    ztop = mx[2] + 200.0; zbot = mn[2] - 500.0
+    pass_through = []
+    hover = []
+    cells = 0
+    grid_line_hits = 0
+    x = mn[0]
+    while x <= mx[0]:
+        y = mn[1]
+        while y <= mx[1]:
+            cells += 1
+            s = unreal.Vector(x, y, ztop); e2 = unreal.Vector(x, y, zbot)
+            lh = line_complex(s, e2)
+            lz = hit_z(lh)
+            if lz is not None:
+                grid_line_hits += 1
+                sh = sweep_simple(s, e2)
+                sz = sweep_floor_z(sh)
+                if sz is None or sz < lz - 150:
+                    pass_through.append((x, y, lz, sz, hit_actor_name(lh)))
+                else:
+                    hz, hwho = small_sweep_floor((x, y), lz + 120.0, lz - 50.0)
+                    if hz is not None and hz > lz + 45.0:
+                        hover.append((x, y, lz, hz, hwho))
+            y += GRID
+        x += GRID
+    m("GRID cells=%d line_hits=%d pass_through=%d hover=%d" % (cells, grid_line_hits, len(pass_through), len(hover)))
+    from collections import Counter as _C
+    for nm, n in _C(w for _, _, _, _, w in hover).most_common(15):
+        m("HOVER-OFFENDER %-50s cells=%d" % (nm, n))
+    for x, y, lz, sz, w in hover[:40]:
+        m("GRID-HOVER (%.0f,%.0f) see_z=%.0f sweep_z=%.0f by=%s" % (x, y, lz, sz, w))
+    from collections import Counter
+    byactor = Counter(nm for _, _, _, _, nm in pass_through)
+    for nm, n in byactor.most_common(25):
+        m("GRID-OFFENDER %-40s cells=%d" % (nm, n))
+    for x, y, lz, sz, nm in pass_through[:60]:
+        m("GRID-FAIL (%.0f,%.0f) see_z=%.0f sweep_z=%s actor=%s"
+          % (x, y, lz, ("%.0f" % sz) if sz is not None else "MISS", nm))
+
+    # ------------- B3. ORIGINAL-WALKABLE oracle (closes the void blind spot) --
+    # The grid only fails where the EYE sees floor without sweep floor; where
+    # the reconstruction is MISSING geometry entirely (e.g. an unimported
+    # Landscape), nothing is seen and nothing fails.  The original map's own
+    # nav data is ground truth for "a player stood here".  GOTCHA: cooked
+    # UTPathNode exports carry NO location (no components in the dump) - the
+    # old component-RelativeLocation extraction found 0 nodes and the oracle
+    # passed VACUOUSLY.  The reachspecs outered to each node DO carry world
+    # positions (JumpStart/JumpEnd), so those are the stood-here points.
+    node_fail = []
+    nodes = 0
+    reach_fail = []
+    reach_edges = reach_direct = reach_astar = reach_skip = 0
+    if DUMP_JSON and os.path.exists(DUMP_JSON):
+        dump = json.load(open(DUMP_JSON, encoding="utf-8"))
+        node_names = set(a.get("Name") for a in dump if a.get("Type") == "UTPathNode")
+        pts = []
+        for a in dump:
+            if a.get("Outer") in node_names and "Component" in str(a.get("Type", "")):
+                pp = (a.get("Properties") or {}).get("RelativeLocation")
+                if isinstance(pp, dict):
+                    pts.append((a.get("Outer"), pp.get("X", 0.0), pp.get("Y", 0.0), pp.get("Z", 0.0)))
+        # stood-here points from reachspecs (works on cooked dumps where the
+        # nodes themselves are location-less)
+        node_pts = {}
+        seen_cell = set()
+        for a in dump:
+            if a.get("Outer") in node_names and str(a.get("Type", "")).startswith("UTReachSpec"):
+                p = (a.get("Properties") or {})
+                js = p.get("JumpStart")
+                if isinstance(js, dict) and "X" in js:
+                    node_pts.setdefault(a["Outer"], []).append((js["X"], js["Y"], js["Z"]))
+                for key in ("JumpStart", "JumpEnd"):
+                    v = p.get(key)
+                    if isinstance(v, dict) and "X" in v:
+                        cell = (int(v["X"] // 150), int(v["Y"] // 150), int(v["Z"] // 150))
+                        if cell in seen_cell:
+                            continue
+                        seen_cell.add(cell)
+                        pts.append(("%s.%s" % (a["Outer"], key), v["X"], v["Y"], v["Z"]))
+        seen_nodes = set()
+        for nm, x, y, z in pts:
+            if nm in seen_nodes:
+                continue
+            seen_nodes.add(nm)
+            nodes += 1
+            sz = sweep_floor_z(sweep_simple(unreal.Vector(x, y, z + 150.0), unreal.Vector(x, y, z - 300.0)))
+            if sz is None:
+                node_fail.append((nm, x, y, z))
+        m("ORIGINAL-WALKABLE oracle: nodes=%d no-floor=%d" % (nodes, len(node_fail)))
+        for nm, x, y, z in node_fail[:40]:
+            m("NODE-FAIL %s (%.0f,%.0f,%.0f) - original walkable spot has NO pawn floor" % (nm, x, y, z))
+
+        # ------------- B4. REACHABILITY: original walk edges must traverse -----
+        # The oracle catches MISSING floor; this catches the COMPLEMENT - EXTRA
+        # invisible collision blocking a route the author's node graph says is
+        # walkable (phantom BlockingVolume hulls = the "invisible wall on the
+        # right-side stairs" class).  For every DIRECTED walk edge in the
+        # original UTPathNode graph (Paths entries, Spec==null, ReachFlags==0 -
+        # jump/lift/door edges excluded), simulate a pawn walk from a stood-here
+        # point of the start node to one of the end node: floor-snapped steps,
+        # step-up <= MAX_STEP, drops allowed, waist-sphere forward clearance.
+        # Direct line first; if blocked, bounded A* around local obstacles.
+        # No authenticity exemption: if the author's graph walked it, the
+        # reconstruction must walk it.
+        # UT's recast graph marks steps up to its AgentMaxStepHeight (~72-80uu,
+        # above the pawn's 51uu MaxStepHeight - mounted with slope/jump assist)
+        # as plain walk edges, so 90 avoids false fails on authored stepped
+        # geometry while still catching phantom slabs (the Horus wrong-hull
+        # walls read STEP+150..250) and true walls (WALL sweep is separate).
+        MAX_STEP = 90.0
+        STEP = 75.0
+        # DOORS are dynamic (open in play, closed in the static editor map):
+        # ignore them for reachability, or every route through a doorway with a
+        # BP door false-fails.  Everything else stays hittable.
+        DOOR_IGNORE = [a for a in actors
+                       if "door" in a.get_actor_label().lower()
+                       or "door" in a.get_class().get_name().lower()]
+        m("REACHABILITY ignoring %d door actors" % len(DOOR_IGNORE))
+        nm2lb = {}
+        for a in actors:
+            nm2lb[a.get_name()] = a.get_actor_label()
+        def lb(nm):
+            return "%s(%s)" % (nm, nm2lb.get(nm, "?"))
+        def pawn_floor(x, y, zref, up=120.0, down=700.0):
+            """Floor under (x,y) a pawn arriving at height zref would stand on.
+            GOTCHA: a sweep that starts touching geometry (arch/wall/doorframe
+            within the radius) returns its START = a bogus 'floor' exactly
+            (start_z - r) above the real one (the constant STEP+78 artifact).
+            Reject initial-overlap readings and retry narrower/lower."""
+            # NB: a start-penetrating down-sweep can return either its START
+            # (overlap reading) or NO hit at all in this build - both are
+            # garbage; keep trying narrower/lower rather than early-returning.
+            for r, s_up in ((PAWN_R, up), (20.0, up), (20.0, 55.0)):
+                s0 = zref + s_up
+                h = sweep_simple(unreal.Vector(x, y, s0), unreal.Vector(x, y, zref - down), r)
+                z = hit_z(h)
+                if z is not None and z < s0 - 1.0:
+                    return z - r, hit_actor_name(h)
+            return None, None   # no clean reading at any radius/height
+        def waist_clear(px, py, qx, qy, z):
+            h = unreal.SystemLibrary.sphere_trace_single(
+                world, unreal.Vector(px, py, z), unreal.Vector(qx, qy, z), 25.0,
+                TQ, False, DOOR_IGNORE, unreal.DrawDebugTrace.NONE, True)
+            if not h:
+                return True, None
+            return False, hit_actor_name(h)
+        def try_move(px, py, pz, qx, qy):
+            fz, fwho = pawn_floor(qx, qy, pz)
+            if fz is None:
+                return None, "VOID", None
+            if fz > pz + MAX_STEP:
+                return None, "STEP+%.0f" % (fz - pz), fwho
+            ok, who = waist_clear(px, py, qx, qy, max(pz, fz) + 55.0)
+            if not ok:
+                return None, "WALL", who
+            return fz, None, None
+        def walk_direct(sx, sy, sz0, ex, ey):
+            d = math.hypot(ex - sx, ey - sy)
+            n = max(1, int(d / STEP))
+            px, py, pz = sx, sy, sz0
+            for i in range(1, n + 1):
+                qx = sx + (ex - sx) * i / n
+                qy = sy + (ey - sy) * i / n
+                fz, why, who = try_move(px, py, pz, qx, qy)
+                if fz is None:
+                    return (px, py, pz, why, who)
+                px, py, pz = qx, qy, fz
+            return None
+        def walk_astar(sx, sy, sz0, goals, region_pts):
+            """Multi-goal A*: nodes are REGIONS (many polys), the sampled
+            endpoints are just representatives - the actual walk transition
+            (ramp/stairs) can be anywhere in either node's area.  Search the
+            bbox of BOTH point clouds; success = reaching ANY end-node point."""
+            import heapq
+            xs = [p[0] for p in region_pts] + [sx]
+            ys = [p[1] for p in region_pts] + [sy]
+            x0 = min(xs) - 400.0; x1 = max(xs) + 400.0
+            y0 = min(ys) - 400.0; y1 = max(ys) + 400.0
+            def hdist(x, y):
+                return min(math.hypot(x - gx, y - gy) for gx, gy, _gz in goals)
+            def key(x, y, z):
+                return (int((x - x0) // STEP), int((y - y0) // STEP), int(z // 50))
+            openq = [(0.0, 0.0, sx, sy, sz0)]
+            seen = {key(sx, sy, sz0)}
+            pops = 0
+            NB = [(STEP, 0), (-STEP, 0), (0, STEP), (0, -STEP),
+                  (STEP, STEP), (STEP, -STEP), (-STEP, STEP), (-STEP, -STEP)]
+            while openq and pops < 8000:
+                _, g, px, py, pz = heapq.heappop(openq)
+                pops += 1
+                for gx, gy, gz in goals:
+                    if math.hypot(px - gx, py - gy) <= STEP * 1.5 and abs(pz - gz) < 250.0:
+                        return True
+                for dx, dy in NB:
+                    qx, qy = px + dx, py + dy
+                    if not (x0 <= qx <= x1 and y0 <= qy <= y1):
+                        continue
+                    fz, why, who = try_move(px, py, pz, qx, qy)
+                    if fz is None:
+                        continue
+                    k = key(qx, qy, fz)
+                    if k in seen:
+                        continue
+                    seen.add(k)
+                    ng = g + math.hypot(dx, dy)
+                    heapq.heappush(openq, (ng + hdist(qx, qy), ng, qx, qy, fz))
+            return False
+        def centroid(ps):
+            return (sum(p[0] for p in ps) / len(ps),
+                    sum(p[1] for p in ps) / len(ps),
+                    sum(p[2] for p in ps) / len(ps))
+        edges = []
+        seen_e = set()
+        for a in dump:
+            if a.get("Type") != "UTPathNode":
+                continue
+            for pth in (a.get("Properties", {}).get("Paths") or []):
+                if pth.get("Spec") is not None or pth.get("ReachFlags") != 0:
+                    continue
+                s = (pth.get("Start") or {}).get("ObjectName", "").split(".")[-1].rstrip("'")
+                e3 = (pth.get("End") or {}).get("ObjectName", "").split(".")[-1].rstrip("'")
+                if not s or not e3 or (s, e3) in seen_e:
+                    continue
+                seen_e.add((s, e3))
+                if node_pts.get(s) and node_pts.get(e3):
+                    edges.append((s, e3))
+        m("REACHABILITY edges (directed, walk-only, both ends located): %d" % len(edges))
+        for s, e3 in edges:
+            reach_edges += 1
+            ca, cb = centroid(node_pts[s]), centroid(node_pts[e3])
+            sp = min(node_pts[s], key=lambda p: (p[0] - cb[0]) ** 2 + (p[1] - cb[1]) ** 2)
+            ep = min(node_pts[e3], key=lambda p: (p[0] - ca[0]) ** 2 + (p[1] - ca[1]) ** 2)
+            sz0, _sw = pawn_floor(sp[0], sp[1], sp[2], up=200.0, down=400.0)
+            ez0, _ew = pawn_floor(ep[0], ep[1], ep[2], up=200.0, down=400.0)
+            if sz0 is None or ez0 is None:
+                reach_skip += 1   # endpoint has no floor - already a NODE-FAIL
+                continue
+            blk = walk_direct(sp[0], sp[1], sz0, ep[0], ep[1])
+            if blk is None:
+                reach_direct += 1
+                continue
+            # goals: several representatives of the end node's region, snapped
+            goals = []
+            for gp in node_pts[e3][:40]:
+                if goals and min(math.hypot(gp[0] - a0, gp[1] - b0) for a0, b0, _ in goals) < 250.0:
+                    continue
+                gz, _gw = pawn_floor(gp[0], gp[1], gp[2], up=200.0, down=400.0)
+                if gz is not None:
+                    goals.append((gp[0], gp[1], gz))
+                if len(goals) >= 8:
+                    break
+            if not goals:
+                goals = [(ep[0], ep[1], ez0)]
+            region = node_pts[s] + node_pts[e3]
+            if walk_astar(sp[0], sp[1], sz0, goals, region):
+                reach_astar += 1
+                continue
+            bx, by, bz, why, who = blk
+            reach_fail.append((s, e3, sp, ep, bx, by, bz, why, who))
+        m("REACHABILITY: edges=%d direct=%d astar=%d skipped=%d FAIL=%d"
+          % (reach_edges, reach_direct, reach_astar, reach_skip, len(reach_fail)))
+        for s, e3, sp, ep, bx, by, bz, why, who in reach_fail[:40]:
+            m("REACH-FAIL %s->%s (%.0f,%.0f,%.0f)->(%.0f,%.0f) blocked at (%.0f,%.0f,%.0f) %s by=%s"
+              % (s, e3, sp[0], sp[1], sp[2], ep[0], ep[1], bx, by, bz, why, who))
+    else:
+        m("ORIGINAL-WALKABLE oracle: SKIPPED (no MAPPORT_JSON) - void blind spot open")
+        m("REACHABILITY: SKIPPED (no MAPPORT_JSON)")
+
+    name2label = {}
+    for a in actors:
+        name2label[a.get_name()] = a.get_actor_label()
+    offn = set(w for _, _, _, _, w in hover) | set(w.split("/")[0] for f in stair_fail for *_x, w in [(0,)] if False)
+    for nm in sorted(offn):
+        m("OFFENDER-LABEL %s = %s" % (nm, name2label.get(nm, "?")))
+    name2label2 = {}
+    for a in actors:
+        name2label2[a.get_name()] = a.get_actor_label()
+    hover_hard = [h for h in hover if not hover_is_authentic(name2label2.get(h[4], str(h[4])))]
+    m("GRID-HOVER classified: hard=%d authentic-invisible(WARN)=%d" % (len(hover_hard), len(hover) - len(hover_hard)))
+    fails = (len(client_bad) + len(stair_fail) + len(pass_through) + len(node_fail)
+             + len(hover_hard) + len(reach_fail))
+    m("QA-COLLISION: %s client_passthrough_meshes=%d stairs_fail=%d grid_passthrough=%d grid_hover=%d nodes_nofloor=%d/%d reach_fail=%d/%d (allowed %d)"
+      % ("PASS" if fails <= MAXFAIL else "FAIL", len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(reach_fail), reach_edges, MAXFAIL))
+    m("done")
+
+
+MAINLOOP = os.environ.get("MAPPORT_MAINLOOP", "0") == "1"
+if not MAINLOOP:
+    run_probes()
+else:
+    state = {"ticks": 0, "done": False}
+    def on_tick(dt):
+        state["ticks"] += 1
+        if state["ticks"] < 120 or state["done"]:
+            if state["done"] and state["ticks"] > 200:
+                unreal.SystemLibrary.quit_editor()
+            return
+        state["done"] = True
+        try:
+            run_probes()
+        except Exception as ex:
+            m("PROBE-EXCEPTION %r" % (ex,))
+        m("quitting")
+        unreal.SystemLibrary.quit_editor()
+    _h = unreal.register_slate_post_tick_callback(on_tick)

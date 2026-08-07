@@ -1,0 +1,20 @@
+import unreal
+SF="/mnt/vms/work-mapport/test_kconvex.txt"; open(SF,"w").close()
+def m(s): open(SF,"a").write(str(s)+"\n")
+try:
+    k=unreal.KConvexElem()
+    m("KConvexElem ok: %s" % k)
+    try:
+        k.set_editor_property("vertex_data",[unreal.Vector(0,0,0),unreal.Vector(100,0,0),unreal.Vector(0,100,0),unreal.Vector(0,0,100)])
+        m("vertex_data set ok: %s" % len(k.get_editor_property("vertex_data")))
+    except Exception as e:
+        m("vertex_data FAIL %r" % e)
+    agg=unreal.KAggregateGeom()
+    try:
+        agg.set_editor_property("convex_elems",[k])
+        m("agg convex_elems ok: %d" % len(agg.get_editor_property("convex_elems")))
+    except Exception as e:
+        m("agg FAIL %r" % e)
+except Exception as e:
+    m("KConvexElem FAIL %r" % e)
+m("done")

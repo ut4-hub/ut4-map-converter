@@ -1,0 +1,40 @@
+# --- pipeline run artifacts / logs / backups (never commit) ---
+*.log
+*.txt
+*.bak
+*.bak.*
+*.out
+*_out.txt
+*actors.json
+*.json.bak
+
+# per-leg status/scratch dumps
+*_status.txt
+*.t3d
+
+# build outputs
+bin/
+obj/
+*.dll
+*.pdb
+
+# third-party dependency checkout (see README: build the dumper against this)
+CUE4Parse/
+
+# large per-map dumps / recovered working trees
+*-actors.json
+work-*/
+recovered/
+
+# python
+__pycache__/
+*.pyc
+
+# --- explicit keeps (whitelisted back in) ---
+# basepak-mac.list is a required manifest, not a log:
+!basepak-mac.list
+# bake provenance files that would otherwise match *.txt / *.json above:
+!bakes/**/deps.json
+!bakes/**/SHA256SUMS
+!bakes/**/unresolved-refs.txt
+!bakes/**/PASS

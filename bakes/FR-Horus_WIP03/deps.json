@@ -1,0 +1,283 @@
+{
+  "actors_json": "/mnt/vms/work-mapport/FR-Horus_WIP03-actors.json",
+  "basepak_list": "/mnt/vms/work-mapport/basepak-mac.list",
+  "external_refs_total": 156,
+  "present": 100,
+  "self_refs_excluded": [
+    "/Game/Maps/FR-Horus/FR-Horus_WIP03",
+    "/Game/Maps/FR-Horus/FR-Horus_WIP03_BuiltData"
+  ],
+  "waived": [],
+  "missing": [
+    {
+      "package": "/Game/CustomContent/HORUS/Meshes/HorusBuilding01",
+      "pak_path": "UnrealTournament/Content/CustomContent/HORUS/Meshes/HorusBuilding01.uasset",
+      "ref_count": 4
+    },
+    {
+      "package": "/Game/CustomContent/HORUS/Meshes/HorusEye",
+      "pak_path": "UnrealTournament/Content/CustomContent/HORUS/Meshes/HorusEye.uasset",
+      "ref_count": 1
+    },
+    {
+      "package": "/Game/CustomContent/HORUS/Meshes/HorusFloor01",
+      "pak_path": "UnrealTournament/Content/CustomContent/HORUS/Meshes/HorusFloor01.uasset",
+      "ref_count": 1
+    },
+    {
+      "package": "/Game/CustomContent/HORUS/Meshes/HorusFountain",
+      "pak_path": "UnrealTournament/Content/CustomContent/HORUS/Meshes/HorusFountain.uasset",
+      "ref_count": 1
+    },
+    {
+      "package": "/Game/CustomContent/HORUS/Meshes/HorusObelisk",
+      "pak_path": "UnrealTournament/Content/CustomContent/HORUS/Meshes/HorusObelisk.uasset",
+      "ref_count": 6
+    },
+    {
+      "package": "/Game/CustomContent/HORUS/Meshes/HorusStall",
+      "pak_path": "UnrealTournament/Content/CustomContent/HORUS/Meshes/HorusStall.uasset",
+      "ref_count": 3
+    },
+    {
+      "package": "/Game/CustomContent/Materials/Horus/Cobblestone1",
+      "pak_path": "UnrealTournament/Content/CustomContent/Materials/Horus/Cobblestone1.uasset",
+      "ref_count": 21
+    },
+    {
+      "package": "/Game/CustomContent/Materials/Horus/CobblestoneVertex",
+      "pak_path": "UnrealTournament/Content/CustomContent/Materials/Horus/CobblestoneVertex.uasset",
+      "ref_count": 1
+    },
+    {
+      "package": "/Game/CustomContent/Meshes/Horus_Pillar",
+      "pak_path": "UnrealTournament/Content/CustomContent/Meshes/Horus_Pillar.uasset",
+      "ref_count": 29
+    },
+    {
+      "package": "/Game/CustomContent/NOVA/Meshes/N_Deco40",
+      "pak_path": "UnrealTournament/Content/CustomContent/NOVA/Meshes/N_Deco40.uasset",
+      "ref_count": 1
+    },
+    {
+      "package": "/Game/Maps/DM-Bairro/Materials/WoodPlanksOldBeat",
+      "pak_path": "UnrealTournament/Content/Maps/DM-Bairro/Materials/WoodPlanksOldBeat.uasset",
+      "ref_count": 18
+    },
+    {
+      "package": "/Game/Maps/DM-Rust/Assets/Meshes/SM_PalmTree_01",
+      "pak_path": "UnrealTournament/Content/Maps/DM-Rust/Assets/Meshes/SM_PalmTree_01.uasset",
+      "ref_count": 2
+    },
+    {
+      "package": "/Game/Maps/FR-Horus/SSHorus",
+      "pak_path": "UnrealTournament/Content/Maps/FR-Horus/SSHorus.uasset",
+      "ref_count": 1
+    },
+    {
+      "package": "/Game/Maps/FR-Osiris/FR-OsirisWIP01_sharedassets/Sand01_LayerInfo",
+      "pak_path": "UnrealTournament/Content/Maps/FR-Osiris/FR-OsirisWIP01_sharedassets/Sand01_LayerInfo.uasset",
+      "ref_count": 10
+    },
+    {
+      "package": "/Game/Maps/FR-Osiris/FR-OsirisWIP01_sharedassets/Sand03_LayerInfo",
+      "pak_path": "UnrealTournament/Content/Maps/FR-Osiris/FR-OsirisWIP01_sharedassets/Sand03_LayerInfo.uasset",
+      "ref_count": 28
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Industrial/ConcreteSlabs/Rect350x500_Damaged",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Industrial/ConcreteSlabs/Rect350x500_Damaged.uasset",
+      "ref_count": 12
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Outside/Materials/CastleFloor/MI_StoneFloor_05",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Outside/Materials/CastleFloor/MI_StoneFloor_05.uasset",
+      "ref_count": 214
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Outside/Merged/SM_MERGED_CenterStoneBrickPile3",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Outside/Merged/SM_MERGED_CenterStoneBrickPile3.uasset",
+      "ref_count": 3
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Outside/Merged/SM_MERGED_CenterStoneBrickPile3Chains001",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Outside/Merged/SM_MERGED_CenterStoneBrickPile3Chains001.uasset",
+      "ref_count": 3
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Outside/Meshes/CastleTrim/SM_Castle_Stone_Trim04_250b",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Outside/Meshes/CastleTrim/SM_Castle_Stone_Trim04_250b.uasset",
+      "ref_count": 11
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Outside/Meshes/Castle_Misc/SM_Iron_Gate",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Outside/Meshes/Castle_Misc/SM_Iron_Gate.uasset",
+      "ref_count": 1
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Rocks/JM_Rock_ScatterRocks01/SM_Desert_ScatterRock_Pile01",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Rocks/JM_Rock_ScatterRocks01/SM_Desert_ScatterRock_Pile01.uasset",
+      "ref_count": 1
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Meshes/CityBuildings/SM_Temple_CityBuilding_02",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Meshes/CityBuildings/SM_Temple_CityBuilding_02.uasset",
+      "ref_count": 4
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Meshes/Deco/SM_Temple_CoffinBase_01",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Meshes/Deco/SM_Temple_CoffinBase_01.uasset",
+      "ref_count": 1
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Meshes/Deco/SM_Temple_CoffinLid_01",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Meshes/Deco/SM_Temple_CoffinLid_01.uasset",
+      "ref_count": 1
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Meshes/Floors/SM_Temple_Floor_01_500",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Meshes/Floors/SM_Temple_Floor_01_500.uasset",
+      "ref_count": 23
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Meshes/Lights/SM_Temple_Light_02",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Meshes/Lights/SM_Temple_Light_02.uasset",
+      "ref_count": 2
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Meshes/Livables/SM_Temple_Pot_03",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Meshes/Livables/SM_Temple_Pot_03.uasset",
+      "ref_count": 3
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Meshes/Livables/SM_Temple_Pot_04",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Meshes/Livables/SM_Temple_Pot_04.uasset",
+      "ref_count": 8
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Meshes/SM_AlienTemple_DoorTop_01",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Meshes/SM_AlienTemple_DoorTop_01.uasset",
+      "ref_count": 1
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Meshes/SM_AlienTemple_Doorway_01",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Meshes/SM_AlienTemple_Doorway_01.uasset",
+      "ref_count": 2
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Meshes/SM_Temple_BlockTrim_01_500",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Meshes/SM_Temple_BlockTrim_01_500.uasset",
+      "ref_count": 7
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Meshes/SM_Temple_BlockTrim_01_Ramp_500",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Meshes/SM_Temple_BlockTrim_01_Ramp_500.uasset",
+      "ref_count": 8
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Meshes/SM_Temple_Block_01_500",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Meshes/SM_Temple_Block_01_500.uasset",
+      "ref_count": 3
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Meshes/SM_Temple_Block_01_LowWall",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Meshes/SM_Temple_Block_01_LowWall.uasset",
+      "ref_count": 2
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Meshes/SM_Temple_Block_01_Ramp_500",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Meshes/SM_Temple_Block_01_Ramp_500.uasset",
+      "ref_count": 4
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Meshes/SM_Temple_Block_01_Short_500",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Meshes/SM_Temple_Block_01_Short_500.uasset",
+      "ref_count": 4
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Meshes/SM_Temple_Floor_01_300",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Meshes/SM_Temple_Floor_01_300.uasset",
+      "ref_count": 10
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Meshes/SM_Temple_Floor_01_500",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Meshes/SM_Temple_Floor_01_500.uasset",
+      "ref_count": 17
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Meshes/SM_Temple_Pillar_05_Low2",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Meshes/SM_Temple_Pillar_05_Low2.uasset",
+      "ref_count": 15
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Meshes/Trims/SM_Temple_Trim_02_500",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Meshes/Trims/SM_Temple_Trim_02_500.uasset",
+      "ref_count": 13
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Meshes/Walls/SM_Temple_InsetWall_01_500_SPL",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Meshes/Walls/SM_Temple_InsetWall_01_500_SPL.uasset",
+      "ref_count": 1
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Meshes/Walls/SM_Temple_Wall03b_500",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Meshes/Walls/SM_Temple_Wall03b_500.uasset",
+      "ref_count": 2
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/TEMP_ForAssetTest_Inst",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/TEMP_ForAssetTest_Inst.uasset",
+      "ref_count": 1
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Temple_Pillar_1",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Temple_Pillar_1.uasset",
+      "ref_count": 1
+    },
+    {
+      "package": "/Game/RestrictedAssets/Environments/Temple/Temple_Pillar_1_Base",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Environments/Temple/Temple_Pillar_1_Base.uasset",
+      "ref_count": 7
+    },
+    {
+      "package": "/Game/RestrictedAssets/Sand/Meshes/HangingWire02",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Sand/Meshes/HangingWire02.uasset",
+      "ref_count": 1
+    },
+    {
+      "package": "/Game/RestrictedAssets/Sand/Meshes/Hanging_Cloth04",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Sand/Meshes/Hanging_Cloth04.uasset",
+      "ref_count": 1
+    },
+    {
+      "package": "/Game/RestrictedAssets/Sand/Meshes/Hanging_Cloth05",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Sand/Meshes/Hanging_Cloth05.uasset",
+      "ref_count": 1
+    },
+    {
+      "package": "/Game/RestrictedAssets/Sand/Meshes/WallPiece_01",
+      "pak_path": "UnrealTournament/Content/RestrictedAssets/Sand/Meshes/WallPiece_01.uasset",
+      "ref_count": 3
+    },
+    {
+      "package": "/Game/Substance/Anubis/GoldPharaoh",
+      "pak_path": "UnrealTournament/Content/Substance/Anubis/GoldPharaoh.uasset",
+      "ref_count": 5
+    },
+    {
+      "package": "/Game/Substance/Anubis/Materials/Mat_Anubis",
+      "pak_path": "UnrealTournament/Content/Substance/Anubis/Materials/Mat_Anubis.uasset",
+      "ref_count": 38
+    },
+    {
+      "package": "/Game/Substance/Anubis/Pyramid",
+      "pak_path": "UnrealTournament/Content/Substance/Anubis/Pyramid.uasset",
+      "ref_count": 2
+    },
+    {
+      "package": "/Game/Substance/Anubis/Wall",
+      "pak_path": "UnrealTournament/Content/Substance/Anubis/Wall.uasset",
+      "ref_count": 20
+    }
+  ]
+}
