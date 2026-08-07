@@ -17,7 +17,7 @@ using SkiaSharp;
 
 class UmapDump
 {
-    static DefaultFileProvider Mount(string dir)
+    static DefaultFileProvider Mount(string dir, string egameOverride = null)
     {
         var zlib = Environment.GetEnvironmentVariable("ZLIBNG_PATH");
         if (!string.IsNullOrEmpty(zlib))
@@ -25,7 +25,7 @@ class UmapDump
             ZlibHelper.Initialize(zlib);
             Console.Error.WriteLine($"ZlibHelper initialized from {zlib}");
         }
-        var egameStr = Environment.GetEnvironmentVariable("UE_EGAME") ?? "GAME_UE4_15";
+        var egameStr = egameOverride ?? Environment.GetEnvironmentVariable("UE_EGAME") ?? "GAME_UE4_15";
         var egame = (EGame) Enum.Parse(typeof(EGame), egameStr);
         Console.Error.WriteLine($"EGame: {egame}");
         var provider = new DefaultFileProvider(dir, SearchOption.TopDirectoryOnly, true,
@@ -185,6 +185,24 @@ class UmapDump
             }
             return;
         }
+        if (args.Length > 0 && args[0] == "census")
+        {
+            // census <mapPakDir> <basePakDir|-> <out.json>
+            //
+            // COMPLETENESS-CENSUS support (self_audit leg): full accounting of
+            // every bit the original map could draw from, on BOTH sides:
+            //   * MAP PAK side: every package in the community pak, with its
+            //     export inventory (name,class) + its package imports.
+            //   * BASE side: BFS every external /Game//Engine reference through
+            //     the ORIGINAL-era base client pak (basePakDir; env
+            //     UE_BASE_EGAME, default GAME_UE4_16 for the final 4.15 build)
+            //     so the whole original reference graph is enumerated.
+            // Every graph node is classified by source: mappak / base415 /
+            // MISSING (resolves from neither = a true loss) / loadfail.
+            // Output: one JSON consumed by audit_census.py.
+            Census(args[1], args[2], args[3]);
+            return;
+        }
         // default mode: dump actor JSON. args: <dirWithPak> <umapNameSubstr> <outJson>
         var dir = args[0];
         var want = args[1];
@@ -197,6 +215,162 @@ class UmapDump
         Console.Error.WriteLine($"Exports: {exports.Length}");
         File.WriteAllText(outJson, JsonConvert.SerializeObject(exports, Formatting.Indented));
         Console.Error.WriteLine($"Wrote {outJson}");
+    }
+
+    // ---- census helpers ----------------------------------------------------
+
+    static string GamePathOfKey(string key)
+    {
+        // "UnrealTournament/Content/X.uasset" -> "/Game/X";  "Engine/Content/X.umap" -> "/Engine/X"
+        var k = key;
+        foreach (var ext in new[] { ".uasset", ".umap" })
+            if (k.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
+                k = k.Substring(0, k.Length - ext.Length);
+        if (k.StartsWith("UnrealTournament/Content/", StringComparison.OrdinalIgnoreCase))
+            return "/Game/" + k.Substring("UnrealTournament/Content/".Length);
+        if (k.StartsWith("Engine/Content/", StringComparison.OrdinalIgnoreCase))
+            return "/Engine/" + k.Substring("Engine/Content/".Length);
+        return "/" + k;   // unknown mount root - keep visible, never silently drop
+    }
+
+    static Dictionary<string, string> PkgIndexOf(DefaultFileProvider prov)
+    {
+        // lowercase /Game//Engine package path -> pak file key (.uasset or .umap)
+        var d = new Dictionary<string, string>();
+        foreach (var key in prov.Files.Keys)
+        {
+            if (!key.EndsWith(".uasset", StringComparison.OrdinalIgnoreCase) &&
+                !key.EndsWith(".umap", StringComparison.OrdinalIgnoreCase)) continue;
+            var gp = GamePathOfKey(key).ToLowerInvariant();
+            if (!d.ContainsKey(gp)) d[gp] = key;
+        }
+        return d;
+    }
+
+    static List<string> PackageImportsOf(IPackage pkg)
+    {
+        var outp = new List<string>();
+        if (pkg is Package p)
+        {
+            foreach (var imp in p.ImportMap)
+            {
+                if (imp.ClassName.Text != "Package") continue;
+                if (imp.OuterIndex != null && !imp.OuterIndex.IsNull) continue;
+                var n = imp.ObjectName.Text;
+                if (!string.IsNullOrEmpty(n)) outp.Add(n);
+            }
+        }
+        return outp.Distinct().ToList();
+    }
+
+    static object ExportInventoryOf(IPackage pkg)
+    {
+        var list = new List<object>();
+        if (pkg is Package p)
+        {
+            foreach (var e in p.ExportMap)
+            {
+                string cls = e.ClassName;
+                if (string.IsNullOrEmpty(cls))
+                {
+                    var ci = e.ClassIndex;
+                    if (ci.IsImport) cls = p.ImportMap[-ci.Index - 1].ObjectName.Text;
+                    else if (ci.IsExport) cls = p.ExportMap[ci.Index - 1].ObjectName.Text;
+                    else cls = "UClass";
+                }
+                list.Add(new { name = e.ObjectName.Text, cls });
+            }
+        }
+        return list;
+    }
+
+    static void Census(string mapPakDir, string basePakDir, string outJson)
+    {
+        var mapProv = Mount(mapPakDir);
+        var mapIdx = PkgIndexOf(mapProv);
+        DefaultFileProvider baseProv = null;
+        Dictionary<string, string> baseIdx = null;
+        if (basePakDir != "-")
+        {
+            var baseGame = Environment.GetEnvironmentVariable("UE_BASE_EGAME") ?? "GAME_UE4_16";
+            baseProv = Mount(basePakDir, baseGame);
+            baseIdx = PkgIndexOf(baseProv);
+        }
+
+        var mappak = new Dictionary<string, object>();          // pkg -> {exports, imports}
+        var graph = new Dictionary<string, object>();           // pkg -> {source, imports}
+        var queue = new Queue<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var kv in mapIdx)
+        {
+            var gp = GamePathOfKey(kv.Value);
+            List<string> imports = new List<string>();
+            object exports = new List<object>();
+            try
+            {
+                var pkg = mapProv.LoadPackage(kv.Value);
+                imports = PackageImportsOf(pkg);
+                exports = ExportInventoryOf(pkg);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"MAPPAK-LOADFAIL {gp}: {ex.Message}");
+                mappak[gp] = new { error = ex.Message };
+                graph[gp] = new { source = "mappak-loadfail", imports = new List<string>() };
+                seen.Add(gp);
+                continue;
+            }
+            mappak[gp] = new { exports, imports };
+            graph[gp] = new { source = "mappak", imports };
+            seen.Add(gp);
+            foreach (var im in imports)
+                if ((im.StartsWith("/Game/") || im.StartsWith("/Engine/")) && seen.Add(im))
+                    queue.Enqueue(im);
+        }
+        Console.Error.WriteLine($"census: {mappak.Count} map-pak packages, walking base refs...");
+
+        int nBase = 0, nMissing = 0, nFail = 0;
+        while (queue.Count > 0)
+        {
+            var gp = queue.Dequeue();
+            var lgp = gp.ToLowerInvariant();
+            if (mapIdx.ContainsKey(lgp)) continue;              // already covered above
+            if (baseIdx == null || !baseIdx.TryGetValue(lgp, out var key))
+            {
+                graph[gp] = new { source = "MISSING", imports = new List<string>() };
+                nMissing++;
+                continue;
+            }
+            try
+            {
+                var pkg = baseProv.LoadPackage(key);
+                var imports = PackageImportsOf(pkg);
+                graph[gp] = new { source = "base415", imports };
+                nBase++;
+                foreach (var im in imports)
+                    if ((im.StartsWith("/Game/") || im.StartsWith("/Engine/")) && seen.Add(im))
+                        queue.Enqueue(im);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"BASE-LOADFAIL {gp}: {ex.Message}");
+                graph[gp] = new { source = "base415-loadfail", imports = new List<string>() };
+                nFail++;
+            }
+            if ((nBase + nMissing + nFail) % 500 == 0)
+                Console.Error.WriteLine($"  ...walked {nBase + nMissing + nFail} base refs (queue {queue.Count})");
+        }
+
+        File.WriteAllText(outJson, JsonConvert.SerializeObject(new
+        {
+            mapPakDir, basePakDir,
+            mappak_packages = mappak.Count,
+            base_walked = nBase, missing = nMissing, base_loadfail = nFail,
+            mappak, graph
+        }, Formatting.Indented));
+        Console.Error.WriteLine(
+            $"census: wrote {outJson}  mappak={mappak.Count} base415={nBase} MISSING={nMissing} loadfail={nFail}");
     }
 
     // recover <dirWithPak> <outDir> <pkgPath1> [pkgPath2 ...]

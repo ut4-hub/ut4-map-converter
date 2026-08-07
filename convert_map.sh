@@ -92,9 +92,11 @@ echo "=== [2.5] recover missing source-pak assets (meshes/materials/textures)"
 # pak with the dumper's recover mode, and re-create them in the content tree so
 # import (below) places them instead of skipping.  Generic + no-op-safe: if a map
 # references nothing missing, the list is empty and this is skipped.
-$HOME/workspace/ue58/Engine/Binaries/Linux/UnrealPak "$PAK" -List 2>/dev/null \
-  | grep -oE "UnrealTournament/Content/[A-Za-z0-9_/.-]+\.uasset" \
-  | sed "s|UnrealTournament/Content|/Game|;s|\.uasset||" | sort -u > $W/$MAP-pak-pkgs.txt || true
+# Mount-point-aware pak listing (the old inline grep silently yielded an
+# EMPTY list for paks mounted at "../../../UnrealTournament/", disabling this
+# whole recovery leg - found by the self_audit completeness census).
+python3 $W/pak_pkgs.py "$PAK" $W/$MAP-pak-pkgs.txt \
+  || echo "WARN: pak_pkgs produced no packages for $PAK"
 python3 $W/recover_list.py "$MAPPORT_JSON" "$PROJ_CONTENT" $W/$MAP-recover.txt $W/$MAP-pak-pkgs.txt || true
 RDIR=$W/recovered-assets/$MAP
 if [ -s "$W/$MAP-recover.txt" ]; then
@@ -168,6 +170,11 @@ grep -q "^done" $W/${MAP}_sheets.txt || { echo "FATAL: restore_sheets leg failed
 echo "=== [10/16] restore lineups (LineUpZone intro cameras)"
 MAPPORT_STATUS=$W/${MAP}_lineups.txt bash $W/run_editor.sh $W/restore_lineups.py $W/${MAP}_lineups.log
 grep -q "^done" $W/${MAP}_lineups.txt || { echo "FATAL: restore_lineups leg failed"; exit 10; }
+if grep -q "^loading_cam=NONE" $W/${MAP}_lineups.txt; then
+  echo "=== [10b] no authentic pre-game camera source in dump; adding synthetic spectator camera"
+  MAPPORT_STATUS=$W/${MAP}_spectcam.txt bash $W/run_editor.sh $W/add_spectator_camera.py $W/${MAP}_spectcam.log
+  grep -q "^done" $W/${MAP}_spectcam.txt || echo "WARN: synthetic spectator camera leg failed (pre-game cam will fall back to origin)"
+fi
 
 echo "=== [11/16] out-of-world (z-filter sub-floor + KillZ=0 safety net)"
 MAPPORT_STATUS=$W/${MAP}_oow.txt bash $W/run_editor.sh $W/fix_out_of_world.py $W/${MAP}_oow.log
@@ -279,6 +286,26 @@ MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_TRUTH_DIR=$W/truth415/$MAP \
   bash $W/run_editor_mainloop.sh $W/collision_qa.py $W/${MAP}_cqa.log $W/${MAP}_cqa.txt
 grep -q "QA-COLLISION: PASS" $W/${MAP}_cqa.txt || { echo "FATAL: COLLISION QA FAILED for $MAP"; cat $W/${MAP}_cqa.txt | grep -E "CLIENT-PASSTHROUGH|TREAD-FAIL|GRID-FAIL" | head -20; exit 21; }
 
+echo "=== [15.7] completeness census (map-pak inventory + original base reference graph)"
+# Offline (no editor): the audit dumper enumerates every package in the
+# community pak (exports+imports) and BFS-walks every external reference
+# through the ORIGINAL 4.15 base client pak, so nothing the original map drew
+# from - map-pak side OR base side - can be silently unaccounted.  The audit
+# dumper is a separate build (audit/dumper) so it never races the batch's
+# in-place `dotnet run` rebuild of the main dumper.
+CBASE=${MAPPORT_BASE415_DIR:-/mnt/vms/ut4-archive/base415}
+ls "$CBASE"/*.pak >/dev/null 2>&1 || CBASE=-
+(cd $W/audit/dumper && nix-shell -p dotnet-sdk_9 --run \
+  "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release --no-build census '$PAKDIR' '$CBASE' '$W/$MAP-census.json'") \
+  || echo "WARN: census dumper returned nonzero (self_audit will report the gap)"
+
+echo "=== [15.8] SELF-AUDIT (unified completeness + detector report; hard gate)"
+# One report per map: census accounting, material visibility, lighting,
+# geometry (landscape/BSP/NaN), pre-game camera, collision verdict, deps/pak
+# shadowing.  Deterministic fixes land in <MAP>-heal-plan.json for
+# apply_heal_plan.py; everything else FLAGs.  Exit 4 = hard failure.
+python3 $W/self_audit.py "$MAP" --workdir $W || { echo "FATAL: SELF-AUDIT FAILED for $MAP"; tail -30 $W/$MAP-selfaudit.txt; exit 24; }
+
 echo "=== [16/16] export to $OUT"
 cp "$UMAP_SRC" "$OUT/$MAP.umap"
 MAPBASE=${MAP//-/_}
@@ -295,5 +322,8 @@ if [ -d "$PROJ_CONTENT/RecoveredMaps/MatFix" ] && [ -s "$W/$MAP-matfix.json" ]; 
 fi
 cp $W/$MAP-deps.json "$OUT/deps.json" 2>/dev/null || true
 [ -f "$W/$MAP.unresolved" ] && cp "$W/$MAP.unresolved" "$OUT/unresolved-refs.txt" || true
+for f in accounting.json selfaudit.json selfaudit.txt heal-plan.json; do
+  [ -f "$W/$MAP-$f" ] && cp "$W/$MAP-$f" "$OUT/" || true
+done
 sha256sum "$OUT"/* | tee "$OUT/SHA256SUMS"
 echo "CONVERT OK: $MAP"

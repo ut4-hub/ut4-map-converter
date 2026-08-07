@@ -1,0 +1,80 @@
+{
+  "_doc": [
+    "COMPLETENESS-CENSUS actor-class registry (self_audit leg).",
+    "Every actor class that can appear in a 4.15 community-map dump must be",
+    "classified here, or the census HARD-FLAGS the map (UNHANDLED-CLASS =",
+    "exactly how Landscape, glass sheets and gameplay BPs got silently",
+    "dropped before this gate existed).",
+    "",
+    "Categories:",
+    "  handled      class -> pipeline leg that reconstructs it",
+    "  substituted  class -> leg + note; reconstructed as an equivalent, not 1:1",
+    "  editor_only  no runtime effect in the shipped game; deliberate skip",
+    "  known_gap    RECOGNIZED loss with NO leg yet; severity gameplay|cosmetic.",
+    "               gameplay-severity gaps FLAG the map report (soft), cosmetic",
+    "               ones are recorded. Adding a leg later moves the class up.",
+    "  special      resolved per-actor, not per-class (BP instances -> gameplay",
+    "               leg spawned/skipped record; level script by name match)"
+  ],
+  "handled": {
+    "StaticMeshActor": "import_map2",
+    "ModelComponent": "rebuild_bsp_textured",
+    "Model": "rebuild_bsp_textured",
+    "Brush": "rebuild_bsp_textured",
+    "BlockingVolume": "rebuild_bv_from_hulls",
+    "PointLight": "lights_fix",
+    "SpotLight": "lights_fix",
+    "DirectionalLight": "restore_sky",
+    "SkyLight": "restore_sky",
+    "AtmosphericFog": "restore_sky",
+    "ExponentialHeightFog": "restore_sky",
+    "PostProcessVolume": "lights_fix",
+    "PlayerStart": "import_map2",
+    "UTTeamPlayerStart": "fix_blitz",
+    "Landscape": "import_landscape",
+    "LandscapeStreamingProxy": "import_landscape",
+    "NavMeshBoundsVolume": "build_navmesh",
+    "UTRecastNavMesh": "nav_editor_build",
+    "UTWorldSettings": "restore_lineups",
+    "WorldSettings": "restore_lineups",
+    "UTSpectatorCamera": "restore_lineups"
+  },
+  "substituted": {
+    "KillZVolume": {
+      "leg": "fix_out_of_world",
+      "note": "reconstructed as a dynamic WorldSettings.KillZ below the lowest walkable geometry, not as the authored volume; a mid-map authored kill volume (lava pit) is only approximated"
+    }
+  },
+  "editor_only": [
+    "AbstractNavData",
+    "LandscapeGizmoActiveActor",
+    "LightmassImportanceVolume",
+    "LevelBounds",
+    "PrecomputedVisibilityVolume",
+    "CullDistanceVolume",
+    "HierarchicalLODVolume",
+    "DefaultPhysicsVolume"
+  ],
+  "known_gap": {
+    "Emitter": {"severity": "cosmetic", "note": "particle effects not reconstructed (ParticleSystem graphs live outside the map pak / are compiled)"},
+    "ParticleSystemActor": {"severity": "cosmetic", "note": "particle effects not reconstructed"},
+    "SphereReflectionCapture": {"severity": "cosmetic", "note": "reflection captures not reconstructed (dynamic lighting rig has no baked captures)"},
+    "BoxReflectionCapture": {"severity": "cosmetic", "note": "reflection captures not reconstructed"},
+    "PlaneReflectionCapture": {"severity": "cosmetic", "note": "reflection captures not reconstructed"},
+    "AmbientSound": {"severity": "cosmetic", "note": "ambient map sounds not reconstructed (SoundCue/SoundWave import leg does not exist yet)"},
+    "DecalActor": {"severity": "cosmetic", "note": "decals not reconstructed"},
+    "TextRenderActor": {"severity": "cosmetic", "note": "3D text actors not reconstructed"},
+    "SplineMeshActor": {"severity": "cosmetic", "note": "spline-deformed meshes not reconstructed"},
+    "InstancedFoliageActor": {"severity": "cosmetic", "note": "foliage instances not reconstructed"},
+    "PainCausingVolume": {"severity": "gameplay", "note": "damage volumes (lava/slime) not reconstructed - players will NOT take damage where the original hurt them"},
+    "UTGameVolume": {"severity": "gameplay", "note": "named game zones (announcer names, no-rally/weapon-drop flags, gravity) not reconstructed"},
+    "UTDefensePoint": {"severity": "gameplay", "note": "bot defense positions not reconstructed - defending-bot AI degraded"},
+    "UTLiftExit": {"severity": "gameplay", "note": "lift-exit pathing hints not reconstructed - bots may not ride lifts correctly"},
+    "TriggerVolume": {"severity": "gameplay", "note": "trigger volumes not reconstructed (level-script logic is unrecoverable anyway)"},
+    "AudioVolume": {"severity": "cosmetic", "note": "audio/reverb volumes not reconstructed"}
+  },
+  "special": {
+    "UObject": "gameplay-leg-per-actor",
+    "_level_script": "editor_only (BlueprintGeneratedClass named <MapName>_C; custom level-script logic is unrecoverable - a known fidelity ceiling, recorded not flagged)"
+  }
+}

@@ -145,6 +145,59 @@ if FIDELITY_OUT:
     except Exception as ex:
         m("fidelity-out write error %r" % ex)
 
+# --- RECON MANIFEST (self_audit census input; NEVER affects the gate) ---
+# While the world is loaded anyway, snapshot the reconstructed inventory:
+# every actor (label/class), every StaticMeshComponent's resolved mesh +
+# per-slot materials, light intensities, and the pre-game camera pose.  The
+# offline SELF-AUDIT reconciles this against the ORIGINAL dump so per-actor
+# completeness needs no extra editor pass.  Fully guarded: any error here is
+# logged and swallowed - the gate verdict must be unchanged.
+try:
+    manifest = {"map": MAP_NAME, "actors": []}
+    for a in actors:
+        rec = {"label": a.get_actor_label(), "cls": a.get_class().get_name()}
+        try:
+            comps = []
+            for c in a.get_components_by_class(unreal.StaticMeshComponent):
+                sm = c.get_editor_property("static_mesh")
+                mats = []
+                if sm:
+                    for i in range(c.get_num_materials()):
+                        mi = c.get_material(i)
+                        mats.append(mi.get_path_name() if mi else None)
+                comps.append({"mesh": sm.get_path_name() if sm else None,
+                              "materials": mats,
+                              "visible": c.get_editor_property("visible")})
+            if comps:
+                rec["smc"] = comps
+            lights = []
+            for c in a.get_components_by_class(unreal.LightComponentBase):
+                inten = None
+                try:
+                    inten = float(c.get_editor_property("intensity"))
+                except Exception:
+                    pass
+                lights.append({"cls": c.get_class().get_name(), "intensity": inten})
+            if lights:
+                rec["lights"] = lights
+        except Exception as cex:
+            rec["comp_error"] = repr(cex)
+        manifest["actors"].append(rec)
+    try:
+        ws = world.get_world_settings() if hasattr(world, "get_world_settings") else None
+        if ws:
+            lc = ws.get_editor_property("loading_camera_location")
+            manifest["loading_camera"] = [lc.x, lc.y, lc.z]
+    except Exception:
+        pass
+    mp = os.path.join(os.environ.get("MAPPORT_WORKDIR", "/mnt/vms/work-mapport"),
+                      "%s-recon-manifest.json" % MAP_NAME)
+    with open(mp, "w") as f:
+        json.dump(manifest, f)
+    m("recon-manifest: %d actors -> %s" % (len(manifest["actors"]), mp))
+except Exception as ex:
+    m("recon-manifest error (non-gating) %r" % ex)
+
 m("QA-GATE: %s (%d structural failures, fidelity_unresolved=%d)"
   % ("PASS" if not failures else "FAIL", len(failures), len(unresolved)))
 for f in failures:
