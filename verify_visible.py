@@ -84,6 +84,21 @@ def vec_finite(v):
 def bounds_finite(b):
     return vec_finite(b.origin) and vec_finite(b.box_extent) and finite(b.sphere_radius)
 
+def bounds_degenerate(b):
+    """Bounds that render INVISIBLE or are corrupt even though isfinite() passes.
+    A zero-ish box extent (<1uu on any axis) collapses the primitive bounds so it
+    never passes frustum/occlusion culling -> the mesh is culled everywhere =
+    invisible (this is how HorusObelisk/Horus_Pillar shipped see-through). An
+    absurd extent (>1e6uu) is a corrupt reconstruction (e.g. a vertex flung to
+    1e152). Both slip past bounds_finite(), so this is a SEPARATE gate."""
+    if not bounds_finite(b):
+        return True
+    e = b.box_extent
+    for a in (e.x, e.y, e.z):
+        if abs(a) < 1.0 or abs(a) > 1.0e6:
+            return True
+    return False
+
 def pkg_of(obj):
     try:
         return obj.get_path_name().split(".")[0]
@@ -274,6 +289,14 @@ def rebuild_sanitized(sm):
                 tris_out += 1
             except Exception:
                 dropped += 1
+    if tris_out == 0:
+        # No usable render geometry recovered from the sections. This is normal
+        # for collision-only / landscape / BlockingVols meshes whose geometry is
+        # NOT stored as readable static-mesh sections. Building from an empty
+        # description would WIPE the mesh to nothing (destroying that map's floor
+        # or collision), so bail WITHOUT touching the asset and let the caller
+        # decide. Never save an empty rebuild.
+        return dropped, 0
     sm.build_from_static_mesh_descriptions([desc])
     if slots:
         sm.set_editor_property("static_materials", slots)
@@ -334,6 +357,28 @@ def check_mesh(sm, fix_geometry=True):
         rec("FIXED-MESH-FORCEREBUILD", name,
             "dropped %d bad tris, kept %d (cooked-NaN suspect)" % (dropped, tris_out))
         b = sm.get_bounds()
+    # degenerate-but-FINITE bounds: zero extent (culled/invisible) or absurd
+    # extent (corrupt). isfinite() passes both, so bounds_finite() misses them --
+    # this is the class that shipped HorusObelisk/Horus_Pillar see-through. Rebuild
+    # from geometry; a rebuild that yields no render tris (tris_out==0, e.g. a
+    # collision/landscape mesh) leaves the asset untouched, so only assert on
+    # meshes that DID have render geometry.
+    if bounds_degenerate(b):
+        if FIX and fix_geometry:
+            dropped, tris_out = rebuild_sanitized(sm)
+            b = sm.get_bounds()
+            if tris_out == 0:
+                rec("WARN-MESH-NO-RENDER-GEO", name,
+                    "degenerate bounds but no readable render sections (collision/landscape?) -- left untouched")
+            elif bounds_degenerate(b):
+                rec("FAIL-MESH-DEGENERATE-BOUNDS", name,
+                    "extent=%s still degenerate after rebuild (renderer culls -> invisible)" % (b.box_extent,))
+            else:
+                rec("FIXED-MESH-DEGENERATE-BOUNDS", name,
+                    "rebuilt to sane bounds extent=%s kept=%d" % (b.box_extent, tris_out))
+        elif sm.get_num_sections(0) > 0:
+            rec("FAIL-MESH-DEGENERATE-BOUNDS", name,
+                "extent=%s degenerate (zero/absurd) -> renderer culls -> INVISIBLE" % (b.box_extent,))
     if not bounds_finite(b):
         if FIX and fix_geometry:
             dropped, tris_out = rebuild_sanitized(sm)
