@@ -316,7 +316,24 @@ echo "=== [15.5] collision QA (client-model census + player-sweep probes)"
 MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_TRUTH_DIR=$W/truth415/$MAP \
   MAPPORT_MAINLOOP=1 MAPPORT_STATUS=$W/${MAP}_cqa.txt \
   bash $W/run_editor_mainloop.sh $W/collision_qa.py $W/${MAP}_cqa.log $W/${MAP}_cqa.txt
-grep -q "QA-COLLISION: PASS" $W/${MAP}_cqa.txt || { echo "FATAL: COLLISION QA FAILED for $MAP"; cat $W/${MAP}_cqa.txt | grep -E "CLIENT-PASSTHROUGH|TREAD-FAIL|GRID-FAIL" | head -20; exit 21; }
+if ! grep -q "QA-COLLISION: PASS" $W/${MAP}_cqa.txt; then
+  # [15.6] CLOSED-LOOP auto-fix: when the collision failure is no-floor nodes
+  # (the reconstruction lost floor collision at an originally-walkable spot ->
+  # fall-through), the oracle already gives exact coords -- auto-drop a small
+  # flat invisible box collider at each (navmesh floor Z; flat => no wall,
+  # engine Cube => reliable box collision, base-pak => no closure change) and
+  # RE-VERIFY.  Only FATAL if collision still fails after patching.
+  if grep -qE "nodes_nofloor=[1-9]" $W/${MAP}_cqa.txt; then
+    echo "=== [15.6] auto-patch no-floor nodes + re-verify collision (closed loop)"
+    MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_CQA_STATUS=$W/${MAP}_cqa.txt \
+      MAPPORT_STATUS=$W/${MAP}_patchnf.txt bash $W/run_editor.sh $W/patch_nofloor.py $W/${MAP}_patchnf.log
+    MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_TRUTH_DIR=$W/truth415/$MAP \
+      MAPPORT_MAINLOOP=1 MAPPORT_STATUS=$W/${MAP}_cqa.txt \
+      bash $W/run_editor_mainloop.sh $W/collision_qa.py $W/${MAP}_cqa2.log $W/${MAP}_cqa.txt
+    grep -qE "nodes_nofloor=0/" $W/${MAP}_cqa.txt && echo "  no-floor nodes sealed" || echo "  WARN: some no-floor nodes remain"
+  fi
+  grep -q "QA-COLLISION: PASS" $W/${MAP}_cqa.txt || { echo "FATAL: COLLISION QA FAILED for $MAP"; grep -E "NODE-FAIL|CLIENT-PASSTHROUGH|TREAD-FAIL|GRID-FAIL" $W/${MAP}_cqa.txt | head -20; exit 21; }
+fi
 
 echo "=== [15.7] completeness census (map-pak inventory + original base reference graph)"
 # Offline (no editor): the audit dumper enumerates every package in the
