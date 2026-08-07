@@ -81,6 +81,25 @@ for manifest in "$MAP-collision-modified.txt" "$MAP-recovered-created.txt" "$MAP
 done
 echo "  force-synced $FORCE_N modified packages"
 
+echo "### [2b] visible-mesh audit gate (invisible/grey-mesh guard)"
+# Audit-only re-run of the pipeline [11.9] self-check against the SYNCED Mac
+# tree: proves no StaticMeshComponent in the map would ship invisible
+# (unshippable /Game/Maps/** refs -> never cooked -> "not available"; NaN mesh
+# bounds -> renderer zeroes them -> every instance culled; None/unresolvable
+# materials).  The nixtop pipeline leg [11.9] auto-FIXES; this gate only
+# VERIFIES the synced result (a FIX here would fork the canonical nixtop tree).
+# Skip with RECOOK_VERIFY=0.
+if [ "${RECOOK_VERIFY:-1}" = 1 ]; then
+  MAPPORT_OUTPKG=/Game/RecoveredMaps/$MAP MAPPORT_FIX=0 \
+  MAPPORT_STATUS=$WORK/vismesh.txt MAPPORT_REPORT=$WORK/vismesh.tsv \
+  MAPPORT_PAKLISTS="$WORK/basepak-mac.list:$WORK/closure.txt" \
+  "$EDITOR" "$UPROJECT" -run=pythonscript -script="$HERE/verify_visible.py" \
+    -EnablePlugins=PythonScriptPlugin -unattended -nopause -nosplash -stdout \
+    -NoLogTimes -RenderOffscreen > "$WORK/vismesh_run.log" 2>&1 || true
+  grep -q "^done fails=0" "$WORK/vismesh.txt" || { echo "FATAL: visible-mesh audit failed (invisible meshes would ship)"; tail -15 "$WORK/vismesh.txt" 2>/dev/null; exit 6; }
+  echo "  visible-mesh audit OK: $(grep '^done' "$WORK/vismesh.txt")"
+fi
+
 echo "### [3/6] iterative Mac cook of /Game/RecoveredMaps/$MAP + recovered packages"
 # -iterate reuses the full base Mac cook (fast).  The recovered/synced packages
 # are NEWLY referenced, and the iterative cooker drops newly-referenced deps

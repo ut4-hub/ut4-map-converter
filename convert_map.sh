@@ -246,6 +246,26 @@ else
   echo "no 4.15 base pak at $BASE415 - skipping era fix"
 fi
 
+echo "=== [11.9] visible-mesh self-check (invisible/grey-mesh guard, auto-fix)"
+# After ALL material/mesh rebinding legs: prove every StaticMeshComponent will
+# actually RENDER in the client.  Catches the whole "broken material -> invisible
+# mesh" class that shipped the Horus invisible delivery wall:
+#   * meshes/materials/textures recovered at /Game/Maps/** paths (the cooker
+#     refuses those packages -> never in the pak -> invisible/grey in-client);
+#     auto-relocated into /Game/RecoveredMaps/MatFix + repointed
+#   * NaN mesh bounds (renderer CheckAndSanitizePrimitiveBounds zeroes them ->
+#     every instance culled = INVISIBLE, with only a one-shot ensure in the log);
+#     auto-rebuilt from the mesh's own sections, dropping degenerate triangles
+#   * None/unresolvable slot+override materials -> TAN sandstone fallback (a
+#     visible approximate surface beats an invisible or grey one; never grey)
+# HARD GATE: fails>0 after auto-fix = the map would ship invisible meshes.
+MAPPORT_FIX=1 \
+  MAPPORT_REPORT=$W/${MAP}_vismesh.tsv \
+  MAPPORT_PAKLISTS="$W/basepak-mac.list:$W/${MAP}-closure.txt" \
+  MAPPORT_CREATED_OUT=$W/$MAP-recovered-created.txt \
+  MAPPORT_STATUS=$W/${MAP}_vismesh.txt bash $W/run_editor.sh $W/verify_visible.py $W/${MAP}_vismesh.log
+grep -q "^done fails=0" $W/${MAP}_vismesh.txt || { echo "FATAL: visible-mesh check failed (invisible meshes would ship)"; tail -20 $W/${MAP}_vismesh.txt; exit 26; }
+
 echo "=== [12/16] lights"
 # MAPPORT_CENTER_DAMP is per-map Morbias tuning - intentionally left UNSET here.
 MAPPORT_STATUS=$W/${MAP}_lights.txt bash $W/run_editor.sh $W/lights_fix.py $W/${MAP}_lights.log
