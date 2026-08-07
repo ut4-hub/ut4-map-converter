@@ -235,6 +235,22 @@ def check_material(mi, owner, slot_desc):
         return tan_mat if FIX else mi
     if not will_ship(pkg):
         rec("WARN-MAT-NOTSHIPPED", owner, "%s: %s" % (slot_desc, pkg))
+    if isinstance(mi, unreal.MaterialInstance):
+        # A MaterialInstance whose parent is None/unresolvable is a STUB with no
+        # shader graph -> it renders the engine default (WHITE) in the client.
+        # This is the reconstructed palm-tree white-material class.  Policy: this
+        # is a hard defect -- record a FAIL so the map is flagged NOT fully
+        # converted (needs a real material rebuilt), and fall back to a VISIBLE
+        # tan material so nothing ships white if the gate is bypassed.
+        parent = None
+        try:
+            parent = mi.get_editor_property("parent")
+        except Exception:
+            parent = None
+        if parent is None:
+            rec("FAIL-MAT-STUB-NOPARENT", owner,
+                "%s: %s is a MaterialInstance with NO/unresolvable parent (stub -> renders WHITE); map NOT fully converted" % (slot_desc, pkg))
+            return tan_mat if FIX else mi
     if isinstance(mi, unreal.MaterialInstanceConstant):
         fix_mic(mi)
     try:
