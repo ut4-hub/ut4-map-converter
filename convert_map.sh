@@ -246,12 +246,20 @@ MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_TRUTH_DIR=$W/truth415/$MAP \
 grep -q "^done" $W/${MAP}_cloc.txt || { echo "FATAL: collision_localize leg failed"; exit 20; }
 
 echo "=== [11.7] landscape rebuild (terrain render + collision; sand fall-through fix)"
-if [ -s "$W/$MAP-landheights.json" ]; then
+# REAL-CONTENT guard (not just non-empty file): the [1.5] landheights dumper writes
+# a stub {"comps":[]} even for maps with NO landscape, which the old `[ -s ]` test
+# accepted -> import_landscape spawned an empty (0-tri) SM_*_Landscape + a
+# COLLISION_Landscape actor whose degenerate world bounds inflated the derived
+# NavMeshBoundsVolume to millions of units (577M nav tiles -> nav build hang/OOM
+# -> 30-min timeout -> FATAL; the saved umap then OOM'd on reload).  Only run the
+# landscape leg when the dump actually has landscape components.
+if [ -f "$W/$MAP-landheights.json" ] && \
+   python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("comps") else 1)' "$W/$MAP-landheights.json"; then
   MAPPORT_LANDJSON=$W/$MAP-landheights.json MAPPORT_STATUS=$W/${MAP}_land.txt \
     bash $W/run_editor.sh $W/import_landscape.py $W/${MAP}_land.log
   grep -q "^done" $W/${MAP}_land.txt || { echo "FATAL: landscape leg failed"; exit 22; }
 else
-  echo "no landscape in this map"
+  echo "no landscape in this map (no landscape components in dump)"
 fi
 
 echo "=== [11.8] stock-material era fix (4.15 base-pak originals vs repurposed tree assets)"

@@ -5,7 +5,7 @@ build it headless: ensure a NavMeshBoundsVolume covering the arena + a nav-syste
 trigger a rebuild, and report honestly whether tiles actually generate without a
 ticking editor. Saves whatever nav infrastructure ends up present.
 """
-import unreal, os, time
+import unreal, os, time, math
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/navmesh_status.txt")
 open(SF, "w").close()
@@ -19,17 +19,41 @@ eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 actors = eas.get_all_level_actors()
 
 # arena bounds = union of all StaticMeshActor bounds (generic; no per-map hardcoding)
+# DEFENSE-IN-DEPTH: a single degenerate actor (empty 0-triangle mesh, non-finite
+# bounds, or an absurdly large backdrop/skybox) must NEVER inflate the nav volume
+# -- that produced FR-Morbias's ~6.85M-unit bounds (577M nav tiles -> hang/OOM).
+# Skip such actors before deriving the bounds, regardless of their source.
+EXT_CAP = 200000.0  # uu: no playable arena axis is wider than this (2 km half-extent)
+def _num_tris(a):
+    try:
+        smc = a.static_mesh_component
+        sm = smc.static_mesh if smc else None
+        if sm is None:
+            return None
+        return sm.get_num_triangles(0)
+    except Exception:
+        return None
 mins = [float("inf")] * 3
 maxs = [float("-inf")] * 3
+skipped = []
 for a in actors:
     if a.get_class().get_name() != "StaticMeshActor":
         continue
     o, e = a.get_actor_bounds(only_colliding_components=False)
+    if not all(math.isfinite(v) for v in (o.x, o.y, o.z, e.x, e.y, e.z)):
+        skipped.append((a.get_actor_label(), "nonfinite-bounds")); continue
+    if max(abs(e.x), abs(e.y), abs(e.z)) > EXT_CAP:
+        skipped.append((a.get_actor_label(), "extent>%g" % EXT_CAP)); continue
+    if _num_tris(a) == 0:
+        skipped.append((a.get_actor_label(), "0-tri-mesh")); continue
     for i, k in enumerate(("x", "y", "z")):
         mins[i] = min(mins[i], getattr(o, k) - getattr(e, k))
         maxs[i] = max(maxs[i], getattr(o, k) + getattr(e, k))
+if skipped:
+    m("skipped %d degenerate actor(s) from nav bounds: %s"
+      % (len(skipped), ", ".join("%s(%s)" % (l, r) for l, r in skipped[:12])))
 if mins[0] == float("inf"):
-    raise RuntimeError("no StaticMeshActors - cannot derive nav bounds")
+    raise RuntimeError("no valid StaticMeshActors - cannot derive nav bounds")
 B_ORIGIN = tuple((mins[i] + maxs[i]) / 2.0 for i in range(3))
 B_EXTENT = tuple((maxs[i] - mins[i]) / 2.0 + 200.0 for i in range(3))  # +200 margin
 m("derived nav bounds origin=%s extent=%s" % (B_ORIGIN, B_EXTENT))
