@@ -103,19 +103,24 @@ for pak in "$PAKROOT"/*.pak; do
   # DONE_FIXED requires the WHOLE conversion to have exited 0 (incl. the
   # self-audit gate + export leg) - a nonzero rc after passing both QA gates
   # means the audit failed / export never ran, so the map is NOT done.
-  if [ "$struct" = PASS ] && [ "$qacoll" = PASS ] && [ "$rc" = 0 ]; then
+  # STORE POLICY: with collision-QA + audit both SOFT (see convert_map.sh
+  # COLLISION_SOFT / AUDIT_SOFT), the ONLY export/store gate is a valid umap:
+  # struct=PASS AND rc=0 (convert ran to CONVERT OK).  Every struct-valid map is
+  # STORED regardless of collision residual -- a 1/390 unreachable bot-path node
+  # is not missing content and must not drop a full-asset-parity reconstruction
+  # from the library.  The collision verdict is still RECORDED (TSV + marker) so
+  # the manifest can split player-ready (qa_collision=PASS) from stored-with-gaps.
+  if [ "$struct" = PASS ] && [ "$rc" = 0 ]; then
     mkdir -p "$REC/$map"
-    echo "$(ts) struct=PASS qa_collision=PASS audit=$audit fidelity_unresolved=$fid wall=${wall}s" > "$REC/$map/DONE_FIXED"
+    echo "$(ts) struct=PASS qa_collision=$qacoll audit=$audit fidelity_unresolved=$fid reach_fail=$reach_fail stairs_fail=$stairs_fail wall=${wall}s" > "$REC/$map/DONE_FIXED"
     pass_n=$((pass_n+1))
-    log "DONE  $map -> PASS (struct=PASS qa_collision=PASS audit=$audit) fid=$fid reach_fail=$reach_fail nodes_nofloor=$nodes_nofloor stairs_fail=$stairs_fail grid_pt=$grid_passthrough grid_hover=$grid_hover wall=${wall}s [$done_n done: $pass_n ok/$qafail_n qa-flagged/$structfail_n struct-fail]"
-  elif [ "$struct" = PASS ]; then
-    qafail_n=$((qafail_n+1))
-    log "FLAG  $map -> QA-COLLISION $qacoll audit=$audit (struct PASS) FLAGGED not-shipped: reach_fail=$reach_fail nodes_nofloor=$nodes_nofloor stairs_fail=$stairs_fail grid_pt=$grid_passthrough grid_hover=$grid_hover wall=${wall}s [$done_n done: $pass_n ok/$qafail_n qa-flagged/$structfail_n struct-fail]"
+    if [ "$qacoll" = PASS ]; then ready="player-ready"; else ready="stored-with-collision-gaps"; qafail_n=$((qafail_n+1)); fi
+    log "DONE  $map -> STORED ($ready) (struct=PASS qa_collision=$qacoll audit=$audit) fid=$fid reach_fail=$reach_fail nodes_nofloor=$nodes_nofloor stairs_fail=$stairs_fail grid_pt=$grid_passthrough grid_hover=$grid_hover wall=${wall}s [$done_n done: $pass_n stored/$qafail_n w-coll-gaps/$structfail_n struct-fail]"
   else
     structfail_n=$((structfail_n+1))
-    log "FAIL  $map -> STRUCTURAL FAIL (rc=$rc) qa_collision=$qacoll fid=$fid wall=${wall}s [$done_n done: $pass_n ok/$qafail_n qa-flagged/$structfail_n struct-fail]"
+    log "FAIL  $map -> STRUCTURAL/HARD FAIL (rc=$rc struct=$struct) qa_collision=$qacoll fid=$fid wall=${wall}s [$done_n done: $pass_n stored/$qafail_n w-coll-gaps/$structfail_n struct-fail]"
   fi
 done
 
 docker rm -f ut4-mapport ut4-mapport-loop >/dev/null 2>&1 || true
-log "===== BATCH2 COMPLETE: $pass_n ok / $qafail_n qa-flagged / $structfail_n struct-fail / $skip_n skipped (of $total) ====="
+log "===== BATCH2 COMPLETE: $pass_n STORED (of which $qafail_n with-collision-gaps) / $structfail_n struct-or-hard-fail / $skip_n skipped (of $total) ====="

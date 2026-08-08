@@ -375,7 +375,23 @@ if ! grep -q "QA-COLLISION: PASS" $W/${MAP}_cqa.txt; then
       bash $W/run_editor_mainloop.sh $W/collision_qa.py $W/${MAP}_cqa2.log $W/${MAP}_cqa.txt
     grep -qE "nodes_nofloor=0/" $W/${MAP}_cqa.txt && echo "  no-floor nodes sealed" || echo "  WARN: some no-floor nodes remain"
   fi
-  grep -q "QA-COLLISION: PASS" $W/${MAP}_cqa.txt || { echo "FATAL: COLLISION QA FAILED for $MAP"; grep -E "NODE-FAIL|CLIENT-PASSTHROUGH|TREAD-FAIL|GRID-FAIL" $W/${MAP}_cqa.txt | head -20; exit 21; }
+  # SOFT MODE (MAPPORT_COLLISION_SOFT=1 or a $W/COLLISION_SOFT marker): the
+  # closed-loop no-floor auto-patch above still runs, but a RESIDUAL collision
+  # failure (e.g. 1/390 unreachable bot-path nodes, a stair-tread sweep miss)
+  # must NOT drop a struct-valid, full-asset-parity map from the stored library.
+  # Record the verdict and continue to export; the residual is captured per-map
+  # (reach_fail/stairs_fail/grid) and surfaced in the completeness manifest so
+  # the map is classified GAPS-RECOVERABLE (stored, not player-ready) rather than
+  # lost.  Hard mode (default) still FATALs.  A single unreachable nav node is a
+  # bot-pathing gap, not missing content.
+  if ! grep -q "QA-COLLISION: PASS" $W/${MAP}_cqa.txt; then
+    if [ "${MAPPORT_COLLISION_SOFT:-0}" = "1" ] || [ -f "$W/COLLISION_SOFT" ]; then
+      echo "WARN: COLLISION QA residual for $MAP (soft mode -> exporting anyway):"
+      grep -E "NODE-FAIL|CLIENT-PASSTHROUGH|TREAD-FAIL|GRID-FAIL" $W/${MAP}_cqa.txt | head -20 || true
+    else
+      echo "FATAL: COLLISION QA FAILED for $MAP"; grep -E "NODE-FAIL|CLIENT-PASSTHROUGH|TREAD-FAIL|GRID-FAIL" $W/${MAP}_cqa.txt | head -20; exit 21
+    fi
+  fi
 fi
 
 echo "=== [15.7] completeness census (map-pak inventory + original base reference graph)"
