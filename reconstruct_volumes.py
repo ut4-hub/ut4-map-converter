@@ -134,6 +134,58 @@ def spawn_box_volume(cls, center, size, label):
     vol.set_actor_location(center, False, False)
     return vol
 
+# --- walkable-surface scan: the pawn stands ON the chocolate surface, so its
+# capsule sits ABOVE a volume whose top only reaches the liquid region -> never
+# registers inside -> no swim/sound/pain.  Find the FLAT liquid-surface mesh
+# (SM_WaterPlane / SM_Chocolate...) over each pool and extend the volume top up
+# past it so a pawn entering the chocolate is inside the volume.  Detect the
+# surface by MESH NAME (not material -- pickups carry liquid materials) + a small
+# Z extent (excludes the tall vertical waterfall) + XY overlap.
+SURF_MARGIN = float(os.environ.get("MAPPORT_VOLUME_SURFACE_MARGIN", "140"))
+SURF_KW = ("water", "chocolate", "lava", "slime", "goo", "ooze", "acid",
+           "liquid", "fluid", "mud", "sewage", "swamp", "magma", "tar", "coolant")
+_MAPTOK = PKG.rsplit("/", 1)[-1].lower().replace("-", "_")
+_surfaces = []   # (x, y, topz, ex, ey)
+for a in eas.get_all_level_actors():
+    try:
+        comps = a.get_components_by_class(unreal.StaticMeshComponent)
+    except Exception:
+        continue
+    for c in comps:
+        sm = c.get_editor_property("static_mesh")
+        if not sm:
+            continue
+        mn = sm.get_name().lower().replace(_MAPTOK, "").replace("-", "")
+        if not any(k in mn for k in SURF_KW):
+            continue
+        try:
+            b = a.get_actor_bounds(False)
+            o = a.get_actor_location(); ex = b[1]
+        except Exception:
+            continue
+        if ex.z > 300.0:        # tall -> a waterfall/column, not a walk surface
+            continue
+        _surfaces.append((o.x, o.y, o.z + ex.z, ex.x, ex.y))
+m("flat liquid surfaces found: %d" % len(_surfaces))
+
+def extend_to_surface(center, size):
+    """Raise the volume TOP to (highest overlapping flat liquid surface + margin)
+    so a pawn standing in the chocolate is inside the volume.  Keeps the floor."""
+    cur_top = center.z + size[2] / 2.0
+    floor = center.z - size[2] / 2.0
+    surf = None
+    for (sx, sy, stopz, sex, sey) in _surfaces:
+        if abs(sx - center.x) <= size[0] / 2.0 + sex and abs(sy - center.y) <= size[1] / 2.0 + sey:
+            surf = stopz if surf is None else max(surf, stopz)
+    if surf is None:
+        return center, size, None
+    target_top = surf + SURF_MARGIN
+    if target_top <= cur_top:
+        return center, size, surf
+    new_size_z = target_top - floor
+    new_center = unreal.Vector(center.x, center.y, (target_top + floor) / 2.0)
+    return new_center, (size[0], size[1], new_size_z), surf
+
 # --- collect volume AABBs by class ---
 vols = {"UTWaterVolume": [], "UTPainVolume": [], "KillZVolume": []}
 for e in exports:
@@ -169,6 +221,10 @@ for (e, center, size) in vols["UTPainVolume"]:
     for (we2, wc2, wex2) in vols["UTWaterVolume"]:
         if (abs(wc2.x - center.x) <= size[0] and abs(wc2.y - center.y) <= size[1]):
             coloc_pri = max(coloc_pri, int((we2.get("Properties", {}) or {}).get("Priority") or 0))
+    center, size, surf = extend_to_surface(center, size)
+    if surf is not None:
+        m("  pain '%s' surfaceZ=%.0f -> top extended to %.0f (pawn enters -> swim+sound+pain)"
+          % (e.get("Name"), surf, center.z + size[2] / 2.0))
     vol = spawn_box_volume(unreal.UTPainVolume, center, size, "Recon_Vol_" + str(e.get("Name")))
     if vol is None:
         m("FAIL spawn pain %s" % e.get("Name")); continue
@@ -197,6 +253,9 @@ for (e, center, size) in vols["UTWaterVolume"]:
           % (e.get("Name"), pe.get("Name")))
         continue
     P = e.get("Properties", {}) or {}
+    center, size, surf = extend_to_surface(center, size)
+    if surf is not None:
+        m("  water '%s' surfaceZ=%.0f -> top extended to %.0f" % (e.get("Name"), surf, center.z + size[2] / 2.0))
     vol = spawn_box_volume(unreal.UTWaterVolume, center, size, "Recon_Vol_" + str(e.get("Name")))
     if vol is None:
         m("FAIL spawn water %s" % e.get("Name")); continue
