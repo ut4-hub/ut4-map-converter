@@ -72,15 +72,22 @@ for a in list(eas.get_all_level_actors()):
     except Exception:
         pass
 
-def remove_placed(base_name):
-    """Destroy the dead import stub for a BP actor (label carries its dump name)."""
+def remove_placed(base_name, class_name=None):
+    """Destroy the import-placed copy of a BP actor so it doesn't double up with
+    our configured one.  Matches by dump name in label/name OR (robust, immune to
+    labeling) by the same BP class -- import now places the real stock Generic_Lift
+    itself (it loads), so a class match is what actually catches the duplicate.
+    Never touches our own Recon_Gadget_ actor."""
     n = 0
     for a in list(eas.get_all_level_actors()):
         try:
-            if base_name in a.get_actor_label() and not a.get_actor_label().startswith("Recon_Gadget_"):
-                eas.destroy_actor(a); n += 1
+            lbl = a.get_actor_label(); nm = a.get_name(); cn = a.get_class().get_name()
         except Exception:
-            pass
+            continue
+        if lbl.startswith("Recon_Gadget_"):
+            continue
+        if (base_name in lbl) or (base_name in nm) or (class_name and cn == class_name):
+            eas.destroy_actor(a); n += 1
     return n
 
 _stock_bp_cache = {}
@@ -187,7 +194,11 @@ def handle_lift(e):
                         inst.set_editor_property(pn, offset); break
                     except Exception:
                         pass
-                removed = remove_placed(name)
+                try:
+                    _cn = inst.get_class().get_name()
+                except Exception:
+                    _cn = None
+                removed = remove_placed(name, _cn)
                 m("LIFT %s -> STOCK BP %s home=(%.0f,%.0f,%.0f) LiftDestination=(%.0f,%.0f,%.0f) [%s] stub_removed=%d"
                   % (name, stock, home_loc.x, home_loc.y, home_loc.z,
                      offset.x, offset.y, offset.z, src, removed))
