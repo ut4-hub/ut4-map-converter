@@ -129,6 +129,16 @@ MAPPORT_MATFIX_DIR="/Game/RecoveredMaps/MatFix" \
   MAPPORT_STATUS=$W/${MAP}_reloc.txt bash $W/run_editor.sh $W/relocate_maplocal.py $W/${MAP}_reloc.log
 grep -q "^done" $W/${MAP}_reloc.txt || echo "WARN: relocate_maplocal leg produced no done marker"
 
+echo "=== [3.45] reconstruct gameplay physics volumes (water/pain/killz)"
+# import_map2 skips volume actors, so a reconstructed map has no water/pain/killz
+# physics: a pawn does NOT sink or take damage in a UTWaterVolume/UTPainVolume
+# region ("not sinking in the chocolate").  Recreate them from the dump: each
+# volume's baked BrushBodySetup ConvexElems give a world AABB; spawn the volume
+# CLASS, size its brush to that box, copy gameplay props.  Generic; no-op when
+# the dump has no such volumes.
+MAPPORT_STATUS=$W/${MAP}_volrec.txt bash $W/run_editor.sh $W/reconstruct_volumes.py $W/${MAP}_volrec.log
+grep -q "^done" $W/${MAP}_volrec.txt || echo "WARN: reconstruct_volumes leg produced no done marker"
+
 echo "=== [3.5] BlockingVolumes from BAKED convex hulls (phantom-face fix)"
 # import_map2 assembles BV faces by plane-grouping brush points, which MERGES
 # separate coplanar faces of multi-lobed brushes into phantom convex sheets
