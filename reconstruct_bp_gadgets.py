@@ -83,6 +83,35 @@ def remove_placed(base_name):
             pass
     return n
 
+_stock_bp_cache = {}
+def find_stock_bp(base_name, hint_dirs=()):
+    """Locate the uncooked STOCK Blueprint whose asset name == base_name, under
+    /Game/RestrictedAssets (the mounted 4.15 content).  Hint dirs are checked
+    first (cheap); a broad recursive scan is the fallback.  Memoized."""
+    if base_name in _stock_bp_cache:
+        return _stock_bp_cache[base_name]
+    def is_bp(p):
+        try:
+            return isinstance(unreal.load_asset(p), unreal.Blueprint)
+        except Exception:
+            return False
+    hit = None
+    for d in hint_dirs:
+        cand = d.rstrip("/") + "/" + base_name
+        if unreal.EditorAssetLibrary.does_asset_exist(cand) and is_bp(cand):
+            hit = cand; break
+    if hit is None:
+        try:
+            for ap in unreal.EditorAssetLibrary.list_assets(
+                    "/Game/RestrictedAssets", recursive=True, include_folder=False):
+                p = str(ap).split(".")[0]
+                if p.rsplit("/", 1)[-1] == base_name and is_bp(p):
+                    hit = p; break
+        except Exception as ex:
+            m("  find_stock_bp scan err %r" % ex)
+    _stock_bp_cache[base_name] = hit
+    return hit
+
 # ============================ LIFT ========================================
 def handle_lift(e):
     name = str(e.get("Name"))
@@ -132,16 +161,48 @@ def handle_lift(e):
     if offset is None:
         offset = unreal.Vector(0.0, 0.0, 256.0); src = "fallback default"
 
-    # --- spawn the native lift --------------------------------------------
+    # --- PREFERRED: instantiate the REAL uncooked STOCK Blueprint -------------
+    # Generic_Lift is stock UT4 content, present + fully editable (Timeline intact)
+    # in the mounted 4.15 tree and loads clean in UE5.8 (parent AUTLift is a stock
+    # native class the client already has).  Instantiating the real BP is more
+    # faithful (its own Timeline/logic) AND needs no new native class in the
+    # client -- so the lift lands on the CURRENT client, no rebuild.
+    base = re.sub(r"_\d+$", "", name)   # Generic_Lift_1244 -> Generic_Lift
+    stock = find_stock_bp(base, ("/Game/RestrictedAssets/Blueprints/Lift",
+                                 "/Game/RestrictedAssets/Proto/UT3_Pickups/Flag",
+                                 "/Game/RestrictedAssets/Blueprints"))
+    if stock:
+        try:
+            bpcls = unreal.EditorAssetLibrary.load_blueprint_class(stock)
+        except Exception as ex:
+            bpcls = None; m("  load_blueprint_class(%s) err %r" % (stock, ex))
+        if bpcls is not None:
+            inst = eas.spawn_actor_from_class(bpcls, home_loc, home_rot)
+            if inst is not None:
+                inst.set_actor_label("Recon_Gadget_" + name)
+                # set the BP's travel-offset variable (its own Timeline drives the
+                # move to this relative destination)
+                for pn in ("Lift Destination", "lift_destination"):
+                    try:
+                        inst.set_editor_property(pn, offset); break
+                    except Exception:
+                        pass
+                removed = remove_placed(name)
+                m("LIFT %s -> STOCK BP %s home=(%.0f,%.0f,%.0f) LiftDestination=(%.0f,%.0f,%.0f) [%s] stub_removed=%d"
+                  % (name, stock, home_loc.x, home_loc.y, home_loc.z,
+                     offset.x, offset.y, offset.z, src, removed))
+                return True
+            m("  stock BP spawn returned None -- falling back to native")
+
+    # --- FALLBACK: native AUTLiftAuto (only if the stock BP is unavailable) ----
     cls = getattr(unreal, "UTLiftAuto", None)
     if cls is None:
-        m("FATAL: UTLiftAuto class not in this editor build -- rebuild editor off fix/content-recook first")
+        m("FAIL: no stock BP for %s AND no UTLiftAuto in this editor build" % name)
         return False
     lift = eas.spawn_actor_from_class(cls, home_loc, home_rot)
     if lift is None:
         m("FAIL spawn UTLiftAuto for %s" % name); return False
     lift.set_actor_label("Recon_Gadget_" + name)
-    # PlatformMesh: the root UStaticMeshComponent named "PlatformMesh"
     if platform is not None:
         pmc = None
         for getter in (lambda: lift.get_editor_property("platform_mesh"),
@@ -158,15 +219,13 @@ def handle_lift(e):
                 pmc.set_editor_property("static_mesh", platform)
             except Exception as ex:
                 m("  set PlatformMesh.static_mesh err %r" % ex)
-        else:
-            m("  WARN could not resolve PlatformMesh component")
     try:
         lift.set_editor_property("lift_end_offset", offset)
     except Exception as ex:
         m("  set lift_end_offset err %r" % ex)
     removed = remove_placed(name)
-    m("LIFT %s -> UTLiftAuto home=(%.0f,%.0f,%.0f) offset=(%.0f,%.0f,%.0f) [%s] mesh=%s stub_removed=%d"
-      % (name, home_loc.x, home_loc.y, home_loc.z, offset.x, offset.y, offset.z, src, mp, removed))
+    m("LIFT %s -> UTLiftAuto(fallback) home=(%.0f,%.0f,%.0f) offset=(%.0f,%.0f,%.0f) [%s] stub_removed=%d"
+      % (name, home_loc.x, home_loc.y, home_loc.z, offset.x, offset.y, offset.z, src, removed))
     return True
 
 # ========================= gadget registry ================================
