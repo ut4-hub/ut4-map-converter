@@ -117,55 +117,103 @@ def load_dmgtype(ref):
             pass
     return getattr(unreal, cn, None)
 
-made = {k: 0 for k in VOL_CLASSES}
-for e in exports:
-    t = e.get("Type")
-    cls = VOL_CLASSES.get(t)
-    if cls is None:
-        continue
-    bb_res = world_bbox(e)
-    if bb_res is None:
-        m("SKIP %s %s: no recoverable brush hull" % (t, e.get("Name")))
-        continue
-    center, size = bb_res
+def spawn_box_volume(cls, center, size, label):
+    """Spawn a volume and size its default cube brush to the target AABB via
+    actor scale (BrushBuilder has no python build(); the default cube is a
+    fixed build-dependent size, so measure-then-scale)."""
     vol = eas.spawn_actor_from_class(cls, center)
     if vol is None:
-        m("FAIL spawn %s %s" % (t, e.get("Name")))
-        continue
-    vol.set_actor_label("Recon_Vol_" + str(e.get("Name")))
-    # A spawned volume carries a default cube brush of a FIXED (build-dependent)
-    # size and BrushBuilder has no python build().  Measure that default cube's
-    # world half-extents, then scale the actor so the brush collision matches the
-    # target AABB exactly -- robust regardless of the default cube size.
+        return None
+    vol.set_actor_label(label)
     vol.set_actor_scale3d(unreal.Vector(1, 1, 1))
-    b0 = vol.get_actor_bounds(False)
-    e0 = b0[1]
+    e0 = vol.get_actor_bounds(False)[1]
     sx = size[0] / (2.0 * e0.x) if e0.x > 1.0 else 1.0
     sy = size[1] / (2.0 * e0.y) if e0.y > 1.0 else 1.0
     sz = size[2] / (2.0 * e0.z) if e0.z > 1.0 else 1.0
     vol.set_actor_scale3d(unreal.Vector(sx, sy, sz))
     vol.set_actor_location(center, False, False)
-    # gameplay properties
+    return vol
+
+# --- collect volume AABBs by class ---
+vols = {"UTWaterVolume": [], "UTPainVolume": [], "KillZVolume": []}
+for e in exports:
+    t = e.get("Type")
+    if t not in vols:
+        continue
+    bb = world_bbox(e)
+    if bb is None:
+        m("SKIP %s %s: no recoverable brush hull" % (t, e.get("Name")))
+        continue
+    vols[t].append((e, bb[0], bb[1]))
+
+def covered_by_pain(wc, we):
+    """A water volume is redundant if a pain volume's centre sits inside it --
+    UTPainVolume is BOTH a water volume (bWaterVolume=true in its ctor -> swim)
+    AND a damage volume (PainTimer), so it alone gives sink+hurt; the co-located
+    plain UTWaterVolume would only compete for the pawn's current physics volume
+    and (winning on priority) suppress the pain -> pawn takes damage but never
+    sinks.  So drop the water and let the pain volume own the region."""
+    for (pe, pc, pex) in vols["UTPainVolume"]:
+        if (abs(pc.x - wc.x) <= we[0] and abs(pc.y - wc.y) <= we[1]
+                and abs(pc.z - wc.z) <= we[2]):
+            return pe
+    return None
+
+made = {"UTWaterVolume": 0, "UTPainVolume": 0, "KillZVolume": 0, "skipped_water": 0}
+
+# --- UTPainVolume: the combined sink+hurt volume for chocolate pools ---
+for (e, center, size) in vols["UTPainVolume"]:
     P = e.get("Properties", {}) or {}
-    if t == "UTPainVolume":
-        for src, dst in (("DamagePerSec", "damage_per_sec"), ("PainInterval", "pain_interval")):
-            if src in P:
-                try: vol.set_editor_property(dst, float(P[src]))
-                except Exception as ex: m("  set %s err %r" % (dst, ex))
-        dt = load_dmgtype(P.get("DamageType"))
-        if dt is not None:
-            try: vol.set_editor_property("damage_type", dt)
-            except Exception as ex: m("  set damage_type err %r" % ex)
-    if t == "UTWaterVolume":
-        for src, dst in (("FluidFriction", "fluid_friction"), ("TerminalVelocity", "terminal_velocity"),
-                         ("Priority", "priority")):
-            if src in P:
-                try: vol.set_editor_property(dst, P[src])
-                except Exception: pass
-    b = vol.get_actor_bounds(False)
-    made[t] += 1
-    m("built %s '%s' center=(%.0f,%.0f,%.0f) size=(%.0f,%.0f,%.0f) -> bounds extent=%s"
-      % (t, e.get("Name"), center.x, center.y, center.z, size[0], size[1], size[2], b[1]))
+    # priority above the co-located water it replaces (default water Priority=1)
+    coloc_pri = 0
+    for (we2, wc2, wex2) in vols["UTWaterVolume"]:
+        if (abs(wc2.x - center.x) <= size[0] and abs(wc2.y - center.y) <= size[1]):
+            coloc_pri = max(coloc_pri, int((we2.get("Properties", {}) or {}).get("Priority") or 0))
+    vol = spawn_box_volume(unreal.UTPainVolume, center, size, "Recon_Vol_" + str(e.get("Name")))
+    if vol is None:
+        m("FAIL spawn pain %s" % e.get("Name")); continue
+    # bWaterVolume stays true (ctor default) => swim.  Damage from the dump.
+    for src, dst in (("DamagePerSec", "damage_per_sec"), ("PainInterval", "pain_interval")):
+        if src in P:
+            try: vol.set_editor_property(dst, float(P[src]))
+            except Exception as ex: m("  set %s err %r" % (dst, ex))
+    dt = load_dmgtype(P.get("DamageType"))
+    if dt is not None:
+        try: vol.set_editor_property("damage_type", dt)
+        except Exception as ex: m("  set damage_type err %r" % ex)
+    try: vol.set_editor_property("priority", max(2, coloc_pri + 1))
+    except Exception: pass
+    made["UTPainVolume"] += 1
+    m("built UTPainVolume(sink+hurt) '%s' center=(%.0f,%.0f,%.0f) size=(%.0f,%.0f,%.0f) pri=%d dmg=%s"
+      % (e.get("Name"), center.x, center.y, center.z, size[0], size[1], size[2],
+         max(2, coloc_pri + 1), P.get("DamagePerSec")))
+
+# --- UTWaterVolume: only where NOT covered by a pain volume (pure water) ---
+for (e, center, size) in vols["UTWaterVolume"]:
+    pe = covered_by_pain(center, size)
+    if pe is not None:
+        made["skipped_water"] += 1
+        m("skip redundant UTWaterVolume '%s' (covered by pain %s -> pain owns sink+hurt)"
+          % (e.get("Name"), pe.get("Name")))
+        continue
+    P = e.get("Properties", {}) or {}
+    vol = spawn_box_volume(unreal.UTWaterVolume, center, size, "Recon_Vol_" + str(e.get("Name")))
+    if vol is None:
+        m("FAIL spawn water %s" % e.get("Name")); continue
+    for src, dst in (("FluidFriction", "fluid_friction"), ("TerminalVelocity", "terminal_velocity"),
+                     ("Priority", "priority")):
+        if src in P:
+            try: vol.set_editor_property(dst, P[src])
+            except Exception: pass
+    made["UTWaterVolume"] += 1
+    m("built UTWaterVolume(pure) '%s' center=(%.0f,%.0f,%.0f)" % (e.get("Name"), center.x, center.y, center.z))
+
+# --- KillZVolume ---
+for (e, center, size) in vols["KillZVolume"]:
+    vol = spawn_box_volume(unreal.KillZVolume, center, size, "Recon_Vol_" + str(e.get("Name")))
+    if vol is not None:
+        made["KillZVolume"] += 1
+        m("built KillZVolume '%s' center=(%.0f,%.0f,%.0f)" % (e.get("Name"), center.x, center.y, center.z))
 
 ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
 m("reconstructed volumes: %s  map saved=%s" % (made, ok))

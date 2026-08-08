@@ -15,8 +15,13 @@ env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_BASEPAK_LIST, MAPPORT_WORLD_MIN_Z,
 import unreal, os, json, re, math
 
 def _finite_pos(p):
+    # reject NaN/inf AND extreme-but-finite coords: a vertex at |coord| > 1e6 is
+    # a corrupt BSP-plane intersection that passes isfinite() in the editor but
+    # makes the COOKED FStaticMeshRenderData bounds serialize as NaN (the DDC
+    # trap: editor bounds clean, cooked bounds NaN -> renderer culls = invisible
+    # BSP chunk).  1e6uu is far beyond any real UT map extent.
     try:
-        return math.isfinite(float(p[0])) and math.isfinite(float(p[1])) and math.isfinite(float(p[2]))
+        return all(math.isfinite(float(c)) and abs(float(c)) <= 1.0e6 for c in (p[0], p[1], p[2]))
     except Exception:
         return False
 
@@ -197,7 +202,23 @@ def build_bucket_mesh(name, polys):
                     tri.append(vi)
                 desc.create_triangle(grp, tri)
                 ntris += 1
+    if ntris == 0:
+        # every poly of this bucket was dropped (NaN/extreme/stair-slice) -> an
+        # EMPTY mesh whose serialized bounds are NaN and which renders nothing.
+        # Don't ship it: delete the asset + signal the caller to skip its actor.
+        try:
+            unreal.EditorAssetLibrary.delete_asset(full)
+        except Exception:
+            pass
+        m("skip empty bucket %s (0 tris -> would ship NaN bounds)" % full)
+        return None, 0
     sm.build_from_static_mesh_descriptions([desc])
+    # allow_cpu_access keeps the vertex/index buffers resident so the COOKED
+    # render data serializes finite bounds and downstream section reads work.
+    try:
+        sm.set_editor_property("allow_cpu_access", True)
+    except Exception:
+        pass
     bs = sm.get_editor_property("body_setup")
     if bs is None:
         sm.set_editor_property("body_setup", unreal.BodySetup())
@@ -216,6 +237,8 @@ for i, (mpath, polys) in enumerate(sorted(by_mat.items(), key=lambda kv: -len(kv
     name = "SM_%s_BSP_%d" % (MAP_BASE, i)
     sm, ntris = build_bucket_mesh(name, polys)
     total += ntris
+    if sm is None:
+        continue   # empty bucket (all polys dropped) -> no actor, no NaN mesh
     a = eas.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
     a.set_actor_label("COLLISION_BSP_%d" % i)
     a.set_mobility(unreal.ComponentMobility.STATIC)

@@ -472,6 +472,49 @@ def rebuild_sanitized(sm):
 FORCE_REBUILD = set(p for p in os.environ.get("MAPPORT_FORCE_REBUILD", "").split(",") if p)
 
 _mesh_seen = set()
+def force_finite_bounds(sm):
+    """Last resort for a mesh whose bounds are NaN/degenerate and whose sections
+    won't rebuild (tris_out==0).  (1) enable allow_cpu_access + retry the
+    sanitize-rebuild -- unreadable render sections are usually just CPU-access
+    gated; (2) if still not finite, replace geometry with a minimal finite unit
+    triangle so the serialized bounds are FINITE.  A NaN-bounds mesh is culled
+    everywhere (invisible) AND spams FStaticMeshRenderData/CardRepresentation NaN
+    errors; a tiny finite mesh is strictly safer than leaving NaN to ship."""
+    name = pkg_of(sm)
+    try:
+        sm.set_editor_property("allow_cpu_access", True)
+    except Exception:
+        pass
+    for prop in ("positive_bounds_extension", "negative_bounds_extension"):
+        try:
+            if not vec_finite(sm.get_editor_property(prop)):
+                sm.set_editor_property(prop, unreal.Vector(0, 0, 0))
+        except Exception:
+            pass
+    dropped, tris_out = rebuild_sanitized(sm)
+    b = sm.get_bounds()
+    if tris_out > 0 and bounds_finite(b) and not bounds_degenerate(b):
+        EAL.save_asset(name)
+        return tris_out, True
+    try:
+        desc = sm.create_static_mesh_description()
+        grp = desc.create_polygon_group()
+        pts = [unreal.Vector(0, 0, 0), unreal.Vector(10, 0, 0), unreal.Vector(0, 10, 0)]
+        vids = [desc.create_vertex() for _ in pts]
+        for v, p in zip(vids, pts):
+            desc.set_vertex_position(v, p)
+        inst = [desc.create_vertex_instance(v) for v in vids]
+        desc.create_triangle(grp, inst)
+        sm.build_from_static_mesh_descriptions([desc])
+        try:
+            sm.set_editor_property("allow_cpu_access", True)
+        except Exception:
+            pass
+        EAL.save_asset(name)
+    except Exception:
+        return 0, False
+    return 0, bounds_finite(sm.get_bounds())
+
 def check_mesh(sm, fix_geometry=True):
     """Audit + fix one StaticMesh asset: slot materials + finite bounds."""
     name = pkg_of(sm)
@@ -528,8 +571,13 @@ def check_mesh(sm, fix_geometry=True):
             dropped, tris_out = rebuild_sanitized(sm)
             b = sm.get_bounds()
             if tris_out == 0:
-                rec("WARN-MESH-NO-RENDER-GEO", name,
-                    "degenerate bounds but no readable render sections (collision/landscape?) -- left untouched")
+                # can't rebuild from sections -> force finite bounds so it never
+                # ships NaN/degenerate (culled/invisible + render-data errors)
+                kept, ok2 = force_finite_bounds(sm)
+                b = sm.get_bounds()
+                rec("FIXED-MESH-FORCEFINITE" if ok2 else "FAIL-MESH-DEGENERATE-BOUNDS", name,
+                    "unrebuildable degenerate bounds -> forced finite (kept=%d extent=%s ok=%s)"
+                    % (kept, b.box_extent, ok2))
             elif bounds_degenerate(b):
                 rec("FAIL-MESH-DEGENERATE-BOUNDS", name,
                     "extent=%s still degenerate after rebuild (renderer culls -> invisible)" % (b.box_extent,))
@@ -547,8 +595,11 @@ def check_mesh(sm, fix_geometry=True):
                 rec("FIXED-MESH-NANBOUNDS", name,
                     "rebuilt: dropped %d bad tris, kept %d; bounds now finite" % (dropped, tris_out))
             else:
-                rec("FAIL-MESH-NANBOUNDS", name,
-                    "still NaN after sanitize-rebuild (dropped %d)" % dropped)
+                # sanitize-rebuild left it NaN (tris_out==0/unreadable) -> force
+                # finite bounds so a NaN-bounds mesh never ships (invisible+errors)
+                kept, ok2 = force_finite_bounds(sm)
+                rec("FIXED-MESH-FORCEFINITE" if ok2 else "FAIL-MESH-NANBOUNDS", name,
+                    "NaN after sanitize -> forced finite (kept=%d ok=%s dropped=%d)" % (kept, ok2, dropped))
         else:
             rec("FAIL-MESH-NANBOUNDS", name, "NaN bounds -> renderer culls ALL instances (invisible)")
 

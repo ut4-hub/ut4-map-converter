@@ -48,7 +48,53 @@ for a in list(eas.get_all_level_actors()):
         # Prior (possibly mis-placed) blitz actors -- discard, position untrusted.
         eas.destroy_actor(a); m("removed stale blitz actor %s (%s)" % (n, lbl))
 
-# Morbias fidelity-audit transforms (fallback when bases already stripped):
+# HIGHEST PRIORITY: the map's OWN UTBlitzFlagSpawner / UTBlitzDeliveryPoint
+# transforms straight from the source dump.  Maps that ship the Blitz actors
+# directly (FR-ChocolateFactory) have NO generic UTRedFlagBase/UTBlueFlagBase for
+# the scan above to capture, so without this we fell through to the hardcoded
+# Morbias coords below = "flag object start in the wrong place".  The dump is
+# authoritative and immune to a prior run's mis-placement.
+import json
+_JSON = os.environ.get("MAPPORT_JSON", "")
+def _dump_transform(name_substr):
+    try:
+        _exp = json.load(open(_JSON, encoding="utf-8"))
+    except Exception:
+        return None
+    def _resolve(ref):
+        if not isinstance(ref, dict):
+            return None
+        p = ref.get("ObjectPath", "") or ""
+        if "." in p:
+            try:
+                i = int(p.rsplit(".", 1)[1])
+            except ValueError:
+                return None
+            if 0 <= i < len(_exp):
+                return _exp[i]
+        return None
+    for e in _exp:
+        if name_substr in str(e.get("Name", "")):
+            rc = _resolve((e.get("Properties", {}) or {}).get("RootComponent"))
+            rcp = (rc.get("Properties", {}) if rc else {}) or {}
+            L = rcp.get("RelativeLocation")
+            if isinstance(L, dict):
+                R = rcp.get("RelativeRotation") or {}
+                return (unreal.Vector(L.get("X", 0.0), L.get("Y", 0.0), L.get("Z", 0.0)),
+                        unreal.Rotator(roll=R.get("Roll", 0.0), pitch=R.get("Pitch", 0.0),
+                                       yaw=R.get("Yaw", 0.0)))
+    return None
+_sp = _dump_transform("BlitzFlagSpawner")
+_dp = _dump_transform("BlitzDeliveryPoint")
+if _sp is not None:
+    red_t = _sp
+    m("offense(red) from dump UTBlitzFlagSpawner %s" % (red_t[0],))
+if _dp is not None:
+    blue_t = _dp
+    m("defense(blue) from dump UTBlitzDeliveryPoint %s" % (blue_t[0],))
+
+# Morbias fidelity-audit transforms (LAST-RESORT fallback: no dump actor + no
+# generic base -- e.g. FR-Morbias, whose bases were already stripped):
 #   RED (UTRedFlagBase)  = (0, 9500, 1500)   -> offense flag spawner, team 0
 #   BLUE (UTBlueFlagBase) = (0, -8400, 512)  -> delivery point, team 1
 if red_t is None:
