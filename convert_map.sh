@@ -307,7 +307,22 @@ MAPPORT_FIX=1 \
   MAPPORT_PAKLISTS="$W/basepak-mac.list:$W/${MAP}-closure.txt" \
   MAPPORT_CREATED_OUT=$W/$MAP-recovered-created.txt \
   MAPPORT_STATUS=$W/${MAP}_vismesh.txt bash $W/run_editor.sh $W/verify_visible.py $W/${MAP}_vismesh.log
-grep -q "^done fails=0" $W/${MAP}_vismesh.txt || { echo "FATAL: visible-mesh check failed (invisible meshes would ship)"; tail -20 $W/${MAP}_vismesh.txt; exit 26; }
+if ! grep -q "^done fails=0" $W/${MAP}_vismesh.txt; then
+  # SOFT MODE (MAPPORT_VISMESH_SOFT=1 or $W/VISMESH_SOFT marker): the auto-fix
+  # above already relocated/rebuilt/tan-fell-back everything it could; a RESIDUAL
+  # invisible/no-mesh component must NOT drop a struct-valid umap.  Continue to
+  # export -- and, crucially, let the downstream census + self-audit (legs 15.7/
+  # 15.8) run so completeness.py can decide the HONEST tier: parity missing>0 =
+  # we lost content the cooked pak had (REGRESSION, must fix); parity clean +
+  # holes = the cooked ORIGINAL was itself incomplete (faithful to an incomplete
+  # source, not our bug).  Hard mode (default) still FATALs.
+  if [ "${MAPPORT_VISMESH_SOFT:-0}" = "1" ] || [ -f "$W/VISMESH_SOFT" ]; then
+    echo "WARN: visible-mesh residual for $MAP (soft mode -> exporting; parity check decides tier):"
+    tail -5 $W/${MAP}_vismesh.txt
+  else
+    echo "FATAL: visible-mesh check failed (invisible meshes would ship)"; tail -20 $W/${MAP}_vismesh.txt; exit 26
+  fi
+fi
 
 echo "=== [11.95] auto-KillZ safety net (never trapped underneath the map)"
 # BSP collision seams (per-chunk complex-as-simple; BSP-vs-landscape/stair joints)

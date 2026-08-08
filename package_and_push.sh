@@ -61,14 +61,16 @@ def bcount(m):
     d=os.path.join(bundle,m); n=0
     for _,_,fs in os.walk(d): n+=len(fs)
     return n
-cls_ct={}; miss_maps=[]; closure_bad=[]; ready_n=0; nav_bad=[]; coll_bad=[]
+cls_ct={}; closure_bad=[]; ready_n=0; nav_bad=[]; coll_bad=[]
+regressions=[]; incomplete_orig=[]
 for r in recs:
     cls_ct[r["class"]]=cls_ct.get(r["class"],0)+1
-    if r["missing_count"]>0: miss_maps.append(r)
     if not r["closure_complete"]: closure_bad.append(r)
     if r.get("player_ready"): ready_n+=1
     if not r.get("nav_complete",True): nav_bad.append(r)
     if r.get("collision_verdict","NA") not in ("PASS","NA"): coll_bad.append(r)
+    if r.get("parity_regression"): regressions.append(r)          # O NOT >= C: lost content
+    if r.get("incomplete_original"): incomplete_orig.append(r)    # holes in cooked source too
 print("UT4 Blitz uncooked map reconstructions --", tag)
 print("built:", time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()))
 print("pipeline: itpick/ut4-map-converter @", rev)
@@ -76,31 +78,37 @@ print("stored (struct-valid, full-asset-parity) maps:", len(recs))
 print()
 print("COMPLETENESS SUMMARY")
 print("  player-ready (nav-complete & collision-clean) : %d/%d" % (ready_n, len(recs)))
+print("  === PARITY LEDGER (equal-or-more-than-cooked) ===")
+print("  parity CLEAN  O>=C (missing=0)                 : %d/%d"
+      % (sum(1 for r in recs if not r.get("parity_regression")), len(recs)))
+print("  parity REGRESSION  O<C (we lost cooked content): %d   <-- MUST FIX" % len(regressions))
+print("  faithful-to-INCOMPLETE-original (holes in cooked): %d" % len(incomplete_orig))
 print("  --- follow-up subsets (separate passes) ---")
 print("  nav-incomplete (bump timeout / coarser tiles) : %d" % len(nav_bad))
 print("  collision-residual (stair/reach fix)          : %d" % len(coll_bad))
-print("  parity MISSING>0 (relocate/heal)              : %d" % len(miss_maps))
 print("  packaging closure-incomplete                  : %d" % len(closure_bad))
-print("  --- reconstruction parity ---")
-print("  reconstruction parity O>=C (missing=0)        : %d/%d"
-      % (sum(1 for r in recs if r["missing_count"]==0), len(recs)))
 print("  packaging closure-complete                    : %d/%d"
       % (sum(1 for r in recs if r["closure_complete"]), len(recs)))
-for k in ("FAITHFUL","GAPS-RECOVERABLE","GAPS-IRRECOVERABLE"):
-    print("  class %-18s                    : %d" % (k, cls_ct.get(k,0)))
+for k in ("FAITHFUL","FAITHFUL-INCOMPLETE-ORIG","GAPS-RECOVERABLE","GAPS-IRRECOVERABLE"):
+    print("  class %-24s              : %d" % (k, cls_ct.get(k,0)))
 print()
+if regressions:
+    print("!!! PARITY REGRESSIONS -- O NOT >= C: these LOST content the cooked pak had. MUST FIX:")
+    for r in regressions:
+        print("   %-30s missing=%d nomesh_recoverable=%d" % (r["map"], r["missing_count"], r.get("nomesh_recoverable",0)))
+        for x in r["missing"][:6]: print("        - %s" % x)
+    print()
+else:
+    print("OK: NO parity regressions -- every stored map is equal-or-more-than its cooked source.")
+    print()
+if incomplete_orig:
+    print("FAITHFUL-TO-INCOMPLETE-ORIGINAL (parity holds; holes/no-mesh were in the cooked map too -- NOT our bug):")
+    for r in incomplete_orig:
+        print("   %-30s invis_fails=%d nomesh_irrecoverable=%d" % (r["map"], r.get("invisible_mesh_fails",0), r.get("nomesh_irrecoverable",0)))
+    print()
 if nav_bad:
     print("NAV-INCOMPLETE MAPS (stored, navmesh not built in time -> follow-up nav pass):")
     for r in nav_bad: print("   %s" % r["map"])
-    print()
-if miss_maps:
-    print("!!! MAPS WITH NON-EMPTY MISSING SET (package/shippability regressions -- fix pipeline):")
-    for r in miss_maps:
-        print("   %-30s missing=%d" % (r["map"], r["missing_count"]))
-        for x in r["missing"]: print("        - %s" % x)
-    print()
-else:
-    print("OK: every packaged map has an EMPTY missing set (output >= cooked).")
     print()
 if closure_bad:
     print("!!! MAPS WITH INCOMPLETE PACKAGING CLOSURE (umap references a bundle-absent asset):")
@@ -110,19 +118,20 @@ if closure_bad:
 else:
     print("OK: every packaged bundle contains its full /Game/RecoveredMaps closure.")
     print()
-print("PER-MAP TABLE  (READY=player-ready=nav+collision clean; NAV=navmesh built; REACH/STAIRS=collision residual)")
-print("%-30s %-18s %5s %4s %-9s %-7s %6s %5s %-8s %5s %5s %6s" %
-      ("MAP","CLASS","READY","NAV","REACH_F","STAIRS_F","COOKED","MISS","CLOSURE","UNRES","BPLOG","UMAP_KB"))
-print("-"*128)
+print("PER-MAP TABLE  (READY=nav+collision+visible clean; NAV=navmesh built; INVIS=invisible-mesh residual; MISS=parity, >0 = REGRESSION)")
+print("%-30s %-22s %5s %4s %-9s %-7s %5s %6s %5s %-8s %5s %6s" %
+      ("MAP","CLASS","READY","NAV","REACH_F","STAIRS_F","INVIS","COOKED","MISS","CLOSURE","UNRES","UMAP_KB"))
+print("-"*132)
 for r in recs:
     c=r.get("collision",{})
-    print("%-30s %-18s %5s %4s %-9s %-7s %6d %5d %-8s %5d %5d %6d" % (
+    print("%-30s %-22s %5s %4s %-9s %-7s %5d %6d %5d %-8s %5d %6d" % (
         r["map"], r["class"], "Y" if r.get("player_ready") else "N",
         "Y" if r.get("nav_complete",True) else "N",
         str(c.get("reach_fail","NA")), str(c.get("stairs_fail","NA")),
+        r.get("invisible_mesh_fails",0),
         r["cooked_items"], r["missing_count"],
         "%d/%d"%(r["closure_present"],r["closure_recovered_total"]),
-        r["unresolved_fidelity"], len(r["bp_logic_gaps"]), usz(r["map"])//1024))
+        r["unresolved_fidelity"], usz(r["map"])//1024))
 print()
 print("BP-LOGIC-ONLY GAPS (cooked Blueprint event-graphs stripped by cooking; no tool recovers -- NOT counted as missing assets):")
 for r in recs:

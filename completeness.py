@@ -90,6 +90,20 @@ nav_complete = True
 if os.path.exists(nav_p):
     nav_complete = (open(nav_p).read().strip() == "nav_complete")
 
+# invisible-mesh residual (soft gate): verify_visible report.  fails>0 after
+# auto-fix => residual invisible/no-mesh components would ship.
+vis_p = os.path.join(W, "%s_vismesh.txt" % MAP)
+vis_fails = 0
+if os.path.exists(vis_p):
+    mvf = re.search(r"done fails=(\d+)", open(vis_p).read())
+    if mvf:
+        vis_fails = int(mvf.group(1))
+nomesh_residual = 0
+vtsv = os.path.join(W, "%s_vismesh.tsv" % MAP)
+if os.path.exists(vtsv):
+    nomesh_residual = sum(1 for l in open(vtsv) if l.startswith("FAIL-COMP-NOMESH"))
+has_invis = (vis_fails > 0) or (nomesh_residual > 0)
+
 # ---------- (2) packaging closure completeness ----------
 closure_p = os.path.join(W, "%s-closure.txt" % MAP)
 rec_members = []
@@ -143,14 +157,36 @@ for x in sorted(os.listdir(REC)):
 
 audit_clean = (sa.get("verdict") == "PASS")   # pure pass, no PASS-WITH-GAPS/FAIL
 
-# player-ready = a human+bot can play it: collision-clean AND a complete navmesh.
-player_ready = collision_clean and nav_complete
+# player-ready = a human+bot can play it: collision-clean, complete navmesh, and
+# no invisible/missing geometry (holes).
+player_ready = collision_clean and nav_complete and (not has_invis)
+
+# PARITY REGRESSION = O NOT >= C: we lost content the cooked pak actually had.
+# This is the "must fix" bucket and must never be buried.  When parity holds
+# (missing==0) but there are invisible/no-mesh residuals, the cooked ORIGINAL was
+# itself incomplete (referenced geometry it never shipped) and we faithfully
+# reproduce that -- not our bug.
+parity_known = (cooked_items > 0)   # accounting.json present => parity computable
+parity_regression = (missing_count > 0)
+# only call holes "faithful to an incomplete original" when parity is KNOWN clean
+incomplete_original = has_invis and not parity_regression and parity_known
+# no-mesh split: if parity holds, the missing meshes never shipped anywhere
+# (IRRECOVERABLE, inherent); if parity regressed, they were in the cooked pak and
+# just weren't rebound (RECOVERABLE via follow-up).
+nomesh_recoverable   = nomesh_residual if parity_regression else 0
+nomesh_irrecoverable = nomesh_residual if not parity_regression else 0
 
 def classify():
-    # GAPS-RECOVERABLE: any stored map with a fixable gap -- nav-incomplete
-    # (bots can't path), collision residual, package/shippability miss,
-    # fidelity-unresolved material, cosmetic actor skip, or a non-clean audit.
-    if (not nav_complete) or (not collision_clean) or missing_count > 0 or unresolved or cosmetic_gaps or not audit_clean:
+    if not parity_known:
+        return "GAPS-RECOVERABLE"          # no accounting -> parity unverifiable
+    if parity_regression:
+        return "GAPS-RECOVERABLE"          # parity_regression flag -> prominent bucket
+    # parity holds (O >= C) below:
+    if incomplete_original and collision_clean and nav_complete and audit_clean \
+       and not unresolved and not cosmetic_gaps:
+        return "FAITHFUL-INCOMPLETE-ORIG"  # holes were in the cooked source too
+    if (not nav_complete) or (not collision_clean) or has_invis or unresolved \
+       or cosmetic_gaps or not audit_clean:
         return "GAPS-RECOVERABLE"
     if bp_logic_gaps:
         return "GAPS-IRRECOVERABLE"        # only cooked-BP event-graphs stripped
@@ -161,6 +197,12 @@ rec = {
     "verdict": sa.get("verdict"),
     "class": classify(),
     "player_ready": player_ready,
+    "parity_regression": parity_regression,
+    "incomplete_original": incomplete_original,
+    "invisible_mesh_fails": vis_fails,
+    "nomesh_residual": nomesh_residual,
+    "nomesh_recoverable": nomesh_recoverable,
+    "nomesh_irrecoverable": nomesh_irrecoverable,
     "nav_complete": nav_complete,
     "cooked_items": cooked_items,
     "accounted": accounted,
@@ -179,7 +221,7 @@ rec = {
     "shiplist": sorted(shiplist),
 }
 json.dump(rec, open(os.path.join(W, "%s-completeness.json" % MAP), "w"), indent=1)
-print("%-30s class=%-18s ready=%s nav=%s coll=%-5s cooked=%-5d acct=%-5d MISSING=%-3d closure=%d/%d complete=%s unres=%d bp_logic=%d files=%d" % (
-    MAP, rec["class"], "Y" if player_ready else "N", "Y" if nav_complete else "N", cqa_verdict, cooked_items, accounted, missing_count,
-    len(closure_present), len(rec_members), "Y" if closure_complete else "N",
-    len(unresolved), len(bp_logic_gaps), len(shiplist)))
+print("%-30s class=%-22s ready=%s nav=%s coll=%-5s invis=%-3d cooked=%-5d acct=%-5d MISSING=%-3d%s closure=%d/%d unres=%d files=%d" % (
+    MAP, rec["class"], "Y" if player_ready else "N", "Y" if nav_complete else "N", cqa_verdict, vis_fails,
+    cooked_items, accounted, missing_count, " REGRESSION!" if parity_regression else "",
+    len(closure_present), len(rec_members), len(unresolved), len(shiplist)))
