@@ -139,6 +139,16 @@ echo "=== [3.45] reconstruct gameplay physics volumes (water/pain/killz)"
 MAPPORT_STATUS=$W/${MAP}_volrec.txt bash $W/run_editor.sh $W/reconstruct_volumes.py $W/${MAP}_volrec.log
 grep -q "^done" $W/${MAP}_volrec.txt || echo "WARN: reconstruct_volumes leg produced no done marker"
 
+echo "=== [3.46] reconstruct BP gameplay gadgets as native classes (lifts, ...)"
+# import_map2 cannot recreate BlueprintCreatedComponents, so gameplay gadgets
+# built as Blueprints (elevators/lifts) vanish.  This leg detects them in the
+# dump and spawns the matching NATIVE UT class configured from the dump params
+# (first gadget = Generic_Lift -> UTLiftAuto, LiftEndOffset from the BP's
+# 'Lift Destination'/reachspec span).  Generic + extensible; no-op when a map
+# has no gadgets.  Requires an editor built WITH UTLiftAuto (fix/content-recook).
+MAPPORT_STATUS=$W/${MAP}_gadgets.txt bash $W/run_editor.sh $W/reconstruct_bp_gadgets.py $W/${MAP}_gadgets.log
+grep -q "^done" $W/${MAP}_gadgets.txt || echo "WARN: reconstruct_bp_gadgets leg produced no done marker"
+
 echo "=== [3.5] BlockingVolumes from BAKED convex hulls (phantom-face fix)"
 # import_map2 assembles BV faces by plane-grouping brush points, which MERGES
 # separate coplanar faces of multi-lobed brushes into phantom convex sheets
