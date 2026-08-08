@@ -44,6 +44,7 @@ PY
   cp "$W/$m-closure.txt"       "$dest/closure.txt"        2>/dev/null || true
   cp "$W/$m-census.json"       "$dest/census.json"        2>/dev/null || true
   cp "$W/${m}_cqa.txt"         "$dest/collision-qa.txt"   2>/dev/null || true
+  cp "$W/${m}_navstatus.txt"   "$dest/nav-status.txt"     2>/dev/null || true
   cp "$cj"                     "$dest/completeness.json"  2>/dev/null || true
 done
 
@@ -60,27 +61,38 @@ def bcount(m):
     d=os.path.join(bundle,m); n=0
     for _,_,fs in os.walk(d): n+=len(fs)
     return n
-cls_ct={}; miss_maps=[]; closure_bad=[]; ready_n=0
+cls_ct={}; miss_maps=[]; closure_bad=[]; ready_n=0; nav_bad=[]; coll_bad=[]
 for r in recs:
     cls_ct[r["class"]]=cls_ct.get(r["class"],0)+1
     if r["missing_count"]>0: miss_maps.append(r)
     if not r["closure_complete"]: closure_bad.append(r)
     if r.get("player_ready"): ready_n+=1
+    if not r.get("nav_complete",True): nav_bad.append(r)
+    if r.get("collision_verdict","NA") not in ("PASS","NA"): coll_bad.append(r)
 print("UT4 Blitz uncooked map reconstructions --", tag)
 print("built:", time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()))
 print("pipeline: itpick/ut4-map-converter @", rev)
 print("stored (struct-valid, full-asset-parity) maps:", len(recs))
 print()
 print("COMPLETENESS SUMMARY")
-print("  player-ready (collision-clean)  : %d/%d" % (ready_n, len(recs)))
-print("  stored-with-collision-gaps      : %d/%d" % (len(recs)-ready_n, len(recs)))
-print("  reconstruction parity O>=C      : maps with missing_count=0 = %d/%d"
+print("  player-ready (nav-complete & collision-clean) : %d/%d" % (ready_n, len(recs)))
+print("  --- follow-up subsets (separate passes) ---")
+print("  nav-incomplete (bump timeout / coarser tiles) : %d" % len(nav_bad))
+print("  collision-residual (stair/reach fix)          : %d" % len(coll_bad))
+print("  parity MISSING>0 (relocate/heal)              : %d" % len(miss_maps))
+print("  packaging closure-incomplete                  : %d" % len(closure_bad))
+print("  --- reconstruction parity ---")
+print("  reconstruction parity O>=C (missing=0)        : %d/%d"
       % (sum(1 for r in recs if r["missing_count"]==0), len(recs)))
-print("  packaging closure-complete      : %d/%d"
+print("  packaging closure-complete                    : %d/%d"
       % (sum(1 for r in recs if r["closure_complete"]), len(recs)))
 for k in ("FAITHFUL","GAPS-RECOVERABLE","GAPS-IRRECOVERABLE"):
-    print("  class %-18s        : %d" % (k, cls_ct.get(k,0)))
+    print("  class %-18s                    : %d" % (k, cls_ct.get(k,0)))
 print()
+if nav_bad:
+    print("NAV-INCOMPLETE MAPS (stored, navmesh not built in time -> follow-up nav pass):")
+    for r in nav_bad: print("   %s" % r["map"])
+    print()
 if miss_maps:
     print("!!! MAPS WITH NON-EMPTY MISSING SET (package/shippability regressions -- fix pipeline):")
     for r in miss_maps:
@@ -98,14 +110,15 @@ if closure_bad:
 else:
     print("OK: every packaged bundle contains its full /Game/RecoveredMaps closure.")
     print()
-print("PER-MAP TABLE  (READY=collision-clean/player-ready; REACH/STAIRS = collision residual)")
-print("%-30s %-18s %5s %-9s %-7s %6s %5s %-8s %5s %5s %6s" %
-      ("MAP","CLASS","READY","REACH_F","STAIRS_F","COOKED","MISS","CLOSURE","UNRES","BPLOG","UMAP_KB"))
-print("-"*122)
+print("PER-MAP TABLE  (READY=player-ready=nav+collision clean; NAV=navmesh built; REACH/STAIRS=collision residual)")
+print("%-30s %-18s %5s %4s %-9s %-7s %6s %5s %-8s %5s %5s %6s" %
+      ("MAP","CLASS","READY","NAV","REACH_F","STAIRS_F","COOKED","MISS","CLOSURE","UNRES","BPLOG","UMAP_KB"))
+print("-"*128)
 for r in recs:
     c=r.get("collision",{})
-    print("%-30s %-18s %5s %-9s %-7s %6d %5d %-8s %5d %5d %6d" % (
+    print("%-30s %-18s %5s %4s %-9s %-7s %6d %5d %-8s %5d %5d %6d" % (
         r["map"], r["class"], "Y" if r.get("player_ready") else "N",
+        "Y" if r.get("nav_complete",True) else "N",
         str(c.get("reach_fail","NA")), str(c.get("stairs_fail","NA")),
         r["cooked_items"], r["missing_count"],
         "%d/%d"%(r["closure_present"],r["closure_recovered_total"]),

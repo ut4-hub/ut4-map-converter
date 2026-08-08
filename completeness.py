@@ -82,6 +82,14 @@ if os.path.exists(cqa_p):
             cqa[k] = mk.group(1)
 collision_clean = (cqa_verdict == "PASS")
 
+# nav completeness (soft gate): navstatus written by convert_map.sh leg 13.
+# Absent => the map predates the nav-status marker AND passed the old hard nav
+# gate => nav complete.
+nav_p = os.path.join(W, "%s_navstatus.txt" % MAP)
+nav_complete = True
+if os.path.exists(nav_p):
+    nav_complete = (open(nav_p).read().strip() == "nav_complete")
+
 # ---------- (2) packaging closure completeness ----------
 closure_p = os.path.join(W, "%s-closure.txt" % MAP)
 rec_members = []
@@ -135,13 +143,15 @@ for x in sorted(os.listdir(REC)):
 
 audit_clean = (sa.get("verdict") == "PASS")   # pure pass, no PASS-WITH-GAPS/FAIL
 
+# player-ready = a human+bot can play it: collision-clean AND a complete navmesh.
+player_ready = collision_clean and nav_complete
+
 def classify():
-    # GAPS-RECOVERABLE: any stored map with a fixable gap -- collision residual
-    # (bot-pathing), package/shippability miss, fidelity-unresolved material,
-    # cosmetic actor skip, or an audit that isn't a clean PASS.
-    if (not collision_clean) or missing_count > 0 or unresolved or cosmetic_gaps or not audit_clean:
+    # GAPS-RECOVERABLE: any stored map with a fixable gap -- nav-incomplete
+    # (bots can't path), collision residual, package/shippability miss,
+    # fidelity-unresolved material, cosmetic actor skip, or a non-clean audit.
+    if (not nav_complete) or (not collision_clean) or missing_count > 0 or unresolved or cosmetic_gaps or not audit_clean:
         return "GAPS-RECOVERABLE"
-    # otherwise collision+parity+audit all clean:
     if bp_logic_gaps:
         return "GAPS-IRRECOVERABLE"        # only cooked-BP event-graphs stripped
     return "FAITHFUL"
@@ -150,7 +160,8 @@ rec = {
     "map": MAP,
     "verdict": sa.get("verdict"),
     "class": classify(),
-    "player_ready": collision_clean,
+    "player_ready": player_ready,
+    "nav_complete": nav_complete,
     "cooked_items": cooked_items,
     "accounted": accounted,
     "missing_count": missing_count,
@@ -168,7 +179,7 @@ rec = {
     "shiplist": sorted(shiplist),
 }
 json.dump(rec, open(os.path.join(W, "%s-completeness.json" % MAP), "w"), indent=1)
-print("%-30s class=%-18s ready=%s coll=%-5s cooked=%-5d acct=%-5d MISSING=%-3d closure=%d/%d complete=%s unres=%d bp_logic=%d files=%d" % (
-    MAP, rec["class"], "Y" if collision_clean else "N", cqa_verdict, cooked_items, accounted, missing_count,
+print("%-30s class=%-18s ready=%s nav=%s coll=%-5s cooked=%-5d acct=%-5d MISSING=%-3d closure=%d/%d complete=%s unres=%d bp_logic=%d files=%d" % (
+    MAP, rec["class"], "Y" if player_ready else "N", "Y" if nav_complete else "N", cqa_verdict, cooked_items, accounted, missing_count,
     len(closure_present), len(rec_members), "Y" if closure_complete else "N",
     len(unresolved), len(bp_logic_gaps), len(shiplist)))

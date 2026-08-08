@@ -112,9 +112,10 @@ for pak in "$PAKROOT"/*.pak; do
   # the manifest can split player-ready (qa_collision=PASS) from stored-with-gaps.
   if [ "$struct" = PASS ] && [ "$rc" = 0 ]; then
     mkdir -p "$REC/$map"
-    echo "$(ts) struct=PASS qa_collision=$qacoll audit=$audit fidelity_unresolved=$fid reach_fail=$reach_fail stairs_fail=$stairs_fail wall=${wall}s" > "$REC/$map/DONE_FIXED"
+    navst=$(cat "$W/${map}_navstatus.txt" 2>/dev/null || echo nav_complete)
+    echo "$(ts) struct=PASS qa_collision=$qacoll audit=$audit nav=$navst fidelity_unresolved=$fid reach_fail=$reach_fail stairs_fail=$stairs_fail wall=${wall}s" > "$REC/$map/DONE_FIXED"
     pass_n=$((pass_n+1))
-    if [ "$qacoll" = PASS ]; then ready="player-ready"; else ready="stored-with-collision-gaps"; qafail_n=$((qafail_n+1)); fi
+    if [ "$qacoll" = PASS ] && [ "$navst" = nav_complete ]; then ready="player-ready"; else ready="stored-with-gaps"; qafail_n=$((qafail_n+1)); fi
     log "DONE  $map -> STORED ($ready) (struct=PASS qa_collision=$qacoll audit=$audit) fid=$fid reach_fail=$reach_fail nodes_nofloor=$nodes_nofloor stairs_fail=$stairs_fail grid_pt=$grid_passthrough grid_hover=$grid_hover wall=${wall}s [$done_n done: $pass_n stored/$qafail_n w-coll-gaps/$structfail_n struct-fail]"
   else
     structfail_n=$((structfail_n+1))

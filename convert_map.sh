@@ -337,7 +337,23 @@ grep -q "^done" $W/${MAP}_sky.txt || echo "WARN: sky leg produced no done marker
 echo "=== [13/16] navmesh (bounds + ticking-editor build)"
 MAPPORT_STATUS=$W/${MAP}_navbounds.txt bash $W/run_editor.sh $W/build_navmesh.py $W/${MAP}_navbounds.log
 bash $W/run_editor_mainloop.sh $W/nav_editor_build.py $W/${MAP}_naved.log $W/${MAP}_naved.txt
-grep -q "done - quitting" $W/${MAP}_naved.txt || { echo "FATAL: editor nav build failed"; exit 13; }
+if grep -q "done - quitting" $W/${MAP}_naved.txt; then
+  echo "nav_complete" > $W/${MAP}_navstatus.txt
+else
+  # SOFT MODE (MAPPORT_NAV_SOFT=1 or $W/NAV_SOFT marker): a nav-build timeout /
+  # non-completion (a large map whose Recast tile build exceeds the mainloop
+  # timeout) still leaves a struct-valid umap WITH its NavMeshBoundsVolume (saved
+  # by build_navmesh above) -- only the tile graph is missing (bots can't path;
+  # humans can play).  Do NOT drop a full-asset-parity reconstruction over that;
+  # record nav_incomplete and continue to export.  A follow-up pass with a longer
+  # timeout / coarser tiles completes the navmesh.  Hard mode (default) FATALs.
+  if [ "${MAPPORT_NAV_SOFT:-0}" = "1" ] || [ -f "$W/NAV_SOFT" ]; then
+    echo "WARN: nav build did not complete for $MAP (soft mode -> nav_incomplete, exporting anyway)"
+    echo "nav_incomplete" > $W/${MAP}_navstatus.txt
+  else
+    echo "FATAL: editor nav build failed"; echo "nav_incomplete" > $W/${MAP}_navstatus.txt; exit 13
+  fi
+fi
 
 echo "=== [14/16] dependency closure (packages the Mac pak step must ship)"
 MAPPORT_CLOSURE_OUT=$W/${MAP}-closure.txt MAPPORT_STATUS=$W/${MAP}_closure.txt \
@@ -374,6 +390,25 @@ if ! grep -q "QA-COLLISION: PASS" $W/${MAP}_cqa.txt; then
       MAPPORT_MAINLOOP=1 MAPPORT_STATUS=$W/${MAP}_cqa.txt \
       bash $W/run_editor_mainloop.sh $W/collision_qa.py $W/${MAP}_cqa2.log $W/${MAP}_cqa.txt
     grep -qE "nodes_nofloor=0/" $W/${MAP}_cqa.txt && echo "  no-floor nodes sealed" || echo "  WARN: some no-floor nodes remain"
+  fi
+  # [15.6b] CLOSED-LOOP auto-fix: STAIR snag + REACHABILITY.  The oracle's own
+  # STAIR FAIL / TREAD-* / REACH-FAIL coords drive patch_stairreach.py, which
+  # drops HIDDEN SMOOTH INCLINED collision ramps (engine Cube, BlockAll, base-pak
+  # => no closure change) so the pawn's movement sweep slides up a flight instead
+  # of snagging on step lips, and the geometric reachability walk traverses
+  # STEP+/VOID edges.  WALL-class reach fails (phantom horizontal obstruction)
+  # also get a UTNavLinkProxy for in-game bot pathing (the geometric QA metric
+  # does not credit nav links, so those stay flagged for review).  Idempotent
+  # (wipes its own StairRamp_/StairCap_/ReachRamp_/ReachLink_ actors) and a pure
+  # no-op when stairs_fail=0 and reach_fail=0.  Then RE-VERIFY collision QA.
+  if grep -qE "stairs_fail=[1-9]|reach_fail=[1-9]" $W/${MAP}_cqa.txt; then
+    echo "=== [15.6b] auto-patch stair snag + reachability + re-verify (closed loop)"
+    MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_CQA_STATUS=$W/${MAP}_cqa.txt \
+      MAPPORT_STATUS=$W/${MAP}_patchsr.txt bash $W/run_editor.sh $W/patch_stairreach.py $W/${MAP}_patchsr.log
+    MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_TRUTH_DIR=$W/truth415/$MAP \
+      MAPPORT_MAINLOOP=1 MAPPORT_STATUS=$W/${MAP}_cqa.txt \
+      bash $W/run_editor_mainloop.sh $W/collision_qa.py $W/${MAP}_cqa3.log $W/${MAP}_cqa.txt
+    grep -qE "stairs_fail=0 .* reach_fail=0/" $W/${MAP}_cqa.txt && echo "  stair+reach cleared" || echo "  WARN: stair/reach residual remains (see cqa)"
   fi
   # SOFT MODE (MAPPORT_COLLISION_SOFT=1 or a $W/COLLISION_SOFT marker): the
   # closed-loop no-floor auto-patch above still runs, but a RESIDUAL collision
