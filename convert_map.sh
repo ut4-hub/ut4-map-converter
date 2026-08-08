@@ -324,6 +324,16 @@ if ! grep -q "^done fails=0" $W/${MAP}_vismesh.txt; then
   fi
 fi
 
+echo "=== [11.92] liquid-surface material (brown chocolate; TubaWater fails on Metal -> grey)"
+# Rebind pool/waterfall meshes to a real BROWN opaque material that cooks on Metal
+# (stock MI_TubaWater fails SF_METAL_SM5 -> grey; relocated M_Chocolate is a
+# textureless stub -> also grey).  Pool = static brown, waterfall = Panner-animated
+# flow.  Runs AFTER verify_visible so its new materials are the final word.
+MAPPORT_MATFIX_DIR="/Game/RecoveredMaps/MatFix" \
+  MAPPORT_CREATED_OUT=$W/$MAP-recovered-created.txt \
+  MAPPORT_STATUS=$W/${MAP}_liqmat.txt bash $W/run_editor.sh $W/fix_liquid_material.py $W/${MAP}_liqmat.log
+grep -q "^done" $W/${MAP}_liqmat.txt || echo "WARN: fix_liquid_material leg produced no done marker"
+
 echo "=== [11.95] auto-KillZ safety net (never trapped underneath the map)"
 # BSP collision seams (per-chunk complex-as-simple; BSP-vs-landscape/stair joints)
 # let a pawn drop through the floor.  A default/absent KillZ (blank maps ship it

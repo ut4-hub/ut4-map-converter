@@ -211,61 +211,68 @@ def covered_by_pain(wc, we):
             return pe
     return None
 
-made = {"UTWaterVolume": 0, "UTPainVolume": 0, "KillZVolume": 0, "skipped_water": 0}
+made = {"UTBoxWaterVolume": 0, "KillZVolume": 0, "skipped_water": 0, "brush_fallback": 0}
 
-# --- UTPainVolume: the combined sink+hurt volume for chocolate pools ---
+# Native box volume: a UBoxComponent root fixes the brush overlap-membership
+# failure (a scaled brush AVolume reports the right BOUNDS but never registers
+# the pawn as INSIDE -> no swim/sound/pain).  Defaults bWaterVolume=true,
+# bPhysicsOnContact=true, bPainCausing=true -> the pawn overlapping the box
+# reliably sinks+swims+splashes+takes damage.  We feed it the SAME AABB
+# (center transform + half-extent) we derived from the original brush bounds.
+BOXVOL = getattr(unreal, "UTBoxWaterVolume", None)
+m("UTBoxWaterVolume available=%s" % (BOXVOL is not None))
+
+def spawn_box_water(center, size, dmg, label):
+    vol = eas.spawn_actor_from_class(BOXVOL, center)
+    if vol is None:
+        return None
+    vol.set_actor_label(label)
+    for pn in ("box_extent", "BoxExtent"):
+        try:
+            vol.set_editor_property(pn, unreal.Vector(size[0] / 2.0, size[1] / 2.0, size[2] / 2.0)); break
+        except Exception:
+            pass
+    for pn in ("damage_per_sec", "DamagePerSec"):
+        try:
+            vol.set_editor_property(pn, float(dmg)); break
+        except Exception:
+            pass
+    vol.set_actor_location(center, False, False)
+    return vol
+
+# --- water/pain -> ONE native UTBoxWaterVolume per region (pain damage folded in) ---
+# Build a merged region list: each pain volume (with its damage), plus each water
+# volume NOT covered by a pain volume (damage 0 = pure water).
+regions = []
 for (e, center, size) in vols["UTPainVolume"]:
-    P = e.get("Properties", {}) or {}
-    # priority above the co-located water it replaces (default water Priority=1)
-    coloc_pri = 0
-    for (we2, wc2, wex2) in vols["UTWaterVolume"]:
-        if (abs(wc2.x - center.x) <= size[0] and abs(wc2.y - center.y) <= size[1]):
-            coloc_pri = max(coloc_pri, int((we2.get("Properties", {}) or {}).get("Priority") or 0))
-    center, size, surf = extend_to_surface(center, size)
-    if surf is not None:
-        m("  pain '%s' surfaceZ=%.0f -> top extended to %.0f (pawn enters -> swim+sound+pain)"
-          % (e.get("Name"), surf, center.z + size[2] / 2.0))
-    vol = spawn_box_volume(unreal.UTPainVolume, center, size, "Recon_Vol_" + str(e.get("Name")))
-    if vol is None:
-        m("FAIL spawn pain %s" % e.get("Name")); continue
-    # bWaterVolume stays true (ctor default) => swim.  Damage from the dump.
-    for src, dst in (("DamagePerSec", "damage_per_sec"), ("PainInterval", "pain_interval")):
-        if src in P:
-            try: vol.set_editor_property(dst, float(P[src]))
-            except Exception as ex: m("  set %s err %r" % (dst, ex))
-    dt = load_dmgtype(P.get("DamageType"))
-    if dt is not None:
-        try: vol.set_editor_property("damage_type", dt)
-        except Exception as ex: m("  set damage_type err %r" % ex)
-    try: vol.set_editor_property("priority", max(2, coloc_pri + 1))
-    except Exception: pass
-    made["UTPainVolume"] += 1
-    m("built UTPainVolume(sink+hurt) '%s' center=(%.0f,%.0f,%.0f) size=(%.0f,%.0f,%.0f) pri=%d dmg=%s"
-      % (e.get("Name"), center.x, center.y, center.z, size[0], size[1], size[2],
-         max(2, coloc_pri + 1), P.get("DamagePerSec")))
-
-# --- UTWaterVolume: only where NOT covered by a pain volume (pure water) ---
+    dmg = float((e.get("Properties", {}) or {}).get("DamagePerSec") or 25.0)
+    regions.append((e, center, size, dmg))
 for (e, center, size) in vols["UTWaterVolume"]:
-    pe = covered_by_pain(center, size)
-    if pe is not None:
+    if covered_by_pain(center, size) is not None:
         made["skipped_water"] += 1
-        m("skip redundant UTWaterVolume '%s' (covered by pain %s -> pain owns sink+hurt)"
-          % (e.get("Name"), pe.get("Name")))
+        m("skip redundant UTWaterVolume '%s' (a pain box already covers it)" % e.get("Name"))
         continue
-    P = e.get("Properties", {}) or {}
+    regions.append((e, center, size, 0.0))
+
+for (e, center, size, dmg) in regions:
     center, size, surf = extend_to_surface(center, size)
     if surf is not None:
-        m("  water '%s' surfaceZ=%.0f -> top extended to %.0f" % (e.get("Name"), surf, center.z + size[2] / 2.0))
-    vol = spawn_box_volume(unreal.UTWaterVolume, center, size, "Recon_Vol_" + str(e.get("Name")))
-    if vol is None:
-        m("FAIL spawn water %s" % e.get("Name")); continue
-    for src, dst in (("FluidFriction", "fluid_friction"), ("TerminalVelocity", "terminal_velocity"),
-                     ("Priority", "priority")):
-        if src in P:
-            try: vol.set_editor_property(dst, P[src])
-            except Exception: pass
-    made["UTWaterVolume"] += 1
-    m("built UTWaterVolume(pure) '%s' center=(%.0f,%.0f,%.0f)" % (e.get("Name"), center.x, center.y, center.z))
+        m("  '%s' surfaceZ=%.0f -> box top extended to %.0f (pawn enters -> sink+swim+splash%s)"
+          % (e.get("Name"), surf, center.z + size[2] / 2.0, "+pain" if dmg > 0 else ""))
+    if BOXVOL is not None:
+        vol = spawn_box_water(center, size, dmg, "Recon_Vol_" + str(e.get("Name")))
+        if vol is not None:
+            made["UTBoxWaterVolume"] += 1
+            m("built UTBoxWaterVolume '%s' center=(%.0f,%.0f,%.0f) half-extent=(%.0f,%.0f,%.0f) dmg=%.0f"
+              % (e.get("Name"), center.x, center.y, center.z, size[0] / 2, size[1] / 2, size[2] / 2, dmg))
+            continue
+    # fallback (editor without the native class): the old brush UTPainVolume
+    vol = spawn_box_volume(unreal.UTPainVolume, center, size, "Recon_Vol_" + str(e.get("Name")))
+    if vol is not None:
+        try: vol.set_editor_property("damage_per_sec", dmg)
+        except Exception: pass
+        made["brush_fallback"] += 1
+        m("built brush-fallback UTPainVolume '%s' (UTBoxWaterVolume unavailable)" % e.get("Name"))
 
 # --- KillZVolume ---
 for (e, center, size) in vols["KillZVolume"]:
