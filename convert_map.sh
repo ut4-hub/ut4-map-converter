@@ -427,5 +427,9 @@ cp $W/$MAP-deps.json "$OUT/deps.json" 2>/dev/null || true
 for f in accounting.json selfaudit.json selfaudit.txt heal-plan.json; do
   [ -f "$W/$MAP-$f" ] && cp "$W/$MAP-$f" "$OUT/" || true
 done
-sha256sum "$OUT"/* | tee "$OUT/SHA256SUMS"
+# Recurse into files (CollFix/ and MatFix/ are SUBDIRS -- `sha256sum "$OUT"/*`
+# would pass those directories to sha256sum, which errors "Is a directory" and,
+# under `set -euo pipefail`, aborts the script BEFORE "CONVERT OK" -> run_batch
+# sees rc!=0 and FLAGS an otherwise-good map (nothing ever reaches DONE_FIXED).
+( cd "$OUT" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum ) | tee "$OUT/SHA256SUMS"
 echo "CONVERT OK: $MAP"
