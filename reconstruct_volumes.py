@@ -141,7 +141,7 @@ def spawn_box_volume(cls, center, size, label):
 # past it so a pawn entering the chocolate is inside the volume.  Detect the
 # surface by MESH NAME (not material -- pickups carry liquid materials) + a small
 # Z extent (excludes the tall vertical waterfall) + XY overlap.
-SURF_MARGIN = float(os.environ.get("MAPPORT_VOLUME_SURFACE_MARGIN", "140"))
+SURF_MARGIN = float(os.environ.get("MAPPORT_VOLUME_SURFACE_MARGIN", "15"))
 SURF_KW = ("water", "chocolate", "lava", "slime", "goo", "ooze", "acid",
            "liquid", "fluid", "mud", "sewage", "swamp", "magma", "tar", "coolant")
 _MAPTOK = PKG.rsplit("/", 1)[-1].lower().replace("-", "_")
@@ -169,22 +169,38 @@ for a in eas.get_all_level_actors():
 m("flat liquid surfaces found: %d" % len(_surfaces))
 
 def extend_to_surface(center, size):
-    """Raise the volume TOP to (highest overlapping flat liquid surface + margin)
-    so a pawn standing in the chocolate is inside the volume.  Keeps the floor."""
-    cur_top = center.z + size[2] / 2.0
+    """Size the swim/pain box to ONLY the submerged chocolate so the underwater
+    effect fires exactly in the pool -- not on the walkway around/above it (with
+    bPhysicsOnContact the pawn registers 'in water' the instant its capsule
+    overlaps the box).  From the overlapping flat liquid-surface mesh (SM_WaterPlane
+    /chocolate...) take:
+      * box TOP  = surface Z + a SMALL margin (~15) -- so standing on the ground at
+        the pool edge (capsule above the surface) does NOT trigger, but stepping
+        into/below the chocolate does;
+      * box XY   = the surface FOOTPRINT (clipped to <= the volume footprint) and
+        centred on it -- so the surrounding walkway (outside the pool XY) is out;
+      * box FLOOR= the original submerged basin floor (keep the depth for sinking).
+    Returns (new_center, new_size, surfaceZ) or (center, size, None) if no surface."""
     floor = center.z - size[2] / 2.0
-    surf = None
+    best = None
     for (sx, sy, stopz, sex, sey) in _surfaces:
-        if abs(sx - center.x) <= size[0] / 2.0 + sex and abs(sy - center.y) <= size[1] / 2.0 + sey:
-            surf = stopz if surf is None else max(surf, stopz)
-    if surf is None:
+        # the surface must be CO-LOCATED (its centre inside the volume footprint),
+        # so a standalone pain column doesn't get re-centred onto a distant pool
+        if abs(sx - center.x) <= size[0] / 2.0 and abs(sy - center.y) <= size[1] / 2.0:
+            # the pool surface = the overlapping flat mesh whose top is nearest the
+            # volume's top (not a stray higher liquid mesh)
+            if best is None or abs(stopz - (center.z + size[2] / 2.0)) < abs(best[2] - (center.z + size[2] / 2.0)):
+                best = (sx, sy, stopz, sex, sey)
+    if best is None:
         return center, size, None
-    target_top = surf + SURF_MARGIN
-    if target_top <= cur_top:
-        return center, size, surf
-    new_size_z = target_top - floor
-    new_center = unreal.Vector(center.x, center.y, (target_top + floor) / 2.0)
-    return new_center, (size[0], size[1], new_size_z), surf
+    sx, sy, stopz, sex, sey = best
+    top = stopz + SURF_MARGIN
+    if top <= floor:
+        top = floor + 50.0
+    hx = min(sex, size[0] / 2.0)          # no wider than the pool footprint
+    hy = min(sey, size[1] / 2.0)
+    ncz = (top + floor) / 2.0
+    return unreal.Vector(sx, sy, ncz), (2.0 * hx, 2.0 * hy, top - floor), stopz
 
 # --- collect volume AABBs by class ---
 vols = {"UTWaterVolume": [], "UTPainVolume": [], "KillZVolume": []}
