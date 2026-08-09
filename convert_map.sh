@@ -551,6 +551,25 @@ if ! python3 $W/self_audit.py "$MAP" --workdir $W; then
   fi
 fi
 
+echo "=== [15.9] BLITZ acceptance-gate suite (G1-G10; machine verdict, replaces manual play-test)"
+# Machine-verifies the reconstructed Blitz map against a FIXED gate list WITHOUT
+# opening the game client: G1 flag placement, G2 delivery placement, G3
+# team/objective wiring, G4 no-fall-through, G5 reachability (round-completable),
+# G6 doors, G7 hazards-not-on-walkable, G8 completeness (parity O>=C), G9
+# cook-integrity, G10 bot flag-carry (soft).  Writes <MAP>-blitz_gates.json + a
+# verdict:  PASS / PASS-PENDING-COOK (static gates green, cook-stage gates
+# deferred) / HELD (a HARD gate G1-G9 FAILed -> flagged, NOT player-ready) /
+# NEEDS-VERIFY (a hard gate's input was missing).  NON-FATAL here (the convert
+# already has its own hard gates); the verdict is RECORDED for run_batch's
+# summary + copied into the export bundle.  Set MAPPORT_SKIP_BLITZ_GATES=1 to
+# skip the ~1 extra ticking-editor pass on a time-boxed batch.
+if [ "${MAPPORT_SKIP_BLITZ_GATES:-0}" != "1" ]; then
+  MAPPORT_GATES_DIR="$W/gates" MAPPORT_JSON="$MAPPORT_JSON" \
+    bash "$W/gates/blitz_gates.sh" "$MAP" || echo "WARN: blitz-gates leg returned nonzero (verdict recorded)"
+else
+  echo "  (MAPPORT_SKIP_BLITZ_GATES=1 -> skipping blitz acceptance-gate suite)"
+fi
+
 echo "=== [16/16] export to $OUT"
 cp "$UMAP_SRC" "$OUT/$MAP.umap"
 MAPBASE=${MAP//-/_}
@@ -567,7 +586,7 @@ if [ -d "$PROJ_CONTENT/RecoveredMaps/MatFix" ] && [ -s "$W/$MAP-matfix.json" ]; 
 fi
 cp $W/$MAP-deps.json "$OUT/deps.json" 2>/dev/null || true
 [ -f "$W/$MAP.unresolved" ] && cp "$W/$MAP.unresolved" "$OUT/unresolved-refs.txt" || true
-for f in accounting.json selfaudit.json selfaudit.txt heal-plan.json; do
+for f in accounting.json selfaudit.json selfaudit.txt heal-plan.json blitz_gates.json; do
   [ -f "$W/$MAP-$f" ] && cp "$W/$MAP-$f" "$OUT/" || true
 done
 # Recurse into files (CollFix/ and MatFix/ are SUBDIRS -- `sha256sum "$OUT"/*`

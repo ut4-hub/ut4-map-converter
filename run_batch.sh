@@ -95,6 +95,16 @@ for pak in "$PAKROOT"/*.pak; do
   audit=$(sed -nE 's/^SELF-AUDIT: ([A-Z-]+).*/\1/p' "$W/${map}-selfaudit.txt" 2>/dev/null | tail -1)
   audit=${audit:-NA}
 
+  # BLITZ ACCEPTANCE-GATE verdict (blitz_gates.py [15.9]); absent => leg skipped.
+  # HELD (a HARD gate G1-G9 FAILed) or NEEDS-VERIFY => the map is FLAGGED, not
+  # player-ready, and gets a BLITZ_HELD marker so it is never treated as shipped.
+  blitz=$(python3 -c "import json;print(json.load(open('$W/$map-blitz_gates.json'))['verdict'])" 2>/dev/null || echo NA)
+  if [ "$blitz" = HELD ] || [ "$blitz" = NEEDS-VERIFY ]; then
+    mkdir -p "$REC/$map"; echo "$(ts) $blitz" > "$REC/$map/BLITZ_HELD"
+  else
+    rm -f "$REC/$map/BLITZ_HELD" 2>/dev/null || true
+  fi
+
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
     "$map" "$struct" "$qacoll" "$reach_fail" "$nodes_nofloor" "$stairs_fail" \
     "$grid_passthrough" "$grid_hover" "$fid" "$audit" "$wall" "$(ts)" >> "$TSV"
@@ -115,8 +125,12 @@ for pak in "$PAKROOT"/*.pak; do
     navst=$(cat "$W/${map}_navstatus.txt" 2>/dev/null || echo nav_complete)
     echo "$(ts) struct=PASS qa_collision=$qacoll audit=$audit nav=$navst fidelity_unresolved=$fid reach_fail=$reach_fail stairs_fail=$stairs_fail wall=${wall}s" > "$REC/$map/DONE_FIXED"
     pass_n=$((pass_n+1))
-    if [ "$qacoll" = PASS ] && [ "$navst" = nav_complete ]; then ready="player-ready"; else ready="stored-with-gaps"; qafail_n=$((qafail_n+1)); fi
-    log "DONE  $map -> STORED ($ready) (struct=PASS qa_collision=$qacoll audit=$audit) fid=$fid reach_fail=$reach_fail nodes_nofloor=$nodes_nofloor stairs_fail=$stairs_fail grid_pt=$grid_passthrough grid_hover=$grid_hover wall=${wall}s [$done_n done: $pass_n stored/$qafail_n w-coll-gaps/$structfail_n struct-fail]"
+    # player-ready now also requires the blitz acceptance gates to not be HELD/
+    # NEEDS-VERIFY (a G1-G9 hard failure -- e.g. missing flag, hazard on walkable
+    # floor, content loss).  PASS / PASS-PENDING-COOK / NA (leg skipped) are OK.
+    blitz_ok=1; case "$blitz" in HELD|NEEDS-VERIFY) blitz_ok=0;; esac
+    if [ "$qacoll" = PASS ] && [ "$navst" = nav_complete ] && [ "$blitz_ok" = 1 ]; then ready="player-ready"; else ready="stored-with-gaps"; qafail_n=$((qafail_n+1)); fi
+    log "DONE  $map -> STORED ($ready) (struct=PASS qa_collision=$qacoll audit=$audit blitz=$blitz) fid=$fid reach_fail=$reach_fail nodes_nofloor=$nodes_nofloor stairs_fail=$stairs_fail grid_pt=$grid_passthrough grid_hover=$grid_hover wall=${wall}s [$done_n done: $pass_n stored/$qafail_n w-coll-gaps/$structfail_n struct-fail]"
   else
     structfail_n=$((structfail_n+1))
     log "FAIL  $map -> STRUCTURAL/HARD FAIL (rc=$rc struct=$struct) qa_collision=$qacoll fid=$fid wall=${wall}s [$done_n done: $pass_n stored/$qafail_n w-coll-gaps/$structfail_n struct-fail]"
@@ -125,3 +139,8 @@ done
 
 docker rm -f ut4-mapport ut4-mapport-loop >/dev/null 2>&1 || true
 log "===== BATCH2 COMPLETE: $pass_n STORED (of which $qafail_n with-collision-gaps) / $structfail_n struct-or-hard-fail / $skip_n skipped (of $total) ====="
+
+# BLITZ ACCEPTANCE-GATE SUMMARY TABLE: per-map, which of G1-G10 pass/fail, so
+# stragglers + the exact failing gate are visible at a glance.
+echo "" | tee -a "$LOG"
+python3 "$W/gates/blitz_gates.py" --summary --workdir "$W" 2>/dev/null | tee -a "$LOG" || true
