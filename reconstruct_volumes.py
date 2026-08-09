@@ -263,20 +263,21 @@ def spawn_box_water(center, size, dmg, label):
             vol.set_editor_property(pn, float(dmg)); break
         except Exception:
             pass
-    # CENTER-based membership, NOT touch: the native class defaults
-    # bPhysicsOnContact=true, which flags the pawn as "in the water" the moment
-    # its CAPSULE grazes the box.  The box top sits SURF_MARGIN above the liquid
-    # surface, so a pawn walking BESIDE the pool (walkway floor level with the
-    # surface) grazed the box edge -> swim mode flickered on/off -> the pawn
-    # visibly HOPPED on dry land.  With bPhysicsOnContact=false the engine
-    # requires the pawn ORIGIN (capsule centre, ~90uu above the feet) inside the
-    # box -- the stock-engine water behaviour: swim only when actually wading in.
-    # Sinking still works: the basin floor is deep, so the centre drops below the
-    # surface as soon as the pawn steps off the rim into the chocolate.
+    # CONTACT-based membership (bPhysicsOnContact=true, the native default) IS
+    # required for sink/swim: with centre-based membership (=false) a pawn
+    # standing in a SHALLOW basin keeps its capsule centre (~90uu above the
+    # feet) ABOVE the box top (surface+SURF_MARGIN) and never registers as "in
+    # the water" -> no sinking, no swimming ("stays on top of the chocolate").
+    # Contact flags the pawn the moment its capsule overlaps the box, so it
+    # sinks/swims as soon as it actually enters the pool, whatever the depth.
+    # The walk-BESIDE-the-pool hop (swim flicker from the capsule grazing the
+    # box at the rim) is prevented GEOMETRICALLY instead: EDGE_INSET (60uu)
+    # pulls the box XY inside the pool footprint by more than the capsule
+    # radius (~46), so a rim-walking capsule never touches the box at all.
     try:
-        vol.set_editor_property("physics_on_contact", False)
+        vol.set_editor_property("physics_on_contact", True)
     except Exception as ex:
-        m("  WARN could not clear physics_on_contact (%r)" % ex)
+        m("  WARN could not set physics_on_contact (%r)" % ex)
     vol.set_actor_location(center, False, False)
     return vol
 

@@ -136,20 +136,29 @@ for a in actors:
         if lkw:
             try:
                 # query-only + overlap: the sweep passes through so the pawn
-                # enters, but line traces still register (splash/impact FX)
-                c.set_editor_property("collision_enabled", unreal.CollisionEnabled.QUERY_ONLY)
+                # enters, but line traces still register (splash/impact FX).
+                # NOTE 'collision_enabled' is NOT a python-settable property on
+                # the component ("Failed to find property") -- the old
+                # set_editor_property call here THREW on every liquid surface
+                # and the except swallowed it, so the profile line never ran
+                # either and every "liquid-passable" surface actually SHIPPED
+                # SOLID BlockAll ("still can't sink into the chocolate").  Use
+                # the BlueprintCallable setters, profile first (a profile
+                # assignment resets collision-enabled to its own default).
                 c.set_collision_profile_name("OverlapAll")
-            except Exception:
-                pass
+                c.set_collision_enabled(unreal.CollisionEnabled.QUERY_ONLY)
+            except Exception as ex:
+                m("  WARN liquid passable-set failed on %s: %r" % (sm.get_name(), ex))
             liquids += 1
             m("LIQUID passable: %s (kw=%s)" % (sm.get_name(), lkw))
             continue
-        # component must block the pawn/world-static channels
+        # component must block the pawn/world-static channels (same API note as
+        # the liquid branch: use the callable setters, profile first)
         try:
-            c.set_editor_property("collision_enabled", unreal.CollisionEnabled.QUERY_AND_PHYSICS)
             c.set_collision_profile_name("BlockAll")
-        except Exception:
-            pass
+            c.set_collision_enabled(unreal.CollisionEnabled.QUERY_AND_PHYSICS)
+        except Exception as ex:
+            m("  WARN block-set failed on %s: %r" % (sm.get_name(), ex))
         bs = sm.get_editor_property("body_setup")
         if bs is None:
             sm.set_editor_property("body_setup", unreal.BodySetup())
