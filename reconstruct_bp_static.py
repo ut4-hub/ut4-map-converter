@@ -115,9 +115,44 @@ for (iname, icls, iloc, irot, iscale) in instances:
         unreal.Rotator(roll=irot[2], pitch=irot[0], yaw=irot[1]),
         unreal.Vector(*iscale))
     for tpl in class_tpls[icls]:
-        mesh = unreal.load_asset(tpl["mesh"])
+        # /Game/Maps/** is REFUSED by the cooker (map-package namespace) -> a
+        # stand-in referencing it ships INVISIBLE.  Duplicate the mesh into the
+        # shippable MatFix dir (same convention as relocate_maplocal) and use
+        # that; also repoint any /Game/Maps/** slot materials on the duplicate
+        # to their MatFix relocation/rebuild if one exists.
+        mesh_path = tpl["mesh"]
+        if mesh_path.startswith("/Game/Maps/"):
+            dst = "/Game/RecoveredMaps/MatFix/" + mesh_path.rsplit("/", 1)[-1]
+            if not unreal.EditorAssetLibrary.does_asset_exist(dst):
+                unreal.EditorAssetLibrary.duplicate_asset(mesh_path, dst)
+                dup = unreal.load_asset(dst)
+                if dup is not None:
+                    sms = list(dup.get_editor_property("static_materials"))
+                    changedm = False
+                    for smat in sms:
+                        mi = smat.get_editor_property("material_interface")
+                        if mi is None:
+                            continue
+                        mp = mi.get_path_name().split(".")[0]
+                        if mp.startswith("/Game/Maps/"):
+                            nm2 = mp.rsplit("/", 1)[-1]
+                            for cand in ("/Game/RecoveredMaps/MatFix/" + nm2,
+                                         "/Game/RecoveredMaps/MatFix/M_" + nm2 + "_Rebuilt",
+                                         "/Game/RecoveredMaps/MatFix/" + nm2 + "_Rebuilt"):
+                                if unreal.EditorAssetLibrary.does_asset_exist(cand):
+                                    smat.set_editor_property("material_interface", unreal.load_asset(cand))
+                                    changedm = True
+                                    m("  repointed slot material %s -> %s" % (nm2, cand))
+                                    break
+                    if changedm:
+                        dup.set_editor_property("static_materials", sms)
+                    unreal.EditorAssetLibrary.save_asset(dst, only_if_is_dirty=False)
+                m("  relocated %s -> %s (shippable)" % (mesh_path, dst))
+            mesh_path = dst
+        mesh = unreal.load_asset(mesh_path)
         if mesh is None:
-            m("WARN mesh missing %s" % tpl["mesh"]); continue
+            m("WARN mesh missing %s" % mesh_path); continue
+        tpl = dict(tpl, mesh=mesh_path)
         rel = unreal.Transform(
             unreal.Vector(*tpl["loc"]),
             unreal.Rotator(roll=tpl["rot"][2], pitch=tpl["rot"][0], yaw=tpl["rot"][1]),
