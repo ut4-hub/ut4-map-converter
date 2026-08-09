@@ -20,12 +20,31 @@ if not nodes: m("nothing to patch"); m("done"); raise SystemExit(0)
 world=unreal.EditorLoadingAndSavingUtils.load_map(MAP)
 NS=unreal.NavigationSystemV1; EAS=unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 cube=unreal.load_asset("/Engine/BasicShapes/Cube")
+# never patch a node on a lift's travel column: the lift IS the floor there (a
+# static patch = phantom walkway/ceiling at the lift top the player's head hits)
+LIFT_COLS=[]
+for _a in EAS.get_all_level_actors():
+    if not re.search(r"(Generic_?Lift|UTLiftAuto|UTLift|Elevator)", _a.get_class().get_name(), re.I): continue
+    _l=_a.get_actor_location(); _o=None
+    for _pn in ("Lift Destination","lift_end_offset","LiftEndOffset","lift_destination"):
+        try:
+            _v=_a.get_editor_property(_pn)
+            if _v is not None and (abs(_v.x)+abs(_v.y)+abs(_v.z))>1: _o=_v; break
+        except Exception: pass
+    _oz=_o.z if _o else 512.0; _ox=_o.x if _o else 0.0; _oy=_o.y if _o else 0.0
+    LIFT_COLS.append((_l.x,_l.y,_l.x+_ox,_l.y+_oy,min(_l.z,_l.z+_oz)-60,max(_l.z,_l.z+_oz)+120))
+def _in_lift(x,y,z,r=500.0):
+    for (x0,y0,x1,y1,zb,zt) in LIFT_COLS:
+        if zb<=z<=zt and ((abs(x-x0)<=r and abs(y-y0)<=r) or (abs(x-x1)<=r and abs(y-y1)<=r)): return True
+    return False
 for a in EAS.get_all_level_actors():
     try:
         if a.get_actor_label().startswith("HolePatch_"): EAS.destroy_actor(a)
     except Exception: pass
 placed=0
 for i,(hx,hy,nz) in enumerate(nodes):
+    if _in_lift(hx,hy,nz):
+        m("skip patch (%d,%d,%d) - lift travel column (lift is the floor)"%(hx,hy,nz)); continue
     fz=nz-90.0
     try:
         r=NS.project_point_to_navigation(world, unreal.Vector(hx,hy,float(nz)), None, None, unreal.Vector(250,250,600))
