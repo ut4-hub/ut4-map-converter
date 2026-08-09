@@ -172,6 +172,37 @@ grep -q "^done" $W/${MAP}_gameplay.txt || { echo "FATAL: gameplay leg failed"; e
 # ControlledActors arrays that exist).
 case "$MAP" in FR-*|*Blitz*|*FlagRun*)
 
+echo "=== [4.6] STATIC stand-ins for unhandled map-local BP actors (grinder/conveyor class)"
+# Custom map-local gameplay BPs (BlueprintGeneratedClass packages) cannot be
+# instantiated in 5.8, so their actors silently DROP (e.g. FR-ChocolateFactory's
+# mid-map BP_ConveyorBelt feeding the kill pit -- the 'meat grinder').  Dump each
+# unhandled *_C class package from the source pak (name-matched; stock classes
+# are not in the map pak and skip naturally) and spawn static mesh stand-ins
+# from its SCS templates: geometry + walkable collision ship, animation is
+# approximated away.  MAPPORT_BPSTATIC_SKIP guards pass-through props.
+BPDUMP=$W/${MAP}-bpdump; mkdir -p "$BPDUMP"
+BPCLASSES=$(python3 - "$MAPPORT_JSON" <<'PYEOF2'
+import json, sys
+d = json.load(open(sys.argv[1]))
+known = {"BP_TeamDoor_C","BP_RallyPoint_C","BP_SupplyChest_C","BP_TeamDeco_SpawnShield_C",
+         "BaseJumpPad_C","Generic_Lift_C","UTBlitzFlagSpawner_C","UTBlitzDeliveryPoint_C"}
+out = set()
+for e in d:
+    t = e.get("Type") or ""
+    if t.endswith("_C") and t not in known and not t.startswith("FR-"):
+        out.add(t[:-2])
+print(" ".join(sorted(out)))
+PYEOF2
+)
+if [ -n "$BPCLASSES" ]; then
+  echo "  candidate BP classes: $BPCLASSES"
+  (cd $W/dumper && nix-shell -p dotnet-sdk_9 --run \
+    "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release dumppkg '$PAKDIR' '$BPDUMP' $BPCLASSES") || true
+  MAPPORT_BPDUMP_DIR=$BPDUMP MAPPORT_STATUS=$W/${MAP}_bpstatic.txt \
+    bash $W/run_editor.sh $W/reconstruct_bp_static.py $W/${MAP}_bpstatic.log
+  grep -q "^done" $W/${MAP}_bpstatic.txt || echo "WARN: bp-static leg produced no done marker"
+fi
+
   echo "=== [5/16] blitz starts (team IDs on PlayerStarts + DefaultGameMode=UTFlagRunGame)"
   MAPPORT_STATUS=$W/${MAP}_blitz.txt bash $W/run_editor.sh $W/fix_blitz.py $W/${MAP}_blitz.log
   grep -q "^done" $W/${MAP}_blitz.txt || { echo "FATAL: fix_blitz leg failed"; exit 5; }

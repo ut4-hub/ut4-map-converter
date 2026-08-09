@@ -77,9 +77,9 @@ def work():
             _TQ, False, [], unreal.DrawDebugTrace.NONE, True)
         if probe:
             sane = True
-        if not poc:
-            m("SKIP %s (centre-membership column)" % lbl)
-            continue
+        # audit EVERY box volume (idempotent re-runs: a volume this leg already
+        # demoted to centre-membership must still re-apply the pain-off);
+        # columns audit 0 walkable coverage at their mid-air top and no-op.
         minx, maxx = loc.x - be.x, loc.x + be.x
         miny, maxy = loc.y - be.y, loc.y + be.y
         # DATA-DRIVEN MEMBERSHIP: measure how much of the footprint carries
@@ -99,8 +99,22 @@ def work():
         if frac > 0.30:
             if APPLY:
                 a.set_editor_property("physics_on_contact", False)
+                # WALKABLE set-dressing must not HURT either: AUTPainVolume::PainTimer
+                # is overlap-based (GetOverlappingActors), so even with centre
+                # membership a pawn standing on the floor INSIDE the box footprint
+                # takes damage ticks (reported at the delivery-area valves).  The
+                # original brush hugged the liquid and excluded the floor; our box
+                # approximation cannot, so disable pain for walkable volumes.
+                try:
+                    a.set_editor_property("pain_causing", False)
+                except Exception as ex:
+                    m("  WARN pain_causing not set (%r)" % ex)
+                try:
+                    a.set_editor_property("damage_per_sec", 0.0)
+                except Exception as ex:
+                    m("  WARN damage_per_sec not set (%r)" % ex)
                 changed += 1
-                m("APPLIED %s -> physics_on_contact=False (walkable set-dressing pool; original centre-membership semantics)" % lbl)
+                m("APPLIED %s -> physics_on_contact=False, pain OFF (walkable set-dressing pool)" % lbl)
             continue
         final = None
         for it in range(3):
