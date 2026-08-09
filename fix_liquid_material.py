@@ -219,7 +219,8 @@ for a in eas.get_all_level_actors():
             target = flow_mat if any(k in mn for k in FLOW_KW) else pool_mat
             if target is not None:
                 nslots = len(sm.get_editor_property("static_materials")) or 1
-                c.set_editor_property("override_materials", [target] * nslots)
+                for i in range(nslots):
+                    c.set_material(i, target)   # per-slot: survives override-array pruning
                 rebound += 1
                 kind = "flow" if target is flow_mat else "pool"
                 for i in range(nslots):
@@ -232,20 +233,16 @@ for a in eas.get_all_level_actors():
         if glass_mat is None:
             continue
         nslots = max(len(sm.get_editor_property("static_materials")), 1)
-        ov = list(c.get_editor_property("override_materials"))
-        while len(ov) < nslots:
-            ov.append(None)
         touched = False
         for i in range(nslots):
             cur = _slot_mat(c, sm, i)
             if cur is None:
                 continue
             if _is_glass_name(cur.get_name()):
-                ov[i] = glass_mat
+                c.set_material(i, glass_mat)   # per-slot: survives override-array pruning
                 touched = True
                 manifest[(a.get_actor_label(), c.get_name(), i)] = "glass"
         if touched:
-            c.set_editor_property("override_materials", ov)
             glass_rebound += 1
             m("glass-rebound %s (%s) -> %s" % (a.get_actor_label(), sm.get_name(),
                                                glass_mat.get_name()))
@@ -276,35 +273,19 @@ if manifest:
         if not comps and len(allc) == 1:
             comps = allc          # BP reconstruction can rename the sole component
         for c in comps:
-            csm = c.get_editor_property("static_mesh")
-            if csm is not None and kind == "glass" and \
-                    len(csm.get_editor_property("static_materials")) == 0:
-                # Glass BSP shell whose mesh has NO material slots (the editor
-                # prunes override arrays down to the slot list, so a component
-                # override can never stick).  These shell meshes are map-local
-                # recovered assets -> safe to give them MESH-LEVEL glass slots,
-                # which no later leg or construction script can wipe.
-                try:
-                    nsec = max(1, csm.get_num_sections(0))
-                except Exception:
-                    nsec = 4
-                ents = []
-                for _ in range(nsec):
-                    ent = unreal.StaticMaterial()
-                    ent.set_editor_property("material_interface", target)
-                    ents.append(ent)
-                csm.set_editor_property("static_materials", ents)
-                EAL.save_loaded_asset(csm)
-                reasserted += 1
-                m("REASSERT %s/%s MESH-LEVEL %s x%d section(s) (slotless glass shell)"
-                  % (lbl, cname, target.get_name(), nsec))
-                continue
+            # NEVER re-save the shell MESH ASSET here: BSP shell meshes without
+            # readable editor sections get their render geometry WIPED by a
+            # plain re-save (degenerate bounds -> renderer culls -> invisible;
+            # the exact FR-Horus pillar failure).  set_material() is the same
+            # per-slot path rebuild_bsp_textured uses and persists where a
+            # whole-array override_materials set gets pruned to the mesh's slot
+            # count.
+            cur = None
             ov = list(c.get_editor_property("override_materials"))
-            while len(ov) <= slot:
-                ov.append(None)
-            if ov[slot] is None or ov[slot].get_name() != target.get_name():
-                ov[slot] = target
-                c.set_editor_property("override_materials", ov)
+            if slot < len(ov):
+                cur = ov[slot]
+            if cur is None or cur.get_name() != target.get_name():
+                c.set_material(slot, target)
                 reasserted += 1
                 m("REASSERT %s/%s slot%d -> %s (override had been wiped)"
                   % (lbl, cname, slot, target.get_name()))
