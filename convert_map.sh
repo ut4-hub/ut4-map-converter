@@ -329,8 +329,10 @@ echo "=== [11.92] liquid-surface material (brown chocolate; TubaWater fails on M
 # (stock MI_TubaWater fails SF_METAL_SM5 -> grey; relocated M_Chocolate is a
 # textureless stub -> also grey).  Pool = static brown, waterfall = Panner-animated
 # flow.  Runs AFTER verify_visible so its new materials are the final word.
+rm -f $W/${MAP}-glassbind.tsv
 MAPPORT_MATFIX_DIR="/Game/RecoveredMaps/MatFix" \
   MAPPORT_CREATED_OUT=$W/$MAP-recovered-created.txt \
+  MAPPORT_GLASS_MANIFEST=$W/${MAP}-glassbind.tsv \
   MAPPORT_STATUS=$W/${MAP}_liqmat.txt bash $W/run_editor.sh $W/fix_liquid_material.py $W/${MAP}_liqmat.log
 grep -q "^done" $W/${MAP}_liqmat.txt || echo "WARN: fix_liquid_material leg produced no done marker"
 
@@ -462,6 +464,20 @@ if ! grep -q "QA-COLLISION: PASS" $W/${MAP}_cqa.txt; then
     fi
   fi
 fi
+
+echo "=== [15.65] REASSERT liquid/glass rebinds (LAST map mutation before export)"
+# Legs after [11.92] re-save the map and rerun Blueprint construction scripts;
+# BP actors (BP_TeamDoor's SM_SecurityDoor) rebuild override_materials as
+# [None, MID_lock] -- length 2 -- silently DROPPING the translucent-glass
+# override on the window slot, which shipped an opaque defender-spawn window
+# twice.  Re-run fix_liquid_material as the last thing that touches the map: it
+# re-detects by name AND re-applies every rebind recorded in the [11.92]
+# manifest, so wiped slots come back even when they no longer carry a
+# glass-named material.  Idempotent; no-op when nothing was wiped.
+MAPPORT_MATFIX_DIR="/Game/RecoveredMaps/MatFix" \
+  MAPPORT_GLASS_MANIFEST=$W/${MAP}-glassbind.tsv \
+  MAPPORT_STATUS=$W/${MAP}_liqmat2.txt bash $W/run_editor.sh $W/fix_liquid_material.py $W/${MAP}_liqmat2.log
+grep -q "^done" $W/${MAP}_liqmat2.txt || echo "WARN: liquid/glass reassert produced no done marker"
 
 echo "=== [15.7] completeness census (map-pak inventory + original base reference graph)"
 # Offline (no editor): the audit dumper enumerates every package in the

@@ -94,15 +94,45 @@ def build_mat(name, flow):
 
 # --- FIX 2: clean translucent glass ------------------------------------------
 # Authored glass (M_Shell_Glass, MI_WR_Glass_05, ...) is BLEND_TRANSLUCENT but
-# its shader graph FAILS to compile on Mac Metal (SF_METAL_SM5) -> renders as the
-# engine default OPAQUE grey, so the defender-spawn security-door window looks
-# solid.  Build a MINIMAL translucent glass (few expressions -> compiles clean on
-# Metal) and rebind any glass/window slot to it.  Generic: keyword-driven.
+# ships in the BASE pak with a broken/failed Metal (SF_METAL_SM5) shadermap ->
+# renders as the engine default OPAQUE grey, so the defender-spawn security-door
+# window looks solid.  Rebind any glass/window slot to a KNOWN-GOOD translucent
+# glass:
+#   primary  = STOCK StarterContent M_Glass (blend verified BLEND_TRANSLUCENT at
+#              runtime below; its cooked uexp carries fully-compiled Metal
+#              shaders -- ~630KB, never on a Failed-to-compile list);
+#   fallback = the minimal custom M_GlassClear (also compiles clean on Metal).
+#
+# REBIND PERSISTENCE (the bug that shipped an opaque window TWICE): this leg
+# runs mid-pipeline, but LATER legs re-save the map and rerun Blueprint
+# construction scripts; a BP actor (BP_TeamDoor's SM_SecurityDoor) rebuilds its
+# override_materials as [None, MID_lock] -- LENGTH 2, silently dropping the
+# glass override on slot 2.  So every rebind is recorded in a MANIFEST
+# (MAPPORT_GLASS_MANIFEST) and convert_map.sh re-runs this script as the LAST
+# map mutation before export; the re-run re-applies the manifest entries even
+# when the wiped slot no longer carries a glass-named material to detect.
 GLASS_KW = ("glass", "window", "windshield", "transparent", "wr_glass")
 # never treat these as glass even if the name matches (avoid nuking real surfaces)
 GLASS_SKIP = ("glasses", "hourglass", "glassware")
+GLASS_STOCK = os.environ.get("MAPPORT_GLASS_STOCK", "/Game/StarterContent/Materials/M_Glass")
+MANIFEST = os.environ.get("MAPPORT_GLASS_MANIFEST", "")
 
 def build_glass():
+    # prefer the stock, proven-translucent glass; verify its blend mode instead
+    # of trusting the name ("assigned a material that isn't actually translucent"
+    # is the exact failure mode this leg exists to kill).
+    if EAL.does_asset_exist(GLASS_STOCK):
+        gm = unreal.load_asset(GLASS_STOCK)
+        try:
+            base = gm if isinstance(gm, unreal.Material) else gm.get_base_material()
+            bm = base.get_editor_property("blend_mode")
+        except Exception as ex:
+            bm = None
+            m("  stock glass blend probe failed (%r)" % ex)
+        if bm == unreal.BlendMode.BLEND_TRANSLUCENT:
+            m("glass = STOCK %s (verified blend=%s)" % (GLASS_STOCK, bm))
+            return gm
+        m("stock glass %s blend=%s NOT translucent -> custom fallback" % (GLASS_STOCK, bm))
     dst = MATFIX + "/M_GlassClear"
     if EAL.does_asset_exist(dst):
         return unreal.load_asset(dst)
@@ -152,6 +182,13 @@ eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 MAPTOK = PKG.rsplit("/", 1)[-1].lower().replace("-", "_")
 rebound = 0
 glass_rebound = 0
+manifest = {}          # (label, comp_name, slot) -> kind ("glass"|"pool"|"flow")
+if MANIFEST and os.path.exists(MANIFEST):
+    for ln in open(MANIFEST):
+        p = ln.rstrip("\n").split("\t")
+        if len(p) == 4:
+            manifest[(p[0], p[1], int(p[2]))] = p[3]
+    m("manifest: %d prior rebind(s) loaded from %s" % (len(manifest), MANIFEST))
 
 def _slot_mat(c, sm, i):
     """effective material for slot i: component override wins, else mesh slot."""
@@ -184,6 +221,9 @@ for a in eas.get_all_level_actors():
                 nslots = len(sm.get_editor_property("static_materials")) or 1
                 c.set_editor_property("override_materials", [target] * nslots)
                 rebound += 1
+                kind = "flow" if target is flow_mat else "pool"
+                for i in range(nslots):
+                    manifest[(a.get_actor_label(), c.get_name(), i)] = kind
                 m("rebound %s (%s) -> %s" % (a.get_actor_label(), sm.get_name(),
                              "M_ChocolateFlow" if target is flow_mat else "M_ChocolatePool"))
                 continue
@@ -203,14 +243,81 @@ for a in eas.get_all_level_actors():
             if _is_glass_name(cur.get_name()):
                 ov[i] = glass_mat
                 touched = True
+                manifest[(a.get_actor_label(), c.get_name(), i)] = "glass"
         if touched:
             c.set_editor_property("override_materials", ov)
             glass_rebound += 1
-            m("glass-rebound %s (%s) -> M_GlassClear" % (a.get_actor_label(), sm.get_name()))
+            m("glass-rebound %s (%s) -> %s" % (a.get_actor_label(), sm.get_name(),
+                                               glass_mat.get_name()))
+
+# --- manifest REASSERT pass: re-apply every recorded rebind whose override was
+# wiped since (BP construction-script reruns rebuild override_materials without
+# our slots).  Runs off the manifest, so it works even when the wiped slot no
+# longer exposes a glass/liquid-named material for the keyword detectors.
+reasserted = 0
+if manifest:
+    KIND_MAT = {"glass": glass_mat, "pool": pool_mat, "flow": flow_mat}
+    by_label = {}
+    for a in eas.get_all_level_actors():
+        try:
+            by_label[a.get_actor_label()] = a
+        except Exception:
+            pass
+    for (lbl, cname, slot), kind in sorted(manifest.items()):
+        target = KIND_MAT.get(kind)
+        a = by_label.get(lbl)
+        if target is None or a is None:
+            continue
+        try:
+            allc = list(a.get_components_by_class(unreal.StaticMeshComponent))
+        except Exception:
+            allc = []
+        comps = [c for c in allc if c.get_name() == cname]
+        if not comps and len(allc) == 1:
+            comps = allc          # BP reconstruction can rename the sole component
+        for c in comps:
+            csm = c.get_editor_property("static_mesh")
+            if csm is not None and kind == "glass" and \
+                    len(csm.get_editor_property("static_materials")) == 0:
+                # Glass BSP shell whose mesh has NO material slots (the editor
+                # prunes override arrays down to the slot list, so a component
+                # override can never stick).  These shell meshes are map-local
+                # recovered assets -> safe to give them MESH-LEVEL glass slots,
+                # which no later leg or construction script can wipe.
+                try:
+                    nsec = max(1, csm.get_num_sections(0))
+                except Exception:
+                    nsec = 4
+                ents = []
+                for _ in range(nsec):
+                    ent = unreal.StaticMaterial()
+                    ent.set_editor_property("material_interface", target)
+                    ents.append(ent)
+                csm.set_editor_property("static_materials", ents)
+                EAL.save_loaded_asset(csm)
+                reasserted += 1
+                m("REASSERT %s/%s MESH-LEVEL %s x%d section(s) (slotless glass shell)"
+                  % (lbl, cname, target.get_name(), nsec))
+                continue
+            ov = list(c.get_editor_property("override_materials"))
+            while len(ov) <= slot:
+                ov.append(None)
+            if ov[slot] is None or ov[slot].get_name() != target.get_name():
+                ov[slot] = target
+                c.set_editor_property("override_materials", ov)
+                reasserted += 1
+                m("REASSERT %s/%s slot%d -> %s (override had been wiped)"
+                  % (lbl, cname, slot, target.get_name()))
 
 m("rebound %d liquid-surface component(s)" % rebound)
-m("glass-rebound %d component(s) -> translucent M_GlassClear" % glass_rebound)
-if rebound or glass_rebound:
+m("glass-rebound %d component(s) -> translucent %s" % (
+    glass_rebound, glass_mat.get_name() if glass_mat else "?"))
+m("reasserted %d wiped override slot(s) from manifest" % reasserted)
+if MANIFEST and manifest:
+    with open(MANIFEST, "w") as f:
+        for (lbl, cname, slot), kind in sorted(manifest.items()):
+            f.write("%s\t%s\t%d\t%s\n" % (lbl, cname, slot, kind))
+if rebound or glass_rebound or reasserted:
     unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
 if CREATED_OUT and created:
     with open(CREATED_OUT, "a") as f:

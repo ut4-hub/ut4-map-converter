@@ -142,6 +142,14 @@ def spawn_box_volume(cls, center, size, label):
 # surface by MESH NAME (not material -- pickups carry liquid materials) + a small
 # Z extent (excludes the tall vertical waterfall) + XY overlap.
 SURF_MARGIN = float(os.environ.get("MAPPORT_VOLUME_SURFACE_MARGIN", "15"))
+# XY inset of the swim/pain box INSIDE the liquid-surface footprint.  The
+# surface mesh (SM_WaterPlane...) tucks UNDER the surrounding walkway, and the
+# box top sits SURF_MARGIN above the surface, so a box cut to the raw footprint
+# still catches the capsule (radius ~46) of a pawn walking BESIDE the pool ->
+# AUTPainVolume::PainTimer (overlap-based) ticks damage on dry land and (with
+# touch membership) swim flickers -> the reported "hopping next to the pool".
+# 60 > capsule radius keeps a rim-walking capsule fully outside the box.
+EDGE_INSET = float(os.environ.get("MAPPORT_VOLUME_EDGE_INSET", "60"))
 SURF_KW = ("water", "chocolate", "lava", "slime", "goo", "ooze", "acid",
            "liquid", "fluid", "mud", "sewage", "swamp", "magma", "tar", "coolant")
 _MAPTOK = PKG.rsplit("/", 1)[-1].lower().replace("-", "_")
@@ -199,6 +207,8 @@ def extend_to_surface(center, size):
         top = floor + 50.0
     hx = min(sex, size[0] / 2.0)          # no wider than the pool footprint
     hy = min(sey, size[1] / 2.0)
+    hx = max(50.0, hx - EDGE_INSET)       # inset off the rim (walkway capsules out)
+    hy = max(50.0, hy - EDGE_INSET)
     ncz = (top + floor) / 2.0
     return unreal.Vector(sx, sy, ncz), (2.0 * hx, 2.0 * hy, top - floor), stopz
 
@@ -253,6 +263,20 @@ def spawn_box_water(center, size, dmg, label):
             vol.set_editor_property(pn, float(dmg)); break
         except Exception:
             pass
+    # CENTER-based membership, NOT touch: the native class defaults
+    # bPhysicsOnContact=true, which flags the pawn as "in the water" the moment
+    # its CAPSULE grazes the box.  The box top sits SURF_MARGIN above the liquid
+    # surface, so a pawn walking BESIDE the pool (walkway floor level with the
+    # surface) grazed the box edge -> swim mode flickered on/off -> the pawn
+    # visibly HOPPED on dry land.  With bPhysicsOnContact=false the engine
+    # requires the pawn ORIGIN (capsule centre, ~90uu above the feet) inside the
+    # box -- the stock-engine water behaviour: swim only when actually wading in.
+    # Sinking still works: the basin floor is deep, so the centre drops below the
+    # surface as soon as the pawn steps off the rim into the chocolate.
+    try:
+        vol.set_editor_property("physics_on_contact", False)
+    except Exception as ex:
+        m("  WARN could not clear physics_on_contact (%r)" % ex)
     vol.set_actor_location(center, False, False)
     return vol
 
