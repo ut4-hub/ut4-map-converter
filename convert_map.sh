@@ -225,6 +225,17 @@ MAPPORT_STATUS=$W/${MAP}_fcoll.txt MAPPORT_COLLISION_MODIFIED=$W/$MAP-collision-
   bash $W/run_editor.sh $W/force_collision.py $W/${MAP}_fcoll.log
 grep -q "^done" $W/${MAP}_fcoll.txt || echo "WARN: force_collision leg produced no done marker"
 
+echo "=== [11.55] pool-volume walkable containment (ticking editor; data-driven membership)"
+# Line traces are DEAD in the plain pythonscript commandlet (silently return
+# None -> any in-commandlet audit passes vacuously), so this runs under the
+# ticking editor.  Measures BLOCKING walkable floor inside each contact pool
+# volume's footprint: mostly-covered => the "pool" is walkable set-dressing ->
+# centre-membership (original brush semantics, no hop); thin rim -> shrink XY;
+# clean -> keep contact swim.
+MAPPORT_STATUS=$W/${MAP}_volcontain.txt \
+  bash $W/run_editor_mainloop.sh $W/volume_contain.py $W/${MAP}_volcontain.log $W/${MAP}_volcontain.txt
+grep -q "^done" $W/${MAP}_volcontain.txt || echo "WARN: volume containment produced no done marker"
+
 echo "=== [11.6] client-side collision localize (base-pak skew fix)"
 # THE SKEW: the client resolves stock packages from the BASE pak; collision
 # edits in the editor tree never reach it.  Stock meshes cooked into the base

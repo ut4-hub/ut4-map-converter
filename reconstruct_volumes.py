@@ -248,7 +248,7 @@ made = {"UTBoxWaterVolume": 0, "KillZVolume": 0, "skipped_water": 0, "brush_fall
 BOXVOL = getattr(unreal, "UTBoxWaterVolume", None)
 m("UTBoxWaterVolume available=%s" % (BOXVOL is not None))
 
-def spawn_box_water(center, size, dmg, label):
+def spawn_box_water(center, size, dmg, label, contact):
     vol = eas.spawn_actor_from_class(BOXVOL, center)
     if vol is None:
         return None
@@ -263,24 +263,32 @@ def spawn_box_water(center, size, dmg, label):
             vol.set_editor_property(pn, float(dmg)); break
         except Exception:
             pass
-    # CONTACT-based membership (bPhysicsOnContact=true, the native default) IS
-    # required for sink/swim: with centre-based membership (=false) a pawn
-    # standing in a SHALLOW basin keeps its capsule centre (~90uu above the
-    # feet) ABOVE the box top (surface+SURF_MARGIN) and never registers as "in
-    # the water" -> no sinking, no swimming ("stays on top of the chocolate").
-    # Contact flags the pawn the moment its capsule overlaps the box, so it
-    # sinks/swims as soon as it actually enters the pool, whatever the depth.
-    # The walk-BESIDE-the-pool hop (swim flicker from the capsule grazing the
-    # box at the rim) is prevented GEOMETRICALLY instead: EDGE_INSET (60uu)
-    # pulls the box XY inside the pool footprint by more than the capsule
-    # radius (~46), so a rim-walking capsule never touches the box at all.
+    # Membership mode, per volume kind:
+    # * POOL (a flat liquid surface was matched): bPhysicsOnContact=TRUE --
+    #   required for sink/swim, because with centre-based membership a pawn
+    #   standing in a SHALLOW basin keeps its capsule centre (~90uu above the
+    #   feet) ABOVE the box top (surface+SURF_MARGIN) and never registers as
+    #   "in the water".  The walk-BESIDE-the-pool hop is prevented
+    #   GEOMETRICALLY: EDGE_INSET + the contain_to_basin audit guarantee no
+    #   walkable floor lies inside the box footprint at surface height.
+    # * COLUMN (no surface -- e.g. the vertical chocolate-waterfall shaft):
+    #   bPhysicsOnContact=FALSE = the stock-engine PhysicsVolume default the
+    #   ORIGINAL brush volume used.  A column's box spans walkway heights, so
+    #   contact membership made anyone walking within its XY hop/swim-flicker;
+    #   centre membership means you must actually step INTO the falls.
     try:
-        vol.set_editor_property("physics_on_contact", True)
+        vol.set_editor_property("physics_on_contact", bool(contact))
     except Exception as ex:
         m("  WARN could not set physics_on_contact (%r)" % ex)
     vol.set_actor_location(center, False, False)
     return vol
 
+# NOTE: the walkable-rim containment audit/shrink lives in volume_contain.py,
+# run under the TICKING editor (run_editor_mainloop.sh, convert_map.sh leg
+# [11.55]) -- unreal.SystemLibrary line traces silently return None in the
+# plain pythonscript commandlet (no live physics scene), so an in-leg audit
+# here would pass vacuously.  This leg only sizes boxes from the dump + the
+# liquid surface (extend_to_surface + EDGE_INSET) and sets membership mode.
 # --- water/pain -> ONE native UTBoxWaterVolume per region (pain damage folded in) ---
 # Build a merged region list: each pain volume (with its damage), plus each water
 # volume NOT covered by a pain volume (damage 0 = pure water).
@@ -301,7 +309,8 @@ for (e, center, size, dmg) in regions:
         m("  '%s' surfaceZ=%.0f -> box top extended to %.0f (pawn enters -> sink+swim+splash%s)"
           % (e.get("Name"), surf, center.z + size[2] / 2.0, "+pain" if dmg > 0 else ""))
     if BOXVOL is not None:
-        vol = spawn_box_water(center, size, dmg, "Recon_Vol_" + str(e.get("Name")))
+        vol = spawn_box_water(center, size, dmg, "Recon_Vol_" + str(e.get("Name")),
+                              contact=(surf is not None))
         if vol is not None:
             made["UTBoxWaterVolume"] += 1
             m("built UTBoxWaterVolume '%s' center=(%.0f,%.0f,%.0f) half-extent=(%.0f,%.0f,%.0f) dmg=%.0f"
