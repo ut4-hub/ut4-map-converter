@@ -106,6 +106,11 @@ echo "### [3/6] iterative Mac cook of /Game/RecoveredMaps/$MAP + recovered packa
 # ("Content is missing from cook / LegacyIterativeCook"), so cook them EXPLICITLY
 # as additional targets alongside the map.
 COOK_TARGETS="/Game/RecoveredMaps/$MAP"
+# NON-ITERATIVE: a clean cook of just the map follows ALL its references (synced
+# meshes, override materials, everything) and compiles all shaders fresh -- so we
+# do NOT append the synced/closure-material targets (a huge +-list that overflows
+# the -Map arg and makes the cook editor die with no output).  Just cook the map.
+if [ "${RECOOK_NONITER:-0}" != "1" ]; then
 while IFS= read -r p; do [ -n "$p" ] && COOK_TARGETS="$COOK_TARGETS+$p"; done < "$WORK/synced.txt"
 # SHADER FIX (issue: "uncooked shader map ID" -> flat default material): the
 # iterative cooker ships a material NEWLY referenced by the reconstructed map
@@ -130,8 +135,13 @@ while IFS= read -r pkg; do
   COOK_TARGETS="$COOK_TARGETS+$pkg"
 done < "$WORK/closure.txt"
 echo "  [shader-fix] wiped $CW cooked material files; forcing their recook (shader recompile)"
+fi
+# RECOOK_NONITER=1 drops -iterate -> a genuine CLEAN cook of the map + its full
+# reference closure, so materials referenced only via component override_materials
+# (which the iterative cook can skip re-following) definitely cook + ship.
+ITER_FLAG="-iterate"; [ "${RECOOK_NONITER:-0}" = "1" ] && ITER_FLAG=""
 "$EDITOR" "$UPROJECT" -run=Cook -TargetPlatform=Mac \
-  -Map="$COOK_TARGETS" -iterate -unattended -nullrhi -stdout \
+  -Map="$COOK_TARGETS" $ITER_FLAG -unattended -nullrhi -stdout \
   > "$WORK/cook.log" 2>&1 || echo "  (cook returned nonzero; verifying output)"
 # self-heal: if any package is still 'missing from cook', force-cook those too
 MISSING=$(grep -oE "Target package: /Game/[A-Za-z0-9_/.-]+" "$WORK/cook.log" 2>/dev/null | awk '{print $3}' | sort -u || true)
