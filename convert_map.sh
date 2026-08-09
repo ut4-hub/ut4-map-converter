@@ -380,6 +380,15 @@ else
   fi
 fi
 
+echo "=== [13.5] gameplay-actor sanity (floor-snap flag bases + team-assign starts)"
+# Generic Blitz/CTF safety net (runs AFTER navmesh so it can project to the
+# walkable floor): raise a flag spawner/delivery/CTF base if it is BURIED below
+# the floor at its XY, and give any teamless UTTeamPlayerStart the team of its
+# nearest team-tagged base so both teams spawn.  No-op when everything is already
+# correct (as on FR-ChocolateFactory); protects the batch on maps that aren't.
+MAPPORT_STATUS=$W/${MAP}_snap.txt bash $W/run_editor.sh $W/snap_gameplay_actors.py $W/${MAP}_snap.log
+grep -q "^done" $W/${MAP}_snap.txt || echo "WARN: snap_gameplay_actors leg produced no done marker"
+
 echo "=== [14/16] dependency closure (packages the Mac pak step must ship)"
 MAPPORT_CLOSURE_OUT=$W/${MAP}-closure.txt MAPPORT_STATUS=$W/${MAP}_closure.txt \
   bash $W/run_editor.sh $W/deps_closure.py $W/${MAP}_closure.log
