@@ -152,6 +152,18 @@ for a in actors:
             liquids += 1
             m("LIQUID passable: %s (kw=%s)" % (sm.get_name(), lkw))
             continue
+        # ONLY force-solidify plain WORLD GEOMETRY (StaticMeshActor).  Blueprint
+        # gameplay actors (team doors, lifts, pickups, spawn shields, deco)
+        # carry AUTHORED per-component collision that IS gameplay: e.g.
+        # BP_TeamDoor's SM_Lock/SM_Progress_Circle sheets are pawn-IGNORE
+        # walk-through visuals spanning the doorway -- BlockAll'ing them seals
+        # the doorway for BOTH teams even when the door opens (shipped once as
+        # "defender cannot leave the spawn/delivery area").  This guard was
+        # historically masked: the old set_editor_property collision calls
+        # threw and were swallowed, so BP components were never actually
+        # touched until the setter fix -- which is when the doors broke.
+        if a.get_class().get_name() != "StaticMeshActor":
+            continue
         # component must block the pawn/world-static channels (same API note as
         # the liquid branch: use the callable setters, profile first)
         try:
