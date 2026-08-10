@@ -38,8 +38,13 @@
 #   10. lineups            LineUpZone intro cameras (restore_lineups.py)
 #   11. out-of-world       z-filter sub-floor geometry + KillZ=0 safety net
 #                          (fix_out_of_world.py)
-#   12. lights             movable lights + classic-unit intensities + fills
+#   12. lights             movable lights, FULL dump-fidelity props (color/
+#                          falloff/specular/temperature/disabled) + authored
+#                          skylight cubemap + fills
 #                          (lights_fix.py; MAPPORT_CENTER_DAMP left OFF for batch)
+#   12.7 reflection        authored Sphere/BoxReflectionCapture probes respawned
+#                          from the dump (restore_reflection.py; HDR data still
+#                          needs a real-RHI build pass)
 #   13. navmesh            NavMeshBoundsVolume (build_navmesh.py) then a
 #                          TICKING-editor nav build (nav_editor_build.py, full
 #                          editor main loop under nullrhi = the only headless
@@ -402,6 +407,14 @@ echo "=== [12.5] sky (SkyAtmosphere + reconstructed sun + captured skylight)"
 # the sun/sky.  No-op on maps with no sky signature in the dump.
 MAPPORT_SKY_EXPOSURE_BIAS=-1.5 MAPPORT_SKY_EXPOSURE_MAX=1.0 MAPPORT_STATUS=$W/${MAP}_sky.txt bash $W/run_editor.sh $W/restore_sky.py $W/${MAP}_sky.log
 grep -q "^done" $W/${MAP}_sky.txt || echo "WARN: sky leg produced no done marker"
+
+echo "=== [12.7] reflection captures (authored Sphere/Box probes from the dump)"
+# The originals ship reflection probes that shape metal/specular ambient; the
+# reconstruction dropped them all.  Respawn with authored transform/influence/
+# brightness.  Probes' HDR data still needs a real-RHI build (GPU rebake leg)
+# to contribute on desktop clients -- placement is the data-fix prerequisite.
+MAPPORT_STATUS=$W/${MAP}_refl.txt bash $W/run_editor.sh $W/restore_reflection.py $W/${MAP}_refl.log
+grep -q "^done" $W/${MAP}_refl.txt || echo "WARN: reflection-capture leg produced no done marker"
 
 echo "=== [13/16] navmesh (bounds + ticking-editor build)"
 MAPPORT_STATUS=$W/${MAP}_navbounds.txt bash $W/run_editor.sh $W/build_navmesh.py $W/${MAP}_navbounds.log

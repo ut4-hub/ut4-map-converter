@@ -81,10 +81,34 @@ if JSON_IN and os.path.exists(JSON_IN):
         elif t.startswith("ExponentialHeightFogComponent"):
             has_heightfog = True
 
-sky_map = has_atmos or (sun is not None) or (skyl is not None) or FORCE
+# A SkyLightComponent alone is NOT sky evidence: nearly every 4.15 map -- fully
+# indoor ones included -- carries a cubemap/captured SkyLight for AMBIENT
+# (60/77 dumps).  Treating it as one fabricated an intensity-10 SUN + blue
+# sky-capture ambient in indoor maps (e.g. FR-Morbias), crushed their authored
+# interior lights via PL_CAP and forced the -1.5 EV bias = the dominant
+# "lighting is off" failure on indoor maps.  Real sky evidence = an atmosphere
+# component or a DirectionalLight (outdoor maps light with one even when their
+# visual sky is a skybox mesh, which the reconstruction preserves anyway).
+sky_map = has_atmos or (sun is not None) or FORCE
 m("dump signature: atmos=%s sun=%s skylight=%s heightfog=%s -> build_sky=%s"
   % (has_atmos, sun is not None, skyl is not None, has_heightfog, sky_map))
 if not sky_map:
+    # idempotent cleanup: an EARLIER conversion (skylight-only trigger) may have
+    # fabricated sky actors into this umap -- remove them so a reconvert heals.
+    world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    stale = [a for a in eas.get_all_level_actors()
+             if a.get_class().get_name() in ("SkyAtmosphere", "AtmosphericFog",
+                                             "ExponentialHeightFog")
+             or (a.get_class().get_name() == "DirectionalLight"
+                 and a.get_actor_label() in ("SkySun", "RestoredSun"))]
+    if stale:
+        for a in stale:
+            m("removing stale fabricated sky actor %s (%s)"
+              % (a.get_actor_label(), a.get_class().get_name()))
+            eas.destroy_actor(a)
+        ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+        m("stale-sky cleanup save_map ok=%s" % ok)
     m("no sky signature; leaving indoor ambient untouched")
     m("done")
     sys.exit(0)
