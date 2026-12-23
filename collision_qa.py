@@ -29,6 +29,11 @@ env:
   MAPPORT_QA_MAXFAIL    allowed physical pass-through cells (default 0)
 """
 import unreal, os, math, json
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/collision_qa.txt")
@@ -42,8 +47,8 @@ open(SF, "w").close()
 def m(s):
     open(SF, "a").write(str(s) + "\n"); unreal.log("CQA: " + str(s))
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 actors = eas.get_all_level_actors()
 m("loaded %s actors=%d" % (PKG, len(actors)))
 

@@ -16,6 +16,11 @@ trisoup mesh + the existing COLLISION_BlockingVolumes actor.
 env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_STATUS
 """
 import unreal, os, json, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
 JSON_IN = os.environ.get("MAPPORT_JSON", "/mnt/vms/work-mapport/FR-Horus_WIP03-actors.json")
@@ -159,16 +164,16 @@ m("blocking volumes=%d hulls=%d faces=%d (from BAKED ConvexElems)" % (vols, hull
 m("bodysetup resolution: by-index=%d unique-name-fallback=%d unresolved=%d"
   % (_resolve_stats["index"], _resolve_stats["fallback"], _resolve_stats["miss"]))
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+world = ue.load_map(PKG)
 at = unreal.AssetToolsHelpers.get_asset_tools()
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+eas = ue.actors()
 MAP_BASE = PKG.rsplit("/", 1)[1].replace("-", "_")
 DIR = PKG.rsplit("/", 1)[0]
 NAME = "SM_%s_BlockingVols" % MAP_BASE
 FULL = DIR + "/" + NAME
 
-if unreal.EditorAssetLibrary.does_asset_exist(FULL):
-    unreal.EditorAssetLibrary.delete_asset(FULL)
+if ue.assets.does_asset_exist(FULL):
+    ue.assets.delete_asset(FULL)
 sm = at.create_asset(NAME, DIR, unreal.StaticMesh, None)
 desc = sm.create_static_mesh_description()
 grp = desc.create_polygon_group()
@@ -188,7 +193,7 @@ if bs2 is None:
     sm.set_editor_property("body_setup", unreal.BodySetup())
     bs2 = sm.get_editor_property("body_setup")
 bs2.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
-unreal.EditorAssetLibrary.save_asset(FULL)
+ue.assets.save_asset(FULL)
 m("mesh rebuilt: %s tris=%d" % (FULL, ntris))
 
 found = False
@@ -198,6 +203,6 @@ for a in eas.get_all_level_actors():
         c.set_editor_property("static_mesh", unreal.load_asset(FULL))
         found = True
 m("actor repointed=%s" % found)
-ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+ok = ue.save_map(world, PKG)
 m("save_map ok=%s" % ok)
 m("done")

@@ -26,6 +26,11 @@ env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_MATFIX_DIR (default
 /Game/RecoveredMaps/MatFix), MAPPORT_CREATED_OUT (append created pkg paths)
 """
 import unreal, os, re
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 OUTPKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
 SF = os.environ.get("MAPPORT_STATUS", "/tmp/relocate_maplocal.txt")
@@ -40,7 +45,7 @@ def m(s):
         f.write(str(s) + "\n"); f.flush()
     unreal.log("RELOC: " + str(s))
 
-EAL = unreal.EditorAssetLibrary
+EAL = ue.assets
 MEL = unreal.MaterialEditingLibrary
 
 def pkg_of(o):
@@ -149,8 +154,8 @@ def redirect_mi(mi):
     return mi, False
 
 # ---- 3+4. repoint placed actors ----------------------------------------------
-world = unreal.EditorLoadingAndSavingUtils.load_map(OUTPKG)
-actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
+world = ue.load_map(OUTPKG)
+actors = ue.actors().get_all_level_actors()
 m("actors=%d" % len(actors))
 dirty = False
 n_mesh = n_ovr = n_slot = n_decal = n_assigned = 0
@@ -223,7 +228,7 @@ m("repointed: mesh=%d override=%d slot=%d decal=%d bp-mesh-assigned=%d" %
 # actor (label carries <X>, convention BP_<X>) and spawn a StaticMeshActor at
 # that actor's ALREADY-CORRECT placed transform with the mesh + its map-local
 # material, so the decoration renders in the right place.  Generic + defensive.
-EAS = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+EAS = ue.actors()
 # idempotency: drop any proxy from a prior run before recomputing/ respawning
 for a in list(actors):
     try:
@@ -282,7 +287,7 @@ for mesh_name, mesh_dst in mesh_by_name.items():
 m("bp-proxy decorations spawned=%d" % n_proxy)
 
 if dirty:
-    ok = unreal.EditorLoadingAndSavingUtils.save_map(world, OUTPKG)
+    ok = ue.save_map(world, OUTPKG)
     m("map resaved ok=%s" % ok)
 
 if CREATED_OUT and created:

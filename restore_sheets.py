@@ -3,6 +3,11 @@
 glass floors and windows - without them whole floors render as open space.
 Generic: spawns each with exact transform + override materials from the dump."""
 import unreal, os, json, re
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 JSON_IN = os.environ["MAPPORT_JSON"]
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/restore_sheets_status.txt")
@@ -24,8 +29,8 @@ def to_pkg(op):
 def vec(dd, dflt=(0,0,0)):
     if not isinstance(dd, dict): return unreal.Vector(*dflt)
     return unreal.Vector(float(dd.get("X",0)), float(dd.get("Y",0)), float(dd.get("Z",0)))
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 existing = {a.get_actor_label() for a in eas.get_all_level_actors()}
 n = 0
 for c in exports:
@@ -61,5 +66,5 @@ for c in exports:
                     comp.set_material(i, mat)
     n += 1
 m("restored sheet/cube actors=%d" % n)
-m("save_map ok=%s" % unreal.EditorLoadingAndSavingUtils.save_map(world, PKG))
+m("save_map ok=%s" % ue.save_map(world, PKG))
 m("done")

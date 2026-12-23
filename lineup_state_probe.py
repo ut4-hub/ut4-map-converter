@@ -1,13 +1,18 @@
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 SF="/mnt/vms/work-mapport/lineup_state_probe.txt"; open(SF,"w").close()
 def m(s): open(SF,"a").write(str(s)+"\n"); unreal.log("LUP: "+str(s))
-cls=unreal.EditorAssetLibrary.load_blueprint_class("/Game/RestrictedAssets/Blueprints/LineUpZone")
+cls=ue.assets.load_blueprint_class("/Game/RestrictedAssets/Blueprints/LineUpZone")
 cdo=unreal.get_default_object(cls)
 for p in ("zone_type","b_is_team_spawn_list","b_snap_to_floor","b_use_custom_camera_transform","b_use_custom_spawn_list","camera_location","team_intro_camera_location","solo_intro_camera_location"):
     try: m("CDO %s = %s"%(p,cdo.get_editor_property(p)))
     except Exception as e: m("CDO %s ERR %r"%(p,e))
-world=unreal.EditorLoadingAndSavingUtils.load_map("/Game/RecoveredMaps/FR-Horus_WIP03")
-eas=unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world=ue.load_map("/Game/RecoveredMaps/FR-Horus_WIP03")
+eas=ue.actors()
 for a in eas.get_all_level_actors():
     if "LineUpZone" not in a.get_class().get_name(): continue
     loc=a.get_actor_location(); rot=a.get_actor_rotation()

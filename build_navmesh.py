@@ -6,6 +6,11 @@ trigger a rebuild, and report honestly whether tiles actually generate without a
 ticking editor. Saves whatever nav infrastructure ends up present.
 """
 import unreal, os, time, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/navmesh_status.txt")
 open(SF, "w").close()
@@ -14,8 +19,8 @@ def m(s):
         f.write(str(s) + "\n"); f.flush()
     unreal.log("NAVMESH: " + str(s))
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 actors = eas.get_all_level_actors()
 
 # arena bounds = union of all StaticMeshActor bounds (generic; no per-map hardcoding)
@@ -113,6 +118,6 @@ m("RecastNavMesh actors present=%d (headless build does not generate tiles)" % l
 
 actors = eas.get_all_level_actors()
 m("final classes=%s" % classes())
-ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+ok = ue.save_map(world, PKG)
 m("save_map ok=%s" % ok)
 m("done")

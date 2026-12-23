@@ -3,6 +3,11 @@ tiles on small platforms/pedestals so pickups link). Rebuild, wait, save, quit.
 env: MAPPORT_NAV_CELL_SIZE (default 10; UE default 19 misses narrow ledges),
      MAPPORT_NAV_CELL_HEIGHT (default 8), MAPPORT_NAV_AGENT_RADIUS (default keep)"""
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/naved_cells_status.txt")
 open(SF, "w").close()
@@ -10,8 +15,8 @@ def m(s):
     with open(SF, "a") as f: f.write(str(s)+"\n"); f.flush()
     unreal.log("NAVED: " + str(s))
 state = {"ticks": 0, "idle": 0, "saved": False}
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 for a in eas.get_all_level_actors():
     if "RecastNavMesh" in a.get_class().get_name():
         for prop, env, dflt in (("cell_size", "MAPPORT_NAV_CELL_SIZE", "10"),
@@ -37,7 +42,7 @@ m("rebuild issued")
 def on_tick(dt):
     state["ticks"] += 1
     try:
-        w = unreal.EditorLevelLibrary.get_editor_world()
+        w = ue.editor_world()
         ns = unreal.NavigationSystemV1.get_navigation_system(w)
         building = ns.is_navigation_being_built(w) if ns else None
         if state["ticks"] < 60:
@@ -48,7 +53,7 @@ def on_tick(dt):
         state["idle"] += 1
         if state["idle"] > 120 and not state["saved"]:
             state["saved"] = True
-            ok = unreal.EditorLoadingAndSavingUtils.save_map(w, PKG)
+            ok = ue.save_map(w, PKG)
             m("save_map ok=%s at tick=%d" % (ok, state["ticks"]))
             m("done - quitting")
             unreal.unregister_slate_post_tick_callback(state["cb"])

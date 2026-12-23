@@ -1,4 +1,9 @@
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/flags_status.txt")
 def mark(s):
     with open(SF,"a") as f: f.write(str(s)+"\n"); f.flush()
@@ -9,7 +14,7 @@ ar = unreal.AssetRegistryHelpers.get_asset_registry()
 ad = ar.get_asset_by_object_path(pkg + ".FR-Morbias")
 mark("asset_data valid=%s" % (ad is not None and ad.is_valid()))
 # load package and read flags off the UPackage
-world = unreal.EditorLoadingAndSavingUtils.load_map(pkg)
+world = ue.load_map(pkg)
 pkgobj = world.get_outermost()
 mark("package=%s" % pkgobj.get_name())
 # try several ways to read flags

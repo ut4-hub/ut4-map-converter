@@ -21,6 +21,11 @@ Supported actions:
 env: MAPPORT_OUTPKG, MAPPORT_HEALPLAN, MAPPORT_STATUS, MAPPORT_WORKDIR
 """
 import unreal, os, json
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ["MAPPORT_OUTPKG"]
 PLAN = os.environ["MAPPORT_HEALPLAN"]
@@ -41,8 +46,8 @@ FALLBACKS = ["/Game/RecoveredMaps/M_RecoveredPBR",
              "/Game/StarterContent/Materials/M_Rock_Sandstone"]
 def visible_fallback():
     for p in FALLBACKS:
-        if unreal.EditorAssetLibrary.does_asset_exist(p):
-            return unreal.EditorAssetLibrary.load_asset(p)
+        if ue.assets.does_asset_exist(p):
+            return ue.assets.load_asset(p)
     return unreal.load_asset("/Engine/BasicShapes/BasicShapeMaterial")
 
 DEFAULT_BAD = {"M_Temple_Asset_Master", "WorldGridMaterial"}
@@ -55,9 +60,9 @@ for e in plan:
     act = e.get("action")
     if act == "rebind-mesh-materials":
         tgt = e.get("mesh")
-        if not tgt or not unreal.EditorAssetLibrary.does_asset_exist(tgt):
+        if not tgt or not ue.assets.does_asset_exist(tgt):
             remaining.append(e); continue
-        mesh = unreal.EditorAssetLibrary.load_asset(tgt)
+        mesh = ue.assets.load_asset(tgt)
         if not isinstance(mesh, unreal.StaticMesh):
             remaining.append(e); continue
         fb = visible_fallback()
@@ -70,15 +75,15 @@ for e in plan:
                 nset += 1
         if nset:
             mesh.set_editor_property("static_materials", mats)
-            unreal.EditorAssetLibrary.save_asset(tgt)
+            ue.assets.save_asset(tgt)
             healed += 1
             m("rebound %d empty/default slots on %s -> %s" % (nset, tgt, fb.get_name()))
         else:
             m("no empty/default slots on %s (already healthy)" % tgt)
     elif act == "fallback-material":
         if world is None:
-            world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-        eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+            world = ue.load_map(PKG)
+        eas = ue.actors()
         label = e.get("actor_label")
         found = False
         for a in eas.get_all_level_actors():
@@ -87,8 +92,8 @@ for e in plan:
             for c in a.get_components_by_class(unreal.StaticMeshComponent):
                 mat = None
                 mp = e.get("material")
-                if mp and unreal.EditorAssetLibrary.does_asset_exist(mp):
-                    mat = unreal.EditorAssetLibrary.load_asset(mp)
+                if mp and ue.assets.does_asset_exist(mp):
+                    mat = ue.assets.load_asset(mp)
                 c.set_material(int(e.get("slot", 0)), mat or visible_fallback())
                 found = True
                 world_dirty = True
@@ -110,7 +115,7 @@ for e in plan:
         remaining.append(e)
 
 if world_dirty:
-    ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+    ok = ue.save_map(world, PKG)
     m("save_map ok=%s" % ok)
 
 if remaining:

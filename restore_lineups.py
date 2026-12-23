@@ -28,6 +28,11 @@ Status line "loading_cam=..." reports the source of the pre-game pose
 env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_STATUS
 """
 import unreal, os, json, re
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 JSON_IN = os.environ["MAPPORT_JSON"]
@@ -88,8 +93,8 @@ def setp(obj, names, value):
             continue
     return None
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 
 # ---- gather dump-side sources ------------------------------------------------
 ws_export = None
@@ -109,7 +114,7 @@ for a in list(eas.get_all_level_actors()):
         m("removing %s (%s)" % (a.get_actor_label(), n))
         eas.destroy_actor(a)
 
-cls = unreal.EditorAssetLibrary.load_blueprint_class(ZONE_CLASS)
+cls = ue.assets.load_blueprint_class(ZONE_CLASS)
 m("zone class loaded=%s" % (cls is not None))
 
 restored = 0
@@ -293,6 +298,6 @@ if loading_src == "NONE":
         m("WARNING: no pre-game camera source at all (origin fallback in client)")
 
 m("loading_cam=%s" % loading_src)
-ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+ok = ue.save_map(world, PKG)
 m("save_map ok=%s" % ok)
 m("done")

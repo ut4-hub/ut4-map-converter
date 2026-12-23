@@ -8,13 +8,18 @@ mapsrc v1 through the same exporter as reconstructed ones.
 env: MAPPORT_ORACLE_MAP (package path), MAPPORT_T3D_OUT, MAPPORT_STATUS
 """
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 MAP = os.environ["MAPPORT_ORACLE_MAP"]; OUT = os.environ["MAPPORT_T3D_OUT"]
 SF = os.environ.get("MAPPORT_STATUS", OUT + ".status")
 open(SF, "w").close()
 def m(s):
     with open(SF, "a") as f: f.write(str(s) + "\n")
     unreal.log("T3DEXPORT: " + str(s))
-world = unreal.EditorLoadingAndSavingUtils.load_map(MAP)
+world = ue.load_map(MAP)
 if not world:
     m("FATAL: cannot load " + MAP); raise SystemExit(1)
 if os.path.exists(OUT):

@@ -18,6 +18,11 @@ restores them GENERICALLY:
 env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_STATUS, MAPPORT_BASEPAK_LIST
 """
 import unreal, os, json, re
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 JSON_IN = os.environ["MAPPORT_JSON"]
@@ -102,7 +107,7 @@ def convert_val(v):
             if ":PersistentLevel." in oname:
                 raise ValueError("component/level ref")
             if oname.startswith("BlueprintGeneratedClass'"):
-                cls = unreal.EditorAssetLibrary.load_blueprint_class(path)
+                cls = ue.assets.load_blueprint_class(path)
                 if cls is None:
                     raise ValueError("class not found " + path)
                 return cls
@@ -129,8 +134,8 @@ def convert_val(v):
         return v
     raise ValueError("unhandled type")
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 existing = {a.get_actor_label() for a in eas.get_all_level_actors()}
 
 spawned, skipped = {}, {}
@@ -154,7 +159,7 @@ for e in exports:
         cb = cp.rsplit(".", 1)[-1]
         b = cb[:-2] if cb.endswith("_C") else cb
         try:
-            if cp.startswith("/Script/") or unreal.EditorAssetLibrary.does_asset_exist(cp.split(".", 1)[0]):
+            if cp.startswith("/Script/") or ue.assets.does_asset_exist(cp.split(".", 1)[0]):
                 true_cls = unreal.load_class(None, cp)
         except Exception:
             true_cls = None
@@ -168,7 +173,7 @@ for e in exports:
     if cls is None and len(cands) >= 1:
         # prefer Blueprints/Pickups paths on ambiguity
         cands = sorted(cands, key=lambda p: ("/Blueprints/" not in p and "/Pickups/" not in p, len(p)))
-        cls = unreal.EditorAssetLibrary.load_blueprint_class(cands[0])
+        cls = ue.assets.load_blueprint_class(cands[0])
     if cls is None:
         cls = getattr(unreal, b, None)          # native class fallback
         try:
@@ -298,9 +303,9 @@ if summary_dump:
                 # 'Unable to find package') - relocate the screenshot into the
                 # map-pak namespace which provably cooks
                 dst = "/Game/RecoveredMaps/SS_%s" % PKG.rsplit("/", 1)[1].replace("-", "_")
-                if not unreal.EditorAssetLibrary.does_asset_exist(dst):
-                    unreal.EditorAssetLibrary.duplicate_asset(ss_pkg, dst)
-                    unreal.EditorAssetLibrary.save_asset(dst)
+                if not ue.assets.does_asset_exist(dst):
+                    ue.assets.duplicate_asset(ss_pkg, dst)
+                    ue.assets.save_asset(dst)
                 tex = unreal.load_asset(dst)
                 ss_pkg = dst
             if tex:
@@ -321,6 +326,6 @@ if summary_dump:
 else:
     m("no UTLevelSummary in dump")
 
-ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+ok = ue.save_map(world, PKG)
 m("save_map ok=%s" % ok)
 m("done")

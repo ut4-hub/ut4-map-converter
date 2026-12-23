@@ -8,6 +8,11 @@ a NavMeshBoundsVolume is present (build_navmesh.py leg); this pass flips it (and
 any RecastNavMesh) to Dynamic + rebuild-at-runtime and re-saves the umap.
 """
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/runtime_nav_status.txt")
 open(SF, "w").close()
@@ -16,8 +21,8 @@ def m(s):
         f.write(str(s) + "\n"); f.flush()
     unreal.log("RTNAV: " + str(s))
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 actors = eas.get_all_level_actors()
 m("loaded %s actors=%d" % (PKG, len(actors)))
 
@@ -42,12 +47,12 @@ for a in nav:
 if not nav:
     m("NO nav data actor present - nothing to flip (need build_navmesh.py leg first)")
 
-ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+ok = ue.save_map(world, PKG)
 m("save_map ok=%s changed=%d" % (ok, changed))
 
 # verify: reload and re-read
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
+world = ue.load_map(PKG)
+actors = ue.actors().get_all_level_actors()
 for a in actors:
     if "RecastNavMesh" in a.get_class().get_name():
         try:

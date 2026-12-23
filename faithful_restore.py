@@ -37,6 +37,11 @@ import os, json, re, math
 
 try:
     import unreal
+    import sys as _sys
+    _f = globals().get("__file__") or ""
+    for _p in (os.environ.get("MAPPORT_WORK", ""), os.path.dirname(os.path.abspath(_f)) if _f else ""):
+        if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+    import ue_compat as ue
 except ImportError:          # offline import for unit tests of the text writer
     unreal = None
 
@@ -500,11 +505,11 @@ def main():
         NEVER |= PHYS
     NEVER |= USER_SKIP
 
-    world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+    world = ue.load_map(PKG)
     if not world:
         m("FATAL: cannot load " + PKG); return
-    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-    eal = unreal.EditorAssetLibrary
+    eas = ue.actors()
+    eal = ue.assets
 
     _exists = {}
     def asset_ok(p):
@@ -705,8 +710,8 @@ def main():
         unreal.SystemLibrary.execute_console_command(world, "MAP IMPORTADD FILE=" + T3D_OUT)
         # Map_Import leaves the world cleaned-up (components unregistered):
         # save + reload gives a properly initialised world for the patch phase.
-        ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
-        world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+        ok = ue.save_map(world, PKG)
+        world = ue.load_map(PKG)
         acts, by_label, by_cls = live_index()
         m("imported: actors %d -> %d (save=%s)" % (n0, len(acts), ok))
 
@@ -1082,7 +1087,7 @@ def main():
                 kill(a, "synthetic-PostProcessVolume")
     m("removed=%s" % removed)
 
-    ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+    ok = ue.save_map(world, PKG)
     m("save=%s" % ok)
     # per-actor restoration record for the self-audit census (data-driven: an
     # actor counts as handled because it IS in the map as its true class, not

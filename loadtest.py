@@ -1,14 +1,19 @@
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/loadtest_status.txt")
 def mark(s):
     with open(SF,"a") as f: f.write(str(s)+"\n"); f.flush()
     unreal.log("LOADTEST: "+str(s))
 open(SF,"w").close()
 pkg = "/Game/RecoveredMaps/FR-Morbias"
-mark("exists=%s" % unreal.EditorAssetLibrary.does_asset_exist(pkg))
-world = unreal.EditorLoadingAndSavingUtils.load_map(pkg)
+mark("exists=%s" % ue.assets.does_asset_exist(pkg))
+world = ue.load_map(pkg)
 mark("load_map world=%s" % (world.get_name() if world else None))
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+eas = ue.actors()
 actors = eas.get_all_level_actors()
 mark("total_actors=%d" % len(actors))
 import collections

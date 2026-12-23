@@ -1,4 +1,9 @@
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 SF = "/mnt/vms/work-mapport/probe_enum_status.txt"
 open(SF, "w").close()
 def m(s):
@@ -12,8 +17,8 @@ if et:
     except Exception as ex:
         m("call err %r" % ex)
 # also test setting on a spawned door
-world = unreal.EditorLoadingAndSavingUtils.load_map("/Game/RecoveredMaps/FR-Morbias")
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map("/Game/RecoveredMaps/FR-Morbias")
+eas = ue.actors()
 for a in eas.get_all_level_actors():
     if a.get_actor_label() == "RESTORED_BP_TeamDoor2":
         for name in ("MyTeam", "my_team"):

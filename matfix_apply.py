@@ -17,6 +17,11 @@ env: MAPPORT_OUTPKG        /Game/RecoveredMaps/<Map>
      MAPPORT_STATUS        status file
 """
 import unreal, os, json
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ["MAPPORT_OUTPKG"]
 FIXJSON = os.environ["MAPPORT_MATFIX_JSON"]
@@ -41,7 +46,7 @@ mel = unreal.MaterialEditingLibrary
 created = []
 
 def exists(p):
-    return unreal.EditorAssetLibrary.does_asset_exist(p)
+    return ue.assets.does_asset_exist(p)
 
 def ensure_pbr_parent():
     if exists(PBR_PARENT):
@@ -75,7 +80,7 @@ def ensure_pbr_parent():
         pass
     mel.connect_material_property(norm, "RGB", unreal.MaterialProperty.MP_NORMAL)
     mel.recompile_material(mat)
-    unreal.EditorAssetLibrary.save_asset(PBR_PARENT)
+    ue.assets.save_asset(PBR_PARENT)
     created.append(PBR_PARENT)
     m("built PBR parent %s" % PBR_PARENT)
     return mat
@@ -110,7 +115,7 @@ def import_texture(png, name, is_normal):
                                     unreal.TextureCompressionSettings.TC_NORMALMAP)
     except Exception:
         pass
-    unreal.EditorAssetLibrary.save_asset(target)
+    ue.assets.save_asset(target)
     created.append(target)
     m("  tex OK %s" % target)
     return target
@@ -141,7 +146,7 @@ for stock, e in sorted(fixes.items()):
         if t:
             mel.set_material_instance_vector_parameter_value(
                 mic, "Tint", unreal.LinearColor(t[0], t[1], t[2], 1.0))
-        unreal.EditorAssetLibrary.save_asset(mf_path)
+        ue.assets.save_asset(mf_path)
         created.append(mf_path)
         m("built %s (albedo=%s normal=%s tint=%s)"
           % (mf_path, e["albedo_pkg"], e.get("normal_pkg"), e.get("tint")))
@@ -150,8 +155,8 @@ for stock, e in sorted(fixes.items()):
         swap[stock] = mfa
 
 # ---- repoint every component slot in the map --------------------------------
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 counts = {}
 ncomp = 0
 for a in eas.get_all_level_actors():
@@ -173,7 +178,7 @@ for a in eas.get_all_level_actors():
 for cp, n in sorted(counts.items(), key=lambda kv: -kv[1]):
     m("repointed %4d slots  %s" % (n, cp))
 m("total slots repointed=%d" % ncomp)
-m("save_map ok=%s" % unreal.EditorLoadingAndSavingUtils.save_map(world, PKG))
+m("save_map ok=%s" % ue.save_map(world, PKG))
 
 if CREATED_OUT:
     with open(CREATED_OUT, "w") as f:

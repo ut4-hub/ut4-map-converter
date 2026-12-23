@@ -1,6 +1,11 @@
 """Verify section->material mapping of the rebuilt textured BSP mesh:
 per-section triangle counts must match the per-material poly buckets."""
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/verify_sections_status.txt")
 MESH = PKG.rsplit("/", 1)[0] + "/SM_%s_Collision" % PKG.rsplit("/", 1)[1].replace("-", "_")

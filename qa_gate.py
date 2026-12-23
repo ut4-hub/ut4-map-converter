@@ -25,6 +25,11 @@ env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_DEPSREPORT, MAPPORT_NAV_MIN_BYTES
      (default 1000000), MAPPORT_UMAP_FILE, MAPPORT_FIDELITY_OUT
 """
 import unreal, os, json
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/qa_gate_status.txt")
@@ -47,9 +52,9 @@ def check(name, ok, detail="", hard=True):
     if hard and not ok:
         failures.append("%s %s" % (name, detail))
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+world = ue.load_map(PKG)
 check("load", world is not None, PKG)
-actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
+actors = ue.actors().get_all_level_actors()
 
 # 1. uncooked (structural)
 cooked = None

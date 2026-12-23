@@ -15,6 +15,11 @@ but aren't surfaces).
 env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_MATFIX_DIR, MAPPORT_CREATED_OUT
 """
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
 SF = os.environ.get("MAPPORT_STATUS", "/tmp/fix_liquid_material.txt")
@@ -25,7 +30,7 @@ def m(s):
     with open(SF, "a") as f: f.write(str(s) + "\n"); f.flush()
     unreal.log("LIQMAT: " + str(s))
 
-EAL = unreal.EditorAssetLibrary
+EAL = ue.assets
 MEL = unreal.MaterialEditingLibrary
 AT = unreal.AssetToolsHelpers.get_asset_tools()
 
@@ -177,8 +182,8 @@ pool_mat = build_mat("M_ChocolatePool", False)
 flow_mat = build_mat("M_ChocolateFlow", True)
 glass_mat = build_glass()
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 MAPTOK = PKG.rsplit("/", 1)[-1].lower().replace("-", "_")
 rebound = 0
 glass_rebound = 0
@@ -299,7 +304,7 @@ if MANIFEST and manifest:
         for (lbl, cname, slot), kind in sorted(manifest.items()):
             f.write("%s\t%s\t%d\t%s\n" % (lbl, cname, slot, kind))
 if rebound or glass_rebound or reasserted:
-    unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+    ue.save_map(world, PKG)
 if CREATED_OUT and created:
     with open(CREATED_OUT, "a") as f:
         f.write("\n".join(created) + "\n")

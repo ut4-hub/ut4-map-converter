@@ -13,6 +13,11 @@ env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_BASEPAK_LIST, MAPPORT_WORLD_MIN_Z,
      MAPPORT_MATERIAL_DIRS (colon-separated /Game dirs), MAPPORT_STATUS
 """
 import unreal, os, json, re, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 def _finite_pos(p):
     # reject NaN/inf AND extreme-but-finite coords: a vertex at |coord| > 1e6 is
@@ -57,7 +62,7 @@ for line in open(BASEPAK, encoding="utf-8", errors="replace"):
         name_index.setdefault(base, "/Engine/" + line[len("Engine/Content/"):-len(".uasset")])
 for d in MAT_DIRS:
     try:
-        for ap in unreal.EditorAssetLibrary.list_assets(d, recursive=True, include_folder=False):
+        for ap in ue.assets.list_assets(d, recursive=True, include_folder=False):
             pkg_path = str(ap).split(".")[0]
             name_index.setdefault(pkg_path.rsplit("/", 1)[1], pkg_path)
     except Exception as ex:
@@ -113,9 +118,9 @@ for mp, pl in sorted(by_mat.items(), key=lambda kv: -len(kv[1])):
 # --- rebuild as ONE MESH PER MATERIAL + per-actor override materials ---
 # (post-build material-slot arrays do NOT survive the cook -> invisible shell;
 #  component override materials are the path proven to ship correctly)
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+world = ue.load_map(PKG)
 at = unreal.AssetToolsHelpers.get_asset_tools()
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+eas = ue.actors()
 
 # --- STAIR-DECONFLICT: the original BSP contains interior/back-facing core
 # faces UNDER the placed stair meshes (CSG ramp cores).  Double-siding the
@@ -165,8 +170,8 @@ def _poly_in_stair_slice(poly):
 
 def build_bucket_mesh(name, polys):
     full = COLL_DIR + "/" + name
-    if unreal.EditorAssetLibrary.does_asset_exist(full):
-        unreal.EditorAssetLibrary.delete_asset(full)
+    if ue.assets.does_asset_exist(full):
+        ue.assets.delete_asset(full)
     sm = at.create_asset(name, COLL_DIR, unreal.StaticMesh, None)
     desc = sm.create_static_mesh_description()
     grp = desc.create_polygon_group()
@@ -207,7 +212,7 @@ def build_bucket_mesh(name, polys):
         # EMPTY mesh whose serialized bounds are NaN and which renders nothing.
         # Don't ship it: delete the asset + signal the caller to skip its actor.
         try:
-            unreal.EditorAssetLibrary.delete_asset(full)
+            ue.assets.delete_asset(full)
         except Exception:
             pass
         m("skip empty bucket %s (0 tris -> would ship NaN bounds)" % full)
@@ -224,7 +229,7 @@ def build_bucket_mesh(name, polys):
         sm.set_editor_property("body_setup", unreal.BodySetup())
         bs = sm.get_editor_property("body_setup")
     bs.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
-    unreal.EditorAssetLibrary.save_asset(full)
+    ue.assets.save_asset(full)
     return sm, ntris
 
 # remove the old single shell actor + old split actors (idempotent reruns)
@@ -258,10 +263,10 @@ m("total tris=%d buckets=%d" % (total, len(by_mat)))
 
 # retire the old single collision mesh asset (superseded by the buckets)
 old = COLL_DIR + "/" + MESH_NAME
-if unreal.EditorAssetLibrary.does_asset_exist(old):
-    unreal.EditorAssetLibrary.delete_asset(old)
+if ue.assets.does_asset_exist(old):
+    ue.assets.delete_asset(old)
     m("deleted superseded %s" % MESH_NAME)
 
-ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+ok = ue.save_map(world, PKG)
 m("save_map ok=%s" % ok)
 m("done")

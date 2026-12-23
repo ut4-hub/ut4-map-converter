@@ -17,6 +17,11 @@ actor, and set the property to the resolved actor list.
 env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_STATUS
 """
 import unreal, os, json, re
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 JSON_IN = os.environ["MAPPORT_JSON"]
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/blitz_doors_status.txt")
@@ -28,8 +33,8 @@ def m(s):
     unreal.log("BLITZDOORS: " + str(s))
 
 exports = json.load(open(JSON_IN, encoding="utf-8"))
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 
 # reconstructed actors are labelled RESTORED_<dumpName>
 by_label = {a.get_actor_label(): a for a in eas.get_all_level_actors()}
@@ -80,5 +85,5 @@ for e in exports:
               [a.get_actor_label() for a in resolved],
               (" MISSING=%s" % missing) if missing else ""))
 m("total ref-array props restored=%d" % total_set)
-m("save_map ok=%s" % unreal.EditorLoadingAndSavingUtils.save_map(world, PKG))
+m("save_map ok=%s" % ue.save_map(world, PKG))
 m("done")

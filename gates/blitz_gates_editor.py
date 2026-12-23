@@ -36,6 +36,11 @@ env:
                           map whose pain was already turned off by volume_contain
 """
 import unreal, os, json, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
 DUMP_JSON = os.environ.get("MAPPORT_JSON", "")
@@ -103,7 +108,7 @@ def dump_transform(name_substr):
 
 # ---------------------------------------------------------------- editor scene
 def introspect(world):
-    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    eas = ue.actors()
     actors = list(eas.get_all_level_actors())
     m("loaded %s actors=%d force_pain=%s" % (PKG, len(actors), FORCE_PAIN))
 
@@ -385,7 +390,7 @@ def finish():
 # it late (inside a tick callback) leaves physics uninitialised -> every trace
 # returns None -> a vacuous "trace sanity FAILED" (learned the hard way; this
 # mirrors collision_qa.py / volume_contain.py which also load at module top).
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+world = ue.load_map(PKG)
 
 def work():
     try:

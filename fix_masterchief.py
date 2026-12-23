@@ -1,6 +1,11 @@
 """Wire the real robot skeletal mesh + Spartan-green MIs into BP_MasterChief
 (RobotCharBase CDO carries no mesh; the concrete mesh lives at Character/Robot/Mesh)."""
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/mc2_status.txt")
 open(SF, "w").close()
 def m(s):
@@ -21,8 +26,8 @@ for i, slot in enumerate(mats):
         overrides.append(None); continue
     name = "MI_MasterChief_%d" % i
     full = DEST + "/" + name
-    if unreal.EditorAssetLibrary.does_asset_exist(full):
-        unreal.EditorAssetLibrary.delete_asset(full)
+    if ue.assets.does_asset_exist(full):
+        ue.assets.delete_asset(full)
     mi = at.create_asset(name, DEST, unreal.MaterialInstanceConstant,
                          unreal.MaterialInstanceConstantFactoryNew())
     mel.set_material_instance_parent(mi, parent)
@@ -34,7 +39,7 @@ for i, slot in enumerate(mats):
             mel.set_material_instance_vector_parameter_value(mi, pn, GREEN)
             tinted.append(pn)
     m("  slot %d parent=%s tinted=%s (of %s)" % (i, parent.get_name(), tinted, pnames))
-    unreal.EditorAssetLibrary.save_asset(full)
+    ue.assets.save_asset(full)
     overrides.append(mi)
 gen = unreal.load_object(None, DEST + "/BP_MasterChief.BP_MasterChief_C")
 cdo = unreal.get_default_object(gen)
@@ -47,6 +52,6 @@ try:
     cdo.set_editor_property("display_name", unreal.Text("Master Chief"))
 except Exception as ex:
     m("displayname %r" % ex)
-unreal.EditorAssetLibrary.save_asset(DEST + "/BP_MasterChief")
+ue.assets.save_asset(DEST + "/BP_MasterChief")
 m("BP_MasterChief updated with robot mesh + green MIs")
 m("done")

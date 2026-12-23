@@ -14,6 +14,11 @@ Generic: no per-map or per-class knowledge; properties are enumerated from the
 python reflection surface and compared against the class default object.
 """
 import unreal, os, json, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 MAP = os.environ["MAPPORT_ORACLE_MAP"]
 OUT = os.environ["MAPPORT_ORACLE_OUT"]
@@ -141,10 +146,10 @@ def xf(t):
             "scale": [num(t.scale3d.x), num(t.scale3d.y), num(t.scale3d.z)]}
 
 mark("loading " + MAP)
-world = unreal.EditorLoadingAndSavingUtils.load_map(MAP)
+world = ue.load_map(MAP)
 if not world:
     mark("FATAL: load failed"); raise SystemExit(1)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+eas = ue.actors()
 actors = list(eas.get_all_level_actors())
 mark("actors=%d" % len(actors))
 res = {"map": MAP, "actors": []}

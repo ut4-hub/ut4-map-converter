@@ -7,6 +7,11 @@ Adds the deferred BSP/collision leg on top of import_map.py:
 Both spawned as StaticMeshActors (BlockAll). Saves an UNCOOKED /Game umap.
 """
 import unreal, json, re, os, traceback, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 JSON_IN = os.environ["MAPPORT_JSON"]
 OUT_PKG = os.environ["MAPPORT_OUTPKG"]
@@ -106,9 +111,9 @@ def apply_overrides(comp, props):
         if not g:
             continue
         mp = g[0]
-        if not unreal.EditorAssetLibrary.does_asset_exist(mp):
+        if not ue.assets.does_asset_exist(mp):
             continue
-        mat = unreal.EditorAssetLibrary.load_asset(mp)
+        mat = ue.assets.load_asset(mp)
         if mat:
             try:
                 comp.set_material(i, mat)
@@ -117,8 +122,8 @@ def apply_overrides(comp, props):
                 pass
     return n
 
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-world = unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
+eas = ue.actors()
+world = ue.new_blank_map(False)
 mark("blank world=%s" % (world.get_name() if world else None))
 
 def R(pi, ya, ro):
@@ -148,14 +153,14 @@ for e in exports:
                 stats["sma_skipped_custom"] += 1; continue
             game_pkg, objpath = g
             if game_pkg not in mesh_cache:
-                mesh_cache[game_pkg] = unreal.EditorAssetLibrary.does_asset_exist(game_pkg)
+                mesh_cache[game_pkg] = ue.assets.does_asset_exist(game_pkg)
             if not mesh_cache[game_pkg]:
                 stats["sma_skipped_custom"] += 1; continue
             x, y, z = vec(p, "RelativeLocation")
             pi, ya, ro = rot(p, "RelativeRotation")
             sx, sy, sz = vec(p, "RelativeScale3D", (1.0, 1.0, 1.0))
             a = eas.spawn_actor_from_class(unreal.StaticMeshActor, V(x, y, z), R(pi, ya, ro))
-            a.static_mesh_component.set_static_mesh(unreal.EditorAssetLibrary.load_asset(objpath))
+            a.static_mesh_component.set_static_mesh(ue.assets.load_asset(objpath))
             a.set_actor_scale3d(V(sx, sy, sz))
             stats["overrides"] += apply_overrides(a.static_mesh_component, p)
             try:
@@ -208,8 +213,8 @@ def build_sm_from_tris(tri_polys, asset_name):
     """tri_polys: list of convex polygons (list of (x,y,z)); fan-triangulated. Returns (sm, ntris)."""
     at = unreal.AssetToolsHelpers.get_asset_tools()
     full = COLL_DIR + "/" + asset_name
-    if unreal.EditorAssetLibrary.does_asset_exist(full):
-        unreal.EditorAssetLibrary.delete_asset(full)
+    if ue.assets.does_asset_exist(full):
+        ue.assets.delete_asset(full)
     sm = at.create_asset(asset_name, COLL_DIR, unreal.StaticMesh, None)
     desc = sm.create_static_mesh_description()
     grp = desc.create_polygon_group()
@@ -244,7 +249,7 @@ def build_sm_from_tris(tri_polys, asset_name):
         sm.set_editor_property("body_setup", unreal.BodySetup())
         bs = sm.get_editor_property("body_setup")
     bs.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
-    unreal.EditorAssetLibrary.save_asset(full)
+    ue.assets.save_asset(full)
     return sm, ntris
 
 def spawn_collision_actor(sm, label, visible=True):
@@ -374,6 +379,6 @@ except Exception as ex:
 
 mark("stats=%s" % json.dumps(stats))
 mark("saving to %s" % OUT_PKG)
-ok = unreal.EditorLoadingAndSavingUtils.save_map(world, OUT_PKG)
-mark("save_map ok=%s exists=%s" % (ok, unreal.EditorAssetLibrary.does_asset_exist(OUT_PKG)))
+ok = ue.save_map(world, OUT_PKG)
+mark("save_map ok=%s exists=%s" % (ok, ue.assets.does_asset_exist(OUT_PKG)))
 mark("done")

@@ -19,6 +19,11 @@ reach = a real fall-through.  Goal: ZERO misses.
 env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_COLLISION_MODIFIED (out list)
 """
 import unreal, os, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/force_collision.txt")
@@ -27,8 +32,8 @@ open(SF, "w").close()
 def m(s):
     open(SF, "a").write(str(s) + "\n"); unreal.log("FCOLL: " + str(s))
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 actors = eas.get_all_level_actors()
 m("loaded %s actors=%d" % (PKG, len(actors)))
 
@@ -187,10 +192,10 @@ for a in actors:
             path = sm.get_path_name().split(".")[0]
             if path not in modified:
                 modified.add(path)
-                unreal.EditorAssetLibrary.save_asset(path)
+                ue.assets.save_asset(path)
 m("static-mesh comps=%d  switched-to-CAS=%d  kept-authored-simple(stairs/ramps)=%d  liquid-passable=%d"
   % (comps, len(modified), kept_simple, liquids))
-unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+ue.save_map(world, PKG)
 
 if MODOUT:
     open(MODOUT, "w").write("\n".join(sorted(modified)) + ("\n" if modified else ""))
@@ -198,8 +203,8 @@ if MODOUT:
 
 # ---- 2. downward-raycast verification under every walkable node --------------
 # reload so saved collision is live
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
+world = ue.load_map(PKG)
+actors = ue.actors().get_all_level_actors()
 
 def loc_of(a):
     try:

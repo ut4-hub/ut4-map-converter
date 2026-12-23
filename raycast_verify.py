@@ -7,6 +7,11 @@ navmesh's own reachable points (exactly where bots/players walk) and traces down
 under each to confirm a floor is present there.
 """
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/raycast_verify.txt")
@@ -15,8 +20,8 @@ open(SF, "w").close()
 def m(s):
     open(SF, "a").write(str(s) + "\n"); unreal.log("RAY: " + str(s))
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
+world = ue.load_map(PKG)
+actors = ue.actors().get_all_level_actors()
 
 # footprint = XY bounds of all blocking static meshes; Z range too
 minx = miny = minz = 1e18; maxx = maxy = maxz = -1e18

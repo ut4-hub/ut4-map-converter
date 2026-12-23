@@ -1,4 +1,9 @@
 import unreal
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 SF="/mnt/vms/work-mapport/test_smbuild.txt"
 open(SF,"w").close()
 def m(s):
@@ -44,8 +49,8 @@ try:
         bs2.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
         m("set CTF_USE_COMPLEX_AS_SIMPLE ok")
     except Exception as e: m("ctf err %r"%e)
-    unreal.EditorAssetLibrary.save_asset(pkg+"/SM_TestFloor")
-    m("saved asset exists=%s"%unreal.EditorAssetLibrary.does_asset_exist(pkg+"/SM_TestFloor"))
+    ue.assets.save_asset(pkg+"/SM_TestFloor")
+    m("saved asset exists=%s"%ue.assets.does_asset_exist(pkg+"/SM_TestFloor"))
 except Exception as e:
     import traceback
     m("EXC %r"%e); m(traceback.format_exc())

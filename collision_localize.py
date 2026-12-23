@@ -36,6 +36,11 @@ env:
   MAPPORT_STATUS            status file
 """
 import unreal, os, json, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
 BASEPAK = os.environ.get("MAPPORT_BASEPAK_LIST", "/mnt/vms/work-mapport/basepak-mac.list")
@@ -96,8 +101,8 @@ def prim_count(sm):
         pass
     return tot
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 actors = eas.get_all_level_actors()
 m("loaded %s actors=%d" % (PKG, len(actors)))
 
@@ -143,10 +148,10 @@ def clone_for(orig_pkg, sm):
         return clones[orig_pkg]
     name = orig_pkg.rsplit("/", 1)[-1]
     clone_pkg = CLONE_ROOT + "/" + name
-    if unreal.EditorAssetLibrary.does_asset_exist(clone_pkg):
-        cl = unreal.EditorAssetLibrary.load_asset(clone_pkg)
+    if ue.assets.does_asset_exist(clone_pkg):
+        cl = ue.assets.load_asset(clone_pkg)
     else:
-        cl = unreal.EditorAssetLibrary.duplicate_asset(orig_pkg, clone_pkg)
+        cl = ue.assets.duplicate_asset(orig_pkg, clone_pkg)
         if cl is None:
             m("CLONE-FAIL %s" % orig_pkg)
             return None
@@ -155,7 +160,7 @@ def clone_for(orig_pkg, sm):
         cl.set_editor_property("body_setup", unreal.BodySetup())
         bs = cl.get_editor_property("body_setup")
     bs.set_editor_property("collision_trace_flag", CAS)
-    unreal.EditorAssetLibrary.save_asset(clone_pkg)
+    ue.assets.save_asset(clone_pkg)
     clones[orig_pkg] = clone_pkg
     created.append(clone_pkg)
     return clone_pkg
@@ -185,7 +190,7 @@ for a in actors:
         cp = clone_for(path, sm)
         if not cp:
             continue
-        cl = unreal.EditorAssetLibrary.load_asset(cp)
+        cl = ue.assets.load_asset(cp)
         c.set_editor_property("static_mesh", cl)
         repointed += 1
 
@@ -195,7 +200,7 @@ for o, c in sorted(clones.items()):
 for p in skipped_auth:
     m("AUTHENTIC-NOCOLL (kept pass-through, matches original 4.15) %s" % p)
 
-unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+ue.save_map(world, PKG)
 if CREATED_OUT:
     open(CREATED_OUT, "w").write("\n".join(sorted(set(created))) + ("\n" if created else ""))
 m("saved map; collfix packages=%d" % len(set(created)))

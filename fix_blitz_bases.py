@@ -19,6 +19,11 @@ WHY THE TEAMS MATTER (root cause of "flag doesn't show up"):
   the spawner on team 1 (and delivery on team 0) -> that was the bug.
 """
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/blitz_bases_status.txt")
 open(SF, "w").close()
@@ -26,8 +31,8 @@ def m(s):
     with open(SF, "a") as f: f.write(str(s) + "\n"); f.flush()
     unreal.log("BLITZBASE: " + str(s))
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 
 # red_t = the offense (flag spawner / "UTRedFlagBase") transform.
 # blue_t = the defense (delivery point / "UTBlueFlagBase") transform.
@@ -105,8 +110,8 @@ if blue_t is None:
     m("blue/defense transform from audit fallback")
 m("offense(red) at %s / defense(blue) at %s" % (red_t[0], blue_t[0]))
 
-sp_cls = unreal.EditorAssetLibrary.load_blueprint_class("/Game/RestrictedAssets/Proto/UT3_Pickups/Flag/UTBlitzFlagSpawner")
-dp_cls = unreal.EditorAssetLibrary.load_blueprint_class("/Game/RestrictedAssets/Proto/UT3_Pickups/Flag/UTBlitzDeliveryPoint")
+sp_cls = ue.assets.load_blueprint_class("/Game/RestrictedAssets/Proto/UT3_Pickups/Flag/UTBlitzFlagSpawner")
+dp_cls = ue.assets.load_blueprint_class("/Game/RestrictedAssets/Proto/UT3_Pickups/Flag/UTBlitzDeliveryPoint")
 m("proto classes: spawner=%s delivery=%s" % (sp_cls is not None, dp_cls is not None))
 
 def place(cls, t, team, label):
@@ -129,5 +134,5 @@ if sp_cls:
 if dp_cls:
     place(dp_cls, blue_t, 1, "UTBlueFlagBase")
 
-m("save_map ok=%s" % unreal.EditorLoadingAndSavingUtils.save_map(world, PKG))
+m("save_map ok=%s" % ue.save_map(world, PKG))
 m("done")

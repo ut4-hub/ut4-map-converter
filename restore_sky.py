@@ -25,6 +25,11 @@ env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_STATUS
      MAPPORT_FORCE_SKY=1 to build a sky even without a dump signature
 """
 import unreal, os, json, re, sys
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
 JSON_IN = os.environ.get("MAPPORT_JSON", "")
@@ -95,8 +100,8 @@ m("dump signature: atmos=%s sun=%s skylight=%s heightfog=%s -> build_sky=%s"
 if not sky_map:
     # idempotent cleanup: an EARLIER conversion (skylight-only trigger) may have
     # fabricated sky actors into this umap -- remove them so a reconvert heals.
-    world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    world = ue.load_map(PKG)
+    eas = ue.actors()
     stale = [a for a in eas.get_all_level_actors()
              if a.get_class().get_name() in ("SkyAtmosphere", "AtmosphericFog",
                                              "ExponentialHeightFog")
@@ -107,14 +112,14 @@ if not sky_map:
             m("removing stale fabricated sky actor %s (%s)"
               % (a.get_actor_label(), a.get_class().get_name()))
             eas.destroy_actor(a)
-        ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+        ok = ue.save_map(world, PKG)
         m("stale-sky cleanup save_map ok=%s" % ok)
     m("no sky signature; leaving indoor ambient untouched")
     m("done")
     sys.exit(0)
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 
 # idempotent: remove prior sky actors we manage + lights_fix's generic fill
 for a in list(eas.get_all_level_actors()):
@@ -231,6 +236,6 @@ sset(fc, "fog_density", 0.0025)
 sset(fc, "fog_height_falloff", 0.2)
 m("spawned ExponentialHeightFog (subtle)")
 
-ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+ok = ue.save_map(world, PKG)
 m("save_map ok=%s" % ok)
 m("done")

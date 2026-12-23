@@ -1,4 +1,9 @@
 import unreal, os, traceback
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 OUT="/mnt/vms/work-mapport/introspect_doors_out.txt"
 open(OUT,"w").close()
 def L(s):
@@ -10,7 +15,7 @@ try:
         en = unreal.load_object(None, enp)
         L("ENUM %s loaded=%s"%(enp, en is not None))
     def dump_cdo(bp_path, label, props):
-        cls = unreal.EditorAssetLibrary.load_blueprint_class(bp_path)
+        cls = ue.assets.load_blueprint_class(bp_path)
         L("CDO %s cls=%s"%(label, cls.get_name() if cls else None))
         if not cls: return
         cdo = unreal.get_default_object(cls)
@@ -24,8 +29,8 @@ try:
     dump_cdo("/Game/RestrictedAssets/Blueprints/FlagRunBPs/BP_RallyPoint","BP_RallyPoint",["team_num","my_team","door","rally_door","controlled_door"])
 
     def introspect_map(umap, fields):
-        w = unreal.EditorLoadingAndSavingUtils.load_map(umap)
-        eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+        w = ue.load_map(umap)
+        eas = ue.actors()
         L("### MAP %s"%umap)
         for a in eas.get_all_level_actors():
             cn = a.get_class().get_name()

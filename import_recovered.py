@@ -27,6 +27,11 @@ env: MAPPORT_RECOVER_DIR   recovered-assets/<Map> dir (has manifest.json)
      MAPPORT_DEFAULT_MESH_MAT  (optional) stock material for recovered mesh slots
 """
 import unreal, os, json, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 def _finite3(p):
     try:
@@ -53,7 +58,7 @@ at = unreal.AssetToolsHelpers.get_asset_tools()
 created = []
 
 def exists(pkg):
-    return unreal.EditorAssetLibrary.does_asset_exist(pkg)
+    return ue.assets.does_asset_exist(pkg)
 
 def split(target):
     d, n = target.rsplit("/", 1)
@@ -155,9 +160,9 @@ def build_mesh(j):
             if cand.startswith("/Game/Maps/"):
                 reloc = "/Game/RecoveredMaps/MatFix/" + cand.rsplit("/", 1)[-1]
                 if not exists(reloc) and exists(cand):
-                    unreal.EditorAssetLibrary.make_directory("/Game/RecoveredMaps/MatFix")
-                    if unreal.EditorAssetLibrary.duplicate_asset(cand, reloc):
-                        unreal.EditorAssetLibrary.save_asset(reloc)
+                    ue.assets.make_directory("/Game/RecoveredMaps/MatFix")
+                    if ue.assets.duplicate_asset(cand, reloc):
+                        ue.assets.save_asset(reloc)
                         created.append(reloc)
                         m("  relocated uncookable %s -> %s" % (cand, reloc))
                 cand = reloc
@@ -179,7 +184,7 @@ def build_mesh(j):
         bs = sm.get_editor_property("body_setup")
     bs.set_editor_property("collision_trace_flag",
                            unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
-    unreal.EditorAssetLibrary.save_asset(target)
+    ue.assets.save_asset(target)
     created.append(target)
     m("mesh OK %s verts=%d tris=%d slots=%d" % (target, nv, ntri, len(slots)))
 
@@ -205,7 +210,7 @@ def import_texture(target, png_path):
                 meta = json.load(open(meta_p))
                 tex = unreal.load_asset(target)
                 tex.set_editor_property("srgb", bool(meta.get("srgb", True)))
-                unreal.EditorAssetLibrary.save_asset(target)
+                ue.assets.save_asset(target)
             except Exception:
                 pass
         created.append(target)
@@ -255,7 +260,7 @@ def ensure_pbr_parent():
         pass
     mel.connect_material_property(norm, "RGB", unreal.MaterialProperty.MP_NORMAL)
     mel.recompile_material(mat)
-    unreal.EditorAssetLibrary.save_asset(PBR_PARENT)
+    ue.assets.save_asset(PBR_PARENT)
     m("built PBR parent %s" % PBR_PARENT)
     return mat
 
@@ -293,7 +298,7 @@ def make_material(target, json_file=None):
     if exists(target):
         if not (MAT_UPGRADE and json_file and is_our_substitute(target)):
             m("mat exists (kept) %s" % target); return
-        unreal.EditorAssetLibrary.delete_asset(target)
+        ue.assets.delete_asset(target)
         m("mat upgrade: rebuilding %s" % target)
     j = None
     if json_file and os.path.exists(json_file):
@@ -327,7 +332,7 @@ def make_material(target, json_file=None):
             nt = unreal.load_asset(norm_t)
             if nt:
                 mel.set_material_instance_texture_parameter_value(mic, "Normal", nt)
-        unreal.EditorAssetLibrary.save_asset(target)
+        ue.assets.save_asset(target)
         created.append(target)
         m("mat PBR %s base=%s normal=%s" % (target, base_t, norm_t))
         return
@@ -342,7 +347,7 @@ def make_material(target, json_file=None):
             mel.set_material_instance_vector_parameter_value(mic, "Tint", tint)
         except Exception:
             pass
-    unreal.EditorAssetLibrary.save_asset(target)
+    ue.assets.save_asset(target)
     created.append(target)
     m("mat SUBSTITUTE %s (parent=%s) [no recoverable textures]" % (target, DEFAULT_MESH_MAT))
 

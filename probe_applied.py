@@ -1,4 +1,9 @@
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 SF="/mnt/vms/work-mapport/probe_applied.txt"
 open(SF,"w").close()
 def m(s):
@@ -18,8 +23,8 @@ for mp in ["/Game/CustomContent/HORUS/Meshes/HorusObelisk",
     for sm in mats:
         mi=sm.get_editor_property("material_interface")
         m("   slot %s -> %s" % (sm.get_editor_property("material_slot_name"), mi.get_path_name() if mi else None))
-world = unreal.EditorLoadingAndSavingUtils.load_map("/Game/RecoveredMaps/FR-Horus_WIP03")
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map("/Game/RecoveredMaps/FR-Horus_WIP03")
+eas = ue.actors()
 import re
 want=re.compile(r"Front_tower|HorusObelisk|HorusBuilding|^Wall\d|SM_Temple_InsetWall|BSP|Stone_trim1|Temple_Pillar_1_Base")
 n=0

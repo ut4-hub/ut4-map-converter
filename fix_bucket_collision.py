@@ -2,14 +2,19 @@
 original working COLLISION_WorldBSP actor had) to the split per-material shell
 actors, and verify each mesh's body setup + collision flags."""
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/fix_bcoll_status.txt")
 open(SF, "w").close()
 def m(s):
     with open(SF, "a") as f: f.write(str(s)+"\n"); f.flush()
     unreal.log("BCOLL: " + str(s))
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 n = 0
 for a in eas.get_all_level_actors():
     lab = a.get_actor_label()
@@ -25,5 +30,5 @@ for a in eas.get_all_level_actors():
         m("%s: profile %s -> BlockAll, trace_flag=%s" % (lab, before, flag))
         n += 1
 m("configured=%d" % n)
-m("save_map ok=%s" % unreal.EditorLoadingAndSavingUtils.save_map(world, PKG))
+m("save_map ok=%s" % ue.save_map(world, PKG))
 m("done")

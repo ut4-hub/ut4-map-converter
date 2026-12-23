@@ -15,6 +15,11 @@ B. TEAM-ASSIGN player starts: a UTTeamPlayerStart with no valid team (dump had
 env: MAPPORT_OUTPKG, MAPPORT_STATUS
 """
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
 SF = os.environ.get("MAPPORT_STATUS", "/tmp/snap_gameplay_actors.txt")
@@ -24,8 +29,8 @@ def m(s):
     with open(SF, "a") as f: f.write(str(s) + "\n"); f.flush()
     unreal.log("SNAP: " + str(s))
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 NS = unreal.NavigationSystemV1
 TQ = unreal.TraceTypeQuery.TRACE_TYPE_QUERY1
 
@@ -111,6 +116,6 @@ else:
     m("no team-tagged flag bases -> skip team-assign")
 
 if snapped or n_team:
-    unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+    ue.save_map(world, PKG)
 m("floor-snapped bases=%d  team-assigned starts=%d" % (snapped, n_team))
 m("done")

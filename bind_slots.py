@@ -2,6 +2,11 @@
 creates sections per polygon group but no material slots; construct static_materials
 in group order (same order rebuild_bsp_textured.py used: descending poly count)."""
 import unreal, os, json, re
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/bind_slots_status.txt")
 ORDER = json.loads(os.environ["MAPPORT_SLOT_ORDER"])  # ["path0", "path1", ...]
@@ -26,6 +31,6 @@ for i, path in enumerate(ORDER):
     mats.append(entry)
     m("  slot %d -> %s (loaded=%s)" % (i, path, a is not None))
 sm.set_editor_property("static_materials", mats)
-unreal.EditorAssetLibrary.save_asset(MESH)
+ue.assets.save_asset(MESH)
 m("saved; slots now=%d" % len(sm.get_editor_property("static_materials")))
 m("done")

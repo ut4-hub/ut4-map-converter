@@ -38,6 +38,11 @@ env: MAPPORT_OUTPKG=/Game/RecoveredMaps/<Map>  MAPPORT_JSON=<actors dump json, o
      MAPPORT_STATUS=<status file>
 """
 import unreal, os, json, re
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 JSON_IN = os.environ.get("MAPPORT_JSON", "")
@@ -124,8 +129,8 @@ def apply_light_fidelity(c, p):
         sset(c, "affects_world", False)
 
 MOV = unreal.ComponentMobility.MOVABLE
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 actors = eas.get_all_level_actors()
 m("loaded %s actors=%d" % (PKG, len(actors)))
 
@@ -391,12 +396,12 @@ else:
 ppv.set_editor_property("settings", st)
 m("PPV restored from dump (exposure_mode=%s, dumped_settings=%s)" % (EXPOSURE_MODE, bool(dump_ppv)))
 
-ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+ok = ue.save_map(world, PKG)
 m("save_map ok=%s" % ok)
 
 # verify pass: reload, sample values
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
+world = ue.load_map(PKG)
+actors = ue.actors().get_all_level_actors()
 import collections
 cnt = collections.Counter(a.get_class().get_name() for a in actors)
 m("final classes=%s" % dict(cnt))

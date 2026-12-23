@@ -16,6 +16,11 @@ the map has none.  Idempotent (drops prior Recon_Vol_* before respawning).
 env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_STATUS
 """
 import unreal, os, json, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
 JSON_IN = os.environ["MAPPORT_JSON"]
@@ -91,8 +96,8 @@ def world_bbox(e):
     size = (max(1.0, max(xs)-min(xs)), max(1.0, max(ys)-min(ys)), max(1.0, max(zs)-min(zs)))
     return center, size
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 
 # idempotency
 for a in list(eas.get_all_level_actors()):
@@ -331,6 +336,6 @@ for (e, center, size) in vols["KillZVolume"]:
         made["KillZVolume"] += 1
         m("built KillZVolume '%s' center=(%.0f,%.0f,%.0f)" % (e.get("Name"), center.x, center.y, center.z))
 
-ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+ok = ue.save_map(world, PKG)
 m("reconstructed volumes: %s  map saved=%s" % (made, ok))
 m("done")

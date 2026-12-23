@@ -38,6 +38,11 @@ line; a nonzero fails after a FIX run means something could not be repaired
 (gate the pipeline on it).
 """
 import unreal, os, math, re
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 OUTPKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
 SF = os.environ.get("MAPPORT_STATUS", "/tmp/verify_visible_status.txt")
@@ -66,7 +71,7 @@ def rec(kind, obj, detail):
         fixed.append((kind, obj, detail))
     m("%s %s %s" % (kind, obj, detail))
 
-EAL = unreal.EditorAssetLibrary
+EAL = ue.assets
 MEL = unreal.MaterialEditingLibrary
 
 def exists(pkg):
@@ -605,8 +610,8 @@ def check_mesh(sm, fix_geometry=True):
 
 # ---- walk the map -------------------------------------------------------------
 m("loading map %s" % OUTPKG)
-world = unreal.EditorLoadingAndSavingUtils.load_map(OUTPKG)
-actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
+world = ue.load_map(OUTPKG)
+actors = ue.actors().get_all_level_actors()
 m("actors=%d" % len(actors))
 
 map_dirty = False
@@ -662,7 +667,7 @@ for a in actors:
 
 m("components checked=%d" % ncomp)
 if map_dirty and FIX:
-    ok = unreal.EditorLoadingAndSavingUtils.save_map(world, OUTPKG)
+    ok = ue.save_map(world, OUTPKG)
     m("map resaved ok=%s" % ok)
 
 if CREATED_OUT and created:

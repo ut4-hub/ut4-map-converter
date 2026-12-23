@@ -5,6 +5,15 @@
 : "${MAPPORT_UE:=$HOME/workspace/ue58}"                 # UE5.8 engine + UT project root
 : "${MAPPORT_CONTENT:=$HOME/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content}"
 : "${MAPPORT_UEHOME:=$HOME/workspace/ue58-home}"        # editor \$HOME (DDC, config)
+# Engine version: auto-detected from the tree (Engine/Build/Build.version), or
+# forced with MAPPORT_UE_VERSION=5.9.  Supported: 5.8, 5.9.  The legs read it
+# through ue_compat.py (which prefers the running editor's own version).
+if [ -z "${MAPPORT_UE_VERSION:-}" ] && [ -f "$MAPPORT_UE/Engine/Build/Build.version" ]; then
+  MAPPORT_UE_VERSION=$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); print("%d.%d" % (v["MajorVersion"], v["MinorVersion"]))' "$MAPPORT_UE/Engine/Build/Build.version" 2>/dev/null || true)
+fi
+: "${MAPPORT_UE_VERSION:=5.8}"
+case "$MAPPORT_UE_VERSION" in 5.8|5.9) ;; *) echo "mapport: engine $MAPPORT_UE_VERSION is untested (supported: 5.8, 5.9)" >&2;; esac
+export MAPPORT_UE_VERSION
 : "${MAPPORT_DATA:=/mnt/vms}"                           # bind-mounted 1:1 into the container
 : "${MAPPORT_WORK:=$MAPPORT_DATA/work-mapport}"         # batch workdir (scripts + per-map logs)
 : "${MAPPORT_RECOVERED:=$MAPPORT_DATA/recovered}"       # per-map export bundles

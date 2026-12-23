@@ -12,6 +12,11 @@ lighting build:
 env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_LM_MAXRES (default 1024)
 """
 import unreal, os, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 PKG = os.environ["MAPPORT_OUTPKG"]
 SF = os.environ.get("MAPPORT_STATUS", "/tmp/rebake_prep.txt")
 MAXRES = int(os.environ.get("MAPPORT_LM_MAXRES", "1024"))
@@ -20,9 +25,9 @@ def m(s):
     with open(SF, "a") as f: f.write(str(s) + "\n")
     unreal.log("REBAKEPREP: " + str(s))
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-sms = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
+sms = ue.static_mesh_lib()
 if sms is None:                      # editor subsystems are not created in a commandlet
     sms = unreal.EditorStaticMeshLibrary
 actors = list(eas.get_all_level_actors())
@@ -81,7 +86,7 @@ for a in actors:
             sms.set_lod_build_settings(mesh, 0, bs)
             mesh.set_editor_property("light_map_coordinate_index", 1)
             mesh.set_editor_property("light_map_resolution", r)
-            unreal.EditorAssetLibrary.save_asset(p.split(".")[0], False)
+            ue.assets.save_asset(p.split(".")[0], False)
             fixed += 1
         except Exception as ex:
             m("lightmap-uv fail %s %r" % (p, ex))
@@ -96,7 +101,7 @@ except Exception as ex:
     m("ws err %r" % ex)
 
 has_liv = any(isinstance(a, unreal.LightmassImportanceVolume) for a in actors)
-ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+ok = ue.save_map(world, PKG)
 if not has_liv and nb:
     pad = 200.0
     c = [(lo[i] + hi[i]) / 2.0 for i in range(3)]
@@ -122,7 +127,7 @@ if not has_liv and nb:
     tf = SF + ".liv.t3d"
     open(tf, "w").write(t3d)
     unreal.SystemLibrary.execute_console_command(world, "MAP IMPORTADD FILE=" + tf)
-    ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+    ok = ue.save_map(world, PKG)
     m("no LightmassImportanceVolume in source: fitted one to static geometry center=%s half=%s" % (c, h))
 else:
     m("LightmassImportanceVolume present=%s" % has_liv)
