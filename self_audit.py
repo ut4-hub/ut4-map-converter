@@ -217,10 +217,10 @@ def check_geometry(a, acc):
     # landscape before leg [11.7] existed): the welded landscape mesh asset
     mb = a.map.replace("-", "_")
     content = os.environ.get("MAPPORT_CONTENT_DIR", os.path.expanduser(
-        "~/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content"))
+        os.environ.get("MAPPORT_CONTENT", "~/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content")))
     land_asset = (os.path.exists(os.path.join(
         content, "RecoveredMaps", "SM_%s_Landscape.uasset" % mb))
-        or os.path.exists(os.path.join("/mnt/vms/recovered", a.map,
+        or os.path.exists(os.path.join(os.environ.get("MAPPORT_RECOVERED", "/mnt/vms/recovered"), a.map,
                                        "SM_%s_Landscape.uasset" % mb)))
     if orig_land and not (os.path.exists(lh) and os.path.getsize(lh) > 2):
         probs.append("original HAS a Landscape but no landheights extraction")
@@ -234,7 +234,7 @@ def check_geometry(a, acc):
                      "leg [11.7] to reconfirm")
     # BSP + BlockingVolume collision artifacts present iff original had them
     mb = a.map.replace("-", "_")
-    outdir = "/mnt/vms/recovered/" + a.map
+    outdir = os.path.join(os.environ.get("MAPPORT_RECOVERED", "/mnt/vms/recovered"), a.map)
     if acc:
         if acc["actors"]["by_class"].get("ModelComponent") and not (
                 glob.glob(os.path.join(outdir, "SM_%s_BSP_*.uasset" % mb))

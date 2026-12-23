@@ -143,14 +143,29 @@ for e in exports:
         continue
     props = e.get("Properties", {}) or {}
     b = base_name(name)
+    # TRUE class from the export table (dumper v4 ClassPath).  The object name
+    # is only a designer label: guessing the class from it picks the WRONG
+    # blueprint whenever another asset shares the stripped name (an actor
+    # named RallyPointN of class BP_RallyPoint_C resolved to the unrelated
+    # legacy RallyPoint_C) and drops every actor that was renamed.
+    cp = e.get("ClassPath") or ""
+    true_cls = None
+    if cp:
+        cb = cp.rsplit(".", 1)[-1]
+        b = cb[:-2] if cb.endswith("_C") else cb
+        try:
+            if cp.startswith("/Script/") or unreal.EditorAssetLibrary.does_asset_exist(cp.split(".", 1)[0]):
+                true_cls = unreal.load_class(None, cp)
+        except Exception:
+            true_cls = None
     # optional class substitutions for BPs whose exact class never shipped, e.g.
     # MAPPORT_CLASS_SUBS="BP_TeamDeco_WeaponShield=BP_TeamDeco_WeaponShield_Lance,Foo=Bar"
     subs = dict(kv.split("=", 1) for kv in os.environ.get("MAPPORT_CLASS_SUBS", "").split(",") if "=" in kv)
     if b in subs and not pak_index.get(b):
         b = subs[b]
     cands = pak_index.get(b, [])
-    cls = None
-    if len(cands) >= 1:
+    cls = true_cls
+    if cls is None and len(cands) >= 1:
         # prefer Blueprints/Pickups paths on ambiguity
         cands = sorted(cands, key=lambda p: ("/Blueprints/" not in p and "/Pickups/" not in p, len(p)))
         cls = unreal.EditorAssetLibrary.load_blueprint_class(cands[0])

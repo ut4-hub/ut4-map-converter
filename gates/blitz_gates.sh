@@ -38,4 +38,4 @@ MAPPORT_GATES_OUT="$W/$MAP-blitz_gate10.json" \
 
 echo "=== [BG3] aggregate -> $MAP-blitz_gates.json + verdict"
 python3 "$GATES_DIR/blitz_gates.py" "$MAP" --workdir "$W" \
-        --recovered "/mnt/vms/recovered/$MAP" || true
+        --recovered "${MAPPORT_RECOVERED:-/mnt/vms/recovered}/$MAP" || true

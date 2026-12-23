@@ -113,7 +113,7 @@ def parse_gameplay_status(path):
 def build_accounting(map_name, workdir=W, content_dir=None, registry_path=None,
                      census_path=None, out_path=None):
     content_dir = content_dir or os.path.expanduser(
-        "~/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content")
+        os.environ.get("MAPPORT_CONTENT", "~/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content"))
     registry_path = registry_path or os.path.join(workdir, "class_registry.json")
     census_path = census_path or os.path.join(workdir, "%s-census.json" % map_name)
     out_path = out_path or os.path.join(workdir, "%s-accounting.json" % map_name)
@@ -160,9 +160,22 @@ def build_accounting(map_name, workdir=W, content_dir=None, registry_path=None,
     dispositions = {}
     unhandled_classes = collections.Counter()
     gap_hits = {}
+    # faithful_restore's per-actor record: the actor exists in the reconstructed
+    # map as its TRUE class (spawned from T3D or patched) -> handled, whatever
+    # the class registry says about the class in general.
+    faithful = {}
+    fpath = os.path.join(workdir, "%s-faithful.json" % map_name)
+    if os.path.exists(fpath):
+        try:
+            faithful = json.load(open(fpath)).get("restored", {})
+        except Exception:
+            faithful = {}
     for a in actors:
         cls, name = a.get("Type", "?"), a.get("Name", "?")
-        if cls in handled:
+        if name in faithful and cls not in handled:
+            d = {"disposition": "handled", "leg": "faithful_restore",
+                 "note": "restored as %s (%s)" % (faithful[name].get("class"), faithful[name].get("mode"))}
+        elif cls in handled:
             d = {"disposition": "handled", "leg": handled[cls]}
         elif cls in substituted:
             d = {"disposition": "substituted", "leg": substituted[cls]["leg"],
@@ -237,7 +250,7 @@ def build_accounting(map_name, workdir=W, content_dir=None, registry_path=None,
     # /Engine -> engine Content) - built once, a few seconds
     engine_dir = os.environ.get(
         "MAPPORT_ENGINE_CONTENT",
-        os.path.expanduser("~/workspace/ue58/Engine/Content"))
+        os.path.expanduser(os.path.join(os.environ.get("MAPPORT_UE", "~/workspace/ue58"), "Engine/Content")))
     tree_index = set()
     for root_pkg, base_dir in (("/Game/", content_dir), ("/Engine/", engine_dir)):
         if not os.path.isdir(base_dir):

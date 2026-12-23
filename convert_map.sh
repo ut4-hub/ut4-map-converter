@@ -45,6 +45,10 @@
 #   12.7 reflection        authored Sphere/BoxReflectionCapture probes respawned
 #                          from the dump (restore_reflection.py; HDR data still
 #                          needs a real-RHI build pass)
+#   12.8 faithful restore  generic cooked-export -> source: T3D import of every
+#                          actor class the legs above drop (real brush volumes
+#                          from baked hulls, emitters, cameras, ...) + ALL dumped
+#                          properties on every actor (faithful_restore.py)
 #   13. navmesh            NavMeshBoundsVolume (build_navmesh.py) then a
 #                          TICKING-editor nav build (nav_editor_build.py, full
 #                          editor main loop under nullrhi = the only headless
@@ -54,31 +58,41 @@
 #   16. export            umap + SM_* deps + provenance + SHA256SUMS ->
 #                          /mnt/vms/recovered/<Map>/
 #
+# Then:  rebake.sh <Map> [platforms]  = source lights + Lightmass bake + cook + pak.
+#
 # Client-side visual check (separate machine, not run here): cook + pak, then
 #   UnrealTournament "<mapurl>?SpectatorOnly=1?BotFill=4" -game -RenderOffscreen \
 #     -benchmark -fps=4 -seconds=75 -dumpmovie
 # and verify frame mean luminance is ~40..120 + no "not available" LoadErrors.
 set -euo pipefail
-cd /mnt/vms/work-mapport
+# Host paths / editor image / memory cap: mapport_env.sh (all env-overridable,
+# so the pipeline ports to another build host without editing any script).
+. "$(dirname "$(readlink -f "$0")")/mapport_env.sh"
+cd "$MAPPORT_WORK"
 
 MAP="${1:?usage: convert_map.sh <MapName> [pak]}"
-PAK="${2:-$(ls /mnt/vms/ut4-archive/blitz-maps/paks/${MAP}-*.pak 2>/dev/null | head -1)}"
+PAK="${2:-$(ls "$MAPPORT_PAKS"/${MAP}-*.pak 2>/dev/null | head -1)}"
 [ -f "$PAK" ] || { echo "FATAL: no pak for $MAP"; exit 2; }
-W=/mnt/vms/work-mapport
-OUT=/mnt/vms/recovered/$MAP
-PROJ_CONTENT=$HOME/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content
+W=$MAPPORT_WORK
+OUT=$MAPPORT_RECOVERED/$MAP
+PROJ_CONTENT=$MAPPORT_CONTENT
 export MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP"
 export MAPPORT_JSON="$W/$MAP-actors.json"
 UMAP_SRC="$PROJ_CONTENT/RecoveredMaps/$MAP.umap"
 mkdir -p "$OUT"
 
 echo "=== [1/16] dump $PAK"
-PAKDIR=$(mktemp -d /mnt/vms/work-mapport/pakdir.XXXX); trap 'rm -rf "$PAKDIR"' EXIT
+PAKDIR=$(mktemp -d "$W/pakdir.XXXX"); trap 'rm -rf "$PAKDIR"' EXIT
 cp "$PAK" "$PAKDIR/"
 # dotnet is provided by nix-shell (not on the login PATH); the CUE4Parse dumper
 # targets net8.0 and runs on the net9 SDK via DOTNET_ROLL_FORWARD=Major.
 # ZLIBNG_PATH -> libz-ng.so is required to decompress the Zlib community pak.
-ZLIBNG_PATH=${ZLIBNG_PATH:-/nix/store/00xpncfcvafhr6vx9q05hkhazm70zw5g-zlib-ng-2.2.5/lib/libz-ng.so}
+ZLIBNG_PATH=${ZLIBNG_PATH:-$(ls /nix/store/*-zlib-ng-*/lib/libz-ng.so /usr/lib/x86_64-linux-gnu/libz-ng.so* 2>/dev/null | head -1)}
+# No system dotnet (NixOS): every `nix-shell -p dotnet-sdk_9 --run "<cmd>"` below
+# works unchanged on a host WITH dotnet through this shim.
+if ! command -v nix-shell >/dev/null 2>&1; then
+  nix-shell() { while [ $# -gt 0 ] && [ "$1" != "--run" ]; do shift; done; bash -c "$2"; }
+fi
 (cd $W/dumper && nix-shell -p dotnet-sdk_9 --run \
   "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release '$PAKDIR' '$MAP' '$MAPPORT_JSON'")
 
@@ -106,7 +120,7 @@ python3 $W/recover_list.py "$MAPPORT_JSON" "$PROJ_CONTENT" $W/$MAP-recover.txt $
 RDIR=$W/recovered-assets/$MAP
 if [ -s "$W/$MAP-recover.txt" ]; then
   mkdir -p "$RDIR"
-  RPAKDIR=$(mktemp -d /mnt/vms/work-mapport/rec.XXXX)
+  RPAKDIR=$(mktemp -d "$W/rec.XXXX")
   cp "$PAK" "$RPAKDIR/"
   (cd $W/dumper && nix-shell -p dotnet-sdk_9 --run \
     "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release --no-build recover '$RPAKDIR' '$RDIR' $(tr '\n' ' ' < $W/$MAP-recover.txt)") || echo "WARN: dumper recover returned nonzero"
@@ -318,7 +332,7 @@ echo "=== [11.8] stock-material era fix (4.15 base-pak originals vs repurposed t
 # texture sets), and matfix_apply.py builds /Game/RecoveredMaps/MatFix
 # era-correct substitutes + repoints the map's component slots.  Stock tree
 # assets are never modified.  No-op if the base pak dir is absent.
-BASE415=${MAPPORT_BASE415_DIR:-/mnt/vms/ut4-archive/base415}
+BASE415=${MAPPORT_BASE415_DIR:-$MAPPORT_DATA/ut4-archive/base415}
 if ls "$BASE415"/*.pak >/dev/null 2>&1; then
   python3 $W/stock_matfix.py "$MAPPORT_JSON" "$PROJ_CONTENT" "$BASE415" \
     $W/dumper $W/recovered-stock/$MAP $W/$MAP-matfix.json \
@@ -415,6 +429,22 @@ echo "=== [12.7] reflection captures (authored Sphere/Box probes from the dump)"
 # to contribute on desktop clients -- placement is the data-fix prerequisite.
 MAPPORT_STATUS=$W/${MAP}_refl.txt bash $W/run_editor.sh $W/restore_reflection.py $W/${MAP}_refl.log
 grep -q "^done" $W/${MAP}_refl.txt || echo "WARN: reflection-capture leg produced no done marker"
+
+echo "=== [12.8] FAITHFUL RESTORE (generic cooked-export -> source actors + properties)"
+# Everything above restores the classes it knows, a few properties each.  This
+# leg closes the gap generically from the dump itself (dumper v4 ClassPath):
+# every cooked level actor with no counterpart is imported as T3D source text
+# (real brush VOLUMES rebuilt from the baked hulls, emitters, cameras, defense
+# points, any stock-BP actor the name-guess missed), and every existing actor
+# gets ALL its dumped actor/component properties applied.  Runs BEFORE navmesh
+# + collision QA so the restored BlockingVolumes/NoCollision flags are what
+# those gates verify.  Lights stay on the unbaked stand-ins here unless
+# MAPPORT_FAITHFUL_LIGHTS=1; rebake.sh restores source lights + bakes them.
+# Measured against real uncooked source by oracle/oracle_diff.py.
+MAPPORT_FAITHFUL_LIGHTS=${MAPPORT_FAITHFUL_LIGHTS:-0} MAPPORT_FAITHFUL_T3D=$W/${MAP}-faithful.t3d \
+  MAPPORT_STATUS=$W/${MAP}_faithful.txt bash $W/run_editor.sh $W/faithful_restore.py $W/${MAP}_faithful.log
+grep -q "^done" $W/${MAP}_faithful.txt && grep "^summary" $W/${MAP}_faithful.txt \
+  || echo "WARN: faithful_restore leg produced no done marker (map keeps the per-class reconstruction)"
 
 echo "=== [13/16] navmesh (bounds + ticking-editor build)"
 MAPPORT_STATUS=$W/${MAP}_navbounds.txt bash $W/run_editor.sh $W/build_navmesh.py $W/${MAP}_navbounds.log
@@ -541,7 +571,7 @@ echo "=== [15.7] completeness census (map-pak inventory + original base referenc
 # from - map-pak side OR base side - can be silently unaccounted.  The audit
 # dumper is a separate build (audit/dumper) so it never races the batch's
 # in-place `dotnet run` rebuild of the main dumper.
-CBASE=${MAPPORT_BASE415_DIR:-/mnt/vms/ut4-archive/base415}
+CBASE=${MAPPORT_BASE415_DIR:-$MAPPORT_DATA/ut4-archive/base415}
 ls "$CBASE"/*.pak >/dev/null 2>&1 || CBASE=-
 (cd $W/audit/dumper && nix-shell -p dotnet-sdk_9 --run \
   "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release --no-build census '$PAKDIR' '$CBASE' '$W/$MAP-census.json'") \

@@ -27,10 +27,29 @@ import json, sys, re, math, argparse, collections
 ap = argparse.ArgumentParser()
 ap.add_argument("truth"); ap.add_argument("recon")
 ap.add_argument("--cooked"); ap.add_argument("--out"); ap.add_argument("--top", type=int, default=25)
+ap.add_argument("--explain", help="actor class: list its lost properties with examples")
 A = ap.parse_args()
 T = json.load(open(A.truth)); R = json.load(open(A.recon))
 
 LOC_EXACT, LOC_NEAR = 0.5, 60.0
+# Not source data: python aliases of another property (counted once), and
+# values the 5.8 loader stamps on EVERY object upgraded from a 4.15 package
+# (a freshly created object legitimately carries the new class default).
+IGNORE_PROPS = {
+    "modify_frequency", "brightness", "relative_translation", "relative_scale",   # aliases
+    "evaluate_world_position_offset_in_ray_tracing", "auto_calculate_ortho_planes",
+    "ortho_near_clip_plane", "ortho_width",                                        # load-upgrade stamps
+}
+def norm_props(p):
+    return {k: norm_val(v) for k, v in p.items() if k not in IGNORE_PROPS}
+def norm_val(v):
+    # objects living inside the level (dynamic material instances made by a
+    # construction script, sub-objects) are named after the MAP: compare by kind
+    if isinstance(v, str) and ":PersistentLevel." in v:
+        return "@level:" + v.rsplit(".", 1)[-1].rstrip("0123456789_")
+    if isinstance(v, list):
+        return [norm_val(x) for x in v]
+    return v
 NUMRE = re.compile(r"-?\d+\.?\d*(?:[eE][-+]?\d+)?")
 
 def numeq(a, b):
@@ -113,8 +132,10 @@ loss_prop = collections.Counter()         # by "CompClass.prop" -> count
 loss_kind = collections.Counter()
 spur_prop = collections.Counter()
 examples = {}
+explain = collections.Counter(); explain_ex = {}
 
 def score_props(owner_cls, tp, rp, actor_cls, missing_all=False):
+    tp, rp = norm_props(tp), norm_props(rp)
     for k, tv in tp.items():
         stat["truth_props"] += 1
         if not missing_all and k in rp and veq(tv, rp[k]):
@@ -122,6 +143,9 @@ def score_props(owner_cls, tp, rp, actor_cls, missing_all=False):
         else:
             kind = "actor-missing" if missing_all else ("unset" if k not in rp else "different")
             loss_cls[actor_cls] += 1; loss_prop["%s.%s" % (owner_cls, k)] += 1; loss_kind[kind] += 1
+            if A.explain == actor_cls:
+                explain["%s.%s [%s]" % (owner_cls, k, kind)] += 1
+                explain_ex.setdefault("%s.%s [%s]" % (owner_cls, k, kind), (tv, rp.get(k, "<unset>")))
             if not missing_all:
                 examples.setdefault("%s.%s" % (owner_cls, k), (tv, rp.get(k, "<unset>")))
     if not missing_all:
@@ -232,3 +256,9 @@ for k, n in spur_prop.most_common(A.top):
     ex = examples.get("+" + k)
     print("  %6d  %-58s %s" % (n, k, ("recon=%s" % json.dumps(ex[1])[:80]) if ex else ""))
 print("\nSYNTHETIC recon actors (no source counterpart): %s" % dict(synthetic.most_common(15)))
+
+if A.explain:
+    print("\nEXPLAIN %s:" % A.explain)
+    for k, n in explain.most_common(60):
+        ex = explain_ex[k]
+        print("  %5d  %-60s truth=%s | recon=%s" % (n, k, json.dumps(ex[0])[:400], json.dumps(ex[1])[:400]))
