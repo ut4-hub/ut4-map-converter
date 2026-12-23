@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# extract_batch.sh [-j N] [pak ...]
+# DUMP/extraction stage only (no editor): for every cooked pak write the
+# engine-independent raw material under $MAPPORT_EXTRACT/<Map>/ :
+#   actors.json        every export of the map package, with true ClassPath
+#   landheights.json   decoded landscape heightfields
+#   meshes/ textures/ materials/ other/  manifest.json packages.json
+#                      every package in the pak (dumper `extractall`)
+#   pak.sha256 pak.md5 source pak identity
+# Runs the dumper from a published build ($MAPPORT_DUMPER_DLL) inside a dotnet
+# container when the host has no dotnet (MAPPORT_DOTNET_IMAGE), N maps at once.
+set -uo pipefail
+. "$(dirname "$(readlink -f "$0")")/mapport_env.sh"
+J=4; [ "${1:-}" = "-j" ] && { J=$2; shift 2; }
+: "${MAPPORT_EXTRACT:=$MAPPORT_DATA/extract}"
+: "${MAPPORT_DUMPER_DLL:=$MAPPORT_WORK/dumper/publish/umapdump.dll}"
+: "${MAPPORT_DOTNET_IMAGE:=mcr.microsoft.com/dotnet/sdk:8.0}"
+: "${ZLIBNG_PATH:=$MAPPORT_WORK/libz-ng.so}"
+export MAPPORT_EXTRACT MAPPORT_DUMPER_DLL MAPPORT_DOTNET_IMAGE ZLIBNG_PATH MAPPORT_DATA
+mkdir -p "$MAPPORT_EXTRACT"
+one() {
+  pak="$1"; map=$(basename "$pak"); map=${map%-WindowsNoEditor.pak}; map=${map%.pak}
+  out="$MAPPORT_EXTRACT/$map"
+  [ -f "$out/DONE" ] && { echo "skip $map"; return 0; }
+  mkdir -p "$out/pak"; ln -f "$pak" "$out/pak/" 2>/dev/null || cp "$pak" "$out/pak/"
+  sha256sum "$pak" | cut -d' ' -f1 > "$out/pak.sha256"; md5sum "$pak" | cut -d' ' -f1 > "$out/pak.md5"
+  basename "$pak" > "$out/pak.name"
+  run() {
+    if command -v dotnet >/dev/null 2>&1; then ZLIBNG_PATH="$ZLIBNG_PATH" dotnet "$MAPPORT_DUMPER_DLL" "$@"
+    else docker run --rm --network none --cpus 2 --memory 8g -u "$(id -u):$(id -g)" -e HOME=/tmp -e ZLIBNG_PATH="$ZLIBNG_PATH" \
+           -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -v "$MAPPORT_DATA:$MAPPORT_DATA" "$MAPPORT_DOTNET_IMAGE" dotnet "$MAPPORT_DUMPER_DLL" "$@"; fi
+  }
+  t0=$(date +%s)
+  { run "$out/pak" "$map" "$out/actors.json"
+    run landheights "$out/pak" "$map" "$out/landheights.json" || echo "(no landscape)"
+    run extractall "$out/pak" "$out"; } > "$out/extract.log" 2>&1
+  rm -rf "$out/pak"
+  if [ -s "$out/actors.json" ] && [ -s "$out/packages.json" ]; then
+    echo "ok secs=$(( $(date +%s)-t0 )) actors=$(grep -c '"ClassPath"' "$out/actors.json") pkgs=$(grep -c '"path"' "$out/packages.json") size=$(du -sh "$out" | cut -f1)" > "$out/DONE"
+    echo "OK   $map $(cat "$out/DONE")"
+  else
+    echo "FAIL $map (see $out/extract.log)"; tail -2 "$out/extract.log"
+  fi
+}
+export -f one
+if [ $# -gt 0 ]; then printf '%s\n' "$@"; else ls "$MAPPORT_PAKS"/*.pak; fi | xargs -P "$J" -I{} bash -c 'one "$@"' _ {}
+echo "EXTRACT-BATCH-EXIT done=$(ls "$MAPPORT_EXTRACT"/*/DONE 2>/dev/null | wc -l)"

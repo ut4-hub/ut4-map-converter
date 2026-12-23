@@ -135,6 +135,55 @@ class UmapDump
             Console.Error.WriteLine($"landheights: {comps.Count} components -> {args[3]}");
             return;
         }
+        if (args.Length > 0 && args[0] == "extractall")
+        {
+            // extractall <dirWithPak> <outDir>
+            // Engine-independent raw material for mapsrc: EVERY package in the
+            // pak.  Meshes/textures/materials go through the recover exporters
+            // (neutral geometry JSON / PNG / param JSON); every package whose
+            // exports are of any other kind (Blueprint classes, particle
+            // systems, sound cues, curves, ...) is dumped as full property
+            // JSON under other/, so nothing in the pak is left unrepresented.
+            var prov = Mount(args[1]);
+            var outDir2 = args[2];
+            var all = prov.Files.Values
+                .Where(f => f.Path.EndsWith(".uasset", StringComparison.OrdinalIgnoreCase))
+                .Select(f => f.Path).Distinct().OrderBy(x => x).ToList();
+            var game = new List<string>();
+            foreach (var path in all)
+            {
+                var noext = path.Substring(0, path.Length - ".uasset".Length);
+                int ci = noext.IndexOf("Content/", StringComparison.OrdinalIgnoreCase);
+                game.Add(ci >= 0 ? "/Game/" + noext.Substring(ci + "Content/".Length) : noext);
+            }
+            Console.Error.WriteLine($"extractall: {game.Count} packages");
+            Recover(args[1], outDir2, game.ToArray());
+            Directory.CreateDirectory(Path.Combine(outDir2, "other"));
+            var inv = new List<Dictionary<string, object>>();
+            for (int i = 0; i < all.Count; i++)
+            {
+                try
+                {
+                    var pk = prov.LoadPackage(all[i]);
+                    var exps = pk.GetExports().ToArray();
+                    var kinds = exps.Select(e => e.ExportType).Distinct().OrderBy(x => x).ToArray();
+                    bool neutral = exps.Any(e => e is UStaticMesh || e is UTexture2D || e is UMaterialInterface);
+                    string other = null;
+                    if (!neutral)
+                    {
+                        other = "other/" + game[i].TrimStart('/').Replace('/', '_') + ".json";
+                        File.WriteAllText(Path.Combine(outDir2, other), JsonConvert.SerializeObject(exps, Formatting.Indented));
+                    }
+                    inv.Add(new Dictionary<string, object> { { "path", game[i] }, { "exports", kinds }, { "other", other } });
+                }
+                catch (Exception ex)
+                {
+                    inv.Add(new Dictionary<string, object> { { "path", game[i] }, { "error", ex.Message } });
+                }
+            }
+            File.WriteAllText(Path.Combine(outDir2, "packages.json"), JsonConvert.SerializeObject(inv, Formatting.Indented));
+            return;
+        }
         if (args.Length > 0 && args[0] == "savepkg")
         {
             // savepkg <dirWithPak> <outDir> <pkgPath1> [...] - write raw package bytes
@@ -546,9 +595,37 @@ class UmapDump
                 Console.Error.WriteLine($"  mesh {sm.Name}: slot materials from IMPORT TABLE ({string.Join(",", fallback)})");
             }
         }
+        // v2 additions (mapsrc): EVERY uv channel (channel 0 alone loses the
+        // authored lightmap unwrap), tangents, vertex colours, the lightmap
+        // settings and the authored simple collision (BodySetup AggGeom).
+        float[][][] uvChannels = null; float[][] tangents = null; int[][] colors = null;
+        if (uvItems != null && uvItems.Length == pos.Length && uvItems.Length > 0)
+        {
+            int nch = uvItems[0].UV.Length;
+            uvChannels = new float[nch][][];
+            for (int c = 0; c < nch; c++)
+                uvChannels[c] = uvItems.Select(u => c < u.UV.Length ? new[] { u.UV[c].U, u.UV[c].V } : new[] { 0f, 0f }).ToArray();
+            tangents = uvItems.Select(u => { var t = (CUE4Parse.UE4.Objects.Core.Math.FVector) u.Normal[0]; return new[] { t.X, t.Y, t.Z }; }).ToArray();
+        }
+        var cvb = lod.ColorVertexBuffer;
+        if (cvb != null && cvb.Data != null && cvb.Data.Length == pos.Length)
+            colors = cvb.Data.Select(c => new[] { (int) c.R, (int) c.G, (int) c.B, (int) c.A }).ToArray();
+        object collision = null;
+        try
+        {
+            var bs = sm.BodySetup?.Load<UObject>();
+            if (bs != null)
+                collision = Newtonsoft.Json.Linq.JToken.Parse(JsonConvert.SerializeObject(bs))["Properties"];
+        }
+        catch (Exception ex) { Console.Error.WriteLine($"  mesh {sm.Name}: collision read failed: {ex.Message}"); }
+        int lmIndex = sm.GetOrDefault("LightMapCoordinateIndex", 0);
+        int lmRes = sm.GetOrDefault("LightMapResolution", 0);
         var outFile = Path.Combine(outDir, "meshes", sm.Name + ".json");
         File.WriteAllText(outFile, JsonConvert.SerializeObject(new {
-            name = sm.Name, target = gamePath, positions, normals, uvs, indices, sections, materials = mats
+            name = sm.Name, target = gamePath, positions, normals, uvs, indices, sections, materials = mats,
+            format = 2, uvChannels, tangents, colors, collision,
+            lightMapCoordinateIndex = lmIndex, lightMapResolution = lmRes,
+            numLods = sm.RenderData?.LODs?.Length ?? 0
         }));
         Console.Error.WriteLine($"  mesh {sm.Name}: {positions.Length} verts {indices.Length/3} tris {mats.Length} mats");
         manifest.Add(new Dictionary<string, object> { { "path", gamePath }, { "kind", "mesh" }, { "file", "meshes/" + sm.Name + ".json" }, { "name", sm.Name } });
