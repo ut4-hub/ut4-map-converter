@@ -1,0 +1,128 @@
+"""rebake_prep.py -- make a reconstructed map BAKEABLE by Lightmass.
+
+Runs after faithful_restore (MAPPORT_FAITHFUL_LIGHTS=1) and before the
+lighting build:
+  * pipeline-built meshes (BSP shell / landscape / recovered custom meshes
+    under /Game/RecoveredMaps) are created with a single (often degenerate) UV
+    set: give them generated, non-overlapping lightmap UVs + a lightmap
+    resolution scaled to their size, else Lightmass bakes garbage onto them;
+  * a map with no LightmassImportanceVolume gets one fitted to its static
+    geometry (without it Lightmass spends its photons on the whole world box);
+  * WorldSettings.bForceNoPrecomputedLighting is cleared.
+env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_LM_MAXRES (default 1024)
+"""
+import unreal, os, math
+PKG = os.environ["MAPPORT_OUTPKG"]
+SF = os.environ.get("MAPPORT_STATUS", "/tmp/rebake_prep.txt")
+MAXRES = int(os.environ.get("MAPPORT_LM_MAXRES", "1024"))
+open(SF, "w").close()
+def m(s):
+    with open(SF, "a") as f: f.write(str(s) + "\n")
+    unreal.log("REBAKEPREP: " + str(s))
+
+world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+sms = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+actors = list(eas.get_all_level_actors())
+
+def res_for(mesh):
+    try:
+        b = mesh.get_bounds()
+        e = b.box_extent
+        d = 2.0 * math.sqrt(e.x * e.x + e.y * e.y + e.z * e.z)
+    except Exception:
+        d = 1000.0
+    r = 64 if d < 1000 else 128 if d < 3000 else 256 if d < 8000 else 512 if d < 20000 else 1024
+    return min(r, MAXRES)
+
+seen, fixed, kept, hidden = set(), 0, 0, 0
+lo = [1e18, 1e18, 1e18]; hi = [-1e18, -1e18, -1e18]; nb = 0
+for a in actors:
+    for c in a.get_components_by_class(unreal.StaticMeshComponent):
+        mesh = c.static_mesh
+        if not mesh:
+            continue
+        try:
+            vis = c.is_visible() and not c.get_editor_property("hidden_in_game") and not a.is_hidden_ed()
+        except Exception:
+            vis = True
+        if not vis:
+            # invisible collision stand-ins must not shadow the visible shell twice
+            try:
+                if c.get_editor_property("cast_shadow"):
+                    c.set_editor_property("cast_shadow", False); hidden += 1
+            except Exception:
+                pass
+            continue
+        if isinstance(a, unreal.StaticMeshActor) and c.mobility == unreal.ComponentMobility.STATIC:
+            o, e = a.get_actor_bounds(False)
+            if max(e.x, e.y, e.z) < 60000.0:          # ignore sky domes / backdrop shells
+                for i, (lv, hv) in enumerate(((o.x - e.x, o.x + e.x), (o.y - e.y, o.y + e.y), (o.z - e.z, o.z + e.z))):
+                    lo[i] = min(lo[i], lv); hi[i] = max(hi[i], hv)
+                nb += 1
+        p = mesh.get_path_name()
+        if p in seen or not p.startswith("/Game/RecoveredMaps/"):
+            continue
+        seen.add(p)
+        try:
+            nuv = sms.get_num_uv_channels(mesh, 0)
+            lci = mesh.get_editor_property("light_map_coordinate_index")
+            bs = sms.get_lod_build_settings(mesh, 0)
+            if nuv >= 2 and lci >= 1 and lci < nuv and not bs.generate_lightmap_u_vs:
+                kept += 1                      # authored lightmap channel survived recovery
+                continue
+            r = res_for(mesh)
+            bs.generate_lightmap_u_vs = True
+            bs.src_lightmap_index = 0
+            bs.dst_lightmap_index = 1
+            bs.min_lightmap_resolution = r
+            sms.set_lod_build_settings(mesh, 0, bs)
+            mesh.set_editor_property("light_map_coordinate_index", 1)
+            mesh.set_editor_property("light_map_resolution", r)
+            unreal.EditorAssetLibrary.save_asset(p.split(".")[0], False)
+            fixed += 1
+        except Exception as ex:
+            m("lightmap-uv fail %s %r" % (p, ex))
+m("recovered meshes: lightmap UVs generated=%d kept_authored=%d hidden_noshadow=%d" % (fixed, kept, hidden))
+
+try:
+    ws = world.get_world_settings()
+    if ws.get_editor_property("force_no_precomputed_lighting"):
+        ws.set_editor_property("force_no_precomputed_lighting", False)
+        m("cleared bForceNoPrecomputedLighting")
+except Exception as ex:
+    m("ws err %r" % ex)
+
+has_liv = any(isinstance(a, unreal.LightmassImportanceVolume) for a in actors)
+ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+if not has_liv and nb:
+    pad = 200.0
+    c = [(lo[i] + hi[i]) / 2.0 for i in range(3)]
+    h = [(hi[i] - lo[i]) / 2.0 + pad for i in range(3)]
+    P = [(sx * h[0], sy * h[1], sz * h[2]) for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]
+    F = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    def nrm(f):
+        a, b, cc = P[f[0]], P[f[1]], P[f[2]]
+        u = [b[i] - a[i] for i in range(3)]; v = [cc[i] - a[i] for i in range(3)]
+        n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        ctr = [sum(P[i][k] for i in f) / 4.0 for k in range(3)]
+        return sum(n[k] * ctr[k] for k in range(3)) > 0
+    polys = ""
+    for f in F:
+        f2 = f if nrm(f) else tuple(reversed(f))
+        polys += "            Begin Polygon\n" + "".join("               Vertex   %.3f,%.3f,%.3f\n" % P[i] for i in f2) + "            End Polygon\n"
+    t3d = ("Begin Map\n   Begin Level\n      Begin Actor Class=/Script/Engine.LightmassImportanceVolume Name=LightmassImportanceVolume_Fit\n"
+           "         Begin Brush Name=Model_LIVFit\n            Begin PolyList\n" + polys + "            End PolyList\n         End Brush\n"
+           "         Begin Object Name=\"BrushComponent0\"\n            Brush=Model'\"Model_LIVFit\"'\n"
+           "            RelativeLocation=(X=%.3f,Y=%.3f,Z=%.3f)\n         End Object\n"
+           "         Brush=Model'\"Model_LIVFit\"'\n         ActorLabel=\"LightmassImportanceVolume_Fit\"\n      End Actor\n"
+           "   End Level\nBegin Surface\nEnd Surface\nEnd Map\n") % (c[0], c[1], c[2])
+    tf = SF + ".liv.t3d"
+    open(tf, "w").write(t3d)
+    unreal.SystemLibrary.execute_console_command(world, "MAP IMPORTADD FILE=" + tf)
+    ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+    m("no LightmassImportanceVolume in source: fitted one to static geometry center=%s half=%s" % (c, h))
+else:
+    m("LightmassImportanceVolume present=%s" % has_liv)
+m("save=%s" % ok)
+m("done")

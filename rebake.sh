@@ -1,0 +1,170 @@
+#!/usr/bin/env bash
+# rebake.sh <MapName> [platforms]        (platforms: comma list, default "Linux")
+#
+# Post-conversion REBAKE: turns a reconstructed uncooked map into a properly
+# lit, cooked, shippable per-platform pak.  Lightmaps are not recoverable from
+# a cooked pak -- they are REBUILT here from the restored source light setup:
+#
+#   1. source lights    faithful_restore.py with MAPPORT_FAITHFUL_LIGHTS=1: the
+#                       unbaked movable-light stand-ins are replaced by the
+#                       map's real lights (static/stationary mobility, authored
+#                       intensity/falloff/colour, sky light cubemap, fog, PPV,
+#                       reflection captures, LightmassImportanceVolume,
+#                       WorldSettings.LightmassSettings)
+#   2. bake prep        rebake_prep.py: lightmap UVs + resolution on the
+#                       pipeline-built meshes, importance volume fallback
+#   3. LIGHTING         CPU Lightmass + reflection captures
+#                       (ResavePackages -buildlighting -buildreflectioncaptures)
+#   4. NAV              ticking-editor nav build (skipped if the convert already
+#                       built it; MAPPORT_REBAKE_NAV=1 forces)
+#   5. closure          recursive dependency closure of the baked map
+#   6. COOK             per platform, -noiostore, into a PRIVATE output dir
+#                       (never touches the shared Saved/Cooked/<Platform>)
+#   7. PAK              <Map>-Recovered-<Platform>NoEditor.pak holding the map,
+#                       its BuiltData and every closure package the base client
+#                       pak lacks (+ the version file the client validator wants)
+#
+# Everything host-specific comes from mapport_env.sh (env-overridable).
+#   MAPPORT_LM_QUALITY   Preview|Medium|High|Production   (default Medium)
+#   MAPPORT_REBAKE_STEPS subset of "lights,prep,bake,nav,closure,cook,pak"
+#   MAPPORT_NETVERSION   network version for the pak version file (default 55116800)
+#   MAPPORT_REBAKE_OUT   pak output dir (default $MAPPORT_RECOVERED/<Map>/paks)
+#   MAPPORT_KEEP_COOKED  1 = keep the private cooked tree (default: delete after pak)
+set -uo pipefail
+. "$(dirname "$(readlink -f "$0")")/mapport_env.sh"
+MAP="${1:?usage: rebake.sh <MapName> [platforms]}"
+PLATFORMS="${2:-Linux}"
+W=$MAPPORT_WORK
+QUALITY="${MAPPORT_LM_QUALITY:-Medium}"
+STEPS=",${MAPPORT_REBAKE_STEPS:-lights,prep,bake,nav,closure,cook,pak},"
+NETVER="${MAPPORT_NETVERSION:-55116800}"
+OUT="${MAPPORT_REBAKE_OUT:-$MAPPORT_RECOVERED/$MAP/paks}"
+PKG="/Game/RecoveredMaps/$MAP"
+UMAP="$MAPPORT_CONTENT/RecoveredMaps/$MAP.umap"
+BUILT="$MAPPORT_CONTENT/RecoveredMaps/${MAP}_BuiltData.uasset"
+COOKROOT="$W/cooked-rebake/$MAP"
+ST="$W/${MAP}_rebake.status"
+export MAPPORT_OUTPKG="$PKG" MAPPORT_JSON="$W/$MAP-actors.json"
+[ -f "$UMAP" ] || { echo "FATAL: $UMAP not found (run convert_map.sh $MAP first)"; exit 2; }
+mkdir -p "$OUT"; : > "$ST"
+say() { echo "$*" | tee -a "$ST"; }
+has() { case "$STEPS" in *",$1,"*) return 0;; *) return 1;; esac; }
+ed()  { MAPPORT_DOCKER_NAME=ut4-rebake bash "$W/run_editor.sh" "$@" >/dev/null; }
+# software Vulkan is enough for the commandlet renderer; pass the GPU when present
+GPU_ARGS=""; [ -e /dev/dri ] && GPU_ARGS="--device /dev/dri"
+rc_all=0
+
+if has lights; then
+  say "=== [1/7] restore source lights (faithful_restore, lights on)"
+  grep -q '"ClassPath"' "$MAPPORT_JSON" 2>/dev/null || { say "FATAL: $MAPPORT_JSON has no ClassPath (re-run the dump leg with the v4 dumper)"; exit 3; }
+  MAPPORT_FAITHFUL_LIGHTS=1 MAPPORT_STATUS=$W/${MAP}_faithful_lights.txt \
+    MAPPORT_FAITHFUL_T3D=$W/${MAP}-faithful-lights.t3d \
+    ed "$W/faithful_restore.py" "$W/${MAP}_faithful_lights.log"
+  grep -q "^done" "$W/${MAP}_faithful_lights.txt" || { say "FATAL: faithful_restore failed"; tail -5 "$W/${MAP}_faithful_lights.txt"; exit 4; }
+  say "  $(grep '^summary' $W/${MAP}_faithful_lights.txt)"
+fi
+
+if has prep; then
+  say "=== [2/7] bake prep (lightmap UVs, importance volume)"
+  MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ed "$W/rebake_prep.py" "$W/${MAP}_rebakeprep.log"
+  grep -q "^done" "$W/${MAP}_rebakeprep.txt" || { say "FATAL: rebake_prep failed"; exit 5; }
+  say "  $(grep -E 'lightmap UVs|LightmassImportanceVolume' $W/${MAP}_rebakeprep.txt | tr '\n' ' ')"
+fi
+
+if has bake; then
+  say "=== [3/7] LIGHTING: CPU Lightmass ($QUALITY) + reflection captures"
+  t0=$(date +%s)
+  rm -f "$BUILT"
+  MAPPORT_DOCKER_ARGS="$GPU_ARGS" mapport_docker ut4-rebake \
+    ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
+    -run=ResavePackages -buildlighting -buildreflectioncaptures -AllowCommandletRendering -RenderOffscreen \
+    -Quality="$QUALITY" -MAP="$MAP" -Messaging -UDPMESSAGING_TRANSPORT_UNICAST=127.0.0.1:16665 \
+    -unattended -onethread -stdout -NoLogTimes > "$W/${MAP}_lightmass.log" 2>&1
+  rc=$?
+  lm=$(grep -aE "Lightmass on .*total" "$W/${MAP}_lightmass.log" | tail -1 | cut -c1-200)
+  if [ -f "$BUILT" ] && [ "$(stat -c %Y "$BUILT")" -ge "$t0" ] && [ -n "$lm" ]; then
+    say "  LIGHTING OK rc=$rc secs=$(( $(date +%s)-t0 )) builtdata=$(du -h "$BUILT" | cut -f1)"
+    say "  $lm"
+    echo "lighting=baked quality=$QUALITY" > "$W/${MAP}_lightstatus.txt"
+  else
+    say "  LIGHTING FAILED rc=$rc (no fresh ${MAP}_BuiltData / no Lightmass summary) -- see $W/${MAP}_lightmass.log"
+    grep -aE "Fatal|Error: .*[Ll]ightmass|Failed to|Out of memory|Killed" "$W/${MAP}_lightmass.log" | tail -5 | cut -c1-240 | tee -a "$ST"
+    echo "lighting=FAILED" > "$W/${MAP}_lightstatus.txt"
+    rc_all=10
+  fi
+fi
+
+if has nav; then
+  if [ "${MAPPORT_REBAKE_NAV:-0}" = "1" ] || ! grep -q "nav_complete" "$W/${MAP}_navstatus.txt" 2>/dev/null; then
+    say "=== [4/7] NAV: ticking-editor nav build"
+    MAPPORT_DOCKER_NAME=ut4-rebake-loop bash "$W/run_editor_mainloop.sh" "$W/nav_editor_build.py" "$W/${MAP}_naved.log" "$W/${MAP}_naved.txt" >/dev/null
+    if grep -q "done - quitting" "$W/${MAP}_naved.txt"; then echo nav_complete > "$W/${MAP}_navstatus.txt"; say "  NAV OK";
+    else echo nav_incomplete > "$W/${MAP}_navstatus.txt"; say "  NAV INCOMPLETE (bots cannot path; map still playable)"; fi
+  else
+    say "=== [4/7] NAV: already built by the convert (nav_complete) -- kept"
+  fi
+fi
+
+if has closure; then
+  say "=== [5/7] dependency closure of the baked map"
+  MAPPORT_CLOSURE_OUT=$W/${MAP}-closure.txt MAPPORT_STATUS=$W/${MAP}_closure.txt ed "$W/deps_closure.py" "$W/${MAP}_closure.log"
+  [ -s "$W/${MAP}-closure.txt" ] || { say "FATAL: no closure list"; exit 6; }
+  # the lighting build's BuiltData package is a sibling the closure walk may not name
+  [ -f "$BUILT" ] && ! grep -qx "$PKG"_BuiltData "$W/${MAP}-closure.txt" && echo "${PKG}_BuiltData" >> "$W/${MAP}-closure.txt"
+  say "  closure packages: $(wc -l < $W/${MAP}-closure.txt)"
+fi
+
+for PLAT in ${PLATFORMS//,/ }; do
+  COOKDIR="$COOKROOT/$PLAT"
+  if has cook; then
+    say "=== [6/7] COOK $PLAT (-noiostore, private output dir)"
+    t0=$(date +%s)
+    rm -rf "$COOKDIR"; mkdir -p "$COOKDIR"
+    MAPPORT_DOCKER_ARGS="$GPU_ARGS" mapport_docker ut4-rebake \
+      ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
+      -run=Cook -Map="$PKG" -TargetPlatform="$PLAT" -unversioned -noiostore -OutputDir="$COOKDIR" \
+      -IgnoreCookErrors -unattended -stdout -NoLogTimes \
+      "-ini:Engine:[CookSettings]:MemoryMaxUsedPhysical=${MAPPORT_COOK_MAXMB:-4500}" \
+      "-ini:Engine:[CookSettings]:MemoryMinFreePhysical=${MAPPORT_COOK_MINFREEMB:-1800}" \
+      "-ini:Engine:[CookSettings]:CookProcessCount=1" \
+      > "$W/${MAP}_cook_$PLAT.log" 2>&1
+    rc=$?
+    CU=$(find "$COOKDIR" -name "$MAP.umap" | head -1)
+    if [ -n "$CU" ]; then
+      say "  COOK $PLAT OK rc=$rc secs=$(( $(date +%s)-t0 )) cooked=$(du -sh "$COOKDIR" | cut -f1) builtdata=$(ls "$(dirname "$CU")/${MAP}_BuiltData".* 2>/dev/null | wc -l) files"
+    else
+      say "  COOK $PLAT FAILED rc=$rc (no cooked $MAP.umap) -- see $W/${MAP}_cook_$PLAT.log"
+      grep -aE "Unknown platform|Fatal|LogCook: Error" "$W/${MAP}_cook_$PLAT.log" | tail -4 | cut -c1-240 | tee -a "$ST"
+      rc_all=11; continue
+    fi
+  fi
+  if has pak; then
+    say "=== [7/7] PAK $PLAT"
+    ROOT=$(find "$COOKDIR" -maxdepth 2 -type d -name UnrealTournament | head -1); ROOT=${ROOT%/UnrealTournament}
+    [ -d "$ROOT" ] || { say "  PAK $PLAT FAILED: no cooked tree at $COOKDIR"; rc_all=12; continue; }
+    STEM="$MAP-Recovered"                       # validator chops the pak name at its LAST dash
+    PAK="$OUT/$STEM-${PLAT}NoEditor.pak"
+    RSP="$W/${MAP}-rebake-$PLAT.rsp"
+    python3 "$W/mac_make_paklist.py" "$ROOT" "$W/${MAP}-closure.txt" "${MAPPORT_BASEPAK_LIST:-$W/basepak-mac.list}" "$RSP" "$MAP" | tee -a "$ST"
+    for f in "$ROOT/UnrealTournament/Content/RecoveredMaps/${MAP}_BuiltData".*; do
+      [ -e "$f" ] && ! grep -qF "\"$f\"" "$RSP" && echo "\"$f\" \"../../../${f#$ROOT/}\"" >> "$RSP"
+    done
+    printf '%s\r\n' "$NETVER" > "$W/$STEM-version.txt"
+    echo "\"$W/$STEM-version.txt\" \"../../../UnrealTournament/$STEM-version.txt\"" >> "$RSP"
+    rm -f "$PAK"                               # UnrealPak refuses to overwrite
+    mapport_docker ut4-rebake ./Engine/Binaries/Linux/UnrealPak "$PAK" -create="$RSP" -compress -mountpoint=../../../ \
+      > "$W/${MAP}_pak_$PLAT.log" 2>&1
+    if [ -s "$PAK" ]; then
+      say "  PAK $PLAT OK $(du -h "$PAK" | cut -f1) entries=$(wc -l < "$RSP") md5=$(md5sum "$PAK" | cut -d' ' -f1) -> $PAK"
+      [ "${MAPPORT_KEEP_COOKED:-0}" = "1" ] || rm -rf "$COOKDIR"
+    else
+      say "  PAK $PLAT FAILED -- see $W/${MAP}_pak_$PLAT.log"; rc_all=13
+    fi
+  fi
+done
+rmdir "$COOKROOT" 2>/dev/null || true
+cp "$UMAP" "$MAPPORT_RECOVERED/$MAP/$MAP.umap" 2>/dev/null
+[ -f "$BUILT" ] && cp "$BUILT" "$MAPPORT_RECOVERED/$MAP/" 2>/dev/null
+cp "$ST" "$MAPPORT_RECOVERED/$MAP/rebake-status.txt" 2>/dev/null
+say "REBAKE $([ $rc_all -eq 0 ] && echo OK || echo "INCOMPLETE rc=$rc_all"): $MAP"
+exit $rc_all
