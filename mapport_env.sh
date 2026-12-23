@@ -26,8 +26,8 @@ export MAPPORT_UE MAPPORT_CONTENT MAPPORT_UEHOME MAPPORT_DATA MAPPORT_WORK \
 # and the leg silently yields no verdict.  mapport_wait_mem blocks until
 # MAPPORT_MIN_AVAIL_MB is available (gives up after MAPPORT_MEM_WAIT_S and
 # launches anyway); the launchers retry a 143/137 exit once after waiting.
-: "${MAPPORT_MIN_AVAIL_MB:=7500}"
-: "${MAPPORT_MEM_WAIT_S:=900}"
+: "${MAPPORT_MIN_AVAIL_MB:=5000}"
+: "${MAPPORT_MEM_WAIT_S:=300}"
 mapport_wait_mem() {
   local t=0 a
   while :; do
