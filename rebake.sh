@@ -50,9 +50,14 @@ mkdir -p "$OUT"; : > "$ST"
 say() { echo "$*" | tee -a "$ST"; }
 has() { case "$STEPS" in *",$1,"*) return 0;; *) return 1;; esac; }
 ed()  { MAPPORT_DOCKER_NAME=ut4-rebake bash "$W/run_editor.sh" "$@" >/dev/null; }
-# software Vulkan is enough for the commandlet renderer; pass the GPU when present
-# MAPPORT_REBAKE_GPU=auto|none : "none" forces software Vulkan (lavapipe)
-GPU_ARGS=""; [ -e /dev/dri ] && [ "${MAPPORT_REBAKE_GPU:-auto}" != "none" ] && GPU_ARGS="--device /dev/dri"
+# The lighting build needs a real RHI (-AllowCommandletRendering).  Use the
+# host GPU when there is a render node (the container user must be in the
+# node's group), otherwise Mesa lavapipe - which UE only accepts with
+# -AllowCPUDevices.  MAPPORT_REBAKE_GPU=auto|none ("none" forces lavapipe).
+GPU_ARGS=""; RHI_ARGS="-AllowCPUDevices"
+if [ -e /dev/dri/renderD128 ] && [ "${MAPPORT_REBAKE_GPU:-auto}" != "none" ]; then
+  GPU_ARGS="--device /dev/dri --group-add $(stat -c %g /dev/dri/renderD128)"; RHI_ARGS=""
+fi
 rc_all=0
 
 if has lights; then
@@ -80,7 +85,7 @@ if has bake; then
     ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
     -run=ResavePackages -buildlighting -buildreflectioncaptures -AllowCommandletRendering -RenderOffscreen \
     -Quality="$QUALITY" -MAP="$MAP" -Messaging -UDPMESSAGING_TRANSPORT_UNICAST=127.0.0.1:16665 \
-    -unattended -onethread -stdout -NoLogTimes > "$W/${MAP}_lightmass.log" 2>&1
+    -unattended -onethread -stdout -NoLogTimes $RHI_ARGS > "$W/${MAP}_lightmass.log" 2>&1
   rc=$?
   lm=$(grep -aE "Lightmass on .*total" "$W/${MAP}_lightmass.log" | tail -1 | cut -c1-200)
   if [ -f "$BUILT" ] && [ "$(stat -c %Y "$BUILT")" -ge "$t0" ] && [ -n "$lm" ]; then
