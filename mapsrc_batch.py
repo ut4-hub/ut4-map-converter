@@ -12,13 +12,33 @@ import os, sys, json, subprocess, argparse
 HERE = os.path.dirname(os.path.abspath(__file__))
 ap = argparse.ArgumentParser()
 ap.add_argument("extract"); ap.add_argument("out"); ap.add_argument("--catalog")
-ap.add_argument("--only"); ap.add_argument("--commit", default=""); ap.add_argument("--gametype", default="FlagRun")
+ap.add_argument("--only"); ap.add_argument("--commit", default="")
+ap.add_argument("--gametype", default="auto", help="output gametype dir; auto = from the map name prefix")
+ap.add_argument("--manifest", help="download manifest tsv (contentId, md5, filename): source link by pak md5")
+ap.add_argument("--skip-done", action="store_true", help="skip maps already exported LOSSLESS in <out>")
 a = ap.parse_args()
 cat = {}
 if a.catalog and os.path.exists(a.catalog):
     for m in json.load(open(a.catalog))["maps"]:
         for n in [m["name"]] + list(m.get("variants") or []):
             cat.setdefault(n.lower(), m)
+GT = {"FR": "FlagRun", "DM": "Deathmatch", "CTF": "CTF", "DUEL": "Duel", "TDM": "TeamDeathmatch", "AS": "Assault",
+      "SD": "Showdown", "TSD": "Showdown", "ICTF": "CTF", "BR": "BombingRun", "DOM": "Domination", "ONS": "Onslaught",
+      "WAR": "Warfare", "ELIM": "Elimination", "KOTH": "KingOfTheHill", "LMS": "LastManStanding", "SIEGE": "Siege"}
+def gametype_of(name):
+    if a.gametype != "auto":
+        return a.gametype
+    pre = name.split("-", 1)[0].upper() if "-" in name else ""
+    return GT.get(pre, "Other")
+by_md5, by_utcc = {}, {}
+if a.manifest and os.path.exists(a.manifest):
+    for line in open(a.manifest, encoding="utf-8", errors="replace"):
+        c = line.rstrip("\n").split("\t")
+        if len(c) >= 2 and c[0].strip().isdigit():
+            by_md5[c[1].strip().lower()] = c[0].strip()
+for m in cat.values():
+    if m.get("utcc"):
+        by_utcc[str(m["utcc"])] = m
 only = set(a.only.split(",")) if a.only else None
 os.makedirs(a.out, exist_ok=True)
 rows, pub = [], ["#!/usr/bin/env bash", "# publish mapsrc bundles (run by a holder of a write:packages token)",
@@ -28,11 +48,20 @@ for name in sorted(os.listdir(a.extract)):
     X = os.path.join(a.extract, name)
     if not os.path.exists(os.path.join(X, "DONE")) or (only and name not in only):
         continue
-    c = cat.get(name.lower()) or {}
-    cmd = [sys.executable, os.path.join(HERE, "mapsrc.py"), "export", X, a.out, "--gametype", a.gametype,
+    if a.skip_done:
+        try:
+            if json.load(open(os.path.join(a.out, name, "mapsrc", "provenance.json")))["audit"]["roundtrip_lossless"]:
+                continue
+        except Exception:
+            pass
+    md5p = os.path.join(X, "pak.md5")
+    utcc = by_md5.get(open(md5p).read().strip().lower()) if os.path.exists(md5p) else None
+    c = (by_utcc.get(utcc) if utcc else None) or cat.get(name.lower()) or {}
+    utcc = utcc or c.get("utcc")
+    cmd = [sys.executable, os.path.join(HERE, "mapsrc.py"), "export", X, a.out, "--gametype", gametype_of(name),
            "--converter-commit", a.commit]
     if c.get("author"): cmd += ["--author", c["author"]]
-    if c.get("utcc"): cmd += ["--utcc", "https://utcustomcontent.com/map/%s" % c["utcc"]]
+    if utcc: cmd += ["--utcc", "https://utcustomcontent.com/map/%s" % utcc]
     r = subprocess.run(cmd, capture_output=True, text=True)
     O = os.path.join(a.out, name)
     tar = os.path.join(O, "%s.mapsrc-bundle.tar.gz" % name)

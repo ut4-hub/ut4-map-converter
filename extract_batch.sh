@@ -16,7 +16,8 @@ J=4; [ "${1:-}" = "-j" ] && { J=$2; shift 2; }
 : "${MAPPORT_DUMPER_DLL:=$MAPPORT_WORK/dumper/publish/umapdump.dll}"
 : "${MAPPORT_DOTNET_IMAGE:=mcr.microsoft.com/dotnet/sdk:8.0}"
 : "${ZLIBNG_PATH:=$MAPPORT_WORK/libz-ng.so}"
-export MAPPORT_EXTRACT MAPPORT_DUMPER_DLL MAPPORT_DOTNET_IMAGE ZLIBNG_PATH MAPPORT_DATA
+: "${MAPPORT_DUMPER_CPUS:=2}"; : "${MAPPORT_DUMPER_MEM:=8g}"
+export MAPPORT_EXTRACT MAPPORT_DUMPER_DLL MAPPORT_DOTNET_IMAGE ZLIBNG_PATH MAPPORT_DATA MAPPORT_DUMPER_CPUS MAPPORT_DUMPER_MEM
 mkdir -p "$MAPPORT_EXTRACT"
 one() {
   pak="$1"; map=$(basename "$pak"); map=${map%-WindowsNoEditor.pak}; map=${map%.pak}
@@ -27,7 +28,7 @@ one() {
   basename "$pak" > "$out/pak.name"
   run() {
     if command -v dotnet >/dev/null 2>&1; then ZLIBNG_PATH="$ZLIBNG_PATH" dotnet "$MAPPORT_DUMPER_DLL" "$@"
-    else docker run --rm --network none --cpus 2 --memory 8g -u "$(id -u):$(id -g)" -e HOME=/tmp -e ZLIBNG_PATH="$ZLIBNG_PATH" \
+    else docker run --rm --network none --cpus "${MAPPORT_DUMPER_CPUS:-2}" --memory "${MAPPORT_DUMPER_MEM:-8g}" -u "$(id -u):$(id -g)" -e HOME=/tmp -e ZLIBNG_PATH="$ZLIBNG_PATH" \
            -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -v "$MAPPORT_DATA:$MAPPORT_DATA" "$MAPPORT_DOTNET_IMAGE" dotnet "$MAPPORT_DUMPER_DLL" "$@"; fi
   }
   t0=$(date +%s)
