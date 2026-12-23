@@ -614,6 +614,20 @@ def cmd_restore(a):
         if os.path.exists(src + ".meta.json"):
             shutil.copyfile(src + ".meta.json", dst + ".meta.json")
         man.append({"path": x["path"], "kind": x["kind"], "file": "%s/%s" % (sub, os.path.basename(x["file"])), "name": x.get("name")})
+    # authored-collision truth the collision legs read (was a pak-only dumppkg
+    # step): one file per shipped mesh holding its original BodySetup
+    T = os.path.join(a.work, "truth415", name)
+    shutil.rmtree(T, ignore_errors=True); os.makedirs(T)
+    for x in man:
+        if x["kind"] != "mesh":
+            continue
+        try:
+            col = json.load(open(os.path.join(R, x["file"]))).get("collision")
+        except Exception:
+            col = None
+        rel = x["path"][len("/Game/"):] if x["path"].startswith("/Game/") else x["path"].lstrip("/")
+        json.dump([{"Type": "BodySetup", "Name": "BodySetup", "Properties": col or {}}],
+                  open(os.path.join(T, rel.replace("/", "_") + ".json"), "w"))
     os.makedirs(R, exist_ok=True)
     json.dump(man, open(os.path.join(R, "manifest.json"), "w"), indent=1)
     with open(os.path.join(a.work, "%s-pak-pkgs.txt" % name), "w") as f:
