@@ -2,11 +2,12 @@
 """One-shot refactor: route the version-sensitive editor calls of every leg
 through ue_compat.  Idempotent."""
 import re, sys, glob
-HDR = ("import sys as _sys, os as _os\n"
-       "_f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):\n"
-       "    if _p and _p not in _sys.path: _sys.path.insert(0, _p)\n"
-       "import ue_compat as ue\n")
+HDR = """import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
+"""
 subs = [
     (r"unreal\.get_editor_subsystem\(\s*unreal\.EditorActorSubsystem\s*\)", "ue.actors()"),
     (r"unreal\.get_editor_subsystem\(\s*unreal\.StaticMeshEditorSubsystem\s*\)", "ue.static_mesh_lib()"),
