@@ -72,7 +72,16 @@ cd "$MAPPORT_WORK"
 
 MAP="${1:?usage: convert_map.sh <MapName> [pak]}"
 PAK="${2:-$(ls "$MAPPORT_PAKS"/${MAP}-*.pak 2>/dev/null | head -1)}"
-[ -f "$PAK" ] || { echo "FATAL: no pak for $MAP"; exit 2; }
+# MAPPORT_FROM_MAPSRC=1 (build_from_mapsrc.sh): the dump, landscape grids and
+# recovered-asset inputs were regenerated from mapsrc, so NO pak is needed.
+# The few pak-only sub-steps (authored-collision truth, bp-static class dump,
+# completeness census) run only when the original pak happens to be present.
+FROM_MAPSRC="${MAPPORT_FROM_MAPSRC:-0}"
+if [ "$FROM_MAPSRC" = "1" ]; then
+  [ -f "${PAK:-}" ] || PAK=""
+else
+  [ -f "$PAK" ] || { echo "FATAL: no pak for $MAP"; exit 2; }
+fi
 W=$MAPPORT_WORK
 OUT=$MAPPORT_RECOVERED/$MAP
 PROJ_CONTENT=$MAPPORT_CONTENT
@@ -83,7 +92,11 @@ mkdir -p "$OUT"
 
 echo "=== [1/16] dump $PAK"
 PAKDIR=$(mktemp -d "$W/pakdir.XXXX"); trap 'rm -rf "$PAKDIR"' EXIT
-cp "$PAK" "$PAKDIR/"
+[ -n "$PAK" ] && cp "$PAK" "$PAKDIR/"
+if [ "$FROM_MAPSRC" = "1" ]; then
+  [ -s "$MAPPORT_JSON" ] || { echo "FATAL: $MAPPORT_JSON missing (mapsrc.py restore first)"; exit 2; }
+  echo "  (from mapsrc: using restored $MAPPORT_JSON)"
+else
 # dotnet is provided by nix-shell (not on the login PATH); the CUE4Parse dumper
 # targets net8.0 and runs on the net9 SDK via DOTNET_ROLL_FORWARD=Major.
 # ZLIBNG_PATH -> libz-ng.so is required to decompress the Zlib community pak.
@@ -100,6 +113,7 @@ echo "=== [1.5] landscape heightfield extraction (no-op if map has no Landscape)
 (cd $W/dumper && nix-shell -p dotnet-sdk_9 --run \
   "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release --no-build landheights '$PAKDIR' '$MAP' '$W/$MAP-landheights.json'") \
   >/dev/null 2>&1 || echo "  (no landscape or landheights failed - continuing)"
+fi
 
 echo "=== [2/16] deps check"
 python3 $W/deps_check.py "$MAPPORT_JSON" $W/basepak-mac.list $W/$MAP-deps.json "$MAP" "$W/$MAP.waivers" || true  # gate enforces
@@ -114,11 +128,24 @@ echo "=== [2.5] recover missing source-pak assets (meshes/materials/textures)"
 # Mount-point-aware pak listing (the old inline grep silently yielded an
 # EMPTY list for paks mounted at "../../../UnrealTournament/", disabling this
 # whole recovery leg - found by the self_audit completeness census).
+if [ "$FROM_MAPSRC" != "1" ]; then
 python3 $W/pak_pkgs.py "$PAK" $W/$MAP-pak-pkgs.txt \
   || echo "WARN: pak_pkgs produced no packages for $PAK"
+fi
 python3 $W/recover_list.py "$MAPPORT_JSON" "$PROJ_CONTENT" $W/$MAP-recover.txt $W/$MAP-pak-pkgs.txt || true
 RDIR=$W/recovered-assets/$MAP
-if [ -s "$W/$MAP-recover.txt" ]; then
+if [ -s "$W/$MAP-recover.txt" ] && [ "$FROM_MAPSRC" = "1" ]; then
+  # mapsrc restore laid down EVERY pak asset; keep exactly the ones the tree lacks
+  python3 - "$RDIR/manifest.json" "$W/$MAP-recover.txt" <<'PYEOF3'
+import json, sys
+man = json.load(open(sys.argv[1])); want = {l.strip().lower() for l in open(sys.argv[2]) if l.strip()}
+keep = [m for m in man if (m.get("path") or "").lower() in want]
+json.dump(keep, open(sys.argv[1], "w"), indent=1); print("  mapsrc assets to import: %d of %d" % (len(keep), len(man)))
+PYEOF3
+  MAPPORT_RECOVER_DIR="$RDIR" MAPPORT_RECOVER_CREATED=$W/$MAP-recovered-created.txt \
+    MAPPORT_STATUS=$W/${MAP}_recovered.txt bash $W/run_editor.sh $W/import_recovered.py $W/${MAP}_recovered.log
+  grep -q "^done" $W/${MAP}_recovered.txt || echo "WARN: recover leg produced no done marker"
+elif [ -s "$W/$MAP-recover.txt" ]; then
   mkdir -p "$RDIR"
   RPAKDIR=$(mktemp -d "$W/rec.XXXX")
   cp "$PAK" "$RPAKDIR/"
@@ -213,7 +240,7 @@ for e in d:
 print(" ".join(sorted(out)))
 PYEOF2
 )
-if [ -n "$BPCLASSES" ]; then
+if [ -n "$BPCLASSES" ] && [ -n "$PAK" ]; then
   echo "  candidate BP classes: $BPCLASSES"
   (cd $W/dumper && nix-shell -p dotnet-sdk_9 --run \
     "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release dumppkg '$PAKDIR' '$BPDUMP' $BPCLASSES") || true
@@ -296,7 +323,7 @@ echo "=== [11.6] client-side collision localize (base-pak skew fix)"
 # Authenticity: meshes the ORIGINAL 4.15 pak carried WITHOUT collision stay
 # pass-through (matches the original game) unless walk-critical.
 python3 $W/refs_from_dump.py "$MAPPORT_JSON" $W/$MAP-meshrefs.txt || true
-if [ -s "$W/$MAP-meshrefs.txt" ]; then
+if [ -s "$W/$MAP-meshrefs.txt" ] && [ -n "$PAK" ]; then
   (cd $W/dumper && nix-shell -p dotnet-sdk_9 --run \
     "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release --no-build dumppkg '$PAKDIR' '$W/truth415/$MAP' $(tr '\n' ' ' < $W/$MAP-meshrefs.txt)") \
     >/dev/null 2>&1 || echo "WARN: dumppkg truth extraction returned nonzero"
@@ -573,7 +600,7 @@ echo "=== [15.7] completeness census (map-pak inventory + original base referenc
 # in-place `dotnet run` rebuild of the main dumper.
 CBASE=${MAPPORT_BASE415_DIR:-$MAPPORT_DATA/ut4-archive/base415}
 ls "$CBASE"/*.pak >/dev/null 2>&1 || CBASE=-
-(cd $W/audit/dumper && nix-shell -p dotnet-sdk_9 --run \
+[ -n "$PAK" ] && (cd $W/audit/dumper && nix-shell -p dotnet-sdk_9 --run \
   "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release --no-build census '$PAKDIR' '$CBASE' '$W/$MAP-census.json'") \
   || echo "WARN: census dumper returned nonzero (self_audit will report the gap)"
 
