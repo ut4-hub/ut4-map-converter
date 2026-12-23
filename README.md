@@ -1,12 +1,14 @@
 # ut4-map-converter
 
-Tooling that reconstructs **uncooked UE5.8 `.umap` levels from cooked UT4 (UE4.15)
+Tooling that reconstructs **uncooked UE 5.9 `.umap` levels from cooked UT4 (UE4.15)
 community map paks**. UT4's original uncooked map assets were lost from Epic's CDN,
 so the only surviving copies of ~1,300 community maps are the shipped, cooked `.pak`
 files. This pipeline treats the cooked pak as an asset database and *extracts* every
 baked artifact it can (geometry, transforms, authored collision hulls, textures
 including baked Substance outputs, material-instance params, light/PostProcess values,
-gameplay actors), reconstructing a UE5.8-native, editable, cookable, **walkable** map.
+gameplay actors), reconstructing a UE5-native (targeting UE 5.9), editable, cookable, **walkable** map.
+
+Note: the project is moving from UE 5.8 to UE 5.9. The converter scripts accept an engine version (`MAPPORT_UE_VERSION`, 5.8 or 5.9); the maps and results described below were produced and validated against UE 5.8, the engine of the currently released clients.
 
 Validated end-to-end on **FR-Morbias** and hardened on **FR-Horus_WIP03** (the deep-fix
 proof — see `bakes/FR-Horus_WIP03/`). Runs **natively on Linux** (nixtop, 16 cores, no
