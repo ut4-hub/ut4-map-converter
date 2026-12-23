@@ -14,6 +14,11 @@ C=$(git -C "$HERE" rev-parse --short HEAD 2>/dev/null || echo unknown)
 while [ ! -f "$MAPPORT_DATA/WORKER_STOP" ]; do
   mapfile -t NEW < <(find "$MAPPORT_PAKS" -maxdepth 1 -name '*.pak' -mmin +2 2>/dev/null | sort | while read -r p; do
       m=$(basename "$p"); m=${m%-WindowsNoEditor.pak}; m=${m%.pak}; [ -f "$MAPPORT_EXTRACT/$m/DONE" ] || echo "$p"; done)
+  if [ -n "${MAPPORT_MANIFEST:-}" ]; then
+    # the manifest decides: only status=ok rows are processed; no manifest yet => wait
+    if [ ! -s "$MAPPORT_MANIFEST" ]; then echo "$(date +%FT%T) waiting for $MAPPORT_MANIFEST"; sleep 120; continue; fi
+    [ ${#NEW[@]} -gt 0 ] && mapfile -t NEW < <(python3 "$HERE/manifest_tsv.py" filter "$MAPPORT_MANIFEST" "${NEW[@]}")
+  fi
   if [ ${#NEW[@]} -gt 0 ]; then
     echo "$(date +%FT%T) extracting ${#NEW[@]} new paks"
     bash "$HERE/extract_batch.sh" -j "$J" "${NEW[@]}" | grep -E "^(OK|FAIL)" || true

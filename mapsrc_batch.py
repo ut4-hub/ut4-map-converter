@@ -8,7 +8,7 @@ Writes <out>/batch.tsv (map, verdict, sizes, bundle sha256) and
 <out>/publish.sh: the exact `oras push` per bundle for whoever holds the
 registry token (the token is read from the environment, never written).
 """
-import os, sys, json, subprocess, argparse
+import os, sys, json, re, subprocess, argparse
 HERE = os.path.dirname(os.path.abspath(__file__))
 ap = argparse.ArgumentParser()
 ap.add_argument("extract"); ap.add_argument("out"); ap.add_argument("--catalog")
@@ -30,12 +30,8 @@ def gametype_of(name):
         return a.gametype
     pre = name.split("-", 1)[0].upper() if "-" in name else ""
     return GT.get(pre, "Other")
-by_md5, by_utcc = {}, {}
-if a.manifest and os.path.exists(a.manifest):
-    for line in open(a.manifest, encoding="utf-8", errors="replace"):
-        c = line.rstrip("\n").split("\t")
-        if len(c) >= 2 and c[0].strip().isdigit():
-            by_md5[c[1].strip().lower()] = c[0].strip()
+import manifest_tsv
+by_md5, by_utcc = manifest_tsv.load(a.manifest), {}
 for m in cat.values():
     if m.get("utcc"):
         by_utcc[str(m["utcc"])] = m
@@ -55,13 +51,21 @@ for name in sorted(os.listdir(a.extract)):
         except Exception:
             pass
     md5p = os.path.join(X, "pak.md5")
-    utcc = by_md5.get(open(md5p).read().strip().lower()) if os.path.exists(md5p) else None
+    row = by_md5.get(open(md5p).read().strip().lower()) if os.path.exists(md5p) else None
+    row = row or {}
+    if row and row.get("status", "ok").lower() != "ok":
+        rows.append([name, "SKIPPED-" + row["status"], "", "", "", ""]); continue
+    utcc = row.get("utcc_id")
     c = (by_utcc.get(utcc) if utcc else None) or cat.get(name.lower()) or {}
     utcc = utcc or c.get("utcc")
-    cmd = [sys.executable, os.path.join(HERE, "mapsrc.py"), "export", X, a.out, "--gametype", gametype_of(name),
+    author = row.get("author") or c.get("author")
+    url = row.get("url") or ("https://utcustomcontent.com/map/%s" % utcc if utcc else None)
+    gt = row.get("gametype") or ""
+    gt = GT.get(gt.upper(), re.sub(r"[^A-Za-z0-9]+", "", gt.split("(")[0]) or None) if gt and a.gametype == "auto" else None
+    cmd = [sys.executable, os.path.join(HERE, "mapsrc.py"), "export", X, a.out, "--gametype", gt or gametype_of(name),
            "--converter-commit", a.commit]
-    if c.get("author"): cmd += ["--author", c["author"]]
-    if utcc: cmd += ["--utcc", "https://utcustomcontent.com/map/%s" % utcc]
+    if author: cmd += ["--author", author]
+    if url: cmd += ["--utcc", url]
     r = subprocess.run(cmd, capture_output=True, text=True)
     O = os.path.join(a.out, name)
     tar = os.path.join(O, "%s.mapsrc-bundle.tar.gz" % name)
@@ -73,7 +77,7 @@ for name in sorted(os.listdir(a.extract)):
     b = json.load(open(os.path.join(O, "mapsrc", "bundle.json")))
     git_mb = sum(os.path.getsize(os.path.join(rt, f)) for rt, _d, fs in os.walk(os.path.join(O, "mapsrc")) for f in fs) / 1e6
     rows.append([name, "LOSSLESS" if v.returncode == 0 else "MISMATCH", "%.1f" % git_mb, "%.1f" % (b["size"] / 1e6), b["sha256"],
-                 c.get("author") or ""])
+                 author or ""])
     pub.append('oras push %s --artifact-type application/vnd.ut4.mapsrc.v1 "%s/%s:%s"' % (
         b["oci"]["ref"], name, b["file"], b["media_type"]))
     print(rows[-1][0], rows[-1][1], "git=%sMB bundle=%sMB" % (rows[-1][2], rows[-1][3]), flush=True)
