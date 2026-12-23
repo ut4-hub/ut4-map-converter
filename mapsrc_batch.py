@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""mapsrc_batch.py <extract root> <out root> [--catalog maps.json] [--only A,B] [--commit SHA]
+
+Export + verify mapsrc for every extracted map (extract_batch.sh output).
+Author / UTCC link come from the ut4-map-sources catalog (docs/data/maps.json,
+matched by name or variant); otherwise from the map's own level summary.
+Writes <out>/batch.tsv (map, verdict, sizes, bundle sha256) and
+<out>/publish.sh: the exact `oras push` per bundle for whoever holds the
+registry token (the token is read from the environment, never written).
+"""
+import os, sys, json, subprocess, argparse
+HERE = os.path.dirname(os.path.abspath(__file__))
+ap = argparse.ArgumentParser()
+ap.add_argument("extract"); ap.add_argument("out"); ap.add_argument("--catalog")
+ap.add_argument("--only"); ap.add_argument("--commit", default=""); ap.add_argument("--gametype", default="FlagRun")
+a = ap.parse_args()
+cat = {}
+if a.catalog and os.path.exists(a.catalog):
+    for m in json.load(open(a.catalog))["maps"]:
+        for n in [m["name"]] + list(m.get("variants") or []):
+            cat.setdefault(n.lower(), m)
+only = set(a.only.split(",")) if a.only else None
+os.makedirs(a.out, exist_ok=True)
+rows, pub = [], ["#!/usr/bin/env bash", "# publish mapsrc bundles (run by a holder of a write:packages token)",
+                 '# usage: GH_TOKEN=$(gh auth token) bash publish.sh', "set -euo pipefail",
+                 'echo "$GH_TOKEN" | oras login ghcr.io -u "${GH_USER:-ut4-hub}" --password-stdin', 'cd "$(dirname "$0")"']
+for name in sorted(os.listdir(a.extract)):
+    X = os.path.join(a.extract, name)
+    if not os.path.exists(os.path.join(X, "DONE")) or (only and name not in only):
+        continue
+    c = cat.get(name.lower()) or {}
+    cmd = [sys.executable, os.path.join(HERE, "mapsrc.py"), "export", X, a.out, "--gametype", a.gametype,
+           "--converter-commit", a.commit]
+    if c.get("author"): cmd += ["--author", c["author"]]
+    if c.get("utcc"): cmd += ["--utcc", "https://utcustomcontent.com/map/%s" % c["utcc"]]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    O = os.path.join(a.out, name)
+    tar = os.path.join(O, "%s.mapsrc-bundle.tar.gz" % name)
+    if r.returncode != 0 or not os.path.exists(tar):
+        rows.append([name, "EXPORT-FAIL", "", "", "", (r.stderr or r.stdout).strip().splitlines()[-1][:120] if (r.stderr or r.stdout) else ""])
+        continue
+    v = subprocess.run([sys.executable, os.path.join(HERE, "mapsrc.py"), "verify", os.path.join(X, "actors.json"), O, tar, "--record"],
+                       capture_output=True, text=True)
+    b = json.load(open(os.path.join(O, "mapsrc", "bundle.json")))
+    git_mb = sum(os.path.getsize(os.path.join(rt, f)) for rt, _d, fs in os.walk(os.path.join(O, "mapsrc")) for f in fs) / 1e6
+    rows.append([name, "LOSSLESS" if v.returncode == 0 else "MISMATCH", "%.1f" % git_mb, "%.1f" % (b["size"] / 1e6), b["sha256"],
+                 c.get("author") or ""])
+    pub.append('oras push %s --artifact-type application/vnd.ut4.mapsrc.v1 "%s/%s:%s"' % (
+        b["oci"]["ref"], name, b["file"], b["media_type"]))
+    print(rows[-1][0], rows[-1][1], "git=%sMB bundle=%sMB" % (rows[-1][2], rows[-1][3]), flush=True)
+with open(os.path.join(a.out, "batch.tsv"), "w") as f:
+    f.write("map\tverdict\tgit_mb\tbundle_mb\tbundle_sha256\tauthor\n" + "".join("\t".join(r) + "\n" for r in rows))
+open(os.path.join(a.out, "publish.sh"), "w").write("\n".join(pub) + "\n")
+print("BATCH-EXIT maps=%d lossless=%d" % (len(rows), sum(1 for r in rows if r[1] == "LOSSLESS")))
