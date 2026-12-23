@@ -108,8 +108,7 @@ class Graph(object):
         while j is not None and j >= 0:
             path.append(self.ex[j]["Name"]); j = self.ex[j].get("OuterIdx", -1)
         path.reverse()
-        return "%s'%s:%s'" % (e.get("Type"), self.pkgleaf, ".".join(path)) if len(path) > 1 else \
-               "%s'%s'" % (e.get("Type"), path[0])
+        return std_name(e.get("Type"), self.pkgleaf, path)
 
     def norm(self, v):
         if isinstance(v, list):
@@ -160,10 +159,17 @@ class Graph(object):
                 o["$outer"] = self.norm(e["Outer"]) if isinstance(e["Outer"], (dict, list)) else e["Outer"]
         else:
             o["$outer"] = "<absent>"
-        subs = [self.obj(c) for c in self.children.get(i, [])]
+        # the level's children are the map's root objects (emitted on their own)
+        subs = [] if i == self.level else [self.obj(c) for c in self.children.get(i, [])]
         if subs:
             o["sub"] = subs
         return o
+
+def std_name(typ, pkgleaf, path):
+    """CUE4Parse spelling of an in-package object reference"""
+    if "PersistentLevel" in path:
+        return "%s'%s:%s'" % (typ, pkgleaf, ".".join(path[path.index("PersistentLevel"):]))
+    return "%s'%s'" % (typ, path[-1])
 
 def bucket_of(e):
     t = e.get("Type") or ""
@@ -180,30 +186,13 @@ def split_graph(exports):
     unless they belong to another bucket (then they are hoisted, keeping $owner)."""
     g = Graph(exports)
     out = {"map": [], "bsp": [], "nav": []}
-    def emit(i, owner_bucket, owner_id):
-        e = exports[i]
-        b = bucket_of(e)
-        full = single(i)
-        kids = []
-        for c in g.children.get(i, []):
-            r = emit(c, b, g.ids[i])
-            if r is not None:
-                kids.append(r)
-        if kids:
-            full["sub"] = kids
-        if b != owner_bucket and owner_bucket is not None:
-            full["$owner"] = owner_id
-            out[b].append(full)
-            return None
+    def emit(i):
+        full = g.obj(i)          # sub-objects ride with their owner
         return full
-    def single(i):
-        o = g.obj(i)
-        o.pop("sub", None)
-        return o
     roots = [i for i, e in enumerate(exports) if e.get("OuterIdx", -1) in (g.level, -1, None)]
     for i in roots:
         b = bucket_of(exports[i])
-        r = emit(i, None, None)
+        r = emit(i)
         r["$root"] = "level" if exports[i].get("OuterIdx", -1) == g.level else "package"
         out[b].append(r)
     return g, out
@@ -245,8 +234,7 @@ def rebuild_exports(buckets, pkg):
         path.reverse()
         return path
     def std_objname(i_id):
-        p = chain(i_id)
-        return "%s'%s:%s'" % (types[i_id], pkgleaf, ".".join(p)) if len(p) > 1 else "%s'%s'" % (types[i_id], p[0])
+        return std_name(types[i_id], pkgleaf, chain(i_id))
     def den(v):
         if isinstance(v, list):
             return [den(x) for x in v]
