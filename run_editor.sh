@@ -1,20 +1,15 @@
 #!/usr/bin/env bash
-# Run a python script inside the UE5.8 UT editor headless (nixtop, ue56-build:cook).
-# usage: run_editor.sh /mnt/vms/work-mapport/SCRIPT.py  [logfile]
+# Run a python script inside the UE5.8 UT editor headless (one-shot
+# -run=pythonscript commandlet) in the editor docker image.
+# usage: run_editor.sh SCRIPT.py [logfile]
+# Host paths / image / memory cap come from mapport_env.sh (env-overridable).
 set -u
-UE=$HOME/workspace/ue58
-E=$HOME/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content
+. "$(dirname "$(readlink -f "$0")")/mapport_env.sh"
 SCRIPT="$1"
-LOG="${2:-/mnt/vms/work-mapport/run_editor.log}"
-docker rm -f ut4-mapport >/dev/null 2>&1
-docker run --rm --name ${MAPPORT_DOCKER_NAME:-ut4-mapport} --network host \
-  -v "$UE:/ue" -v "$E:/ue/UnrealTournament/Content" \
-  -v /mnt/vms:/mnt/vms \
-  -v "$HOME/workspace/ue58-home:/uehome" -w /ue -u 1000:1000 -e HOME=/uehome \
-  --env-file <(env | grep "^MAPPORT_" || true) \
-  ue56-build:cook \
+LOG="${2:-$MAPPORT_WORK/run_editor.log}"
+mapport_docker "${MAPPORT_DOCKER_NAME:-ut4-mapport}" \
   ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd \
     /ue/UnrealTournament/UnrealTournament.uproject -run=pythonscript -script="$SCRIPT" \
-    -nullrhi -unattended -nopause -nosplash -stdout -NoLogTimes \
+    -nullrhi -unattended -nopause -nosplash -stdout -NoLogTimes ${MAPPORT_EDITOR_ARGS:-} \
   > "$LOG" 2>&1
 echo "rc=$? log=$LOG"

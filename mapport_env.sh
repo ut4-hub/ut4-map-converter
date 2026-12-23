@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Shared, host-portable configuration for every mapport script.  Source it.
+# Every path is an env var with the nixtop default, so the pipeline moves to
+# another build host (picknode-02) by exporting these, not by editing scripts.
+: "${MAPPORT_UE:=$HOME/workspace/ue58}"                 # UE5.8 engine + UT project root
+: "${MAPPORT_CONTENT:=$HOME/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content}"
+: "${MAPPORT_UEHOME:=$HOME/workspace/ue58-home}"        # editor \$HOME (DDC, config)
+: "${MAPPORT_DATA:=/mnt/vms}"                           # bind-mounted 1:1 into the container
+: "${MAPPORT_WORK:=$MAPPORT_DATA/work-mapport}"         # batch workdir (scripts + per-map logs)
+: "${MAPPORT_RECOVERED:=$MAPPORT_DATA/recovered}"       # per-map export bundles
+: "${MAPPORT_PAKS:=$MAPPORT_DATA/ut4-archive/blitz-maps/paks}"
+: "${MAPPORT_EDITOR_IMAGE:=ut4-mapport-editor:latest}"  # docker/Dockerfile.editor
+# Memory cap for every editor/cook/lightmass container.  The build host also
+# runs unrelated VMs: the cap + oom-score-adj make the CONTAINER the OOM victim,
+# never a VM.  memory-swap == memory => the container cannot push the host
+# further into swap.
+: "${MAPPORT_MEM:=8g}"
+: "${MAPPORT_CPUS:=12}"
+export MAPPORT_UE MAPPORT_CONTENT MAPPORT_UEHOME MAPPORT_DATA MAPPORT_WORK \
+       MAPPORT_RECOVERED MAPPORT_PAKS MAPPORT_EDITOR_IMAGE MAPPORT_MEM MAPPORT_CPUS
+
+# mapport_docker <container-name> <args...>: run something inside the editor
+# image with the engine at /ue, the uncooked content tree mounted over the
+# project Content dir, and the data volume at its host path.
+mapport_docker() {
+  local name="$1"; shift
+  docker rm -f "$name" >/dev/null 2>&1
+  docker run --rm --name "$name" --network host \
+    --memory "$MAPPORT_MEM" --memory-swap "$MAPPORT_MEM" --oom-score-adj 1000 \
+    --cpus "$MAPPORT_CPUS" \
+    -v "$MAPPORT_UE:/ue" -v "$MAPPORT_CONTENT:/ue/UnrealTournament/Content" \
+    -v "$MAPPORT_DATA:$MAPPORT_DATA" \
+    -v "$MAPPORT_UEHOME:/uehome" -w /ue -u "$(id -u):$(id -g)" -e HOME=/uehome \
+    --env-file <(env | grep "^MAPPORT_" || true) \
+    ${MAPPORT_DOCKER_ARGS:-} \
+    "$MAPPORT_EDITOR_IMAGE" "$@"
+}
