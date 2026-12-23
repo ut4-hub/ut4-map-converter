@@ -376,6 +376,23 @@ def run_probes():
             y += gstep
         x += gstep
     m("GRID cells=%d line_hits=%d pass_through=%d hover=%d" % (cells, grid_line_hits, len(pass_through), len(hover)))
+    # A cell on a mesh that had NO simple collision in the ORIGINAL 4.15 game
+    # (client_authentic: dumper truth) is seen-but-not-walkable in the original
+    # too - the same authenticity rule the client-model census applies.  Count
+    # it, do not fail on it (it failed every map with pass-through set dressing).
+    _auth = set(client_authentic.keys())
+    _mesh_of = {}
+    for _a in actors:
+        try:
+            _sm = _a.static_mesh_component.static_mesh if isinstance(_a, unreal.StaticMeshActor) else None
+            if _sm:
+                _mesh_of[_a.get_name()] = _sm.get_path_name().split(".")[0]
+        except Exception:
+            pass
+    _pt_auth = [t for t in pass_through if _mesh_of.get(t[4]) in _auth]
+    if _pt_auth:
+        pass_through = [t for t in pass_through if _mesh_of.get(t[4]) not in _auth]
+        m("GRID pass_through authentic-nocoll(allowed)=%d hard=%d" % (len(_pt_auth), len(pass_through)))
     from collections import Counter as _C
     for nm, n in _C(w for _, _, _, _, w in hover).most_common(15):
         m("HOVER-OFFENDER %-50s cells=%d" % (nm, n))

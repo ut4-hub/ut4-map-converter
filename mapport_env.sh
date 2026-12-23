@@ -21,6 +21,22 @@ export MAPPORT_WORKDIR
 export MAPPORT_UE MAPPORT_CONTENT MAPPORT_UEHOME MAPPORT_DATA MAPPORT_WORK \
        MAPPORT_RECOVERED MAPPORT_PAKS MAPPORT_EDITOR_IMAGE MAPPORT_MEM MAPPORT_CPUS
 
+# The build host may be memory-starved by co-hosted VMs: a userspace OOM
+# killer (earlyoom/systemd-oomd) then SIGTERMs the editor mid-leg (exit 143)
+# and the leg silently yields no verdict.  mapport_wait_mem blocks until
+# MAPPORT_MIN_AVAIL_MB is available (gives up after MAPPORT_MEM_WAIT_S and
+# launches anyway); the launchers retry a 143/137 exit once after waiting.
+: "${MAPPORT_MIN_AVAIL_MB:=7500}"
+: "${MAPPORT_MEM_WAIT_S:=900}"
+mapport_wait_mem() {
+  local t=0 a
+  while :; do
+    a=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
+    [ "${a:-0}" -ge "$MAPPORT_MIN_AVAIL_MB" ] && return 0
+    [ $t -ge "$MAPPORT_MEM_WAIT_S" ] && { echo "mapport: only ${a}MB available after ${t}s wait - launching anyway" >&2; return 1; }
+    sync; sleep 20; t=$((t+20))
+  done
+}
 # mapport_docker <container-name> <args...>: run something inside the editor
 # image with the engine at /ue, the uncooked content tree mounted over the
 # project Content dir, and the data volume at its host path.

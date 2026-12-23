@@ -7,9 +7,18 @@ set -u
 . "$(dirname "$(readlink -f "$0")")/mapport_env.sh"
 SCRIPT="$1"
 LOG="${2:-$MAPPORT_WORK/run_editor.log}"
-mapport_docker "${MAPPORT_DOCKER_NAME:-ut4-mapport}" \
-  ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd \
-    /ue/UnrealTournament/UnrealTournament.uproject -run=pythonscript -script="$SCRIPT" \
-    -nullrhi -unattended -nopause -nosplash -stdout -NoLogTimes ${MAPPORT_EDITOR_ARGS:-} \
-  > "$LOG" 2>&1
-echo "rc=$? log=$LOG"
+launch() {
+  mapport_wait_mem || true
+  mapport_docker "${MAPPORT_DOCKER_NAME:-ut4-mapport}" \
+    ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd \
+      /ue/UnrealTournament/UnrealTournament.uproject -run=pythonscript -script="$SCRIPT" \
+      -nullrhi -unattended -nopause -nosplash -stdout -NoLogTimes ${MAPPORT_EDITOR_ARGS:-} \
+    > "$LOG" 2>&1
+}
+launch; rc=$?
+if [ $rc -eq 143 ] || [ $rc -eq 137 ]; then
+  echo "KILLED-LOWMEM rc=$rc (host OOM killer) - retrying once: $SCRIPT" >&2
+  cp "$LOG" "$LOG.killed" 2>/dev/null; launch; rc=$?
+  [ $rc -eq 143 ] || [ $rc -eq 137 ] && echo "KILLED-LOWMEM again rc=$rc: $SCRIPT" >&2
+fi
+echo "rc=$rc log=$LOG"

@@ -283,7 +283,7 @@ COMP_SKIP_PROPS = {
     "BoneSpaceTransforms", "CachedBoneSpaceTransforms", "CachedComponentSpaceTransforms",
 }
 LIGHT_ACTOR_HINT = ("Light", "Fog", "SkyAtmosphere", "PostProcessVolume", "ReflectionCapture",
-                    "Sky_Sphere", "LightmassImportanceVolume", "LightmassPortal")
+                    "LightmassImportanceVolume", "LightmassPortal")
 LIGHT_COMP_HINT = ("LightComponent", "FogComponent", "ReflectionCaptureComponent", "SkyAtmosphereComponent")
 
 # 4.15 class defaults that DIFFER from the 5.8 class defaults.  A 4.15 package

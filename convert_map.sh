@@ -87,7 +87,7 @@ cp "$PAK" "$PAKDIR/"
 # dotnet is provided by nix-shell (not on the login PATH); the CUE4Parse dumper
 # targets net8.0 and runs on the net9 SDK via DOTNET_ROLL_FORWARD=Major.
 # ZLIBNG_PATH -> libz-ng.so is required to decompress the Zlib community pak.
-ZLIBNG_PATH=${ZLIBNG_PATH:-$(ls /nix/store/*-zlib-ng-*/lib/libz-ng.so /usr/lib/x86_64-linux-gnu/libz-ng.so* 2>/dev/null | head -1)}
+ZLIBNG_PATH=${ZLIBNG_PATH:-$( (ls /nix/store/*-zlib-ng-*/lib/libz-ng.so /usr/lib/x86_64-linux-gnu/libz-ng.so* 2>/dev/null || true) | head -1)}
 # No system dotnet (NixOS): every `nix-shell -p dotnet-sdk_9 --run "<cmd>"` below
 # works unchanged on a host WITH dotnet through this shim.
 if ! command -v nix-shell >/dev/null 2>&1; then
