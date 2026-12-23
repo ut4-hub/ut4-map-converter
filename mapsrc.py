@@ -6,6 +6,7 @@
   mapsrc.py restore <mapsrc/Map> <bundle dir|bundle.tar.gz> <workdir>
   mapsrc.py verify  <extract/Map>/actors.json <mapsrc/Map> <bundle dir|tar>
   mapsrc.py pack    <out/Map>            (re-pack bundle/ -> deterministic tar.gz + digest)
+  mapsrc.py record  <published.tsv> <repo root>   (fill bundle.json oci ref/digest after publishing)
 
 `export` turns the editor-free extraction of a cooked pak (extract_batch.sh:
 actors.json with true ClassPath, meshes/, textures/, materials/, other/,
@@ -50,6 +51,12 @@ NAV_PREFIX = ("UTReachSpec", "UTPathNode", "UTRecastNavMesh", "RecastNavMesh", "
 STRIP_KEYS = {"CookedFormatData"}
 # a single level object larger than this goes to the bundle (level/bsp.json.gz)
 HEAVY_BYTES = 400000
+
+# All bundles are TAGS of one package (a new org package is private until
+# flipped by hand, so one package means one flip): <OCI_REPO>:<map>-v<N>
+OCI_REPO = "ghcr.io/ut4-hub/mapsrc"
+def oci_tag(name, version=MAPSRC_VERSION):
+    return re.sub(r"[^a-z0-9._-]+", "-", name.lower()) + "-v%d" % version
 
 def leaf(cp):
     return (cp or "").rsplit(".", 1)[-1]
@@ -539,10 +546,10 @@ def cmd_export(a):
     # ---- bundle + provenance
     tar = os.path.join(out, "%s.mapsrc-bundle.tar.gz" % name)
     digest, size, nfiles = pack_bundle(B, tar)
-    oci_name = re.sub(r"[^a-z0-9._-]", "-", name.lower())
+    oci_name = oci_tag(name)
     dump_json({"mapsrc_version": 1, "file": os.path.basename(tar), "sha256": digest, "size": size, "files": nfiles,
                "media_type": "application/vnd.ut4.mapsrc.bundle.v1.tar+gzip",
-               "oci": {"ref": "ghcr.io/ut4-hub/mapsrc/%s:v1" % oci_name, "digest": None, "published": False}},
+               "oci": {"ref": "%s:%s" % (OCI_REPO, oci_name), "digest": None, "published": False}},
               os.path.join(S, "bundle.json"))
     rd = lambda f: open(os.path.join(X, f)).read().strip() if os.path.exists(os.path.join(X, f)) else None
     pak_sha = rd("pak.sha256")
@@ -657,6 +664,33 @@ def cmd_verify(a):
         pr = json.load(open(pp)); pr["audit"]["roundtrip_lossless"] = ok; dump_json(pr, pp)
     sys.exit(0 if ok else 1)
 
+def cmd_record(a):
+    """published.tsv (map, ref, oci_digest, bundle_sha256) -> each map's bundle.json;
+    refuses a row whose bundle sha256 differs from the one recorded at export."""
+    ok = bad = miss = 0
+    idx = {}
+    for root, dirs, files in os.walk(a.root):
+        if os.path.basename(root) == "mapsrc" and "bundle.json" in files:
+            idx[os.path.basename(os.path.dirname(root))] = os.path.join(root, "bundle.json")
+            dirs[:] = []
+    for line in open(a.tsv):
+        c = line.rstrip("\n").split("\t")
+        if len(c) < 4 or c[0] == "map":
+            continue
+        name, ref, digest, sha = c[:4]
+        bj = idx.get(name)
+        if not bj:
+            miss += 1; print("no mapsrc for", name); continue
+        b = json.load(open(bj))
+        if b["sha256"] != sha:
+            bad += 1; print("SHA MISMATCH %s: published %s, exported %s" % (name, sha[:16], b["sha256"][:16])); continue
+        if ref != "%s:%s" % (OCI_REPO, oci_tag(name)):
+            print("note: %s published as %s" % (name, ref))
+        b["oci"] = {"ref": ref, "digest": digest, "published": True}
+        dump_json(b, bj); ok += 1
+    print("recorded=%d sha_mismatch=%d no_mapsrc=%d" % (ok, bad, miss))
+    sys.exit(1 if bad else 0)
+
 def cmd_pack(a):
     out = a.out.rstrip("/")
     name = os.path.basename(out)
@@ -674,6 +708,7 @@ def main():
     p = sp.add_parser("verify"); p.add_argument("actors"); p.add_argument("mapsrc"); p.add_argument("bundle")
     p.add_argument("--record", action="store_true"); p.set_defaults(fn=cmd_verify)
     p = sp.add_parser("pack"); p.add_argument("out"); p.set_defaults(fn=cmd_pack)
+    p = sp.add_parser("record"); p.add_argument("tsv"); p.add_argument("root"); p.set_defaults(fn=cmd_record)
     a = ap.parse_args(); a.fn(a)
 
 if __name__ == "__main__":
