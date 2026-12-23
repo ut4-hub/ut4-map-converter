@@ -205,6 +205,35 @@ sub-steps - authored-collision truth, bp-static class dump, census - are skipped
 unless `--with-pak` is given).  Layering: mapsrc + restore are engine-free; the import
 legs + rebake are the engine layer and the only code that calls the editor API.
 
+## Engine selection (UE 5.8 / 5.9)
+
+The engine is whatever tree `MAPPORT_UE` (or `build_from_mapsrc.sh --engine <tree>`)
+points at; `mapport_env.sh` reads its version from `Engine/Build/Build.version` and
+exports `MAPPORT_UE_VERSION` (override by setting it, e.g. `MAPPORT_UE_VERSION=5.9`).
+Supported: **5.8** and **5.9**.
+
+    build_from_mapsrc.sh mapsrc-out/FR-Foo --engine /mnt/nvme/ut4/ue59 --platform Linux
+
+Layering: `mapsrc.py` (export/restore/verify), extraction and the T3D parser never
+import the engine.  The import legs + rebake are the engine layer; the calls whose
+home moves between releases (actor subsystem, map load/save, asset library,
+static-mesh library, editor world) go through **`ue_compat.py`** (`import ue_compat
+as ue`; `ue.VERSION`, `ue.at_least(5, 9)`), so a version difference is fixed in one
+module.  Plain reflected-property access and math types are used directly.
+
+5.8 vs 5.9, as found by diffing the two source trees (`tools/apiscan.sh <tree>`):
+
+| | 5.8 | 5.9 |
+|---|---|---|
+| embedded Python | 3.11 | 3.13 (legs parse clean under 3.14 with warnings as errors) |
+| editor API used by the legs (~75 declarations) | - | identical, no new deprecations |
+| T3D `MAP IMPORTADD`, brush import, `AVolume::PostEditImport` | yes | yes |
+| `ResavePackages -buildlighting`, `UnrealLightmass` program | yes | yes |
+| cook `-OutputDir`, `[CookSettings] MemoryMaxUsedPhysical` | yes | yes |
+| loose (non-IoStore) cook | project config `bUseIoStore=False`; `-noiostore` is not parsed by either | same |
+
+Runtime verification of 5.9 is recorded in `VERIFY-5.9.md`.
+
 ## Host configuration (`mapport_env.sh`)
 
 Every script sources `mapport_env.sh`; nothing else names a host path.  Export to
