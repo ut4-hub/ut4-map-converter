@@ -48,6 +48,8 @@ NAV_PREFIX = ("UTReachSpec", "UTPathNode", "UTRecastNavMesh", "RecastNavMesh", "
               "NavigationData", "UTPathLink")
 # cook-platform byproducts: never source
 STRIP_KEYS = {"CookedFormatData"}
+# a single level object larger than this goes to the bundle (level/bsp.json.gz)
+HEAVY_BYTES = 400000
 
 def leaf(cp):
     return (cp or "").rsplit(".", 1)[-1]
@@ -194,6 +196,12 @@ def split_graph(exports):
     for i in roots:
         b = bucket_of(exports[i])
         r = emit(i)
+        # heavy level objects (landscape proxies, foliage, huge procedural
+        # actors) are bulk data, not reviewable text: they ride in the bundle
+        # with the built geometry so map.json stays small and diffable
+        if b == "map" and exports[i].get("OuterIdx", -1) == g.level and \
+           len(json.dumps(r, separators=(",", ":"))) > HEAVY_BYTES:
+            b = "bsp"
         r["$root"] = "level" if exports[i].get("OuterIdx", -1) == g.level else "package"
         out[b].append(r)
     return g, out
