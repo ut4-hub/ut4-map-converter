@@ -43,7 +43,10 @@ mapport_wait_mem() {
 mapport_docker() {
   local name="$1"; shift
   docker rm -f "$name" >/dev/null 2>&1
-  docker run --rm --name "$name" --network host \
+  # No network by default: nothing in the pipeline needs one (Lightmass/Swarm
+  # talk over the container's own loopback), and with a network the engine's
+  # CrashReportClient uploads crash reports of this project to Epic.
+  docker run --rm --name "$name" --network "${MAPPORT_DOCKER_NET:-none}" \
     --memory "$MAPPORT_MEM" --memory-swap "$MAPPORT_MEM" --oom-score-adj 1000 \
     --cpus "$MAPPORT_CPUS" \
     -v "$MAPPORT_UE:/ue" -v "$MAPPORT_CONTENT:/ue/UnrealTournament/Content" \

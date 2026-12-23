@@ -23,6 +23,8 @@ def m(s):
 world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
 eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 sms = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+if sms is None:                      # editor subsystems are not created in a commandlet
+    sms = unreal.EditorStaticMeshLibrary
 actors = list(eas.get_all_level_actors())
 
 def res_for(mesh):

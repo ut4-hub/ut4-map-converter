@@ -51,7 +51,8 @@ say() { echo "$*" | tee -a "$ST"; }
 has() { case "$STEPS" in *",$1,"*) return 0;; *) return 1;; esac; }
 ed()  { MAPPORT_DOCKER_NAME=ut4-rebake bash "$W/run_editor.sh" "$@" >/dev/null; }
 # software Vulkan is enough for the commandlet renderer; pass the GPU when present
-GPU_ARGS=""; [ -e /dev/dri ] && GPU_ARGS="--device /dev/dri"
+# MAPPORT_REBAKE_GPU=auto|none : "none" forces software Vulkan (lavapipe)
+GPU_ARGS=""; [ -e /dev/dri ] && [ "${MAPPORT_REBAKE_GPU:-auto}" != "none" ] && GPU_ARGS="--device /dev/dri"
 rc_all=0
 
 if has lights; then
@@ -130,10 +131,10 @@ for PLAT in ${PLATFORMS//,/ }; do
       > "$W/${MAP}_cook_$PLAT.log" 2>&1
     rc=$?
     CU=$(find "$COOKDIR" -name "$MAP.umap" | head -1)
-    if [ -n "$CU" ]; then
+    if [ -n "$CU" ] && [ $rc -ne 137 ] && [ $rc -ne 143 ] && grep -aq "LogCook: Display: Done\!\|Cook by the book total time\|LogCook: Display: Finishing up" "$W/${MAP}_cook_$PLAT.log"; then
       say "  COOK $PLAT OK rc=$rc secs=$(( $(date +%s)-t0 )) cooked=$(du -sh "$COOKDIR" | cut -f1) builtdata=$(ls "$(dirname "$CU")/${MAP}_BuiltData".* 2>/dev/null | wc -l) files"
     else
-      say "  COOK $PLAT FAILED rc=$rc (no cooked $MAP.umap) -- see $W/${MAP}_cook_$PLAT.log"
+      say "  COOK $PLAT FAILED rc=$rc (killed, unfinished, or no cooked $MAP.umap) -- see $W/${MAP}_cook_$PLAT.log"
       grep -aE "Unknown platform|Fatal|LogCook: Error" "$W/${MAP}_cook_$PLAT.log" | tail -4 | cut -c1-240 | tee -a "$ST"
       rc_all=11; continue
     fi
@@ -154,11 +155,11 @@ for PLAT in ${PLATFORMS//,/ }; do
     rm -f "$PAK"                               # UnrealPak refuses to overwrite
     mapport_docker ut4-rebake ./Engine/Binaries/Linux/UnrealPak "$PAK" -create="$RSP" -compress -mountpoint=../../../ \
       > "$W/${MAP}_pak_$PLAT.log" 2>&1
-    if [ -s "$PAK" ]; then
+    if [ -s "$PAK" ] && grep -q "/$MAP.umap\"" "$RSP"; then
       say "  PAK $PLAT OK $(du -h "$PAK" | cut -f1) entries=$(wc -l < "$RSP") md5=$(md5sum "$PAK" | cut -d' ' -f1) -> $PAK"
       [ "${MAPPORT_KEEP_COOKED:-0}" = "1" ] || rm -rf "$COOKDIR"
     else
-      say "  PAK $PLAT FAILED -- see $W/${MAP}_pak_$PLAT.log"; rc_all=13
+      say "  PAK $PLAT FAILED (no pak, or the map umap is not in the pak list) -- see $W/${MAP}_pak_$PLAT.log"; rm -f "$PAK"; rc_all=13
     fi
   fi
 done
