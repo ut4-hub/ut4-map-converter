@@ -213,8 +213,68 @@ class UmapDump
         var pkg = provider.LoadPackage(key);
         var exports = pkg.GetExports().ToArray();
         Console.Error.WriteLine($"Exports: {exports.Length}");
-        File.WriteAllText(outJson, JsonConvert.SerializeObject(exports, Formatting.Indented));
+        // Annotate every export with its TRUE class / archetype / outer taken
+        // from the package tables.  CUE4Parse reports actors whose class lives
+        // outside the pak (every stock Blueprint instance) as bare "UObject"
+        // with no class, which forced downstream legs to GUESS the class from
+        // the object name.  The export table always carries the real class
+        // import path (+ the archetype since UE4.14), so emit them:
+        //   ClassPath      /Game/.../BP_Foo.BP_Foo_C   or /Script/Engine.PointLight
+        //   ArchetypePath  the object template (CDO or component template)
+        //   OuterIdx       export index of the outer (-1 = package root)
+        //   Flags          raw EObjectFlags
+        var arr = Newtonsoft.Json.Linq.JArray.Parse(JsonConvert.SerializeObject(exports));
+        if (pkg is Package lp)
+        {
+            int n = Math.Min(lp.ExportMap.Length, arr.Count);
+            for (int i = 0; i < n; i++)
+            {
+                var ex = lp.ExportMap[i];
+                if (!(arr[i] is Newtonsoft.Json.Linq.JObject jo)) continue;
+                jo["ClassPath"] = IndexPath(lp, ex.ClassIndex);
+                jo["ArchetypePath"] = IndexPath(lp, ex.TemplateIndex);
+                jo["OuterIdx"] = (ex.OuterIndex != null && ex.OuterIndex.IsExport) ? ex.OuterIndex.Index - 1 : -1;
+                jo["Flags"] = ex.ObjectFlags;
+            }
+        }
+        File.WriteAllText(outJson, arr.ToString(Formatting.Indented));
         Console.Error.WriteLine($"Wrote {outJson}");
+    }
+
+    // Full object path of a package index, walked through the import/export
+    // tables WITHOUT loading the referenced package (works for classes that
+    // only exist in the base pak): "<package>.<outer>.<object>".
+    static string IndexPath(Package p, CUE4Parse.UE4.Objects.UObject.FPackageIndex idx)
+    {
+        if (idx == null || idx.IsNull) return null;
+        var parts = new List<string>();
+        var cur = idx;
+        int guard = 0;
+        bool rootIsExport = false;
+        while (cur != null && !cur.IsNull && guard++ < 64)
+        {
+            if (cur.IsImport)
+            {
+                int ii = -cur.Index - 1;
+                if (ii < 0 || ii >= p.ImportMap.Length) break;
+                var im = p.ImportMap[ii];
+                parts.Add(im.ObjectName.Text);
+                cur = im.OuterIndex;
+                rootIsExport = false;
+            }
+            else
+            {
+                int ei = cur.Index - 1;
+                if (ei < 0 || ei >= p.ExportMap.Length) break;
+                var e = p.ExportMap[ei];
+                parts.Add(e.ObjectName.Text);
+                cur = e.OuterIndex;
+                rootIsExport = true;
+            }
+        }
+        if (rootIsExport) parts.Add(p.Name.StartsWith("/") ? p.Name : "/" + p.Name);
+        parts.Reverse();
+        return string.Join(".", parts);
     }
 
     // ---- census helpers ----------------------------------------------------
