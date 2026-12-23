@@ -660,6 +660,26 @@ def run_probes():
         name2label2[a.get_name()] = a.get_actor_label()
     hover_hard = [h for h in hover if not hover_is_authentic(name2label2.get(h[4], str(h[4])))]
     m("GRID-HOVER classified: hard=%d authentic-invisible(WARN)=%d" % (len(hover_hard), len(hover) - len(hover_hard)))
+    # A seen-but-not-sweepable cell only matters where the ORIGINAL game had
+    # walk space: tree canopies, roof dressing and backdrop meshes are "seen"
+    # by the downward line trace but no player ever stood there.  Keep the
+    # cells within reach of an original stood-here point (reach-spec
+    # endpoints); count the rest as set dressing.
+    try:
+        _stood = [q for v in node_pts.values() for q in v]
+    except NameError:
+        _stood = []
+    if _stood and pass_through:
+        _ci = {}
+        for (_sx, _sy, _sz) in _stood:
+            _ci.setdefault((int(_sx // 400), int(_sy // 400)), []).append(_sz)
+        def _near(x, y, z):
+            return any(abs(z - sz) <= 250 for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+                       for sz in _ci.get((int(x // 400) + dx, int(y // 400) + dy), []))
+        _hard = [t for t in pass_through if _near(t[0], t[1], t[2])]
+        m("GRID pass_through near original walk space=%d, set-dressing (never walked)=%d"
+          % (len(_hard), len(pass_through) - len(_hard)))
+        pass_through = _hard
     fails = (len(client_bad) + len(stair_fail) + len(pass_through) + len(node_fail)
              + len(hover_hard) + len(reach_fail))
     m("QA-COLLISION: %s client_passthrough_meshes=%d stairs_fail=%d grid_passthrough=%d grid_hover=%d nodes_nofloor=%d/%d reach_fail=%d/%d (allowed %d)"
