@@ -26,6 +26,7 @@ landheights.json) into mapsrc:
   <out>/<Map>/bundle/      heavy, content-addressed, published as an OCI artifact
       level/bsp.json       built BSP model (source brushes do not survive a cook)
       level/nav.json       original path-node graph (QA oracle, not an input)
+      level/order.json     original object order (build-reproducibility hint)
       meshes/*.json        geometry v2 (all UV channels, tangents, colours, collision)
       textures/*.png (+ .meta.json)   heightmaps/*.png (16-bit)   other/*.json
   <out>/<Map>/<Map>.mapsrc-bundle.tar.gz   deterministic tar of bundle/
@@ -200,7 +201,7 @@ def split_graph(exports):
 # --------------------------------------------------------------------------
 # object graph -> export list (inverse)
 # --------------------------------------------------------------------------
-def rebuild_exports(buckets, pkg):
+def rebuild_exports(buckets, pkg, order=None):
     pkgleaf = pkg.rsplit("/", 1)[-1]
     flat = []            # (obj, outer_id or None, root kind)
     def walk(o, outer_id, root):
@@ -216,6 +217,13 @@ def rebuild_exports(buckets, pkg):
                 walk(o, None, o.get("$root", "level"))
     for o in hoisted:
         walk(o, o["$owner"], None)
+    if order:
+        # original export order (bundle level/order.json.gz).  The format does
+        # not depend on it, but several import legs resolve duplicate names by
+        # "first/last export wins", so reproducing the order makes a build from
+        # mapsrc behave exactly like a build from the pak.
+        rank = {i_d: n for n, i_d in enumerate(order)}
+        flat.sort(key=lambda t: rank.get(t[0]["id"], len(rank)))
     # the Level export must exist to anchor level-rooted objects
     idx = {o["id"]: i for i, (o, _, _) in enumerate(flat)}
     level_i = next((i for i, (o, _, _) in enumerate(flat) if (o.get("type") or leaf(o["class"])) == "Level"), None)
@@ -444,6 +452,8 @@ def cmd_export(a):
         f.write(json.dumps({"mapsrc_version": 1, "objects": bk["bsp"]}, sort_keys=True, separators=(",", ":")).encode())
     with gzip.GzipFile(os.path.join(B, "level", "nav.json.gz"), "wb", mtime=0) as f:
         f.write(json.dumps({"mapsrc_version": 1, "objects": bk["nav"]}, sort_keys=True, separators=(",", ":")).encode())
+    with gzip.GzipFile(os.path.join(B, "level", "order.json.gz"), "wb", mtime=0) as f:
+        f.write(json.dumps({"mapsrc_version": 1, "ids": g.ids}, separators=(",", ":")).encode())
     # ---- assets
     assets, mats = [], 0
     man = []
@@ -513,7 +523,7 @@ def cmd_export(a):
     scan(bk["map"]); scan(bk["bsp"])
     dump_json({"packages": [{"path": p, "class": c} for p, c in sorted(ext.items())]}, os.path.join(S, "external.json"),
               per_line_key=("packages",))
-    for lv in ("level/bsp.json.gz", "level/nav.json.gz"):
+    for lv in ("level/bsp.json.gz", "level/nav.json.gz", "level/order.json.gz"):
         assets.append({"kind": "level", "file": lv, "in": "bundle", "sha256": sha256_file(os.path.join(B, lv)),
                        "size": os.path.getsize(os.path.join(B, lv))})
     dump_json({"mapsrc_version": 1, "assets": sorted(assets, key=lambda x: x["file"])}, os.path.join(S, "assets.json"),
@@ -558,6 +568,10 @@ def load_buckets(S, B):
     for k in ("bsp", "nav"):
         with gzip.open(os.path.join(B, "level", k + ".json.gz"), "rb") as f:
             bk[k] = json.loads(f.read().decode())["objects"]
+    op = os.path.join(B, "level", "order.json.gz")
+    if os.path.exists(op):
+        with gzip.open(op, "rb") as f:
+            m["$order"] = json.loads(f.read().decode())["ids"]
     return m, bk
 
 def cmd_restore(a):
@@ -569,7 +583,7 @@ def cmd_restore(a):
     m, bk = load_buckets(S, B)
     name = m["name"]
     want = json.load(open(os.path.join(S, "bundle.json")))
-    ex = rebuild_exports(bk, m["package"])
+    ex = rebuild_exports(bk, m["package"], m.get("$order"))
     json.dump(ex, open(os.path.join(a.work, "%s-actors.json" % name), "w"))
     land = json.load(open(os.path.join(S, "landscape.json")))
     lh = {k: v for k, v in land.items() if k not in ("components", "encoding")}
@@ -606,12 +620,14 @@ def cmd_verify(a):
     m, bk = load_buckets(S, B)
     orig = json.load(open(a.actors, encoding="utf-8"))
     p1, c1 = canon(orig)
-    p2, c2 = canon(rebuild_exports(bk, m["package"]))
+    rb = rebuild_exports(bk, m["package"], m.get("$order"))
+    p2, c2 = canon(rb)
+    same_order = [(e.get("Type"), e.get("Name")) for e in orig] == [(e.get("Type"), e.get("Name")) for e in rb]
     bad = [k for k in c1 if c1[k] != c2.get(k)]
     extra = [k for k in c2 if k not in c1]
     ok = not bad and not extra and p1 == p2
-    print("verify %s: original objects=%d rebuilt=%d differing=%d extra=%d -> %s" % (
-        m["name"], len(c1), len(c2), len(bad), len(extra), "LOSSLESS" if ok else "MISMATCH"))
+    print("verify %s: original objects=%d rebuilt=%d differing=%d extra=%d same_order=%s -> %s" % (
+        m["name"], len(c1), len(c2), len(bad), len(extra), same_order, "LOSSLESS" if ok else "MISMATCH"))
     for k in bad[:5]:
         print("  diff", k, json.dumps(c1[k], sort_keys=True)[:200], "| vs |", json.dumps(c2.get(k), sort_keys=True)[:200])
     if a.record:
