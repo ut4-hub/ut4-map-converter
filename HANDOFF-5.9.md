@@ -9,6 +9,7 @@ Branch `fidelity-v4`. State as of 2026-12-24 ~07:10 local.
 |---|---|---|
 | picknode-03 (`pick@192.168.69.3`) | 2 build workers | `bash ut4-map-converter/batch59_worker.sh 1\|2 ...` |
 | picknode-02 (`pick@192.168.69.2`) | client-check loop | `bash batch59_check.sh ...` in `/mnt/nvme/ut4/mapport/batch59check` |
+| picknode-02 | 1 build worker (id 22, `n2` in results) | `bash ut4-map-converter/batch59_worker_remote.sh 22 ...` in `/mnt/nvme/ut4/mapport-w` |
 | this Mac | the coordinator's publish loop (not mine) | runs `publish_ready.sh` and `batch59_mac.sh` every 30 min |
 
 - Do not `docker stop`/`rm` containers named `ut4-*-w1`, `ut4-*-w2` on node3: that kills a map mid-build.
@@ -81,6 +82,44 @@ Dir `/mnt/nvme/ut4/mapport/batch59check/` (script copy, `ut4view.sh`, `view_repo
   and complete but WARN, too dark, or a `PREP-CHECK FAIL`. **failed** = anything else.
 - Manual one-off views: `verify59/viewone.sh <dir> <Map>` (env `STEMX=` for plain-stem paks, `RUNID=`), and
   `verify59/harness/clientview.sh` + `ut4test.sh` (`UT4TEST_MAPURL=/Game/RecoveredMaps/<Map>`) for a bot match.
+
+## Worker on node2
+
+One extra build worker of the same batch. Base dir `/mnt/nvme/ut4/mapport-w` (NOT `/mnt/nvme/ut4/mapport`, which is the
+check loop's): repo clone, `work-mapport/` (from `install_workdir.sh`; the rename rule applies here too), its own
+`mapport_host.env`, its own content tree `Content/` (a copy of node3's), `mapsrc-out/`, `recovered/`, `uehome/`,
+`ue59-scratch/`. Claims, `results.tsv`, logs, check queue and records stay on node3: `batch59_worker_remote.sh` claims by
+`ssh node3 mkdir $B/claims/<Map>`, refreshes `mapsrc-out/<Map>` from node3, builds locally, then copies
+`recovered/<Map>/`, the build log, the leg logs/statuses (`<Map>_*.txt|log`, `_rebake.status`) to the usual node3 paths,
+appends the results line (worker column `n2`), runs `ready_record.py` ON node3, stages the hand-off locally into the same
+share (`/mnt/ut4-ddc` on node2 is a bind mount of the exported directory) and creates `$B/checkq/<Map>`.
+
+    cd /mnt/nvme/ut4/mapport-w && . ./mapport_host.env && rm -f BATCH_STOP
+    nohup nice -n 10 bash ut4-map-converter/batch59_worker_remote.sh 22 pick@192.168.69.3 /mnt/nvme/ut4/mapport n2 \
+      >> work-mapport/batch59/worker22.out 2>&1 < /dev/null &
+
+- **Stop:** `touch /mnt/nvme/ut4/mapport-w/BATCH_STOP` on node2 (finishes its map). node3's `BATCH_STOP` stops it too, so
+  after `restart_workers.sh` on node3 start it again by hand. It reads node3's `list.txt` once at start.
+- **Logs:** node2 `work-mapport/batch59/worker22.out`, `work-mapport/batch59/logs/<Map>.log`, leg logs
+  `work-mapport/<Map>_*`; copies of all of them are on node3 after the map. `owner` in the claim says `n2 ... built on picknode-02`.
+- **Caps:** `--memory 20g --memory-swap 20g --cpus 8 --cpu-shares 256`, worker id 22 (containers `ut4-*-w22`), own bake lock
+  (`work-mapport/batch59/bake.lock` on node2). Lower `MAPPORT_CPUS` in `mapport_host.env` if the check loop slows down.
+- **Engine tree:** `/mnt/nvme/ut4/ue59` on node2 is shared and must not be written. `MAPPORT_UE` is a READ-ONLY bind mount
+  of it (`mapport-w/ue59-ro`), with the same five scratch mounts as node3 on top (three overlays). None of the six mounts
+  survives a reboot: the commands are in `mapport_host.env`. Without the bind mount the worker fails every map at once with
+  `FATAL: --engine ... is not a UE tree` (records `failed`): mount first, then start.
+- **A map built on node2 can only be re-baked on node2**: its editor assets (`Content/RecoveredMaps/<Map>*`) and leg inputs
+  (`work-mapport/<Map>-*`) are there, node3 has only the outputs. Manual rerun on node2: `MAPPORT_WORKER_ID=21` (or 23),
+  `MAPPORT_REBAKE_STEPS=... bash work-mapport/rebake.sh <Map> Linux`, then `rsync -a recovered/<Map>/
+  pick@192.168.69.3:/mnt/nvme/ut4/mapport/recovered/<Map>/`, copy `work-mapport/<Map>_rebake.status` to node3
+  `work-mapport/`, rerun `ready_record.py` on node3, `stage_handoff.sh <Map> /mnt/ut4-ddc/handoff` on node2, touch the
+  checkq file. `finish_map2.sh` on node3 does not work for these maps. To move a map's editor state to node3 instead:
+  rsync node2 `Content/RecoveredMaps/` entries of its `work-mapport/<Map>-closure.txt` (the list `stage_handoff.sh` copies)
+  plus `work-mapport/<Map>[-_]*` to the same paths on node3, while no node3 job is on that map.
+- **Never built on node2:** names in `/mnt/nvme/ut4/mapport-w/batch59_skip.txt` (maps that a node3 queue owns although
+  they have no claim, e.g. worker 8's re-converts).
+- Requeue of a node2 map works as on node3 (`rm -rf $B/claims/<Map>`, append to `list.txt`); whichever host takes it
+  converts it again from mapsrc.
 
 ## Records and publishing
 
@@ -161,7 +200,54 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
 - **Checker:** dark rule on in-map shots only (mean > 0.10, or two shots > 0.40, or one > 0.60); void-only WARN counts
   as PASS; one retry for a client startup crash or shots taken before the first teleport; `acceptdark`.
 
-## State at 2026-12-24 19:10Z (read this first)
+## State at 2026-12-24 19:40Z (read this first)
+
+**Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
+- **Ready (13):** CTF-EyeofRa58, DM-GD57_Korbin, FR-Fort5, CTF-Castle (rebuilt from CTF-181353-Version2.umap: probe 8/8 starts,
+  2/2 flag bases, client PASS), FR-Aquarium, FR-Avast, FR-Aycombohon, FR-Blackstone-UC, FR-CastleTest03, FR-Ashes01 (note: sky
+  stand-in), FR-CelticCavesV14 (accept-dark, reviewed), FR-BrokenStreet (note + `acceptwarn`), FR-Basilica-v2 (0 missing:
+  screenshot fix proven).
+- **node3 rule now: 2 build workers + ONE rerun slot.** Every manual job goes through `work-mapport/takeover/rerunq.sh` (running):
+  append one shell command per line to `takeover/rerun.queue`; log `takeover/rerunq.log`; stop with `touch takeover/RERUNQ_STOP`.
+  Draining from before: `go_mass2` (FR-CanyonWIP4), `go_orbital` (DM-OrbitalDebris rebuild, cooking). Worker 8 ends after
+  FR-8-Ball-v02 and FR-andAction.
+- **Queued in the rerun slot:** `fix_usage_matfix.py` (usage flags on /Game/RecoveredMaps/MatFix materials), then
+  `mat_upgrade.sh <Map>` + `finish_map2.sh <Map> prep,bake,closure,cook,pak` for FR-Aquarium, FR-Canyon_MMT, FR-Aycombohon,
+  FR-BrokenStreet, FR-Blackstone-UC, FR-CastleRush, FR-CastleTest03. Each lands in the check queue; expect the default-material
+  count to drop to 0 (FR-CastleTest03 / FR-CastleRush keep M_City_Statue_Master, a compile failure, cause open).
+- **node2 worker:** a sub-agent is setting one up (own base dir `/mnt/nvme/ut4/mapport-w`, own content-tree copy, claims /
+  results / records / check queue on node3 over ssh, `batch59_worker_remote.sh`, 20 GB no swap, 8 cpus, nice). At 19:35Z it
+  was still copying the content tree and had not started a map. It adds its own section to this file when done; if there is
+  none, check node2 for a half-finished `/mnt/nvme/ut4/mapport-w` and running rsync before starting over.
+- **Default-material fallback (new defect class).** Client log "Material X missing usage flag StaticLighting! Default Material
+  will be used in game": the surface draws as the grey grid. `M_RecoveredPBR` (parent of every opaque stand-in) had no usage
+  flag; fixed on it and on the typed masters (`import_recovered.master_usage`), a recook fixes all instances. FR-Ashes01's
+  "speckled" sky was this grid; with the flag its sky is the map's own cloud texture (0 fallbacks). Counts before the fix:
+  Aquarium 8, Canyon_MMT 13, Blackstone-UC 3, and 1 each on Ashes01, Aycombohon, BrokenStreet, CanyonWIP4, CastleTest03,
+  CastleRush, Korbin, Fort5. Not fixed: stock materials an author used on lightmapped meshes (Korbin: M_Rock_Chunk_RK; would
+  need a flagged copy in the map pak; coordinator to decide) and "Failed to compile Material for platform SF_VULKAN_SM5"
+  (M_City_Statue_Master in two map paks; MiddleTerrain in the client base pak).
+- **Checker changes (loop restarted 19:33Z, results kept):** a default-material line makes a map pending with the material
+  names (allowlist `MATERIAL_FALLBACK_OK`: stock sunglasses, materials inside the client's base pak);
+  `claims/<Map>/acceptwarn` accepts a WARN made only of camera-pose warnings (FR-BrokenStreet). The loop only fetches
+  `-Recovered-` paks: plain-stem maps (found sources) are still checked by hand with `STEMX= viewone.sh`.
+- **Hand-written notes are lost on a re-check** (the checker rewrites the record). After the queued rebakes re-check
+  FR-Ashes01 or FR-BrokenStreet, re-add: Ashes01 `--note "known issue: sky is a stand-in (...)"` (text in
+  `claims/FR-Ashes01/note`); BrokenStreet's comes back by itself through `acceptwarn`.
+- **Recooked ready maps keep stale Mac/Windows paks** until the coordinator's loop cooks them again from the re-staged hand-off.
+- **Brush order:** DM-EKPlayground 0 rays differ (no rebuild). Real-source FR-Blackstone: the stock map file was resaved by a
+  5.x editor (package legacy version -9), so its order cannot be read from the file; re-export it through the fixed export
+  leg (`export_uncooked.sh FR-Blackstone /Game/RestrictedAssets/Maps/WIP/FR-Blackstone`), then rebuild. Test map, low priority.
+- **After `go_orbital`:** node2 `cd verify59 && STEMX= RUNID=v4 bash viewone.sh orbital DM-OrbitalDebris`, then on node3
+  `ready_record.py DM-OrbitalDebris --mapsrc $PWD/mapsrc-src/DM-OrbitalDebris --origin uncooked-source --host pick@192.168.69.3
+  --checked linux --accept-dark "space map, dark as authored; no reference image; reviewed sheet (...)" --note "no reference
+  image; reviewed sheet; author proto materials"` if it loads with 0 missing / 0 unbuilt and the pawn stands (`standone.sh`).
+- **Open, not started:** FR-Canyon_MMT / FR-Flux_UT4 sky cubemap pixels; FR-CaveAssault darkness; second sky map and a
+  glow-heavy map for the stand-in validation (Aquarium = glass/water, Canyon_MMT = emissive master are queued);
+  remove `/Game/RecoveredMaps/_Order/` scratch maps from node3's content tree; skylight hotfix re-checks (FR-CastleRush,
+  DM-Mik14b) when the coordinator says the client is on nightly.
+
+## State at 2026-12-24 19:10Z
 
 Second operator shift. The queue table in the next section still applies (batch workers 1, 2, 8; `go_mass`; check loop).
 
