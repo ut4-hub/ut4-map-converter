@@ -14,7 +14,14 @@ export MAPPORT_EXTRACT
 C=$(git -C "$HERE" rev-parse --short HEAD 2>/dev/null || echo unknown)
 while [ ! -f "$MAPPORT_DATA/WORKER_STOP" ]; do
   mapfile -t NEW < <(find "$MAPPORT_PAKS" -maxdepth 3 -name '*.pak' -mmin +2 2>/dev/null | sort | while read -r p; do
-      m=$(basename "$p"); m=${m%-WindowsNoEditor.pak}; m=${m%.pak}; [ -f "$MAPPORT_EXTRACT/$m/DONE" ] || echo "$p"; done)
+      m=$(basename "$p"); m=${m%-WindowsNoEditor.pak}; m=${m%.pak}; [ -f "$MAPPORT_EXTRACT/$m/DONE" ] && continue
+      # several workers share one queue by a deterministic split on the download id
+      # (the pak's parent dir): MAPPORT_SHARD_MOD=3 MAPPORT_SHARD_KEEP="1 2"
+      if [ -n "${MAPPORT_SHARD_MOD:-}" ]; then
+        id=$(basename "$(dirname "$p")"); case "$id" in ''|*[!0-9]*) id=0;; esac
+        case " ${MAPPORT_SHARD_KEEP:-} " in *" $((id % MAPPORT_SHARD_MOD)) "*) ;; *) continue;; esac
+      fi
+      echo "$p"; done)
   if [ -n "${MAPPORT_MANIFEST:-}" ]; then
     # the manifest decides: only status=ok rows are processed; no manifest yet => wait
     if [ ! -s "$MAPPORT_MANIFEST" ]; then echo "$(date +%FT%T) waiting for $MAPPORT_MANIFEST"; sleep 120; continue; fi

@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# relay_worker.sh   (run on a machine that can ssh to BOTH hosts)
+# Second extraction/export worker on a host that cannot reach the pak store and
+# has little disk: pulls a small batch of paks of ITS shard from the store host,
+# extracts + exports + verifies there, pushes extract/ and mapsrc-out/ back to
+# the store host, then deletes everything local.  Resumable: a crash leaves the
+# batch unprocessed (nothing is marked done on the store host until pushed back).
+#   STORE=pick@192.168.69.1  STORE_DATA=/mnt/nvme/ut4/mapport  STORE_PAKS=/mnt/nvme/ut4/utcc/paks
+#   WORKER=lucaspick@192.168.68.158  WORKER_DATA=/mnt/vms/utcc-relay  WORKER_REPO=/mnt/vms/ut4-map-converter
+#   SHARD_MOD=3 SHARD=0  BATCH=12   stop: touch /tmp/relay_worker.stop
+set -uo pipefail
+: "${STORE:=pick@192.168.69.1}" "${STORE_DATA:=/mnt/nvme/ut4/mapport}" "${STORE_PAKS:=/mnt/nvme/ut4/utcc/paks}"
+: "${WORKER:=lucaspick@192.168.68.158}" "${WORKER_DATA:=/mnt/vms/utcc-relay}" "${WORKER_REPO:=/mnt/vms/ut4-map-converter}"
+: "${SHARD_MOD:=3}" "${SHARD:=0}" "${BATCH:=12}" "${WORKER_LIBZ:=/mnt/vms/work-mapport/libz-ng.so}"
+: "${WORKER_DLL:=/mnt/vms/work-mapport/dumper/publish/umapdump.dll}" "${STORE_MANIFEST:=/mnt/nvme/ut4/utcc/manifest.tsv}"
+S="ssh -o ConnectTimeout=20 -o ServerAliveInterval=30"
+log() { echo "$(date +%FT%T) $*"; }
+while [ ! -f /tmp/relay_worker.stop ]; do
+  $S "$WORKER" true 2>/dev/null || { log "worker host unreachable - retry in 5 min"; sleep 300; continue; }
+  # paks of this shard that the store host has not extracted yet (and are settled + status ok)
+  LIST=$($S "$STORE" "cd $STORE_PAKS && find . -maxdepth 3 -name '*.pak' -mmin +2 | sort | while read -r p; do
+      id=\$(basename \"\$(dirname \"\$p\")\"); case \"\$id\" in ''|*[!0-9]*) continue;; esac
+      [ \$((id % $SHARD_MOD)) -eq $SHARD ] || continue
+      m=\$(basename \"\$p\"); m=\${m%-WindowsNoEditor.pak}; m=\${m%.pak}
+      [ -f $STORE_DATA/extract/\$m/DONE ] || [ -f $STORE_DATA/extract/\$m/RELAY_FAILED ] || echo \"\$p\"; done | head -$BATCH") || { sleep 120; continue; }
+  [ -z "$LIST" ] && { log "nothing to do for shard $SHARD/$SHARD_MOD"; sleep 300; continue; }
+  N=$(echo "$LIST" | wc -l | tr -d ' ')
+  log "batch of $N paks -> worker"
+  $S "$WORKER" "rm -rf $WORKER_DATA && mkdir -p $WORKER_DATA/paks" || continue
+  echo "$LIST" | $S "$STORE" "cd $STORE_PAKS && tar cf - -T - $STORE_MANIFEST 2>/dev/null" | $S "$WORKER" "tar xf - -C $WORKER_DATA/paks" || { log "pull failed"; sleep 60; continue; }
+  $S "$WORKER" "cd $WORKER_DATA && export MAPPORT_DATA=$WORKER_DATA MAPPORT_WORK=$WORKER_DATA/work MAPPORT_PAKS=$WORKER_DATA/paks \
+      MAPPORT_UE=/nonexistent MAPPORT_CONTENT=/nonexistent MAPPORT_UEHOME=/nonexistent \
+      MAPPORT_DUMPER_DLL=$WORKER_DLL ZLIBNG_PATH=$WORKER_LIBZ MAPPORT_DUMPER_MEM=5g MAPPORT_DUMPER_CPUS=3 MAPPORT_EXTRACT=$WORKER_DATA/extract && mkdir -p work && \
+      MAN=\$(find paks -name manifest.tsv | head -1) && PAKS=\$(find paks -name '*.pak' | sort) && \
+      OKP=\$(python3 $WORKER_REPO/manifest_tsv.py filter \"\$MAN\" \$PAKS) && \
+      nice -n 15 bash $WORKER_REPO/extract_batch.sh -j 2 \$OKP | grep -E '^(OK|FAIL)'; \
+      nice -n 15 python3 $WORKER_REPO/mapsrc_batch.py extract mapsrc-out --manifest \"\$MAN\" --commit \$(git -C $WORKER_REPO rev-parse --short HEAD) | tail -2" 2>&1 | sed 's/^/   /'
+  # push results back; a map without DONE is marked so the store does not hand it out forever
+  $S "$WORKER" "cd $WORKER_DATA && for d in extract/*/; do [ -f \$d/DONE ] || touch \$d/RELAY_FAILED; done; tar cf - extract mapsrc-out 2>/dev/null" | $S "$STORE" "tar xf - -C $STORE_DATA" \
+    && log "pushed back: $($S "$WORKER" "ls $WORKER_DATA/extract | wc -l") maps" || { log "push-back failed - batch will be redone"; }
+  $S "$WORKER" "rm -rf $WORKER_DATA"
+done
+log "stop file seen - exiting"
