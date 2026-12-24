@@ -421,6 +421,19 @@ EAL = unreal.EditorAssetLibrary
 MAT_FILES = {}                       # manifest material target -> its JSON (filled before the manifest loop; parents are built first)
 _mat_done = set(); _mat_stack = []
 
+def present(pkg):
+    """does_asset_exist, plus the case the asset registry misses: the content tree has both /Game/Maps and /Game/maps, the
+    registry's names are case-blind, and an asset under /Game/maps/... reads as absent although its file is there (FR-D-Day-v3:
+    the upgrade then could not replace two stand-ins, "already exists in package").  The file check keeps this quiet for
+    assets that really are absent."""
+    if exists(pkg): return True
+    try:
+        if pkg.startswith("/Game/") and os.path.exists(os.path.join(unreal.Paths.project_content_dir(), pkg[6:] + ".uasset")):
+            return unreal.load_asset(pkg) is not None
+    except Exception:
+        pass
+    return False
+
 def game_path(op):
     """dump object path -> package path ('UnrealTournament/Content/A/B.0' and '/Game/A/B.B' -> '/Game/A/B')"""
     op = str(op or "").strip()
@@ -489,7 +502,7 @@ def make_instance(target, j):
         return False
     if par in MAT_FILES and par not in _mat_done and par not in _mat_stack:      # a recovered parent is built first
         make_material(par, MAT_FILES[par])
-    if not exists(par):
+    if not present(par):
         m("mat INSTANCE-FALLBACK %s parent=%s is not in the tree -> stand-in" % (target, par)); return False
     pa = unreal.load_asset(par)
     if pa is None or not isinstance(pa, unreal.MaterialInterface):
@@ -537,7 +550,7 @@ def make_instance(target, j):
             notes.append("texture parameter %s is not in the parent" % n); continue
         if not tp:
             continue                                                         # recorded as empty: the parent's default stays
-        tex = unreal.load_asset(tp) if exists(tp) else None
+        tex = unreal.load_asset(tp) if present(tp) else None
         if tex is None or not isinstance(tex, unreal.Texture):
             notes.append("texture %s=%s missing (parent default kept)" % (n, tp)); continue
         try:
@@ -552,7 +565,7 @@ def make_instance(target, j):
         named = set(_pname(e).lower() for e in P.get("TextureParameterValues") or [])
         nrm = classify_textures(tps)[1] if tps else None
         for pname, tp in (("BaseColor", col), ("Normal", nrm)):
-            if not tp or pname.lower() not in tn or pname.lower() in named or not exists(tp): continue
+            if not tp or pname.lower() not in tn or pname.lower() in named or not present(tp): continue
             tex = unreal.load_asset(tp)
             if tex is None or not isinstance(tex, unreal.Texture): continue
             try:
@@ -596,7 +609,7 @@ def make_instance(target, j):
             static_skipped += 1; notes.append("static switch %s: %s" % (n, str(ex)[:60]))
     static_skipped += len([e for e in (sp.get("StaticComponentMaskParameters") or []) if e.get("bOverride", True)])   # no Python setter
     pm = game_path((P.get("PhysMaterial") or {}).get("ObjectPath"))
-    if pm and exists(pm):
+    if pm and present(pm):
         try: mic.set_editor_property("phys_material", unreal.load_asset(pm))
         except Exception: pass
     try:
@@ -627,7 +640,7 @@ def make_material(target, json_file=None):
         _mat_stack.pop()
 
 def _make_material(target, json_file=None):
-    if exists(target):
+    if exists(target) or (MAT_UPGRADE and present(target)):
         if not (MAT_UPGRADE and json_file and is_our_substitute(target)):
             m("mat exists (kept) %s" % target); return
         ue.assets.delete_asset(target)
@@ -653,7 +666,7 @@ def _make_material(target, json_file=None):
             if make_instance(target, j): return
         except Exception as ex:
             m("mat INSTANCE failed %s: %r -> stand-in" % (target, ex))
-        if exists(target): ue.assets.delete_asset(target)
+        if present(target): ue.assets.delete_asset(target)
     if j and MAT_TYPED and j.get("type") == "Material":
         kind = master_kind((j.get("properties") or {}).get("Properties"))
         if kind != "pbr":                       # opaque lit materials keep the stand-in they always had
