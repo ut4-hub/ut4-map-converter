@@ -16,7 +16,20 @@ BH="$1"; BD="$2"; C="$3"; PREV="${4:-}"; HERE="$(cd "$(dirname "$0")" && pwd)"; 
 # an editor-only modeling-tools plugin material behind the engine's debug-line material; no visible effect in game
 KNOWN_GAPS="${KNOWN_GAPS:-/MeshModelingToolsetExp/Materials/GetDisplacementVectorForDepthBias}"
 Q="$BD/work-mapport/batch59/checkq"; RES="$OUT/results.tsv"; [ -f "$RES" ] || printf 'map\tverdict\tloaded\tmissing\tunbuilt\tdark_max\tdark_mean\tstatus\tchecked_utc\n' > "$RES"
+# The client under test is the PUBLISHED one (what players get), kept current: CLIENT_SYNC_CMD (the installer's sync
+# against the client dir) runs between checks when the last sync is older than CLIENT_SYNC_S; every result line and
+# record note carries the client's hash (sha256 of its executable, 12 hex), so a verdict names the build it judged.
+client_hash() { f=$(find "$C/UnrealTournament/Binaries/Linux" -maxdepth 1 -type f -size +1M 2>/dev/null | sort | head -1); x=$([ -n "$f" ] && sha256sum "$f" | cut -c1-12 || echo unknown); mf="$C/../.installed-manifest.tsv"; [ -f "$mf" ] && echo "exe:$x/manifest:$(sha256sum "$mf" | cut -c1-12)" || echo "exe:$x"; }
+client_sync() {
+  [ -n "${CLIENT_SYNC_CMD:-}" ] || return 0
+  now=$(date +%s); last=$(cat "$OUT/.client_sync" 2>/dev/null || echo 0)
+  [ $((now - last)) -ge "${CLIENT_SYNC_S:-3600}" ] || return 0
+  before=$(client_hash)
+  if bash -c "$CLIENT_SYNC_CMD" > "$OUT/client_sync.log" 2>&1 < /dev/null; then echo "$now" > "$OUT/.client_sync"; else echo "$(date -u +%FT%TZ) client sync FAILED (see client_sync.log); checking with the client as it is" >> "$OUT/client_sync.history"; fi
+  after=$(client_hash); [ "$before" = "$after" ] || echo "$(date -u +%FT%TZ) client $before -> $after" >> "$OUT/client_sync.history"
+}
 while [ ! -f "$OUT/CHECK_STOP" ]; do
+  client_sync; CH=$(client_hash)
   M=$(ssh -n "$BH" "ls -tr $Q 2>/dev/null | head -1")
   if [ -z "$M" ]; then sleep 60; continue; fi
   mkdir -p "$OUT/$M"; cd "$OUT/$M"
@@ -77,13 +90,13 @@ sys.exit(0 if all(not x.get('problems') and all(w.startswith('camera ended') for
   ad=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/acceptdark 2>/dev/null" | tr -d "'" | head -1 | cut -c1-300); adflag="--accept-dark none"
   if [ "$dark" = DARK ] && [ -n "$ad" ]; then adflag="--accept-dark '$ad (dark share max/mean $dmax/$dmean)'"; dark=ok; [ "$V" = WARN ] && [ "${vout:-}" = darkonly ] && V=PASS; fi
   [ "${gap:-0}" -gt 0 ] && bwgap="; known client gap: editor plugin material (not in the base pak, no effect in game)" || bwgap=""
-  note="ut4view ${V:-none}, missing=$miss, unbuilt=$unb, dark max/mean=$dmax/$dmean${bw:+; build: $bw}$bwgap; report $(hostname):$PWD/view/v1/$M/report.html"
+  note="ut4view ${V:-none}, missing=$miss, unbuilt=$unb, dark max/mean=$dmax/$dmean${bw:+; build: $bw}$bwgap; client $CH; report $(hostname):$PWD/view/v1/$M/report.html"
   if [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && { [ "$dark" != ok ] || [ -n "$bw" ]; }; then st=pending; flag="--checked linux --hold 'needs a look (too dark or a build-time finding): $note'"
-  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; nt="${bwgap:+known client gap: editor plugin material}"; nt="$nt${awnote:+${nt:+; }$awnote}"; nt="$nt${stockgap:+${nt:+; }$stockgap}"; flag="--checked linux $adflag${nt:+ --note '$nt'}"
+  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; nt="${bwgap:+known client gap: editor plugin material}"; nt="$nt${awnote:+${nt:+; }$awnote}"; nt="$nt${stockgap:+${nt:+; }$stockgap}"; nt="$nt${nt:+; }checked with client $CH"; flag="--checked linux $adflag${nt:+ --note '$nt'}"
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = WARN ]; then st=pending; flag="--checked linux --hold '$note'"
   else st=failed; flag="--fail 'client check: $note'"; fi
   ssh -n "$BH" "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc \$PWD/mapsrc-out/$M --host $BH $flag >/dev/null && rm -f $Q/$M"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unb" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" >> "$RES"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unb" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" "$CH" >> "$RES"
   rm -f "$M-Recovered-LinuxNoEditor.pak"; rm -rf view/v1/$M/paks view/v1/$M/saved view/v1/$M/esaved view/v1/$M/home 2>/dev/null
   cd "$OUT"
 done
