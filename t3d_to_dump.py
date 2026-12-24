@@ -293,10 +293,39 @@ def to_exports(pkg, objs, level, surfaces):
         ex.append(e)
     return ex, stats
 
+def level_order(text, order_file):
+    """The T3D exporter writes the level's actors grouped by class and by name, not in Level->Actors order - which
+    is the CSG order of the brushes.  editor_export_t3d.py records the real order beside the T3D; the top-level
+    actor blocks are put back into it here (actors it does not name keep their relative order, after the others)."""
+    if not os.path.exists(order_file):
+        return text
+    rank = {n: i for i, n in enumerate(json.load(open(order_file))) if n}
+    lines = text.split("\n"); head = []; blocks = []; tail = []; cur = None; ind = None
+    for ln in lines:
+        st = ln.lstrip(" "); sp = len(ln) - len(st)
+        if cur is None:
+            if st.startswith("Begin Actor ") and (ind is None or sp == ind):
+                ind = sp; cur = [ln]
+            else:
+                (tail if blocks else head).append(ln)
+        else:
+            cur.append(ln)
+            if sp == ind and st.rstrip("\r").strip() == "End Actor":
+                blocks.append(cur); cur = None
+    if cur: blocks.append(cur)
+    def name(b):
+        m_ = re.search(r" Name=(\"[^\"]*\"|\S+)", b[0]); return m_.group(1).strip('"') if m_ else ""
+    old = [name(b) for b in blocks]
+    blocks.sort(key=lambda b: rank.get(name(b), 1 << 30))
+    print("t3d level order: %d actor blocks, %d named by the level, %d moved" % (
+        len(blocks), sum(1 for b in blocks if name(b) in rank), sum(1 for x, b in zip(old, blocks) if x != name(b))))
+    return "\n".join(head + [ln for b in blocks for ln in b] + tail)
+
 def main():
     src, out = sys.argv[1], sys.argv[2]
     raw = open(src, "rb").read()
     text = raw.decode("utf-16") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else raw.decode("utf-8", "replace")
+    text = level_order(text, src + ".order.json")
     pkg, objs, level, surfaces = parse_t3d(text)
     if not pkg:
         sys.exit("FATAL: no 'Begin Map Name=' in " + src)

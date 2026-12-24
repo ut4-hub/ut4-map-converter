@@ -32,4 +32,13 @@ if not os.path.exists(OUT):
     ok = unreal.Exporter.run_asset_export_task(task)
     m("export task ok=%s" % ok)
 m("t3d bytes=%d" % (os.path.getsize(OUT) if os.path.exists(OUT) else -1))
+# The exporter walks the level's inner objects (grouped by class, by name), not Level->Actors.  That array is the CSG
+# order of the brushes, so it is written beside the T3D and t3d_to_dump.py puts the actor blocks back into it.
+try:
+    import json
+    order = [a.get_name() for a in ue.actors().get_all_level_actors()]
+    json.dump(order, open(OUT + ".order.json", "w"))
+    m("level order: %d actors" % len(order))
+except Exception as ex:
+    m("level order FAILED %r" % ex)
 m("done")

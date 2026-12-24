@@ -239,6 +239,17 @@ def rebuild_exports(buckets, pkg, order=None):
         # mapsrc behave exactly like a build from the pak.
         rank = {i_d: n for n, i_d in enumerate(order)}
         flat.sort(key=lambda t: rank.get(t[0]["id"], len(rank)))
+    # map.json lists the level's actors in LEVEL ORDER (Level->Actors: the CSG order of the brushes).  The export-order
+    # hint must not override it: the actors keep the slots the hint gave to actors, in map.json's sequence.  For a
+    # mapsrc exported from a pak both orders agree and nothing moves.
+    seq = [o["id"] for o in buckets.get("map", []) if "$owner" not in o and o.get("$root", "level") == "level"
+           and (o.get("type") or leaf(o["class"])) != "Level"]
+    want = set(seq)
+    slots = [i for i, (o, outer_id, root) in enumerate(flat) if outer_id is None and root == "level" and o["id"] in want]
+    if len(slots) == len(seq):
+        by_id = {flat[i][0]["id"]: flat[i] for i in slots}
+        for i, rid in zip(slots, seq):
+            flat[i] = by_id[rid]
     # the Level export must exist to anchor level-rooted objects
     idx = {o["id"]: i for i, (o, _, _) in enumerate(flat)}
     level_i = next((i for i, (o, _, _) in enumerate(flat) if (o.get("type") or leaf(o["class"])) == "Level"), None)
