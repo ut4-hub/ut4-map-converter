@@ -93,6 +93,7 @@ if MIN_Z is None:
     MIN_Z = _bmz - 100.0
 surfs = wm["Surfs"]
 by_mat = {}     # material path -> list of polys [(pos, uv), ...]
+PLANE_N = {}    # id(poly) -> the node plane normal = the vertex normal every corner of the face gets
 FACING = {}     # id(poly) -> Newell normal . plane normal (>0: stored order is counter-clockwise seen from the front)
 # MAPPORT_BSP_TWOSIDED=1 restores the old behaviour (every face emitted with both
 # windings).  That was a workaround for "inconsistent winding", but measured on
@@ -121,6 +122,7 @@ for nd in wm["Nodes"]:
             nx += (a[1] - b[1]) * (a[2] + b[2]); ny += (a[2] - b[2]) * (a[0] + b[0]); nz += (a[0] - b[0]) * (a[1] + b[1])
         facing = nx * pl.get("X", 0.0) + ny * pl.get("Y", 0.0) + nz * pl.get("Z", 0.0)
         FACING[id(poly)] = facing
+        PLANE_N[id(poly)] = (pl.get("X", 0.0), pl.get("Y", 0.0), pl.get("Z", 0.0))
         if max(p[0][2] for p in poly) < MIN_Z:
             dropped += 1
         else:
@@ -224,6 +226,16 @@ def build_bucket_mesh(name, polys):
                 tri = []
                 for (vid, uv) in order:
                     vi = desc.create_vertex_instance(vid)
+                    # Explicit vertex normal.  Without it the built mesh has ZERO-LENGTH
+                    # normals (measured: 10659 of 10659 triangles): Lightmass then computes
+                    # N.L = 0 for every light and the whole shell bakes black.
+                    pn = PLANE_N.get(id(poly))
+                    if pn and (pn[0] or pn[1] or pn[2]):
+                        sgn = -1.0 if (TWOSIDED and order is orders[0] and len(orders) == 2) else 1.0
+                        try:
+                            desc.set_vertex_instance_normal(vi, unreal.Vector(sgn * pn[0], sgn * pn[1], sgn * pn[2]))
+                        except Exception:
+                            pass
                     try:
                         desc.set_vertex_instance_uv(vi, unreal.Vector2D(uv[0], uv[1]), 0)
                     except Exception:

@@ -42,7 +42,7 @@ def res_for(mesh):
     r = 64 if d < 1000 else 128 if d < 3000 else 256 if d < 8000 else 512 if d < 20000 else 1024
     return min(r, MAXRES)
 
-seen, fixed, kept, hidden, nouv = set(), 0, 0, 0, 0
+seen, fixed, kept, hidden, nouv, zeron = set(), 0, 0, 0, 0, 0
 lo = [1e18, 1e18, 1e18]; hi = [-1e18, -1e18, -1e18]; nb = 0
 for a in actors:
     for c in a.get_components_by_class(unreal.StaticMeshComponent):
@@ -72,6 +72,13 @@ for a in actors:
             continue
         seen.add(p)
         try:
+            nfix = ue.fix_zero_normals(mesh)
+            if nfix:
+                zeron += 1; ue.assets.save_asset(p.split(".")[0], False)
+                m("normals %s: %d corners had zero-length normals -> face normals" % (p.rsplit(".", 1)[-1], nfix))
+        except Exception as ex:
+            m("normal check failed %s %r" % (p, ex))
+        try:
             nuv = sms.get_num_uv_channels(mesh, 0)
             lci = mesh.get_editor_property("light_map_coordinate_index")
             bs = sms.get_lod_build_settings(mesh, 0)
@@ -95,7 +102,7 @@ for a in actors:
         except Exception as ex:
             nouv += 1
             m("lightmap-uv fail %s %r" % (p, ex))
-m("recovered meshes: lightmap UVs generated=%d kept_authored=%d hidden_noshadow=%d FAILED_no_uv=%d" % (fixed, kept, hidden, nouv))
+m("recovered meshes: lightmap UVs generated=%d kept_authored=%d hidden_noshadow=%d FAILED_no_uv=%d zero_normal_meshes_fixed=%d" % (fixed, kept, hidden, nouv, zeron))
 
 try:
     ws = world.get_world_settings()

@@ -89,6 +89,39 @@ def static_mesh_lib():
     except Exception:
         return unreal.EditorStaticMeshLibrary
 
+def fix_zero_normals(sm):
+    """Converter-built meshes whose description never got normals end up with
+    ZERO-LENGTH vertex normals: they rasterise, but Lightmass shades with
+    N.L = 0 and bakes them black.  Give every such corner its triangle's
+    face normal (engine convention: (b-c) x (a-c)).  Returns the number of
+    corners fixed; rebuilds the mesh only when something changed."""
+    d = sm.get_static_mesh_description(0)
+    nt = d.get_triangle_count(); t = 0; seen = 0; fixed = 0
+    while seen < nt and t < nt * 4 + 16:
+        tid = unreal.TriangleID(t); t += 1
+        if not d.is_triangle_valid(tid):
+            continue
+        seen += 1
+        vis = list(d.get_triangle_vertex_instances(tid))
+        bad = []
+        for vi in vis:
+            n = d.get_vertex_instance_normal(vi)
+            if n.x * n.x + n.y * n.y + n.z * n.z < 0.25:
+                bad.append(vi)
+        if not bad:
+            continue
+        a, b, c = [d.get_vertex_position(d.get_vertex_instance_vertex(vi)) for vi in vis]
+        ux, uy, uz = b.x - c.x, b.y - c.y, b.z - c.z; vx, vy, vz = a.x - c.x, a.y - c.y, a.z - c.z
+        nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+        ln = (nx * nx + ny * ny + nz * nz) ** 0.5
+        if ln < 1e-9:
+            continue
+        for vi in bad:
+            d.set_vertex_instance_normal(vi, unreal.Vector(nx / ln, ny / ln, nz / ln)); fixed += 1
+    if fixed:
+        sm.build_from_static_mesh_descriptions([d])
+    return fixed
+
 def author_lightmap_uvs(sm, res, pad=2):
     """Give a converter-built static mesh a real lightmap UV channel (index 1).
     The engine generator cannot do it for these meshes (no source model; see
