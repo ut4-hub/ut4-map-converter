@@ -59,10 +59,13 @@ PY
   # a material the game replaced by the default material (e.g. "missing usage flag StaticLighting! Default Material will
   # be used in game", or "Failed to compile Material for platform ..."): the surface renders as the grey grid.  A finding
   # unless allowlisted (a stock accessory material; materials of the client's own base pak are the client's to fix).
-  dm=$(grep -a "Default Material will be used" "$L" 2>/dev/null | grep -a -v -E "${MATERIAL_FALLBACK_OK:-/CustomAccessories/Materials/M_Sunglasses|Paks/UnrealTournament-[A-Za-z]+\.pak/|/M_City_Statue_Master\.uasset}" | sed -E 's/.*Material ([^ ]+)\.[^ .]+ missing.*/\1/; s/.*\/([^\/]+)\.uasset: Failed to compile.*/\1(compile failed)/; s#.*/##' | sort -u | tr '\n' ' ' | tr -d "'" | cut -c1-200)
+  # a STOCK material (base-game content shipped in the map pak, not under a map folder) that fails to compile on 5.9
+  STOCK_NOCOMPILE='Content/RestrictedAssets/(Epic|Environments|Effects|Weapons|Proto|Tutorials?|UI|Pickups|Character)/[^ ]*\.uasset: Failed to compile'
+  dm=$(grep -a "Default Material will be used" "$L" 2>/dev/null | grep -a -v -E "${MATERIAL_FALLBACK_OK:-/CustomAccessories/Materials/M_Sunglasses|Paks/UnrealTournament-[A-Za-z]+\.pak/|$STOCK_NOCOMPILE}" | sed -E 's/.*Material ([^ ]+)\.[^ .]+ missing.*/\1/; s/.*\/([^\/]+)\.uasset: Failed to compile.*/\1(compile failed)/; s#.*/##' | sort -u | tr '\n' ' ' | tr -d "'" | cut -c1-200)
   [ -n "$dm" ] && bw="${bw:+$bw; }default material used in game for: $dm"
   # allowlisted WITH a note: a stock material that does not compile on 5.9 (cosmetic; on the 5.9.1 list)
-  stockgap=""; grep -a "Default Material will be used" "$L" 2>/dev/null | grep -a -q "/M_City_Statue_Master\.uasset" && stockgap="stock Infiltrator statue material does not compile on 5.9 and draws as the default material (5.9.1)"
+  sg=$(grep -a "Default Material will be used" "$L" 2>/dev/null | grep -a -E "$STOCK_NOCOMPILE" | sed -E 's/.*\/([^\/]+)\.uasset: Failed to compile.*/\1/' | sort -u | tr '\n' ' ' | tr -d "'" | cut -c1-160)
+  stockgap=""; [ -n "$sg" ] && stockgap="stock material(s) that do not compile on 5.9 draw as the default material (5.9.1): $sg"
   # reviewed acceptance of a WARN that consists only of camera-pose warnings (claims/<Map>/acceptwarn holds the reason),
   # e.g. FR-BrokenStreet: the first shot is taken before the player has a pawn; spawn verified by hand
   aw=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/acceptwarn 2>/dev/null" | tr -d "'" | head -1 | cut -c1-200); awnote=""
