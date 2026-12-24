@@ -163,6 +163,22 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
 
 ## Open items
 
+- **BSP collision engine fix (for 5.9.1).** Every BSP body setup that `UModelComponent::InvalidateCollisionData()`
+  touches (a lighting build rebuilds BSP) gets the same `BodySetupGuid`, and `UModelComponent` has no mesh id, so a
+  level's BSP components share one physics DDC key; at 16384+ BSP vertices they all load the first component's
+  collision (players fall through: DM-DeckTest, DM-Mik14b, DM-OrbitalDebris, real-source FR-Blackstone). Workaround
+  in place: `mapport_env.sh` adds `-ini:Engine:[ConsoleVariables]:p.BodySetupSkipDDCThreshold=2000000000` to every
+  editor/bake/cook leg, and `bsp_collision_probe.py` runs after each bake (`BSP-PROBE OK|FAIL|NA ...`; FAIL writes
+  `BAKE-CHECK FAIL` -> pending). The patch is `tools/batch59/bsp-bodysetup-guid.patch` (-p1 against the 5.9 tree,
+  only `ModelComponent.cpp`, dry-run applies, NOT compiled, NOT tested). Test plan after an editor rebuild: bake
+  DM-DeckTest against the shared DDC WITHOUT the cvar, run the probe, expect `OK starts=13/13 grid=576/576 dup=0`.
+  Maps already carrying the shared GUID keep it until their BSP is rebuilt, so keep the cvar until they are rebaked.
+  Purging the shared DDC does not help.
+- **Other constant mesh ids (not checked).** `USkeletalMesh` returns a constant mesh id; whether any other collision
+  provider shares a physics DDC key the same way was not looked at.
+- **Own-path meshes, importer.** `import_recovered.build_mesh` still writes one UV channel and no lightmap settings;
+  `mesh_uv_restore.py` (rebake prep step) repairs the assets afterwards from the bundle's mesh JSON, and prep rebuilds
+  their normals. Moving that into the importer would save the second pass.
 - **FR-BrokenStreet**: pending, players cannot spawn at the team starts (client log: `SpawnActor failed because of
   collision at the spawn location` for UTTeamPlayerStart8; the starts are at the dumped positions, so something
   solid fills the spawn rooms). Symptom in a check: the first shots stay on the spectator camera ("camera ended N uu
