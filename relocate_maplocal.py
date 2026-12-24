@@ -134,10 +134,24 @@ try:
 except Exception as ex:
     m("dump scan for map-local folders failed %r" % ex)
 srcs = []
+_content = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())
+def _on_disk(game_dir):
+    """Packages of a folder, read from DISK: in a commandlet the asset registry has not scanned
+    these folders (list_assets returned 0 for a folder whose assets load fine)."""
+    rel = game_dir[len("/Game/"):]; base = os.path.join(_content, rel); found = []
+    if not os.path.isdir(base):                       # spelling on disk may differ from the reference's
+        for cand in (os.listdir(_content) if os.path.isdir(_content) else []):
+            if cand.lower() == rel.split("/")[0].lower():
+                base = os.path.join(_content, cand, *rel.split("/")[1:]); break
+    for root, _dirs, files in os.walk(base):
+        for f in sorted(files):
+            if f.endswith(".uasset"):
+                found.append("/Game/" + os.path.relpath(os.path.join(root, f[:-7]), _content).replace(os.sep, "/"))
+    return found
 for _d in local_dirs:
     try:
-        for ap in EAL.list_assets(_d, recursive=True, include_folder=False):
-            p = str(ap).split(".")[0]
+        _listed = [str(ap).split(".")[0] for ap in EAL.list_assets(_d, recursive=True, include_folder=False)]
+        for p in sorted(set(_listed) | set(_on_disk(_d))):
             if p.rsplit("/", 1)[-1] == MAP_SHORT:
                 continue   # skip the map package itself
             try:
