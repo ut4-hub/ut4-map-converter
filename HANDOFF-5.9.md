@@ -161,57 +161,94 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
 - **Checker:** dark rule on in-map shots only (mean > 0.10, or two shots > 0.40, or one > 0.60); void-only WARN counts
   as PASS; one retry for a client startup crash or shots taken before the first teleport; `acceptdark`.
 
-## State at 2026-12-24 18:35Z (read this first)
+## State at 2026-12-24 19:10Z (read this first)
 
-Second operator shift. The table of queues in the next section still applies; changes since then:
+Second operator shift. The queue table in the next section still applies (batch workers 1, 2, 8; `go_mass`; check loop).
 
-- **Finished:** `go_reloc` (FR-8-Ball-v02: 15 missing -> 1), `go_mass` item FR-AlphainSpain (pending 0.52/0.14, unchanged by the mesh
-  rebake). `go_mass` continues with FR-Blackstone-UC, FR-Ashes01, FR-BrokenStreet, FR-Aycombohon; `go_mass2` waits for it.
-- **Mine, running:** `go_castle2.sh` (id 6): CTF-Castle `prep,bake,nav,closure,cook,pak` with the plain pak stem, log
-  `$O/finish_CTF-Castle.log`, stop by killing its `finish_map3.sh` PID. Ad-hoc editor runs use worker id 4 and write to
-  `work-mapport/takeover/` (probes `liv_probe.py`, `spawn_probe.py`, copies of `cal_lights.py`).
-- **w8 list:** FR-andAction (running, converted before the screenshot fix), FR-Basilica-v2, then FR-8-Ball-v02 (appended for a
-  re-convert). FR-andAction needs one more re-convert after this one: `rm -rf $B/claims/FR-andAction; echo FR-andAction >> $B/list_w8.txt`
-  once w8 has finished it.
+**Running / queued (node3 unless noted)**
+- `go_mass`: FR-BrokenStreet (bake), then FR-Aycombohon; `go_mass2` (FR-CanyonWIP4) waits for it.
+- **Mine:** `go_castle3.sh` (id 6): CTF-Castle rebuild from the new source, `$O/src_CTF-Castle.log` then `$O/finish_CTF-Castle.log`
+  (stop: kill its `build_from_mapsrc.sh` / `finish_map3.sh` PID). `takeover/order_check.sh` loop (id 4): DM-OrbitalDebris, then
+  DM-EKPlayground, output `work-mapport/takeover/order_check.out`.
+- **w8 list:** FR-Basilica-v2 (running, first build with the screenshot fix), FR-8-Ball-v02, FR-andAction (both re-converts for
+  the same fix).
+- Ad-hoc editor runs use worker id 4 (3 for the Castle export) and write to `work-mapport/takeover/`: `liv_probe.py`,
+  `spawn_probe.py` (ticking editor), `ppv_probe.py`, `bsp_sig.py` + `sig_cmp.py`, `order_check.sh`, a `cal_lights.py` copy that
+  also prints the sky light's cubemap. Only `MAPPORT_*` variables reach the editor container.
 - **node2 helpers** (`verify59/`): `standone.sh <dir> <Map>` logs the pawn pose 8 times before ut4view turns gravity off (its
-  verdict is not valid: the extra BugIt lines shift the analyzer's pairing; use it for the pose lines only);
-  `viewx.sh <dir> <Map>` is viewone with `X="frame:cmd,..."` extra console commands and prints per-shot dark share.
-  Do not wait with `pgrep -f "viewx.s[h]"` inside a `bash -c` whose text also names `viewx.sh`: it matches itself.
+  verdict is not valid: the extra BugIt lines shift the analyzer's pairing; use the pose lines only); `viewx.sh <dir> <Map>` is
+  viewone with `X="frame:cmd,..."` and prints per-shot dark share. Do not wait with `pgrep -f "viewx.s[h]"` inside a `bash -c`
+  whose text also names `viewx.sh`: it matches itself. Someone else runs `ut4view-new-*` containers there (client hotfix tests).
+- A stale container `ut4-rebake-loop-w2` (FR-CanyonWIP4's nav leg, hung in editor exit since 16:27Z) is still up; worker 2's
+  next rebake nav leg removes it. `run_editor_mainloop.sh` removes a timed-out container under the name without the worker suffix.
 
-Proven this shift:
-- **Collision cvar:** DM-Mik14b and DM-OrbitalDebris recooks: the pawn stands at a start under gravity (same pose in 4 samples
-  over 10 s). The probe only runs with a bake step; these recooks had none.
-- **Relocation:** FR-8-Ball-v02 15 -> 1 missing. The last one is the level summary screenshot: `import_gameplay.py` compared
-  `/Game/Maps/` case-sensitively; fixed (eb99472). Proof pending on FR-Basilica-v2 (w8) and the FR-8-Ball-v02 re-convert.
+**Decisions from the coordinator this shift**
+- Skylight: client hotfix (post-load recapture), no cubemap baking in the converter. Re-check FR-CastleRush and DM-Mik14b when
+  the coordinator says the new client is on nightly.
+- FR-AlphainSpain: pending under the normal rule, no accept-dark. Author-UV restore stays in.
+- CTF-Castle: use the most complete version without DESTROY brushes (done, below). Start lift on FR-BrokenStreet is fine.
+- CSG order fix: go; changed mapsrc text is published by the coordinator's loop.
+
+**Proven this shift**
+- **Collision cvar:** DM-Mik14b and DM-OrbitalDebris: the pawn stands at a start under gravity (same pose in 4 samples over 10 s).
+- **Relocation:** FR-8-Ball-v02 15 -> 1 missing; the last one is the level summary screenshot (`import_gameplay.py` compared
+  `/Game/Maps/` case-sensitively, eb99472). FR-Basilica-v2's rebuild logs `screenshot restored: /Game/RecoveredMaps/SS_...`;
+  the client check is the final proof.
 - **"Importance bounds radius 0.0" is not a defect.** `FStaticLightingSystem::GetImportanceBounds` zeroes the reported radius
-  when the volume's sphere is larger than the scene's (CTF-Castle 14177 > 10933, DM-Mik14b 10462 > 7348) or centred outside
-  it. The volumes are intact after load (`liv_probe.py`). Prep now logs `LIV-BOUNDS radius=`, and rebake fails the bake check
-  only when the volume is not larger than the scene (be421a2). `MAPPORT_LIV_REPLACE` is not needed. Proof: `go_castle2`.
-- **FR-Blackstone `FINISH FAILED rc=0`:** `recovered/FR-Blackstone/viewpoints.json` was missing (only `build_from_mapsrc.sh`
-  writes it). Generated with `viewpoints.py`; record refreshed.
-- **Author-source pak stem:** CTF-Castle, DM-Mik14b, DM-OrbitalDebris, DM-EKPlayground were packed as `-Recovered-`. Repack with
-  `MAPPORT_PAK_PLAIN=1 MAPPORT_REBAKE_STEPS=pak bash rebake.sh <Map> Linux` (rebake removes the other stem), view with
-  `STEMX= viewone.sh`. Done: DM-OrbitalDebris; CTF-Castle through `go_castle2` (`finish_map3.sh` = `tools/batch59/finish_map2.sh`
-  with `FINISH_PLAIN=1`). To do: DM-Mik14b, DM-EKPlayground.
-- **Checker pattern on the found sources is the authors' own:** their brush polys name `/Engine/EngineMaterials/WorldGridMaterial`
-  (or none); the cooked maps import only that; no material fallback lines in the client log.
+  when the volume's sphere is larger than the scene's or centred outside it. Prep logs `LIV-BOUNDS radius=`, rebake fails the
+  bake check only when the volume is not larger than the scene (be421a2; CTF-Castle rerun clean). `MAPPORT_LIV_REPLACE` is not needed.
+- **FR-Blackstone `FINISH FAILED rc=0`:** `viewpoints.json` was missing (only `build_from_mapsrc.sh` writes it); generated.
+- **Author-source pak stem:** the four found sources were packed as `-Recovered-`; now plain (`MAPPORT_PAK_PLAIN=1
+  MAPPORT_REBAKE_STEPS=pak bash rebake.sh <Map> Linux`; view with `STEMX= viewone.sh`). `finish_map3.sh` on node3 =
+  `tools/batch59/finish_map2.sh` with `FINISH_PLAIN=1`.
+- **Checker pattern on the found sources is the authors' own** (brush polys name WorldGridMaterial; no fallback in the logs).
+- **FR-Ashes01 is lit** after the mesh rebake: 0.55/0.17 -> 0.03/0.01 (author-UV restore 6 meshes + prep fixes). Held as
+  pending for its sky (below).
+- **FR-BrokenStreet:** the source has the 5 blue starts 60 uu above the BSP floor (92 elsewhere), the 5.9 client refuses the
+  spawn. `snap_gameplay_actors.py` lifts a start whose capsule is more than 12 uu in the floor (22 when the floor comes from the
+  navmesh; cab6e09), run on the map (backup `takeover/FR-BrokenStreet.umap.before-lift`). Proof = no `SpawnActor failed because
+  of collision` in its next check (`go_mass`).
 
-Dark maps:
-- **FR-CastleRush = client defect, hotfix in progress (coordinator).** A Stationary captured-scene SkyLight is black after level
-  load in the 5.9 client. Same pak: dark 0.63/0.36 -> 0.00 in all shots after `r.SkylightRecapture` at frame 150 or 600; no
-  effect at frame 10. Record: pending "awaiting client skylight-recapture hotfix". Re-check when the coordinator says the new
-  client is on nightly (`touch $B/checkq/FR-CastleRush`). Do not bake cubemaps into maps.
-- **Not that case** (recapture changes nothing): FR-AlphainSpain 0.52/0.14 (one dark spawn room; pending under the normal rule,
-  no accept-dark, coordinator's decision), FR-Ashes01 0.55/0.17 (black sky: its sky is SM_SkyCloud_01 with the map's own
-  material /Game/tidu/volcano/M_SkyCloud_02; look after its `go_mass` rebake), FR-Canyon_MMT 0.99 (cubemap skylight).
-- **Author-UV restore:** FR-AlphainSpain restored 8 meshes (1 failed) and came out exactly as with the generated unwrap
-  (0.52/0.14): no verdict yet. Next data: FR-Ashes01, FR-BrokenStreet from `go_mass`.
+**CSG order of found sources (c01e81a).** The 5.9 T3D exporter walks the level's inner objects, not `Level->Actors`, so brushes
+reached mapsrc grouped by class and name; a BSP rebuilt from that differs wherever a subtract brush overlaps another brush.
+- Fixed: `editor_export_t3d.py` writes `<t3d>.order.json`, `t3d_to_dump.py` restores the block order, `mapsrc.py restore` keeps
+  map.json's actor order over the export-order hint (no change for the 132 existing mapsrc), `tools/umap_actor_order.py <umap>
+  --apply <mapsrc dir>` reorders an existing mapsrc from the original file (originals: Mac `~/workspace/ut4-map-sources`, copies
+  in node3 `work-mapport/takeover/*.umap`; backups `takeover/order/<Map>.map.json.before`).
+- `takeover/order_check.sh <Map>` builds the BSP in the old and the new order in `/Game/RecoveredMaps/_Order/` and compares
+  both with the current map by 24576 rays. Results: DM-GD57_Korbin 0 rays differ, DM-Mik14b 4 rays by <= 2 uu: no rebuild
+  needed, mapsrc text only. Reordered without a check (they ship the authors' built data): CTF-EyeofRa58, FR-Fort5.
+  Pending: DM-OrbitalDebris, DM-EKPlayground (running), real-source FR-Blackstone (its original is the stock map in the content
+  tree; not done; this may be its "brush rebuilt solid").
+- A map whose comparison differs is rebuilt (`build_from_mapsrc.sh mapsrc-src/<Map>`, plain stem) and re-checked.
+  DM-OrbitalDebris's record is pending until its result; if equal, set it ready again (command in its record history:
+  `--accept-dark ... --note "no reference image; reviewed sheet; author proto materials"`).
+- Delete `/Game/RecoveredMaps/_Order/` from the content tree when the checks are done.
 
-FR-BrokenStreet: the source has the 5 blue starts 60 uu above the BSP floor (floor Z=40 in the cooked model, starts Z=100;
-92 on other maps), so the capsule is 32 uu in the floor and the 5.9 client refuses the spawn. `snap_gameplay_actors.py` now
-lifts such starts (navmesh floor + 92; cab6e09) and has been run on the map (10 starts lifted, backup
-`work-mapport/takeover/FR-BrokenStreet.umap.before-lift`); `go_mass` rebakes and re-checks it. Proof = no
-`SpawnActor failed because of collision` in its next check.
+**CTF-Castle.** `CTF-Castle.umap` in the found folder slices itself: subtract brushes DESTROYBRUSH / DESTROYBRUSH2 remove
+everything but Z 450..550 (heatmap working copy). New source: `CTF-181353-Version2.umap` (same 363 actors in the same order,
+no DESTROY brushes, plus doors/banners/4 brushes); reasons in `mapsrc-src/CTF-Castle/mapsrc/provenance.json`
+(`source_selection`). Old mapsrc: `takeover/CTF-Castle.mapsrc-src.before`. Exported with `export_found.sh CTF-Castle
+takeover/castle-src CTF-181353-Version2.umap -- --gametype CTF --author ... --utcc <repo url>` (needs `sudo -n mount`, works),
+then `mapsrc.py pack`. After `go_castle3`: `STEMX= viewone.sh castle CTF-Castle` on node2, compare with
+`docs/previews/CTF-Castle.jpg`, write the record. The BSP probe now fails on any flag base, or more than 25% of the starts,
+without ground within 256 uu.
+
+**Dark maps**
+- **FR-CastleRush = client defect** (hotfix in progress): a Stationary captured-scene SkyLight is black after level load. Same
+  pak: dark 0.63/0.36 -> 0.00 after `r.SkylightRecapture` at frame 150 or 600; no effect at frame 10. 45 of 124 FR maps have a
+  captured-scene sky light. DM-Mik14b improves the same way (0.45/0.17 -> 0.26/0.07). Records: pending "awaiting client
+  skylight-recapture hotfix".
+- **Not that case** (recapture changes nothing): FR-AlphainSpain 0.52/0.14 (one dark spawn room), FR-Canyon_MMT, CTF-Castle.
+- **FR-Canyon_MMT:** the author's sky cubemap `/Game/madandy/Textures/MorbiasRenderTargetCube_Tex` is in the bundle only as
+  metadata (`bundle/other/*.json`: TextureCube, PF_FloatRGBA 256x1536, inline bulk, pixels not extracted), so `lights_fix` falls
+  back and the baked sky light is captured-scene without a cubemap. Same on FR-Flux_UT4 (2 of 124). To do: carry the pixels
+  through extraction (needs the original pak) and import them (raw RGBA16F faces -> DDS cube -> TextureCube). Its two
+  PostProcessVolumes are bound volumes as authored and cover the play area; not the cause.
+- **FR-Ashes01 sky:** dark cloud layer on black instead of the preview's orange dusk. The map's own sky material
+  `/Game/tidu/volcano/M_SkyCloud_02` is a full Material that ships as an empty stub; AtmosphericFog has no equivalent in the
+  build. Pending for the coordinator's decision.
+- **FR-CaveAssault** (new, w1): pending 0.53/0.27, not looked at (no sky light in the source).
 
 ## State at hand-off 2026-12-24 18:00Z (previous operator)
 
