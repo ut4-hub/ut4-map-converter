@@ -29,7 +29,7 @@ if [ ! -d "$MAPSRC_REPO/.git" ] && [ $DRY = 0 ]; then
   GIT_LFS_SKIP_SMUDGE=1 git clone -q https://github.com/ut4-hub/ut4-map-sources.git "$MAPSRC_REPO"
 fi
 if [ -d "$MAPSRC_REPO/.git" ] && [ $DRY = 0 ]; then
-  git -C "$MAPSRC_REPO" fetch -q origin; git -C "$MAPSRC_REPO" checkout -q -B mapsrc-59 "$(git -C "$MAPSRC_REPO" rev-parse -q --verify origin/mapsrc-59 >/dev/null 2>&1 && echo origin/mapsrc-59 || echo origin/main)"
+  git -C "$MAPSRC_REPO" fetch -q origin; git -C "$MAPSRC_REPO" checkout -q -f -B mapsrc-59 "$(git -C "$MAPSRC_REPO" rev-parse -q --verify origin/mapsrc-59 >/dev/null 2>&1 && echo origin/mapsrc-59 || echo origin/main)"
 fi
 # current base-pak list per OS = the basepak-<plat>.txt asset on the client nightly release (cached per run)
 base_rel() { case "$1" in linux) echo "${BASE_REL_LINUX:-client-linux-59-nightly}";; win) echo "${BASE_REL_WIN:-client-win-59-nightly}";; mac) echo "${BASE_REL_MAC:-client-mac-59-nightly}";; esac; }
