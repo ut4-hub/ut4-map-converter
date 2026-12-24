@@ -102,14 +102,23 @@ share (`/mnt/ut4-ddc` on node2 is a bind mount of the exported directory) and cr
   after `restart_workers.sh` on node3 start it again by hand. It reads node3's `list.txt` once at start.
 - **Logs:** node2 `work-mapport/batch59/worker22.out`, `work-mapport/batch59/logs/<Map>.log`, leg logs
   `work-mapport/<Map>_*`; copies of all of them are on node3 after the map. `owner` in the claim says `n2 ... built on picknode-02`.
-- **Caps:** `--memory 20g --memory-swap 20g --cpus 8 --cpu-shares 256`, worker id 22 (containers `ut4-*-w22`), own bake lock
+- **Caps:** `--memory 20g --memory-swap 20g --cpus 8 --cpu-shares 256` (shares: under contention it yields to the check loop), worker id 22 (containers `ut4-*-w22`), own bake lock
   (`work-mapport/batch59/bake.lock` on node2). Lower `MAPPORT_CPUS` in `mapport_host.env` if the check loop slows down.
 - **Engine tree:** `/mnt/nvme/ut4/ue59` on node2 is shared and must not be written. `MAPPORT_UE` is a READ-ONLY bind mount
-  of it (`mapport-w/ue59-ro`), with the same five scratch mounts as node3 on top (three overlays) plus an overlay for
+  of it (`mapport-w/ue59-ro`), with the same five scratch mounts as node3 on top (three overlays) plus two more overlays:
   `UnrealTournament/DerivedDataCache` (the editor writes virtual-texture chunks to `DerivedDataCache/VT/`; node3 has no
-  scratch mount for that dir, so there they land in the engine tree). None of the five mount commands (bind + four
-  overlays) survives a reboot: they are in `mapport_host.env`. Without the bind mount the worker fails every map at once with
-  `FATAL: --engine ... is not a UE tree` (records `failed`): mount first, then start.
+  scratch mount for that dir, so there they land in the engine tree) and `Engine/Plugins/Messaging/UdpMessaging`.
+  None of the six mount commands (bind + five overlays) survives a reboot: they are in `mapport_host.env`. Without the
+  bind mount the worker fails every map at once with `FATAL: --engine ... is not a UE tree` (records `failed`): mount
+  first, then start.
+- **Lightmass files node2's tree lacks** (it was copied from node3 before UnrealLightmass was built there): in
+  `Engine/Binaries/Linux` `libembree4.so*`, `libtbb*.so*`, `AgentInterface.dll` (without them: `UnrealLightmass: error
+  while loading shared libraries: libembree4.so.4`, LIGHTING FAILED in seconds), and
+  `Engine/Plugins/Messaging/UdpMessaging/Binaries/Linux/` (`libUnrealLightmass-UdpMessaging.so`, `.modules`,
+  `.uclasses`; without them Lightmass starts but never reaches the editor: `Plugin 'UdpMessaging' failed to load`, then
+  `Timed out waiting for the recipient` every minute). Copies from node3's tree are in the overlays' upper dirs
+  `ue59-scratch/BinUpper/` and `ue59-scratch/UdpUpper/` and must stay there. Nothing else differs between the two trees'
+  `Binaries` dirs for the editor legs (compared by name and size, 2026-12-24).
 - **A map built on node2 can only be re-baked on node2**: its editor assets (`Content/RecoveredMaps/<Map>*`) and leg inputs
   (`work-mapport/<Map>-*`) are there, node3 has only the outputs. Manual rerun on node2: `MAPPORT_WORKER_ID=21` (or 23),
   `MAPPORT_REBAKE_STEPS=... bash work-mapport/rebake.sh <Map> Linux`, then `rsync -a recovered/<Map>/
@@ -249,6 +258,22 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
   WorldAlignedTexture, CheapContrast, MatLayerBlend_*), so it is not a missing file: a TextureSample gets no texture on 5.9,
   most likely through a texture-object function input (WorldAlignedTexture). The checker allowlists it and adds a note to the
   record (coordinator's decision: cosmetic).
+- **5.9.1 list: other stock materials that fail to compile on 5.9** (rule approved by the coordinator: a stock material
+  under RestrictedAssets, not a map folder, that logs "Failed to compile Material ... Default Material will be used" is a
+  NOTE on the record, not a finding; the checker does this by itself (`STOCK_NOCOMPILE` in `batch59_check.sh`); keep this
+  list current): `Epic/Infiltrator/Env/Underground/Infrastructure/Materials/M_Underground_Monitor_Status_Screen`
+  (FR-CanyonWIP4), `Environments/Tuba/Materials/M_TubaWater` (seen in FR-CanyonWIP4's client log),
+  `Environments/Outside/Materials/Ground/MiddleTerrain` (in the client's own base pak, seen on FR-Fort5).
+- **20:35Z:** ready 17 (added FR-Ceres, FR-Cheops, FR-8-Ball-v02 with 0 missing; DM-OrbitalDebris rebuilt in level order and
+  ready again). Typed stand-ins validated: FR-Ashes01 (sky), FR-Aquarium (glass/water; fallbacks 8 -> 0, dark share
+  unchanged), FR-Canyon_MMT (fallbacks 13 -> 0; still pending: dark 0.98/0.57 for its missing sky cubemap, and its rebake's
+  prep reports a zero-normal mesh MA_lift_stairs_Mesh, PREP-CHECK FAIL, new, not looked at). Coordinator: stand-ins are
+  proven, apply everywhere. Remaining in the rerun queue: Aycombohon (running), BrokenStreet, Blackstone-UC, CastleRush,
+  CastleTest03, Korbin probe. FR-CanyonWIP4 re-queued for its check (should be ready with the stock-material note).
+- **node2 worker at 20:35Z:** first map FR-Cheops-v01 failed its bake twice for pieces missing in node2's engine tree
+  (libembree4.so.4, then the Lightmass UdpMessaging plugin module), both supplied through the sub-agent's overlay; third
+  attempt claimed 20:30Z. It was told to diff node2's tree against node3's for everything bake, cook and client check touch
+  and overlay the whole difference. The failed attempts left lines in results.tsv (worker `n2`) but no record file.
 - **5.9.1 list: stock materials without usage flags** used by authors on lightmapped meshes (flag them at the release cook);
   until then the map-local copy rule below.
 - **Stock material without the StaticLighting usage flag (DM-GD57_Korbin: M_Rock_Chunk_RK):** coordinator's rule = map-local
