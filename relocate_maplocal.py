@@ -65,8 +65,9 @@ def matfix_copy(src):
     """Duplicate a /Game/Maps asset into MatFix; memoized. Returns dst pkg."""
     if src in _redirect:
         return _redirect[src]
-    if not EAL.does_asset_exist(src):
+    if not EAL.does_asset_exist(src) and unreal.load_asset(src) is None:
         _redirect[src] = None
+        m("FAIL not loadable %s" % src)
         return None
     dst = MATFIX + "/" + src.rsplit("/", 1)[-1]
     if not EAL.does_asset_exist(dst):
@@ -134,6 +135,15 @@ try:
 except Exception as ex:
     m("dump scan for map-local folders failed %r" % ex)
 srcs = []
+# In a commandlet the asset registry has not scanned these folders, and does_asset_exist / duplicate_asset /
+# list_assets all answer from the registry: FR-8-Ball-v02 found its 30 packages on disk and then relocated none.
+# Scan the map's folders (every spelling) and the MatFix dir before asking.
+try:
+    _scan = sorted(set(local_dirs) | {"/Game/Maps/" + d.split("/", 3)[3] for d in local_dirs} | {"/Game/maps/" + d.split("/", 3)[3] for d in local_dirs} | {MATFIX})
+    unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous(_scan, True)
+    m("asset registry scanned: %s" % ", ".join(_scan))
+except Exception as ex:
+    m("asset registry scan failed %r" % ex)
 _content = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())
 def _on_disk(game_dir):
     """Packages of a folder, read from DISK: in a commandlet the asset registry has not scanned
