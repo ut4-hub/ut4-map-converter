@@ -13,6 +13,8 @@
 #                       WorldSettings.LightmassSettings)
 #   2. bake prep        rebake_prep.py: lightmap UVs + resolution on the
 #                       pipeline-built meshes, importance volume fallback
+#                       matfix_usage.py: map-local flagged copies of stock
+#                       materials that lack the StaticLighting usage flag
 #   3. LIGHTING         CPU Lightmass + reflection captures
 #                       (ResavePackages -buildlighting -buildreflectioncaptures)
 #   4. NAV              ticking-editor nav build (skipped if the convert already
@@ -93,6 +95,13 @@ if has prep; then
   grep -q "^done" "$W/${MAP}_rebakeprep.txt" || { say "FATAL: rebake_prep failed"; exit 5; }
   say "  $(grep -E 'lightmap UVs|LightmassImportanceVolume' $W/${MAP}_rebakeprep.txt | tr '\n' ' ')"
   say "  $(grep -E '^PREP-CHECK' $W/${MAP}_rebakeprep.txt | tail -1)"
+  # stock materials on lightmapped / instanced meshes without the usage flag: map-local flagged copies, set as
+  # component overrides (the client would draw the default material: "missing usage flag StaticLighting")
+  if [ -f "$W/matfix_usage.py" ] && [ "${MAPPORT_MATFIX_USAGE:-1}" = 1 ]; then
+    MAPPORT_STATUS=$W/${MAP}_matfixusage.txt ed "$W/matfix_usage.py" "$W/${MAP}_matfixusage.log"
+    grep -aE '^MATFIX-USAGE-(MAT|BSP) ' "$W/${MAP}_matfixusage.txt" 2>/dev/null | head -40 | cut -c1-320 | sed 's/^/  /' | tee -a "$ST"
+    say "  $(grep -a '^MATFIX-USAGE ' "$W/${MAP}_matfixusage.txt" 2>/dev/null | tail -1 | grep . || echo 'MATFIX-USAGE leg did not finish (see '"$W/${MAP}_matfixusage.log"')')"
+  fi
 fi
 
 if has bake; then

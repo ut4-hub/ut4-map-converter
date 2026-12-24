@@ -1,0 +1,161 @@
+"""matfix_usage.py -- stock materials on lightmapped meshes get a map-local copy with the usage flag.
+
+In the game client a material on a statically lit mesh without bUsedWithStaticLighting (or on an instanced
+mesh without bUsedWithInstancedStaticMeshes) is replaced by the default material:
+  LogMaterial: Warning: Material <path> missing usage flag StaticLighting! Default Material will be used in game.
+The editor sets the flag on the fly, a cooked client cannot.  Our own stand-ins carry the flags
+(import_recovered.master_usage).  A STOCK material cannot be fixed in place: the base pak ships it, and a
+same-path copy in a map pak would collide with it.  So, for the map being baked:
+  * every StaticMeshComponent (instanced ones included) that takes static lighting (mobility Static, or lightmap
+    type ForceSurface) or is instanced: each used material (override, else the mesh's slot) is resolved to its base
+    Material;
+  * a base material outside /Game/RecoveredMaps that lacks the needed flag is duplicated to
+    /Game/RecoveredMaps/MatFix/<Map>/<name> with the flag set; a MaterialInstance chain on top of it is duplicated
+    too and each copy reparented to the copy below it;
+  * the copy becomes an OVERRIDE material on that component only.  The shared mesh asset is never edited.
+Idempotent: a repointed component resolves to a /Game/RecoveredMaps base and is left alone; existing copies are reused
+(each copy carries its source path in the metadata tag MatFixUsageSrc).
+BSP surfaces hit the same fallback (ModelRender.cpp) but their material lives in the level's model, which Python
+cannot write: they are reported (MATFIX-USAGE-BSP lines), not changed.
+
+Status: one line per material, then  MATFIX-USAGE copied=N repointed=M already=A bsp_unfixed=B
+env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_MATFIX_USAGE_DRY=1 (report only, nothing is written)
+"""
+import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
+
+PKG = os.environ["MAPPORT_OUTPKG"]
+SF = os.environ.get("MAPPORT_STATUS", "/tmp/matfix_usage.txt")
+DRY = os.environ.get("MAPPORT_MATFIX_USAGE_DRY", "0") == "1"
+MAP = PKG.rsplit("/", 1)[-1]
+OURS = "/Game/RecoveredMaps/"
+DST = OURS + "MatFix/" + MAP
+TAG = "MatFixUsageSrc"
+FLAGS = {"StaticLighting": "used_with_static_lighting", "InstancedStaticMeshes": "used_with_instanced_static_meshes"}
+open(SF, "w").close()
+def m(s):
+    with open(SF, "a") as f: f.write(str(s) + "\n")
+    unreal.log("MATFIXUSAGE: " + str(s))
+
+EAL = ue.assets
+MEL = unreal.MaterialEditingLibrary
+def pkg_of(o):
+    try: return o.get_path_name().split(".")[0]
+    except Exception: return ""
+
+try:        # in a commandlet the registry has not scanned our folder; does_asset_exist answers from the registry
+    unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous([DST], True)
+except Exception as ex:
+    m("asset registry scan failed %r" % ex)
+
+_copy = {}          # source package -> copy object
+created = []
+dirty_assets = set()
+def copy_of(src_obj):
+    """The map-local copy of a stock Material / MaterialInstanceConstant (made on first use).  An instance's copy
+    hangs under the copy of its parent, down to the base material."""
+    src = pkg_of(src_obj)
+    if src in _copy: return _copy[src]
+    name = src.rsplit("/", 1)[-1]; dst = None
+    for cand in [name] + ["%s_%d" % (name, i) for i in range(2, 20)]:      # same asset name from two stock folders
+        p = DST + "/" + cand
+        if not EAL.does_asset_exist(p): dst = p; break
+        if str(EAL.get_metadata_tag(unreal.load_asset(p), TAG)) == src:
+            _copy[src] = unreal.load_asset(p); break
+    if src not in _copy:
+        if dst is None: raise RuntimeError("no free name for a copy of %s" % src)
+        EAL.make_directory(DST)
+        dup = EAL.duplicate_asset(src, dst)
+        if dup is None: raise RuntimeError("duplicate %s -> %s failed" % (src, dst))
+        EAL.set_metadata_tag(dup, TAG, src)
+        created.append(dst); dirty_assets.add(dst); _copy[src] = dup
+    c = _copy[src]
+    if isinstance(c, unreal.MaterialInstanceConstant):
+        par = src_obj.get_editor_property("parent")
+        if par is None: raise RuntimeError("%s has no parent" % src)
+        want = copy_of(par)
+        if c.get_editor_property("parent") != want:
+            MEL.set_material_instance_parent(c, want); dirty_assets.add(pkg_of(c))
+    return c
+
+def base_of(mi):
+    return mi if isinstance(mi, unreal.Material) else mi.get_base_material()
+
+world = ue.load_map(PKG)
+actors = list(ue.actors().get_all_level_actors())
+repointed = already = skipped = 0
+per = {}            # base material path -> [flags needed, components, copy path, example actor]
+map_dirty = False
+for a in actors:
+    try: comps = a.get_components_by_class(unreal.StaticMeshComponent)
+    except Exception: comps = []
+    for c in comps:
+        try:
+            if not c.static_mesh: continue
+            inst = isinstance(c, unreal.InstancedStaticMeshComponent)
+            lit = c.mobility == unreal.ComponentMobility.STATIC
+            try: lit = lit or c.get_editor_property("lightmap_type") == unreal.LightmapType.FORCE_SURFACE
+            except Exception: pass
+            if not (lit or inst): continue
+            for i in range(c.get_num_materials()):
+                mi = c.get_material(i)
+                if mi is None: continue
+                base = base_of(mi)
+                if base is None: continue
+                bp = pkg_of(base)
+                if bp.startswith(OURS):
+                    if bp.startswith(DST + "/"): already += 1
+                    continue
+                need = [k for k, on in (("StaticLighting", lit), ("InstancedStaticMeshes", inst)) if on and not base.get_editor_property(FLAGS[k])]
+                if not need: continue
+                rec = per.setdefault(bp, [set(), 0, "", a.get_actor_label()])
+                rec[0].update(need); rec[1] += 1
+                if not isinstance(mi, (unreal.Material, unreal.MaterialInstanceConstant)):
+                    skipped += 1; m("NOT REPOINTED %s.%s slot %d: %s is a %s" % (a.get_actor_label(), c.get_name(), i, pkg_of(mi), mi.get_class().get_name())); continue
+                if DRY:
+                    m("DRY %s.%s slot %d mobility=%s instanced=%s mesh=%s material=%s base=%s" % (a.get_actor_label(), c.get_name(), i, c.mobility, inst, pkg_of(c.static_mesh), pkg_of(mi), bp)); continue
+                cb = copy_of(base)
+                for k in need:
+                    if not cb.get_editor_property(FLAGS[k]):
+                        cb.set_editor_property(FLAGS[k], True); dirty_assets.add(pkg_of(cb))
+                rec[2] = pkg_of(cb)
+                c.set_material(i, copy_of(mi))
+                repointed += 1; map_dirty = True
+        except Exception as ex:
+            skipped += 1; m("ERROR %s.%s %r" % (a.get_actor_label(), c.get_name(), ex))
+
+# BSP: read-only.  A ModelComponent's elements name their materials; there is no setter in Python.
+bsp = {}
+try:
+    wpath = world.get_path_name().split(".")[0]
+    for c in unreal.ObjectIterator(unreal.PrimitiveComponent):
+        if c.get_class().get_name() != "ModelComponent" or c.get_path_name().split(".")[0] != wpath: continue
+        if c.mobility != unreal.ComponentMobility.STATIC: continue
+        for i in range(c.get_num_materials()):
+            mi = c.get_material(i)
+            base = base_of(mi) if mi is not None else None
+            if base is None or pkg_of(base).startswith(OURS): continue
+            if not base.get_editor_property(FLAGS["StaticLighting"]):
+                bsp[pkg_of(base)] = bsp.get(pkg_of(base), 0) + 1
+except Exception as ex:
+    m("BSP scan failed %r" % ex)
+
+ok = True
+if not DRY:
+    for p in sorted(dirty_assets):
+        ok = bool(EAL.save_asset(p, False)) and ok
+    if map_dirty:
+        ok = bool(ue.save_map(world, PKG)) and ok
+for bp in sorted(per):
+    need, n, cp, ex = per[bp]
+    m("MATFIX-USAGE-MAT %s lacks %s: %d component slots (e.g. %s) -> %s" % (bp, "+".join(sorted(need)), n, ex, cp or ("dry run" if DRY else "NOT COPIED")))
+for bp in sorted(bsp):
+    m("MATFIX-USAGE-BSP %s lacks StaticLighting on %d BSP model component elements: not repointable from Python, the surface draws the default material in game" % (bp, bsp[bp]))
+m("MATFIX-USAGE copied=%d repointed=%d already=%d bsp_unfixed=%d%s%s%s" % (
+    len(created), repointed, already, len(bsp), " skipped=%d" % skipped if skipped else "",
+    " DRY found=%d" % sum(r[1] for r in per.values()) if DRY else "", "" if ok else " SAVE-FAILED"))
+m("done")
