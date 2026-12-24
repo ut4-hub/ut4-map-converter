@@ -56,13 +56,24 @@ PY
   dark=ok; python3 -c "import sys; sys.exit(0 if (float('$dmean') > ${DARK_MEAN:-0.10} or int('${dn:-0}') >= 2 or float('$dmax') > ${DARK_MAX_SHOT:-0.60}) else 1)" 2>/dev/null && dark=DARK
   [ "$dmax" = NA ] && dark=unknown
   bw=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/buildwarn 2>/dev/null" | tr -d "'" | cut -c1-300)
+  # a material the game replaced by the default material (e.g. "missing usage flag StaticLighting! Default Material will
+  # be used in game"): the surface renders as the grey grid.  A finding unless the material is allowlisted.
+  dm=$(grep -a "Default Material will be used" "$L" 2>/dev/null | grep -a -v -E "${MATERIAL_FALLBACK_OK:-/CustomAccessories/Materials/M_Sunglasses}" | sed -E 's/.*Material ([^ ]+)\.[^ .]+ missing.*/\1/; s#.*/##' | sort -u | tr '\n' ' ' | tr -d "'" | cut -c1-200)
+  [ -n "$dm" ] && bw="${bw:+$bw; }default material used in game for: $dm"
+  # reviewed acceptance of a WARN that consists only of camera-pose warnings (claims/<Map>/acceptwarn holds the reason),
+  # e.g. FR-BrokenStreet: the first shot is taken before the player has a pawn; spawn verified by hand
+  aw=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/acceptwarn 2>/dev/null" | tr -d "'" | head -1 | cut -c1-200); awnote=""
+  if [ "$V" = WARN ] && [ -n "$aw" ] && python3 -c "
+import json,sys
+v=json.load(open('view/v1/$M/index.json'))['viewpoints']
+sys.exit(0 if all(not x.get('problems') and all(w.startswith('camera ended') for w in (x.get('warnings') or [])) for x in v) else 1)" 2>/dev/null; then V=PASS; awnote="$aw"; fi
   # reviewed acceptance of a dark scene (claims/<Map>/acceptdark holds the reason): bypasses the dark rule only
   ad=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/acceptdark 2>/dev/null" | tr -d "'" | head -1 | cut -c1-300); adflag="--accept-dark none"
   if [ "$dark" = DARK ] && [ -n "$ad" ]; then adflag="--accept-dark '$ad (dark share max/mean $dmax/$dmean)'"; dark=ok; [ "$V" = WARN ] && [ "${vout:-}" = darkonly ] && V=PASS; fi
   [ "${gap:-0}" -gt 0 ] && bwgap="; known client gap: editor plugin material (not in the base pak, no effect in game)" || bwgap=""
   note="ut4view ${V:-none}, missing=$miss, unbuilt=$unb, dark max/mean=$dmax/$dmean${bw:+; build: $bw}$bwgap; report $(hostname):$PWD/view/v1/$M/report.html"
   if [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && { [ "$dark" != ok ] || [ -n "$bw" ]; }; then st=pending; flag="--checked linux --hold 'needs a look (too dark or a build-time finding): $note'"
-  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; flag="--checked linux $adflag${bwgap:+ --note 'known client gap: editor plugin material'}"
+  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; nt="${bwgap:+known client gap: editor plugin material}"; nt="$nt${awnote:+${nt:+; }$awnote}"; flag="--checked linux $adflag${nt:+ --note '$nt'}"
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = WARN ]; then st=pending; flag="--checked linux --hold '$note'"
   else st=failed; flag="--fail 'client check: $note'"; fi
   ssh -n "$BH" "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc \$PWD/mapsrc-out/$M --host $BH $flag >/dev/null && rm -f $Q/$M"
