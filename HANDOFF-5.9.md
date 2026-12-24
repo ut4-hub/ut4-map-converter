@@ -237,10 +237,18 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
 - **Stale Mac/Windows paks (012ebe7):** `ready_record.py` renames a non-Linux pak older than the current Linux pak to
   `<pak>.stale` and leaves it out of the record, so `batch59_mac.sh` cooks again; Windows recooks because every rebuild
   re-stages the hand-off (new STAGED time). Applied to FR-Ashes01; the queued rebakes get it through their record writes.
-- **M_City_Statue_Master** (FR-CastleTest03, FR-CastleRush): stock Infiltrator material, cook log "(Node TextureSample) Missing
-  input texture / (Function ML_Infil1_City_Statue_Bronze) Error on property BaseColor": a texture is missing in the editor
-  content tree. Reported to the coordinator for the 5.9.1 material fixer; the checker flags both maps pending for it until it
-  is fixed or allowlisted (`MATERIAL_FALLBACK_OK`).
+- **5.9.1 list: M_City_Statue_Master** (in the paks of FR-CastleTest03, FR-CastleRush): stock material
+  `/Game/RestrictedAssets/Epic/Infiltrator/Env/Infil1_City_Decos/Material/M_City_Statue_Master`, fails to compile at cook for
+  SF_VULKAN_SM5 and SM6: "(Node TextureSample) Texture Sample> Missing input texture" and "(Function
+  ML_Infil1_City_Statue_Bronze) (Node MakeMaterialAttributes) Error on property BaseColor". Every package the material and
+  that function name is on disk in the editor content tree (the function's textures:
+  `.../Env/Infrastructure/Metals/Texture/T_Infil1_City_Statue_Bronze` and `T_Infil1_Metal_Copper_Shiny_N`; the master's:
+  `T_Female_Statue_Naked_AO`, `T_Female_Statue_Naked_N`, `T_Infil1_City_Deco_Planter_Top_M`, engine functions
+  WorldAlignedTexture, CheapContrast, MatLayerBlend_*), so it is not a missing file: a TextureSample gets no texture on 5.9,
+  most likely through a texture-object function input (WorldAlignedTexture). The checker allowlists it and adds a note to the
+  record (coordinator's decision: cosmetic).
+- **5.9.1 list: stock materials without usage flags** used by authors on lightmapped meshes (flag them at the release cook);
+  until then the map-local copy rule below.
 - **Stock material without the StaticLighting usage flag (DM-GD57_Korbin: M_Rock_Chunk_RK):** coordinator's rule = map-local
   flagged copy under `/Game/RecoveredMaps/MatFix/<Map>/`, repointed as a component override. A sub-agent is building it in
   bake prep with Korbin as the proof (through the rerun queue; Korbin's pak and record are saved first). If no entry about it
