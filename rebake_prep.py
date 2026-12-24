@@ -225,6 +225,20 @@ def _liv_extent(a):
     except Exception:
         return 0.0
 livs = [a for a in actors if isinstance(a, unreal.LightmassImportanceVolume)]
+# A volume whose brush came through a T3D import without model bounds looks fine here (actor bounds) but reaches
+# Lightmass with radius 0 (CTF-Castle).  rebake.sh sees that in the bake log and reruns prep with
+# MAPPORT_LIV_REPLACE=1: every volume is then replaced by a spawned one of the same box.
+if os.environ.get("MAPPORT_LIV_REPLACE", "0") == "1":
+    for a in list(livs):
+        try:
+            o, e = a.get_actor_bounds(False)
+            if max(e.x, e.y, e.z) < 50.0: continue
+            n = eas.spawn_actor_from_class(unreal.LightmassImportanceVolume, o, unreal.Rotator(0, 0, 0))
+            n.set_actor_scale3d(unreal.Vector(e.x / 100.0, e.y / 100.0, e.z / 100.0)); n.set_actor_label(a.get_actor_label() + "_Box")
+            m("LightmassImportanceVolume %s replaced by a spawned box center=%s half=%s" % (a.get_actor_label(), [round(o.x), round(o.y), round(o.z)], [round(e.x), round(e.y), round(e.z)]))
+            eas.destroy_actor(a); livs.remove(a); livs.append(n)
+        except Exception as ex:
+            m("LIV replace failed %r" % ex)
 for a in livs:
     if _liv_extent(a) < 50.0:                 # an empty brush does not count (CTF-Castle baked with importance radius 0)
         m("LightmassImportanceVolume %s has no extent -> replaced by a fitted one" % a.get_actor_label())

@@ -126,6 +126,7 @@ if has bake; then
     say "  $lm"
     say "  $(grep -aoE "Scene radius [0-9.]+, Importance bounds radius [0-9.]+" "$W/${MAP}_lightmass.log" | tail -1)"
     say "  UV-WARNINGS wrapping=$(grep -ac "wrapping UVs" "$W/${MAP}_lightmass.log") overlapping=$(grep -ac "overlapping UVs" "$W/${MAP}_lightmass.log")"
+    grep -aqE "Importance bounds radius 0\.0\b" "$W/${MAP}_lightmass.log" && ! grep -aq "No importance volume found" "$W/${MAP}_lightmass.log" && say "  BAKE-CHECK FAIL importance volume reached Lightmass without bounds (radius 0.0): rerun prep,bake with MAPPORT_LIV_REPLACE=1"
     grep -aq "No importance volume found" "$W/${MAP}_lightmass.log" && say "  BAKE-CHECK FAIL no importance volume reached Lightmass (indirect light is spread over the whole scene)"
     echo "lighting=baked quality=$QUALITY" > "$W/${MAP}_lightstatus.txt"
   else
