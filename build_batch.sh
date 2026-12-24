@@ -39,5 +39,13 @@ for d in "$ROOT"/*/; do
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "$MAPPORT_UE_VERSION" "$conv(rc=$rc)" "${qa:--}" "${col:--}" "${aud:--}" \
     "${lit:--}" "${nav:--}" "${cook:--}" "${pak:--}" "$mb" "$(( $(date +%s)-t0 ))" "$(date -u +%FT%TZ)" >> "$TSV"
   tail -1 "$TSV"
+  # renderer manifest: map -> cooked pak, viewpoints, UTCC id (original preview)
+  RM=$W/render_manifest_$MAPPORT_UE_VERSION.tsv
+  [ -f "$RM" ] || printf 'map\tpak\tviewpoints\tutcc_id\tsource_url\tmap_url\n' > "$RM"
+  VPJ="$MAPPORT_RECOVERED/$M/viewpoints.json"
+  if [ -s "$VPJ" ]; then
+    grep -v "^$M	" "$RM" > "$RM.tmp"; mv "$RM.tmp" "$RM"
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); p=(d.get("pak") or {}).get("path") or ""; print("\t".join([d["map"], p, sys.argv[1], str(d.get("utcc_id") or ""), d.get("source_url") or "", d["map_url"]]))' "$VPJ" >> "$RM"
+  fi
 done
 echo "BUILD-BATCH-EXIT $(($(wc -l < "$TSV")-1)) rows in $TSV"

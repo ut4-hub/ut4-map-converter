@@ -63,4 +63,9 @@ case ",$STEPS," in *,import,*)
 case ",$STEPS," in *,rebake,*)
   bash "$W/rebake.sh" "$MAP" "$PLAT";; esac
 fi
+# screenshot viewpoints for the renderer (+ the staged pak of this engine/platform when it exists)
+mkdir -p "$MAPPORT_RECOVERED/$MAP"
+PAKF="$MAPPORT_RECOVERED/$MAP/paks/$MAP-Recovered-${PLAT}NoEditor.pak"
+python3 "$HERE/viewpoints.py" "$SRC" "$MAPPORT_RECOVERED/$MAP/viewpoints.json" --engine "$MAPPORT_UE_VERSION" --platform "$PLAT" \
+  $([ -s "$PAKF" ] && echo --pak "$PAKF") || echo "WARN: viewpoints.py failed"
 echo "### build_from_mapsrc done: $MAP"
