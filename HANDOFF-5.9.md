@@ -73,8 +73,8 @@ Dir `/mnt/nvme/ut4/mapport/batch59check/` (script copy, `ut4view.sh`, `view_repo
 - It runs maps by FULL path (`/Game/RecoveredMaps/<Map>`); short names need the client build that scans that path.
 - To re-check a map: `touch` its file in node3 `$B/checkq/`.
 - Updating the script: copy the new one in and restart the loop (it reads the file once).
-- Rule it applies: **ready** = loaded, 0 missing packages, 0 unbuilt light interactions, ut4view PASS, no shot
-  > 40 % near-black and mean ≤ 10 % (`DARK_MAX_SHOT`, `DARK_MEAN`), no build-time finding. **pending** = loaded
+- Rule it applies: **ready** = loaded, 0 missing packages, 0 unbuilt light interactions, ut4view PASS, no in-map
+  shot (overview and spectator cameras excluded) > 40 % near-black and mean ≤ 10 % (`DARK_MAX_SHOT`, `DARK_MEAN`), no build-time finding. **pending** = loaded
   and complete but WARN, too dark, or a `PREP-CHECK FAIL`. **failed** = anything else.
 - Manual one-off views: `verify59/viewone.sh <dir> <Map>` (env `STEMX=` for plain-stem paks, `RUNID=`), and
   `verify59/harness/clientview.sh` + `ut4test.sh` (`UT4TEST_MAPURL=/Game/RecoveredMaps/<Map>`) for a bot match.
@@ -113,43 +113,44 @@ elsewhere), `--suffix`. Rerunning it replaces hand-added notes in the record.
   (coordinator runs it; needs `UT4_INSTALL`, `MAPSRC_REPO`). Bundle refs must be
   `ghcr.io/ut4-hub/mapsrc:<tag>-v1`. I do not publish, merge or drain; the coordinator does.
 
-## Lightmass calibration recipe (next task)
+## Lightmass calibration: done, no change (2026-12-24)
 
-Problem: 5.9 bakes ambient/bounce-heavy content darker than the original engine did (EyeofRa58 10-45 % darker
-per shot on Linux AND Windows, at Medium and Production). Dark-albedo recovered maps (FR-Aquarium, FR-Ashes01)
-fail the dark-share rule because of it. Their materials are authentic (checked).
+Result: the 5.9 bake matches the reference, so `rebake_prep.py` sets no Lightmass boost. Evidence (node2
+`verify59/cal/`, rows from `calview.sh`, which runs ut4view with auto exposure and with `ShowFlag.EyeAdaptation 0`):
 
-1. Copy a stock map into a scratch package on node3: load `/Game/RestrictedAssets/Maps/<Map>` and save as
-   `/Game/RecoveredMaps/CTRL-<Map>` (the `_upgrade_resave.py` pattern in `upgrade_batch.sh` does load-and-save).
-2. Viewpoints: `export_uncooked.sh CTRL-<Map> /Game/RecoveredMaps/CTRL-<Map>` then `viewpoints.py` on the result,
-   as I did for EyeofRa58 and Fort5.
-3. Reference numbers: ut4view on the release's own pak of that map at those viewpoints; per-shot `mean_luma` and
-   `dark_frac` are in the run's `index.json`.
-4. Bake: `MAPPORT_REBAKE_STEPS=bake,closure,cook,pak MAPPORT_REBAKE_OUT=<scratch> bash rebake.sh CTRL-<Map> Linux`,
-   once as is, then with one WorldSettings Lightmass value changed per run. The values are on
-   `world_settings.lightmass_settings` (`environment_intensity`, `indirect_lighting_quality`, `diffuse_boost`,
-   `num_indirect_lighting_bounces`, `num_sky_lighting_bounces`, `static_lighting_level_scale`); `_b_env.py` on
-   node3 shows how to set and save them.
-5. Check the chosen value on EyeofRa58 against the author row (134 83 92 75 138 130 108 137 136 140), then make
-   it the default in `rebake_prep.py`.
+| DM-Deadfall, fixed exposure, mean luma per shot | |
+|---|---|
+| release pak | 24 89 25 16 25 13 42 29 17 |
+| 5.9 rebake of a scratch copy, as is | 24 88 25 16 25 13 42 29 17 |
+| same with `diffuse_boost=2` | 29 100 29 18 28 15 48 32 19 |
 
-- Use worker id 9 and the batch bake lock, as my control scripts did (`chainC2.sh` on node3 is a working
-  template that saves and restores the map and its kept cook).
-- One thing I would test first, since it is one run: `diffuse_boost`. It scales bounce light directly, and the
-  tutorial material's `BrightnessBake` hints the original relied on boosted bounce.
-- Use two stock maps (one indoor-heavy, one outdoor), per the coordinator. EyeofRa58 comparison rows and sheets:
-  node2 `verify59/eye/` (`view/author`, `view/e1`, `prod`, `win`).
-- Maps already built need only `MAPPORT_REBAKE_STEPS=prep,bake,closure,cook,pak` again (~8 min), then a re-check.
-- Before touching CTF-EyeofRa58 or FR-Fort5 on node3, save and afterwards restore `RecoveredMaps/<Map>.umap`,
-  `58/<Map>_BuiltData.uasset`, `work-mapport/<Map>_rebake.status` and `recovered/<Map>/cooked/`.
+- The stock maps' built data in the content tree was rebaked on 5.8 (2026-07-21); 5.8 and 5.9 Lightmass agree.
+  The untouched 4.15 originals carry no usable lighting on 5.9 (release DM-Underland: 2638 primitives with unbuilt
+  interactions, DM-DeckTest: 70), so no Epic-lit reference can be rendered in this client.
+- CTF-EyeofRa58's author data is a 5.8 bake with 273 unbuilt primitives in the client: not a bake reference.
+- FR-Aquarium: exposure is fixed (EV100 0, +1) because its PPVs have no exposure overrides and the project sets
+  `r.DefaultFeature.AutoExposure=False` (as 4.15 did). Sunlit floor 0.233 nit = 4.5 lux sun on albedo ~0.23:
+  the direct bake is physically right. No defect found; the map is dark at that exposure.
+- To repeat on another map: node3 `work-mapport/oracle/cal/` (`cal_setup.sh <Map> </Game/dir>` makes
+  `CTRL-<Map>` with the stock built data detached, `cal_run.sh <Map> <tag> [name=value]` bakes it from its pristine
+  copy with one changed WorldSettings Lightmass value, `cal_lights.py` lists a map's lights). A stock bake holds
+  the batch bake lock: use small maps (Deadfall 2 min; CTF-Face > 60 min under load).
+- `VisualizeHDR` (`CAL_FIXCMD="60:ShowFlag.VisualizeHDR 1" calview.sh ...`) prints exposure, and luminance at the
+  screen centre, into the shot.
 
 ## Open items
 
-- **Dark bakes** (above). Pending because of it: FR-Aquarium, FR-Ashes01, FR-AlphainSpain (one dark shot).
-- **Relocation fix unproven.** `relocate_maplocal.py` now reads a map-local folder from disk. FR-8-Ball-v02
-  (15 missing) and FR-andAction (1 missing) are requeued at the end of the list; check them first. 36 FR maps
-  reference a `/Game/Maps/<folder>`.
-- **FR-Avast** failed its client check (ut4view FAIL); not looked at.
+- **Dark maps.** Not a Lightmass fault (above). The dark-share rule now counts only in-map viewpoints. Pending on
+  it: FR-Aquarium, FR-Ashes01, FR-AlphainSpain, FR-Aycombohon (0.42 in one spawn room); the coordinator decides
+  whether such maps publish, wait for a human look, or get exposure help.
+- **Relocation fix.** `relocate_maplocal.py` reads a map-local folder from disk; FR-8-Ball-v02's rebuild relocates
+  30 assets (was 0). FR-8-Ball-v02, FR-andAction and FR-Basilica-v2 (its relocation leg ran 40 s before the fix was
+  installed) are rebuilt by a third worker (`batch59_worker.sh 8` on `$B/list_w8.txt`). 36 FR maps reference a
+  `/Game/Maps/<folder>`.
+- **FR-Avast**: client crash, not a converter fault. `AUTRecastNavMesh::UTFindNearestPoly` (UTRecastNavMesh.cpp
+  ~1738, water-volume branch) queries `SharedNavQuery` without `init()`; a pickup off the navmesh inside a water
+  volume crashes the client at BeginPlay. Held as pending; re-check (`touch $B/checkq/FR-Avast`) when the client
+  hotfix lands.
 - **Zero-normal check path untested.** No map has produced `PREP-CHECK FAIL`, so worker -> `buildwarn` ->
   checker -> pending has never fired.
 - **No build-time check for black lightmaps** (not readable from script); the dark-share rule is the only guard.
@@ -164,5 +165,3 @@ fail the dark-share rule because of it. Their materials are authentic (checked).
 - **Bake leg is not network-isolated** (bridge network); a loopback-only Swarm transport would fix that.
 - `tools/render_uncooked.sh` (editor `-game` screenshots) and `stage_handoff.sh`/`batch59_mac.sh` end-to-end:
   written, not exercised (`stage_handoff.sh` has run for seven maps).
-- Scratch on node3 that can go when no longer needed: `work-mapport/oracle/{b*_paks,c*_paks,c*_keep_*,eye_*}`,
-  `chain*.sh`, `_b_*.py`, `_diag*.py`.
