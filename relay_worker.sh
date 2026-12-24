@@ -41,7 +41,7 @@ MAN=\$(find paks -name manifest.tsv | head -1)
 mapfile -t PAKS < <(find paks -name '*.pak' | sort)
 mapfile -t OKP < <(python3 $WORKER_REPO/manifest_tsv.py filter "\$MAN" "\${PAKS[@]}")
 if [ \${#OKP[@]} -gt 0 ]; then
-  nice -n 15 bash $WORKER_REPO/extract_batch.sh -j 2 "\${OKP[@]}" | grep -E '^(OK|FAIL)'
+  nice -n 15 bash $WORKER_REPO/extract_batch.sh -j ${DUMPER_JOBS:-2} "\${OKP[@]}" | grep -E '^(OK|FAIL)'
   nice -n 15 python3 $WORKER_REPO/mapsrc_batch.py extract mapsrc-out --manifest "\$MAN" --commit \$(git -C $WORKER_REPO rev-parse --short HEAD) | tail -2
 fi
 # a pak that produced no DONE is marked so the store does not hand it out forever
