@@ -77,7 +77,7 @@ mapport_wait_mem() {
 # image with the engine at /ue, the uncooked content tree mounted over the
 # project Content dir, and the data volume at its host path.
 mapport_docker() {
-  local name="$1"; shift
+  local name="$1${MAPPORT_WORKER_ID:+-w$MAPPORT_WORKER_ID}"; shift      # several workers on one host must not share (and kill) each other's containers
   docker rm -f "$name" >/dev/null 2>&1
   # No network by default: nothing in the pipeline needs one (Lightmass/Swarm
   # talk over the container's own loopback), and with a network the engine's

@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# batch59_worker.sh <worker id> <map list file> <mapsrc root>
+# One Linux build worker of the 5.9 catalog batch.  For each map in the list
+# (in order) that no worker has claimed: mapsrc -> convert -> bake -> cook ->
+# Linux pak, then a PENDING ready record ("awaiting client check"), the
+# Windows/Mac hand-off folder, and a line in $B/checkq for the client checker
+# (batch59_check.sh), which turns the record into ready / pending / failed.
+# Several workers may run on one host: claims are atomic (mkdir), containers
+# are named per worker, and Lightmass runs take turns (MAPPORT_BAKE_LOCK).
+# Stop: touch $MAPPORT_DATA/BATCH_STOP (finishes the current map).
+set -uo pipefail
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+export MAPPORT_WORKER_ID="${1:?worker id}"; LIST="${2:?map list}"; ROOT="${3:?mapsrc root}"
+. "$HERE/mapport_env.sh"
+B=$MAPPORT_WORK/batch59; mkdir -p "$B/claims" "$B/logs" "$B/checkq"
+export MAPPORT_BAKE_LOCK="$B/bake.lock" MAPPORT_NAV_SOFT=1 MAPPORT_COLLISION_SOFT=1 MAPPORT_AUDIT_SOFT=1 MAPPORT_VISMESH_SOFT=1
+TSV=$B/results.tsv; [ -f "$TSV" ] || printf 'map\tworker\tconvert_rc\tlighting\tcook\tpak\tpak_mb\tsecs\tfinished_utc\n' > "$TSV"
+HAND="${MAPPORT_HANDOFF:-/mnt/ut4-ddc/handoff}"
+while read -r M; do
+  [ -n "$M" ] || continue
+  [ -f "$MAPPORT_DATA/BATCH_STOP" ] && { echo "BATCH_STOP seen"; break; }
+  [ -d "$ROOT/$M/mapsrc" ] || { echo "skip $M: no mapsrc under $ROOT"; continue; }
+  mkdir "$B/claims/$M" 2>/dev/null || continue            # someone else has it (or it is done)
+  echo "w$MAPPORT_WORKER_ID $(date -u +%FT%TZ)" > "$B/claims/$M/owner"
+  t0=$(date +%s)
+  bash "$HERE/build_from_mapsrc.sh" "$ROOT/$M" --engine "$MAPPORT_UE" --platform Linux > "$B/logs/$M.log" 2>&1; rc=$?
+  ST="$MAPPORT_WORK/${M}_rebake.status"; g() { grep -aoE "$1" "$ST" 2>/dev/null | tail -1 | awk '{print $NF}'; }
+  lit=$(g 'LIGHTING (OK|FAILED)'); cook=$(g 'COOK Linux (OK|FAILED)'); pak=$(g 'PAK Linux (OK|FAILED)')
+  P="$MAPPORT_RECOVERED/$M/paks/$M-Recovered-LinuxNoEditor.pak"; mb=""; [ -s "$P" ] && mb=$(( $(stat -c %s "$P") / 1048576 ))
+  printf '%s\tw%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "$MAPPORT_WORKER_ID" "$rc" "${lit:--}" "${cook:--}" "${pak:--}" "$mb" "$(( $(date +%s)-t0 ))" "$(date -u +%FT%TZ)" >> "$TSV"
+  if [ "$lit" = OK ] && [ "$cook" = OK ] && [ "$pak" = OK ] && [ -s "$P" ] && [ -s "$MAPPORT_RECOVERED/$M/viewpoints.json" ]; then
+    python3 "$HERE/ready_record.py" "$M" --mapsrc "$ROOT/$M" --host "${MAPPORT_RECORD_HOST:-$(id -un)@$(hostname -I | awk '{print $1}')}" --hold "built; awaiting the client check" >/dev/null
+    bash "$HERE/stage_handoff.sh" "$M" "$HAND" > "$B/logs/$M.handoff.log" 2>&1 || true
+    : > "$B/checkq/$M"
+  else
+    why="build incomplete: convert_rc=$rc lighting=${lit:--} cook=${cook:--} pak=${pak:--}"
+    grep -aE "FATAL|KILLED" "$B/logs/$M.log" | tail -1 | cut -c1-160 > "$B/claims/$M/fatal" 2>/dev/null
+    python3 "$HERE/ready_record.py" "$M" --mapsrc "$ROOT/$M" --host "${MAPPORT_RECORD_HOST:-$(id -un)@$(hostname -I | awk '{print $1}')}" --fail "$why $(cat "$B/claims/$M/fatal" 2>/dev/null)" >/dev/null
+  fi
+done < "$LIST"
+echo "worker $MAPPORT_WORKER_ID finished $(date -u +%FT%TZ)"

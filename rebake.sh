@@ -97,12 +97,15 @@ if has bake; then
   # resolution pointed at nothing (--dns 127.0.0.1) so the engine cannot
   # look up - and therefore cannot upload to - any outside host.
   BAKE_NET="${MAPPORT_BAKE_NET:-bridge}"
+  # Lightmass uses every core: with several workers on the host, bakes take turns (MAPPORT_BAKE_LOCK)
+  if [ -n "${MAPPORT_BAKE_LOCK:-}" ]; then exec 9>"$MAPPORT_BAKE_LOCK"; flock 9; t0=$(date +%s); fi
   MAPPORT_DOCKER_NET="$BAKE_NET" MAPPORT_DOCKER_ARGS="$GPU_ARGS --dns 127.0.0.1" mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" \
     ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
     -run=ResavePackages -buildlighting -buildreflectioncaptures -AllowCommandletRendering -RenderOffscreen \
     -Quality="$QUALITY" -MAP="$MAP" -Messaging -UDPMESSAGING_TRANSPORT_UNICAST=127.0.0.1:16665 \
     -unattended -onethread -stdout -NoLogTimes -filemapcachesize=0 $RHI_ARGS $MAPPORT_DDC_ARGS > "$W/${MAP}_lightmass.log" 2>&1
-  rc=$?
+  rc=$?; [ -n "${MAPPORT_BAKE_LOCK:-}" ] && { flock -u 9; exec 9>&-; }
+  : 
   lm=$(grep -aE "Lightmass on .*total" "$W/${MAP}_lightmass.log" | tail -1 | cut -c1-200)
   # A map that already had built data elsewhere (an upgraded source map whose
   # registry lives at /Game/<mount>/<Map>_BuiltData) is rebuilt THERE, not next
