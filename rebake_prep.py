@@ -75,6 +75,34 @@ for a in actors:
             continue
         seen.add(p)
         try:
+            nuv = sms.get_num_uv_channels(mesh, 0)
+            lci = mesh.get_editor_property("light_map_coordinate_index")
+            bs = sms.get_lod_build_settings(mesh, 0)
+            if nuv >= 2 and lci >= 1 and lci < nuv and not bs.generate_lightmap_u_vs:
+                kept += 1                      # authored lightmap channel survived recovery
+                raise StopIteration
+            r = res_for(mesh)
+            if nuv >= 2 and bs.generate_lightmap_u_vs and lci == 1:
+                kept += 1                      # engine-generated channel already present
+                raise StopIteration
+            # Converter-built meshes: author the channel ourselves (the engine
+            # generator has no source model to work on), keeping collision.
+            c0 = (sms.get_simple_collision_count(mesh), sms.get_convex_collision_count(mesh), len(mesh.static_materials))
+            st = ue.author_lightmap_uvs(mesh, r)
+            c1 = (sms.get_simple_collision_count(mesh), sms.get_convex_collision_count(mesh), len(mesh.static_materials))
+            if c0 != c1:
+                m("WARNING %s: collision/material counts changed by the rebuild %s -> %s" % (p, c0, c1))
+            ue.assets.save_asset(p.split(".")[0], False)
+            fixed += 1
+            m("lightmap-uv %s res=%d charts=%d tris=%d texels/uu=%s conflicts=%d" % (p.rsplit(".", 1)[-1], r, st["charts"], st["tris"], st["texels_per_unit"], st["shared_corner_conflicts"]))
+        except StopIteration:
+            pass
+        except Exception as ex:
+            nouv += 1
+            m("lightmap-uv fail %s %r" % (p, ex))
+        # Normal repair comes AFTER the UV step on purpose: authoring UVs rebuilds the mesh from its
+        # description (which zeroes normals again); the clone below keeps the UV channels and gets normals.
+        try:
             if ue.zero_normal_fraction(mesh) > 0.5:
                 if sms.get_simple_collision_count(mesh) or sms.get_convex_collision_count(mesh):
                     m("NORMALS NOT REPAIRED %s: zero normals but the mesh carries simple collision (not copied by the clone)" % p)
@@ -88,30 +116,6 @@ for a in actors:
                     mesh = f; p = f.get_path_name()
         except Exception as ex:
             m("normal repair failed %s %r" % (p, ex))
-        try:
-            nuv = sms.get_num_uv_channels(mesh, 0)
-            lci = mesh.get_editor_property("light_map_coordinate_index")
-            bs = sms.get_lod_build_settings(mesh, 0)
-            if nuv >= 2 and lci >= 1 and lci < nuv and not bs.generate_lightmap_u_vs:
-                kept += 1                      # authored lightmap channel survived recovery
-                continue
-            r = res_for(mesh)
-            if nuv >= 2 and bs.generate_lightmap_u_vs and lci == 1:
-                kept += 1                      # engine-generated channel already present
-                continue
-            # Converter-built meshes: author the channel ourselves (the engine
-            # generator has no source model to work on), keeping collision.
-            c0 = (sms.get_simple_collision_count(mesh), sms.get_convex_collision_count(mesh), len(mesh.static_materials))
-            st = ue.author_lightmap_uvs(mesh, r)
-            c1 = (sms.get_simple_collision_count(mesh), sms.get_convex_collision_count(mesh), len(mesh.static_materials))
-            if c0 != c1:
-                m("WARNING %s: collision/material counts changed by the rebuild %s -> %s" % (p, c0, c1))
-            ue.assets.save_asset(p.split(".")[0], False)
-            fixed += 1
-            m("lightmap-uv %s res=%d charts=%d tris=%d texels/uu=%s conflicts=%d" % (p.rsplit(".", 1)[-1], r, st["charts"], st["tris"], st["texels_per_unit"], st["shared_corner_conflicts"]))
-        except Exception as ex:
-            nouv += 1
-            m("lightmap-uv fail %s %r" % (p, ex))
 m("recovered meshes: lightmap UVs generated=%d kept_authored=%d hidden_noshadow=%d FAILED_no_uv=%d zero_normal_meshes_fixed=%d" % (fixed, kept, hidden, nouv, zeron))
 
 try:
