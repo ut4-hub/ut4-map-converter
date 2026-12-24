@@ -159,6 +159,7 @@ for PLAT in ${PLATFORMS//,/ }; do
       # recooking.  The rest of the cook output (the whole game, ~5 GB) goes.
       KEEP="$MAPPORT_RECOVERED/$MAP/cooked/$PLAT"; rm -rf "$KEEP"; mkdir -p "$KEEP"
       CROOT=${CU%/UnrealTournament/Content/*}
+      python3 "$W/closure_from_cooked.py" "$W/${MAP}-closure.txt" "$CROOT" | tee -a "$ST"
       python3 "$W/mac_make_paklist.py" "$MAP" "$W/${MAP}-closure.txt" /dev/null "$CROOT" "$W/${MAP}-keep-$PLAT.rsp" >/dev/null
       for f in "$CROOT/UnrealTournament/Content/RecoveredMaps/${MAP}_BuiltData".*; do [ -e "$f" ] && echo "\"$f\" \"../../../${f#$CROOT/}\"" >> "$W/${MAP}-keep-$PLAT.rsp"; done
       python3 - "$W/${MAP}-keep-$PLAT.rsp" "$KEEP" <<'PY'
