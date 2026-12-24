@@ -42,9 +42,9 @@ for p in sorted(glob.glob(os.path.join(D, "paks", "*.pak"))) + a.pak:
     if not mm or "-" not in os.path.basename(p): continue
     plat = {"Linux": "linux", "Windows": "win", "Mac": "mac"}[mm.group(1)]
     ok = grab(r"PAK %s (OK|FAILED)" % mm.group(1), st)
-    rec["paks"][plat] = {"path": p, "sha256": sha(p), "size": os.path.getsize(p), "cook": grab(r"COOK %s (OK|FAILED)" % mm.group(1), st), "pak": ok or ("OK" if p in a.pak else None),
+    rec["paks"][plat] = {"path": p, "sha256": sha(p), "size": os.path.getsize(p), "cook": grab(r"COOK %s (OK|FAILED)" % mm.group(1), st), "pak": ok or ("OK" if (p in a.pak or os.path.exists(p + ".base_sha256")) else None),
                          # which client base-pak file list the pak was packed against (a pak is only right for that client)
-                         "base_sha256": a.base_sha or grab(r"PAK %s base=\S+ files=\d+ base_sha256=([0-9a-f]{64})" % mm.group(1), st)}
+                         "base_sha256": (open(p + ".base_sha256").read().strip() if os.path.exists(p + ".base_sha256") else None) or (a.base_sha if p in a.pak else None) or grab(r"PAK %s base=\S+ files=\d+ base_sha256=([0-9a-f]{64})" % mm.group(1), st)}
 vp = os.path.join(D, "viewpoints.json")
 if os.path.exists(vp): rec["viewpoints"] = vp
 if a.mapsrc and os.path.isdir(os.path.join(a.mapsrc, "mapsrc")):
