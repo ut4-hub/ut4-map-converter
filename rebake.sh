@@ -97,7 +97,7 @@ if has bake; then
   # resolution pointed at nothing (--dns 127.0.0.1) so the engine cannot
   # look up - and therefore cannot upload to - any outside host.
   BAKE_NET="${MAPPORT_BAKE_NET:-bridge}"
-  MAPPORT_DOCKER_NET="$BAKE_NET" MAPPORT_DOCKER_ARGS="$GPU_ARGS --dns 127.0.0.1" mapport_docker ut4-rebake \
+  MAPPORT_DOCKER_NET="$BAKE_NET" MAPPORT_DOCKER_ARGS="$GPU_ARGS --dns 127.0.0.1" mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" \
     ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
     -run=ResavePackages -buildlighting -buildreflectioncaptures -AllowCommandletRendering -RenderOffscreen \
     -Quality="$QUALITY" -MAP="$MAP" -Messaging -UDPMESSAGING_TRANSPORT_UNICAST=127.0.0.1:16665 \
@@ -149,7 +149,7 @@ for PLAT in ${PLATFORMS//,/ }; do
     say "=== [6/7] COOK $PLAT (-noiostore, private output dir)"
     t0=$(date +%s)
     rm -rf "$COOKDIR"; mkdir -p "$COOKDIR"
-    MAPPORT_DOCKER_ARGS="$GPU_ARGS" mapport_docker ut4-rebake \
+    MAPPORT_DOCKER_ARGS="$GPU_ARGS" mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" \
       ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
       -run=Cook -Map="$PKG" -TargetPlatform="$PLAT" -unversioned -noiostore -OutputDir="$COOKDIR" \
       -IgnoreCookErrors -unattended -stdout -NoLogTimes \
@@ -218,7 +218,7 @@ PY
     printf '%s\r\n' "$NETVER" > "$W/$STEM-version.txt"
     echo "\"$W/$STEM-version.txt\" \"../../../UnrealTournament/$STEM-version.txt\"" >> "$RSP"
     rm -f "$PAK"                               # UnrealPak refuses to overwrite
-    mapport_docker ut4-rebake ./Engine/Binaries/Linux/UnrealPak "$PAK" -create="$RSP" -compress -mountpoint=../../../ \
+    mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" ./Engine/Binaries/Linux/UnrealPak "$PAK" -create="$RSP" -compress -mountpoint=../../../ \
       > "$W/${MAP}_pak_$PLAT.log" 2>&1
     if [ -s "$PAK" ] && grep -q "/$MAP.umap\"" "$RSP"; then
       say "  PAK $PLAT OK $(du -h "$PAK" | cut -f1) entries=$(wc -l < "$RSP") md5=$(md5sum "$PAK" | cut -d' ' -f1) -> $PAK"
