@@ -121,12 +121,18 @@ if old.get("sha256") == new.get("sha256") and (old.get("oci") or {}).get("digest
     new["oci"] = old["oci"]
     json.dump(new, open(sys.argv[2], "w"), sort_keys=True, ensure_ascii=False, indent=1); open(sys.argv[2], "a").write("\n")
 PY
-      mkdir -p "$MAPSRC_REPO/$gt/$MAP"; rm -rf "$MAPSRC_REPO/$gt/$MAP/mapsrc"; cp -R "$tmp" "$MAPSRC_REPO/$gt/$MAP/mapsrc"; n_src=$((n_src+1))
+      # copy only when the map code really differs from what the repo has (a drain with no news must not commit)
+      if ! diff -rq "$tmp" "$MAPSRC_REPO/$gt/$MAP/mapsrc" >/dev/null 2>&1; then
+        mkdir -p "$MAPSRC_REPO/$gt/$MAP"; rm -rf "$MAPSRC_REPO/$gt/$MAP/mapsrc"; cp -R "$tmp" "$MAPSRC_REPO/$gt/$MAP/mapsrc"; n_src=$((n_src+1))
+      fi
     fi
   fi
 done
 # ---- status-59.json from every record + what this state says is published
-python3 - "$STAGE/records" "$STATE" "${MAPSRC_REPO}/docs/data/status-59.json" "$DRY" <<'PY'
+# Windows paks are cooked elsewhere from the hand-off folders: state = published (asset on the release) / cooked (win64/DONE on the share)
+: "${HANDOFF:=$HOME/mnt/ut4-ddc/handoff}"
+gh release view "${WIN_MAPS_REL:-maps-win-v2}" -R "${CLIENT_REPO:-ut4-hub/ut4-install}" --json assets -q '.assets[].name' > "$STAGE/win-assets.txt" 2>/dev/null || : > "$STAGE/win-assets.txt"
+python3 - "$STAGE/records" "$STATE" "${MAPSRC_REPO}/docs/data/status-59.json" "$DRY" "$HANDOFF" "$STAGE/win-assets.txt" <<'PY'
 import json, sys, glob, os, time
 recs, state, out, dry = sys.argv[1], json.load(open(sys.argv[2])), sys.argv[3], sys.argv[4] == "1"
 maps = {}
@@ -154,11 +160,25 @@ for mj in sorted(glob.glob(os.path.join(repo, "*", "*", "mapsrc", "map.json"))):
     if name not in maps:
         maps[name] = {"status": "converted", "reason": None, "engine": None, "origin": "mapsrc", "platforms": {}, "checks": None,
                       "mapsrc_bundle": state.get("digest:" + name), "built_utc": None}
+handoff, win_assets = sys.argv[5], set(open(sys.argv[6]).read().split())
+for m, e in maps.items():
+    if e.get("status") in ("pending", "failed"): continue
+    names = ("%s-WindowsNoEditor.pak" % m, "%s-Recovered-WindowsNoEditor.pak" % m)
+    if any(n in win_assets for n in names): e["platforms"]["win"] = "published (not client-tested)"
+    elif os.path.exists(os.path.join(handoff, m, "win64", "DONE")): e["platforms"]["win"] = "cooked"
+    elif e["platforms"] and os.path.exists(os.path.join(handoff, m, "STAGED")): e["platforms"]["win"] = "staged"
 doc = {"generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "engine": "5.9",
        "counts": {s: sum(1 for v in maps.values() if v["status"] == s) for s in ("converted", "cooked", "pending", "failed")}, "maps": maps}
 print("status-59: %s" % doc["counts"])
 if not dry and os.path.isdir(os.path.dirname(out)):
-    json.dump(doc, open(out, "w"), indent=1, sort_keys=True); open(out, "a").write("\n")
+    try:
+        prev = json.load(open(out)); same = {k: v for k, v in prev.items() if k != "generated_utc"} == {k: v for k, v in doc.items() if k != "generated_utc"}
+    except Exception:
+        same = False
+    if same:
+        print("status-59: unchanged (file left as is)")       # the timestamp alone is not a change worth a commit
+    else:
+        json.dump(doc, open(out, "w"), indent=1, sort_keys=True); open(out, "a").write("\n")
 PY
 if [ $DRY = 0 ] && [ -d "$MAPSRC_REPO/.git" ]; then
   git -C "$MAPSRC_REPO" add -A >/dev/null 2>&1
