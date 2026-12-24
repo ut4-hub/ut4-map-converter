@@ -34,5 +34,7 @@ if killed_lowmem $rc; then
   cp "$LOG" "$LOG.killed" 2>/dev/null; launch; rc=$?
   killed_lowmem $rc && echo "KILLED-LOWMEM again rc=$rc: $SCRIPT" >&2
 fi
-[ $rc -eq 124 ] && docker rm -f "$MAPPORT_DOCKER_NAME" >/dev/null 2>&1
+# the container runs under the per-worker name (mapport_docker appends -w<id>); without the suffix a timed-out editor that
+# hangs in its exit stayed up for hours at 200% CPU (FR-CanyonWIP4's nav leg, twice)
+[ $rc -eq 124 ] && docker rm -f "$MAPPORT_DOCKER_NAME${MAPPORT_WORKER_ID:+-w$MAPPORT_WORKER_ID}" >/dev/null 2>&1
 echo "rc=$rc log=$LOG"
