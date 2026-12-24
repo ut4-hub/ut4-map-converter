@@ -1,0 +1,168 @@
+# UE 5.9 batch: operator hand-off
+
+How to run what is running. History, numbers and root causes are in `VERIFY-5.9.md`.
+Branch `fidelity-v4`. State as of 2026-12-24 ~07:10 local.
+
+## Running now: do not disturb
+
+| Where | What | Process |
+|---|---|---|
+| picknode-03 (`pick@192.168.69.3`) | 2 build workers | `bash ut4-map-converter/batch59_worker.sh 1\|2 ...` |
+| picknode-02 (`pick@192.168.69.2`) | client-check loop | `bash batch59_check.sh ...` in `/mnt/nvme/ut4/mapport/batch59check` |
+| this Mac | the coordinator's publish loop (not mine) | runs `publish_ready.sh` and `batch59_mac.sh` every 30 min |
+
+- Do not `docker stop`/`rm` containers named `ut4-*-w1`, `ut4-*-w2` on node3: that kills a map mid-build.
+- Do not edit files under node3 `$MAPPORT_CONTENT/RecoveredMaps/` or `Content/58/` by hand while a worker
+  is on that map. `Content/58/` holds the SHIPPED authors' built data for CTF-EyeofRa58 and FR-Fort5.
+- node2 is the release agent's host: only the check loop and `ut4view`/`ut4test` runs belong there.
+- node3's engine tree `/mnt/nvme/ut4/ue59` is read-only for us; writes go to the overlay/scratch mounts in
+  `MAPPORT_DOCKER_EXTRA` (`/mnt/nvme/ut4/mapport/ue59-scratch/`).
+- nixtop: not used (no 5.9 editor tree there). node1: no editor work (RAM).
+
+## Batch on node3
+
+Base dir `/mnt/nvme/ut4/mapport` (`$MAPPORT_DATA`). Always `. ./mapport_host.env` first; it sets the engine
+tree, content tree, 24 GB container cap, shared DDC, and the Linux base-pak list.
+
+| Thing | Path |
+|---|---|
+| repo clone | `ut4-map-converter/` (pull here) |
+| work dir (legs run from here) | `work-mapport/` — after a pull, copy changed legs in: `bash ut4-map-converter/install_workdir.sh`, or `cp` the single file. Safe between maps; a running leg keeps its old copy |
+| map sources | `mapsrc-out/<Map>/` (123 FR maps), `mapsrc-src/<Map>/` (real sources) |
+| batch dir `$B` | `work-mapport/batch59/` |
+| map list (order of work) | `$B/list.txt` |
+| claims | `$B/claims/<Map>/` (exists = taken or done; `owner`, `buildwarn`, `fatal` inside) |
+| build results | `$B/results.tsv` (map, worker, convert rc, lighting, cook, pak, MB, secs) |
+| per-map build log | `$B/logs/<Map>.log`; leg logs `work-mapport/<Map>_*.log|txt`; bake status `work-mapport/<Map>_rebake.status` |
+| check queue | `$B/checkq/<Map>` (empty file = waiting for the client check) |
+| outputs | `recovered/<Map>/paks/`, `recovered/<Map>/viewpoints.json`, `recovered/<Map>/cooked/<Plat>/` (kept cook for repacks) |
+| ready records | `work-mapport/ready/<Map>.json` |
+
+**Start workers** (two fit: 12 cores, 61 GB):
+
+    cd /mnt/nvme/ut4/mapport && . ./mapport_host.env && rm -f BATCH_STOP
+    for w in 1 2; do (MAPPORT_RECORD_HOST=pick@192.168.69.3 nohup bash ut4-map-converter/batch59_worker.sh $w \
+      $PWD/work-mapport/batch59/list.txt $PWD/mapsrc-out >> work-mapport/batch59/worker$w.out 2>&1 < /dev/null &); sleep 20; done
+
+**Stop:** `touch /mnt/nvme/ut4/mapport/BATCH_STOP` (each worker finishes its current map, 30-60 min).
+`restart_workers.sh` there does stop-wait-start in one go. When matching processes with `pgrep`/`pkill -f`
+over ssh, use a bracket (`batch59_worke[r]`): a plain pattern matches your own ssh command and kills it.
+
+**Requeue a map:** `rm -rf $B/claims/<Map>` and `echo <Map> >> $B/list.txt`. Workers read the list top to
+bottom once; a line appended before they reach the end is picked up. A restarted worker starts from the top
+and takes any unclaimed map.
+
+**Worker ids / containers / bake lock.** `MAPPORT_WORKER_ID` suffixes every container name (`-w1`, `-w2`);
+use `9` or `8` for manual runs so they never collide. Caps: `--memory 24g --memory-swap 24g`, `--network none`
+except the bake leg (docker bridge, DNS off). Lightmass runs take turns through
+`MAPPORT_BAKE_LOCK=$B/bake.lock` (flock); set the same variable in manual bakes. `rebake.sh` also names its
+containers per map.
+
+**Throughput:** 35-55 min per map per worker; convert ~25-45, bake 2-6, cook 2-3.
+
+## Client check on node2
+
+Dir `/mnt/nvme/ut4/mapport/batch59check/` (script copy, `ut4view.sh`, `view_report.py`, `analyze.py`).
+
+    cd /mnt/nvme/ut4/mapport/batch59check && rm -f CHECK_STOP
+    nohup bash batch59_check.sh pick@192.168.69.3 /mnt/nvme/ut4/mapport \
+      /mnt/nvme/ut4/ue59/UnrealTournament/Saved/StagedBuilds/Linux /mnt/nvme/ut4/mapport/verify59/previews >> check.out 2>&1 &
+
+- Stop: `touch CHECK_STOP`. Results: `results.tsv` (verdict, loaded, missing, unbuilt, dark max, dark mean,
+  status). Per map: `<Map>/view/v1/<Map>/report.html`, `contact.png`, `index.json`, `stdout.log`.
+- It runs maps by FULL path (`/Game/RecoveredMaps/<Map>`); short names need the client build that scans that path.
+- To re-check a map: `touch` its file in node3 `$B/checkq/`.
+- Updating the script: copy the new one in and restart the loop (it reads the file once).
+- Rule it applies: **ready** = loaded, 0 missing packages, 0 unbuilt light interactions, ut4view PASS, no shot
+  > 40 % near-black and mean ≤ 10 % (`DARK_MAX_SHOT`, `DARK_MEAN`), no build-time finding. **pending** = loaded
+  and complete but WARN, too dark, or a `PREP-CHECK FAIL`. **failed** = anything else.
+- Manual one-off views: `verify59/viewone.sh <dir> <Map>` (env `STEMX=` for plain-stem paks, `RUNID=`), and
+  `verify59/harness/clientview.sh` + `ut4test.sh` (`UT4TEST_MAPURL=/Game/RecoveredMaps/<Map>`) for a bot match.
+
+## Records and publishing
+
+`ready_record.py <Map> --mapsrc <dir> --host pick@192.168.69.3 [flags]` rewrites `ready/<Map>.json` from what
+is on disk (paks in `recovered/<Map>/paks/`, statuses, mapsrc bundle).
+
+| Status | Meaning | Flag |
+|---|---|---|
+| ready | publish it | (none) |
+| pending | built, held for a check or a decision; shown as pending on the site | `--hold "<reason>"` |
+| failed | a real failure | `--fail "<reason>"` |
+
+Other flags: `--checked linux[,mac,win]` (platforms run in a client; unchecked ones publish as "not
+client-tested"), `--origin mapsrc|upgrade-5.8|uncooked-source`, `--pak <path> --base-sha <sha>` (a pak cooked
+elsewhere), `--suffix`. Rerunning it replaces hand-added notes in the record.
+
+- **Pak stems:** reconstructions from cooked paks are `<Map>-Recovered-<Plat>NoEditor.pak`; maps built from the
+  author's real source use the plain stem (`MAPPORT_PAK_PLAIN=1` in `rebake.sh` / `mac_cook_pak.sh`).
+- **Base-list rule:** a pak is cut against the target client's base-pak file list and records its sha256
+  (`base_sha256`; Mac/Windows paks carry a `<pak>.base_sha256` sidecar). `publish_ready.sh` refuses a pak whose
+  hash differs from `basepak-<plat>.txt` on `client-<plat>-59-nightly`. When a base list changes: put the new
+  list at `MAPPORT_BASEPAK_LIST`, then `MAPPORT_REBAKE_STEPS=pak bash rebake.sh <Map> Linux` (no recook, as long
+  as the new list contains `MAPPORT_BASEPAK_FLOOR`), then rerun `ready_record.py`.
+- **Hand-off for Windows/Mac:** `stage_handoff.sh <Map> /mnt/ut4-ddc/handoff` (the worker does this for every
+  map that builds) writes `handoff/<Map>/{Content/,closure.txt,README.txt,SHA256SUMS,STAGED}` on the share. The
+  Windows VM's poller cooks from it and writes `handoff/<Map>/win64/` + `DONE`; the coordinator publishes those
+  only for maps whose record is not pending/failed. Record status is the gate, not the STAGED marker.
+- **Mac:** `batch59_mac.sh pick@192.168.69.3 /mnt/nvme/ut4/mapport ~/mnt/ut4-ddc/handoff <basepak-mac.txt>`
+  (run by the coordinator's loop). For each ready record without a Mac pak it cooks via `mac_cook_pak.sh`,
+  copies pak + sidecar to node3 `recovered/<Map>/paks/` and reruns `ready_record.py`. It refuses to cook while
+  another cook runs and retries next pass. Log `$MAC_SCRATCH/batch59_mac.tsv`. Never yet run end to end.
+- **Publisher:** `publish_ready.sh [--dry-run] pick@192.168.69.3:/mnt/nvme/ut4/mapport/work-mapport/ready`
+  (coordinator runs it; needs `UT4_INSTALL`, `MAPSRC_REPO`). Bundle refs must be
+  `ghcr.io/ut4-hub/mapsrc:<tag>-v1`. I do not publish, merge or drain; the coordinator does.
+
+## Lightmass calibration recipe (next task)
+
+Problem: 5.9 bakes ambient/bounce-heavy content darker than the original engine did (EyeofRa58 10-45 % darker
+per shot on Linux AND Windows, at Medium and Production). Dark-albedo recovered maps (FR-Aquarium, FR-Ashes01)
+fail the dark-share rule because of it. Their materials are authentic (checked).
+
+1. Copy a stock map into a scratch package on node3: load `/Game/RestrictedAssets/Maps/<Map>` and save as
+   `/Game/RecoveredMaps/CTRL-<Map>` (the `_upgrade_resave.py` pattern in `upgrade_batch.sh` does load-and-save).
+2. Viewpoints: `export_uncooked.sh CTRL-<Map> /Game/RecoveredMaps/CTRL-<Map>` then `viewpoints.py` on the result,
+   as I did for EyeofRa58 and Fort5.
+3. Reference numbers: ut4view on the release's own pak of that map at those viewpoints; per-shot `mean_luma` and
+   `dark_frac` are in the run's `index.json`.
+4. Bake: `MAPPORT_REBAKE_STEPS=bake,closure,cook,pak MAPPORT_REBAKE_OUT=<scratch> bash rebake.sh CTRL-<Map> Linux`,
+   once as is, then with one WorldSettings Lightmass value changed per run. The values are on
+   `world_settings.lightmass_settings` (`environment_intensity`, `indirect_lighting_quality`, `diffuse_boost`,
+   `num_indirect_lighting_bounces`, `num_sky_lighting_bounces`, `static_lighting_level_scale`); `_b_env.py` on
+   node3 shows how to set and save them.
+5. Check the chosen value on EyeofRa58 against the author row (134 83 92 75 138 130 108 137 136 140), then make
+   it the default in `rebake_prep.py`.
+
+- Use worker id 9 and the batch bake lock, as my control scripts did (`chainC2.sh` on node3 is a working
+  template that saves and restores the map and its kept cook).
+- One thing I would test first, since it is one run: `diffuse_boost`. It scales bounce light directly, and the
+  tutorial material's `BrightnessBake` hints the original relied on boosted bounce.
+- Use two stock maps (one indoor-heavy, one outdoor), per the coordinator. EyeofRa58 comparison rows and sheets:
+  node2 `verify59/eye/` (`view/author`, `view/e1`, `prod`, `win`).
+- Maps already built need only `MAPPORT_REBAKE_STEPS=prep,bake,closure,cook,pak` again (~8 min), then a re-check.
+- Before touching CTF-EyeofRa58 or FR-Fort5 on node3, save and afterwards restore `RecoveredMaps/<Map>.umap`,
+  `58/<Map>_BuiltData.uasset`, `work-mapport/<Map>_rebake.status` and `recovered/<Map>/cooked/`.
+
+## Open items
+
+- **Dark bakes** (above). Pending because of it: FR-Aquarium, FR-Ashes01, FR-AlphainSpain (one dark shot).
+- **Relocation fix unproven.** `relocate_maplocal.py` now reads a map-local folder from disk. FR-8-Ball-v02
+  (15 missing) and FR-andAction (1 missing) are requeued at the end of the list; check them first. 36 FR maps
+  reference a `/Game/Maps/<folder>`.
+- **FR-Avast** failed its client check (ut4view FAIL); not looked at.
+- **Zero-normal check path untested.** No map has produced `PREP-CHECK FAIL`, so worker -> `buildwarn` ->
+  checker -> pending has never fired.
+- **No build-time check for black lightmaps** (not readable from script); the dark-share rule is the only guard.
+- **Two workers share one content tree.** They can write the same `CollFix/` / `MatFix/` clone at once. A map
+  that fails oddly should be rebuilt alone.
+- **Found sources** (CTF-Castle, DM-OrbitalDebris, DM-Mik14b, DM-EKPlayground): built, lit, pending; no
+  reference images. DM-Mik14b's shadow-side walls bake black on real BSP (probably the same ambient problem).
+- **Real-source FR-Blackstone** (mapsrc -> T3D): a brush is rebuilt solid that should not be. Converter test map.
+- **Shell lightmap resolution** is low on big shells (~62 units/texel at 1024); shadows are soft.
+- **FR-Blackstone-stock** is a converter test (the stock map ships from the release); its record stays failed.
+- **Mac paks** of the three published maps were never run in a Mac client.
+- **Bake leg is not network-isolated** (bridge network); a loopback-only Swarm transport would fix that.
+- `tools/render_uncooked.sh` (editor `-game` screenshots) and `stage_handoff.sh`/`batch59_mac.sh` end-to-end:
+  written, not exercised (`stage_handoff.sh` has run for seven maps).
+- Scratch on node3 that can go when no longer needed: `work-mapport/oracle/{b*_paks,c*_paks,c*_keep_*,eye_*}`,
+  `chain*.sh`, `_b_*.py`, `_diag*.py`.
