@@ -217,6 +217,30 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
+- **Stock materials without the usage flag (21:50Z): `matfix_usage.py`, in the prep step of `rebake.sh`** (after
+  `rebake_prep.py`; `MAPPORT_MATFIX_USAGE=0` turns it off; a failure of the leg does not stop the rebake). For every
+  StaticMeshComponent that is lightmapped (mobility Static or lightmap type ForceSurface) or instanced, a used material
+  whose BASE material is not under `/Game/RecoveredMaps/` and lacks `bUsedWithStaticLighting` (instanced:
+  `bUsedWithInstancedStaticMeshes`) is duplicated to `/Game/RecoveredMaps/MatFix/<Map>/<name>` with the flag set (a
+  MaterialInstance chain on top is duplicated and reparented copy to copy) and set as an OVERRIDE on that component; the
+  stock mesh and material are not edited. Copies carry their source in the metadata tag `MatFixUsageSrc` and are reused.
+  Status lines in `<Map>_rebake.status`: `MATFIX-USAGE-MAT <material> lacks <flags>: N component slots -> <copy>` and
+  `MATFIX-USAGE copied=N repointed=M already=A bsp_unfixed=B`; a second run prints `copied=0 repointed=0 already=M`.
+  Proof, DM-GD57_Korbin: 8 Static actors of `SM_Rock_Chunk_rk_6` with `M_Rock_Chunk_RK`; first run `copied=1 repointed=8`,
+  rerun inside the rebake `already=8`; the copy is in the closure, the kept cook and the pak (76 entries, was 74) and in the
+  re-staged hand-off; client `usage1`: 0 default-material lines (was 1), PASS, 0 missing, 0 unbuilt, rock texture on the
+  rocks; record ready again (Linux; its Mac pak is `.stale` until the Mac loop recooks). Previous pak, record, umap and
+  built data: node3 `work-mapport/takeover/usage_backup/DM-GD57_Korbin/`.
+  **Apply to an already built map:** queue `finish_map2.sh <Map> prep,bake,closure,cook,pak` in the rerun slot (plain-stem
+  maps: `FINISH_PLAIN=1 ... finish_map3.sh`); look only: `MAPPORT_MATFIX_USAGE_DRY=1 MAPPORT_OUTPKG=/Game/RecoveredMaps/<Map>
+  MAPPORT_STATUS=<abs txt> bash work-mapport/run_editor.sh $MAPPORT_WORK/matfix_usage.py <abs log>` (writes nothing).
+  **Limits:** BSP surfaces take the same fallback (`ModelRender.cpp`: static lighting + no flag = default material), and
+  the leg can read a ModelComponent's materials but Python has no setter for them: such materials are only reported
+  (`MATFIX-USAGE-BSP ...`, counted in `bsp_unfixed`); none seen so far. A fix would have to rewrite the brush polygons'
+  material and rebuild the BSP. The engine default materials (`/Engine/EngineMaterials/WorldGridMaterial`, `Default*`) are
+  skipped; FR-ChurchAttackA3 was built by a worker minutes before that rule and carries a harmless flagged copy of
+  WorldGridMaterial (9 copies, 190 slots repointed there, including one instance chain). Components made by a
+  Blueprint construction script lose an override when the script reruns: not seen, not handled.
 - **Ready (13):** CTF-EyeofRa58, DM-GD57_Korbin, FR-Fort5, CTF-Castle (rebuilt from CTF-181353-Version2.umap: probe 8/8 starts,
   2/2 flag bases, client PASS), FR-Aquarium, FR-Avast, FR-Aycombohon, FR-Blackstone-UC, FR-CastleTest03, FR-Ashes01 (note: sky
   stand-in), FR-CelticCavesV14 (accept-dark, reviewed), FR-BrokenStreet (note + `acceptwarn`), FR-Basilica-v2 (0 missing:
