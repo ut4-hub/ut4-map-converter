@@ -36,7 +36,7 @@ while [ ! -f "$STOPFILE" ]; do
 cd $WORKER_DATA && mkdir -p work
 export MAPPORT_DATA=$WORKER_DATA MAPPORT_WORK=$WORKER_DATA/work MAPPORT_PAKS=$WORKER_DATA/paks
 export MAPPORT_UE=/nonexistent MAPPORT_CONTENT=/nonexistent MAPPORT_UEHOME=/nonexistent
-export MAPPORT_DUMPER_DLL=$WORKER_DLL ZLIBNG_PATH=$WORKER_LIBZ MAPPORT_DUMPER_MEM=5g MAPPORT_DUMPER_CPUS=3 MAPPORT_EXTRACT=$WORKER_DATA/extract
+export MAPPORT_DUMPER_DLL=$WORKER_DLL ZLIBNG_PATH=$WORKER_LIBZ MAPPORT_DUMPER_MEM=${DUMPER_MEM:-5g} MAPPORT_DUMPER_CPUS=${DUMPER_CPUS:-3} MAPPORT_EXTRACT=$WORKER_DATA/extract
 MAN=\$(find paks -name manifest.tsv | head -1)
 mapfile -t PAKS < <(find paks -name '*.pak' | sort)
 mapfile -t OKP < <(python3 $WORKER_REPO/manifest_tsv.py filter "\$MAN" "\${PAKS[@]}")
