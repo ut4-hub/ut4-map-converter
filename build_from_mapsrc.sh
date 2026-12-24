@@ -50,7 +50,7 @@ if [ "$ORIGIN" = "uncooked-source" ]; then
   # rebuilt from the source brushes; no reconstruction legs.  The lights are
   # already the source lights, so the rebake skips its restore step.
   case ",$STEPS," in *,import,*)
-    python3 "$HERE/dump_to_t3d.py" "$W/$MAP-actors.json" "$W/$MAP-source.t3d"
+    python3 "$HERE/dump_to_t3d.py" "$W/$MAP-actors.json" "$W/$MAP-source.t3d" --package "/Game/MapSrcImport/$MAP"
     MAPPORT_T3D_IN="$W/$MAP-source.t3d" MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_STATUS="$W/${MAP}_t3dsrc.txt" \
       bash "$W/run_editor.sh" "$W/import_t3d_source.py" "$W/${MAP}_t3dsrc.log"
     grep -q "^done" "$W/${MAP}_t3dsrc.txt" || { echo "FATAL: T3D source import failed (see $W/${MAP}_t3dsrc.log)"; exit 4; }

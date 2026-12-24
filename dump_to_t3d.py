@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""dump_to_t3d.py <actors.json (source-shaped dump)> <out.t3d> [--selftest]
+"""dump_to_t3d.py <actors.json (source-shaped dump)> <out.t3d> [--package /Game/NoSuch/Pkg] [--selftest]
 
 Inverse of t3d_to_dump.py: writes T3D level text from the dump-shaped export
 list of an UNCOOKED-origin map (what `mapsrc.py restore` regenerates for a
@@ -18,7 +18,7 @@ def q(s):
     return '"' + str(s).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
 
 class W(object):
-    def __init__(self, ex):
+    def __init__(self, ex, outpkg=None):
         self.ex = ex
         self.kids = {}
         for i, e in enumerate(ex):
@@ -32,6 +32,12 @@ class W(object):
             if self.pkg: break
         self.pkg = self.pkg or "/Game/Maps/Map"
         self.leaf = self.pkg.rsplit("/", 1)[-1]
+        # package path WRITTEN into the T3D.  It must not name a package that
+        # exists in the content tree: an unresolved in-level reference would
+        # otherwise resolve into that other map's objects and the imported
+        # level could no longer be saved (cross-map private references).
+        self.outpkg = outpkg or self.pkg
+        self.outleaf = self.outpkg.rsplit("/", 1)[-1]
 
     def path(self, i):
         p = []
@@ -55,7 +61,7 @@ class W(object):
             # the editor writes component pointers of the same actor as bare names
             if key and self.COMPREF.search(key) and self.actor_of(j) == self.actor_of(owner) and j != self.actor_of(j):
                 return q(self.ex[j]["Name"])
-            return q("%s'%s.%s:%s'" % (self.cls_of(j), self.pkg, self.leaf, self.path(j)))
+            return q("%s'%s.%s:%s'" % (self.cls_of(j), self.outpkg, self.outleaf, self.path(j)))
         mm = re.match(r"^([^']*)'(.*)'$", v.get("ObjectName") or "")
         cls, inner = (mm.group(1), mm.group(2)) if mm else ("Object", v.get("ObjectName", ""))
         pk = v.get("ObjectPath") or ""
@@ -140,7 +146,7 @@ class W(object):
                 out.append("%sEnd Object" % ind)
 
     def write(self):
-        out = ["Begin Map Name=%s" % self.pkg, "   Begin Level NAME=PersistentLevel"]
+        out = ["Begin Map Name=%s" % self.outpkg, "   Begin Level NAME=PersistentLevel"]
         # The level factory insists that a WorldSettings actor is the FIRST actor
         # and then skips the first two (WorldSettings + builder brush) when it
         # imports into a level that already has them - which a blank map does.
@@ -168,7 +174,7 @@ class W(object):
                 extra += " Archetype=%s" % q("%s'%s'" % (self.cls_of(a), e["ArchetypePath"]))
             if e.get("ParentActor"):
                 extra += " ParentActor=%s" % e["ParentActor"]
-            extra += " ExportPath=%s" % q("%s'%s.%s:PersistentLevel.%s'" % (self.cls_of(a), self.pkg, self.leaf, e["Name"]))
+            extra += " ExportPath=%s" % q("%s'%s.%s:PersistentLevel.%s'" % (self.cls_of(a), self.outpkg, self.outleaf, e["Name"]))
             out.append("      Begin Actor Class=%s Name=%s%s" % (self.cls_of(a), e["Name"], extra))
             self.decl(a, "         ", out)
             self.blocks(a, "         ", out)
@@ -183,7 +189,8 @@ class W(object):
 def main():
     src, dst = sys.argv[1], sys.argv[2]
     ex = json.load(open(src, encoding="utf-8"))
-    w = W(ex)
+    outpkg = sys.argv[sys.argv.index("--package") + 1] if "--package" in sys.argv else None
+    w = W(ex, outpkg)
     text = w.write()
     open(dst, "w", encoding="utf-8", newline="").write(text)
     wsi = w.world_settings
