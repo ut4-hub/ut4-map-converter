@@ -321,7 +321,10 @@ def ensure_master(kind):
     elif kind in ("translucent", "unlit_translucent"):
         mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
         mel.connect_material_property(times(base, "A", scalar("Opacity", 0.5 if kind == "translucent" else 1.0, 380), 300), "", MP.MP_OPACITY)
-    mel.recompile_material(mat)
+    try:
+        mel.recompile_material(mat)       # refuses under -nullrhi ("this editor has no renderer"); the bake and cook legs compile it
+    except Exception as ex:
+        m("  recompile skipped for %s: %s" % (name, str(ex)[:80]))
     ue.assets.save_asset(path)
     m("built %s parent %s" % (kind, path))
     return mat
