@@ -81,15 +81,15 @@ if has bake; then
   say "=== [3/7] LIGHTING: CPU Lightmass ($QUALITY) + reflection captures"
   t0=$(date +%s)
   rm -f "$BUILT"
-  # The editor talks to UnrealLightmass over UDP messaging (Swarm).  With
-  # --network none the transport never comes up ("Failed to connect to Swarm"),
-  # so the bake runs on an INTERNAL docker network: a real interface for the
-  # two processes in the container, no route out of the host.
-  BAKE_NET="${MAPPORT_BAKE_NET:-mapport-internal}"
-  if [ "$BAKE_NET" = mapport-internal ]; then
-    docker network inspect mapport-internal >/dev/null 2>&1 || docker network create --internal mapport-internal >/dev/null
-  fi
-  MAPPORT_DOCKER_NET="$BAKE_NET" MAPPORT_DOCKER_ARGS="$GPU_ARGS" mapport_docker ut4-rebake \
+  # The editor talks to UnrealLightmass over UDP messaging (Swarm), and the
+  # Swarm layer first checks that it can join the 230.0.0.1 multicast group.
+  # That needs an interface with a multicast route: it fails with --network
+  # none ("Failed to connect to Swarm") and on an --internal network (no
+  # gateway).  So the bake alone runs on the default bridge, with name
+  # resolution pointed at nothing (--dns 127.0.0.1) so the engine cannot
+  # look up - and therefore cannot upload to - any outside host.
+  BAKE_NET="${MAPPORT_BAKE_NET:-bridge}"
+  MAPPORT_DOCKER_NET="$BAKE_NET" MAPPORT_DOCKER_ARGS="$GPU_ARGS --dns 127.0.0.1" mapport_docker ut4-rebake \
     ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
     -run=ResavePackages -buildlighting -buildreflectioncaptures -AllowCommandletRendering -RenderOffscreen \
     -Quality="$QUALITY" -MAP="$MAP" -Messaging -UDPMESSAGING_TRANSPORT_UNICAST=127.0.0.1:16665 \
