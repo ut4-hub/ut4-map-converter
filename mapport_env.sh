@@ -57,6 +57,17 @@ if [ -n "$MAPPORT_DDC" ]; then
 fi
 export MAPPORT_DDC MAPPORT_DDC_ARGS
 
+# BSP collision and the physics DDC.  In this engine every BSP body setup that a geometry rebuild (e.g. the one a
+# lighting build runs) invalidates gets the SAME BodySetupGuid, and UModelComponent has no mesh id, so all of a
+# level's BSP components share one physics DDC key: above p.BodySetupSkipDDCThreshold (16384 BSP vertices) they all
+# load the first component's collision and players fall through the floor (DM-DeckTest, DM-Mik14b, DM-OrbitalDebris,
+# real-source FR-Blackstone).  Until the engine patch (tools/batch59/bsp-bodysetup-guid.patch) is in the editor,
+# every editor/cook leg builds body setups locally instead of through the DDC.
+: "${MAPPORT_COLLISION_ARGS:=-ini:Engine:[ConsoleVariables]:p.BodySetupSkipDDCThreshold=2000000000}"
+case " ${MAPPORT_EDITOR_ARGS:-} " in *"p.BodySetupSkipDDCThreshold"*) ;; *)
+  MAPPORT_EDITOR_ARGS="${MAPPORT_EDITOR_ARGS:-} $MAPPORT_COLLISION_ARGS";; esac
+export MAPPORT_COLLISION_ARGS MAPPORT_EDITOR_ARGS
+
 # The build host may be memory-starved by co-hosted VMs: a userspace OOM
 # killer (earlyoom/systemd-oomd) then SIGTERMs the editor mid-leg (exit 143)
 # and the leg silently yields no verdict.  mapport_wait_mem blocks until

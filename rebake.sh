@@ -110,7 +110,7 @@ if has bake; then
     ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
     -run=ResavePackages -buildlighting -buildreflectioncaptures -AllowCommandletRendering -RenderOffscreen \
     -Quality="$QUALITY" -MAP="$MAP" -Messaging -UDPMESSAGING_TRANSPORT_UNICAST=127.0.0.1:16665 \
-    -unattended -onethread -stdout -NoLogTimes -filemapcachesize=0 $RHI_ARGS $MAPPORT_DDC_ARGS > "$W/${MAP}_lightmass.log" 2>&1
+    -unattended -onethread -stdout -NoLogTimes -filemapcachesize=0 $RHI_ARGS $MAPPORT_DDC_ARGS $MAPPORT_COLLISION_ARGS > "$W/${MAP}_lightmass.log" 2>&1
   rc=$?; [ -n "${MAPPORT_BAKE_LOCK:-}" ] && { flock -u 9; exec 9>&-; }
   : 
   lm=$(grep -aE "Lightmass on .*total" "$W/${MAP}_lightmass.log" | tail -1 | cut -c1-200)
@@ -135,6 +135,13 @@ if has bake; then
     echo "lighting=FAILED" > "$W/${MAP}_lightstatus.txt"
     rc_all=10
   fi
+fi
+
+if has bake && [ -f "$W/bsp_collision_probe.py" ]; then
+  # guard for maps with real BSP: every BSP component must still have its own collision after the lighting build
+  MAPPORT_STATUS=$W/${MAP}_bspprobe.txt ed "$W/bsp_collision_probe.py" "$W/${MAP}_bspprobe.log"
+  bp=$(grep -a '^BSP-PROBE' "$W/${MAP}_bspprobe.txt" 2>/dev/null | tail -1)
+  case "$bp" in "BSP-PROBE NA"*|"") ;; "BSP-PROBE OK"*) say "  $bp";; *) say "  $bp"; say "  BAKE-CHECK FAIL BSP collision lost ($bp)";; esac
 fi
 
 if has nav; then
@@ -169,7 +176,7 @@ for PLAT in ${PLATFORMS//,/ }; do
       -IgnoreCookErrors -unattended -stdout -NoLogTimes \
       "-ini:Engine:[CookSettings]:MemoryMaxUsedPhysical=${MAPPORT_COOK_MAXMB:-4500}" \
       "-ini:Engine:[CookSettings]:MemoryMinFreePhysical=${MAPPORT_COOK_MINFREEMB:-1800}" \
-      "-ini:Engine:[CookSettings]:CookProcessCount=1" $MAPPORT_DDC_ARGS \
+      "-ini:Engine:[CookSettings]:CookProcessCount=1" $MAPPORT_DDC_ARGS $MAPPORT_COLLISION_ARGS \
       > "$W/${MAP}_cook_$PLAT.log" 2>&1
     rc=$?
     CU=$(find "$COOKDIR" -name "$MAP.umap" | head -1)

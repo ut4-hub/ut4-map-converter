@@ -1,0 +1,55 @@
+--- a/Engine/Source/Runtime/Engine/Private/Components/ModelComponent.cpp	2026-12-24 10:43:51.054854787 -0600
++++ b/Engine/Source/Runtime/Engine/Private/Components/ModelComponent.cpp	2026-12-24 10:43:51.072886912 -0600
+@@ -19,6 +19,7 @@
+ #include "ShadowMap.h"
+ #include "PhysicsEngine/PhysicsSettings.h"
+ #include "PhysicsEngine/BodySetup.h"
++#include "Serialization/MemoryHasher.h"
+ #include "UObject/UObjectAnnotation.h"
+ 
+ #include UE_INLINE_GENERATED_CPP_BY_NAME(ModelComponent)
+@@ -623,6 +624,44 @@
+ 
+ 	// Then give it a new GUID
+ 	ModelBodySetup->InvalidatePhysicsData();
++
++	// UBodySetup::InvalidatePhysicsData() derives BodySetupGuid from the body setup's own content only (simple collision
++	// geometry + flags) and leaves the triangle mesh to IInterface_CollisionDataProvider::GetMeshId() in the DDC key.
++	// A model component has no simple collision and does not implement GetMeshId(), so every BSP component of every
++	// level ended up with the SAME guid, hence the same physics DDC key (UBodySetup::GetGeometryDDCKey): after a BSP
++	// rebuild all components of a level loaded one cached triangle mesh and most of the level had no collision.
++	// Fold this component's identity and its own geometry (the BSP nodes it owns) into the guid: unique per component,
++	// deterministic run to run, and different whenever the component's geometry changes.
++	if (Model)
++	{
++		FMemoryHasherBlake3 Hasher;
++		FGuid BaseGuid = ModelBodySetup->BodySetupGuid;
++		Hasher << BaseGuid;
++		FString ComponentPath = GetPathName();
++		Hasher << ComponentPath;
++		int32 NumNodes = Nodes.Num();
++		Hasher << NumNodes;
++		for (const uint16 NodeIndex : Nodes)
++		{
++			if (!Model->Nodes.IsValidIndex(NodeIndex))
++			{
++				continue;
++			}
++			const FBspNode& Node = Model->Nodes[NodeIndex];
++			uint8 NumNodeVertices = Node.NumVertices;
++			Hasher << NumNodeVertices;
++			for (int32 VertexIndex = 0; VertexIndex < Node.NumVertices; ++VertexIndex)
++			{
++				const int32 VertIndex = Node.iVertPool + VertexIndex;
++				if (Model->Verts.IsValidIndex(VertIndex) && Model->Points.IsValidIndex(Model->Verts[VertIndex].pVertex))
++				{
++					FVector3f Point = Model->Points[Model->Verts[VertIndex].pVertex];
++					Hasher << Point;
++				}
++			}
++		}
++		ModelBodySetup->BodySetupGuid = FGuid::NewGuidFromHash(Hasher.Finalize());
++	}
+ }
+ #endif // WITH_EDITOR
+ 
