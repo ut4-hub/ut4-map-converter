@@ -234,7 +234,17 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
 - **Hand-written notes are lost on a re-check** (the checker rewrites the record). After the queued rebakes re-check
   FR-Ashes01 or FR-BrokenStreet, re-add: Ashes01 `--note "known issue: sky is a stand-in (...)"` (text in
   `claims/FR-Ashes01/note`); BrokenStreet's comes back by itself through `acceptwarn`.
-- **Recooked ready maps keep stale Mac/Windows paks** until the coordinator's loop cooks them again from the re-staged hand-off.
+- **Stale Mac/Windows paks (012ebe7):** `ready_record.py` renames a non-Linux pak older than the current Linux pak to
+  `<pak>.stale` and leaves it out of the record, so `batch59_mac.sh` cooks again; Windows recooks because every rebuild
+  re-stages the hand-off (new STAGED time). Applied to FR-Ashes01; the queued rebakes get it through their record writes.
+- **M_City_Statue_Master** (FR-CastleTest03, FR-CastleRush): stock Infiltrator material, cook log "(Node TextureSample) Missing
+  input texture / (Function ML_Infil1_City_Statue_Bronze) Error on property BaseColor": a texture is missing in the editor
+  content tree. Reported to the coordinator for the 5.9.1 material fixer; the checker flags both maps pending for it until it
+  is fixed or allowlisted (`MATERIAL_FALLBACK_OK`).
+- **Stock material without the StaticLighting usage flag (DM-GD57_Korbin: M_Rock_Chunk_RK):** coordinator's rule = map-local
+  flagged copy under `/Game/RecoveredMaps/MatFix/<Map>/`, repointed as a component override. A sub-agent is building it in
+  bake prep with Korbin as the proof (through the rerun queue; Korbin's pak and record are saved first). If no entry about it
+  follows below, it did not finish: check `takeover/rerunq.log` and Korbin's record state.
 - **Brush order:** DM-EKPlayground 0 rays differ (no rebuild). Real-source FR-Blackstone: the stock map file was resaved by a
   5.x editor (package legacy version -9), so its order cannot be read from the file; re-export it through the fixed export
   leg (`export_uncooked.sh FR-Blackstone /Game/RestrictedAssets/Maps/WIP/FR-Blackstone`), then rebuild. Test map, low priority.
