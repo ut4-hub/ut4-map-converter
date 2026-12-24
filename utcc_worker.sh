@@ -3,8 +3,9 @@
 # $MAPPORT_PAKS, runs the editor-free extraction (extract_batch.sh, skips maps
 # already DONE) and the mapsrc export + verify (mapsrc_batch.py --skip-done),
 # then sleeps.  Stop it with:  touch $MAPPORT_DATA/WORKER_STOP
+# Paks may sit directly in $MAPPORT_PAKS or in per-download sub-directories.
 # A pak is only picked up once it has not changed for 2 minutes (still downloading).
-set -uo pipefail
+set -o pipefail
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 . "$HERE/mapport_env.sh"
 J=2; [ "${1:-}" = "-j" ] && J=$2
@@ -12,12 +13,12 @@ J=2; [ "${1:-}" = "-j" ] && J=$2
 export MAPPORT_EXTRACT
 C=$(git -C "$HERE" rev-parse --short HEAD 2>/dev/null || echo unknown)
 while [ ! -f "$MAPPORT_DATA/WORKER_STOP" ]; do
-  mapfile -t NEW < <(find "$MAPPORT_PAKS" -maxdepth 1 -name '*.pak' -mmin +2 2>/dev/null | sort | while read -r p; do
+  mapfile -t NEW < <(find "$MAPPORT_PAKS" -maxdepth 3 -name '*.pak' -mmin +2 2>/dev/null | sort | while read -r p; do
       m=$(basename "$p"); m=${m%-WindowsNoEditor.pak}; m=${m%.pak}; [ -f "$MAPPORT_EXTRACT/$m/DONE" ] || echo "$p"; done)
   if [ -n "${MAPPORT_MANIFEST:-}" ]; then
     # the manifest decides: only status=ok rows are processed; no manifest yet => wait
     if [ ! -s "$MAPPORT_MANIFEST" ]; then echo "$(date +%FT%T) waiting for $MAPPORT_MANIFEST"; sleep 120; continue; fi
-    [ ${#NEW[@]} -gt 0 ] && mapfile -t NEW < <(python3 "$HERE/manifest_tsv.py" filter "$MAPPORT_MANIFEST" "${NEW[@]}")
+    if [ ${#NEW[@]} -gt 0 ]; then mapfile -t NEW < <(python3 "$HERE/manifest_tsv.py" filter "$MAPPORT_MANIFEST" "${NEW[@]}"); fi
   fi
   if [ ${#NEW[@]} -gt 0 ]; then
     echo "$(date +%FT%T) extracting ${#NEW[@]} new paks"
