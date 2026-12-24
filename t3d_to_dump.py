@@ -296,7 +296,7 @@ def to_exports(pkg, objs, level, surfaces):
 def level_order(text, order_file):
     """The T3D exporter writes the level's actors grouped by class and by name, not in Level->Actors order - which
     is the CSG order of the brushes.  editor_export_t3d.py records the real order beside the T3D; the top-level
-    actor blocks are put back into it here (actors it does not name keep their relative order, after the others)."""
+    actor blocks are put back into it here (actors it does not name - world settings, builder brush - stay in front)."""
     if not os.path.exists(order_file):
         return text
     rank = {n: i for i, n in enumerate(json.load(open(order_file))) if n}
@@ -316,7 +316,7 @@ def level_order(text, order_file):
     def name(b):
         m_ = re.search(r" Name=(\"[^\"]*\"|\S+)", b[0]); return m_.group(1).strip('"') if m_ else ""
     old = [name(b) for b in blocks]
-    blocks.sort(key=lambda b: rank.get(name(b), 1 << 30))
+    blocks.sort(key=lambda b: rank.get(name(b), -1))     # not named: world settings and the builder brush, first in Level->Actors
     print("t3d level order: %d actor blocks, %d named by the level, %d moved" % (
         len(blocks), sum(1 for b in blocks if name(b) in rank), sum(1 for x, b in zip(old, blocks) if x != name(b))))
     return "\n".join(head + [ln for b in blocks for ln in b] + tail)
