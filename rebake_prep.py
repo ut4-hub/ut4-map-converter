@@ -170,6 +170,26 @@ for a in ue.actors().get_all_level_actors():
             m("normal check error %s %r" % (pp, ex))
 m("PREP-CHECK %s zero_normal_meshes=%d %s" % ("FAIL" if bad else "OK", len(bad), " ".join(bad[:12])))
 
+# ---- exposure of a map that had NO PostProcessVolume.  The convert legs give every map a PPV ("PPV_Restored") and
+# restore_sky pins its exposure (bias -1.5, min 0.35, max 1.0) - meant for the unbaked stand-in lighting.  When the
+# source map has its own PPVs the faithful restore replaces it; when it has none, that pin stays and the baked map
+# shows 1.5 stops darker than the original, which ran on the project default (fixed exposure).  Clear the pin.
+try:
+    import json as _json
+    _dump = _json.load(open(os.environ.get("MAPPORT_JSON", ""), encoding="utf-8", errors="replace"))
+    _src_ppv = sum(1 for e in _dump if e.get("Type") == "PostProcessVolume")
+    if _src_ppv == 0:
+        for a in actors:
+            if a.get_class().get_name() == "PostProcessVolume" and a.get_actor_label() == "PPV_Restored":
+                st = a.get_editor_property("settings")
+                was = (st.auto_exposure_bias, st.auto_exposure_min_brightness, st.auto_exposure_max_brightness, st.override_auto_exposure_bias)
+                for k in ("override_auto_exposure_min_brightness", "override_auto_exposure_max_brightness", "override_auto_exposure_bias", "override_auto_exposure_method"):
+                    st.set_editor_property(k, False)
+                a.set_editor_property("settings", st)
+                m("exposure: source map has no PostProcessVolume -> cleared the converter's exposure pin on PPV_Restored (was bias,min,max,override=%s)" % (was,))
+except Exception as ex:
+    m("exposure pin check skipped %r" % ex)
+
 # ---- importance volume.  Lightmass spends photons and final-gather quality only inside it; with none it
 # says "No importance volume found" and treats the whole scene (sky dome, backdrop) as important.
 def _liv_extent(a):
