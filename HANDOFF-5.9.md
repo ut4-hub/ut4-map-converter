@@ -290,8 +290,10 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
   `recovered/DM-EKPlayground/viewpoints.json`) render lit (0.12, mean luma 35). Dark as authored; `acceptdark` is in its
   claim. After the M_Metal fix: `STEMX= viewone.sh ek DM-EKPlayground`, expect 0 "Default Material" lines, then
   `ready_record.py DM-EKPlayground --mapsrc $PWD/mapsrc-src/DM-EKPlayground --origin uncooked-source --host pick@192.168.69.3
-  --checked linux --accept-dark "<text of claims/DM-EKPlayground/acceptdark>"`. A full rebuild regenerates viewpoints.json
-  (viewpoints.py) and drops the two added viewpoints; a rebake keeps them.
+  --checked linux --accept-dark "<text of claims/DM-EKPlayground/acceptdark>"`. `viewpoints.py` now MERGES: an existing
+  viewpoint whose kind it does not generate (player_start, objective, intro_camera, map_camera, overview are generated;
+  e.g. "interior_light", "manual" are kept) survives a regeneration, placed before the overview. Limit: a map built on
+  node2 has its viewpoints.json generated there and copied over node3's, so hand-add viewpoints on the host that builds it.
 - **The check loop judges with the PUBLISHED client (20:45Z).** Installed with the live installer into
   `/mnt/nvme/ut4/checker-client` on node2 (`curl -fsSL https://ut4-hub.github.io/ut4-install/install.sh | bash -s -- --line 5.9
   --nightly --no-maps --dir /mnt/nvme/ut4/checker-client`; the staged client root is its `Linux/` subfolder). Start the loop
