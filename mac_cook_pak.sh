@@ -39,17 +39,18 @@ if [ -s "$CU" ] && grep -q "Cook by the book total time" "$S/${MAP}_cook_mac.log
   say "COOK Mac OK rc=$rc secs=$(( $(date +%s)-t0 )) builtdata=$(ls "${CU%.umap}_BuiltData".* 2>/dev/null | wc -l | tr -d ' ') files"
 else say "COOK Mac FAILED rc=$rc (see $S/${MAP}_cook_mac.log)"; exit 11; fi
 NETVER="${MAPPORT_NETVERSION:-$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); print(v.get("CompatibleChangelist") or v.get("Changelist"))' "$U/Engine/Build/Build.version")}"
-RSP="$S/${MAP}_paklist.txt"; VF="$S/$MAP-Recovered-version.txt"; printf '%s\r\n' "$NETVER" > "$VF"
+STEM="$MAP-Recovered"; [ "${MAPPORT_PAK_PLAIN:-0}" = 1 ] && STEM="$MAP"
+RSP="$S/${MAP}_paklist.txt"; VF="$S/$STEM-version.txt"; printf '%s\r\n' "$NETVER" > "$VF"
 python3 "$HERE/closure_from_cooked.py" "$CLOSURE" "$COOK" | tee -a "$ST" || true
 python3 "$HERE/mac_make_paklist.py" "$MAP" "$CLOSURE" "$BASELIST" "$COOK" "$RSP" | tee -a "$ST"
 for f in "$COOK/UnrealTournament/Content/RecoveredMaps/${MAP}_BuiltData".*; do
   [ -f "$f" ] && ! grep -qF "\"$f\"" "$RSP" && echo "\"$f\" \"../../../UnrealTournament/Content/RecoveredMaps/$(basename "$f")\"" >> "$RSP"
 done
-echo "\"$VF\" \"../../../UnrealTournament/$MAP-Recovered-version.txt\"" >> "$RSP"
-PAK="$OUT/$MAP-Recovered-MacNoEditor.pak"; rm -f "$PAK"
+echo "\"$VF\" \"../../../UnrealTournament/$STEM-version.txt\"" >> "$RSP"
+PAK="$OUT/$STEM-MacNoEditor.pak"; rm -f "$PAK"
 "$U/Engine/Binaries/Mac/UnrealPak" "$PAK" -create="$RSP" -compress -mountpoint=../../../ > "$S/${MAP}_pak_mac.log" 2>&1
 n=$(grep -c . "$RSP")
 if [ -s "$PAK" ] && [ "$n" -ge 3 ]; then say "PAK Mac OK $(du -h "$PAK" | cut -f1) entries=$n sha256=$(shasum -a 256 "$PAK" | cut -d' ' -f1) base=$(basename "$BASELIST") -> $PAK"
 printf "%s\n" "$(shasum -a 256 "$BASELIST" | cut -d" " -f1)" > "$PAK.base_sha256"
 else say "PAK Mac FAILED (see $S/${MAP}_pak_mac.log)"; exit 12; fi
-rm -rf "$S/cooked/$MAP"      # the cooked tree is ~5 GB; the image has little room
+[ "${MAC_KEEP_COOKED:-0}" = 1 ] || rm -rf "$S/cooked/$MAP"      # the cooked tree is ~5 GB; the image has little room

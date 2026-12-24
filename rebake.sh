@@ -197,7 +197,10 @@ PY
     say "=== [7/7] PAK $PLAT"
     ROOT="$MAPPORT_RECOVERED/$MAP/cooked/$PLAT"        # the kept full closure (see COOK)
     [ -d "$ROOT/UnrealTournament" ] || { say "  PAK $PLAT FAILED: no kept cooked closure at $ROOT (run the cook step)"; rc_all=12; continue; }
-    STEM="$MAP-Recovered"                       # validator chops the pak name at its LAST dash
+    # validator chops the pak name at its LAST dash.  Reconstructions from cooked
+    # paks are "<Map>-Recovered"; maps built from the author's real source keep the
+    # plain "<Map>" stem (MAPPORT_PAK_PLAIN=1) so they replace earlier releases.
+    STEM="$MAP-Recovered"; [ "${MAPPORT_PAK_PLAIN:-0}" = 1 ] && STEM="$MAP"
     PAK="$OUT/$STEM-${PLAT}NoEditor.pak"
     RSP="$W/${MAP}-rebake-$PLAT.rsp"
     BASELIST="${MAPPORT_BASEPAK_LIST:-$W/basepak-mac.list}"
@@ -217,7 +220,7 @@ PY
     done
     printf '%s\r\n' "$NETVER" > "$W/$STEM-version.txt"
     echo "\"$W/$STEM-version.txt\" \"../../../UnrealTournament/$STEM-version.txt\"" >> "$RSP"
-    rm -f "$PAK"                               # UnrealPak refuses to overwrite
+    rm -f "$PAK" "$OUT/$MAP-Recovered-${PLAT}NoEditor.pak" "$OUT/$MAP-${PLAT}NoEditor.pak"   # UnrealPak refuses to overwrite; never leave the other stem behind
     mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" ./Engine/Binaries/Linux/UnrealPak "$PAK" -create="$RSP" -compress -mountpoint=../../../ \
       > "$W/${MAP}_pak_$PLAT.log" 2>&1
     if [ -s "$PAK" ] && grep -q "/$MAP.umap\"" "$RSP"; then
