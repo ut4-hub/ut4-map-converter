@@ -105,8 +105,10 @@ share (`/mnt/ut4-ddc` on node2 is a bind mount of the exported directory) and cr
 - **Caps:** `--memory 20g --memory-swap 20g --cpus 8 --cpu-shares 256`, worker id 22 (containers `ut4-*-w22`), own bake lock
   (`work-mapport/batch59/bake.lock` on node2). Lower `MAPPORT_CPUS` in `mapport_host.env` if the check loop slows down.
 - **Engine tree:** `/mnt/nvme/ut4/ue59` on node2 is shared and must not be written. `MAPPORT_UE` is a READ-ONLY bind mount
-  of it (`mapport-w/ue59-ro`), with the same five scratch mounts as node3 on top (three overlays). None of the six mounts
-  survives a reboot: the commands are in `mapport_host.env`. Without the bind mount the worker fails every map at once with
+  of it (`mapport-w/ue59-ro`), with the same five scratch mounts as node3 on top (three overlays) plus an overlay for
+  `UnrealTournament/DerivedDataCache` (the editor writes virtual-texture chunks to `DerivedDataCache/VT/`; node3 has no
+  scratch mount for that dir, so there they land in the engine tree). None of the five mount commands (bind + four
+  overlays) survives a reboot: they are in `mapport_host.env`. Without the bind mount the worker fails every map at once with
   `FATAL: --engine ... is not a UE tree` (records `failed`): mount first, then start.
 - **A map built on node2 can only be re-baked on node2**: its editor assets (`Content/RecoveredMaps/<Map>*`) and leg inputs
   (`work-mapport/<Map>-*`) are there, node3 has only the outputs. Manual rerun on node2: `MAPPORT_WORKER_ID=21` (or 23),
