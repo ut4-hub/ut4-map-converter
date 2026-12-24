@@ -27,7 +27,7 @@ tree, content tree, 24 GB container cap, shared DDC, and the Linux base-pak list
 | Thing | Path |
 |---|---|
 | repo clone | `ut4-map-converter/` (pull here) |
-| work dir (legs run from here) | `work-mapport/` — after a pull, copy changed legs in: `bash ut4-map-converter/install_workdir.sh`, or `cp` the single file. Safe between maps; a running leg keeps its old copy |
+| work dir (legs run from here) | `work-mapport/` — after a pull, install a changed leg by RENAME: `scp x work-mapport/x.new && mv work-mapport/x.new work-mapport/x`. Never `cp` over a `.sh` there while workers run: bash reads a running script from the file, and an in-place overwrite killed FR-8-Ball-v02's rebake mid-run |
 | map sources | `mapsrc-out/<Map>/` (123 FR maps), `mapsrc-src/<Map>/` (real sources) |
 | batch dir `$B` | `work-mapport/batch59/` |
 | map list (order of work) | `$B/list.txt` |
@@ -141,8 +141,32 @@ Result: the 5.9 bake matches the reference, so `rebake_prep.py` sets no Lightmas
 - `VisualizeHDR` (`CAL_FIXCMD="60:ShowFlag.VisualizeHDR 1" calview.sh ...`) prints exposure, and luminance at the
   screen centre, into the shot.
 
+## Manual reruns of one batch map
+
+node3 `work-mapport/oracle/cal/finish_map2.sh <Map> <rebake steps>` reruns rebake steps for a map and then does what
+the worker does (pending record, hand-off re-stage, buildwarn, check queue). Env: `FINISH_ID` (worker id, default 7),
+`FINISH_NAV=1` (rebuild nav, as the worker does), `FINISH_NOQ=1` (no check queue), `FINISH_MAPSRC`/`FINISH_ORIGIN`/
+`FINISH_HOLD` for found sources (`mapsrc-src/<Map>`, `uncooked-source`). `go_ppv.sh <Map>` clears the exposure pin on an
+already built map and repacks (cook, pak; no bake lock needed). Run one such job per worker id at a time.
+
+Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless noted):
+- **Importance volume:** 20 of 124 maps have none in their source. The fitted fallback never reached Lightmass (T3D brush
+  without bounds); it is now a spawned, scaled volume around the game actors, and `rebake.sh` prints
+  `Scene radius .., Importance bounds radius ..` and `BAKE-CHECK FAIL` when Lightmass still reports none.
+- **Sky dome:** a backdrop-sized unlit mesh enclosing the map no longer casts static shadows.
+- **Exposure pin:** 30 of 124 maps have no source PostProcessVolume; the converter's `PPV_Restored` kept
+  restore_sky's pin (bias -1.5, min 0.35, max 1.0) and showed them 1.5 stops dark. Prep clears it for such maps.
+- **Zero normals:** vertices that only touch zero-area triangles do not count (`ue_compat.zero_normal_fraction`).
+- **Relocation** (`relocate_maplocal.py`): the map-local folders are scanned into the asset registry first.
+- **Checker:** dark rule on in-map shots only (mean > 0.10, or two shots > 0.40, or one > 0.60); void-only WARN counts
+  as PASS; one retry for a client startup crash or shots taken before the first teleport; `acceptdark`.
+
 ## Open items
 
+- **FR-Ashes01**: pending. Sky renders black (its preview shows an orange dusk sky) and it is still too dark after
+  the exposure pin was cleared (0.55 / 0.17). Not investigated.
+- **Published before the exposure-pin fix:** FR-Avast (repacked 12-24); any other no-PPV map built before commit
+  "bake prep: a map whose source has no PostProcessVolume..." needs `go_ppv.sh`.
 - **Dark maps.** Not a Lightmass fault (above). The dark-share rule now counts only in-map viewpoints. Pending on
   it: FR-Aquarium, FR-Ashes01, FR-AlphainSpain, FR-Aycombohon (0.42 in one spawn room); the coordinator decides
   whether such maps publish, wait for a human look, or get exposure help.
