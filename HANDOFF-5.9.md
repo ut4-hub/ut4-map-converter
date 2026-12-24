@@ -270,6 +270,19 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
   prep reports a zero-normal mesh MA_lift_stairs_Mesh, PREP-CHECK FAIL, new, not looked at). Coordinator: stand-ins are
   proven, apply everywhere. Remaining in the rerun queue: Aycombohon (running), BrokenStreet, Blackstone-UC, CastleRush,
   CastleTest03, Korbin probe. FR-CanyonWIP4 re-queued for its check (should be ready with the stock-material note).
+- **21:00Z:** ready 22: added FR-CastleRush and DM-Mik14b (skylight hotfix confirmed: CastleRush 0.63/0.36 -> 0.00, Mik14b
+  0.45/0.17 -> 0.26/0.07, no manual recapture), FR-AlphainSpain (accept-dark, reviewed; its typed-material rebake is queued
+  last in the rerun slot, after which the note may add "stand-ins"), FR-CanyonWIP4, FR-Cheops, FR-Cheops-v01 (node2's first
+  map, 23 min). The hotfix build is exe 56d6281c89f9 (contains RecaptureSky; staged on node2 at 18:39Z, so checks before
+  that time ran without it). FR-CaveAssault 0.53/0.27 and FR-Canyon_MMT 0.98/0.57 are unchanged by the hotfix: pending.
+  `acceptwarn` now also covers "looks like engine checkerboard" (author graybox; FR-CastleRush).
+- **node2 worker is live** (see its own section "Worker on node2"). Coordinator follow-ups given to the sub-agent: mounts
+  re-created idempotently at worker start and before each claim (reboot safety), and a second worker (id 23) after three
+  maps if the check loop's pace holds. Low priority, not done: scratch mounts on NODE3 for the two paths its editor writes
+  into the engine tree (`UnrealTournament/DerivedDataCache/VT` and a `.pyc` under `Engine/Binaries/ThirdParty/Python3`).
+- **DM-EKPlayground:** brush order equal (no rebuild); hand view `STEMX= RUNID=v1 viewone.sh ek DM-EKPlayground` started
+  20:58Z; if it loads with 0 missing / 0 unbuilt and passes the dark rule, write it ready with `--origin uncooked-source
+  --mapsrc mapsrc-src/DM-EKPlayground --note "no reference image; reviewed sheet"`.
 - **The check loop judges with the PUBLISHED client (20:45Z).** Installed with the live installer into
   `/mnt/nvme/ut4/checker-client` on node2 (`curl -fsSL https://ut4-hub.github.io/ut4-install/install.sh | bash -s -- --line 5.9
   --nightly --no-maps --dir /mnt/nvme/ut4/checker-client`; the staged client root is its `Linux/` subfolder). Start the loop
