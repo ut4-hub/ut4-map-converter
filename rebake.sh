@@ -160,7 +160,13 @@ for PLAT in ${PLATFORMS//,/ }; do
       KEEP="$MAPPORT_RECOVERED/$MAP/cooked/$PLAT"; rm -rf "$KEEP"; mkdir -p "$KEEP"
       CROOT=${CU%/UnrealTournament/Content/*}
       python3 "$W/closure_from_cooked.py" "$W/${MAP}-closure.txt" "$CROOT" | tee -a "$ST"
-      python3 "$W/mac_make_paklist.py" "$MAP" "$W/${MAP}-closure.txt" /dev/null "$CROOT" "$W/${MAP}-keep-$PLAT.rsp" >/dev/null
+      # What is kept = closure minus MAPPORT_BASEPAK_FLOOR: a file list every future
+      # base pak is expected to CONTAIN (default: today's base list; /dev/null keeps
+      # the whole closure, ~2.4 GB per map per OS).  A repack against a base that
+      # ships less than the floor needs a recook (the pak step says so).
+      FLOOR="${MAPPORT_BASEPAK_FLOOR:-${MAPPORT_BASEPAK_LIST:-$W/basepak-mac.list}}"; [ -e "$FLOOR" ] || FLOOR=/dev/null
+      python3 "$W/mac_make_paklist.py" "$MAP" "$W/${MAP}-closure.txt" "$FLOOR" "$CROOT" "$W/${MAP}-keep-$PLAT.rsp" >/dev/null
+      { [ "$FLOOR" = /dev/null ] && echo none || sha256sum "$FLOOR" | cut -d' ' -f1; } > "$KEEP.floor"
       for f in "$CROOT/UnrealTournament/Content/RecoveredMaps/${MAP}_BuiltData".*; do [ -e "$f" ] && echo "\"$f\" \"../../../${f#$CROOT/}\"" >> "$W/${MAP}-keep-$PLAT.rsp"; done
       python3 - "$W/${MAP}-keep-$PLAT.rsp" "$KEEP" <<'PY'
 import sys, os, shutil, re
@@ -190,6 +196,13 @@ PY
     BASELIST="${MAPPORT_BASEPAK_LIST:-$W/basepak-mac.list}"
     [ -s "$BASELIST" ] || { say "  PAK $PLAT FAILED: base pak list $BASELIST missing/empty"; rc_all=12; continue; }
     BASESHA=$(sha256sum "$BASELIST" | cut -d' ' -f1)
+    # the kept closure only covers bases that contain its floor list
+    if [ -s "$ROOT.floor" ] && [ "$(cat "$ROOT.floor")" != none ] && [ "$(cat "$ROOT.floor")" != "$BASESHA" ]; then
+      FL="${MAPPORT_BASEPAK_FLOOR:-}"
+      if [ -z "$FL" ] || [ -n "$(comm -23 <(sort "$FL") <(sort "$BASELIST") | head -1)" ]; then
+        say "  PAK $PLAT FAILED: kept closure was cut against another base list and this base does not contain it -- rerun the cook step"; rc_all=12; continue
+      fi
+    fi
     say "  PAK $PLAT base=$BASELIST files=$(wc -l < "$BASELIST") base_sha256=$BASESHA (must match the target client, see tools/basepak_list.sh)"
     python3 "$W/mac_make_paklist.py" "$MAP" "$W/${MAP}-closure.txt" "$BASELIST" "$ROOT" "$RSP" | tee -a "$ST"
     for f in "$ROOT/UnrealTournament/Content/RecoveredMaps/${MAP}_BuiltData".*; do
