@@ -20,6 +20,15 @@ def cooked(pkg):
         p = os.path.join(root, rel(pkg) + ext)
         if os.path.isfile(p): return p
     return None
+# A package name that ends in _<number> (SM_PipeSimple_1) sits in the cooked name table as the base name plus a
+# number, so the text scan only sees "SM_PipeSimple".  Take every cooked sibling <name>_<digits> as well.
+_dirs = {}
+def numbered(pkg):
+    d, base = pkg.rsplit("/", 1)
+    if d not in _dirs:
+        try: _dirs[d] = {os.path.splitext(f)[0] for f in os.listdir(os.path.join(root, rel(d + "/x"))[:-2]) if f.endswith((".uasset", ".umap"))}
+        except OSError: _dirs[d] = set()
+    return [d + "/" + n for n in _dirs[d] if n.startswith(base + "_") and n[len(base) + 1:].isdigit()]
 seen = [l.strip() for l in open(closure_f) if l.strip()]
 have = set(seen); frontier = list(seen); added = []
 while frontier:
@@ -30,9 +39,10 @@ while frontier:
     except OSError: continue
     for m in set(RX.findall(data)):
         name = m.decode("ascii", "replace").split(".")[0].rstrip("/")
-        if name in have or name.startswith("/Engine/EditorResources"): continue
-        if cooked(name):
-            have.add(name); added.append(name); frontier.append(name)
+        if name.startswith("/Engine/EditorResources") or "/" not in name[1:]: continue
+        for cand in [name] + numbered(name):
+            if cand not in have and cooked(cand):
+                have.add(cand); added.append(cand); frontier.append(cand)
 if added:
     with open(closure_f, "w") as f:
         for p in sorted(have): f.write(p + "\n")
