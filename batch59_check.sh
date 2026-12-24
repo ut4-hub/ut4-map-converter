@@ -19,7 +19,11 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
   mkdir -p "$OUT/$M"; cd "$OUT/$M"
   rsync -a "$BH:$BD/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak" . && scp -q "$BH:$BD/recovered/$M/viewpoints.json" . || { ssh -n "$BH" "rm -f $Q/$M"; cd "$OUT"; continue; }
   P=""; for e in jpg png; do [ -n "$PREV" ] && [ -f "$PREV/$M.$e" ] && P="$PREV/$M.$e"; done
-  UT4VIEW_EXTRA_CMDS="705:DumpUnbuiltLightInteractions" UT4VIEW_MAPURL="/Game/RecoveredMaps/$M" bash "$HERE/ut4view.sh" -P "$PWD/$M-Recovered-LinuxNoEditor.pak" ${P:+-p "$P"} -o "$PWD/view" -r v1 "$C" "$M" "$PWD/viewpoints.json" > view.log 2>&1
+  # the client sometimes dies at startup, before any map code (SIGSEGV in FSlateTextureAtlas): one retry when the map never loaded
+  for _try in 1 2; do
+    UT4VIEW_EXTRA_CMDS="705:DumpUnbuiltLightInteractions" UT4VIEW_MAPURL="/Game/RecoveredMaps/$M" bash "$HERE/ut4view.sh" -P "$PWD/$M-Recovered-LinuxNoEditor.pak" ${P:+-p "$P"} -o "$PWD/view" -r v1 "$C" "$M" "$PWD/viewpoints.json" > view.log 2>&1
+    grep -q "map loaded=True" view.log && break; cp view.log view.try$_try.log; cp "view/v1/$M/stdout.log" stdout.try$_try.log 2>/dev/null
+  done
   L="view/v1/$M/stdout.log"; V=$(grep -oE ": (PASS|WARN|FAIL) " view.log | tail -1 | tr -d ': ')
   loaded=$(grep -c "map loaded=True" view.log); miss=$(grep -a -c "a dependent package" "$L" 2>/dev/null); unb=$(grep -a "Primitives with unbuilt" "$L" 2>/dev/null | grep -o "[0-9]*$" | tail -1)
   miss=${miss:-0}; unb=${unb:-NA}

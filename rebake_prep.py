@@ -145,35 +145,52 @@ for a in ue.actors().get_all_level_actors():
             m("normal check error %s %r" % (pp, ex))
 m("PREP-CHECK %s zero_normal_meshes=%d %s" % ("FAIL" if bad else "OK", len(bad), " ".join(bad[:12])))
 
-has_liv = any(isinstance(a, unreal.LightmassImportanceVolume) for a in actors)
+# ---- importance volume.  Lightmass spends photons and final-gather quality only inside it; with none it
+# says "No importance volume found" and treats the whole scene (sky dome, backdrop) as important.
+def _liv_extent(a):
+    try:
+        _o, e = a.get_actor_bounds(False)
+        return max(e.x, e.y, e.z)
+    except Exception:
+        return 0.0
+livs = [a for a in actors if isinstance(a, unreal.LightmassImportanceVolume)]
+for a in livs:
+    if _liv_extent(a) < 50.0:                 # an empty brush does not count (CTF-Castle baked with importance radius 0)
+        m("LightmassImportanceVolume %s has no extent -> replaced by a fitted one" % a.get_actor_label())
+        eas.destroy_actor(a)
+livs = [a for a in livs if _liv_extent(a) >= 50.0] if livs else []
+has_liv = bool(livs)
 ok = ue.save_map(world, PKG)
 if not has_liv and nb:
-    pad = 200.0
-    c = [(lo[i] + hi[i]) / 2.0 for i in range(3)]
-    h = [(hi[i] - lo[i]) / 2.0 + pad for i in range(3)]
-    P = [(sx * h[0], sy * h[1], sz * h[2]) for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]
-    F = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
-    def nrm(f):
-        a, b, cc = P[f[0]], P[f[1]], P[f[2]]
-        u = [b[i] - a[i] for i in range(3)]; v = [cc[i] - a[i] for i in range(3)]
-        n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
-        ctr = [sum(P[i][k] for i in f) / 4.0 for k in range(3)]
-        return sum(n[k] * ctr[k] for k in range(3)) > 0
-    polys = ""
-    for f in F:
-        f2 = f if nrm(f) else tuple(reversed(f))
-        polys += "            Begin Polygon\n" + "".join("               Vertex   %.3f,%.3f,%.3f\n" % P[i] for i in f2) + "            End Polygon\n"
-    t3d = ("Begin Map\n   Begin Level\n      Begin Actor Class=/Script/Engine.LightmassImportanceVolume Name=LightmassImportanceVolume_Fit\n"
-           "         Begin Brush Name=Model_LIVFit\n            Begin PolyList\n" + polys + "            End PolyList\n         End Brush\n"
-           "         Begin Object Name=\"BrushComponent0\"\n            Brush=Model'\"Model_LIVFit\"'\n"
-           "            RelativeLocation=(X=%.3f,Y=%.3f,Z=%.3f)\n         End Object\n"
-           "         Brush=Model'\"Model_LIVFit\"'\n         ActorLabel=\"LightmassImportanceVolume_Fit\"\n      End Actor\n"
-           "   End Level\nBegin Surface\nEnd Surface\nEnd Map\n") % (c[0], c[1], c[2])
-    tf = SF + ".liv.t3d"
-    open(tf, "w").write(t3d)
-    unreal.SystemLibrary.execute_console_command(world, "MAP IMPORTADD FILE=" + tf)
+    # the playable area: where the game actors are (starts, pickups, bases, pads), padded; never beyond the static geometry
+    GAME = ("PlayerStart", "Pickup", "WeaponBase", "PowerupBase", "ArmorBase", "Health_", "JumpPad", "_Lift", "FlagBase", "FlagSpawner",
+            "DeliveryPoint", "RallyPoint", "WeaponLocker", "SupplyChest")
+    pts = []
+    for a in actors:
+        try:
+            if any(k in a.get_class().get_name() for k in GAME):
+                l = a.get_actor_location(); pts.append((l.x, l.y, l.z))
+        except Exception:
+            pass
+    glo = [lo[i] - 200.0 for i in range(3)]; ghi = [hi[i] + 200.0 for i in range(3)]
+    if len(pts) >= 4:
+        PAD = (float(os.environ.get("MAPPORT_LIV_PAD_XY", "2500")),) * 2 + (float(os.environ.get("MAPPORT_LIV_PAD_Z", "1500")),)
+        blo = [max(glo[i], min(q[i] for q in pts) - PAD[i]) for i in range(3)]
+        bhi = [min(ghi[i], max(q[i] for q in pts) + PAD[i]) for i in range(3)]
+        src = "%d game actors" % len(pts)
+    else:
+        blo, bhi, src = glo, ghi, "static geometry"
+    c = [(blo[i] + bhi[i]) / 2.0 for i in range(3)]
+    h = [max((bhi[i] - blo[i]) / 2.0, 100.0) for i in range(3)]
+    # same way the nav leg makes its bounds volume: a spawned volume carries a 200-unit cube brush, scaled to size
+    # (a T3D-imported brush with explicit polygons came out without bounds: Lightmass still said "No importance volume found")
+    liv = eas.spawn_actor_from_class(unreal.LightmassImportanceVolume, unreal.Vector(c[0], c[1], c[2]), unreal.Rotator(0, 0, 0))
+    liv.set_actor_scale3d(unreal.Vector(h[0] / 100.0, h[1] / 100.0, h[2] / 100.0))
+    liv.set_actor_label("LightmassImportanceVolume_Fit")
+    ext = _liv_extent(liv)
     ok = ue.save_map(world, PKG)
-    m("no LightmassImportanceVolume in source: fitted one to static geometry center=%s half=%s" % (c, h))
+    m("no LightmassImportanceVolume in source: fitted one to %s center=%s half=%s actor_extent=%.0f%s" % (
+        src, [round(x) for x in c], [round(x) for x in h], ext, "" if ext >= 50.0 else " LIV-FIT FAILED (no extent)"))
 else:
     m("LightmassImportanceVolume present=%s" % has_liv)
 m("save=%s" % ok)

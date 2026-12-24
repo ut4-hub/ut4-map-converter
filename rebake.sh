@@ -118,6 +118,8 @@ if has bake; then
   if [ -f "$BUILT" ] && [ "$(stat -c %Y "$BUILT")" -ge "$t0" ] && [ -n "$lm" ]; then
     say "  LIGHTING OK rc=$rc secs=$(( $(date +%s)-t0 )) builtdata=$(du -h "$BUILT" | cut -f1)"
     say "  $lm"
+    say "  $(grep -aoE "Scene radius [0-9.]+, Importance bounds radius [0-9.]+" "$W/${MAP}_lightmass.log" | tail -1)"
+    grep -aq "No importance volume found" "$W/${MAP}_lightmass.log" && say "  BAKE-CHECK FAIL no importance volume reached Lightmass (indirect light is spread over the whole scene)"
     echo "lighting=baked quality=$QUALITY" > "$W/${MAP}_lightstatus.txt"
   else
     say "  LIGHTING FAILED rc=$rc (no fresh ${MAP}_BuiltData / no Lightmass summary) -- see $W/${MAP}_lightmass.log"
