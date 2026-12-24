@@ -104,6 +104,39 @@ def zero_normal_fraction(sm):
                 zero += 1
     return (zero / float(tot)) if tot else 0.0
 
+def _unshared_copy(sm, folder, name):
+    """Temporary copy of a mesh with one vertex per triangle corner, keeping UV channels."""
+    sms = static_mesh_lib()
+    if assets.does_asset_exist(folder + "/" + name):
+        assets.delete_asset(folder + "/" + name)
+    u = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, unreal.StaticMesh, None)
+    d = sm.get_static_mesh_description(0); nuv = sms.get_num_uv_channels(sm, 0)
+    g = u.create_static_mesh_description(); grp = g.create_polygon_group()
+    src_tris = []; nt = d.get_triangle_count(); t = 0; seen = 0
+    while seen < nt and t < nt * 4 + 16:
+        tid = unreal.TriangleID(t); t += 1
+        if not d.is_triangle_valid(tid):
+            continue
+        seen += 1
+        vis = list(d.get_triangle_vertex_instances(tid)); ins = []
+        for vi in vis:
+            nv = g.create_vertex(); g.set_vertex_position(nv, d.get_vertex_position(d.get_vertex_instance_vertex(vi)))
+            ni = g.create_vertex_instance(nv); g.set_vertex_instance_uv(ni, d.get_vertex_instance_uv(vi, 0), 0); ins.append(ni)
+        g.create_triangle(grp, ins); src_tris.append(vis)
+    u.build_from_static_mesh_descriptions([g])
+    if nuv >= 2:
+        while sms.get_num_uv_channels(u, 0) < nuv:
+            if not sms.add_uv_channel(u, 0):
+                break
+        g2 = u.get_static_mesh_description(0)
+        for i, vis in enumerate(src_tris):                 # triangle ids of the copy follow creation order
+            tgt = list(g2.get_triangle_vertex_instances(unreal.TriangleID(i)))
+            for ch in range(1, nuv):
+                for a, b in zip(vis, tgt):
+                    g2.set_vertex_instance_uv(b, d.get_vertex_instance_uv(a, ch), ch)
+        u.build_from_static_mesh_descriptions([g2])
+    return u
+
 def clone_with_normals(sm, suffix="_N"):
     """A mesh built with build_from_static_mesh_descriptions has ZERO-LENGTH
     vertex normals (no script API sets them, and no rebuild of that asset
@@ -122,7 +155,15 @@ def clone_with_normals(sm, suffix="_N"):
     sms.set_lod_from_static_mesh(f, 0, sm, 0, True)
     left = zero_normal_fraction(f)          # a few per cent stay zero: corners of zero-area triangles
     if left > 0.25:
-        raise RuntimeError("clone still has %.0f%% zero normals" % (100 * left))
+        # Meshes whose triangles SHARE vertices (the landscape grid) keep zero normals even in a
+        # fresh clone; the same geometry with one vertex per corner does not (measured).  Build
+        # that unshared copy (all UV channels carried over) and clone from it instead.
+        u = _unshared_copy(sm, folder, name + "_U")
+        sms.set_lod_from_static_mesh(f, 0, u, 0, True)
+        assets.delete_asset(folder + "/" + name + "_U")
+        left = zero_normal_fraction(f)
+        if left > 0.25:
+            raise RuntimeError("clone still has %.0f%% zero normals" % (100 * left))
     try:
         if len(f.static_materials) != len(sm.static_materials):
             f.set_editor_property("static_materials", list(sm.static_materials))
@@ -166,7 +207,12 @@ def author_lightmap_uvs(sm, res, pad=2):
         for vi in vis:
             v = d.get_vertex_position(d.get_vertex_instance_vertex(vi)); ps.append((v.x, v.y, v.z))
         tris.append(tuple(ps)); corners.append(vis)
-    uvs, st = lightmap_unwrap.unwrap(tris, int(res), pad)
+    while True:
+        try:
+            uvs, st = lightmap_unwrap.unwrap(tris, int(res), pad); break
+        except ValueError:                         # more charts than texels: a bigger lightmap, up to 2048
+            if int(res) >= 2048: raise
+            res = int(res) * 2
     done = {}; conflicts = 0
     for vis, tuv in zip(corners, uvs):
         for vi, (u, v) in zip(vis, tuv):
