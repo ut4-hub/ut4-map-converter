@@ -44,8 +44,12 @@ if [ -n "$MAPPORT_DDC" ]; then
   if timeout 20 test -f "$MAPPORT_DDC/.ut4-ddc" 2>/dev/null; then
     case "$MAPPORT_UE_VERSION" in 5.9) _g='(ProjectPak,EnginePak,ZenLocal,ZenShared,Shared,Cloud)';; *) _g=Default;; esac
     MAPPORT_DDC_ARGS="-DDC=$_g -SharedDataCachePath=$MAPPORT_DDC"
-    MAPPORT_DOCKER_EXTRA="${MAPPORT_DOCKER_EXTRA:-} -v $MAPPORT_DDC:$MAPPORT_DDC"
-    MAPPORT_EDITOR_ARGS="${MAPPORT_EDITOR_ARGS:-} $MAPPORT_DDC_ARGS"
+    # idempotent: this file is sourced again by every nested script, and docker
+    # rejects a duplicated mount point
+    case " ${MAPPORT_DOCKER_EXTRA:-} " in *" $MAPPORT_DDC:$MAPPORT_DDC "*) ;; *)
+      MAPPORT_DOCKER_EXTRA="${MAPPORT_DOCKER_EXTRA:-} -v $MAPPORT_DDC:$MAPPORT_DDC";; esac
+    case " ${MAPPORT_EDITOR_ARGS:-} " in *" -SharedDataCachePath=$MAPPORT_DDC "*) ;; *)
+      MAPPORT_EDITOR_ARGS="${MAPPORT_EDITOR_ARGS:-} $MAPPORT_DDC_ARGS";; esac
     export MAPPORT_DOCKER_EXTRA MAPPORT_EDITOR_ARGS
   else
     echo "mapport: shared DDC $MAPPORT_DDC not mounted - using the local DDC only" >&2
