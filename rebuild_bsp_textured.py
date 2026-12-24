@@ -287,7 +287,18 @@ for i, (mpath, polys) in enumerate(sorted(by_mat.items(), key=lambda kv: -len(kv
         mat = unreal.load_asset(FALLBACK)
         m("bucket %d: '%s' failed to load -> FALLBACK %s" % (i, mpath, FALLBACK))
     if mat:
+        # The built mesh has a section but NO material slot.  A component
+        # override alone does not survive: overrides beyond the mesh's slot
+        # count are dropped on load, and the cooked client then draws the
+        # section with the default material.  Bind a real slot on the mesh.
+        try:
+            sm.set_editor_property("static_materials", [unreal.StaticMaterial(material_interface=mat, material_slot_name="Slot0")])
+            ue.assets.save_asset(sm.get_path_name().split(".")[0])
+        except Exception as ex:
+            m("bucket %d: could not bind material slot: %r" % (i, ex))
         c.set_material(0, mat)
+        if len(sm.get_editor_property("static_materials")) != 1:
+            m("bucket %d: WARNING mesh has %d material slots" % (i, len(sm.get_editor_property("static_materials"))))
     m("bucket %d: %s tris=%d mat=%s (loaded=%s)" % (i, name, ntris, mpath, mat is not None))
 m("total tris=%d buckets=%d" % (total, len(by_mat)))
 _f = list(FACING.values())
