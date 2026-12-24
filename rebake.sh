@@ -154,6 +154,25 @@ for PLAT in ${PLATFORMS//,/ }; do
     CU=$(find "$COOKDIR" -name "$MAP.umap" | head -1)
     if [ -n "$CU" ] && [ $rc -ne 137 ] && [ $rc -ne 143 ] && grep -aq "LogCook: Display: Done\!\|Cook by the book total time\|LogCook: Display: Finishing up" "$W/${MAP}_cook_$PLAT.log"; then
       say "  COOK $PLAT OK rc=$rc secs=$(( $(date +%s)-t0 )) cooked=$(du -sh "$COOKDIR" | cut -f1) builtdata=$(ls "$(dirname "$CU")/${MAP}_BuiltData".* 2>/dev/null | wc -l) files"
+      # Keep the map's FULL cooked closure (not just what today's base pak lacks):
+      # the pak step can then be redone against another base-pak list without
+      # recooking.  The rest of the cook output (the whole game, ~5 GB) goes.
+      KEEP="$MAPPORT_RECOVERED/$MAP/cooked/$PLAT"; rm -rf "$KEEP"; mkdir -p "$KEEP"
+      CROOT=${CU%/UnrealTournament/Content/*}
+      python3 "$W/mac_make_paklist.py" "$MAP" "$W/${MAP}-closure.txt" /dev/null "$CROOT" "$W/${MAP}-keep-$PLAT.rsp" >/dev/null
+      for f in "$CROOT/UnrealTournament/Content/RecoveredMaps/${MAP}_BuiltData".*; do [ -e "$f" ] && echo "\"$f\" \"../../../${f#$CROOT/}\"" >> "$W/${MAP}-keep-$PLAT.rsp"; done
+      python3 - "$W/${MAP}-keep-$PLAT.rsp" "$KEEP" <<'PY'
+import sys, os, shutil, re
+n = 0
+for line in open(sys.argv[1]):
+    m = re.match(r'"([^"]+)" "\.\./\.\./\.\./([^"]+)"', line)
+    if not m or not os.path.isfile(m.group(1)): continue
+    d = os.path.join(sys.argv[2], m.group(2)); os.makedirs(os.path.dirname(d), exist_ok=True)
+    if not os.path.exists(d): shutil.copy2(m.group(1), d); n += 1
+print(n)
+PY
+      say "  kept cooked closure: $(find "$KEEP" -type f | wc -l) files $(du -sh "$KEEP" | cut -f1) -> $KEEP"
+      [ "${MAPPORT_KEEP_COOKED:-0}" = "1" ] || rm -rf "$COOKDIR"
     else
       say "  COOK $PLAT FAILED rc=$rc (killed, unfinished, or no cooked $MAP.umap) -- see $W/${MAP}_cook_$PLAT.log"
       grep -aE "Unknown platform|Fatal|LogCook: Error" "$W/${MAP}_cook_$PLAT.log" | tail -4 | cut -c1-240 | tee -a "$ST"
@@ -162,13 +181,15 @@ for PLAT in ${PLATFORMS//,/ }; do
   fi
   if has pak; then
     say "=== [7/7] PAK $PLAT"
-    ROOT=$(find "$COOKDIR" -maxdepth 2 -type d -name UnrealTournament | head -1); ROOT=${ROOT%/UnrealTournament}
-    [ -d "$ROOT" ] || { say "  PAK $PLAT FAILED: no cooked tree at $COOKDIR"; rc_all=12; continue; }
+    ROOT="$MAPPORT_RECOVERED/$MAP/cooked/$PLAT"        # the kept full closure (see COOK)
+    [ -d "$ROOT/UnrealTournament" ] || { say "  PAK $PLAT FAILED: no kept cooked closure at $ROOT (run the cook step)"; rc_all=12; continue; }
     STEM="$MAP-Recovered"                       # validator chops the pak name at its LAST dash
     PAK="$OUT/$STEM-${PLAT}NoEditor.pak"
     RSP="$W/${MAP}-rebake-$PLAT.rsp"
     BASELIST="${MAPPORT_BASEPAK_LIST:-$W/basepak-mac.list}"
-    say "  base pak list: $BASELIST ($(wc -l < "$BASELIST" 2>/dev/null || echo MISSING) files; must match the target client, see tools/basepak_list.sh)"
+    [ -s "$BASELIST" ] || { say "  PAK $PLAT FAILED: base pak list $BASELIST missing/empty"; rc_all=12; continue; }
+    BASESHA=$(sha256sum "$BASELIST" | cut -d' ' -f1)
+    say "  PAK $PLAT base=$BASELIST files=$(wc -l < "$BASELIST") base_sha256=$BASESHA (must match the target client, see tools/basepak_list.sh)"
     python3 "$W/mac_make_paklist.py" "$MAP" "$W/${MAP}-closure.txt" "$BASELIST" "$ROOT" "$RSP" | tee -a "$ST"
     for f in "$ROOT/UnrealTournament/Content/RecoveredMaps/${MAP}_BuiltData".*; do
       [ -e "$f" ] && ! grep -qF "\"$f\"" "$RSP" && echo "\"$f\" \"../../../${f#$ROOT/}\"" >> "$RSP"
@@ -180,7 +201,6 @@ for PLAT in ${PLATFORMS//,/ }; do
       > "$W/${MAP}_pak_$PLAT.log" 2>&1
     if [ -s "$PAK" ] && grep -q "/$MAP.umap\"" "$RSP"; then
       say "  PAK $PLAT OK $(du -h "$PAK" | cut -f1) entries=$(wc -l < "$RSP") md5=$(md5sum "$PAK" | cut -d' ' -f1) -> $PAK"
-      [ "${MAPPORT_KEEP_COOKED:-0}" = "1" ] || rm -rf "$COOKDIR"
     else
       say "  PAK $PLAT FAILED (no pak, or the map umap is not in the pak list) -- see $W/${MAP}_pak_$PLAT.log"; rm -f "$PAK"; rc_all=13
     fi

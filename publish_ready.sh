@@ -3,6 +3,7 @@
 # DRAIN the per-map ready records (ready_record.py) and publish what they point at.
 # Run by the holder of the publishing authority, on the Mac (signing key + gh):
 #   paks    -> ut4-install scripts/publish-map-pak.sh <linux|mac|win> <pak>   (maps-<plat>-v2)
+#             only when the record's base_sha256 equals sha256(basepak-<plat>.txt) of client-<plat>-59-nightly
 #   archive -> after a successful upload: rsync to $ARCHIVE_HOST:$ARCHIVE_DIR/<linux|win|mac>/ + SHA256SUMS line
 #   bundle  -> oras push <ref> (ghcr.io/ut4-hub/mapsrc:<map>-v1); digest recorded in bundle.json
 #   mapsrc  -> <Gametype>/<Map>/mapsrc in ut4-map-sources, branch mapsrc-59, pushed (no PR/merge here)
@@ -29,7 +30,16 @@ fi
 if [ -d "$MAPSRC_REPO/.git" ] && [ $DRY = 0 ]; then
   git -C "$MAPSRC_REPO" fetch -q origin; git -C "$MAPSRC_REPO" checkout -q -B mapsrc-59 "$(git -C "$MAPSRC_REPO" rev-parse -q --verify origin/mapsrc-59 >/dev/null 2>&1 && echo origin/mapsrc-59 || echo origin/main)"
 fi
-n_pak=0; n_arc=0; n_bun=0; n_src=0; n_fail=0
+# current base-pak list per OS = the basepak-<plat>.txt asset on the client nightly release (cached per run)
+base_rel() { case "$1" in linux) echo "${BASE_REL_LINUX:-client-linux-59-nightly}";; win) echo "${BASE_REL_WIN:-client-win-59-nightly}";; mac) echo "${BASE_REL_MAC:-client-mac-59-nightly}";; esac; }
+base_sha() {
+  local f="$STAGE/basepak-$1.txt"
+  if [ ! -e "$f.tried" ]; then : > "$f.tried"; rm -f "$f"
+    gh release download "$(base_rel "$1")" -R "${CLIENT_REPO:-ut4-hub/ut4-install}" -p "basepak-$1.txt" -O "$f" >/dev/null 2>&1 || rm -f "$f"; fi
+  [ -s "$f" ] && shasum -a 256 "$f" | cut -d' ' -f1
+}
+rm -f "$STAGE"/basepak-*.tried
+n_hold=0; n_pak=0; n_arc=0; n_bun=0; n_src=0; n_fail=0
 for rec in "$STAGE"/records/*/*.json; do
   [ -f "$rec" ] || continue
   eval "$(python3 - "$rec" <<'PY'
@@ -39,14 +49,19 @@ q = shlex.quote
 print("MAP=%s STATUS=%s HOSTN=%s MSRC=%s GT=%s" % (q(r["map"]), q(r["status"]), q(r.get("host") or ""), q(r.get("mapsrc") or ""), q("")))
 b = r.get("bundle") or {}
 print("BPATH=%s BSHA=%s BREF=%s" % (q(b.get("path") or ""), q(b.get("sha256") or ""), q(b.get("ref") or "")))
-print("PAKS=%s" % q(" ".join("%s|%s|%s" % (k, v["path"], v["sha256"]) for k, v in sorted((r.get("paks") or {}).items()) if v.get("pak") != "FAILED")))
+print("PAKS=%s" % q(" ".join("%s|%s|%s|%s" % (k, v["path"], v["sha256"], v.get("base_sha256") or "none") for k, v in sorted((r.get("paks") or {}).items()) if v.get("pak") != "FAILED")))
 PY
 )"
   [ -n "$ONLY" ] && case "$ONLY" in *",$MAP,"*) ;; *) continue;; esac
   if [ "$STATUS" != ready ]; then n_fail=$((n_fail+1)); continue; fi
   # ---- paks: fetch -> verify sha -> GitHub (helper) -> master archive on $ARCHIVE_HOST -> SHA256SUMS
   for e in $PAKS; do
-    plat=${e%%|*}; rest=${e#*|}; ppath=${rest%%|*}; psha=${rest#*|}; pn=$(basename "$ppath")
+    plat=${e%%|*}; rest=${e#*|}; ppath=${rest%%|*}; rest=${rest#*|}; psha=${rest%%|*}; pbase=${rest#*|}; pn=$(basename "$ppath")
+    # a pak is only right for the client whose base pak it was packed against:
+    # refuse anything not built against the CURRENT published base list for this OS
+    want=$(base_sha "$plat")
+    if [ -z "$want" ]; then say "hold $MAP $plat: no published basepak-$plat.txt on $(base_rel "$plat") yet"; n_hold=$((n_hold+1)); continue; fi
+    if [ "$pbase" != "$want" ]; then say "REFUSE $MAP $plat: built against base ${pbase:0:12}, current is ${want:0:12} -> repack (rebake pak step) and rewrite the record"; n_hold=$((n_hold+1)); continue; fi
     up_done=0; ar_done=0
     [ "$(st_get "pak:$MAP:$plat")" = "$psha" ] && up_done=1
     [ "$(st_get "archive:$MAP:$plat")" = "$psha" ] && ar_done=1
@@ -122,4 +137,4 @@ if [ $DRY = 0 ] && [ -d "$MAPSRC_REPO/.git" ]; then
     git -C "$MAPSRC_REPO" commit -q -m "mapsrc + 5.9 status: publish batch ($n_src maps)" && git -C "$MAPSRC_REPO" push -q origin mapsrc-59 && say "pushed mapsrc-59"
   fi
 fi
-say "done: paks=$n_pak archived=$n_arc bundles=$n_bun mapsrc=$n_src failed-records=$n_fail dry=$DRY"
+say "done: held/refused=$n_hold paks=$n_pak archived=$n_arc bundles=$n_bun mapsrc=$n_src failed-records=$n_fail dry=$DRY"
