@@ -273,6 +273,21 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
   prep reports a zero-normal mesh MA_lift_stairs_Mesh, PREP-CHECK FAIL, new, not looked at). Coordinator: stand-ins are
   proven, apply everywhere. Remaining in the rerun queue: Aycombohon (running), BrokenStreet, Blackstone-UC, CastleRush,
   CastleTest03, Korbin probe. FR-CanyonWIP4 re-queued for its check (should be ready with the stock-material note).
+- **21:50Z:** ready 25 (added FR-andAction 0 missing, FR-ChocolateFactory, FR-Chopse; material rebakes of Blackstone-UC,
+  CastleRush, CastleTest03, AlphainSpain re-checked ready). node2 runs workers 22 and 23 (22 to 26 min per map; third
+  worker allowed by the coordinator once FR-City passes; the node2 sub-agent decides). Worker 8 is finished: node3 = workers
+  1 and 2 + the rerun slot. node3 is slower because it is CPU-bound (6 physical cores; a no-op editor leg is 45 s on both
+  hosts unloaded, 95 s on node3 under three workers; DDC and I/O measured fine).
+- **Orphaned containers:** `run_editor_mainloop.sh` now removes a timed-out container under its per-worker name.
+  `tools/batch59/sweep_stale_containers.sh [--rm] [hours]` lists/removes `ut4-(mapport|rebake|takeover|t3dexp)*` containers
+  older than N hours whose `docker run` client is gone or re-parented to init; `takeover/sweep_loop.sh` runs it hourly with
+  3 h (log `takeover/sweep.log`, stop `touch takeover/SWEEP_STOP`). Removed so far: ut4-rebake-loop-w9 (with the
+  coordinator's permission).
+- **FR-Chill_V2 (worker 1, claimed 19:46Z):** not hung, very slow in the blocking-volume rebuild leg
+  (`rebuild_bv_from_hulls.py`: 913 volumes, 1129 hulls, 68556 faces; other maps 6 to 84 volumes). The leg took 100 min to
+  its first status line (log shows it waiting for static meshes), then the polygon loop. If it is still there after 22:15Z,
+  measure where the time goes before changing anything (coordinator's ideas: merge hulls, skip volumes that duplicate
+  BSP/mesh collision).
 - **21:00Z:** ready 22: added FR-CastleRush and DM-Mik14b (skylight hotfix confirmed: CastleRush 0.63/0.36 -> 0.00, Mik14b
   0.45/0.17 -> 0.26/0.07, no manual recapture), FR-AlphainSpain (accept-dark, reviewed; its typed-material rebake is queued
   last in the rerun slot, after which the note may add "stand-ins"), FR-CanyonWIP4, FR-Cheops, FR-Cheops-v01 (node2's first
