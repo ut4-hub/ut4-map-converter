@@ -309,6 +309,21 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
   them. Watch each new `MATFIX-USAGE` line: there must be no `WorldGridMaterial` copy any more (path check c838fd8; the
   one made on FR-ChurchAttackA3 predates it), and check FR-ChurchAttackA3's client result (9 copies, 190 repoints, 156 of
   them M_BeretGold on bell meshes) when worker 2 finishes it.
+- **22:20Z:** ready 28 (added FR-citadel, DM-EKPlayground with 0 fallbacks after the M_Metal copy, FR-City accept-dark:
+  night map, matches its preview). node2 runs workers 22, 23, 24. Pending: FR-ChurchAttackA3 (one M_BeretGold fallback
+  left despite 156 repoints, with the matfix sub-agent; its dim blue-start WARN is accepted by the coordinator: add
+  `claims/FR-ChurchAttackA3/acceptwarn` with a reviewed reason once the material is fixed, but note acceptwarn only covers
+  pose and checkerboard problems, so that "mostly black (mean luma 15.5, 3% near-black)" shot needs either a hand-written
+  ready record or a small checker extension), FR-Canyon_MMT, FR-CaveAssault, FR-Blackstone (test).
+- **Process rule (coordinator): no `pkill -f` or any pattern kill on these hosts.** Stop only a PID you started and
+  recorded, or an exact container name; workers end through their stop files.
+- **Recovered material INSTANCES lose their real parent (in progress, sub-agent).** `import_recovered.make_material` turns
+  every recovered material into a generic stand-in, also a MaterialInstanceConstant whose stock parent is in the tree and
+  whose parameters are in the mapsrc JSON. 977 of 1394 recovered instances have their parent in the tree (396 sit on a
+  recovered parent, 21 record none). Visible case: FR-City's background buildings (Building_Gemini_03, instance of stock
+  Building_01_Mat) render their colour-mask texture as flat red/green/blue. Fix being built: real parent + recorded
+  scalar/vector/texture parameters + property overrides, switch `MAPPORT_MAT_REALPARENT` (default off until proven on a
+  node3-built map, then on, then installed on node2). FR-City and the other node2-built maps need the upgrade run on node2.
 - **21:50Z:** ready 25 (added FR-andAction 0 missing, FR-ChocolateFactory, FR-Chopse; material rebakes of Blackstone-UC,
   CastleRush, CastleTest03, AlphainSpain re-checked ready). node2 runs workers 22 and 23 (22 to 26 min per map; third
   worker allowed by the coordinator once FR-City passes; the node2 sub-agent decides). Worker 8 is finished: node3 = workers
