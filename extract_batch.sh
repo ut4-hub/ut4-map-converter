@@ -29,7 +29,8 @@ one() {
   run() {
     if command -v dotnet >/dev/null 2>&1; then ZLIBNG_PATH="$ZLIBNG_PATH" dotnet "$MAPPORT_DUMPER_DLL" "$@"
     else docker run --rm --network none --cpus "${MAPPORT_DUMPER_CPUS:-2}" --memory "${MAPPORT_DUMPER_MEM:-8g}" -u "$(id -u):$(id -g)" -e HOME=/tmp -e ZLIBNG_PATH="$ZLIBNG_PATH" \
-           -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -v "$MAPPORT_DATA:$MAPPORT_DATA" "$MAPPORT_DOTNET_IMAGE" dotnet "$MAPPORT_DUMPER_DLL" "$@"; fi
+           -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -v "$MAPPORT_DATA:$MAPPORT_DATA" -v "$(dirname "$MAPPORT_DUMPER_DLL"):$(dirname "$MAPPORT_DUMPER_DLL"):ro" \
+           -v "$ZLIBNG_PATH:$ZLIBNG_PATH:ro" "$MAPPORT_DOTNET_IMAGE" dotnet "$MAPPORT_DUMPER_DLL" "$@"; fi
   }
   t0=$(date +%s)
   { run "$out/pak" "$map" "$out/actors.json"
