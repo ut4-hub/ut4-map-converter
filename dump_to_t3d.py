@@ -231,10 +231,10 @@ def main():
                 return v
             return {path(i): (e.get("ClassPath"), nv(e.get("Properties") or {}), nv(e.get("Polys") or [])) for i, e in enumerate(E)}
         c1, c2 = canon(ex), canon(ex2)
-        bad = [k for k in c1 if c1[k] != c2.get(k)]
         for nm in w.skipped_level_script:
             for k in [k for k in c1 if k == "PersistentLevel." + nm or k.startswith("PersistentLevel." + nm + ".")]:
                 c1.pop(k)
+        bad = [k for k in c1 if c1[k] != c2.get(k)]
         c2.pop("PersistentLevel.BuilderBrushPlaceholder", None); c2.pop("PersistentLevel.WorldSettings", None) if "PersistentLevel.WorldSettings" not in c1 else None
         print("selftest: objects %d -> %d, differing=%d extra=%d -> %s" % (
             len(c1), len(c2), len(bad), len(set(c2) - set(c1)), "IDENTICAL" if not bad and len(c1) == len(c2) else "DIFFERENT"))
