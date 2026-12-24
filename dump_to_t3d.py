@@ -159,7 +159,13 @@ class W(object):
               and str((self.ex[a].get("Properties") or {}).get("BrushType", "")).endswith("Brush_Default")]
         self.world_settings = ws[0] if ws else None
         head = ws[:1] + bb[:1]
-        rest = [a for a in acts if a not in head and (self.ex[a].get("Type") or "") != "DefaultPhysicsVolume"]
+        # The level-script actor's class lives INSIDE the source map package: naming
+        # it would make the factory load that whole map (and bind references into
+        # it).  The level blueprint is not representable as placed-actor text.
+        own = lambda a: (self.ex[a].get("ClassPath") or "").startswith(self.pkg + ".")
+        self.skipped_level_script = [self.ex[a]["Name"] for a in acts if own(a)]
+        rest = [a for a in acts if a not in head and not own(a)
+                and (self.ex[a].get("Type") or "") != "DefaultPhysicsVolume"]
         if not ws:
             out.append("      Begin Actor Class=/Script/Engine.WorldSettings Name=WorldSettings")
             out.append("      End Actor")
@@ -196,7 +202,8 @@ def main():
     wsi = w.world_settings
     json.dump({"class": w.cls_of(wsi), "props": ex[wsi].get("Properties") or {}} if wsi is not None else {},
               open(dst + ".worldsettings.json", "w"))
-    print("t3d written: %s actors=%d bytes=%d package=%s" % (dst, len(w.kids.get(w.level, [])), len(text), w.pkg))
+    print("t3d written: %s actors=%d bytes=%d package=%s (level-script actors not written: %s)" % (
+        dst, len(w.kids.get(w.level, [])), len(text), w.pkg, w.skipped_level_script))
     if "--selftest" in sys.argv:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import t3d_to_dump as T
@@ -225,6 +232,9 @@ def main():
             return {path(i): (e.get("ClassPath"), nv(e.get("Properties") or {}), nv(e.get("Polys") or [])) for i, e in enumerate(E)}
         c1, c2 = canon(ex), canon(ex2)
         bad = [k for k in c1 if c1[k] != c2.get(k)]
+        for nm in w.skipped_level_script:
+            for k in [k for k in c1 if k == "PersistentLevel." + nm or k.startswith("PersistentLevel." + nm + ".")]:
+                c1.pop(k)
         c2.pop("PersistentLevel.BuilderBrushPlaceholder", None); c2.pop("PersistentLevel.WorldSettings", None) if "PersistentLevel.WorldSettings" not in c1 else None
         print("selftest: objects %d -> %d, differing=%d extra=%d -> %s" % (
             len(c1), len(c2), len(bad), len(set(c2) - set(c1)), "IDENTICAL" if not bad and len(c1) == len(c2) else "DIFFERENT"))
