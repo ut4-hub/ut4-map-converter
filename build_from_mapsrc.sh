@@ -44,8 +44,23 @@ W=$MAPPORT_WORK
 echo "### build_from_mapsrc $MAP  engine=$MAPPORT_UE platform=$PLAT steps=$STEPS"
 case ",$STEPS," in *,restore,*)
   python3 "$HERE/mapsrc.py" restore "$MS" "$BUNDLE" "$W";; esac
+ORIGIN=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("origin","cooked-pak"))' "$MS/provenance.json" 2>/dev/null || echo cooked-pak)
+if [ "$ORIGIN" = "uncooked-source" ]; then
+  # Real source: the level IS its T3D.  mapsrc -> T3D -> level factory, BSP
+  # rebuilt from the source brushes; no reconstruction legs.  The lights are
+  # already the source lights, so the rebake skips its restore step.
+  case ",$STEPS," in *,import,*)
+    python3 "$HERE/dump_to_t3d.py" "$W/$MAP-actors.json" "$W/$MAP-source.t3d"
+    MAPPORT_T3D_IN="$W/$MAP-source.t3d" MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_STATUS="$W/${MAP}_t3dsrc.txt" \
+      bash "$W/run_editor.sh" "$W/import_t3d_source.py" "$W/${MAP}_t3dsrc.log"
+    grep -q "^done" "$W/${MAP}_t3dsrc.txt" || { echo "FATAL: T3D source import failed (see $W/${MAP}_t3dsrc.log)"; exit 4; }
+    cat "$W/${MAP}_t3dsrc.txt"; mkdir -p "$MAPPORT_RECOVERED/$MAP"; echo "CONVERT OK: $MAP";; esac
+  case ",$STEPS," in *,rebake,*)
+    MAPPORT_REBAKE_STEPS="${MAPPORT_REBAKE_STEPS:-prep,bake,nav,closure,cook,pak}" MAPPORT_REBAKE_NAV=1 bash "$W/rebake.sh" "$MAP" "$PLAT";; esac
+else
 case ",$STEPS," in *,import,*)
   MAPPORT_FROM_MAPSRC=1 bash "$W/convert_map.sh" "$MAP" ${WITHPAK:+"$WITHPAK"};; esac
 case ",$STEPS," in *,rebake,*)
   bash "$W/rebake.sh" "$MAP" "$PLAT";; esac
+fi
 echo "### build_from_mapsrc done: $MAP"

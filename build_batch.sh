@@ -5,6 +5,7 @@
 #   $MAPPORT_WORK/build_batch_<engine>.tsv
 #   map engine convert qa_gate collision self_audit lighting nav cook pak pak_mb secs timestamp
 # Paks are STAGED under $MAPPORT_RECOVERED/<Map>/paks/ - nothing is published.
+# Uncooked-origin mapsrc builds through its T3D source (build_from_mapsrc).
 # Skips a map already in the TSV unless MAPPORT_BATCH_REDO=1.  Stop: touch $MAPPORT_DATA/BATCH_STOP
 set -uo pipefail
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -22,7 +23,6 @@ for d in "$ROOT"/*/; do
   [ -n "$ONLY" ] && case "$ONLY" in *",$M,"*) ;; *) continue;; esac
   [ -f "$MAPPORT_DATA/BATCH_STOP" ] && { echo "BATCH_STOP seen"; break; }
   [ "${MAPPORT_BATCH_REDO:-0}" != 1 ] && grep -q "^$M	" "$TSV" && continue
-  grep -q '"origin": "uncooked-source"' "$d/mapsrc/map.json" && { printf '%s\t%s\tSKIP-uncooked-origin\n' "$M" "$MAPPORT_UE_VERSION" >> "$TSV"; continue; }
   t0=$(date +%s); L=$W/${M}_build.log
   bash "$HERE/build_from_mapsrc.sh" "$d" --engine "$MAPPORT_UE" --platform "$PLAT" --steps "$STEPS" > "$L" 2>&1; rc=$?
   g() { grep -aoE "$1" "$2" 2>/dev/null | tail -1; }
