@@ -79,13 +79,14 @@ PY
   # allowlisted WITH a note: a stock material that does not compile on 5.9 (cosmetic; on the 5.9.1 list)
   sg=$(grep -a "Default Material will be used" "$L" 2>/dev/null | grep -a -E "$STOCK_NOCOMPILE" | sed -E 's/.*\/([^\/]+)\.uasset: Failed to compile.*/\1/' | sort -u | tr '\n' ' ' | tr -d "'" | cut -c1-160)
   stockgap=""; [ -n "$sg" ] && stockgap="stock material(s) that do not compile on 5.9 draw as the default material (5.9.1): $sg"
-  # reviewed acceptance of a WARN that consists only of camera-pose warnings (claims/<Map>/acceptwarn holds the reason),
+  # reviewed acceptance of a WARN that consists only of camera-pose warnings and/or "looks like engine checkerboard"
+  # (an author's own WorldGridMaterial graybox, e.g. FR-CastleRush: 1083 BSP surfaces) (claims/<Map>/acceptwarn = reason),
   # e.g. FR-BrokenStreet: the first shot is taken before the player has a pawn; spawn verified by hand
   aw=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/acceptwarn 2>/dev/null" | tr -d "'" | head -1 | cut -c1-200); awnote=""
   if [ "$V" = WARN ] && [ -n "$aw" ] && python3 -c "
 import json,sys
 v=json.load(open('view/v1/$M/index.json'))['viewpoints']
-sys.exit(0 if all(not x.get('problems') and all(w.startswith('camera ended') for w in (x.get('warnings') or [])) for x in v) else 1)" 2>/dev/null; then V=PASS; awnote="$aw"; fi
+sys.exit(0 if all(all(p.startswith('looks like engine checkerboard') for p in (x.get('problems') or [])) and all(w.startswith('camera ended') for w in (x.get('warnings') or [])) for x in v) else 1)" 2>/dev/null; then V=PASS; awnote="$aw"; fi
   # reviewed acceptance of a dark scene (claims/<Map>/acceptdark holds the reason): bypasses the dark rule only
   ad=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/acceptdark 2>/dev/null" | tr -d "'" | head -1 | cut -c1-300); adflag="--accept-dark none"
   if [ "$dark" = DARK ] && [ -n "$ad" ]; then adflag="--accept-dark '$ad (dark share max/mean $dmax/$dmean)'"; dark=ok; [ "$V" = WARN ] && [ "${vout:-}" = darkonly ] && V=PASS; fi
