@@ -41,7 +41,7 @@ try:
     # a WARN that comes only from "mostly black" outside shots is the same void, not a finding
     fl = [(i, v) for i, v in enumerate(json.load(open(sys.argv[1]))["viewpoints"]) if v.get("problems") or v.get("warnings")]
     void_only = bool(fl) and all(v.get("index", i) in outside and not v.get("warnings") and all(p.startswith("mostly black") for p in v["problems"]) for i, v in fl)
-    print("%.2f %.2f %d %s" % (max(df), sum(df) / len(df), sum(1 for x in df if x > float(sys.argv[3])), "voidonly" if void_only else "-"))
+    print("%.2f %.2f %d %s" % (max(df), sum(df) / len(df), sum(1 for x in df if x > float(sys.argv[3])), "voidonly" if void_only else ("darkonly" if fl and all(not v.get("warnings") and all(p.startswith("mostly black") for p in v["problems"]) for _i, v in fl) else "-")))
 except Exception:
     print("NA NA 0 -")
 PY
@@ -51,9 +51,12 @@ PY
   dark=ok; python3 -c "import sys; sys.exit(0 if (float('$dmean') > ${DARK_MEAN:-0.10} or int('${dn:-0}') >= 2 or float('$dmax') > ${DARK_MAX_SHOT:-0.60}) else 1)" 2>/dev/null && dark=DARK
   [ "$dmax" = NA ] && dark=unknown
   bw=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/buildwarn 2>/dev/null" | tr -d "'" | cut -c1-300)
+  # reviewed acceptance of a dark scene (claims/<Map>/acceptdark holds the reason): bypasses the dark rule only
+  ad=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/acceptdark 2>/dev/null" | tr -d "'" | head -1 | cut -c1-300); adflag="--accept-dark none"
+  if [ "$dark" = DARK ] && [ -n "$ad" ]; then adflag="--accept-dark '$ad (dark share max/mean $dmax/$dmean)'"; dark=ok; [ "$V" = WARN ] && [ "${vout:-}" = darkonly ] && V=PASS; fi
   note="ut4view ${V:-none}, missing=$miss, unbuilt=$unb, dark max/mean=$dmax/$dmean${bw:+; build: $bw}; report $(hostname):$PWD/view/v1/$M/report.html"
   if [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && { [ "$dark" != ok ] || [ -n "$bw" ]; }; then st=pending; flag="--checked linux --hold 'needs a look (too dark or a build-time finding): $note'"
-  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; flag="--checked linux"
+  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; flag="--checked linux $adflag"
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = WARN ]; then st=pending; flag="--checked linux --hold '$note'"
   else st=failed; flag="--fail 'client check: $note'"; fi
   ssh -n "$BH" "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc \$PWD/mapsrc-out/$M --host $BH $flag >/dev/null && rm -f $Q/$M"

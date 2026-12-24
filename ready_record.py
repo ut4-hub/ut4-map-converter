@@ -15,7 +15,7 @@ def sha(p):
         for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
     return h.hexdigest()
 ap = argparse.ArgumentParser(); ap.add_argument("map"); ap.add_argument("--mapsrc"); ap.add_argument("--host")
-ap.add_argument("--origin", default="mapsrc"); ap.add_argument("--fail"); ap.add_argument("--hold", help="not drainable YET (status pending): awaiting a check or a decision; --fail is for real failures"); ap.add_argument("--checked", default="", help="comma list of platforms whose pak was run in a client (linux,mac,win)"); ap.add_argument("--pak", action="append", default=[], help="extra pak path (e.g. a Windows/Mac pak in a hand-off dir); platform from its name"); ap.add_argument("--base-sha", dest="base_sha", help="sha256 of the base-pak list a --pak was built against"); ap.add_argument("--suffix", default="", help="record name suffix, e.g. .mac, so several hosts can each write one record per map"); a = ap.parse_args()
+ap.add_argument("--origin", default="mapsrc"); ap.add_argument("--fail"); ap.add_argument("--accept-dark", dest="accept_dark", help="reviewed: the map is dark as authored; bypasses ONLY the client check's dark rule, the reason is published with the record"); ap.add_argument("--hold", help="not drainable YET (status pending): awaiting a check or a decision; --fail is for real failures"); ap.add_argument("--checked", default="", help="comma list of platforms whose pak was run in a client (linux,mac,win)"); ap.add_argument("--pak", action="append", default=[], help="extra pak path (e.g. a Windows/Mac pak in a hand-off dir); platform from its name"); ap.add_argument("--base-sha", dest="base_sha", help="sha256 of the base-pak list a --pak was built against"); ap.add_argument("--suffix", default="", help="record name suffix, e.g. .mac, so several hosts can each write one record per map"); a = ap.parse_args()
 ENG_ENV = os.environ.get("MAPPORT_UE_VERSION", "")
 _D = os.environ.get("MAPPORT_DATA", "/mnt/vms")
 W = os.environ.get("MAPPORT_WORK", os.path.join(_D, "work-mapport")); REC = os.environ.get("MAPPORT_RECOVERED", os.path.join(_D, "recovered"))
@@ -76,6 +76,14 @@ elif a.pak and not rec["paks"]:
     rec["status"] = "failed"; rec["reason"] = "--pak given but no usable <Map>-...-(Linux|Windows|Mac)NoEditor.pak"
 elif not rec["paks"] and not rec["mapsrc"]:
     rec["status"] = "failed"; rec["reason"] = "nothing publishable (no pak, no mapsrc)"
+# a reviewed "dark as authored" acceptance stays with the record across reruns (Mac/Windows paks are added later by other hosts)
+_out = os.path.join(W, "ready", "%s%s.json" % (M, a.suffix))
+if a.accept_dark == "none": a.accept_dark = None          # a fresh check that needs no acceptance clears an old one
+elif not a.accept_dark:
+    try: a.accept_dark = json.load(open(_out)).get("accepted_dark")
+    except Exception: pass
+if a.accept_dark and rec["status"] == "ready":
+    rec["accepted_dark"] = a.accept_dark; rec["reason"] = "dark scene accepted: " + a.accept_dark
 os.makedirs(os.path.join(W, "ready"), exist_ok=True)
 out = os.path.join(W, "ready", M + a.suffix + ".json"); json.dump(rec, open(out, "w"), indent=1)
 print("ready record %s: status=%s paks=%s mapsrc=%s" % (out, rec["status"], sorted(rec["paks"]), bool(rec["mapsrc"])))

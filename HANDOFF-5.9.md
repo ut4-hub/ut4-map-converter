@@ -72,6 +72,9 @@ Dir `/mnt/nvme/ut4/mapport/batch59check/` (script copy, `ut4view.sh`, `view_repo
   status). Per map: `<Map>/view/v1/<Map>/report.html`, `contact.png`, `index.json`, `stdout.log`.
 - It runs maps by FULL path (`/Game/RecoveredMaps/<Map>`); short names need the client build that scans that path.
 - To re-check a map: `touch` its file in node3 `$B/checkq/`.
+- To accept a map that is dark as authored (reviewed; bypasses only the dark rule): write the reason into node3
+  `$B/claims/<Map>/acceptdark`, then re-check. The record becomes ready with `accepted_dark` and the reason is
+  published (`ready_record.py --accept-dark "<reason>"` is what the checker calls).
 - Updating the script: copy the new one in and restart the loop (it reads the file once).
 - Rule it applies: **ready** = loaded, 0 missing packages, 0 unbuilt light interactions, ut4view PASS, in-map shots only
   (overview and spectator cameras excluded): mean near-black share ≤ 10 %, at most one shot > 40 %, none > 60 % (`DARK_MAX_SHOT`, `DARK_MEAN`), no build-time finding. **pending** = loaded
