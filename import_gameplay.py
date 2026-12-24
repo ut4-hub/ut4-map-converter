@@ -298,7 +298,7 @@ if summary_dump:
         ss_pkg = ss_pkg.replace("UnrealTournament/Content/", "/Game/") if ss_pkg.startswith("UnrealTournament/") else ss_pkg
         if ss_pkg.startswith("/Game/"):
             tex = unreal.load_asset(ss_pkg)
-            if tex and ss_pkg.startswith("/Game/Maps/"):
+            if tex and ss_pkg.lower().startswith("/game/maps/"):   # any spelling: community paks use /Game/maps/ too
                 # the cooker refuses /Game/Maps/** packages (LegacyIterativeCook
                 # 'Unable to find package') - relocate the screenshot into the
                 # map-pak namespace which provably cooks
