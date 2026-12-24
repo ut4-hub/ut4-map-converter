@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""ready_record.py <Map> [--mapsrc <map dir with mapsrc/ + bundle tar>] [--host user@ip] [--origin mapsrc|upgrade-5.8|uncooked-source]
+                   [--fail "<reason>"]
+
+Write $MAPPORT_WORK/ready/<Map>.json: everything a publisher needs for one
+built map - per-OS pak paths + sha256, check results, mapsrc dir, bundle
+tarball + sha256, viewpoints - or, for a failed map, the reason and no paks.
+publish_ready.sh (run by whoever holds the publishing authority) drains these.
+Pure python; run on the build host after rebake / build_from_mapsrc.
+"""
+import os, sys, json, glob, hashlib, re, argparse, time, socket, getpass
+def sha(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
+    return h.hexdigest()
+ap = argparse.ArgumentParser(); ap.add_argument("map"); ap.add_argument("--mapsrc"); ap.add_argument("--host")
+ap.add_argument("--origin", default="mapsrc"); ap.add_argument("--fail"); a = ap.parse_args()
+W = os.environ.get("MAPPORT_WORK", "/mnt/vms/work-mapport"); REC = os.environ.get("MAPPORT_RECOVERED", "/mnt/vms/recovered")
+ENG = os.environ.get("MAPPORT_UE_VERSION", "")
+M = a.map; D = os.path.join(REC, M)
+def grab(rx, f):
+    try:
+        m = re.findall(rx, open(f, errors="replace").read()); return m[-1] if m else None
+    except OSError: return None
+st = os.path.join(W, "%s_rebake.status" % M)
+rec = {"map": M, "engine": ENG, "origin": a.origin, "host": a.host or "%s@%s" % (getpass.getuser(), socket.gethostname()),
+       "built_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+       "checks": {"convert": "OK" if os.path.exists(os.path.join(D, M + ".umap")) or os.path.exists(os.path.join(D, "viewpoints.json")) else None,
+                  "qa_gate": grab(r"QA-GATE: ([A-Z]+)", os.path.join(W, "%s_qa.txt" % M)),
+                  "collision": grab(r"QA-COLLISION: ([A-Z]+)", os.path.join(W, "%s_cqa.txt" % M)),
+                  "self_audit": grab(r"SELF-AUDIT: ([A-Z-]+)", os.path.join(W, "%s-selfaudit.txt" % M)),
+                  "lighting": grab(r"LIGHTING (OK|FAILED)", st), "nav": (open(os.path.join(W, "%s_navstatus.txt" % M)).read().strip() if os.path.exists(os.path.join(W, "%s_navstatus.txt" % M)) else None)},
+       "paks": {}, "mapsrc": None, "bundle": None, "viewpoints": None, "status": "ready", "reason": None}
+for p in sorted(glob.glob(os.path.join(D, "paks", "*.pak"))):
+    mm = re.search(r"-(Linux|Windows|Mac)NoEditor\.pak$", os.path.basename(p))
+    if not mm or "-" not in os.path.basename(p): continue
+    plat = {"Linux": "linux", "Windows": "win", "Mac": "mac"}[mm.group(1)]
+    ok = grab(r"PAK %s (OK|FAILED)" % mm.group(1), st)
+    rec["paks"][plat] = {"path": p, "sha256": sha(p), "size": os.path.getsize(p), "cook": grab(r"COOK %s (OK|FAILED)" % mm.group(1), st), "pak": ok}
+vp = os.path.join(D, "viewpoints.json")
+if os.path.exists(vp): rec["viewpoints"] = vp
+if a.mapsrc and os.path.isdir(os.path.join(a.mapsrc, "mapsrc")):
+    rec["mapsrc"] = os.path.join(os.path.abspath(a.mapsrc), "mapsrc")
+    try:
+        b = json.load(open(os.path.join(a.mapsrc, "mapsrc", "bundle.json")))
+        t = os.path.join(os.path.abspath(a.mapsrc), b["file"])
+        rec["bundle"] = {"path": t if os.path.exists(t) else None, "sha256": b["sha256"], "ref": b["oci"]["ref"], "published": bool(b["oci"].get("published"))}
+        pv = json.load(open(os.path.join(a.mapsrc, "mapsrc", "provenance.json")))
+        rec["utcc_url"] = pv.get("source_url"); rec["author"] = pv.get("author"); rec["roundtrip_lossless"] = (pv.get("audit") or {}).get("roundtrip_lossless")
+    except Exception as ex:
+        rec["bundle_error"] = str(ex)
+if a.fail:
+    rec["status"] = "failed"; rec["reason"] = a.fail; rec["paks"] = {}
+elif not rec["paks"] and not rec["mapsrc"]:
+    rec["status"] = "failed"; rec["reason"] = "nothing publishable (no pak, no mapsrc)"
+os.makedirs(os.path.join(W, "ready"), exist_ok=True)
+out = os.path.join(W, "ready", M + ".json"); json.dump(rec, open(out, "w"), indent=1)
+print("ready record %s: status=%s paks=%s mapsrc=%s" % (out, rec["status"], sorted(rec["paks"]), bool(rec["mapsrc"])))
