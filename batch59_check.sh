@@ -58,7 +58,7 @@ try:
     df = [v["metrics"]["dark_frac"] for i, v in enumerate(json.load(open(sys.argv[1]))["viewpoints"]) if "metrics" in v and v.get("index", i) not in outside]
     # a WARN that comes only from "mostly black" outside shots is the same void, not a finding
     fl = [(i, v) for i, v in enumerate(json.load(open(sys.argv[1]))["viewpoints"]) if v.get("problems") or v.get("warnings")]
-    void_only = bool(fl) and all(v.get("index", i) in outside and not v.get("warnings") and all(p.startswith("mostly black") for p in v["problems"]) for i, v in fl)
+    void_only = bool(fl) and all(v.get("index", i) in outside and not v.get("warnings") and all(p.startswith(("mostly black", "no image variance")) for p in v["problems"]) for i, v in fl)   # a fully black outside shot also reports "no image variance" (FR-ChocolateFactory's overview)
     print("%.2f %.2f %d %s" % (max(df), sum(df) / len(df), sum(1 for x in df if x > float(sys.argv[3])), "voidonly" if void_only else ("darkonly" if fl and all(not v.get("warnings") and all(p.startswith("mostly black") for p in v["problems"]) for _i, v in fl) else "-")))
 except Exception:
     print("NA NA 0 -")
