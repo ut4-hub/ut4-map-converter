@@ -19,6 +19,13 @@ def m(s):
     with open(SF, "a") as f: f.write(str(s) + "\n")
     unreal.log("T3DSRC: " + str(s))
 m("start %s -> %s (%s)" % (T3D, PKG, ue.banner()))
+# native classes that moved module in this engine (e.g. Cascade in 5.9)
+_txt = open(T3D, encoding="utf-8", newline="").read()
+_txt, _moved = ue.fix_t3d_classes(_txt)
+if _moved:
+    T3D = T3D[:-4] + ".engine.t3d"
+    open(T3D, "w", encoding="utf-8", newline="").write(_txt)
+    m("class paths remapped for this engine: %s" % _moved)
 world = ue.new_blank_map(False)
 n0 = len(ue.actors().get_all_level_actors())
 unreal.SystemLibrary.execute_console_command(world, "MAP IMPORTADD FILE=" + T3D)
@@ -33,7 +40,7 @@ m("classes: %s" % dict(cc.most_common(12)))
 # world settings: the factory never imports them into an existing level
 try:
     import json, re
-    wsd = json.load(open(T3D + ".worldsettings.json"))
+    wsd = json.load(open(os.environ["MAPPORT_T3D_IN"] + ".worldsettings.json"))
     ws = world.get_world_settings()
     done = skipped = 0
     for k, v in (wsd.get("props") or {}).items():

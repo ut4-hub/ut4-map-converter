@@ -87,5 +87,54 @@ def editor_world():
         pass
     return unreal.EditorLevelLibrary.get_editor_world()
 
+# ---- class paths ------------------------------------------------------------
+# Native classes move between modules across engine releases (5.9 moved the
+# Cascade classes out of Engine: /Script/Engine.Emitter is now
+# /Script/CascadeRuntime.Emitter).  Package loading follows core redirects, but
+# load_class() and T3D "Class=" text do not, so every class path taken from a
+# dump or from mapsrc goes through here.
+_cls_path = {}
+def resolve_class_path(cp):
+    """-> a class path that loads in THIS engine (unchanged when it already does,
+    or when nothing better is known)."""
+    if not cp or not cp.startswith("/Script/"):
+        return cp
+    r = _cls_path.get(cp)
+    if r is not None:
+        return r
+    r = cp
+    try:
+        ok = unreal.load_class(None, cp) is not None
+    except Exception:
+        ok = False
+    if not ok:
+        name = cp.rsplit(".", 1)[-1]
+        c = getattr(unreal, name, None)
+        try:
+            if c is not None:
+                r = c.static_class().get_path_name()
+        except Exception:
+            r = cp
+    _cls_path[cp] = r
+    return r
+
+def load_class(cp):
+    try:
+        return unreal.load_class(None, resolve_class_path(cp))
+    except Exception:
+        return None
+
+def fix_t3d_classes(text):
+    """rewrite every `Class=/Script/Module.Name` in T3D text to the path that
+    exists in this engine; returns (text, {old: new})"""
+    changed = {}
+    for cp in set(re.findall(r"Class=(/Script/[A-Za-z0-9_]+\.[A-Za-z0-9_]+)", text)):
+        n = resolve_class_path(cp)
+        if n != cp:
+            changed[cp] = n
+    for a, b in changed.items():
+        text = re.sub(r"Class=" + re.escape(a) + r"(?![A-Za-z0-9_])", "Class=" + b, text)
+    return text, changed
+
 def banner():
     return "engine %d.%d python %d.%d" % (VERSION[0], VERSION[1], PYTHON[0], PYTHON[1])

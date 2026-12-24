@@ -656,7 +656,7 @@ def main():
         c = None
         try:
             if cp.startswith("/Script/"):
-                c = unreal.load_class(None, cp)
+                c = ue.load_class(cp)          # follows native classes that moved module
             elif asset_ok(cp):
                 c = unreal.load_class(None, cp)
         except Exception:
@@ -704,8 +704,11 @@ def main():
         m("unresolved classes (not in the 5.8 tree; left to bp-static/known-gap): %s" % unresolved)
     m("t3d stats=%s" % stats)
     if blocks:
+        t3d_text, moved = ue.fix_t3d_classes("Begin Map\n   Begin Level\n" + "\n".join(blocks) + "\n   End Level\nBegin Surface\nEnd Surface\nEnd Map\n")
+        if moved:
+            m("class paths remapped for this engine: %s" % moved)
         with open(T3D_OUT, "w") as f:
-            f.write("Begin Map\n   Begin Level\n" + "\n".join(blocks) + "\n   End Level\nBegin Surface\nEnd Surface\nEnd Map\n")
+            f.write(t3d_text)
         n0 = len(acts)
         unreal.SystemLibrary.execute_console_command(world, "MAP IMPORTADD FILE=" + T3D_OUT)
         # Map_Import leaves the world cleaned-up (components unregistered):

@@ -160,7 +160,7 @@ for e in exports:
         b = cb[:-2] if cb.endswith("_C") else cb
         try:
             if cp.startswith("/Script/") or ue.assets.does_asset_exist(cp.split(".", 1)[0]):
-                true_cls = unreal.load_class(None, cp)
+                true_cls = ue.load_class(cp) if cp.startswith("/Script/") else unreal.load_class(None, cp)
         except Exception:
             true_cls = None
     # optional class substitutions for BPs whose exact class never shipped, e.g.
