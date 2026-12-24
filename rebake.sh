@@ -72,6 +72,13 @@ if has lights; then
     ed "$W/faithful_restore.py" "$W/${MAP}_faithful_lights.log"
   grep -q "^done" "$W/${MAP}_faithful_lights.txt" || { say "FATAL: faithful_restore failed"; tail -5 "$W/${MAP}_faithful_lights.txt"; exit 4; }
   say "  $(grep '^summary' $W/${MAP}_faithful_lights.txt)"
+  # The faithful restore re-applies the DUMPED properties, and with them the original /Game/Maps/<folder> paths the
+  # early relocation leg had repointed (FR-8-Ball-v02: 30 packages relocated, 15 still missing in the client because
+  # its spheres' OverrideMaterials came back).  Run the relocation's repoint pass again on the restored actors.
+  if [ -f "$W/relocate_maplocal.py" ] && grep -qiE '(UnrealTournament/Content|/Game)/maps/' "$MAPPORT_JSON" 2>/dev/null; then
+    MAPPORT_STATUS=$W/${MAP}_reloc2.txt MAPPORT_MATFIX_DIR=/Game/RecoveredMaps/MatFix ed "$W/relocate_maplocal.py" "$W/${MAP}_reloc2.log"
+    say "  relocation after restore: $(grep -E '^repointed|^relocated=' $W/${MAP}_reloc2.txt 2>/dev/null | tr '\n' ' ')"
+  fi
 fi
 
 if has prep; then
