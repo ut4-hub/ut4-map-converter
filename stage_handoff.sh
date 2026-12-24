@@ -9,11 +9,15 @@ set -euo pipefail
 . "$(dirname "$(readlink -f "$0")")/mapport_env.sh"
 MAP="$1"; H="$2/$MAP"; W="$MAPPORT_WORK"; C="$MAPPORT_CONTENT"
 [ -s "$W/${MAP}-closure.txt" ] || { echo "FATAL: no closure for $MAP (run rebake)"; exit 2; }
-grep -q "LIGHTING OK" "$W/${MAP}_rebake.status" 2>/dev/null || echo "WARN: $MAP has no successful lighting build"
+ls "$C/RecoveredMaps/${MAP}_BuiltData.uasset" >/dev/null 2>&1 || grep -q "_BuiltData$" "$W/${MAP}-closure.txt" || echo "WARN: $MAP has no built lighting data"
 rm -rf "$H"; mkdir -p "$H/Content"
 cp "$W/${MAP}-closure.txt" "$H/closure.txt"
 { grep "^/Game/RecoveredMaps/" "$H/closure.txt" | sed 's#^/Game/##'; echo "RecoveredMaps/${MAP}_BuiltData"; } | sort -u | while read -r r; do
-  for e in uasset umap; do [ -f "$C/$r.$e" ] && { mkdir -p "$H/Content/$(dirname "$r")"; cp "$C/$r.$e" "$H/Content/$r.$e"; }; done
+  for e in uasset umap; do if [ -f "$C/$r.$e" ]; then mkdir -p "$H/Content/$(dirname "$r")"; cp "$C/$r.$e" "$H/Content/$r.$e"; fi; done
+done
+# maps upgraded from a source tree keep assets at their own mount (builtdata.mount), e.g. /Game/58
+grep -v "^/Game/RecoveredMaps/\|^/Game/RestrictedAssets/\|^/Engine/\|^/Game/EpicInternal/" "$H/closure.txt" | grep "^/Game/" | sed 's#^/Game/##' | while read -r r; do
+  for e in uasset umap; do if [ -f "$C/$r.$e" ] && ! grep -qxF "UnrealTournament/Content/$r.$e" "${MAPPORT_BASEPAK_LIST:-/dev/null}" 2>/dev/null; then mkdir -p "$H/Content/$(dirname "$r")"; cp "$C/$r.$e" "$H/Content/$r.$e"; fi; done
 done
 [ -f "$H/Content/RecoveredMaps/$MAP.umap" ] || { echo "FATAL: $MAP.umap not staged"; exit 3; }
 NETVER=$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); print(v.get("CompatibleChangelist") or v.get("Changelist"))' "$MAPPORT_UE/Engine/Build/Build.version")

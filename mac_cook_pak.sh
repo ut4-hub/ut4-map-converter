@@ -9,7 +9,7 @@
 #      MAC_SCRATCH (default /Volumes/UE59Mac/mapport-scratch), MAPPORT_DDC (default ~/mnt/ut4-ddc),
 #      MAPPORT_NETVERSION (default: the tree's compatible changelist).
 set -uo pipefail
-MAP="$1"; HAND="$2"; CLOSURE="${3:-$HAND/closure.txt}"; BASELIST="${4:-${MAPPORT_BASEPAK_LIST:-}}"
+MAP="$1"; HAND="$2"; S="${MAC_SCRATCH:-/Volumes/UE59Mac/mapport-scratch}"; mkdir -p "$S"; CLOSURE="$S/${1}-closure.txt"; cp "${3:-$2/closure.txt}" "$CLOSURE"; BASELIST="${4:-${MAPPORT_BASEPAK_LIST:-}}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 U="${UE59MAC:-/Volumes/UE59Mac/UnrealEngine}"; P="$U/UnrealTournament"; S="${MAC_SCRATCH:-/Volumes/UE59Mac/mapport-scratch}"
 DDC="${MAPPORT_DDC:-$HOME/mnt/ut4-ddc}"; OUT="$S/paks"; ST="$S/${MAP}_mac.status"
@@ -24,8 +24,9 @@ free_gb=$(df -g "$S" 2>/dev/null | tail -1 | awk '{print $4}'); [ "${free_gb:-0}
 PROJ="$S/proj"; rm -rf "$PROJ"; mkdir -p "$PROJ/Content"
 cp "$P/UnrealTournament.uproject" "$PROJ/"
 for d in Config Binaries Plugins Source Build; do [ -e "$P/$d" ] && ln -s "$P/$d" "$PROJ/$d"; done
-for e in "$P"/Content/*; do b=$(basename "$e"); [ "$b" = RecoveredMaps ] || ln -s "$e" "$PROJ/Content/$b"; done
-mkdir -p "$PROJ/Content/RecoveredMaps"; cp -R "$HAND/Content/RecoveredMaps/." "$PROJ/Content/RecoveredMaps/"
+for e in "$P"/Content/*; do b=$(basename "$e"); [ "$b" = RecoveredMaps ] || ln -s "$e" "$PROJ/Content/$b" 2>/dev/null || true; done
+# every top-level folder of the hand-off Content/ becomes a private real dir (RecoveredMaps, 58, ...)
+for hd in "$HAND"/Content/*/; do b=$(basename "$hd"); rm -f "$PROJ/Content/$b"; mkdir -p "$PROJ/Content/$b"; cp -R "$hd." "$PROJ/Content/$b/"; done
 COOK="$S/cooked/$MAP/Mac"; rm -rf "$S/cooked/$MAP"; mkdir -p "$COOK" "$OUT"
 t0=$(date +%s)
 "$P/Binaries/Mac/UnrealTournamentEditor" "$PROJ/UnrealTournament.uproject" -run=Cook -Map="/Game/RecoveredMaps/$MAP" -TargetPlatform=Mac \
@@ -39,6 +40,7 @@ if [ -s "$CU" ] && grep -q "Cook by the book total time" "$S/${MAP}_cook_mac.log
 else say "COOK Mac FAILED rc=$rc (see $S/${MAP}_cook_mac.log)"; exit 11; fi
 NETVER="${MAPPORT_NETVERSION:-$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); print(v.get("CompatibleChangelist") or v.get("Changelist"))' "$U/Engine/Build/Build.version")}"
 RSP="$S/${MAP}_paklist.txt"; VF="$S/$MAP-Recovered-version.txt"; printf '%s\r\n' "$NETVER" > "$VF"
+python3 "$HERE/closure_from_cooked.py" "$CLOSURE" "$COOK" | tee -a "$ST" || true
 python3 "$HERE/mac_make_paklist.py" "$MAP" "$CLOSURE" "$BASELIST" "$COOK" "$RSP" | tee -a "$ST"
 for f in "$COOK/UnrealTournament/Content/RecoveredMaps/${MAP}_BuiltData".*; do
   [ -f "$f" ] && ! grep -qF "\"$f\"" "$RSP" && echo "\"$f\" \"../../../UnrealTournament/Content/RecoveredMaps/$(basename "$f")\"" >> "$RSP"
@@ -48,5 +50,6 @@ PAK="$OUT/$MAP-Recovered-MacNoEditor.pak"; rm -f "$PAK"
 "$U/Engine/Binaries/Mac/UnrealPak" "$PAK" -create="$RSP" -compress -mountpoint=../../../ > "$S/${MAP}_pak_mac.log" 2>&1
 n=$(grep -c . "$RSP")
 if [ -s "$PAK" ] && [ "$n" -ge 3 ]; then say "PAK Mac OK $(du -h "$PAK" | cut -f1) entries=$n sha256=$(shasum -a 256 "$PAK" | cut -d' ' -f1) base=$(basename "$BASELIST") -> $PAK"
+printf "%s\n" "$(shasum -a 256 "$BASELIST" | cut -d" " -f1)" > "$PAK.base_sha256"
 else say "PAK Mac FAILED (see $S/${MAP}_pak_mac.log)"; exit 12; fi
 rm -rf "$S/cooked/$MAP"      # the cooked tree is ~5 GB; the image has little room
