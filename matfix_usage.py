@@ -8,7 +8,7 @@ The editor sets the flag on the fly, a cooked client cannot.  Our own stand-ins 
 same-path copy in a map pak would collide with it.  So, for the map being baked:
   * every StaticMeshComponent (instanced ones included) that takes static lighting (mobility Static, or lightmap
     type ForceSurface) or is instanced: each used material (override, else the mesh's slot) is resolved to its base
-    Material;
+    Material (a SplineMeshComponent also needs bUsedWithSplineMeshes, whatever its lighting);
   * a base material outside /Game/RecoveredMaps that lacks the needed flag is duplicated to
     /Game/RecoveredMaps/MatFix/<Map>/<name> with the flag set; a MaterialInstance chain on top of it is duplicated
     too and each copy reparented to the copy below it;
@@ -39,7 +39,7 @@ MAP = PKG.rsplit("/", 1)[-1]
 OURS = "/Game/RecoveredMaps/"
 DST = OURS + "MatFix/" + MAP
 TAG = "MatFixUsageSrc"
-FLAGS = {"StaticLighting": "used_with_static_lighting", "InstancedStaticMeshes": "used_with_instanced_static_meshes"}
+FLAGS = {"StaticLighting": "used_with_static_lighting", "InstancedStaticMeshes": "used_with_instanced_static_meshes", "SplineMeshes": "used_with_spline_meshes"}
 open(SF, "w").close()
 def m(s):
     with open(SF, "a") as f: f.write(str(s) + "\n")
@@ -107,7 +107,7 @@ def owned(mesh_pkg):
 
 world = ue.load_map(PKG)
 actors = list(ue.actors().get_all_level_actors())
-repointed = already = skipped = mesh_slots = unfixed = 0
+repointed = already = skipped = mesh_slots = unfixed = 0; reflagged = set()
 per = {}            # base material path -> [flags needed, components, copy path, example actor]
 map_dirty = False
 for a in actors:
@@ -120,18 +120,23 @@ for a in actors:
             lit = c.mobility == unreal.ComponentMobility.STATIC
             try: lit = lit or c.get_editor_property("lightmap_type") == unreal.LightmapType.FORCE_SURFACE
             except Exception: pass
-            if not (lit or inst): continue
+            spl = isinstance(c, unreal.SplineMeshComponent)
+            if not (lit or inst or spl): continue
             for i in range(c.get_num_materials()):
                 mi = c.get_material(i)
                 if mi is None: continue
                 base = base_of(mi)
                 if base is None: continue
                 bp = pkg_of(base)
+                need = [k for k, on in (("StaticLighting", lit), ("InstancedStaticMeshes", inst), ("SplineMeshes", spl)) if on and not base.get_editor_property(FLAGS[k])]
                 if bp.startswith(OURS):
-                    if bp.startswith(DST + "/"): already += 1
+                    if bp.startswith(DST + "/"):
+                        already += 1
+                        if need and not DRY:          # our copy, now also used by another kind of component (FR-ChurchAttackA3: spline meshes)
+                            for k in need: base.set_editor_property(FLAGS[k], True)
+                            dirty_assets.add(bp); reflagged.add(bp); m("copy %s: usage %s added" % (bp, "+".join(need)))
                     continue
                 if special(base): continue
-                need = [k for k, on in (("StaticLighting", lit), ("InstancedStaticMeshes", inst)) if on and not base.get_editor_property(FLAGS[k])]
                 if not need: continue
                 rec = per.setdefault(bp, [set(), 0, "", a.get_actor_label(), 0])
                 rec[0].update(need); rec[1] += 1
@@ -215,7 +220,7 @@ for bp in sorted(per):
     m("MATFIX-USAGE-MAT %s lacks %s: %d component slots (e.g. %s) -> %s" % (bp, "+".join(sorted(need)), n, ex, (cp or ("dry run" if DRY else "NOT COPIED")) + (" (%d NOT FIXED)" % nf if nf else "")))
 for bp in sorted(bsp):
     m("MATFIX-USAGE-BSP %s lacks StaticLighting on %d BSP model component elements: not repointable from Python, the surface draws the default material in game" % (bp, bsp[bp]))
-m("MATFIX-USAGE copied=%d repointed=%d mesh_slots=%d already=%d bsp_unfixed=%d%s%s%s%s" % (
-    len(created), repointed, mesh_slots, already, len(bsp), " unfixed=%d" % unfixed if unfixed else "", " skipped=%d" % skipped if skipped else "",
+m("MATFIX-USAGE copied=%d repointed=%d mesh_slots=%d already=%d bsp_unfixed=%d%s%s%s%s%s" % (
+    len(created), repointed, mesh_slots, already, len(bsp), " reflagged=%d" % len(reflagged) if reflagged else "", " unfixed=%d" % unfixed if unfixed else "", " skipped=%d" % skipped if skipped else "",
     " DRY found=%d" % sum(r[1] for r in per.values()) if DRY else "", "" if ok else " SAVE-FAILED"))
 m("done")
