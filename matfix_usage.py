@@ -12,13 +12,17 @@ same-path copy in a map pak would collide with it.  So, for the map being baked:
   * a base material outside /Game/RecoveredMaps that lacks the needed flag is duplicated to
     /Game/RecoveredMaps/MatFix/<Map>/<name> with the flag set; a MaterialInstance chain on top of it is duplicated
     too and each copy reparented to the copy below it;
-  * the copy becomes an OVERRIDE material on that component only.  The shared mesh asset is never edited.
+  * the copy becomes an OVERRIDE material on that component only; a stock mesh asset is never edited.  When the mesh
+    is the map's own (under /Game/RecoveredMaps, or not in the base pak list MAPPORT_BASEPAK_LIST) and the material
+    comes from its slot, the mesh SLOT is repointed instead: that also reaches components a Blueprint construction
+    script rebuilds on every load, where an override does not survive.  Such a component on a stock mesh is reported
+    (NOT FIXED, unfixed=N).
 Idempotent: a repointed component resolves to a /Game/RecoveredMaps base and is left alone; existing copies are reused
 (each copy carries its source path in the metadata tag MatFixUsageSrc).
 BSP surfaces hit the same fallback (ModelRender.cpp) but their material lives in the level's model, which Python
 cannot write: they are reported (MATFIX-USAGE-BSP lines), not changed.
 
-Status: one line per material, then  MATFIX-USAGE copied=N repointed=M already=A bsp_unfixed=B
+Status: one line per material, then  MATFIX-USAGE copied=N repointed=M mesh_slots=S already=A bsp_unfixed=B [unfixed=U]
 env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_MATFIX_USAGE_DRY=1 (report only, nothing is written)
 """
 import unreal, os
@@ -90,9 +94,20 @@ def special(base):
     p = pkg_of(base)
     return p.startswith("/Engine/EngineMaterials/") and (p.endswith("/WorldGridMaterial") or p.rsplit("/", 1)[-1].startswith("Default"))
 
+# Which meshes are the map's own?  Ours, and every /Game mesh the client's base pak does not ship.
+_base = None
+try:
+    _base = {l.strip() for l in open(os.environ.get("MAPPORT_BASEPAK_LIST", ""), encoding="utf-8", errors="replace")}
+except Exception:
+    m("no base pak list (MAPPORT_BASEPAK_LIST): only /Game/RecoveredMaps meshes count as the map's own")
+def owned(mesh_pkg):
+    if mesh_pkg.startswith(OURS): return True
+    if not _base or not mesh_pkg.startswith("/Game/"): return False
+    return ("UnrealTournament/Content/" + mesh_pkg[6:] + ".uasset") not in _base
+
 world = ue.load_map(PKG)
 actors = list(ue.actors().get_all_level_actors())
-repointed = already = skipped = 0
+repointed = already = skipped = mesh_slots = unfixed = 0
 per = {}            # base material path -> [flags needed, components, copy path, example actor]
 map_dirty = False
 for a in actors:
@@ -118,21 +133,60 @@ for a in actors:
                 if special(base): continue
                 need = [k for k, on in (("StaticLighting", lit), ("InstancedStaticMeshes", inst)) if on and not base.get_editor_property(FLAGS[k])]
                 if not need: continue
-                rec = per.setdefault(bp, [set(), 0, "", a.get_actor_label()])
+                rec = per.setdefault(bp, [set(), 0, "", a.get_actor_label(), 0])
                 rec[0].update(need); rec[1] += 1
                 if not isinstance(mi, (unreal.Material, unreal.MaterialInstanceConstant)):
                     skipped += 1; m("NOT REPOINTED %s.%s slot %d: %s is a %s" % (a.get_actor_label(), c.get_name(), i, pkg_of(mi), mi.get_class().get_name())); continue
+                # A component made by a Blueprint construction script (AddComponent node) is rebuilt on every load: an
+                # override set here is gone in the cook (FR-ChurchAttackA3: 152 spline meshes).  When the MESH is the map's
+                # own (not in the base pak: it ships in the map pak anyway) and the material comes from its slot, the slot
+                # is repointed instead; that also covers such components.
+                ov = c.get_editor_property("override_materials")
+                has_ov = i < len(ov) and ov[i] is not None
+                ucs = c.get_name().startswith("NODE_Add")
+                mp = pkg_of(c.static_mesh)
+                how = "slot" if (owned(mp) and not has_ov) else "none" if ucs else "override"
                 if DRY:
-                    m("DRY %s.%s slot %d mobility=%s instanced=%s mesh=%s material=%s base=%s" % (a.get_actor_label(), c.get_name(), i, c.mobility, inst, pkg_of(c.static_mesh), pkg_of(mi), bp)); continue
+                    m("DRY %s.%s slot %d mobility=%s instanced=%s mesh=%s material=%s base=%s fix=%s" % (a.get_actor_label(), c.get_name(), i, c.mobility, inst, mp, pkg_of(mi), bp, how)); continue
+                if how == "none":
+                    unfixed += 1; rec[4] += 1
+                    if rec[4] <= 3: m("NOT FIXED %s.%s slot %d: construction-script component on a stock mesh %s (an override would not survive a load)" % (a.get_actor_label(), c.get_name(), i, mp))
+                    continue
                 cb = copy_of(base)
                 for k in need:
                     if not cb.get_editor_property(FLAGS[k]):
                         cb.set_editor_property(FLAGS[k], True); dirty_assets.add(pkg_of(cb))
                 rec[2] = pkg_of(cb)
-                c.set_material(i, copy_of(mi))
-                repointed += 1; map_dirty = True
+                if how == "slot":
+                    c.static_mesh.set_material(i, copy_of(mi)); dirty_assets.add(mp); mesh_slots += 1
+                    m("mesh slot %s[%d] -> %s" % (mp, i, pkg_of(copy_of(mi))))
+                else:
+                    c.set_material(i, copy_of(mi)); repointed += 1
+                map_dirty = True
         except Exception as ex:
             skipped += 1; m("ERROR %s.%s %r" % (a.get_actor_label(), c.get_name(), ex))
+
+# Dry run: census of EVERY user of a flagless stock material, whatever its mobility or origin (which users does the walk miss?)
+if DRY:
+    cen = {}
+    for c in unreal.ObjectIterator(unreal.StaticMeshComponent):
+        try:
+            if c.get_path_name().split(".")[0] != world.get_path_name().split(".")[0] or not c.static_mesh: continue
+            ow = c.get_owner()
+            try: cm = str(c.get_editor_property("creation_method"))
+            except Exception: cm = "?"
+            nov = len(c.get_editor_property("override_materials"))
+            for i in range(c.get_num_materials()):
+                mi = c.get_material(i)
+                base = base_of(mi) if mi is not None else None
+                if base is None or pkg_of(base).startswith(OURS) or special(base): continue
+                lack = [k for k in FLAGS if not base.get_editor_property(FLAGS[k])]
+                if "StaticLighting" not in lack: continue
+                k = (ow.get_class().get_name() if ow else "NO-OWNER", c.get_class().get_name(), str(c.mobility), cm, "override" if i < nov else "slot", pkg_of(c.static_mesh), pkg_of(base), "in-actor-list" if ow in actors else "NOT-in-actor-list")
+                cen[k] = cen.get(k, 0) + 1
+        except Exception as ex:
+            m("census error %r" % ex)
+    for k in sorted(cen): m("CENSUS %d x %s" % (cen[k], " | ".join(k)))
 
 # BSP: read-only.  A ModelComponent's elements name their materials; there is no setter in Python.
 bsp = {}
@@ -157,11 +211,11 @@ if not DRY:
     if map_dirty:
         ok = bool(ue.save_map(world, PKG)) and ok
 for bp in sorted(per):
-    need, n, cp, ex = per[bp]
-    m("MATFIX-USAGE-MAT %s lacks %s: %d component slots (e.g. %s) -> %s" % (bp, "+".join(sorted(need)), n, ex, cp or ("dry run" if DRY else "NOT COPIED")))
+    need, n, cp, ex, nf = per[bp]
+    m("MATFIX-USAGE-MAT %s lacks %s: %d component slots (e.g. %s) -> %s" % (bp, "+".join(sorted(need)), n, ex, (cp or ("dry run" if DRY else "NOT COPIED")) + (" (%d NOT FIXED)" % nf if nf else "")))
 for bp in sorted(bsp):
     m("MATFIX-USAGE-BSP %s lacks StaticLighting on %d BSP model component elements: not repointable from Python, the surface draws the default material in game" % (bp, bsp[bp]))
-m("MATFIX-USAGE copied=%d repointed=%d already=%d bsp_unfixed=%d%s%s%s" % (
-    len(created), repointed, already, len(bsp), " skipped=%d" % skipped if skipped else "",
+m("MATFIX-USAGE copied=%d repointed=%d mesh_slots=%d already=%d bsp_unfixed=%d%s%s%s%s" % (
+    len(created), repointed, mesh_slots, already, len(bsp), " unfixed=%d" % unfixed if unfixed else "", " skipped=%d" % skipped if skipped else "",
     " DRY found=%d" % sum(r[1] for r in per.values()) if DRY else "", "" if ok else " SAVE-FAILED"))
 m("done")
