@@ -42,7 +42,7 @@ def res_for(mesh):
     r = 64 if d < 1000 else 128 if d < 3000 else 256 if d < 8000 else 512 if d < 20000 else 1024
     return min(r, MAXRES)
 
-seen, fixed, kept, hidden, nouv, zeron = set(), 0, 0, 0, 0, 0
+seen, fixed, kept, hidden, nouv, zeron, ownpath = set(), 0, 0, 0, 0, 0, 0
 REPLACED = {}   # old mesh path -> rebuilt mesh (see ue.clone_with_normals)
 lo = [1e18, 1e18, 1e18]; hi = [-1e18, -1e18, -1e18]; nb = 0
 for a in actors:
@@ -71,9 +71,20 @@ for a in actors:
         p = mesh.get_path_name()
         if p in REPLACED:                       # another component of a mesh already rebuilt with normals
             c.set_editor_property("static_mesh", REPLACED[p]); continue
-        if p in seen or not p.startswith("/Game/RecoveredMaps/"):
+        if p in seen:
             continue
         seen.add(p)
+        # Which meshes did the converter build?  Everything under /Game/RecoveredMaps, and the map's own meshes
+        # that import_recovered rebuilt at their ORIGINAL path (e.g. /Game/RestrictedAssets/Maps/P4V/...): those
+        # carry one UV channel and zero-length normals too (FR-Aquarium: 678 of its 1087 mesh actors, baked with
+        # 240 "wrapping UVs" warnings and black walls).  Zero normals are the signature; stock meshes have none.
+        if not p.startswith("/Game/RecoveredMaps/"):
+            try:
+                if c.mobility != unreal.ComponentMobility.STATIC or ue.zero_normal_fraction(mesh) <= 0.5:
+                    continue
+            except Exception:
+                continue
+            ownpath += 1
         try:
             nuv = sms.get_num_uv_channels(mesh, 0)
             lci = mesh.get_editor_property("light_map_coordinate_index")
@@ -141,7 +152,7 @@ if nb:
                     m("sky dome %s (%s): static shadow casting off" % (a.get_actor_label(), c.static_mesh.get_name()))
         except Exception as ex:
             m("sky dome check error %s %r" % (a.get_actor_label(), ex))
-m("recovered meshes: sky_domes_noshadow=%d lightmap UVs generated=%d kept_authored=%d hidden_noshadow=%d FAILED_no_uv=%d zero_normal_meshes_fixed=%d" % (domes, fixed, kept, hidden, nouv, zeron))
+m("recovered meshes: own_path_meshes=%d sky_domes_noshadow=%d lightmap UVs generated=%d kept_authored=%d hidden_noshadow=%d FAILED_no_uv=%d zero_normal_meshes_fixed=%d" % (ownpath, domes, fixed, kept, hidden, nouv, zeron))
 
 try:
     ws = world.get_world_settings()
@@ -160,7 +171,7 @@ for a in ue.actors().get_all_level_actors():
         mm = c.static_mesh
         if not mm: continue
         pp = mm.get_path_name()
-        if pp in _seen2 or not pp.startswith("/Game/RecoveredMaps/"): continue
+        if pp in _seen2 or c.mobility != unreal.ComponentMobility.STATIC: continue
         _seen2.add(pp)
         try:
             if not (c.is_visible() and not c.get_editor_property("hidden_in_game")): continue
