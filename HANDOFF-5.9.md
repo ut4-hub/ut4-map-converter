@@ -244,7 +244,22 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
   material and rebuild the BSP. The engine default materials (`/Engine/EngineMaterials/WorldGridMaterial`, `Default*`) are
   skipped; FR-ChurchAttackA3 was built by a worker minutes before that rule and carries a harmless flagged copy of
   WorldGridMaterial (9 copies, 190 slots repointed there, including one instance chain). Components made by a
-  Blueprint construction script lose an override when the script reruns: not seen, not handled.
+  Blueprint construction script lose an override when the script reruns (see the next entry).
+- **`matfix_usage.py` follow-up (22:30Z, commit 1c80fb5): mesh slots of map-owned meshes.** FR-ChurchAttackA3 still logged
+  the stock M_BeretGold after its first build. Dry-run census: 152 Static SplineMeshComponents (`NODE_AddSplineMeshComponent-0`
+  on `BP_SplineMesh_C` actors, mesh `/Game/SplineCylForLights`, material from the mesh slot). The construction script rebuilds
+  them on every load, so the override set in prep was gone in the cook. Rule now: when the mesh is the map's own (under
+  `/Game/RecoveredMaps/`, or a `/Game` mesh that is not in `MAPPORT_BASEPAK_LIST`) and the material comes from its slot, the
+  SLOT is repointed on the mesh asset (`mesh slot <mesh>[i] -> <copy>`, counted as `mesh_slots=`); stock meshes still get
+  component overrides. Status line is now `MATFIX-USAGE copied=N repointed=M mesh_slots=S already=A bsp_unfixed=B [unfixed=U]`.
+  Proof: rebake `copied=0 repointed=0 mesh_slots=1 already=189`; client re-check 22:26Z: 0 "missing usage flag" lines
+  (was 1), 0 unbuilt; what remains is the allowlisted M_City_Statue_Master compile failure and the dim-shot WARN.
+  Still open: a construction-script component on a STOCK mesh cannot be fixed (`NOT FIXED ...`, `unfixed=N`; not seen yet).
+  "Own mesh" is judged against the Linux base list: a mesh the Mac or Windows base ships but Linux does not would keep its
+  stock slot there. A mesh shared by two converted maps ends up pointing at the first map's copy (the second map's closure
+  then ships that copy too). The dry run also prints `CENSUS n x actor class | component class | mobility | ... ` for every
+  user of a flagless stock material, lit or not. Default-material rule (c838fd8): DM-EKPlayground, built 21:50Z with it,
+  shows `copied=1` (M_Metal only); whether that map uses WorldGridMaterial on a mesh at all was not checked.
 - **Ready (13):** CTF-EyeofRa58, DM-GD57_Korbin, FR-Fort5, CTF-Castle (rebuilt from CTF-181353-Version2.umap: probe 8/8 starts,
   2/2 flag bases, client PASS), FR-Aquarium, FR-Avast, FR-Aycombohon, FR-Blackstone-UC, FR-CastleTest03, FR-Ashes01 (note: sky
   stand-in), FR-CelticCavesV14 (accept-dark, reviewed), FR-BrokenStreet (note + `acceptwarn`), FR-Basilica-v2 (0 missing:
