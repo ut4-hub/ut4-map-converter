@@ -27,7 +27,7 @@
 # Everything host-specific comes from mapport_env.sh (env-overridable).
 #   MAPPORT_LM_QUALITY   Preview|Medium|High|Production   (default Medium)
 #   MAPPORT_REBAKE_STEPS subset of "lights,prep,bake,nav,closure,cook,pak"
-#   MAPPORT_NETVERSION   network version for the pak version file (default 55116800)
+#   MAPPORT_NETVERSION   network version for the pak version file (default: the engine tree's compatible changelist)
 #   MAPPORT_REBAKE_OUT   pak output dir (default $MAPPORT_RECOVERED/<Map>/paks)
 #   MAPPORT_KEEP_COOKED  1 = keep the private cooked tree (default: delete after pak)
 set -uo pipefail
@@ -37,7 +37,11 @@ PLATFORMS="${2:-Linux}"
 W=$MAPPORT_WORK
 QUALITY="${MAPPORT_LM_QUALITY:-Medium}"
 STEPS=",${MAPPORT_REBAKE_STEPS:-lights,prep,bake,nav,closure,cook,pak},"
-NETVER="${MAPPORT_NETVERSION:-55116800}"
+# The client unmounts a map pak whose <stem>-version.txt differs from its network
+# version ("is version X, but needs to be version Y").  That version is the
+# engine's compatible changelist, so take it from the tree being built for.
+NETVER="${MAPPORT_NETVERSION:-$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); print(v.get("CompatibleChangelist") or v.get("Changelist") or "")' "$MAPPORT_UE/Engine/Build/Build.version" 2>/dev/null)}"
+NETVER="${NETVER:-55116800}"
 OUT="${MAPPORT_REBAKE_OUT:-$MAPPORT_RECOVERED/$MAP/paks}"
 PKG="/Game/RecoveredMaps/$MAP"
 UMAP="$MAPPORT_CONTENT/RecoveredMaps/$MAP.umap"
