@@ -57,8 +57,9 @@ PY
   [ "$dmax" = NA ] && dark=unknown
   bw=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/buildwarn 2>/dev/null" | tr -d "'" | cut -c1-300)
   # a material the game replaced by the default material (e.g. "missing usage flag StaticLighting! Default Material will
-  # be used in game"): the surface renders as the grey grid.  A finding unless the material is allowlisted.
-  dm=$(grep -a "Default Material will be used" "$L" 2>/dev/null | grep -a -v -E "${MATERIAL_FALLBACK_OK:-/CustomAccessories/Materials/M_Sunglasses}" | sed -E 's/.*Material ([^ ]+)\.[^ .]+ missing.*/\1/; s#.*/##' | sort -u | tr '\n' ' ' | tr -d "'" | cut -c1-200)
+  # be used in game", or "Failed to compile Material for platform ..."): the surface renders as the grey grid.  A finding
+  # unless allowlisted (a stock accessory material; materials of the client's own base pak are the client's to fix).
+  dm=$(grep -a "Default Material will be used" "$L" 2>/dev/null | grep -a -v -E "${MATERIAL_FALLBACK_OK:-/CustomAccessories/Materials/M_Sunglasses|Paks/UnrealTournament-[A-Za-z]+\.pak/}" | sed -E 's/.*Material ([^ ]+)\.[^ .]+ missing.*/\1/; s/.*\/([^\/]+)\.uasset: Failed to compile.*/\1(compile failed)/; s#.*/##' | sort -u | tr '\n' ' ' | tr -d "'" | cut -c1-200)
   [ -n "$dm" ] && bw="${bw:+$bw; }default material used in game for: $dm"
   # reviewed acceptance of a WARN that consists only of camera-pose warnings (claims/<Map>/acceptwarn holds the reason),
   # e.g. FR-BrokenStreet: the first shot is taken before the player has a pawn; spawn verified by hand
