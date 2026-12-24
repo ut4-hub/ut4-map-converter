@@ -5,7 +5,8 @@
 # the 5.9 client (with the catalog preview in the report), and rewrite the
 # map's ready record on the build host:
 #   ready    map loaded, 0 missing packages, 0 unbuilt light interactions, verdict PASS, not too dark
-#            (no shot > DARK_MAX_SHOT=0.40 near-black, mean <= DARK_MEAN=0.10), no build-time finding
+#            (no in-map shot > DARK_MAX_SHOT=0.40 near-black, mean <= DARK_MEAN=0.10; overview and
+#            spectator-camera shots are left out), no build-time finding
 #   pending  loaded but verdict WARN (needs a look)  -- reason says why
 #   failed   did not load / crashed / missing packages / unbuilt lighting
 # Stop: touch ./CHECK_STOP in the working directory.
@@ -25,10 +26,14 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
   # dark-area share per shot (near-black pixels, from the harness's own metrics).  Reference runs: stock and
   # correctly lit maps stay <= 0.21 in every shot (mean <= 0.08); a map with a black shell had 8 of 10 shots > 0.5
   # (mean 0.69); one with only its terrain black had a 0.58 shot (mean 0.13).
-  read -r dmax dmean <<<"$(python3 - "view/v1/$M/index.json" <<'PY'
+  # Only viewpoints INSIDE the map count: overview and spectator-camera shots look at the map from outside, and a
+  # map without a sky is then mostly black void (FR-Aycombohon: 0.83 / 0.69 / 0.52 on a correctly lit map).
+  read -r dmax dmean <<<"$(python3 - "view/v1/$M/index.json" viewpoints.json <<'PY'
 import json, sys
 try:
-    df = [v["metrics"]["dark_frac"] for v in json.load(open(sys.argv[1]))["viewpoints"] if "metrics" in v]
+    vps = json.load(open(sys.argv[2])); vps = vps.get("viewpoints", vps) if isinstance(vps, dict) else vps
+    outside = {i for i, v in enumerate(vps) if v.get("kind") in ("overview", "map_camera")}
+    df = [v["metrics"]["dark_frac"] for i, v in enumerate(json.load(open(sys.argv[1]))["viewpoints"]) if "metrics" in v and v.get("index", i) not in outside]
     print("%.2f %.2f" % (max(df), sum(df) / len(df)))
 except Exception:
     print("NA NA")
