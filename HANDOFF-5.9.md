@@ -9,7 +9,7 @@ Branch `fidelity-v4`. State as of 2026-12-24 ~07:10 local.
 |---|---|---|
 | picknode-03 (`pick@192.168.69.3`) | 2 build workers | `bash ut4-map-converter/batch59_worker.sh 1\|2 ...` |
 | picknode-02 (`pick@192.168.69.2`) | client-check loop | `bash batch59_check.sh ...` in `/mnt/nvme/ut4/mapport/batch59check` |
-| picknode-02 | 1 build worker (id 22, `n2` in results) | `bash ut4-map-converter/batch59_worker_remote.sh 22 ...` in `/mnt/nvme/ut4/mapport-w` |
+| picknode-02 | 3 build workers (ids 22, 23, 24; `n2`, `n2b`, `n2c` in results) | `bash ut4-map-converter/batch59_worker_remote.sh <id> ...` in `/mnt/nvme/ut4/mapport-w` |
 | this Mac | the coordinator's publish loop (not mine) | runs `publish_ready.sh` and `batch59_mac.sh` every 30 min |
 
 - Do not `docker stop`/`rm` containers named `ut4-*-w1`, `ut4-*-w2` on node3: that kills a map mid-build.
@@ -98,6 +98,10 @@ share (`/mnt/ut4-ddc` on node2 is a bind mount of the exported directory) and cr
     nohup nice -n 10 bash ut4-map-converter/batch59_worker_remote.sh 22 pick@192.168.69.3 /mnt/nvme/ut4/mapport n2 \
       >> work-mapport/batch59/worker22.out 2>&1 < /dev/null &
 
+- **Three workers run there (since 2026-12-24 22:03Z):** 22 (`n2`, 20g), 23 (`n2b`, 16g), 24 (`n2c`, 16g). Start 23/24 like 22
+  with `export MAPPORT_MEM=16g` after sourcing `mapport_host.env`, their id and label, and `worker<id>.out`. They share the
+  scratch mounts, `uehome`, the content tree and the bake lock, as node3's workers do. Measured peaks per container: convert
+  legs 5 to 7 GiB, bake up to 9.7 GiB (FR-City); `setup-logs/mem.log` is a 15 s sampler (`setup-logs/memsample.sh`).
 - **Stop:** `touch /mnt/nvme/ut4/mapport-w/BATCH_STOP` on node2 (every node2 worker finishes its map), or `BATCH_STOP.<id>`
   (e.g. `BATCH_STOP.23`) for one worker. node3's `BATCH_STOP` stops it too, so
   after `restart_workers.sh` on node3 start it again by hand. It reads node3's `list.txt` once at start.
