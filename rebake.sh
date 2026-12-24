@@ -76,6 +76,12 @@ fi
 
 if has prep; then
   say "=== [2/7] bake prep (lightmap UVs, importance volume)"
+  # the map's own meshes get the author's UV channels + lightmap index back (mapsrc bundle meshes/*.json) before prep looks at them
+  MD=""; for r in "$MAPPORT_DATA/mapsrc-out" "$MAPPORT_DATA/mapsrc-src"; do [ -z "$MD" ] && ls "$r/$MAP/bundle/meshes"/*.json >/dev/null 2>&1 && MD="$r/$MAP/bundle/meshes"; done
+  if [ -n "$MD" ] && [ -f "$W/mesh_uv_restore.py" ]; then
+    MAPPORT_MESH_DIR="$MD" MAPPORT_STATUS=$W/${MAP}_meshuv.txt ed "$W/mesh_uv_restore.py" "$W/${MAP}_meshuv.log"
+    say "  $(grep '^MESH-UV' $W/${MAP}_meshuv.txt 2>/dev/null | tail -1)"
+  fi
   MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ed "$W/rebake_prep.py" "$W/${MAP}_rebakeprep.log"
   grep -q "^done" "$W/${MAP}_rebakeprep.txt" || { say "FATAL: rebake_prep failed"; exit 5; }
   say "  $(grep -E 'lightmap UVs|LightmassImportanceVolume' $W/${MAP}_rebakeprep.txt | tr '\n' ' ')"
@@ -119,6 +125,7 @@ if has bake; then
     say "  LIGHTING OK rc=$rc secs=$(( $(date +%s)-t0 )) builtdata=$(du -h "$BUILT" | cut -f1)"
     say "  $lm"
     say "  $(grep -aoE "Scene radius [0-9.]+, Importance bounds radius [0-9.]+" "$W/${MAP}_lightmass.log" | tail -1)"
+    say "  UV-WARNINGS wrapping=$(grep -ac "wrapping UVs" "$W/${MAP}_lightmass.log") overlapping=$(grep -ac "overlapping UVs" "$W/${MAP}_lightmass.log")"
     grep -aq "No importance volume found" "$W/${MAP}_lightmass.log" && say "  BAKE-CHECK FAIL no importance volume reached Lightmass (indirect light is spread over the whole scene)"
     echo "lighting=baked quality=$QUALITY" > "$W/${MAP}_lightstatus.txt"
   else

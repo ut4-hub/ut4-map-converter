@@ -35,7 +35,7 @@ rec = {"map": M, "engine": ENG, "origin": a.origin, "host": a.host or "%s@%s" % 
                   "qa_gate": grab(r"QA-GATE: ([A-Z]+)", os.path.join(W, "%s_qa.txt" % M)),
                   "collision": grab(r"QA-COLLISION: ([A-Z]+)", os.path.join(W, "%s_cqa.txt" % M)),
                   "self_audit": grab(r"SELF-AUDIT: ([A-Z-]+)", os.path.join(W, "%s-selfaudit.txt" % M)),
-                  "lighting": grab(r"LIGHTING (OK|FAILED)", st), "nav": (open(os.path.join(W, "%s_navstatus.txt" % M)).read().strip() if os.path.exists(os.path.join(W, "%s_navstatus.txt" % M)) else None)},
+                  "lighting": grab(r"LIGHTING (OK|FAILED)", st), "lightmap_uv_warnings": grab(r"UV-WARNINGS (wrapping=\d+ overlapping=\d+)", st), "nav": (open(os.path.join(W, "%s_navstatus.txt" % M)).read().strip() if os.path.exists(os.path.join(W, "%s_navstatus.txt" % M)) else None)},
        "paks": {}, "mapsrc": None, "bundle": None, "viewpoints": None, "status": "ready", "reason": None}
 for p in sorted(glob.glob(os.path.join(D, "paks", "*.pak"))) + a.pak:
     mm = re.search(r"-(Linux|Windows|Mac)NoEditor\.pak$", os.path.basename(p))

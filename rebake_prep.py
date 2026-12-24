@@ -42,6 +42,21 @@ def res_for(mesh):
     r = 64 if d < 1000 else 128 if d < 3000 else 256 if d < 8000 else 512 if d < 20000 else 1024
     return min(r, MAXRES)
 
+# A rebake of an already prepared map: components point at the "<name>_N" normal clones of an earlier prep.  Go
+# back to the source mesh (mesh_uv_restore may just have given it the author's UV channels); the clone is remade below.
+unclone = 0
+for a in actors:
+    for c in a.get_components_by_class(unreal.StaticMeshComponent):
+        mesh = c.static_mesh
+        if not mesh or not mesh.get_name().endswith("_N"): continue
+        op = mesh.get_path_name().split(".")[0][:-2]
+        try:
+            o = unreal.load_asset(op) if ue.assets.does_asset_exist(op) else None
+            if o is not None and isinstance(o, unreal.StaticMesh):
+                c.set_editor_property("static_mesh", o); unclone += 1
+        except Exception:
+            pass
+if unclone: m("components pointed back from _N clones to their source mesh: %d" % unclone)
 seen, fixed, kept, hidden, nouv, zeron, ownpath = set(), 0, 0, 0, 0, 0, 0
 REPLACED = {}   # old mesh path -> rebuilt mesh (see ue.clone_with_normals)
 lo = [1e18, 1e18, 1e18]; hi = [-1e18, -1e18, -1e18]; nb = 0

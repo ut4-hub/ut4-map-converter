@@ -1,0 +1,92 @@
+"""mesh_uv_restore.py -- give a map's own meshes back the AUTHOR's UV channels.
+
+import_recovered.build_mesh rebuilds a map's own static meshes (mapsrc bundle,
+meshes/*.json) from positions/uvs/indices with ONE UV channel and no lightmap
+settings, although the JSON carries every channel (uvChannels), the
+lightMapCoordinateIndex and the lightMapResolution the author baked with.
+Lightmass then maps lightmaps onto the tiling texture UVs ("wrapping UVs" /
+"overlapping UVs" warnings, black or garbage lightmaps: FR-Aquarium 250 of them).
+
+For every mesh JSON whose asset exists this leg adds the missing channels to the
+EXISTING asset (vertex instances are matched to the JSON vertices by position +
+UV0), sets the lightmap index and resolution, and saves it.  Idempotent.  The
+rebuild leaves zero-length normals like every description build; rebake_prep
+(which runs next) repairs those with its clone.
+
+env: MAPPORT_MESH_DIR (dir with the mesh *.json), MAPPORT_STATUS
+"""
+import unreal, os, json, glob
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
+MD = os.environ["MAPPORT_MESH_DIR"]; SF = os.environ.get("MAPPORT_STATUS", "/tmp/mesh_uv_restore.txt")
+open(SF, "w").close()
+def m(s):
+    with open(SF, "a") as f: f.write(str(s) + "\n")
+    unreal.log("MESHUV: " + str(s))
+sms = ue.static_mesh_lib()
+def key(p, uv):
+    return (round(p[0], 2), round(p[1], 2), round(p[2], 2), round(uv[0], 4), round(uv[1], 4))
+
+done = kept = failed = absent = 0
+for jf in sorted(glob.glob(os.path.join(MD, "*.json"))):
+    try:
+        j = json.load(open(jf)); target = j.get("target"); ch = j.get("uvChannels") or []
+        if not target or len(ch) < 2: continue
+        sm = unreal.load_asset(target)
+        if sm is None or not isinstance(sm, unreal.StaticMesh):
+            absent += 1; continue
+        lci = int(j.get("lightMapCoordinateIndex") or 0); res = int(j.get("lightMapResolution") or 0)
+        want = len(ch)
+        if sms.get_num_uv_channels(sm, 0) >= want and sm.get_editor_property("light_map_coordinate_index") == lci:
+            kept += 1; continue
+        pos = j.get("positions") or []
+        src = {}
+        for i, p in enumerate(pos):
+            uv0 = ch[0][i] if i < len(ch[0]) and ch[0][i] else (0.0, 0.0)
+            src.setdefault(key(p, uv0), i)
+        bypos = {}
+        for i, p in enumerate(pos):
+            bypos.setdefault((round(p[0], 2), round(p[1], 2), round(p[2], 2)), i)
+        while sms.get_num_uv_channels(sm, 0) < want:
+            if not sms.add_uv_channel(sm, 0): raise RuntimeError("add_uv_channel failed")
+        d = sm.get_static_mesh_description(0)
+        nt = d.get_triangle_count(); t = 0; seen = 0; n_set = n_pos = n_miss = 0
+        while seen < nt and t < nt * 4 + 16:
+            tid = unreal.TriangleID(t); t += 1
+            if not d.is_triangle_valid(tid): continue
+            seen += 1
+            for vi in d.get_triangle_vertex_instances(tid):
+                v = d.get_vertex_position(d.get_vertex_instance_vertex(vi)); uv = d.get_vertex_instance_uv(vi, 0)
+                i = src.get(key((v.x, v.y, v.z), (uv.x, uv.y)))
+                if i is None:
+                    i = bypos.get((round(v.x, 2), round(v.y, 2), round(v.z, 2)))
+                    if i is None: n_miss += 1; continue
+                    n_pos += 1
+                for k in range(1, want):
+                    if i < len(ch[k]) and ch[k][i]:
+                        d.set_vertex_instance_uv(vi, unreal.Vector2D(float(ch[k][i][0]), float(ch[k][i][1])), k)
+                n_set += 1
+        if n_miss > 0.02 * max(1, n_set + n_miss):
+            raise RuntimeError("%d of %d corners not matched to a source vertex" % (n_miss, n_set + n_miss))
+        c0 = len(sm.static_materials)
+        sm.build_from_static_mesh_descriptions([d])
+        if len(sm.static_materials) != c0:
+            m("WARNING %s: material slot count changed %d -> %d" % (target, c0, len(sm.static_materials)))
+        if 0 <= lci < want: sm.set_editor_property("light_map_coordinate_index", lci)
+        if res > 0: sm.set_editor_property("light_map_resolution", res)
+        try:
+            bs = sm.get_editor_property("body_setup")
+            if bs is not None: bs.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+        except Exception:
+            pass
+        ue.assets.save_asset(target, False)
+        done += 1
+        m("uv-restore %s channels=%d lightmap_index=%d res=%d corners=%d by_pos_only=%d unmatched=%d" % (target.rsplit("/", 1)[-1], sms.get_num_uv_channels(sm, 0), lci, res, n_set, n_pos, n_miss))
+    except Exception as ex:
+        failed += 1
+        m("uv-restore FAILED %s %r" % (os.path.basename(jf), ex))
+m("MESH-UV restored=%d already_ok=%d failed=%d asset_absent=%d" % (done, kept, failed, absent))
+m("done")
