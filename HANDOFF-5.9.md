@@ -270,6 +270,11 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
   prep reports a zero-normal mesh MA_lift_stairs_Mesh, PREP-CHECK FAIL, new, not looked at). Coordinator: stand-ins are
   proven, apply everywhere. Remaining in the rerun queue: Aycombohon (running), BrokenStreet, Blackstone-UC, CastleRush,
   CastleTest03, Korbin probe. FR-CanyonWIP4 re-queued for its check (should be ready with the stock-material note).
+- **FR-Canyon_MMT zero-normal mesh (open, evidence only):** prep logs `normals MA_lift_stairs_Mesh: all vertex normals were
+  zero -> rebuilt as MA_lift_stairs_Mesh_N` and then `PREP-CHECK FAIL zero_normal_meshes=1 MA_lift_stairs_Mesh(100%)`: the
+  rebuilt copy exists but some component still points at the original. By its name it sits on a lift (Generic_Lift blueprint
+  component or mesh property), i.e. a component the repoint does not reach or cannot persist; compare commit 3fbd7a3 (a mesh
+  first seen on a movable component). Find the component with a read-only probe before changing prep.
 - **node2 worker at 20:35Z:** first map FR-Cheops-v01 failed its bake twice for pieces missing in node2's engine tree
   (libembree4.so.4, then the Lightmass UdpMessaging plugin module), both supplied through the sub-agent's overlay; third
   attempt claimed 20:30Z. It was told to diff node2's tree against node3's for everything bake, cook and client check touch
