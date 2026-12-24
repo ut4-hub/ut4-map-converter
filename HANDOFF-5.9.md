@@ -270,6 +270,18 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
   prep reports a zero-normal mesh MA_lift_stairs_Mesh, PREP-CHECK FAIL, new, not looked at). Coordinator: stand-ins are
   proven, apply everywhere. Remaining in the rerun queue: Aycombohon (running), BrokenStreet, Blackstone-UC, CastleRush,
   CastleTest03, Korbin probe. FR-CanyonWIP4 re-queued for its check (should be ready with the stock-material note).
+- **The check loop judges with the PUBLISHED client (20:45Z).** Installed with the live installer into
+  `/mnt/nvme/ut4/checker-client` on node2 (`curl -fsSL https://ut4-hub.github.io/ut4-install/install.sh | bash -s -- --line 5.9
+  --nightly --no-maps --dir /mnt/nvme/ut4/checker-client`; the staged client root is its `Linux/` subfolder). Start the loop
+  with `batch59check/start_check.sh` (NOT the old command line): it sets `CLIENT_SYNC_CMD` to that installer line, and the
+  loop reruns it between checks when the last sync is older than `CLIENT_SYNC_S` (3600 s), logging to `client_sync.log` and
+  build changes to `client_sync.history`. Every results.tsv line has a 10th column and every record note names the client
+  (`exe:<12 hex>/manifest:<12 hex>`, sha256 of the executable and of `.installed-manifest.tsv`). At install the nightly exe
+  hash (56d6281c89f9) equalled the one in node2's StagedBuilds, so earlier verdicts were made with the same executable.
+  The installer printed "client-linux-59-nightly has no signed release index - continuing WITHOUT signature verification".
+  `verify59/viewone.sh`, `viewx.sh`, `standone.sh` use the same client (`UT4_CLIENT=` overrides; originals saved as
+  `*.staged-client`). When the coordinator says the skylight hotfix is on nightly: `touch $B/checkq/FR-CastleRush`, and view
+  DM-Mik14b by hand (`STEMX= viewone.sh mik DM-Mik14b`), after confirming in `client_sync.history` that the build changed.
 - **FR-Canyon_MMT zero-normal mesh (open, evidence only):** prep logs `normals MA_lift_stairs_Mesh: all vertex normals were
   zero -> rebuilt as MA_lift_stairs_Mesh_N` and then `PREP-CHECK FAIL zero_normal_meshes=1 MA_lift_stairs_Mesh(100%)`: the
   rebuilt copy exists but some component still points at the original. By its name it sits on a lift (Generic_Lift blueprint
