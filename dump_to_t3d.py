@@ -141,7 +141,27 @@ class W(object):
 
     def write(self):
         out = ["Begin Map Name=%s" % self.pkg, "   Begin Level NAME=PersistentLevel"]
-        for a in self.kids.get(self.level, []):
+        # The level factory insists that a WorldSettings actor is the FIRST actor
+        # and then skips the first two (WorldSettings + builder brush) when it
+        # imports into a level that already has them - which a blank map does.
+        # (The editor's own export does not respect that order.)  So: world
+        # settings first, the default builder brush (or a placeholder) second;
+        # the world-settings properties travel in a sidecar the import leg applies.
+        acts = list(self.kids.get(self.level, []))
+        ws = [a for a in acts if (self.ex[a].get("Type") or "").endswith("WorldSettings")]
+        bb = [a for a in acts if self.ex[a].get("Type") == "Brush"
+              and str((self.ex[a].get("Properties") or {}).get("BrushType", "")).endswith("Brush_Default")]
+        self.world_settings = ws[0] if ws else None
+        head = ws[:1] + bb[:1]
+        rest = [a for a in acts if a not in head and (self.ex[a].get("Type") or "") != "DefaultPhysicsVolume"]
+        if not ws:
+            out.append("      Begin Actor Class=/Script/Engine.WorldSettings Name=WorldSettings")
+            out.append("      End Actor")
+        for a in head + ([None] if not bb else []) + rest:
+            if a is None:
+                out.append("      Begin Actor Class=/Script/Engine.Brush Name=BuilderBrushPlaceholder")
+                out.append("      End Actor")
+                continue
             e = self.ex[a]
             extra = ""
             if e.get("ArchetypePath"):
@@ -166,6 +186,9 @@ def main():
     w = W(ex)
     text = w.write()
     open(dst, "w", encoding="utf-8", newline="").write(text)
+    wsi = w.world_settings
+    json.dump({"class": w.cls_of(wsi), "props": ex[wsi].get("Properties") or {}} if wsi is not None else {},
+              open(dst + ".worldsettings.json", "w"))
     print("t3d written: %s actors=%d bytes=%d package=%s" % (dst, len(w.kids.get(w.level, [])), len(text), w.pkg))
     if "--selftest" in sys.argv:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -195,6 +218,7 @@ def main():
             return {path(i): (e.get("ClassPath"), nv(e.get("Properties") or {}), nv(e.get("Polys") or [])) for i, e in enumerate(E)}
         c1, c2 = canon(ex), canon(ex2)
         bad = [k for k in c1 if c1[k] != c2.get(k)]
+        c2.pop("PersistentLevel.BuilderBrushPlaceholder", None); c2.pop("PersistentLevel.WorldSettings", None) if "PersistentLevel.WorldSettings" not in c1 else None
         print("selftest: objects %d -> %d, differing=%d extra=%d -> %s" % (
             len(c1), len(c2), len(bad), len(set(c2) - set(c1)), "IDENTICAL" if not bad and len(c1) == len(c2) else "DIFFERENT"))
         for k in bad[:4]:

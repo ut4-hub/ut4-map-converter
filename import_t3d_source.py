@@ -30,6 +30,43 @@ m("imported actors %d -> %d (save=%s)" % (n0, len(acts), ok))
 import collections
 cc = collections.Counter(a.get_class().get_name() for a in acts)
 m("classes: %s" % dict(cc.most_common(12)))
+# world settings: the factory never imports them into an existing level
+try:
+    import json, re
+    wsd = json.load(open(T3D + ".worldsettings.json"))
+    ws = world.get_world_settings()
+    done = skipped = 0
+    for k, v in (wsd.get("props") or {}).items():
+        names = [k, re.sub(r"(?<!^)(?=[A-Z])", "_", k[1:] if re.match(r"^b[A-Z]", k) else k).lower()]
+        ok_ = False
+        for n in names:
+            try:
+                cur = ws.get_editor_property(n)
+            except Exception:
+                continue
+            try:
+                if isinstance(cur, bool) and isinstance(v, bool): nv = v
+                elif isinstance(cur, (int, float)) and not isinstance(cur, bool) and isinstance(v, (int, float)): nv = type(cur)(v)
+                elif isinstance(cur, unreal.StructBase) and isinstance(v, dict) and not ("ObjectPath" in v):
+                    nv = cur; nv.import_text("(" + ",".join("%s=%s" % (a, b) for a, b in v.items() if isinstance(b, (int, float, bool))) + ")")
+                elif isinstance(v, dict) and "ObjectPath" in v and ":PersistentLevel" not in v.get("ObjectName", ""):
+                    inner = v["ObjectName"].split("'")[1] if "'" in v["ObjectName"] else ""
+                    path = v["ObjectPath"] + ("." + inner if inner and not v["ObjectPath"].endswith("." + inner) else "")
+                    nv = unreal.load_class(None, path) if inner.endswith("_C") or v["ObjectName"].startswith("Class") else unreal.load_object(None, path)
+                    if nv is None: continue
+                elif isinstance(cur, unreal.EnumBase) and isinstance(v, str):
+                    want = v.split("::")[-1].replace("_", "").lower()
+                    nv = next((getattr(type(cur), x) for x in dir(type(cur)) if x.replace("_", "").lower() == want and x[0].isupper()), None)
+                    if nv is None: continue
+                elif isinstance(cur, (str, unreal.Name)) and isinstance(v, str): nv = type(cur)(v)
+                else: continue
+                ws.set_editor_property(n, nv); ok_ = True; break
+            except Exception:
+                continue
+        done += ok_; skipped += (not ok_)
+    m("world settings: applied=%d not-applied=%d" % (done, skipped))
+except Exception as ex:
+    m("world settings err %r" % ex)
 # source brushes -> BSP
 unreal.SystemLibrary.execute_console_command(world, "MAP REBUILD ALLVISIBLE")
 ok = ue.save_map(world, PKG)
