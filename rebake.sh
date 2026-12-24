@@ -81,7 +81,15 @@ if has bake; then
   say "=== [3/7] LIGHTING: CPU Lightmass ($QUALITY) + reflection captures"
   t0=$(date +%s)
   rm -f "$BUILT"
-  MAPPORT_DOCKER_ARGS="$GPU_ARGS" mapport_docker ut4-rebake \
+  # The editor talks to UnrealLightmass over UDP messaging (Swarm).  With
+  # --network none the transport never comes up ("Failed to connect to Swarm"),
+  # so the bake runs on an INTERNAL docker network: a real interface for the
+  # two processes in the container, no route out of the host.
+  BAKE_NET="${MAPPORT_BAKE_NET:-mapport-internal}"
+  if [ "$BAKE_NET" = mapport-internal ]; then
+    docker network inspect mapport-internal >/dev/null 2>&1 || docker network create --internal mapport-internal >/dev/null
+  fi
+  MAPPORT_DOCKER_NET="$BAKE_NET" MAPPORT_DOCKER_ARGS="$GPU_ARGS" mapport_docker ut4-rebake \
     ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
     -run=ResavePackages -buildlighting -buildreflectioncaptures -AllowCommandletRendering -RenderOffscreen \
     -Quality="$QUALITY" -MAP="$MAP" -Messaging -UDPMESSAGING_TRANSPORT_UNICAST=127.0.0.1:16665 \
