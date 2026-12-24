@@ -72,11 +72,22 @@ def new_blank_map(save_existing=False):
     return unreal.EditorLoadingAndSavingUtils.new_blank_map(save_existing)
 
 def static_mesh_lib():
+    """StaticMeshEditorSubsystem that WORKS under -run=pythonscript.
+    In a commandlet get_editor_subsystem() returns None, and the deprecated
+    EditorStaticMeshLibrary forwards to that same missing subsystem: every call
+    is then a silent no-op (getters return defaults, setters change nothing --
+    this is how recovered meshes never got a lightmap UV channel and baked
+    black).  A directly constructed subsystem object has no such dependency."""
     try:
         s = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+        if s is not None:
+            return s
     except Exception:
-        s = None
-    return s if s is not None else unreal.EditorStaticMeshLibrary
+        pass
+    try:
+        return unreal.new_object(unreal.StaticMeshEditorSubsystem)
+    except Exception:
+        return unreal.EditorStaticMeshLibrary
 
 def editor_world():
     try:

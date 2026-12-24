@@ -42,7 +42,7 @@ def res_for(mesh):
     r = 64 if d < 1000 else 128 if d < 3000 else 256 if d < 8000 else 512 if d < 20000 else 1024
     return min(r, MAXRES)
 
-seen, fixed, kept, hidden = set(), 0, 0, 0
+seen, fixed, kept, hidden, nouv = set(), 0, 0, 0, 0
 lo = [1e18, 1e18, 1e18]; hi = [-1e18, -1e18, -1e18]; nb = 0
 for a in actors:
     for c in a.get_components_by_class(unreal.StaticMeshComponent):
@@ -87,10 +87,15 @@ for a in actors:
             mesh.set_editor_property("light_map_coordinate_index", 1)
             mesh.set_editor_property("light_map_resolution", r)
             ue.assets.save_asset(p.split(".")[0], False)
-            fixed += 1
+            n2 = sms.get_num_uv_channels(mesh, 0)
+            if n2 >= 2:
+                fixed += 1
+            else:
+                # lightmap index 1 with a single UV channel renders (and bakes) black
+                nouv += 1; m("lightmap-uv NOT generated for %s (uv channels=%d)" % (p, n2))
         except Exception as ex:
             m("lightmap-uv fail %s %r" % (p, ex))
-m("recovered meshes: lightmap UVs generated=%d kept_authored=%d hidden_noshadow=%d" % (fixed, kept, hidden))
+m("recovered meshes: lightmap UVs generated=%d kept_authored=%d hidden_noshadow=%d FAILED_no_uv=%d" % (fixed, kept, hidden, nouv))
 
 try:
     ws = world.get_world_settings()
