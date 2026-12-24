@@ -86,8 +86,9 @@ def base_of(mi):
     return mi if isinstance(mi, unreal.Material) else mi.get_base_material()
 def special(base):
     # the default material and its kin are compiled for every usage; the flag check does not apply to them
-    try: return bool(base.get_editor_property("used_as_special_engine_material"))
-    except Exception: return False
+    # (bUsedAsSpecialEngineMaterial is not readable from Python: go by the engine's default-material names)
+    p = pkg_of(base)
+    return p.startswith("/Engine/EngineMaterials/") and (p.endswith("/WorldGridMaterial") or p.rsplit("/", 1)[-1].startswith("Default"))
 
 world = ue.load_map(PKG)
 actors = list(ue.actors().get_all_level_actors())
