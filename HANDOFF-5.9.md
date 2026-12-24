@@ -73,8 +73,8 @@ Dir `/mnt/nvme/ut4/mapport/batch59check/` (script copy, `ut4view.sh`, `view_repo
 - It runs maps by FULL path (`/Game/RecoveredMaps/<Map>`); short names need the client build that scans that path.
 - To re-check a map: `touch` its file in node3 `$B/checkq/`.
 - Updating the script: copy the new one in and restart the loop (it reads the file once).
-- Rule it applies: **ready** = loaded, 0 missing packages, 0 unbuilt light interactions, ut4view PASS, no in-map
-  shot (overview and spectator cameras excluded) > 40 % near-black and mean ≤ 10 % (`DARK_MAX_SHOT`, `DARK_MEAN`), no build-time finding. **pending** = loaded
+- Rule it applies: **ready** = loaded, 0 missing packages, 0 unbuilt light interactions, ut4view PASS, in-map shots only
+  (overview and spectator cameras excluded): mean near-black share ≤ 10 %, at most one shot > 40 %, none > 60 % (`DARK_MAX_SHOT`, `DARK_MEAN`), no build-time finding. **pending** = loaded
   and complete but WARN, too dark, or a `PREP-CHECK FAIL`. **failed** = anything else.
 - Manual one-off views: `verify59/viewone.sh <dir> <Map>` (env `STEMX=` for plain-stem paks, `RUNID=`), and
   `verify59/harness/clientview.sh` + `ut4test.sh` (`UT4TEST_MAPURL=/Game/RecoveredMaps/<Map>`) for a bot match.
