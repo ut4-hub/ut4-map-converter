@@ -23,6 +23,15 @@ while [ ! -f "$MAPPORT_DATA/WORKER_STOP" ]; do
   if [ ${#NEW[@]} -gt 0 ]; then
     echo "$(date +%FT%T) extracting ${#NEW[@]} new paks"
     bash "$HERE/extract_batch.sh" -j "$J" "${NEW[@]}" | grep -E "^(OK|FAIL)" || true
+    # a huge map (100k+ exports) can exceed the per-dumper memory cap: retry those
+    # ONE at a time with the big cap, once (marker file), now that the batch is idle
+    for pak in "${NEW[@]}"; do
+      m=$(basename "$pak"); m=${m%-WindowsNoEditor.pak}; m=${m%.pak}; d="$MAPPORT_EXTRACT/$m"
+      if [ ! -f "$d/DONE" ] && [ ! -f "$d/RETRIED_BIG" ] && grep -aq "Out of memory\|Killed" "$d/extract.log" 2>/dev/null; then
+        touch "$d/RETRIED_BIG"; echo "$(date +%FT%T) retry $m with ${MAPPORT_DUMPER_MEM_BIG:-12g}"
+        MAPPORT_DUMPER_MEM="${MAPPORT_DUMPER_MEM_BIG:-12g}" bash "$HERE/extract_batch.sh" -j 1 "$pak" | grep -E "^(OK|FAIL)" || true
+      fi
+    done
     python3 "$HERE/mapsrc_batch.py" "$MAPPORT_EXTRACT" "$MAPPORT_MAPSRC_OUT" --skip-done --commit "$C" \
       ${MAPPORT_CATALOG:+--catalog "$MAPPORT_CATALOG"} ${MAPPORT_MANIFEST:+--manifest "$MAPPORT_MANIFEST"} | tail -3
     echo "$(date +%FT%T) totals: extracted=$(ls "$MAPPORT_EXTRACT"/*/DONE 2>/dev/null | wc -l) mapsrc=$(ls -d "$MAPPORT_MAPSRC_OUT"/*/mapsrc 2>/dev/null | wc -l)"
