@@ -218,7 +218,9 @@ reached mapsrc grouped by class and name; a BSP rebuilt from that differs wherev
 - `takeover/order_check.sh <Map>` builds the BSP in the old and the new order in `/Game/RecoveredMaps/_Order/` and compares
   both with the current map by 24576 rays. Results: DM-GD57_Korbin 0 rays differ, DM-Mik14b 4 rays by <= 2 uu: no rebuild
   needed, mapsrc text only. Reordered without a check (they ship the authors' built data): CTF-EyeofRa58, FR-Fort5.
-  Pending: DM-OrbitalDebris, DM-EKPlayground (running), real-source FR-Blackstone (its original is the stock map in the content
+  DM-OrbitalDebris: 19 rays differ (hit/miss): rebuild queued (`go_orbital.sh`, id 6, after `go_castle3`), then
+  `STEMX= viewone.sh orbital DM-OrbitalDebris` and the record (ready with accept-dark + note as before if it passes).
+  Pending: DM-EKPlayground (running), real-source FR-Blackstone (its original is the stock map in the content
   tree; not done; this may be its "brush rebuilt solid").
 - A map whose comparison differs is rebuilt (`build_from_mapsrc.sh mapsrc-src/<Map>`, plain stem) and re-checked.
   DM-OrbitalDebris's record is pending until its result; if equal, set it ready again (command in its record history:
@@ -248,7 +250,30 @@ without ground within 256 uu.
 - **FR-Ashes01 sky:** dark cloud layer on black instead of the preview's orange dusk. The map's own sky material
   `/Game/tidu/volcano/M_SkyCloud_02` is a full Material that ships as an empty stub; AtmosphericFog has no equivalent in the
   build. Pending for the coordinator's decision.
-- **FR-CaveAssault** (new, w1): pending 0.53/0.27, not looked at (no sky light in the source).
+- **FR-CaveAssault** (w1): pending 0.53/0.27, darker than its preview; cause open. Its ambient light is a post-process
+  AmbientCubemap (unbound PPV, T_Liandri_Dusk_HDR at 0.9), restored by `lights_fix` and cooked in. The 5.9 client DOES render
+  that pass (`ShowFlag.AmbientCubemap 0` darkens it further: 0.36 -> 0.99 in the lineup shot), so that is not the cause and no
+  sky-light substitute is needed (coordinator: only if the pass were dead). 45 of 124 maps have such a PPV. Not checked yet:
+  the level's Lightmass settings in the built map (source: 10 bounces, quality 2), the 25 static point lights at 100000.
+
+**Typed material stand-ins (new, being validated).** A map's own full Material has no graph in the cooked source; the build
+made every one an opaque PBR instance. `import_recovered.py` now picks a master by the dumped BlendMode / ShadingModel
+(`/Game/RecoveredMaps/M_RecoveredMasked|Translucent|Additive|Unlit|UnlitTranslucent`, TwoSided as instance override;
+opaque lit materials are unchanged; `MAPPORT_MAT_TYPED=0` turns it off). It is INSTALLED in the work dir, so new converts use
+it. Limits: texture roles are name-based (the mapsrc keeps the Material's properties and texture list, not its expression
+objects), preferring the map's own textures over stock noise/mask helpers; a lit translucent rock/fade material becomes a
+half-transparent surface (FR-Ashes01 M_Volcano_Rock_fade: check the sheet).
+- Census: 109 of 124 maps have own base Materials (2073), 80 maps have translucent/additive/unlit ones (479), about 15 have
+  one on a sky dome or backdrop (8-Ball-v02, AlphainSpain, Aquarium, Ashes01, CaveAssault, DormantCoast, EternalCave-V5,
+  HornWood04/05, Lifted01, MoonPatrol, Nova_CUP, RiverCity, Spacecadet_01, TheObservatory).
+- Built maps: `takeover/mat_upgrade.sh <Map>` (id 3) rebuilds only our stand-ins (`MAPPORT_MAT_UPGRADE=1` over the map's full
+  material list), then `finish_map2.sh <Map> prep,bake,closure,cook,pak`. First run: FR-Ashes01 (`go_mat1.sh`; pak before:
+  `takeover/FR-Ashes01-before-typed.pak`). To validate per the coordinator: Ashes01 (sky), one glass/water map, one glow-heavy
+  map (dark share, UV warnings, sheet against preview; opaque surfaces must not change), a second sky map before/after; then
+  queue every built map, ready ones too. After a re-check the checker drops hand-written notes: rewrite FR-Ashes01's
+  known-issue note (or remove it if the sky is right).
+- Rule from the coordinator: lighting, geometry, collision and packages pass + a documented cosmetic recovery gap = ready with
+  `--note`; a geometry, collision, lighting or spawn defect holds the map.
 
 ## State at hand-off 2026-12-24 18:00Z (previous operator)
 
