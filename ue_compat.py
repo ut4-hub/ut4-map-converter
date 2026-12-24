@@ -91,14 +91,30 @@ def static_mesh_lib():
 
 def zero_normal_fraction(sm):
     """Share of a mesh's vertex normals that are zero-length, read from the
-    built render data (the mesh description has no normal accessors in script)."""
+    built render data (the mesh description has no normal accessors in script).
+    Vertices that only belong to zero-area triangles are left out: they have no
+    normal by construction and cover no texel (an 8-triangle BSP bucket with a
+    few sliver faces read 29 % zero after a correct rebuild)."""
     tot = zero = 0
     for sec in range(max(1, sm.get_num_sections(0))):
         try:
-            _v, _t, normals, _u, _tg = unreal.ProceduralMeshLibrary.get_section_from_static_mesh(sm, 0, sec)
+            verts, tris, normals, _u, _tg = unreal.ProceduralMeshLibrary.get_section_from_static_mesh(sm, 0, sec)
         except Exception:
             continue
-        for n in normals:
+        real = None
+        try:
+            real = [False] * len(verts)
+            for i in range(0, len(tris) - 2, 3):
+                a, b, c = verts[tris[i]], verts[tris[i + 1]], verts[tris[i + 2]]
+                ux, uy, uz = b.x - a.x, b.y - a.y, b.z - a.z; vx, vy, vz = c.x - a.x, c.y - a.y, c.z - a.z
+                cx, cy, cz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+                if cx * cx + cy * cy + cz * cz > 4.0:          # triangle area > 1 uu^2
+                    real[tris[i]] = real[tris[i + 1]] = real[tris[i + 2]] = True
+        except Exception:
+            real = None
+        for k, n in enumerate(normals):
+            if real is not None and k < len(real) and not real[k]:
+                continue
             tot += 1
             if n.x * n.x + n.y * n.y + n.z * n.z < 0.25:
                 zero += 1
