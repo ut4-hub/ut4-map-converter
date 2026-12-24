@@ -71,7 +71,7 @@ set -euo pipefail
 cd "$MAPPORT_WORK"
 
 MAP="${1:?usage: convert_map.sh <MapName> [pak]}"
-PAK="${2:-$(ls "$MAPPORT_PAKS"/${MAP}-*.pak 2>/dev/null | head -1)}"
+PAK="${2:-$( (ls "$MAPPORT_PAKS"/${MAP}-*.pak 2>/dev/null || true) | head -1)}"
 # MAPPORT_FROM_MAPSRC=1 (build_from_mapsrc.sh): the dump, landscape grids and
 # recovered-asset inputs were regenerated from mapsrc, so NO pak is needed.
 # The few pak-only sub-steps (authored-collision truth, bp-static class dump,
