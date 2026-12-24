@@ -104,6 +104,13 @@ if has bake; then
     -unattended -onethread -stdout -NoLogTimes -filemapcachesize=0 $RHI_ARGS $MAPPORT_DDC_ARGS > "$W/${MAP}_lightmass.log" 2>&1
   rc=$?
   lm=$(grep -aE "Lightmass on .*total" "$W/${MAP}_lightmass.log" | tail -1 | cut -c1-200)
+  # A map that already had built data elsewhere (an upgraded source map whose
+  # registry lives at /Game/<mount>/<Map>_BuiltData) is rebuilt THERE, not next
+  # to the map: accept the freshest <Map>_BuiltData anywhere in the content tree.
+  if [ ! -f "$BUILT" ] || [ "$(stat -c %Y "$BUILT")" -lt "$t0" ]; then
+    alt=$(find "$MAPPORT_CONTENT" -maxdepth 4 -name "${MAP}_BuiltData.uasset" -newermt "@$t0" 2>/dev/null | head -1)
+    [ -n "$alt" ] && { BUILT="$alt"; say "  built data written at ${alt#$MAPPORT_CONTENT/} (the map's existing registry path)"; }
+  fi
   if [ -f "$BUILT" ] && [ "$(stat -c %Y "$BUILT")" -ge "$t0" ] && [ -n "$lm" ]; then
     say "  LIGHTING OK rc=$rc secs=$(( $(date +%s)-t0 )) builtdata=$(du -h "$BUILT" | cut -f1)"
     say "  $lm"
@@ -132,7 +139,7 @@ if has closure; then
   MAPPORT_CLOSURE_OUT=$W/${MAP}-closure.txt MAPPORT_STATUS=$W/${MAP}_closure.txt ed "$W/deps_closure.py" "$W/${MAP}_closure.log"
   [ -s "$W/${MAP}-closure.txt" ] || { say "FATAL: no closure list"; exit 6; }
   # the lighting build's BuiltData package is a sibling the closure walk may not name
-  [ -f "$BUILT" ] && ! grep -qx "$PKG"_BuiltData "$W/${MAP}-closure.txt" && echo "${PKG}_BuiltData" >> "$W/${MAP}-closure.txt"
+  [ -f "$MAPPORT_CONTENT/RecoveredMaps/${MAP}_BuiltData.uasset" ] && ! grep -qx "$PKG"_BuiltData "$W/${MAP}-closure.txt" && echo "${PKG}_BuiltData" >> "$W/${MAP}-closure.txt"
   say "  closure packages: $(wc -l < $W/${MAP}-closure.txt)"
 fi
 
