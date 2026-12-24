@@ -264,6 +264,113 @@ def ensure_pbr_parent():
     m("built PBR parent %s" % PBR_PARENT)
     return mat
 
+# Stand-ins by the ORIGINAL material's type.  The cooked Material keeps BlendMode / ShadingModel / TwoSided; an opaque
+# lit stand-in for a translucent, additive or unlit material is the wrong surface (opaque glass, black sky domes, dead
+# glows).  One master per type; the instance carries the texture, the tint and the TwoSided override.
+MASTERS = {"pbr": PBR_PARENT,
+           "masked": "/Game/RecoveredMaps/M_RecoveredMasked",
+           "translucent": "/Game/RecoveredMaps/M_RecoveredTranslucent",
+           "additive": "/Game/RecoveredMaps/M_RecoveredAdditive",
+           "unlit": "/Game/RecoveredMaps/M_RecoveredUnlit",
+           "unlit_translucent": "/Game/RecoveredMaps/M_RecoveredUnlitTranslucent"}
+MAT_TYPED = os.environ.get("MAPPORT_MAT_TYPED", "1") == "1"
+
+def master_kind(props):
+    bm = str((props or {}).get("BlendMode", "")).split("::")[-1]
+    unlit = "Unlit" in str((props or {}).get("ShadingModel", ""))
+    if bm == "BLEND_Masked": return "masked"
+    if bm == "BLEND_Additive": return "additive"
+    if bm in ("BLEND_Translucent", "BLEND_Modulate", "BLEND_AlphaComposite"): return "unlit_translucent" if unlit else "translucent"
+    return "unlit" if unlit else "pbr"
+
+def ensure_master(kind):
+    path = MASTERS[kind]
+    if kind == "pbr":
+        return ensure_pbr_parent()
+    if exists(path):
+        return unreal.load_asset(path)
+    d, name = split(path)
+    mel = unreal.MaterialEditingLibrary; MP = unreal.MaterialProperty
+    mat = at.create_asset(name, d, unreal.Material, unreal.MaterialFactoryNew())
+    base = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -800, -250)
+    base.set_editor_property("parameter_name", "BaseColor")
+    wt = unreal.load_asset("/Engine/EngineResources/WhiteSquareTexture")
+    if wt: base.set_editor_property("texture", wt)
+    tint = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -800, 20)
+    tint.set_editor_property("parameter_name", "Tint"); tint.set_editor_property("default_value", unreal.LinearColor(1, 1, 1, 1))
+    col = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -450, -120)
+    mel.connect_material_expressions(base, "RGB", col, "A"); mel.connect_material_expressions(tint, "", col, "B")
+    def scalar(pname, default, y):
+        e = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -800, y)
+        e.set_editor_property("parameter_name", pname); e.set_editor_property("default_value", default); return e
+    def times(x, xo, y, yy):
+        e = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -200, yy)
+        mel.connect_material_expressions(x, xo, e, "A"); mel.connect_material_expressions(y, "", e, "B"); return e
+    emissive = kind in ("additive", "unlit", "unlit_translucent")
+    if emissive:
+        mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+        mel.connect_material_property(times(col, "", scalar("EmissiveScale", 1.0, 200), 0), "", MP.MP_EMISSIVE_COLOR)
+    else:
+        mel.connect_material_property(col, "", MP.MP_BASE_COLOR)
+        mel.connect_material_property(scalar("Roughness", 0.8 if kind == "masked" else 0.2, 200), "", MP.MP_ROUGHNESS)
+    if kind == "masked":
+        mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+        mel.connect_material_property(base, "A", MP.MP_OPACITY_MASK)
+    elif kind == "additive":
+        mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_ADDITIVE)
+    elif kind in ("translucent", "unlit_translucent"):
+        mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+        mel.connect_material_property(times(base, "A", scalar("Opacity", 0.5 if kind == "translucent" else 1.0, 380), 300), "", MP.MP_OPACITY)
+    mel.recompile_material(mat)
+    ue.assets.save_asset(path)
+    m("built %s parent %s" % (kind, path))
+    return mat
+
+def typed_texture(refs, target):
+    """colour/emissive texture for a non-opaque stand-in: the map's own textures before stock utility ones (FR-Ashes01's
+    sky lists two stock noise textures before its own cloud texture), never a normal map or a noise/mask helper."""
+    own_dir = target.rsplit("/", 1)[0].lower(); cands = []
+    for r in refs or []:
+        pkg = str(r).split(".")[0]; n = pkg.rsplit("/", 1)[-1].lower()
+        if "normal" in n or n.endswith("_n") or n.endswith("_nrm"): continue
+        helper = any(k in n for k in ("noise", "mask", "gradient", "rough", "metal", "_ao", "occlusion", "height", "distort", "flow"))
+        own = pkg.rsplit("/", 1)[0].lower() == own_dir
+        cands.append((0 if own and not helper else 1 if not helper else 2 if own else 3, len(cands), pkg))
+    cands = [c for c in sorted(cands) if exists(c[2])]
+    return cands[0][2] if cands and cands[0][0] < 3 else None
+
+def make_typed(target, j, kind):
+    """-> True when a typed stand-in was made"""
+    props = (j.get("properties") or {}).get("Properties") or {}
+    d, name = split(target); mel = unreal.MaterialEditingLibrary
+    tex_p = typed_texture(j.get("textureRefs"), target)
+    parent = ensure_master(kind)
+    mic = at.create_asset(name, d, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    if mic is None or parent is None:
+        m("mat create FAILED %s" % target); return False
+    mel.set_material_instance_parent(mic, parent)
+    if tex_p:
+        mel.set_material_instance_texture_parameter_value(mic, "BaseColor", unreal.load_asset(tex_p))
+    else:
+        c = (props.get("EmissiveColor" if kind in ("additive", "unlit", "unlit_translucent") else "BaseColor") or {}).get("Constant")
+        if isinstance(c, dict) and (c.get("R", 0) + c.get("G", 0) + c.get("B", 0)) > 0:
+            mel.set_material_instance_vector_parameter_value(mic, "Tint", unreal.LinearColor(c.get("R", 0) / 255.0, c.get("G", 0) / 255.0, c.get("B", 0) / 255.0, 1.0))
+        elif kind == "translucent":
+            mel.set_material_instance_vector_parameter_value(mic, "Tint", unreal.LinearColor(0.75, 0.85, 0.9, 1.0))
+        if kind == "translucent":
+            mel.set_material_instance_scalar_parameter_value(mic, "Opacity", 0.35)
+    if props.get("TwoSided") or kind in ("unlit", "unlit_translucent"):      # a dome is seen from inside
+        try:
+            o = mic.get_editor_property("base_property_overrides")
+            o.set_editor_property("override_two_sided", True); o.set_editor_property("two_sided", True)
+            mic.set_editor_property("base_property_overrides", o); mel.update_material_instance(mic)
+        except Exception as ex:
+            m("  two-sided override failed %s: %r" % (name, ex))
+    ue.assets.save_asset(target)
+    created.append(target)
+    m("mat TYPED %s kind=%s texture=%s two_sided=%s" % (target, kind, tex_p, bool(props.get("TwoSided"))))
+    return True
+
 def classify_textures(refs):
     base = norm = fallback = None
     for r in refs or []:
@@ -289,7 +396,7 @@ def is_our_substitute(target):
         if isinstance(a, unreal.MaterialInstanceConstant):
             par = a.get_editor_property("parent")
             pp = par.get_path_name().split(".")[0] if par else ""
-            return pp in (DEFAULT_MESH_MAT, PBR_PARENT) or par is None
+            return pp in (DEFAULT_MESH_MAT, PBR_PARENT) or pp in MASTERS.values() or par is None
     except Exception:
         pass
     return False
@@ -316,6 +423,14 @@ def make_material(target, json_file=None):
                 tint = unreal.LinearColor(c.get("R", 128) / 255.0, c.get("G", 128) / 255.0, c.get("B", 128) / 255.0, 1.0)
         except Exception:
             pass
+    if j and MAT_TYPED and j.get("type") == "Material":
+        kind = master_kind((j.get("properties") or {}).get("Properties"))
+        if kind != "pbr":                       # opaque lit materials keep the stand-in they always had
+            try:
+                if make_typed(target, j, kind): return
+            except Exception as ex:
+                m("mat TYPED failed %s: %r -> opaque stand-in" % (target, ex))
+                if exists(target): ue.assets.delete_asset(target)
     d, name = split(target)
     mel = unreal.MaterialEditingLibrary
     mic = at.create_asset(name, d, unreal.MaterialInstanceConstant,
