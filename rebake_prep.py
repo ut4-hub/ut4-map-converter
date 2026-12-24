@@ -206,7 +206,7 @@ for a in livs:
 livs = [a for a in livs if _liv_extent(a) >= 50.0] if livs else []
 has_liv = bool(livs)
 ok = ue.save_map(world, PKG)
-if not has_liv and nb:
+if not has_liv:
     # the playable area: where the game actors are (starts, pickups, bases, pads), padded; never beyond the static geometry
     GAME = ("PlayerStart", "Pickup", "WeaponBase", "PowerupBase", "ArmorBase", "Health_", "JumpPad", "_Lift", "FlagBase", "FlagSpawner",
             "DeliveryPoint", "RallyPoint", "WeaponLocker", "SupplyChest")
@@ -217,14 +217,25 @@ if not has_liv and nb:
                 l = a.get_actor_location(); pts.append((l.x, l.y, l.z))
         except Exception:
             pass
-    glo = [lo[i] - 200.0 for i in range(3)]; ghi = [hi[i] + 200.0 for i in range(3)]
+    if nb:
+        glo = [lo[i] - 200.0 for i in range(3)]; ghi = [hi[i] + 200.0 for i in range(3)]
+    else:                                       # a pure-BSP map has no static meshes to bound it (DM-Mik14b)
+        glo = [-1e18] * 3; ghi = [1e18] * 3
+    if not nb and len(pts) < 4:                 # nothing to fit to: bound every placed actor
+        for a in actors:
+            try:
+                l = a.get_actor_location(); pts.append((l.x, l.y, l.z))
+            except Exception:
+                pass
     if len(pts) >= 4:
         PAD = (float(os.environ.get("MAPPORT_LIV_PAD_XY", "2500")),) * 2 + (float(os.environ.get("MAPPORT_LIV_PAD_Z", "1500")),)
         blo = [max(glo[i], min(q[i] for q in pts) - PAD[i]) for i in range(3)]
         bhi = [min(ghi[i], max(q[i] for q in pts) + PAD[i]) for i in range(3)]
         src = "%d game actors" % len(pts)
-    else:
+    elif nb:
         blo, bhi, src = glo, ghi, "static geometry"
+    else:
+        blo, bhi, src = [-5000.0] * 3, [5000.0] * 3, "nothing (default box)"
     c = [(blo[i] + bhi[i]) / 2.0 for i in range(3)]
     h = [max((bhi[i] - blo[i]) / 2.0, 100.0) for i in range(3)]
     # same way the nav leg makes its bounds volume: a spawned volume carries a 200-unit cube brush, scaled to size
