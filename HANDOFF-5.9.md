@@ -180,7 +180,8 @@ Running at hand-off (leave them running; all on node3 unless noted, base dir `/m
 
 Finished manual queues: `go_liv`, `go_liv2` (found sources, importance volume), `go_bsp` (collision recooks of DM-Mik14b,
 DM-OrbitalDebris; real-source FR-Blackstone ended `FINISH FAILED rc=0`, not looked at), `go_castle` (CTF-Castle with
-`MAPPORT_LIV_REPLACE=1`: read `$O/finish_CTF-Castle.log` for its importance radius).  Each `finish_map2.sh` run takes the
+`MAPPORT_LIV_REPLACE=1`: STILL `Importance bounds radius 0.0` and `BAKE-CHECK FAIL`; check
+`work-mapport/CTF-Castle_rebakeprep.txt` for whether the replacement ran, cause open; its BSP probe is OK).  Each `finish_map2.sh` run takes the
 shared bake lock only for Lightmass; a stopped run leaves the map's record as it was before (pending "built; awaiting the
 client check" is written only on success).  Killing by pattern over ssh: use bracket patterns as above, or PIDs.
 Found sources (CTF-Castle, DM-Mik14b, DM-EKPlayground, DM-OrbitalDebris) are NOT in the check loop: view them by hand
