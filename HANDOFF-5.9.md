@@ -324,6 +324,16 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
   them. Watch each new `MATFIX-USAGE` line: there must be no `WorldGridMaterial` copy any more (path check c838fd8; the
   one made on FR-ChurchAttackA3 predates it), and check FR-ChurchAttackA3's client result (9 copies, 190 repoints, 156 of
   them M_BeretGold on bell meshes) when worker 2 finishes it.
+- **22:40Z, next in order (coordinator):** (1) the real-parent instance test finishes on FR-ChurchAttackA3 (sub-agent,
+  rerun slot); (2) then trace the ZERO-NORMAL meshes: FR-ChurchAttackA3 `PREP-CHECK FAIL zero_normal_meshes=3` (since its
+  first build; holds the map, a lighting-class finding; the dim blue-start WARN is accepted) and FR-Canyon_MMT's
+  `MA_lift_stairs_Mesh`. Theory to test first: the components are rebuilt per load by a map-own blueprint construction
+  script (as the 152 spline meshes on FR-ChurchAttackA3 were: `matfix_usage.py` now repoints the MESH SLOT for map-own
+  meshes, commit 1c80fb5), so prep's component repoint to the `_N` rebuilt mesh does not persist. If so, fix at the asset
+  level (replace the mesh asset's data / the blueprint's default mesh), not per component. Evidence first: a dry census of
+  which components use the zero-normal meshes, their class and creation method. (3) FR-Cliffhanger pending WARN 0.64/0.12
+  (node2-built, not looked at). (4) After the real-parent path is proven: default on, install on node2, material upgrade +
+  rebake for built maps (node2-built ones on node2).
 - **22:20Z:** ready 28 (added FR-citadel, DM-EKPlayground with 0 fallbacks after the M_Metal copy, FR-City accept-dark:
   night map, matches its preview). node2 runs workers 22, 23, 24. Pending: FR-ChurchAttackA3 (one M_BeretGold fallback
   left despite 156 repoints, with the matfix sub-agent; its dim blue-start WARN is accepted by the coordinator: add
