@@ -133,7 +133,14 @@ if has bake; then
     say "  $lm"
     say "  $(grep -aoE "Scene radius [0-9.]+, Importance bounds radius [0-9.]+" "$W/${MAP}_lightmass.log" | tail -1)"
     say "  UV-WARNINGS wrapping=$(grep -ac "wrapping UVs" "$W/${MAP}_lightmass.log") overlapping=$(grep -ac "overlapping UVs" "$W/${MAP}_lightmass.log")"
-    grep -aqE "Importance bounds radius 0\.0\b" "$W/${MAP}_lightmass.log" && ! grep -aq "No importance volume found" "$W/${MAP}_lightmass.log" && say "  BAKE-CHECK FAIL importance volume reached Lightmass without bounds (radius 0.0): rerun prep,bake with MAPPORT_LIV_REPLACE=1"
+    if grep -aqE "Importance bounds radius 0\.0\b" "$W/${MAP}_lightmass.log" && ! grep -aq "No importance volume found" "$W/${MAP}_lightmass.log"; then
+      # Lightmass zeroes the radius when the volume's sphere is larger than the scene's (harmless: everything is inside
+      # the volume, as the author made it) or when its centre lies outside the scene (a misplaced volume: a finding)
+      sr=$(grep -aoE "Scene radius [0-9.]+" "$W/${MAP}_lightmass.log" | tail -1 | awk '{print $NF}')
+      lr=$(grep -a '^LIV-BOUNDS radius=' "$W/${MAP}_rebakeprep.txt" 2>/dev/null | tail -1 | sed 's/.*radius=\([0-9.]*\).*/\1/')
+      if [ -n "$lr" ] && [ -n "$sr" ] && awk "BEGIN{exit !($lr >= $sr)}"; then say "  importance volume (radius $lr) encloses the scene (radius $sr): Lightmass treats the whole scene as important"
+      else say "  BAKE-CHECK FAIL importance volume is disabled by Lightmass (radius 0.0; volume radius ${lr:-unknown}, scene radius ${sr:-unknown}): its centre is outside the scene or it has no bounds"; fi
+    fi
     grep -aq "No importance volume found" "$W/${MAP}_lightmass.log" && say "  BAKE-CHECK FAIL no importance volume reached Lightmass (indirect light is spread over the whole scene)"
     echo "lighting=baked quality=$QUALITY" > "$W/${MAP}_lightstatus.txt"
   else

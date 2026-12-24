@@ -289,5 +289,17 @@ if not has_liv:
         src, [round(x) for x in c], [round(x) for x in h], ext, "" if ext >= 50.0 else " LIV-FIT FAILED (no extent)"))
 else:
     m("LightmassImportanceVolume present=%s" % has_liv)
+# Lightmass (FStaticLightingSystem::GetImportanceBounds) reports "Importance bounds radius 0.0" when the volumes'
+# bounding sphere is larger than the scene's or centred outside it; rebake.sh needs the radius to tell the harmless
+# first case (the volume encloses everything: CTF-Castle, DM-Mik14b) from a misplaced volume.
+try:
+    _lo = [1e30] * 3; _hi = [-1e30] * 3
+    for a in (livs if has_liv else [liv]):
+        o, e = a.get_actor_bounds(False)
+        for i, (oc, ec) in enumerate(((o.x, e.x), (o.y, e.y), (o.z, e.z))):
+            _lo[i] = min(_lo[i], oc - ec); _hi[i] = max(_hi[i], oc + ec)
+    m("LIV-BOUNDS radius=%.1f center=%s" % (0.5 * sum((_hi[i] - _lo[i]) ** 2 for i in range(3)) ** 0.5, [round((_lo[i] + _hi[i]) / 2.0) for i in range(3)]))
+except Exception as ex:
+    m("LIV-BOUNDS unknown %r" % ex)
 m("save=%s" % ok)
 m("done")
