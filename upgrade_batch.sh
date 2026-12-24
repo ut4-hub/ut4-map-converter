@@ -42,6 +42,14 @@ for d in "$ROOT"/*/; do
   [ -d "$d/CollFix" ] && cp -n "$d"/CollFix/*.uasset "$C/CollFix/" 2>/dev/null
   [ -d "$d/MatFix" ] && cp -n "$d"/MatFix/*.uasset "$C/MatFix/" 2>/dev/null
   rm -f "$C/${M}_BuiltData.uasset" "$W/${M}_navstatus.txt" "$W/${M}_rebake.status"
+  # ut4-map-sources community fixes: `builtdata.mount` names the /Game sub-path
+  # where the map expects its (old) built data and preview assets.  Stage them
+  # there so the map loads lit; a successful rebake then writes fresh built
+  # data next to the map and the old copy simply stops being referenced.
+  if [ -f "$d/builtdata.mount" ]; then
+    mnt=$(tr -d ' \r\n' < "$d/builtdata.mount")
+    [ -n "$mnt" ] && { mkdir -p "$MAPPORT_CONTENT/$mnt"; cp -f "$d"/*.uasset "$MAPPORT_CONTENT/$mnt/" 2>/dev/null; }
+  fi
   MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_STATUS="$W/${M}_resave.txt" MAPPORT_DOCKER_NAME=ut4-upgrade \
     bash "$W/run_editor.sh" "$W/_upgrade_resave.py" "$W/${M}_resave.log" >/dev/null
   rs=$(grep -q "^done" "$W/${M}_resave.txt" 2>/dev/null && echo OK || echo FAIL)
