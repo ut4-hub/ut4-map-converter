@@ -28,16 +28,25 @@ while [ ! -f /tmp/relay_worker.stop ]; do
   log "batch of $N paks -> worker"
   $S "$WORKER" "rm -rf $WORKER_DATA && mkdir -p $WORKER_DATA/paks" || continue
   echo "$LIST" | $S "$STORE" "cd $STORE_PAKS && tar cf - -T - $STORE_MANIFEST 2>/dev/null" | $S "$WORKER" "tar xf - -C $WORKER_DATA/paks" || { log "pull failed"; sleep 60; continue; }
-  $S "$WORKER" "cd $WORKER_DATA && export MAPPORT_DATA=$WORKER_DATA MAPPORT_WORK=$WORKER_DATA/work MAPPORT_PAKS=$WORKER_DATA/paks \
-      MAPPORT_UE=/nonexistent MAPPORT_CONTENT=/nonexistent MAPPORT_UEHOME=/nonexistent \
-      MAPPORT_DUMPER_DLL=$WORKER_DLL ZLIBNG_PATH=$WORKER_LIBZ MAPPORT_DUMPER_MEM=5g MAPPORT_DUMPER_CPUS=3 MAPPORT_EXTRACT=$WORKER_DATA/extract && mkdir -p work && \
-      MAN=\$(find paks -name manifest.tsv | head -1) && PAKS=\$(find paks -name '*.pak' | sort) && \
-      OKP=\$(python3 $WORKER_REPO/manifest_tsv.py filter \"\$MAN\" \$PAKS) && \
-      nice -n 15 bash $WORKER_REPO/extract_batch.sh -j 2 \$OKP | grep -E '^(OK|FAIL)'; \
-      nice -n 15 python3 $WORKER_REPO/mapsrc_batch.py extract mapsrc-out --manifest \"\$MAN\" --commit \$(git -C $WORKER_REPO rev-parse --short HEAD) | tail -2" 2>&1 | sed 's/^/   /'
-  # push results back; a map without DONE is marked so the store does not hand it out forever
-  $S "$WORKER" "cd $WORKER_DATA && for d in extract/*/; do [ -f \$d/DONE ] || touch \$d/RELAY_FAILED; done; tar cf - extract mapsrc-out 2>/dev/null" | $S "$STORE" "tar xf - -C $STORE_DATA" \
-    && log "pushed back: $($S "$WORKER" "ls $WORKER_DATA/extract | wc -l") maps" || { log "push-back failed - batch will be redone"; }
+  # worker side runs under bash explicitly (the login shell there may be zsh)
+  $S "$WORKER" bash -s <<WEOF 2>&1 | sed 's/^/   /'
+cd $WORKER_DATA && mkdir -p work
+export MAPPORT_DATA=$WORKER_DATA MAPPORT_WORK=$WORKER_DATA/work MAPPORT_PAKS=$WORKER_DATA/paks
+export MAPPORT_UE=/nonexistent MAPPORT_CONTENT=/nonexistent MAPPORT_UEHOME=/nonexistent
+export MAPPORT_DUMPER_DLL=$WORKER_DLL ZLIBNG_PATH=$WORKER_LIBZ MAPPORT_DUMPER_MEM=5g MAPPORT_DUMPER_CPUS=3 MAPPORT_EXTRACT=$WORKER_DATA/extract
+MAN=\$(find paks -name manifest.tsv | head -1)
+mapfile -t PAKS < <(find paks -name '*.pak' | sort)
+mapfile -t OKP < <(python3 $WORKER_REPO/manifest_tsv.py filter "\$MAN" "\${PAKS[@]}")
+if [ \${#OKP[@]} -gt 0 ]; then
+  nice -n 15 bash $WORKER_REPO/extract_batch.sh -j 2 "\${OKP[@]}" | grep -E '^(OK|FAIL)'
+  nice -n 15 python3 $WORKER_REPO/mapsrc_batch.py extract mapsrc-out --manifest "\$MAN" --commit \$(git -C $WORKER_REPO rev-parse --short HEAD) | tail -2
+fi
+# a pak that produced no DONE is marked so the store does not hand it out forever
+for p in "\${PAKS[@]}"; do m=\$(basename "\$p"); m=\${m%-WindowsNoEditor.pak}; m=\${m%.pak}; mkdir -p extract/\$m; [ -f extract/\$m/DONE ] || touch extract/\$m/RELAY_FAILED; done
+mkdir -p mapsrc-out
+WEOF
+  $S "$WORKER" "cd $WORKER_DATA && tar cf - extract mapsrc-out" | $S "$STORE" "tar xf - -C $STORE_DATA" \
+    && log "pushed back: $($S "$WORKER" "ls $WORKER_DATA/extract | wc -l") maps ($($S "$WORKER" "ls $WORKER_DATA/extract/*/DONE 2>/dev/null | wc -l") ok)" || { log "push-back failed - batch will be redone"; sleep 60; }
   $S "$WORKER" "rm -rf $WORKER_DATA"
 done
 log "stop file seen - exiting"
