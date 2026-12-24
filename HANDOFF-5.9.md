@@ -297,6 +297,14 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
   prep reports a zero-normal mesh MA_lift_stairs_Mesh, PREP-CHECK FAIL, new, not looked at). Coordinator: stand-ins are
   proven, apply everywhere. Remaining in the rerun queue: Aycombohon (running), BrokenStreet, Blackstone-UC, CastleRush,
   CastleTest03, Korbin probe. FR-CanyonWIP4 re-queued for its check (should be ready with the stock-material note).
+- **Stock materials on BSP surfaces without the usage flag (`bsp_unfixed` in the `MATFIX-USAGE` status line): deferred
+  design from the coordinator, implement at the first real case (count > 0).** Python cannot set ModelComponent materials,
+  but for uncooked-source maps we write the T3D before the BSP is imported: make the flagged map-local copy first, then
+  rewrite the `Texture=` material path of those brush polygons in `<Map>-source.t3d` (dump_to_t3d.py output) to the copy,
+  import, rebuild BSP. Cooked-pak maps have no ModelComponents (their BSP is a mesh shell), so the component rule covers
+  them. Watch each new `MATFIX-USAGE` line: there must be no `WorldGridMaterial` copy any more (path check c838fd8; the
+  one made on FR-ChurchAttackA3 predates it), and check FR-ChurchAttackA3's client result (9 copies, 190 repoints, 156 of
+  them M_BeretGold on bell meshes) when worker 2 finishes it.
 - **21:50Z:** ready 25 (added FR-andAction 0 missing, FR-ChocolateFactory, FR-Chopse; material rebakes of Blackstone-UC,
   CastleRush, CastleTest03, AlphainSpain re-checked ready). node2 runs workers 22 and 23 (22 to 26 min per map; third
   worker allowed by the coordinator once FR-City passes; the node2 sub-agent decides). Worker 8 is finished: node3 = workers
