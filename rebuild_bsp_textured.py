@@ -93,6 +93,13 @@ if MIN_Z is None:
     MIN_Z = _bmz - 100.0
 surfs = wm["Surfs"]
 by_mat = {}     # material path -> list of polys [(pos, uv), ...]
+FACING = {}     # id(poly) -> Newell normal . plane normal (>0: stored order is counter-clockwise seen from the front)
+# MAPPORT_BSP_TWOSIDED=1 restores the old behaviour (every face emitted with both
+# windings).  That was a workaround for "inconsistent winding", but measured on
+# the dumps the node order ALWAYS agrees with the plane normal; and coincident
+# reversed twins make Lightmass shadow every shell texel with its own back face
+# (the whole shell bakes black), so the default is one-sided with real facing.
+TWOSIDED = os.environ.get("MAPPORT_BSP_TWOSIDED", "0") == "1"
 off = 0
 dropped = 0
 for nd in wm["Nodes"]:
@@ -104,6 +111,16 @@ for nd in wm["Nodes"]:
             p = v["Position"]
             uv = v.get("TexCoord") or {}
             poly.append(((p["X"], p["Y"], p["Z"]), (uv.get("X", 0.0), uv.get("Y", 0.0))))
+        # facing: the node's plane normal is the side the surface is seen from.
+        # Record whether the stored vertex order agrees with it (Newell normal),
+        # so the mesh can be emitted ONE-sided with the right winding.
+        pl = nd.get("Plane") or {}
+        nx = ny = nz = 0.0
+        for i in range(n):
+            a = poly[i][0]; b = poly[(i + 1) % n][0]
+            nx += (a[1] - b[1]) * (a[2] + b[2]); ny += (a[2] - b[2]) * (a[0] + b[0]); nz += (a[0] - b[0]) * (a[1] + b[1])
+        facing = nx * pl.get("X", 0.0) + ny * pl.get("Y", 0.0) + nz * pl.get("Z", 0.0)
+        FACING[id(poly)] = facing
         if max(p[0][2] for p in poly) < MIN_Z:
             dropped += 1
         else:
@@ -196,7 +213,14 @@ def build_bucket_mesh(name, polys):
             # source BSP faces have inconsistent winding (whole room floors were
             # backface-culled -> starfield void); emit BOTH windings. Coplanar
             # reversed copies cannot z-fight: culling picks exactly one per side.
-            for order in ((vids[0], vids[k], vids[k + 1]), (vids[0], vids[k + 1], vids[k])):
+            f = FACING.get(id(poly), 0.0)
+            if TWOSIDED or f == 0.0:
+                orders = ((vids[0], vids[k], vids[k + 1]), (vids[0], vids[k + 1], vids[k]))
+            elif f > 0.0:      # engine front face is the reverse of the right-handed order (UModel indexes 0,i,i-1)
+                orders = ((vids[0], vids[k + 1], vids[k]),)
+            else:
+                orders = ((vids[0], vids[k], vids[k + 1]),)
+            for order in orders:
                 tri = []
                 for (vid, uv) in order:
                     vi = desc.create_vertex_instance(vid)
@@ -229,6 +253,12 @@ def build_bucket_mesh(name, polys):
         sm.set_editor_property("body_setup", unreal.BodySetup())
         bs = sm.get_editor_property("body_setup")
     bs.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+    try:
+        # the render mesh is one-sided now; keep the collision behaviour the
+        # two-winding mesh had (blocks from both sides)
+        bs.set_editor_property("double_sided_geometry", True)
+    except Exception as ex:
+        m("double_sided_geometry not set: %r" % ex)
     ue.assets.save_asset(full)
     return sm, ntris
 
@@ -260,6 +290,8 @@ for i, (mpath, polys) in enumerate(sorted(by_mat.items(), key=lambda kv: -len(kv
         c.set_material(0, mat)
     m("bucket %d: %s tris=%d mat=%s (loaded=%s)" % (i, name, ntris, mpath, mat is not None))
 m("total tris=%d buckets=%d" % (total, len(by_mat)))
+_f = list(FACING.values())
+m("facing: front=%d reversed=%d degenerate=%d twosided=%s" % (sum(1 for v in _f if v > 0), sum(1 for v in _f if v < 0), sum(1 for v in _f if v == 0), TWOSIDED))
 
 # retire the old single collision mesh asset (superseded by the buckets)
 old = COLL_DIR + "/" + MESH_NAME
