@@ -143,7 +143,7 @@ Result: the 5.9 bake matches the reference, so `rebake_prep.py` sets no Lightmas
 
 ## Manual reruns of one batch map
 
-node3 `work-mapport/oracle/cal/finish_map2.sh <Map> <rebake steps>` reruns rebake steps for a map and then does what
+node3 `work-mapport/oracle/cal/finish_map2.sh <Map> <rebake steps>` (copies of these helpers: `tools/batch59/`) reruns rebake steps for a map and then does what
 the worker does (pending record, hand-off re-stage, buildwarn, check queue). Env: `FINISH_ID` (worker id, default 7),
 `FINISH_NAV=1` (rebuild nav, as the worker does), `FINISH_NOQ=1` (no check queue), `FINISH_MAPSRC`/`FINISH_ORIGIN`/
 `FINISH_HOLD` for found sources (`mapsrc-src/<Map>`, `uncooked-source`). `go_ppv.sh <Map>` clears the exposure pin on an
@@ -163,6 +163,11 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
 
 ## Open items
 
+- **FR-BrokenStreet**: pending, players cannot spawn at the team starts (client log: `SpawnActor failed because of
+  collision at the spawn location` for UTTeamPlayerStart8; the starts are at the dumped positions, so something
+  solid fills the spawn rooms). Symptom in a check: the first shots stay on the spectator camera ("camera ended N uu
+  from the requested pose") even on the longer-warm-up retry. Only this map so far; `grep -c "SpawnActor failed
+  because of collision" <Map>/view/v1/<Map>/stdout.log` on node2 finds others.
 - **FR-Ashes01**: pending. Sky renders black (its preview shows an orange dusk sky) and it is still too dark after
   the exposure pin was cleared (0.55 / 0.17). Not investigated.
 - **Published before the exposure-pin fix:** FR-Avast (repacked 12-24); any other no-PPV map built before commit
