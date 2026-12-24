@@ -37,6 +37,18 @@ rec = {"map": M, "engine": ENG, "origin": a.origin, "host": a.host or "%s@%s" % 
                   "self_audit": grab(r"SELF-AUDIT: ([A-Z-]+)", os.path.join(W, "%s-selfaudit.txt" % M)),
                   "lighting": grab(r"LIGHTING (OK|FAILED)", st), "lightmap_uv_warnings": grab(r"UV-WARNINGS (wrapping=\d+ overlapping=\d+)", st), "nav": (open(os.path.join(W, "%s_navstatus.txt" % M)).read().strip() if os.path.exists(os.path.join(W, "%s_navstatus.txt" % M)) else None)},
        "paks": {}, "mapsrc": None, "bundle": None, "viewpoints": None, "status": "ready", "reason": None}
+# A Mac/Windows pak cooked BEFORE the current Linux pak belongs to an earlier build of the map (the Linux pak was rebuilt
+# since): it is set aside as <pak>.stale and left out of the record, so the Mac pass sees "no Mac pak" and cooks again
+# (Windows recooks from the re-staged hand-off).  Without this the publisher kept the old Mac pak beside the new Linux one.
+_lin = [q for q in glob.glob(os.path.join(D, "paks", "*-LinuxNoEditor.pak"))]
+_lin_t = max((os.path.getmtime(q) for q in _lin), default=None)
+stale = []
+for p in sorted(glob.glob(os.path.join(D, "paks", "*.pak"))):
+    if _lin_t is not None and not p.endswith("-LinuxNoEditor.pak") and os.path.getmtime(p) < _lin_t:
+        for q in (p, p + ".base_sha256"):
+            if os.path.exists(q): os.replace(q, q + ".stale")
+        stale.append(os.path.basename(p))
+if stale: print("stale paks set aside (older than the Linux pak): %s" % ", ".join(stale))
 for p in sorted(glob.glob(os.path.join(D, "paks", "*.pak"))) + a.pak:
     mm = re.search(r"-(Linux|Windows|Mac)NoEditor\.pak$", os.path.basename(p))
     if not mm or "-" not in os.path.basename(p): continue
