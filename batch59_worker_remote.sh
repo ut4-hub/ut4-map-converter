@@ -15,8 +15,11 @@
 #            host's content tree) into the shared hand-off folder; then the checkq file.
 # A map built here can only be re-baked here.
 # Never taken: maps named in $MAPPORT_DATA/batch59_skip.txt (one per line).
-# Stop: touch $MAPPORT_DATA/BATCH_STOP here, or <dir>/BATCH_STOP on the batch host
-# (finishes the current map).
+# Stop: touch $MAPPORT_DATA/BATCH_STOP here (every worker of this host), $MAPPORT_DATA/BATCH_STOP.<worker id>
+# (one worker), or <dir>/BATCH_STOP on the batch host (finishes the current map).
+# Preflight: $MAPPORT_DATA/mapport_mounts.sh (or $MAPPORT_PREFLIGHT), when present, runs at start and before
+# every claim (on this host: the read-only engine bind mount and the scratch overlays, which do not survive a
+# reboot).  While it fails the worker claims nothing and writes no record: it logs, sleeps and retries.
 set -uo pipefail
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 export MAPPORT_WORKER_ID="${1:?worker id}"; BH="${2:?batch host user@ip}"; BD="${3:?batch host mapport dir}"; LBL="${4:-r$MAPPORT_WORKER_ID}"
@@ -33,12 +36,18 @@ rsh() { local i rc=255; for i in 1 2 3 4 5; do "${SSH[@]}" -n "$BH" "$1"; rc=$?;
 rwrite() { local i rc=255 op='>'; [ "${3:-}" = append ] && op='>>'; for i in 1 2 3 4 5; do printf '%s' "$2" | "${SSH[@]}" "$BH" "cat $op '$1'"; rc=$?; [ $rc -ne 255 ] && return $rc; sleep 30; done; return $rc; }
 # rcopy <rsync args...>: rsync with the same retry
 rcopy() { local i rc=1; for i in 1 2 3; do rsync -e "${SSH[*]}" "$@"; rc=$?; [ $rc -eq 0 ] && return 0; sleep 30; done; return $rc; }
+PRE="${MAPPORT_PREFLIGHT:-$MAPPORT_DATA/mapport_mounts.sh}"
+stopped() { [ -f "$MAPPORT_DATA/BATCH_STOP" ] || [ -f "$MAPPORT_DATA/BATCH_STOP.$MAPPORT_WORKER_ID" ]; }
+# preflight: 0 = host ready; 1 = a stop file appeared while waiting for it
+preflight() { [ -x "$PRE" ] || return 0; local n=0; until "$PRE"; do n=$((n+1)); echo "PREFLIGHT FAILED $(date -u +%FT%TZ) ($PRE, attempt $n): claiming nothing, retry in 120 s"; stopped && return 1; sleep 120; done; return 0; }
+preflight || { echo "BATCH_STOP seen while the preflight failed"; exit 1; }
 rsh "cat $RB/list.txt" > "$B/list.txt.new" && [ -s "$B/list.txt.new" ] || { echo "FATAL: cannot fetch $BH:$RB/list.txt"; exit 1; }
 mv "$B/list.txt.new" "$B/list.txt"
 while read -r M <&3; do
   [ -n "$M" ] || continue
-  [ -f "$MAPPORT_DATA/BATCH_STOP" ] && { echo "BATCH_STOP seen"; break; }
+  stopped && { echo "BATCH_STOP seen"; break; }
   grep -qxF -- "$M" "$MAPPORT_DATA/batch59_skip.txt" 2>/dev/null && continue
+  preflight || { echo "BATCH_STOP seen while the preflight failed"; break; }
   # one round trip: stop file, source present, atomic claim (mkdir fails = someone else has it, or it is done)
   r=$(rsh "[ -f $BD/BATCH_STOP ] && { echo STOP; exit; }; [ -d $BD/mapsrc-out/'$M'/mapsrc ] || { echo NOSRC; exit; }; mkdir $RB/claims/'$M' 2>/dev/null && echo '$LBL $(date -u +%FT%TZ) built on $(hostname) in $MAPPORT_DATA' > $RB/claims/'$M'/owner && echo CLAIMED || echo TAKEN") || { echo "batch host unreachable - stopping before $M"; break; }
   case "$r" in STOP) echo "BATCH_STOP seen on $BH"; break;; NOSRC) echo "skip $M: no mapsrc under $BH:$BD/mapsrc-out"; continue;; CLAIMED) ;; *) continue;; esac

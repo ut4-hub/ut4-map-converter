@@ -98,7 +98,8 @@ share (`/mnt/ut4-ddc` on node2 is a bind mount of the exported directory) and cr
     nohup nice -n 10 bash ut4-map-converter/batch59_worker_remote.sh 22 pick@192.168.69.3 /mnt/nvme/ut4/mapport n2 \
       >> work-mapport/batch59/worker22.out 2>&1 < /dev/null &
 
-- **Stop:** `touch /mnt/nvme/ut4/mapport-w/BATCH_STOP` on node2 (finishes its map). node3's `BATCH_STOP` stops it too, so
+- **Stop:** `touch /mnt/nvme/ut4/mapport-w/BATCH_STOP` on node2 (every node2 worker finishes its map), or `BATCH_STOP.<id>`
+  (e.g. `BATCH_STOP.23`) for one worker. node3's `BATCH_STOP` stops it too, so
   after `restart_workers.sh` on node3 start it again by hand. It reads node3's `list.txt` once at start.
 - **Logs:** node2 `work-mapport/batch59/worker22.out`, `work-mapport/batch59/logs/<Map>.log`, leg logs
   `work-mapport/<Map>_*`; copies of all of them are on node3 after the map. `owner` in the claim says `n2 ... built on picknode-02`.
@@ -108,9 +109,11 @@ share (`/mnt/ut4-ddc` on node2 is a bind mount of the exported directory) and cr
   of it (`mapport-w/ue59-ro`), with the same five scratch mounts as node3 on top (three overlays) plus two more overlays:
   `UnrealTournament/DerivedDataCache` (the editor writes virtual-texture chunks to `DerivedDataCache/VT/`; node3 has no
   scratch mount for that dir, so there they land in the engine tree) and `Engine/Plugins/Messaging/UdpMessaging`.
-  None of the six mount commands (bind + five overlays) survives a reboot: they are in `mapport_host.env`. Without the
-  bind mount the worker fails every map at once with `FATAL: --engine ... is not a UE tree` (records `failed`): mount
-  first, then start.
+  None of the six mounts (bind + five overlays) survives a reboot. `mapport-w/mapport_mounts.sh` (repo:
+  `tools/batch59/node2_mapport_mounts.sh`) recreates what is missing with `sudo -n mount` (works unattended for pick on
+  node2), checks that the bind is read-only, that the Lightmass files below are visible and that the DDC share is
+  mounted; `--check` only looks. The worker runs it at start and before every claim; while it fails the worker claims
+  nothing and writes no record (`PREFLIGHT FAILED ...` in `worker<id>.out` every 120 s).
 - **Lightmass files node2's tree lacks** (it was copied from node3 before UnrealLightmass was built there): in
   `Engine/Binaries/Linux` `libembree4.so*`, `libtbb*.so*`, `AgentInterface.dll` (without them: `UnrealLightmass: error
   while loading shared libraries: libembree4.so.4`, LIGHTING FAILED in seconds), and
