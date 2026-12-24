@@ -191,7 +191,9 @@ for a in ue.actors().get_all_level_actors():
         try:
             if not (c.is_visible() and not c.get_editor_property("hidden_in_game")): continue
             zf = ue.zero_normal_fraction(mm)
-            if zf > 0.25: bad.append("%s(%.0f%%)" % (mm.get_name(), 100 * zf))
+            if zf > 0.25:
+                bad.append("%s(%.0f%%)" % (mm.get_name(), 100 * zf))
+                m("ZN-LEFT %s" % pp.split(".")[0])        # mesh_normals_inplace.py takes these (users a component repoint cannot reach)
         except Exception as ex:
             m("normal check error %s %r" % (pp, ex))
 m("PREP-CHECK %s zero_normal_meshes=%d %s" % ("FAIL" if bad else "OK", len(bad), " ".join(bad[:12])))

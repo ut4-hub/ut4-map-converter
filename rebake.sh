@@ -94,7 +94,16 @@ if has prep; then
   MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ed "$W/rebake_prep.py" "$W/${MAP}_rebakeprep.log"
   grep -q "^done" "$W/${MAP}_rebakeprep.txt" || { say "FATAL: rebake_prep failed"; exit 5; }
   say "  $(grep -E 'lightmap UVs|LightmassImportanceVolume' $W/${MAP}_rebakeprep.txt | tr '\n' ' ')"
-  say "  $(grep -E '^PREP-CHECK' $W/${MAP}_rebakeprep.txt | tail -1)"
+  # zero-normal meshes still in use after prep (users a Blueprint rebuilds on load): the map's own mesh asset is
+  # replaced in place by a copy of its _N clone; that leg repeats the check, and its verdict is the one shown
+  PC="$(grep -E '^PREP-CHECK' $W/${MAP}_rebakeprep.txt | tail -1)"
+  if grep -q '^ZN-LEFT ' "$W/${MAP}_rebakeprep.txt" && [ -f "$W/mesh_normals_inplace.py" ] && [ "${MAPPORT_ZN_INPLACE:-1}" = 1 ]; then
+    MAPPORT_ZN_LEFT=$W/${MAP}_rebakeprep.txt MAPPORT_STATUS=$W/${MAP}_zninplace.txt ed "$W/mesh_normals_inplace.py" "$W/${MAP}_zninplace.log"
+    grep -a '^ZN-INPLACE' "$W/${MAP}_zninplace.txt" 2>/dev/null | head -20 | cut -c1-300 | sed 's/^/  /' | tee -a "$ST"
+    P2="$(grep -a '^PREP-CHECK' "$W/${MAP}_zninplace.txt" 2>/dev/null | tail -1)"
+    if [ -n "$P2" ]; then PC="$P2"; else say "  ZN-INPLACE leg did not finish (see $W/${MAP}_zninplace.log); prep's check stands"; fi
+  fi
+  say "  $PC"
   # stock materials on lightmapped / instanced meshes without the usage flag: map-local flagged copies, set as
   # component overrides (the client would draw the default material: "missing usage flag StaticLighting")
   if [ -f "$W/matfix_usage.py" ] && [ "${MAPPORT_MATFIX_USAGE:-1}" = 1 ]; then
