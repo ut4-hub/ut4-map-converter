@@ -116,7 +116,32 @@ for a in actors:
                     mesh = f; p = f.get_path_name()
         except Exception as ex:
             m("normal repair failed %s %r" % (p, ex))
-m("recovered meshes: lightmap UVs generated=%d kept_authored=%d hidden_noshadow=%d FAILED_no_uv=%d zero_normal_meshes_fixed=%d" % (fixed, kept, hidden, nouv, zeron))
+# ---- sky domes do not shadow the sky.  A backdrop-sized mesh with an unlit material that encloses the map
+# (SM_Skydome scaled 1000x in FR-Aquarium) casts static shadows by default and then blocks the map's own
+# environment / sky light in Lightmass: shadow sides bake black.  Epic's BP_Sky_Sphere has shadows off.
+def _unlit(c):
+    try:
+        mats = [c.get_material(i) for i in range(c.get_num_materials())]
+        mats = [x for x in mats if x]
+        return bool(mats) and all(x.get_base_material().get_editor_property("shading_model") == unreal.MaterialShadingModel.MSM_UNLIT for x in mats)
+    except Exception:
+        return False
+domes = 0
+if nb:
+    gc = [(lo[i] + hi[i]) / 2.0 for i in range(3)]
+    for a in actors:
+        if not isinstance(a, unreal.StaticMeshActor): continue
+        try:
+            o, e = a.get_actor_bounds(False)
+            if max(e.x, e.y, e.z) < 60000.0: continue
+            if not all(abs(gc[i] - (o.x, o.y, o.z)[i]) < (e.x, e.y, e.z)[i] for i in range(3)): continue      # must enclose the map
+            for c in a.get_components_by_class(unreal.StaticMeshComponent):
+                if c.static_mesh and _unlit(c) and c.get_editor_property("cast_shadow"):
+                    c.set_editor_property("cast_shadow", False); domes += 1
+                    m("sky dome %s (%s): static shadow casting off" % (a.get_actor_label(), c.static_mesh.get_name()))
+        except Exception as ex:
+            m("sky dome check error %s %r" % (a.get_actor_label(), ex))
+m("recovered meshes: sky_domes_noshadow=%d lightmap UVs generated=%d kept_authored=%d hidden_noshadow=%d FAILED_no_uv=%d zero_normal_meshes_fixed=%d" % (domes, fixed, kept, hidden, nouv, zeron))
 
 try:
     ws = world.get_world_settings()
