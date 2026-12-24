@@ -28,18 +28,22 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
   # (mean 0.69); one with only its terrain black had a 0.58 shot (mean 0.13).
   # Only viewpoints INSIDE the map count: overview and spectator-camera shots look at the map from outside, and a
   # map without a sky is then mostly black void (FR-Aycombohon: 0.83 / 0.69 / 0.52 on a correctly lit map).
-  read -r dmax dmean dn <<<"$(python3 - "view/v1/$M/index.json" viewpoints.json "${DARK_SHOT:-0.40}" <<'PY'
+  read -r dmax dmean dn vout <<<"$(python3 - "view/v1/$M/index.json" viewpoints.json "${DARK_SHOT:-0.40}" <<'PY'
 import json, sys
 try:
     vps = json.load(open(sys.argv[2])); vps = vps.get("viewpoints", vps) if isinstance(vps, dict) else vps
     outside = {i for i, v in enumerate(vps) if v.get("kind") in ("overview", "map_camera")}
     df = [v["metrics"]["dark_frac"] for i, v in enumerate(json.load(open(sys.argv[1]))["viewpoints"]) if "metrics" in v and v.get("index", i) not in outside]
-    print("%.2f %.2f %d" % (max(df), sum(df) / len(df), sum(1 for x in df if x > float(sys.argv[3]))))
+    # a WARN that comes only from "mostly black" outside shots is the same void, not a finding
+    fl = [(i, v) for i, v in enumerate(json.load(open(sys.argv[1]))["viewpoints"]) if v.get("problems") or v.get("warnings")]
+    void_only = bool(fl) and all(v.get("index", i) in outside and not v.get("warnings") and all(p.startswith("mostly black") for p in v["problems"]) for i, v in fl)
+    print("%.2f %.2f %d %s" % (max(df), sum(df) / len(df), sum(1 for x in df if x > float(sys.argv[3])), "voidonly" if void_only else "-"))
 except Exception:
-    print("NA NA 0")
+    print("NA NA 0 -")
 PY
 )"
   # too dark = mean > DARK_MEAN, or two or more in-map shots > DARK_SHOT, or any one > DARK_MAX_SHOT (one dim room is not a finding)
+  [ "$V" = WARN ] && [ "${vout:-}" = voidonly ] && V=PASS
   dark=ok; python3 -c "import sys; sys.exit(0 if (float('$dmean') > ${DARK_MEAN:-0.10} or int('${dn:-0}') >= 2 or float('$dmax') > ${DARK_MAX_SHOT:-0.60}) else 1)" 2>/dev/null && dark=DARK
   [ "$dmax" = NA ] && dark=unknown
   bw=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/buildwarn 2>/dev/null" | tr -d "'" | cut -c1-300)
