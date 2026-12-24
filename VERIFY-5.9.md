@@ -36,7 +36,7 @@ Self-audit: one FAIL, collision (`grid_passthrough 16`, `reach_fail 1/512`), sam
 | map | origin | result |
 |---|---|---|
 | DM-GD57_Korbin | found uncooked source (mapsrc -> T3D) | 208 actors, 95 brushes; Lightmass OK 327 s; cook 118 s; pak 19 MB; client PASS 5/5 shots, lit |
-| FR-Blackstone | stock uncooked source | import + BSP rebuild OK (1138 actors, 608 brushes); bake: see section 3 |
+| FR-Blackstone | stock uncooked source | 1138 actors, 608 brushes; Lightmass OK; cook 96 s; pak 69 MB; client loads, BSP lit, some static meshes black |
 | FR-Ceres / FR-ChocolateFactory | cooked community pak | **not proven** (not run on 5.9) |
 
 ## 3. Lighting, cook, pak
@@ -61,12 +61,30 @@ The first real client runs found defects no editor-side check had caught:
 | 1 | pak unmounted: "is version 55116800, but needs to be version 59000000" | version file hard-coded to the 5.8 network version | `rebake.sh` reads the engine tree's compatible changelist |
 | 2 | 19 "dependent package ... was not available", walls without materials | pak step subtracted the 5.8 base-pak list; the 5.9 base pak ships less | `tools/basepak_list.sh` from the target client's pak; ready records carry the list's sha256 |
 | 3 | 3 (Blackstone) / 6 (Korbin) packages still missing | asset-registry closure walk misses some dependencies (e.g. `/Engine/EngineSky` colour curves of `BP_Sky_Sphere`) | `closure_from_cooked.py`: fixpoint over cooked package headers |
-| 4 | reconstructed BSP shell pure black while stock props are lit; client reports 0 unbuilt interactions | shell faces were emitted with both windings; Lightmass shadows each texel with its coincident back face | `rebuild_bsp_textured.py` emits one-sided faces, facing from the node plane (6630/6630 nodes agree with it) |
+
+**Open defect: the reconstructed BSP shell renders black in the client.** Stock props in the same shots are
+lit, the client reports 0 unbuilt light interactions, and the same bake pipeline lights real BSP correctly
+(real-source FR-Blackstone, DM-GD57_Korbin). Four real defects in the shell path were found and fixed while
+chasing it, each confirmed at its own level, and **none changed the picture** (runs lit4..lit8 look the same):
+
+| fix | evidence it took effect |
+|---|---|
+| shell faces emitted one-sided, facing from the node plane (was: both windings) | 6630/6630 nodes agree with their plane; tris 31398 -> 15699; collision QA unchanged |
+| `ue.static_mesh_lib()` returned a library that is a silent no-op in a commandlet | a directly constructed subsystem returns real values (uv channels, vertex counts) |
+| converter-built meshes had no lightmap UV channel; the engine generator cannot work on them | `lightmap_unwrap.py` authors channel 1; reloaded mesh reports 2 channels; Lightmass mapped texels 3.40 M -> 6.75 M |
+| shell meshes had zero material slots (component override only) | slots 0 -> 1 on all 12 bucket meshes |
+
+Not yet examined: whether the stationary lights' baked shadow maps mark the shell as fully shadowed, the
+facing convention against a two-sided material, and what the lightmap charts of the shell actually contain.
+A recovered-from-pak map is therefore **not shippable on 5.9 yet** (the 5.8 shell path was never checked in
+a client with baked lighting either).
 
 Reports (picknode-02): `/mnt/nvme/ut4/mapport/verify59/view/<run>/FR-Blackstone-stock/report.html`,
 `/mnt/nvme/ut4/mapport/verify59/korbin/view/k1/DM-GD57_Korbin/report.html`.
 
-RESULTS-PLACEHOLDER
+Real-source FR-Blackstone in the client: BSP lit and textured, 10/10 shots, but several static meshes are black
+and 3 packages were missing (pak predates `closure_from_cooked.py`). DM-GD57_Korbin: PASS, lit, 6 packages missing
+(same reason).
 
 ## 5. Differences 5.8 -> 5.9 that needed code
 
