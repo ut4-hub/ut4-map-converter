@@ -62,22 +62,27 @@ The first real client runs found defects no editor-side check had caught:
 | 2 | 19 "dependent package ... was not available", walls without materials | pak step subtracted the 5.8 base-pak list; the 5.9 base pak ships less | `tools/basepak_list.sh` from the target client's pak; ready records carry the list's sha256 |
 | 3 | 3 (Blackstone) / 6 (Korbin) packages still missing | asset-registry closure walk misses some dependencies (e.g. `/Engine/EngineSky` colour curves of `BP_Sky_Sphere`) | `closure_from_cooked.py`: fixpoint over cooked package headers |
 
-**Open defect: the reconstructed BSP shell renders black in the client.** Stock props in the same shots are
-lit, the client reports 0 unbuilt light interactions, and the same bake pipeline lights real BSP correctly
-(real-source FR-Blackstone, DM-GD57_Korbin). Four real defects in the shell path were found and fixed while
-chasing it, each confirmed at its own level, and **none changed the picture** (runs lit4..lit8 look the same):
+**The reconstructed BSP shell rendered black in the client; root cause found and fixed (run `lit9`: PASS 10/10,
+shell lit, 0 unbuilt interactions, 0 missing packages).**
+
+Root cause: a static mesh built with `build_from_static_mesh_descriptions` has **zero-length vertex normals**
+on this engine (measured on the built render data: 10659 of 10659 triangles on the largest shell mesh; a
+4-quad test mesh shows the same). The script API has no way to set a normal on the description, and no
+rebuild of the same asset recomputes them. Such a mesh rasterises, but Lightmass shades it with N.L = 0.
+Fix: bake prep copies the mesh's LOD into a fresh asset (`set_lod_from_static_mesh`), whose build recomputes
+normals, and repoints the level's components (`ue.clone_with_normals`, `ue.zero_normal_fraction`).
+
+Other real defects found on the way (each needed, none sufficient alone):
 
 | fix | evidence it took effect |
 |---|---|
 | shell faces emitted one-sided, facing from the node plane (was: both windings) | 6630/6630 nodes agree with their plane; tris 31398 -> 15699; collision QA unchanged |
 | `ue.static_mesh_lib()` returned a library that is a silent no-op in a commandlet | a directly constructed subsystem returns real values (uv channels, vertex counts) |
-| converter-built meshes had no lightmap UV channel; the engine generator cannot work on them | `lightmap_unwrap.py` authors channel 1; reloaded mesh reports 2 channels; Lightmass mapped texels 3.40 M -> 6.75 M |
+| converter-built meshes had no lightmap UV channel; the engine generator cannot work on them | `lightmap_unwrap.py` authors channel 1; Lightmass mapped texels 3.40 M -> 6.75 M |
 | shell meshes had zero material slots (component override only) | slots 0 -> 1 on all 12 bucket meshes |
 
-Not yet examined: whether the stationary lights' baked shadow maps mark the shell as fully shadowed, the
-facing convention against a two-sided material, and what the lightmap charts of the shell actually contain.
-A recovered-from-pak map is therefore **not shippable on 5.9 yet** (the 5.8 shell path was never checked in
-a client with baked lighting either).
+Ruled out by experiment: the sky light's scene capture (switching it to its specified cubemap changed prop
+tint but not the shell), and "the bake blackens every static mesh" (FR-Fort5's meshes are lit after a rebake).
 
 Reports (picknode-02): `/mnt/nvme/ut4/mapport/verify59/view/<run>/FR-Blackstone-stock/report.html`,
 `/mnt/nvme/ut4/mapport/verify59/korbin/view/k1/DM-GD57_Korbin/report.html`.
@@ -97,5 +102,7 @@ and 3 packages were missing (pak predates `closure_from_cooked.py`). DM-GD57_Kor
 
 * The bake leg is not network-isolated (bridge network). A loopback-only Swarm transport would restore that.
 * Final base-pak lists per OS do not exist yet; paks built now are for testing against the current Linux client.
-* Windows and Mac paks: Mac cook proven, Mac pak and both clients' checks **not proven**.
-* `ut4test.sh` (bot match test) has not been run on a recovered 5.9 pak.
+* Mac paks are built by `mac_cook_pak.sh` (three maps published) but have not been run in a Mac client; Windows cooks go through `stage_handoff.sh`.
+* `ut4test.sh` passes on DM-GD57_Korbin and CTF-EyeofRa58 (FR-Fort5: WARN for a base-content material); not yet run on a pak reconstructed from a cooked map.
+* The client lists maps only under its scan paths; recovered maps (`/Game/RecoveredMaps/`) need the client build that adds that path. All checks here used the full package path.
+* Real-source FR-Blackstone via mapsrc -> T3D: a brush is rebuilt solid that should not be (huge bright surface, structures black inside).
