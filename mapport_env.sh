@@ -32,6 +32,27 @@ export MAPPORT_WORKDIR
 export MAPPORT_UE MAPPORT_CONTENT MAPPORT_UEHOME MAPPORT_DATA MAPPORT_WORK \
        MAPPORT_RECOVERED MAPPORT_PAKS MAPPORT_EDITOR_IMAGE MAPPORT_MEM MAPPORT_CPUS
 
+# Shared derived data cache (optional).  MAPPORT_DDC=/mnt/ut4-ddc (set it in mapport_host.env) makes every editor
+# container reuse the LAN-shared DDC (picknode-02:/mnt/nvme/ut4/ddc-shared): texture/mesh/shader derived data and
+# lightmap-prep builds are computed once and reused by every host.  It is only used when the share is really mounted
+# (marker file $MAPPORT_DDC/.ut4-ddc); otherwise nothing changes and the local DDC is used.  UE on Linux ignores the
+# UE-SharedDataCachePath env var, so the cache graph + path go on the editor command line (MAPPORT_DDC_ARGS, also
+# appended to MAPPORT_EDITOR_ARGS).  5.8's Default graph already has a filesystem Shared store; 5.9's does not.
+: "${MAPPORT_DDC:=}"
+MAPPORT_DDC_ARGS=""
+if [ -n "$MAPPORT_DDC" ]; then
+  if timeout 20 test -f "$MAPPORT_DDC/.ut4-ddc" 2>/dev/null; then
+    case "$MAPPORT_UE_VERSION" in 5.9) _g='(ProjectPak,EnginePak,ZenLocal,ZenShared,Shared,Cloud)';; *) _g=Default;; esac
+    MAPPORT_DDC_ARGS="-DDC=$_g -SharedDataCachePath=$MAPPORT_DDC"
+    MAPPORT_DOCKER_EXTRA="${MAPPORT_DOCKER_EXTRA:-} -v $MAPPORT_DDC:$MAPPORT_DDC"
+    MAPPORT_EDITOR_ARGS="${MAPPORT_EDITOR_ARGS:-} $MAPPORT_DDC_ARGS"
+    export MAPPORT_DOCKER_EXTRA MAPPORT_EDITOR_ARGS
+  else
+    echo "mapport: shared DDC $MAPPORT_DDC not mounted - using the local DDC only" >&2
+  fi
+fi
+export MAPPORT_DDC MAPPORT_DDC_ARGS
+
 # The build host may be memory-starved by co-hosted VMs: a userspace OOM
 # killer (earlyoom/systemd-oomd) then SIGTERMs the editor mid-leg (exit 143)
 # and the leg silently yields no verdict.  mapport_wait_mem blocks until

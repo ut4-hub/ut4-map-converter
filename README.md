@@ -250,6 +250,17 @@ a host shared with VMs the editor is the OOM victim; a leg killed that way
 **no network** (`MAPPORT_DOCKER_NET`): nothing needs one, and with a network a crashing
 editor uploads its crash report to Epic.
 
+### Shared derived data cache (`MAPPORT_DDC`)
+
+Set `MAPPORT_DDC=/mnt/ut4-ddc` in `mapport_host.env` and every editor container reuses the LAN-shared
+UE DDC (hosted on picknode-02, NFS-mounted on the other Linux build hosts), so textures, meshes, shaders and
+lightmap-prep data are derived once for all hosts.  `mapport_env.sh` adds the bind mount and puts
+`-DDC=<graph> -SharedDataCachePath=<dir>` on the editor command line (`MAPPORT_EDITOR_ARGS`; `rebake.sh` passes
+`MAPPORT_DDC_ARGS`).  It is used only when the share is mounted (marker file `.ut4-ddc`); otherwise the local DDC
+is used and nothing fails.  UE on Linux ignores the `UE-SharedDataCachePath` env var, hence the command line.
+Keys include engine version and platform, so 5.8 and 5.9 entries coexist.  The local Zen cache stays the first tier.
+Setup, outage behaviour and cleanup: see `ut4-hub/ut4-install` `docs/shared-ddc.md`.
+
 ---
 
 ## Known gotchas (hard-won)

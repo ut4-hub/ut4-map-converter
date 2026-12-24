@@ -85,7 +85,7 @@ if has bake; then
     ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
     -run=ResavePackages -buildlighting -buildreflectioncaptures -AllowCommandletRendering -RenderOffscreen \
     -Quality="$QUALITY" -MAP="$MAP" -Messaging -UDPMESSAGING_TRANSPORT_UNICAST=127.0.0.1:16665 \
-    -unattended -onethread -stdout -NoLogTimes $RHI_ARGS > "$W/${MAP}_lightmass.log" 2>&1
+    -unattended -onethread -stdout -NoLogTimes $RHI_ARGS $MAPPORT_DDC_ARGS > "$W/${MAP}_lightmass.log" 2>&1
   rc=$?
   lm=$(grep -aE "Lightmass on .*total" "$W/${MAP}_lightmass.log" | tail -1 | cut -c1-200)
   if [ -f "$BUILT" ] && [ "$(stat -c %Y "$BUILT")" -ge "$t0" ] && [ -n "$lm" ]; then
@@ -132,7 +132,7 @@ for PLAT in ${PLATFORMS//,/ }; do
       -IgnoreCookErrors -unattended -stdout -NoLogTimes \
       "-ini:Engine:[CookSettings]:MemoryMaxUsedPhysical=${MAPPORT_COOK_MAXMB:-4500}" \
       "-ini:Engine:[CookSettings]:MemoryMinFreePhysical=${MAPPORT_COOK_MINFREEMB:-1800}" \
-      "-ini:Engine:[CookSettings]:CookProcessCount=1" \
+      "-ini:Engine:[CookSettings]:CookProcessCount=1" $MAPPORT_DDC_ARGS \
       > "$W/${MAP}_cook_$PLAT.log" 2>&1
     rc=$?
     CU=$(find "$COOKDIR" -name "$MAP.umap" | head -1)
