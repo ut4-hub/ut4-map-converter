@@ -55,7 +55,8 @@ def pkg_of(o):
         return ""
 
 def unshippable(pkg):
-    return bool(pkg) and pkg.startswith("/Game/Maps/")
+    # the cooker's refusal is by folder, whatever the spelling a community pak used (/Game/maps/...)
+    return bool(pkg) and pkg.lower().startswith("/game/maps/")
 
 created = []
 _redirect = {}   # src pkg -> dst pkg (or None if unrecoverable)
@@ -119,16 +120,36 @@ def fix_asset_internal_refs(dst_pkg):
         EAL.save_asset(dst_pkg)
 
 # ---- 1. relocate every map-local asset ---------------------------------------
-srcs = []
+# Which folders are "the map's own"?  Not only /Game/Maps/<MapName>: community
+# paks keep their assets under /Game/maps/<some other name>/ (FR-8-Ball-v02's
+# live in /Game/maps/FR-8-Ball/).  Take every /Game/Maps/<folder> the map's own
+# dump references, plus the classic /Game/Maps/<MapName>.
+local_dirs = [MAPS_DIR]
 try:
-    for ap in EAL.list_assets(MAPS_DIR, recursive=True, include_folder=False):
-        p = str(ap).split(".")[0]
-        if p.rsplit("/", 1)[-1] == MAP_SHORT:
-            continue   # skip the map package itself
-        srcs.append(p)
+    _txt = open(os.environ.get("MAPPORT_JSON", ""), encoding="utf-8", errors="replace").read()
+    for _m in set(re.findall(r'(?:UnrealTournament/Content|/Game)/([Mm]aps/[^/"\\.]+)/', _txt)):
+        d = "/Game/" + _m
+        if d.lower() not in [x.lower() for x in local_dirs]:
+            local_dirs.append(d)
 except Exception as ex:
-    m("list_assets %s failed %r" % (MAPS_DIR, ex))
-m("map-local assets under %s: %d" % (MAPS_DIR, len(srcs)))
+    m("dump scan for map-local folders failed %r" % ex)
+srcs = []
+for _d in local_dirs:
+    try:
+        for ap in EAL.list_assets(_d, recursive=True, include_folder=False):
+            p = str(ap).split(".")[0]
+            if p.rsplit("/", 1)[-1] == MAP_SHORT:
+                continue   # skip the map package itself
+            try:
+                if str(EAL.find_asset_data(p).asset_class_path.asset_name) in ("World", "MapBuildDataRegistry"):
+                    continue   # another level (or its built data) living in the same folder is not an asset to relocate
+            except Exception:
+                pass
+            if p not in srcs:
+                srcs.append(p)
+    except Exception as ex:
+        m("list_assets %s failed %r" % (_d, ex))
+m("map-local assets under %s: %d" % (", ".join(local_dirs), len(srcs)))
 for s in srcs:
     matfix_copy(s)
 # 2. repoint the relocated copies' internal deps -- ALL relocated copies, not
