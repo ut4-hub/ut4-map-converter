@@ -16,8 +16,13 @@ def sha(p):
     return h.hexdigest()
 ap = argparse.ArgumentParser(); ap.add_argument("map"); ap.add_argument("--mapsrc"); ap.add_argument("--host")
 ap.add_argument("--origin", default="mapsrc"); ap.add_argument("--fail"); ap.add_argument("--pak", action="append", default=[], help="extra pak path (e.g. a Windows/Mac pak in a hand-off dir); platform from its name"); ap.add_argument("--suffix", default="", help="record name suffix, e.g. .mac, so several hosts can each write one record per map"); a = ap.parse_args()
-W = os.environ.get("MAPPORT_WORK", "/mnt/vms/work-mapport"); REC = os.environ.get("MAPPORT_RECOVERED", "/mnt/vms/recovered")
-ENG = os.environ.get("MAPPORT_UE_VERSION", "")
+ENG_ENV = os.environ.get("MAPPORT_UE_VERSION", "")
+_D = os.environ.get("MAPPORT_DATA", "/mnt/vms")
+W = os.environ.get("MAPPORT_WORK", os.path.join(_D, "work-mapport")); REC = os.environ.get("MAPPORT_RECOVERED", os.path.join(_D, "recovered"))
+if not ENG_ENV:
+    try: ENG_ENV = "%(MajorVersion)s.%(MinorVersion)s" % json.load(open(os.path.join(os.environ.get("MAPPORT_UE", ""), "Engine/Build/Build.version")))
+    except Exception: pass
+ENG = ENG_ENV
 M = a.map; D = os.path.join(REC, M)
 def grab(rx, f):
     try:
