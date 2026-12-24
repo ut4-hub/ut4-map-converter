@@ -161,6 +161,38 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
 - **Checker:** dark rule on in-map shots only (mean > 0.10, or two shots > 0.40, or one > 0.60); void-only WARN counts
   as PASS; one retry for a client startup crash or shots taken before the first teleport; `acceptdark`.
 
+## State at 2026-12-24 18:00Z (read this first)
+
+Ready: FR-Blackstone-UC, FR-Avast, FR-Aquarium, FR-Aycombohon, FR-AlphainSpain (ready record from before its mesh
+rebake; it is being re-judged without accept-dark). Publishing is the coordinator's loop.
+
+Manual queues running on node3 (`work-mapport/oracle/cal/go_*.sh`, logs `finish_<Map>.log`, one worker id each):
+- `go_mass.sh` (id 9): mesh rebakes FR-Canyon_MMT (done), FR-AlphainSpain, FR-Blackstone-UC, FR-Ashes01, FR-BrokenStreet,
+  FR-Aycombohon; then `go_mass2.sh`: FR-CanyonWIP4.
+- `go_bsp.sh` (id 6): collision recooks DM-Mik14b, DM-OrbitalDebris (done), FR-Blackstone real source (`FINISH FAILED
+  rc=0`, not looked at); then `go_castle.sh`: CTF-Castle with `MAPPORT_LIV_REPLACE=1`.
+- `go_reloc.sh` (id 5): FR-8-Ball-v02 `lights,...` to prove the relocation rerun after the faithful restore.
+- Worker 8 (`batch59_worker.sh 8`, `$B/list_w8.txt`): FR-andAction, FR-Basilica-v2 rebuilds; workers 1 and 2: the list.
+Found sources (CTF-Castle, DM-Mik14b, DM-EKPlayground, DM-OrbitalDebris) are NOT in the check loop: view them by hand
+(`verify59/viewone.sh`) and write their records with `--origin uncooked-source --mapsrc mapsrc-src/<Map>`.
+
+Not proven yet:
+- **Author-UV restore** (`mesh_uv_restore.py`): runs and restores (Canyon_MMT 27 of 28 meshes, prep kept 29 authored
+  channels, wrapping warnings 40 -> 0), but no map has yet gone from dark to lit WITH it; FR-Aquarium's proof used the
+  generated unwrap. Watch the next mesh rebakes (AlphainSpain, Ashes01, BrokenStreet). If a map comes out worse than
+  with the generated unwrap, remove `work-mapport/mesh_uv_restore.py` (rebake.sh skips the leg when the file is absent).
+- **Relocation**: three fixes in (disk listing, registry scan, rerun after the faithful restore); FR-8-Ball-v02 still
+  had 15 missing before the third. Its `go_reloc` run is the proof.
+- **Collision cvar + probe**: installed, first real-BSP maps through it are the `go_bsp` recooks; none client-checked.
+- **Known-gap allowlist** in the checker: no map has been through it yet (FR-CanyonWIP4 will be).
+
+Pending with an unknown cause:
+- **FR-Canyon_MMT** 0.99 / 0.59 after the mesh repair (unchanged look: dusk canyon, black cave rooms). Source: sun 3.0,
+  one sky light, PPV with fixed exposure min=max=1.2. One mesh (S_Keyhole_Deco_Sign_NoCross) still has zero normals
+  from that run (fixed in prep since). Not investigated further.
+- **FR-CastleRush** 0.63 / 0.36: no own-path meshes, no source PPV (pin cleared), no source importance volume (fitted).
+  Not looked at.
+
 ## Open items
 
 - **BSP collision engine fix (for 5.9.1).** Every BSP body setup that `UModelComponent::InvalidateCollisionData()`
