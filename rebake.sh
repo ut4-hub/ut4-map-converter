@@ -79,6 +79,7 @@ if has prep; then
   MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ed "$W/rebake_prep.py" "$W/${MAP}_rebakeprep.log"
   grep -q "^done" "$W/${MAP}_rebakeprep.txt" || { say "FATAL: rebake_prep failed"; exit 5; }
   say "  $(grep -E 'lightmap UVs|LightmassImportanceVolume' $W/${MAP}_rebakeprep.txt | tr '\n' ' ')"
+  say "  $(grep -E '^PREP-CHECK' $W/${MAP}_rebakeprep.txt | tail -1)"
 fi
 
 if has bake; then

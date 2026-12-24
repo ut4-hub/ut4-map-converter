@@ -4,13 +4,14 @@
 # fetch the Linux pak + viewpoints, run ut4view by full package path against
 # the 5.9 client (with the catalog preview in the report), and rewrite the
 # map's ready record on the build host:
-#   ready    map loaded, 0 missing packages, 0 unbuilt light interactions, verdict PASS
+#   ready    map loaded, 0 missing packages, 0 unbuilt light interactions, verdict PASS, not too dark
+#            (no shot > DARK_MAX_SHOT=0.40 near-black, mean <= DARK_MEAN=0.10), no build-time finding
 #   pending  loaded but verdict WARN (needs a look)  -- reason says why
 #   failed   did not load / crashed / missing packages / unbuilt lighting
 # Stop: touch ./CHECK_STOP in the working directory.
 set -uo pipefail
 BH="$1"; BD="$2"; C="$3"; PREV="${4:-}"; HERE="$(cd "$(dirname "$0")" && pwd)"; OUT="$PWD"
-Q="$BD/work-mapport/batch59/checkq"; RES="$OUT/results.tsv"; [ -f "$RES" ] || printf 'map\tverdict\tloaded\tmissing\tunbuilt\tstatus\tchecked_utc\n' > "$RES"
+Q="$BD/work-mapport/batch59/checkq"; RES="$OUT/results.tsv"; [ -f "$RES" ] || printf 'map\tverdict\tloaded\tmissing\tunbuilt\tdark_max\tdark_mean\tstatus\tchecked_utc\n' > "$RES"
 while [ ! -f "$OUT/CHECK_STOP" ]; do
   M=$(ssh -n "$BH" "ls -tr $Q 2>/dev/null | head -1")
   if [ -z "$M" ]; then sleep 60; continue; fi
@@ -21,12 +22,28 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
   L="view/v1/$M/stdout.log"; V=$(grep -oE ": (PASS|WARN|FAIL) " view.log | tail -1 | tr -d ': ')
   loaded=$(grep -c "map loaded=True" view.log); miss=$(grep -a -c "a dependent package" "$L" 2>/dev/null); unb=$(grep -a "Primitives with unbuilt" "$L" 2>/dev/null | grep -o "[0-9]*$" | tail -1)
   miss=${miss:-0}; unb=${unb:-NA}
-  note="ut4view ${V:-none}, missing=$miss, unbuilt=$unb; report $(hostname):$PWD/view/v1/$M/report.html"
-  if [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; flag="--checked linux"
+  # dark-area share per shot (near-black pixels, from the harness's own metrics).  Reference runs: stock and
+  # correctly lit maps stay <= 0.21 in every shot (mean <= 0.08); a map with a black shell had 8 of 10 shots > 0.5
+  # (mean 0.69); one with only its terrain black had a 0.58 shot (mean 0.13).
+  read -r dmax dmean <<<"$(python3 - "view/v1/$M/index.json" <<'PY'
+import json, sys
+try:
+    df = [v["metrics"]["dark_frac"] for v in json.load(open(sys.argv[1]))["viewpoints"] if "metrics" in v]
+    print("%.2f %.2f" % (max(df), sum(df) / len(df)))
+except Exception:
+    print("NA NA")
+PY
+)"
+  dark=ok; python3 -c "import sys; sys.exit(0 if (float('$dmax') > ${DARK_MAX_SHOT:-0.40} or float('$dmean') > ${DARK_MEAN:-0.10}) else 1)" 2>/dev/null && dark=DARK
+  [ "$dmax" = NA ] && dark=unknown
+  bw=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/buildwarn 2>/dev/null" | tr -d "'" | cut -c1-300)
+  note="ut4view ${V:-none}, missing=$miss, unbuilt=$unb, dark max/mean=$dmax/$dmean${bw:+; build: $bw}; report $(hostname):$PWD/view/v1/$M/report.html"
+  if [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && { [ "$dark" != ok ] || [ -n "$bw" ]; }; then st=pending; flag="--checked linux --hold 'needs a look (too dark or a build-time finding): $note'"
+  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; flag="--checked linux"
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = WARN ]; then st=pending; flag="--checked linux --hold '$note'"
   else st=failed; flag="--fail 'client check: $note'"; fi
   ssh -n "$BH" "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc \$PWD/mapsrc-out/$M --host $BH $flag >/dev/null && rm -f $Q/$M"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unb" "$st" "$(date -u +%FT%TZ)" >> "$RES"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unb" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" >> "$RES"
   rm -f "$M-Recovered-LinuxNoEditor.pak"; rm -rf view/v1/$M/paks view/v1/$M/saved view/v1/$M/esaved view/v1/$M/home 2>/dev/null
   cd "$OUT"
 done

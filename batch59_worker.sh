@@ -31,6 +31,8 @@ while read -r M; do
   if [ "$lit" = OK ] && [ "$cook" = OK ] && [ "$pak" = OK ] && [ -s "$P" ] && [ -s "$MAPPORT_RECOVERED/$M/viewpoints.json" ]; then
     python3 "$HERE/ready_record.py" "$M" --mapsrc "$ROOT/$M" --host "${MAPPORT_RECORD_HOST:-$(id -un)@$(hostname -I | awk '{print $1}')}" --hold "built; awaiting the client check" >/dev/null
     bash "$HERE/stage_handoff.sh" "$M" "$HAND" > "$B/logs/$M.handoff.log" 2>&1 || true
+    # build-time findings the client check cannot see (e.g. meshes with zero normals): the checker turns them into "pending"
+    grep -aE "PREP-CHECK FAIL" "$ST" | tail -1 | sed 's/^ *//' > "$B/claims/$M/buildwarn"
     : > "$B/checkq/$M"
   else
     why="build incomplete: convert_rc=$rc lighting=${lit:--} cook=${cook:--} pak=${pak:--}"

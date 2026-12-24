@@ -126,6 +126,25 @@ try:
 except Exception as ex:
     m("ws err %r" % ex)
 
+# ---- hard check: no visible converter-built mesh may go into the bake with zero-length normals
+# (it would bake black and still pass a "does it load" check: FR-AlphainSpain's terrain did).
+bad = []
+_seen2 = set()
+for a in ue.actors().get_all_level_actors():
+    for c in a.get_components_by_class(unreal.StaticMeshComponent):
+        mm = c.static_mesh
+        if not mm: continue
+        pp = mm.get_path_name()
+        if pp in _seen2 or not pp.startswith("/Game/RecoveredMaps/"): continue
+        _seen2.add(pp)
+        try:
+            if not (c.is_visible() and not c.get_editor_property("hidden_in_game")): continue
+            zf = ue.zero_normal_fraction(mm)
+            if zf > 0.25: bad.append("%s(%.0f%%)" % (mm.get_name(), 100 * zf))
+        except Exception as ex:
+            m("normal check error %s %r" % (pp, ex))
+m("PREP-CHECK %s zero_normal_meshes=%d %s" % ("FAIL" if bad else "OK", len(bad), " ".join(bad[:12])))
+
 has_liv = any(isinstance(a, unreal.LightmassImportanceVolume) for a in actors)
 ok = ue.save_map(world, PKG)
 if not has_liv and nb:
