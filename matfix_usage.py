@@ -84,6 +84,10 @@ def copy_of(src_obj):
 
 def base_of(mi):
     return mi if isinstance(mi, unreal.Material) else mi.get_base_material()
+def special(base):
+    # the default material and its kin are compiled for every usage; the flag check does not apply to them
+    try: return bool(base.get_editor_property("used_as_special_engine_material"))
+    except Exception: return False
 
 world = ue.load_map(PKG)
 actors = list(ue.actors().get_all_level_actors())
@@ -110,6 +114,7 @@ for a in actors:
                 if bp.startswith(OURS):
                     if bp.startswith(DST + "/"): already += 1
                     continue
+                if special(base): continue
                 need = [k for k, on in (("StaticLighting", lit), ("InstancedStaticMeshes", inst)) if on and not base.get_editor_property(FLAGS[k])]
                 if not need: continue
                 rec = per.setdefault(bp, [set(), 0, "", a.get_actor_label()])
@@ -138,7 +143,7 @@ try:
         for i in range(c.get_num_materials()):
             mi = c.get_material(i)
             base = base_of(mi) if mi is not None else None
-            if base is None or pkg_of(base).startswith(OURS): continue
+            if base is None or pkg_of(base).startswith(OURS) or special(base): continue
             if not base.get_editor_property(FLAGS["StaticLighting"]):
                 bsp[pkg_of(base)] = bsp.get(pkg_of(base), 0) + 1
 except Exception as ex:
