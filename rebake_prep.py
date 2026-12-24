@@ -79,21 +79,21 @@ for a in actors:
                 kept += 1                      # authored lightmap channel survived recovery
                 continue
             r = res_for(mesh)
-            bs.generate_lightmap_u_vs = True
-            bs.src_lightmap_index = 0
-            bs.dst_lightmap_index = 1
-            bs.min_lightmap_resolution = r
-            sms.set_lod_build_settings(mesh, 0, bs)
-            mesh.set_editor_property("light_map_coordinate_index", 1)
-            mesh.set_editor_property("light_map_resolution", r)
+            if nuv >= 2 and bs.generate_lightmap_u_vs and lci == 1:
+                kept += 1                      # engine-generated channel already present
+                continue
+            # Converter-built meshes: author the channel ourselves (the engine
+            # generator has no source model to work on), keeping collision.
+            c0 = (sms.get_simple_collision_count(mesh), sms.get_convex_collision_count(mesh), len(mesh.static_materials))
+            st = ue.author_lightmap_uvs(mesh, r)
+            c1 = (sms.get_simple_collision_count(mesh), sms.get_convex_collision_count(mesh), len(mesh.static_materials))
+            if c0 != c1:
+                m("WARNING %s: collision/material counts changed by the rebuild %s -> %s" % (p, c0, c1))
             ue.assets.save_asset(p.split(".")[0], False)
-            n2 = sms.get_num_uv_channels(mesh, 0)
-            if n2 >= 2:
-                fixed += 1
-            else:
-                # lightmap index 1 with a single UV channel renders (and bakes) black
-                nouv += 1; m("lightmap-uv NOT generated for %s (uv channels=%d)" % (p, n2))
+            fixed += 1
+            m("lightmap-uv %s res=%d charts=%d tris=%d texels/uu=%s conflicts=%d" % (p.rsplit(".", 1)[-1], r, st["charts"], st["tris"], st["texels_per_unit"], st["shared_corner_conflicts"]))
         except Exception as ex:
+            nouv += 1
             m("lightmap-uv fail %s %r" % (p, ex))
 m("recovered meshes: lightmap UVs generated=%d kept_authored=%d hidden_noshadow=%d FAILED_no_uv=%d" % (fixed, kept, hidden, nouv))
 

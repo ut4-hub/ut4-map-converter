@@ -89,6 +89,48 @@ def static_mesh_lib():
     except Exception:
         return unreal.EditorStaticMeshLibrary
 
+def author_lightmap_uvs(sm, res, pad=2):
+    """Give a converter-built static mesh a real lightmap UV channel (index 1).
+    The engine generator cannot do it for these meshes (no source model; see
+    lightmap_unwrap.py), so the charts are computed here and written into the
+    mesh description.  Returns a stats dict; raises on failure.  The caller
+    saves the asset."""
+    import lightmap_unwrap
+    sms = static_mesh_lib()
+    while sms.get_num_uv_channels(sm, 0) < 2:
+        if not sms.add_uv_channel(sm, 0):
+            raise RuntimeError("add_uv_channel failed")
+    d = sm.get_static_mesh_description(0)
+    tris, corners = [], []
+    nt = d.get_triangle_count(); t = 0; seen = 0
+    while seen < nt and t < nt * 4 + 16:           # triangle ids can be sparse
+        tid = unreal.TriangleID(t); t += 1
+        if not d.is_triangle_valid(tid):
+            continue
+        seen += 1
+        vis = list(d.get_triangle_vertex_instances(tid))
+        ps = []
+        for vi in vis:
+            v = d.get_vertex_position(d.get_vertex_instance_vertex(vi)); ps.append((v.x, v.y, v.z))
+        tris.append(tuple(ps)); corners.append(vis)
+    uvs, st = lightmap_unwrap.unwrap(tris, int(res), pad)
+    done = {}; conflicts = 0
+    for vis, tuv in zip(corners, uvs):
+        for vi, (u, v) in zip(vis, tuv):
+            k = vi.id_value
+            if k in done and (abs(done[k][0] - u) > 1e-6 or abs(done[k][1] - v) > 1e-6):
+                conflicts += 1                     # corner shared by two charts: last one wins (a seam artefact)
+            done[k] = (u, v)
+            d.set_vertex_instance_uv(vi, unreal.Vector2D(u, v), 1)
+    sm.build_from_static_mesh_descriptions([d])
+    sm.set_editor_property("light_map_coordinate_index", 1)
+    sm.set_editor_property("light_map_resolution", int(res))
+    n = sms.get_num_uv_channels(sm, 0)
+    if n < 2:
+        raise RuntimeError("mesh still has %d uv channel(s) after rebuild" % n)
+    st.update({"tris": len(tris), "shared_corner_conflicts": conflicts, "uv_channels": n})
+    return st
+
 def editor_world():
     try:
         s = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
