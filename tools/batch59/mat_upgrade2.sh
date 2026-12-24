@@ -20,5 +20,5 @@ for e in man:
 json.dump(keep, open(p, "w"), indent=1); print("materials to rebuild: %d of %d manifest entries (%d instances)" % (len(keep), len(man), ni))
 PY
 MAPPORT_MAT_UPGRADE=1 MAPPORT_MAT_REALPARENT=${MAPPORT_MAT_REALPARENT:-1} MAPPORT_RECOVER_DIR=$T/recovered-assets/$M MAPPORT_RECOVER_CREATED=$T/created.txt MAPPORT_STATUS=$T/recovered.txt bash work-mapport/run_editor.sh $MAPPORT_WORK/import_recovered.py $T/recovered.log
-echo "TYPED $(grep -c "^mat TYPED" $T/recovered.txt) INSTANCE $(grep -c "^mat INSTANCE /" $T/recovered.txt) INSTANCE-FALLBACK $(grep -c "^mat INSTANCE-FALLBACK" $T/recovered.txt) kept $(grep -c "^mat exists (kept)" $T/recovered.txt)"
+echo "TYPED $(grep -c "^mat TYPED" $T/recovered.txt) INSTANCE $(grep -c "^mat INSTANCE /" $T/recovered.txt) INSTANCE-ON-STANDIN $(grep -c "^mat INSTANCE-ON-STANDIN" $T/recovered.txt) INSTANCE-FALLBACK $(grep -c "^mat INSTANCE-FALLBACK" $T/recovered.txt) kept $(grep -c "^mat exists (kept)" $T/recovered.txt)"
 grep "^mat [A-Z]\|^  \|built \|FAILED\|failed\|real-parent" $T/recovered.txt | cut -c1-260 | head -80; tail -1 $T/recovered.txt

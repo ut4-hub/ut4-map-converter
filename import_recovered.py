@@ -494,20 +494,26 @@ def make_instance(target, j):
     pa = unreal.load_asset(par)
     if pa is None or not isinstance(pa, unreal.MaterialInterface):
         m("mat INSTANCE-FALLBACK %s parent=%s does not load as a material -> stand-in" % (target, par)); return False
-    q = pa; hops = 0
-    while isinstance(q, unreal.MaterialInstance) and hops < 16:              # any stand-in in the chain: its parameters are not the author's
-        if is_standin_instance(q):
-            m("mat INSTANCE-FALLBACK %s parent=%s is one of our stand-ins (parameter names would not match) -> stand-in" % (target, par)); return False
+    # a stand-in anywhere in the chain (the parent is a recovered full Material, whose graph is lost): the instance still
+    # sits on that rebuilt parent, so the chain stays intact; only parameters the stand-in really has are applied
+    q = pa; hops = 0; on_standin = False
+    while isinstance(q, unreal.MaterialInstance) and hops < 16:
+        if is_standin_instance(q): on_standin = True; break
         q = q.get_editor_property("parent"); hops += 1
-    if q is not None and q.get_path_name().split(".")[0] in (list(MASTERS.values()) + [DEFAULT_MESH_MAT]):
-        m("mat INSTANCE-FALLBACK %s parent=%s is one of our stand-ins -> stand-in" % (target, par)); return False
+    if q is not None and q.get_path_name().split(".")[0] in (list(MASTERS.values()) + [DEFAULT_MESH_MAT]): on_standin = True
     d, name = split(target); mel = unreal.MaterialEditingLibrary
+    sn = _names(mel.get_scalar_parameter_names, pa); vn = _names(mel.get_vector_parameter_names, pa); tn = _names(mel.get_texture_parameter_names, pa)
+    tps = [game_path(v.get("ObjectPath")) for v in [e.get("ParameterValue") for e in P.get("TextureParameterValues") or []] if isinstance(v, dict)]
+    tps = [t for t in tps if t]
+    col = typed_texture(tps, target) if (on_standin and tps) else None
+    if col and "basecolor" not in (tn or ()):
+        # e.g. a sandstone substitute parent: the instance's own colour texture could not be shown on it
+        m("mat INSTANCE-FALLBACK %s parent=%s is a stand-in without a BaseColor parameter and the instance has its own colour texture -> stand-in" % (target, par)); return False
     mic = at.create_asset(name, d, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
     if mic is None:
         m("mat create FAILED %s" % target); return False
     mel.set_material_instance_parent(mic, pa)
     notes = []
-    sn = _names(mel.get_scalar_parameter_names, pa); vn = _names(mel.get_vector_parameter_names, pa); tn = _names(mel.get_texture_parameter_names, pa)
     s_ok = s_all = v_ok = v_all = t_ok = t_all = 0
     for e in P.get("ScalarParameterValues") or []:
         n = _pname(e); s_all += 1
@@ -538,6 +544,24 @@ def make_instance(target, j):
             mel.set_material_instance_texture_parameter_value(mic, n, tex); t_ok += 1
         except Exception as ex:
             notes.append("texture %s: %s" % (n, str(ex)[:60]))
+    unmapped = (s_all - s_ok) + (v_all - v_ok) + (t_all - t_ok)
+    role = ""
+    if on_standin and tn:
+        # the stand-in masters expose BaseColor (and Normal on the PBR one): an instance that overrides textures shows its
+        # own colour texture there, chosen as for any stand-in; nothing else is guessed
+        named = set(_pname(e).lower() for e in P.get("TextureParameterValues") or [])
+        nrm = classify_textures(tps)[1] if tps else None
+        for pname, tp in (("BaseColor", col), ("Normal", nrm)):
+            if not tp or pname.lower() not in tn or pname.lower() in named or not exists(tp): continue
+            tex = unreal.load_asset(tp)
+            if tex is None or not isinstance(tex, unreal.Texture): continue
+            try:
+                mel.set_material_instance_texture_parameter_value(mic, pname, tex); unmapped -= 1
+                role += " %s=%s" % (pname, tp.rsplit("/", 1)[-1])
+            except Exception as ex:
+                notes.append("texture %s: %s" % (pname, str(ex)[:60]))
+    if on_standin:
+        notes = [n for n in notes if "is not in the parent" not in n]          # counted in unmapped
     fonts = len(P.get("FontParameterValues") or [])
     # base property overrides: only the ones the dump flags (an unflagged value is the struct default)
     bpo = P.get("BasePropertyOverrides") or {}; bpo_n = 0
@@ -585,8 +609,9 @@ def make_instance(target, j):
         notes.append("tag: %s" % str(ex)[:60])
     ue.assets.save_asset(target)
     created.append(target)
-    m("mat INSTANCE %s parent=%s scalars=%d/%d vectors=%d/%d textures=%d/%d overrides=%d static_set=%d static_skipped=%d%s%s" % (
-        target, par, s_ok, s_all, v_ok, v_all, t_ok, t_all, bpo_n, static_set, static_skipped,
+    m("mat %s %s parent=%s scalars=%d/%d vectors=%d/%d textures=%d/%d overrides=%d static_set=%d static_skipped=%d%s%s%s" % (
+        "INSTANCE-ON-STANDIN" if on_standin else "INSTANCE", target, par, s_ok, s_all, v_ok, v_all, t_ok, t_all, bpo_n, static_set, static_skipped,
+        (" unmapped=%d by_role:%s" % (unmapped, role or " none")) if on_standin else "",
         " static_values_not_in_dump=1" if (P.get("bHasStaticPermutationResource") and not sp) else "",
         " fonts_skipped=%d" % fonts if fonts else ""))
     for n in notes: m("  %s" % n)
