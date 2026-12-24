@@ -15,7 +15,7 @@ def sha(p):
         for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
     return h.hexdigest()
 ap = argparse.ArgumentParser(); ap.add_argument("map"); ap.add_argument("--mapsrc"); ap.add_argument("--host")
-ap.add_argument("--origin", default="mapsrc"); ap.add_argument("--fail"); a = ap.parse_args()
+ap.add_argument("--origin", default="mapsrc"); ap.add_argument("--fail"); ap.add_argument("--pak", action="append", default=[], help="extra pak path (e.g. a Windows/Mac pak in a hand-off dir); platform from its name"); ap.add_argument("--suffix", default="", help="record name suffix, e.g. .mac, so several hosts can each write one record per map"); a = ap.parse_args()
 W = os.environ.get("MAPPORT_WORK", "/mnt/vms/work-mapport"); REC = os.environ.get("MAPPORT_RECOVERED", "/mnt/vms/recovered")
 ENG = os.environ.get("MAPPORT_UE_VERSION", "")
 M = a.map; D = os.path.join(REC, M)
@@ -32,12 +32,12 @@ rec = {"map": M, "engine": ENG, "origin": a.origin, "host": a.host or "%s@%s" % 
                   "self_audit": grab(r"SELF-AUDIT: ([A-Z-]+)", os.path.join(W, "%s-selfaudit.txt" % M)),
                   "lighting": grab(r"LIGHTING (OK|FAILED)", st), "nav": (open(os.path.join(W, "%s_navstatus.txt" % M)).read().strip() if os.path.exists(os.path.join(W, "%s_navstatus.txt" % M)) else None)},
        "paks": {}, "mapsrc": None, "bundle": None, "viewpoints": None, "status": "ready", "reason": None}
-for p in sorted(glob.glob(os.path.join(D, "paks", "*.pak"))):
+for p in sorted(glob.glob(os.path.join(D, "paks", "*.pak"))) + a.pak:
     mm = re.search(r"-(Linux|Windows|Mac)NoEditor\.pak$", os.path.basename(p))
     if not mm or "-" not in os.path.basename(p): continue
     plat = {"Linux": "linux", "Windows": "win", "Mac": "mac"}[mm.group(1)]
     ok = grab(r"PAK %s (OK|FAILED)" % mm.group(1), st)
-    rec["paks"][plat] = {"path": p, "sha256": sha(p), "size": os.path.getsize(p), "cook": grab(r"COOK %s (OK|FAILED)" % mm.group(1), st), "pak": ok}
+    rec["paks"][plat] = {"path": p, "sha256": sha(p), "size": os.path.getsize(p), "cook": grab(r"COOK %s (OK|FAILED)" % mm.group(1), st), "pak": ok or ("OK" if p in a.pak else None)}
 vp = os.path.join(D, "viewpoints.json")
 if os.path.exists(vp): rec["viewpoints"] = vp
 if a.mapsrc and os.path.isdir(os.path.join(a.mapsrc, "mapsrc")):
@@ -52,8 +52,10 @@ if a.mapsrc and os.path.isdir(os.path.join(a.mapsrc, "mapsrc")):
         rec["bundle_error"] = str(ex)
 if a.fail:
     rec["status"] = "failed"; rec["reason"] = a.fail; rec["paks"] = {}
+elif a.pak and not rec["paks"]:
+    rec["status"] = "failed"; rec["reason"] = "--pak given but no usable <Map>-...-(Linux|Windows|Mac)NoEditor.pak"
 elif not rec["paks"] and not rec["mapsrc"]:
     rec["status"] = "failed"; rec["reason"] = "nothing publishable (no pak, no mapsrc)"
 os.makedirs(os.path.join(W, "ready"), exist_ok=True)
-out = os.path.join(W, "ready", M + ".json"); json.dump(rec, open(out, "w"), indent=1)
+out = os.path.join(W, "ready", M + a.suffix + ".json"); json.dump(rec, open(out, "w"), indent=1)
 print("ready record %s: status=%s paks=%s mapsrc=%s" % (out, rec["status"], sorted(rec["paks"]), bool(rec["mapsrc"])))

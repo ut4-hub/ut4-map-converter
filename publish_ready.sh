@@ -3,6 +3,7 @@
 # DRAIN the per-map ready records (ready_record.py) and publish what they point at.
 # Run by the holder of the publishing authority, on the Mac (signing key + gh):
 #   paks    -> ut4-install scripts/publish-map-pak.sh <linux|mac|win> <pak>   (maps-<plat>-v2)
+#   archive -> after a successful upload: rsync to $ARCHIVE_HOST:$ARCHIVE_DIR/<linux|win|mac>/ + SHA256SUMS line
 #   bundle  -> oras push <ref> (ghcr.io/ut4-hub/mapsrc:<map>-v1); digest recorded in bundle.json
 #   mapsrc  -> <Gametype>/<Map>/mapsrc in ut4-map-sources, branch mapsrc-59, pushed (no PR/merge here)
 #   status  -> docs/data/status-59.json regenerated from every record seen
@@ -15,20 +16,20 @@ DRY=0; ONLY=""; SRCS=()
 while [ $# -gt 0 ]; do case "$1" in --dry-run) DRY=1; shift;; --only) ONLY=",$2,"; shift 2;; *) SRCS+=("$1"); shift;; esac; done
 [ ${#SRCS[@]} -gt 0 ] || { sed -n '2,14p' "$0"; exit 2; }
 : "${UT4_INSTALL:=$HOME/workspace/ut4-install}" "${MAPSRC_REPO:=$HOME/workspace/ut4-map-sources-publish}" "${STATE:=$HOME/.ut4-publish-59.json}"
-: "${STAGE:=${TMPDIR:-/tmp}/ut4-publish-stage}"
+: "${STAGE:=${TMPDIR:-/tmp}/ut4-publish-stage}" "${ARCHIVE_HOST:=pick@192.168.69.3}" "${ARCHIVE_DIR:=/mnt/nvme/ut4/maps59}"
 HELPER="$UT4_INSTALL/scripts/publish-map-pak.sh"
 mkdir -p "$STAGE/records"; [ -f "$STATE" ] || echo '{}' > "$STATE"
 say() { echo "$(date +%T) $*"; }
 st_get() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2],""))' "$STATE" "$1"; }
 st_set() { [ $DRY = 1 ] && return 0; python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d[sys.argv[2]]=sys.argv[3]; json.dump(d,open(sys.argv[1],"w"),indent=1)' "$STATE" "$1" "$2"; }
-for src in "${SRCS[@]}"; do rsync -a "$src/" "$STAGE/records/$(echo "$src" | tr -c 'A-Za-z0-9\n' '_')/" 2>/dev/null || say "WARN: cannot read $src"; done
+for src in "${SRCS[@]}"; do rsync -a --include="*.json" --exclude="*" "$src/" "$STAGE/records/$(echo "$src" | tr -c 'A-Za-z0-9\n' '_')/" 2>/dev/null || say "WARN: cannot read $src"; done
 if [ ! -d "$MAPSRC_REPO/.git" ] && [ $DRY = 0 ]; then
   GIT_LFS_SKIP_SMUDGE=1 git clone -q https://github.com/ut4-hub/ut4-map-sources.git "$MAPSRC_REPO"
 fi
 if [ -d "$MAPSRC_REPO/.git" ] && [ $DRY = 0 ]; then
   git -C "$MAPSRC_REPO" fetch -q origin; git -C "$MAPSRC_REPO" checkout -q -B mapsrc-59 "$(git -C "$MAPSRC_REPO" rev-parse -q --verify origin/mapsrc-59 >/dev/null 2>&1 && echo origin/mapsrc-59 || echo origin/main)"
 fi
-n_pak=0; n_bun=0; n_src=0; n_fail=0
+n_pak=0; n_arc=0; n_bun=0; n_src=0; n_fail=0
 for rec in "$STAGE"/records/*/*.json; do
   [ -f "$rec" ] || continue
   eval "$(python3 - "$rec" <<'PY'
@@ -43,17 +44,27 @@ PY
 )"
   [ -n "$ONLY" ] && case "$ONLY" in *",$MAP,"*) ;; *) continue;; esac
   if [ "$STATUS" != ready ]; then n_fail=$((n_fail+1)); continue; fi
-  # ---- paks
+  # ---- paks: fetch -> verify sha -> GitHub (helper) -> master archive on $ARCHIVE_HOST -> SHA256SUMS
   for e in $PAKS; do
-    plat=${e%%|*}; rest=${e#*|}; ppath=${rest%%|*}; psha=${rest#*|}
-    [ "$(st_get "pak:$MAP:$plat")" = "$psha" ] && continue
-    case "$(basename "$ppath")" in *-*) ;; *) say "SKIP $MAP $plat: pak name has no dash"; continue;; esac
-    if [ ! -x "$HELPER" ]; then say "hold $MAP $plat pak (no $HELPER yet)"; continue; fi
-    if [ $DRY = 1 ]; then say "DRY pak  $MAP $plat <- $HOSTN:$ppath"; continue; fi
-    mkdir -p "$STAGE/paks/$plat"; rsync -a "$HOSTN:$ppath" "$STAGE/paks/$plat/" || { say "FAIL fetch $MAP $plat"; continue; }
-    f="$STAGE/paks/$plat/$(basename "$ppath")"
-    [ "$(shasum -a 256 "$f" | cut -d' ' -f1)" = "$psha" ] || { say "FAIL sha $MAP $plat"; continue; }
-    if "$HELPER" "$plat" "$f"; then st_set "pak:$MAP:$plat" "$psha"; n_pak=$((n_pak+1)); say "pak  $MAP $plat published"; rm -f "$f"; else say "FAIL publish $MAP $plat"; fi
+    plat=${e%%|*}; rest=${e#*|}; ppath=${rest%%|*}; psha=${rest#*|}; pn=$(basename "$ppath")
+    up_done=0; ar_done=0
+    [ "$(st_get "pak:$MAP:$plat")" = "$psha" ] && up_done=1
+    [ "$(st_get "archive:$MAP:$plat")" = "$psha" ] && ar_done=1
+    [ $up_done = 1 ] && [ $ar_done = 1 ] && continue
+    case "$pn" in *-*) ;; *) say "SKIP $MAP $plat: pak name has no dash"; continue;; esac
+    if [ ! -x "$HELPER" ]; then say "hold $MAP $plat pak (no $HELPER)"; continue; fi
+    if [ $DRY = 1 ]; then say "DRY pak  $MAP $plat <- $HOSTN:$ppath (upload=$((1-up_done)) archive=$((1-ar_done)) -> $ARCHIVE_HOST:$ARCHIVE_DIR/$plat/)"; continue; fi
+    mkdir -p "$STAGE/paks/$plat"; f="$STAGE/paks/$plat/$pn"
+    case "$HOSTN" in local|"") cp "$ppath" "$f";; *) rsync -a "$HOSTN:$ppath" "$f";; esac || { say "FAIL fetch $MAP $plat"; continue; }
+    [ "$(shasum -a 256 "$f" | cut -d' ' -f1)" = "$psha" ] || { say "FAIL sha $MAP $plat (record and file differ)"; continue; }
+    if [ $up_done = 0 ]; then
+      if "$HELPER" "$plat" "$f"; then st_set "pak:$MAP:$plat" "$psha"; n_pak=$((n_pak+1)); say "pak  $MAP $plat published"; else say "FAIL publish $MAP $plat"; continue; fi
+    fi
+    # master copy: only after the upload succeeded; SHA256SUMS keeps one line per file name
+    if rsync -a "$f" "$ARCHIVE_HOST:$ARCHIVE_DIR/$plat/$pn" && \
+       ssh -n "$ARCHIVE_HOST" "cd '$ARCHIVE_DIR/$plat' && [ \"\$(sha256sum '$pn' | cut -d' ' -f1)\" = '$psha' ] && { touch SHA256SUMS; grep -v '  $pn\$' SHA256SUMS > SHA256SUMS.tmp; echo '$psha  $pn' >> SHA256SUMS.tmp; sort -k2 SHA256SUMS.tmp > SHA256SUMS; rm -f SHA256SUMS.tmp; }"; then
+      st_set "archive:$MAP:$plat" "$psha"; n_arc=$((n_arc+1)); say "arch $MAP $plat -> $ARCHIVE_HOST:$ARCHIVE_DIR/$plat/"; rm -f "$f"
+    else say "FAIL archive $MAP $plat"; fi
   done
   # ---- bundle
   DIGEST=""
@@ -90,6 +101,12 @@ for f in sorted(glob.glob(os.path.join(recs, "*", "*.json"))):
     r = json.load(open(f)); m = r["map"]
     plats = {p: ("published" if state.get("pak:%s:%s" % (m, p)) == v["sha256"] else ("cooked" if v.get("pak") == "OK" else "failed"))
              for p, v in (r.get("paks") or {}).items()}
+    for p in plats:
+        if plats[p] == "published" and state.get("archive:%s:%s" % (m, p)) == r["paks"][p]["sha256"]: plats[p] = "published+archived"
+    if m in maps:      # second record for the same map (another build host / OS): merge platforms
+        maps[m]["platforms"].update(plats)
+        if plats and maps[m]["status"] == "converted": maps[m]["status"] = "cooked"
+        continue
     maps[m] = {"status": "failed" if r["status"] != "ready" else ("cooked" if plats else "converted"), "reason": r.get("reason"),
                "engine": r.get("engine"), "origin": r.get("origin"), "platforms": plats, "checks": r.get("checks"),
                "mapsrc_bundle": state.get("digest:" + m), "built_utc": r.get("built_utc")}
@@ -105,4 +122,4 @@ if [ $DRY = 0 ] && [ -d "$MAPSRC_REPO/.git" ]; then
     git -C "$MAPSRC_REPO" commit -q -m "mapsrc + 5.9 status: publish batch ($n_src maps)" && git -C "$MAPSRC_REPO" push -q origin mapsrc-59 && say "pushed mapsrc-59"
   fi
 fi
-say "done: paks=$n_pak bundles=$n_bun mapsrc=$n_src failed-records=$n_fail dry=$DRY"
+say "done: paks=$n_pak archived=$n_arc bundles=$n_bun mapsrc=$n_src failed-records=$n_fail dry=$DRY"
