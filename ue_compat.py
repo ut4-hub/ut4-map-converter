@@ -89,13 +89,9 @@ def static_mesh_lib():
     except Exception:
         return unreal.EditorStaticMeshLibrary
 
-def fix_zero_normals(sm):
-    """Converter-built meshes whose description never got normals end up with
-    ZERO-LENGTH vertex normals: they rasterise, but Lightmass shades with
-    N.L = 0 and bakes them black.  Detection reads the built render data (the
-    description has no normal getter in script); when most of a mesh's normals
-    are zero, every corner gets its triangle's face normal (engine convention:
-    (b-c) x (a-c)) and the mesh is rebuilt.  Returns corners fixed (0 = fine)."""
+def zero_normal_fraction(sm):
+    """Share of a mesh's vertex normals that are zero-length, read from the
+    built render data (the mesh description has no normal accessors in script)."""
     tot = zero = 0
     for sec in range(max(1, sm.get_num_sections(0))):
         try:
@@ -106,27 +102,44 @@ def fix_zero_normals(sm):
             tot += 1
             if n.x * n.x + n.y * n.y + n.z * n.z < 0.25:
                 zero += 1
-    if tot == 0 or zero * 2 < tot:
-        return 0
-    d = sm.get_static_mesh_description(0)
-    nt = d.get_triangle_count(); t = 0; seen = 0; fixed = 0
-    while seen < nt and t < nt * 4 + 16:
-        tid = unreal.TriangleID(t); t += 1
-        if not d.is_triangle_valid(tid):
-            continue
-        seen += 1
-        vis = list(d.get_triangle_vertex_instances(tid))
-        a, b, c = [d.get_vertex_position(d.get_vertex_instance_vertex(vi)) for vi in vis]
-        ux, uy, uz = b.x - c.x, b.y - c.y, b.z - c.z; vx, vy, vz = a.x - c.x, a.y - c.y, a.z - c.z
-        nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
-        ln = (nx * nx + ny * ny + nz * nz) ** 0.5
-        if ln < 1e-9:
-            continue
-        for vi in vis:
-            d.set_vertex_instance_normal(vi, unreal.Vector(nx / ln, ny / ln, nz / ln)); fixed += 1
-    if fixed:
-        sm.build_from_static_mesh_descriptions([d])
-    return fixed
+    return (zero / float(tot)) if tot else 0.0
+
+def clone_with_normals(sm, suffix="_N"):
+    """A mesh built with build_from_static_mesh_descriptions has ZERO-LENGTH
+    vertex normals (no script API sets them, and no rebuild of that asset
+    recomputes them): it rasterises, but Lightmass shades with N.L = 0 and
+    bakes it black.  The one route that works from script: copy its LOD into
+    a FRESH static mesh asset (set_lod_from_static_mesh), whose default build
+    settings recompute normals.  Returns the new mesh (same folder, name +
+    suffix) carrying the material slots, lightmap fields and the
+    complex-collision flags; the caller repoints components and saves."""
+    sms = static_mesh_lib()
+    path = sm.get_path_name().split(".")[0]; folder, name = path.rsplit("/", 1)
+    new_path = folder + "/" + name + suffix
+    if assets.does_asset_exist(new_path):
+        assets.delete_asset(new_path)
+    f = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name + suffix, folder, unreal.StaticMesh, None)
+    sms.set_lod_from_static_mesh(f, 0, sm, 0, True)
+    if zero_normal_fraction(f) > 0.01:
+        raise RuntimeError("clone still has zero normals")
+    try:
+        if len(f.static_materials) != len(sm.static_materials):
+            f.set_editor_property("static_materials", list(sm.static_materials))
+    except Exception:
+        pass
+    for k in ("light_map_coordinate_index", "light_map_resolution", "allow_cpu_access"):
+        try: f.set_editor_property(k, sm.get_editor_property(k))
+        except Exception: pass
+    try:
+        b0 = sm.get_editor_property("body_setup")
+        if f.get_editor_property("body_setup") is None:
+            f.set_editor_property("body_setup", unreal.BodySetup())
+        b1 = f.get_editor_property("body_setup")
+        for k in ("collision_trace_flag", "double_sided_geometry"):
+            b1.set_editor_property(k, b0.get_editor_property(k))
+    except Exception:
+        pass
+    return f
 
 def author_lightmap_uvs(sm, res, pad=2):
     """Give a converter-built static mesh a real lightmap UV channel (index 1).

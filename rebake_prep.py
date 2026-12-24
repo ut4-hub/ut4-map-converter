@@ -43,6 +43,7 @@ def res_for(mesh):
     return min(r, MAXRES)
 
 seen, fixed, kept, hidden, nouv, zeron = set(), 0, 0, 0, 0, 0
+REPLACED = {}   # old mesh path -> rebuilt mesh (see ue.clone_with_normals)
 lo = [1e18, 1e18, 1e18]; hi = [-1e18, -1e18, -1e18]; nb = 0
 for a in actors:
     for c in a.get_components_by_class(unreal.StaticMeshComponent):
@@ -68,16 +69,25 @@ for a in actors:
                     lo[i] = min(lo[i], lv); hi[i] = max(hi[i], hv)
                 nb += 1
         p = mesh.get_path_name()
+        if p in REPLACED:                       # another component of a mesh already rebuilt with normals
+            c.set_editor_property("static_mesh", REPLACED[p]); continue
         if p in seen or not p.startswith("/Game/RecoveredMaps/"):
             continue
         seen.add(p)
         try:
-            nfix = ue.fix_zero_normals(mesh)
-            if nfix:
-                zeron += 1; ue.assets.save_asset(p.split(".")[0], False)
-                m("normals %s: %d corners had zero-length normals -> face normals" % (p.rsplit(".", 1)[-1], nfix))
+            if ue.zero_normal_fraction(mesh) > 0.5:
+                if sms.get_simple_collision_count(mesh) or sms.get_convex_collision_count(mesh):
+                    m("NORMALS NOT REPAIRED %s: zero normals but the mesh carries simple collision (not copied by the clone)" % p)
+                else:
+                    f = ue.clone_with_normals(mesh)
+                    REPLACED[p] = f
+                    c.set_editor_property("static_mesh", f)
+                    ue.assets.save_asset(f.get_path_name().split(".")[0], False)
+                    zeron += 1
+                    m("normals %s: all vertex normals were zero -> rebuilt as %s (normals recomputed)" % (p.rsplit(".", 1)[-1], f.get_name()))
+                    mesh = f; p = f.get_path_name()
         except Exception as ex:
-            m("normal check failed %s %r" % (p, ex))
+            m("normal repair failed %s %r" % (p, ex))
         try:
             nuv = sms.get_num_uv_channels(mesh, 0)
             lci = mesh.get_editor_property("light_map_coordinate_index")
