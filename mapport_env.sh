@@ -27,6 +27,8 @@ export MAPPORT_UE_VERSION
 : "${MAPPORT_CPUS:=12}"
 : "${MAPPORT_WORKDIR:=$MAPPORT_WORK}"                    # name the audit/gate legs read
 export MAPPORT_WORKDIR
+# MAPPORT_DOCKER_EXTRA: host-wide extra `docker run` args (e.g. scratch mounts over
+# the engine tree's Saved/ dirs when the tree is shared and must stay untouched).
 export MAPPORT_UE MAPPORT_CONTENT MAPPORT_UEHOME MAPPORT_DATA MAPPORT_WORK \
        MAPPORT_RECOVERED MAPPORT_PAKS MAPPORT_EDITOR_IMAGE MAPPORT_MEM MAPPORT_CPUS
 
@@ -62,6 +64,6 @@ mapport_docker() {
     -v "$MAPPORT_DATA:$MAPPORT_DATA" \
     -v "$MAPPORT_UEHOME:/uehome" -w /ue -u "$(id -u):$(id -g)" -e HOME=/uehome \
     --env-file <(env | grep "^MAPPORT_" || true) \
-    ${MAPPORT_DOCKER_ARGS:-} \
+    ${MAPPORT_DOCKER_ARGS:-} ${MAPPORT_DOCKER_EXTRA:-} \
     "$MAPPORT_EDITOR_IMAGE" "$@"
 }
