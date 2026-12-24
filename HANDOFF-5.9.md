@@ -166,13 +166,23 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
 Ready: FR-Blackstone-UC, FR-Avast, FR-Aquarium, FR-Aycombohon, FR-AlphainSpain (ready record from before its mesh
 rebake; it is being re-judged without accept-dark). Publishing is the coordinator's loop.
 
-Manual queues running on node3 (`work-mapport/oracle/cal/go_*.sh`, logs `finish_<Map>.log`, one worker id each):
-- `go_mass.sh` (id 9): mesh rebakes FR-Canyon_MMT (done), FR-AlphainSpain, FR-Blackstone-UC, FR-Ashes01, FR-BrokenStreet,
-  FR-Aycombohon; then `go_mass2.sh`: FR-CanyonWIP4.
-- `go_bsp.sh` (id 6): collision recooks DM-Mik14b, DM-OrbitalDebris (done), FR-Blackstone real source (`FINISH FAILED
-  rc=0`, not looked at); then `go_castle.sh`: CTF-Castle with `MAPPORT_LIV_REPLACE=1`.
-- `go_reloc.sh` (id 5): FR-8-Ball-v02 `lights,...` to prove the relocation rerun after the faithful restore.
-- Worker 8 (`batch59_worker.sh 8`, `$B/list_w8.txt`): FR-andAction, FR-Basilica-v2 rebuilds; workers 1 and 2: the list.
+Running at hand-off (leave them running; all on node3 unless noted, base dir `/mnt/nvme/ut4/mapport`, `B=work-mapport/batch59`,
+`O=work-mapport/oracle/cal`):
+
+| Queue | What | See progress | Stop |
+|---|---|---|---|
+| batch workers 1, 2 | `batch59_worker.sh 1|2` over `$B/list.txt` | `tail $B/results.tsv`; per map `$B/logs/<Map>.log`; `ls $B/claims` | `touch BATCH_STOP` (each finishes its map) |
+| worker 8 | `batch59_worker.sh 8` over `$B/list_w8.txt` (FR-andAction, FR-Basilica-v2 rebuilds) | same files; `$B/worker8.out` | same `BATCH_STOP` |
+| `go_mass.sh` (worker id 9) | mesh rebakes, in order: FR-Canyon_MMT (done), FR-AlphainSpain (running), FR-Blackstone-UC, FR-Ashes01, FR-BrokenStreet, FR-Aycombohon | `$O/finish_<Map>.log` (ends `FINISH OK|FAILED`); `$O/go_mass.status` appears at the end | `kill $(pgrep -f "go_mas[s].sh")`; the map in progress finishes unless you also kill its `finish_map2.sh` PID |
+| `go_mass2.sh` (id 9) | waits for `go_mass.sh`, then FR-CanyonWIP4 mesh rebake | `$O/finish_FR-CanyonWIP4.log` | `kill $(pgrep -f "go_mass[2].sh")` |
+| `go_reloc.sh` (id 5) | FR-8-Ball-v02 from the lights step (relocation proof) | `$O/finish_FR-8-Ball-v02.log`; `work-mapport/FR-8-Ball-v02_reloc2.txt` should show `repointed: ... override=N` with N > 0; then the check result | kill its `finish_map2.sh` PID |
+| check loop (node2) | `batch59_check.sh` in `/mnt/nvme/ut4/mapport/batch59check` | `tail results.tsv`, `check.out` | `touch CHECK_STOP` |
+
+Finished manual queues: `go_liv`, `go_liv2` (found sources, importance volume), `go_bsp` (collision recooks of DM-Mik14b,
+DM-OrbitalDebris; real-source FR-Blackstone ended `FINISH FAILED rc=0`, not looked at), `go_castle` (CTF-Castle with
+`MAPPORT_LIV_REPLACE=1`: read `$O/finish_CTF-Castle.log` for its importance radius).  Each `finish_map2.sh` run takes the
+shared bake lock only for Lightmass; a stopped run leaves the map's record as it was before (pending "built; awaiting the
+client check" is written only on success).  Killing by pattern over ssh: use bracket patterns as above, or PIDs.
 Found sources (CTF-Castle, DM-Mik14b, DM-EKPlayground, DM-OrbitalDebris) are NOT in the check loop: view them by hand
 (`verify59/viewone.sh`) and write their records with `--origin uncooked-source --mapsrc mapsrc-src/<Map>`.
 
