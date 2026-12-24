@@ -167,7 +167,9 @@ for PLAT in ${PLATFORMS//,/ }; do
     STEM="$MAP-Recovered"                       # validator chops the pak name at its LAST dash
     PAK="$OUT/$STEM-${PLAT}NoEditor.pak"
     RSP="$W/${MAP}-rebake-$PLAT.rsp"
-    python3 "$W/mac_make_paklist.py" "$MAP" "$W/${MAP}-closure.txt" "${MAPPORT_BASEPAK_LIST:-$W/basepak-mac.list}" "$ROOT" "$RSP" | tee -a "$ST"
+    BASELIST="${MAPPORT_BASEPAK_LIST:-$W/basepak-mac.list}"
+    say "  base pak list: $BASELIST ($(wc -l < "$BASELIST" 2>/dev/null || echo MISSING) files; must match the target client, see tools/basepak_list.sh)"
+    python3 "$W/mac_make_paklist.py" "$MAP" "$W/${MAP}-closure.txt" "$BASELIST" "$ROOT" "$RSP" | tee -a "$ST"
     for f in "$ROOT/UnrealTournament/Content/RecoveredMaps/${MAP}_BuiltData".*; do
       [ -e "$f" ] && ! grep -qF "\"$f\"" "$RSP" && echo "\"$f\" \"../../../${f#$ROOT/}\"" >> "$RSP"
     done
