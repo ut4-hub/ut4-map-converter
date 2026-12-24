@@ -125,6 +125,18 @@ def main():
            "map_url": "/Game/RecoveredMaps/%s" % m["name"],
            "pak": {"path": a.pak, "engine": a.engine, "platform": a.platform} if a.pak else None,
            "console": "BugItGo x y z pitch yaw roll", "viewpoints": out[:10]}
+    # hand-added viewpoints survive a regeneration: any existing viewpoint whose kind this script does not generate
+    # (e.g. "interior_light", "manual") is carried over, placed before the overview
+    GENERATED = ("player_start", "objective", "intro_camera", "map_camera", "overview")
+    try:
+        old = json.load(open(a.out)); old = old.get("viewpoints", old) if isinstance(old, dict) else old
+        keep = [v for v in old if isinstance(v, dict) and v.get("kind") not in GENERATED and v.get("loc")]
+    except Exception:
+        keep = []
+    if keep:
+        names = {v["name"] for v in doc["viewpoints"]}; keep = [v for v in keep if v.get("name") not in names]
+        k = next((i for i, v in enumerate(doc["viewpoints"]) if v["kind"] == "overview"), len(doc["viewpoints"]))
+        doc["viewpoints"][k:k] = keep
     json.dump(doc, open(a.out, "w"), indent=1)
     print("viewpoints %s: %d (%s)" % (m["name"], len(doc["viewpoints"]), ", ".join(v["name"] for v in doc["viewpoints"])))
 
