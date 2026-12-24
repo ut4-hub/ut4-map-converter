@@ -15,7 +15,7 @@ def sha(p):
         for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
     return h.hexdigest()
 ap = argparse.ArgumentParser(); ap.add_argument("map"); ap.add_argument("--mapsrc"); ap.add_argument("--host")
-ap.add_argument("--origin", default="mapsrc"); ap.add_argument("--fail"); ap.add_argument("--pak", action="append", default=[], help="extra pak path (e.g. a Windows/Mac pak in a hand-off dir); platform from its name"); ap.add_argument("--base-sha", dest="base_sha", help="sha256 of the base-pak list a --pak was built against"); ap.add_argument("--suffix", default="", help="record name suffix, e.g. .mac, so several hosts can each write one record per map"); a = ap.parse_args()
+ap.add_argument("--origin", default="mapsrc"); ap.add_argument("--fail"); ap.add_argument("--hold", help="not drainable YET (status pending): awaiting a check or a decision; --fail is for real failures"); ap.add_argument("--checked", default="", help="comma list of platforms whose pak was run in a client (linux,mac,win)"); ap.add_argument("--pak", action="append", default=[], help="extra pak path (e.g. a Windows/Mac pak in a hand-off dir); platform from its name"); ap.add_argument("--base-sha", dest="base_sha", help="sha256 of the base-pak list a --pak was built against"); ap.add_argument("--suffix", default="", help="record name suffix, e.g. .mac, so several hosts can each write one record per map"); a = ap.parse_args()
 ENG_ENV = os.environ.get("MAPPORT_UE_VERSION", "")
 _D = os.environ.get("MAPPORT_DATA", "/mnt/vms")
 W = os.environ.get("MAPPORT_WORK", os.path.join(_D, "work-mapport")); REC = os.environ.get("MAPPORT_RECOVERED", os.path.join(_D, "recovered"))
@@ -66,8 +66,12 @@ if a.mapsrc and os.path.isdir(os.path.join(a.mapsrc, "mapsrc")):
         rec["utcc_url"] = pv.get("source_url"); rec["author"] = pv.get("author"); rec["roundtrip_lossless"] = (pv.get("audit") or {}).get("roundtrip_lossless")
     except Exception as ex:
         rec["bundle_error"] = str(ex)
+_chk = set(x for x in a.checked.split(",") if x)
+for _p, _v in rec["paks"].items(): _v["client_checked"] = _p in _chk
 if a.fail:
     rec["status"] = "failed"; rec["reason"] = a.fail; rec["paks"] = {}
+elif a.hold:
+    rec["status"] = "pending"; rec["reason"] = a.hold
 elif a.pak and not rec["paks"]:
     rec["status"] = "failed"; rec["reason"] = "--pak given but no usable <Map>-...-(Linux|Windows|Mac)NoEditor.pak"
 elif not rec["paks"] and not rec["mapsrc"]:

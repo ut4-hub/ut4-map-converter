@@ -8,6 +8,7 @@
 #   bundle  -> oras push <ref> (ghcr.io/ut4-hub/mapsrc:<map>-v1); digest recorded in bundle.json
 #   mapsrc  -> <Gametype>/<Map>/mapsrc in ut4-map-sources, branch mapsrc-59, pushed (no PR/merge here)
 #   status  -> docs/data/status-59.json regenerated from every record seen
+# Record status: ready = publish; pending = held for a check or decision (shown as pending); failed = a real failure.
 # Idempotent: $STATE (default ~/.ut4-publish-59.json) remembers pak/bundle sha256 and mapsrc
 # commits already published; reruns skip them.  Failed records are never published, only recorded.
 # Env: UT4_INSTALL (clone with scripts/publish-map-pak.sh), MAPSRC_REPO (ut4-map-sources clone),
@@ -39,7 +40,7 @@ base_sha() {
   [ -s "$f" ] && shasum -a 256 "$f" | cut -d' ' -f1
 }
 rm -f "$STAGE"/basepak-*.tried
-n_hold=0; n_pak=0; n_arc=0; n_bun=0; n_src=0; n_fail=0
+n_pend=0; n_hold=0; n_pak=0; n_arc=0; n_bun=0; n_src=0; n_fail=0
 for rec in "$STAGE"/records/*/*.json; do
   [ -f "$rec" ] || continue
   eval "$(python3 - "$rec" <<'PY'
@@ -53,6 +54,7 @@ print("PAKS=%s" % q(" ".join("%s|%s|%s|%s" % (k, v["path"], v["sha256"], v.get("
 PY
 )"
   [ -n "$ONLY" ] && case "$ONLY" in *",$MAP,"*) ;; *) continue;; esac
+  if [ "$STATUS" = pending ]; then n_pend=$((n_pend+1)); continue; fi      # held: recorded in status-59 as pending, never published
   if [ "$STATUS" != ready ]; then n_fail=$((n_fail+1)); continue; fi
   # ---- paks: fetch -> verify sha -> GitHub (helper) -> master archive on $ARCHIVE_HOST -> SHA256SUMS
   for e in $PAKS; do
@@ -134,11 +136,14 @@ for f in sorted(glob.glob(os.path.join(recs, "*", "*.json"))):
              for p, v in (r.get("paks") or {}).items()}
     for p in plats:
         if plats[p] == "published" and state.get("archive:%s:%s" % (m, p)) == r["paks"][p]["sha256"]: plats[p] = "published+archived"
+    for p in list(plats):
+        if plats[p].startswith("published") and not r["paks"][p].get("client_checked", False): plats[p] += " (not client-tested)"
     if m in maps:      # second record for the same map (another build host / OS): merge platforms
         maps[m]["platforms"].update(plats)
         if plats and maps[m]["status"] == "converted": maps[m]["status"] = "cooked"
         continue
-    maps[m] = {"status": "failed" if r["status"] != "ready" else ("cooked" if plats else "converted"), "reason": r.get("reason"),
+    st = r["status"]
+    maps[m] = {"status": {"ready": ("cooked" if plats else "converted"), "pending": "pending"}.get(st, "failed"), "reason": r.get("reason"),
                "engine": r.get("engine"), "origin": r.get("origin"), "platforms": plats, "checks": r.get("checks"),
                "mapsrc_bundle": state.get("digest:" + m), "built_utc": r.get("built_utc")}
 # every map whose mapsrc is already in the sources repo is "converted" (map code exists), whether or not a 5.9 build record does
@@ -150,7 +155,7 @@ for mj in sorted(glob.glob(os.path.join(repo, "*", "*", "mapsrc", "map.json"))):
         maps[name] = {"status": "converted", "reason": None, "engine": None, "origin": "mapsrc", "platforms": {}, "checks": None,
                       "mapsrc_bundle": state.get("digest:" + name), "built_utc": None}
 doc = {"generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "engine": "5.9",
-       "counts": {s: sum(1 for v in maps.values() if v["status"] == s) for s in ("converted", "cooked", "failed")}, "maps": maps}
+       "counts": {s: sum(1 for v in maps.values() if v["status"] == s) for s in ("converted", "cooked", "pending", "failed")}, "maps": maps}
 print("status-59: %s" % doc["counts"])
 if not dry and os.path.isdir(os.path.dirname(out)):
     json.dump(doc, open(out, "w"), indent=1, sort_keys=True); open(out, "a").write("\n")
@@ -161,4 +166,4 @@ if [ $DRY = 0 ] && [ -d "$MAPSRC_REPO/.git" ]; then
     git -C "$MAPSRC_REPO" commit -q -m "mapsrc + 5.9 status: publish batch ($n_src maps)" && git -C "$MAPSRC_REPO" push -q origin mapsrc-59 && say "pushed mapsrc-59"
   fi
 fi
-say "done: held/refused=$n_hold paks=$n_pak archived=$n_arc bundles=$n_bun mapsrc=$n_src failed-records=$n_fail dry=$DRY"
+say "done: held/refused=$n_hold paks=$n_pak archived=$n_arc bundles=$n_bun mapsrc=$n_src pending-records=$n_pend failed-records=$n_fail dry=$DRY"
