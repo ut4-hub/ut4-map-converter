@@ -83,6 +83,13 @@ PY
   done
   # ---- bundle
   DIGEST=""
+  if [ -n "$BPATH" ] && ! [[ "$BREF" =~ ^ghcr\.io/ut4-hub/mapsrc:[a-z0-9][a-z0-9._-]*-v[0-9]+$ ]]; then
+    say "REFUSE bundle $MAP: ref '$BREF' is not a tag of the one mapsrc package (ghcr.io/ut4-hub/mapsrc:<tag>-vN)"; n_hold=$((n_hold+1)); BPATH=""; MSRC=""
+  fi
+  if [ -n "$BPATH" ] && [ "$(st_get "bundle:$MAP")" != "$BSHA" ] && grep -rqs "\"sha256\": \"$BSHA\"" "$MAPSRC_REPO"/*/"$MAP"/mapsrc/bundle.json 2>/dev/null \
+     && grep -qs '"published": true' "$MAPSRC_REPO"/*/"$MAP"/mapsrc/bundle.json 2>/dev/null; then
+    say "bundle $MAP already published for these bytes (per the sources repo)"; [ $DRY = 1 ] || st_set "bundle:$MAP" "$BSHA"
+  fi
   if [ -n "$BPATH" ] && [ "$(st_get "bundle:$MAP")" != "$BSHA" ]; then
     if [ $DRY = 1 ]; then say "DRY bundle $MAP -> $BREF"; else
       mkdir -p "$STAGE/bundles"; rsync -a "$HOSTN:$BPATH" "$STAGE/bundles/" && f="$STAGE/bundles/$(basename "$BPATH")" && \
@@ -102,6 +109,15 @@ PY
 import json, sys
 b = json.load(open(sys.argv[1])); b["oci"]["digest"] = sys.argv[2]; b["oci"]["published"] = True
 json.dump(b, open(sys.argv[1], "w"), sort_keys=True, ensure_ascii=False, indent=1); open(sys.argv[1], "a").write("\n")
+PY
+      # a bundle already published for these exact bytes keeps its recorded digest
+      [ -f "$MAPSRC_REPO/$gt/$MAP/mapsrc/bundle.json" ] && python3 - "$MAPSRC_REPO/$gt/$MAP/mapsrc/bundle.json" "$tmp/bundle.json" <<'PY'
+import json, sys
+old = json.load(open(sys.argv[1])); new = json.load(open(sys.argv[2]))
+if old.get("sha256") == new.get("sha256") and (old.get("oci") or {}).get("digest") and not (new.get("oci") or {}).get("digest") \
+   and old["oci"].get("ref") == new["oci"].get("ref"):
+    new["oci"] = old["oci"]
+    json.dump(new, open(sys.argv[2], "w"), sort_keys=True, ensure_ascii=False, indent=1); open(sys.argv[2], "a").write("\n")
 PY
       mkdir -p "$MAPSRC_REPO/$gt/$MAP"; rm -rf "$MAPSRC_REPO/$gt/$MAP/mapsrc"; cp -R "$tmp" "$MAPSRC_REPO/$gt/$MAP/mapsrc"; n_src=$((n_src+1))
     fi
@@ -125,6 +141,14 @@ for f in sorted(glob.glob(os.path.join(recs, "*", "*.json"))):
     maps[m] = {"status": "failed" if r["status"] != "ready" else ("cooked" if plats else "converted"), "reason": r.get("reason"),
                "engine": r.get("engine"), "origin": r.get("origin"), "platforms": plats, "checks": r.get("checks"),
                "mapsrc_bundle": state.get("digest:" + m), "built_utc": r.get("built_utc")}
+# every map whose mapsrc is already in the sources repo is "converted" (map code exists), whether or not a 5.9 build record does
+repo = os.path.dirname(os.path.dirname(os.path.dirname(out)))
+for mj in sorted(glob.glob(os.path.join(repo, "*", "*", "mapsrc", "map.json"))):
+    try: name = json.load(open(mj)).get("name") or os.path.basename(os.path.dirname(os.path.dirname(mj)))
+    except Exception: continue
+    if name not in maps:
+        maps[name] = {"status": "converted", "reason": None, "engine": None, "origin": "mapsrc", "platforms": {}, "checks": None,
+                      "mapsrc_bundle": state.get("digest:" + name), "built_utc": None}
 doc = {"generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "engine": "5.9",
        "counts": {s: sum(1 for v in maps.values() if v["status"] == s) for s in ("converted", "cooked", "failed")}, "maps": maps}
 print("status-59: %s" % doc["counts"])

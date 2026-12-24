@@ -50,7 +50,16 @@ if os.path.exists(vp): rec["viewpoints"] = vp
 if a.mapsrc and os.path.isdir(os.path.join(a.mapsrc, "mapsrc")):
     rec["mapsrc"] = os.path.join(os.path.abspath(a.mapsrc), "mapsrc")
     try:
-        b = json.load(open(os.path.join(a.mapsrc, "mapsrc", "bundle.json")))
+        bj = os.path.join(a.mapsrc, "mapsrc", "bundle.json")
+        b = json.load(open(bj))
+        # ONE package, per-map tags (MAPSRC-v1.md): ghcr.io/ut4-hub/mapsrc:<tag>.  The ref is
+        # derived from the map name here, never trusted from an old export: early exports wrote
+        # a per-map package (ghcr.io/ut4-hub/mapsrc/<map>:v1), which GitHub would create private.
+        want = "ghcr.io/ut4-hub/mapsrc:" + re.sub(r"[^a-z0-9._-]+", "-", M.lower()) + "-v%d" % int(b.get("mapsrc_version") or 1)
+        if b["oci"].get("ref") != want:
+            print("fixing stale bundle ref %s -> %s" % (b["oci"].get("ref"), want))
+            b["oci"] = {"ref": want, "digest": None, "published": False}
+            json.dump(b, open(bj, "w"), sort_keys=True, ensure_ascii=False, indent=1); open(bj, "a").write("\n")
         t = os.path.join(os.path.abspath(a.mapsrc), b["file"])
         rec["bundle"] = {"path": t if os.path.exists(t) else None, "sha256": b["sha256"], "ref": b["oci"]["ref"], "published": bool(b["oci"].get("published"))}
         pv = json.load(open(os.path.join(a.mapsrc, "mapsrc", "provenance.json")))
