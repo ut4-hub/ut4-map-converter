@@ -81,6 +81,10 @@ if has bake; then
   say "=== [3/7] LIGHTING: CPU Lightmass ($QUALITY) + reflection captures"
   t0=$(date +%s)
   rm -f "$BUILT"
+  # -filemapcachesize=0: on 5.9 the commandlet could not move the freshly written
+  # <Map>_BuiltData temp file from Saved/ into Content/ ("MoveFile was unable to
+  # move ... Error Code 2"): the Unix file layer's case-insensitive path cache
+  # did not see the temp file.  Disabling that cache for the bake avoids it.
   # The editor talks to UnrealLightmass over UDP messaging (Swarm), and the
   # Swarm layer first checks that it can join the 230.0.0.1 multicast group.
   # That needs an interface with a multicast route: it fails with --network
@@ -93,7 +97,7 @@ if has bake; then
     ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
     -run=ResavePackages -buildlighting -buildreflectioncaptures -AllowCommandletRendering -RenderOffscreen \
     -Quality="$QUALITY" -MAP="$MAP" -Messaging -UDPMESSAGING_TRANSPORT_UNICAST=127.0.0.1:16665 \
-    -unattended -onethread -stdout -NoLogTimes $RHI_ARGS $MAPPORT_DDC_ARGS > "$W/${MAP}_lightmass.log" 2>&1
+    -unattended -onethread -stdout -NoLogTimes -filemapcachesize=0 $RHI_ARGS $MAPPORT_DDC_ARGS > "$W/${MAP}_lightmass.log" 2>&1
   rc=$?
   lm=$(grep -aE "Lightmass on .*total" "$W/${MAP}_lightmass.log" | tail -1 | cut -c1-200)
   if [ -f "$BUILT" ] && [ "$(stat -c %Y "$BUILT")" -ge "$t0" ] && [ -n "$lm" ]; then
