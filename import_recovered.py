@@ -283,15 +283,30 @@ def master_kind(props):
     if bm in ("BLEND_Translucent", "BLEND_Modulate", "BLEND_AlphaComposite"): return "unlit_translucent" if unlit else "translucent"
     return "unlit" if unlit else "pbr"
 
+def master_usage(mat):
+    """A stand-in sits on lightmapped meshes and instanced meshes: without the usage flag the game falls back to the
+    default material ("missing usage flag StaticLighting": FR-Ashes01's sky stayed a grid).  -> True when changed"""
+    ch = False
+    for f in ("used_with_static_lighting", "used_with_instanced_static_meshes"):
+        try:
+            if not mat.get_editor_property(f):
+                mat.set_editor_property(f, True); ch = True
+        except Exception as ex:
+            m("  usage flag %s not set: %r" % (f, ex))
+    return ch
+
 def ensure_master(kind):
     path = MASTERS[kind]
     if kind == "pbr":
         return ensure_pbr_parent()
     if exists(path):
-        return unreal.load_asset(path)
+        mat = unreal.load_asset(path)
+        if master_usage(mat): ue.assets.save_asset(path)
+        return mat
     d, name = split(path)
     mel = unreal.MaterialEditingLibrary; MP = unreal.MaterialProperty
     mat = at.create_asset(name, d, unreal.Material, unreal.MaterialFactoryNew())
+    master_usage(mat)
     base = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -800, -250)
     base.set_editor_property("parameter_name", "BaseColor")
     wt = unreal.load_asset("/Engine/EngineResources/WhiteSquareTexture")
