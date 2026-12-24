@@ -95,7 +95,7 @@ for a in actors:
         # 240 "wrapping UVs" warnings and black walls).  Zero normals are the signature; stock meshes have none.
         if not p.startswith("/Game/RecoveredMaps/"):
             try:
-                if c.mobility != unreal.ComponentMobility.STATIC or ue.zero_normal_fraction(mesh) <= 0.5:
+                if ue.zero_normal_fraction(mesh) <= 0.5:      # movable components too: zero normals are black under dynamic light as well
                     continue
             except Exception:
                 continue
@@ -186,7 +186,7 @@ for a in ue.actors().get_all_level_actors():
         mm = c.static_mesh
         if not mm: continue
         pp = mm.get_path_name()
-        if pp in _seen2 or c.mobility != unreal.ComponentMobility.STATIC: continue
+        if pp in _seen2: continue
         _seen2.add(pp)
         try:
             if not (c.is_visible() and not c.get_editor_property("hidden_in_game")): continue
