@@ -22,6 +22,7 @@ vol() {   # vol <name> <export path>
 }
 vol "$RL_VOL_UE" "$RL_NFS_UE"
 [ "$RL_CONTENT_MODE" != nfs ] || vol "$RL_VOL_CONTENT" "$RL_NFS_CONTENT"
+[ -z "${RL_NFS_DDC:-}" ] || vol "$RL_VOL_DDC" "$RL_NFS_DDC"
 docker image inspect "$RL_IMAGE" >/dev/null 2>&1 || { say "FAIL image $RL_IMAGE is not loaded"; bad=1; }
 for f in "$RL_BASE/ue-stub/Engine/Build/Build.version" "$RL_BASE/ue-stub/Default.uprojectdirs" "$RL_CONTENT_DIR/.rootless-content-complete" \
          "$RL_S/Bin/UnrealLightmass" "$RL_S/Bin/libembree4.so.4" "$RL_S/Bin/libtbb.so.12" "$RL_S/Bin/AgentInterface.dll" \
@@ -35,11 +36,12 @@ if [ $bad = 0 ]; then
   out=$(timeout 90 docker run --rm --name "$RL_PREFIX-preflight" --network none $(rl_limits) -u "$(id -u):$(id -g)" \
         --mount "type=volume,src=$RL_VOL_UE,dst=/ue/Engine,volume-subpath=Engine,readonly" \
         --mount "type=volume,src=$RL_VOL_UE,dst=/ue/UnrealTournament,volume-subpath=UnrealTournament,readonly" \
-        $([ "$RL_CONTENT_MODE" = nfs ] && echo "-v $RL_VOL_CONTENT:/c:ro") \
-        --entrypoint sh "$RL_IMAGE" -c 'test -f /ue/Engine/Build/Build.version && test -x /ue/UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd && echo TREE-OK; touch /ue/Engine/.rootless-wtest 2>/dev/null && echo WRITABLE; [ ! -d /c ] || { ls /c/RestrictedAssets >/dev/null 2>&1 && echo CONTENT-OK; touch /c/.rootless-wtest 2>/dev/null && echo WRITABLE; }' 2>&1)
+        $([ "$RL_CONTENT_MODE" = nfs ] && echo "-v $RL_VOL_CONTENT:/c:ro") ${RL_NFS_DDC:+-v "$RL_VOL_DDC:/d:ro"} \
+        --entrypoint sh "$RL_IMAGE" -c 'test -f /ue/Engine/Build/Build.version && test -x /ue/UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd && echo TREE-OK; touch /ue/Engine/.rootless-wtest 2>/dev/null && echo WRITABLE; [ ! -d /c ] || { ls /c/RestrictedAssets >/dev/null 2>&1 && echo CONTENT-OK; touch /c/.rootless-wtest 2>/dev/null && echo WRITABLE; }; [ ! -d /d ] || { test -d /d/Buckets && echo DDC-OK; touch /d/Buckets/.rootless-wtest 2>/dev/null && echo WRITABLE; }' 2>&1)
   case "$out" in *TREE-OK*) ;; *) say "FAIL engine tree not readable through $RL_VOL_UE: $(echo "$out" | tail -2 | tr '\n' ' ')"; bad=1;; esac
   [ "$RL_CONTENT_MODE" != nfs ] || case "$out" in *CONTENT-OK*) ;; *) say "FAIL content tree not readable through $RL_VOL_CONTENT"; bad=1;; esac
-  case "$out" in *WRITABLE*) say "FAIL engine tree is WRITABLE through $RL_VOL_UE"; bad=1;; esac
+  [ -z "${RL_NFS_DDC:-}" ] || case "$out" in *DDC-OK*) ;; *) say "FAIL shared DDC not readable through $RL_VOL_DDC"; bad=1;; esac
+  case "$out" in *WRITABLE*) say "FAIL a read-only NFS volume is WRITABLE"; bad=1;; esac
 fi
 free_g=$(df -BG --output=avail "$RL_BASE" | tail -1 | tr -dc 0-9)
 [ "${free_g:-0}" -ge "${RL_MIN_FREE_G:-15}" ] || { say "FAIL only ${free_g}G free under $RL_BASE (need ${RL_MIN_FREE_G:-15}G)"; bad=1; }

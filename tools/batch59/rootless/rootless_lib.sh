@@ -12,7 +12,7 @@ RL_S="$RL_BASE/ue59-scratch"          # local copies of the engine dirs the edit
 RL_CONTENT_MODE="${RL_CONTENT_MODE:-copy}"   # copy = local copy of the content tree; nfs = content read-only over NFS, only RecoveredMaps/ local
 RL_CONTENT_DIR="${RL_CONTENT_DIR:-$RL_BASE/Content}"; RL_HOSTENV="${RL_HOSTENV:-mapport_host.env}"
 RL_STATE="$RL_BASE/state"             # before/after lists, created-object lists, pids
-RL_VOL_UE="$RL_PREFIX-ue59"; RL_VOL_CONTENT="$RL_PREFIX-content"
+RL_VOL_UE="$RL_PREFIX-ue59"; RL_VOL_CONTENT="$RL_PREFIX-content"; RL_VOL_DDC="$RL_PREFIX-ddc"
 # rl_limits: the docker limits every helper container of ours runs under
 rl_limits() { echo "--memory ${RL_MEM:-12g} --memory-swap ${RL_MEM:-12g} --cpus ${RL_CPUS:-8} --cpu-shares ${RL_CPU_SHARES:-256} --oom-score-adj 1000"; }
 # rl_containers: names of this worker's running containers (exact names; suffix -w<id> or prefix <prefix>-)

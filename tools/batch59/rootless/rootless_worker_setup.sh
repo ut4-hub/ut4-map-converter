@@ -97,6 +97,19 @@ fi
 # DDC: a LOCAL store at the wrappers' shared-DDC knob (same cache graph and arguments on every leg as on the batch
 # hosts); it starts cold and persists across maps.  Nothing is written to any other host's cache.
 mkdir -p "$RL_BASE/ddc-local"; : > "$RL_BASE/ddc-local/.ut4-ddc"
+# RL_NFS_DDC (optional): the batch's shared DDC, READ-ONLY.  A cold store is not workable (nixtop: 18 min of global shader
+# compiles in the bake, and a cook that had not finished after 47 min; with the shared store both take minutes).
+# The store's data dirs (Buckets, Content) are mounted from the NFS volume over the local store dir by volume-subpath:
+# reads hit the shared store, nothing can be written to it, new results stay in the editor's own local cache (uehome).
+ddc_mounts=""
+if [ -n "${RL_NFS_DDC:-}" ]; then
+  mkvol "$RL_VOL_DDC" "$RL_NFS_DDC"
+  for d in Buckets Content; do
+    if [ -n "$(ls -A "$RL_BASE/ddc-local/$d" 2>/dev/null)" ]; then mkdir -p "$RL_BASE/ddc-local.cold"; mv "$RL_BASE/ddc-local/$d" "$RL_BASE/ddc-local.cold/$d"; fi
+    mkdir -p "$RL_BASE/ddc-local/$d"
+    ddc_mounts="$ddc_mounts --mount type=volume,src=$RL_VOL_DDC,dst=$RL_BASE/ddc-local/$d,volume-subpath=$d,readonly"
+  done
+fi
 cat > "$RL_BASE/$RL_HOSTENV.new" <<ENV
 # rootless worker host configuration (UE 5.9), written by rootless_worker_setup.sh $(rl_now): \`. mapport_host.env\`
 # Engine tree: READ-ONLY NFS docker volume $RL_VOL_UE (Engine/ and UnrealTournament/ mounted by sub-path); MAPPORT_UE is a
@@ -111,7 +124,7 @@ export MAPPORT_WORKER_ID=$RL_WORKER_ID
 export MAPPORT_REBAKE_GPU=${RL_REBAKE_GPU:-none}
 export PATH=$RL_BASE/bin:\$PATH
 export ZLIBNG_PATH=$RL_BASE/work-mapport/libz-ng.so
-export MAPPORT_DOCKER_EXTRA="--cpu-shares ${RL_CPU_SHARES:-256} --mount type=volume,src=$RL_VOL_UE,dst=/ue/Engine,volume-subpath=Engine,readonly --mount type=volume,src=$RL_VOL_UE,dst=/ue/UnrealTournament,volume-subpath=UnrealTournament,readonly -v $S/ProjSaved:/ue/UnrealTournament/Saved -v $S/EngSaved:/ue/Engine/Saved -v $S/Int:/ue/UnrealTournament/Intermediate -v $S/Bin:/ue/Engine/Binaries/Linux -v $S/Prog:/ue/Engine/Programs -v $S/Ddc:/ue/UnrealTournament/DerivedDataCache -v $S/Udp:/ue/Engine/Plugins/Messaging/UdpMessaging$content_mounts"
+export MAPPORT_DOCKER_EXTRA="--cpu-shares ${RL_CPU_SHARES:-256} --mount type=volume,src=$RL_VOL_UE,dst=/ue/Engine,volume-subpath=Engine,readonly --mount type=volume,src=$RL_VOL_UE,dst=/ue/UnrealTournament,volume-subpath=UnrealTournament,readonly -v $S/ProjSaved:/ue/UnrealTournament/Saved -v $S/EngSaved:/ue/Engine/Saved -v $S/Int:/ue/UnrealTournament/Intermediate -v $S/Bin:/ue/Engine/Binaries/Linux -v $S/Prog:/ue/Engine/Programs -v $S/Ddc:/ue/UnrealTournament/DerivedDataCache -v $S/Udp:/ue/Engine/Plugins/Messaging/UdpMessaging$content_mounts$ddc_mounts"
 export MAPPORT_EDITOR_ARGS="-EnablePlugins=PythonScriptPlugin,EditorScriptingUtilities,GPULightmass"
 export MAPPORT_DDC=$RL_BASE/ddc-local
 export MAPPORT_BASEPAK_LIST=$RL_BASE/work-mapport/basepak-linux.txt
