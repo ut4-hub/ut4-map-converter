@@ -1,0 +1,394 @@
+{
+  "name": "M_Chill_Ice_MASTER_JM2",
+  "target": "/Game/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2",
+  "type": "Material",
+  "textureRefs": [
+    "/Game/RestrictedAssets/Environments/Chill/ProtoType/Textures/T_Cave_Ice_Noise_D.T_Cave_Ice_Noise_D",
+    "/Game/RestrictedAssets/Environments/Chill/ProtoType/Textures/T_Chill_Ice1_N.T_Chill_Ice1_N",
+    "/Game/RestrictedAssets/Environments/Chill/ProtoType/Textures/T_Environment_Materials_Wet_FluidNormal02.T_Environment_Materials_Wet_FluidNormal02",
+    "/Game/RestrictedAssets/Environments/Chill/ProtoType/Textures/T_Ice_A.T_Ice_A"
+  ],
+  "properties": {
+    "Type": "Material",
+    "Name": "M_Chill_Ice_MASTER_JM2",
+    "Class": "UScriptClass'Material'",
+    "Properties": {
+      "PhysMaterial": {
+        "ObjectName": "PhysicalMaterial'PhysMat_Ice'",
+        "ObjectPath": "UnrealTournament/Content/RestrictedAssets/PhysicalMaterials/PhysMat_Ice.0"
+      },
+      "BaseColor": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionMultiply_87",
+        "UseConstant": false,
+        "Constant": {
+          "B": 128,
+          "G": 128,
+          "R": 128,
+          "A": 255,
+          "Hex": "808080"
+        }
+      },
+      "Metallic": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionScalarParameter_161",
+        "UseConstant": false,
+        "Constant": 0.0
+      },
+      "Specular": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionScalarParameter_148",
+        "UseConstant": false,
+        "Constant": 0.5
+      },
+      "Roughness": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionLinearInterpolate_16",
+        "UseConstant": false,
+        "Constant": 0.5
+      },
+      "Normal": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionMaterialFunctionCall_28",
+        "UseConstant": false,
+        "Constant": {
+          "X": 0.0,
+          "Y": 0.0,
+          "Z": 0.0
+        }
+      },
+      "Opacity": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionScalarParameter_149",
+        "UseConstant": false,
+        "Constant": 1.0
+      },
+      "ShadingModel": "MSM_Subsurface",
+      "SubsurfaceColor": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionLinearInterpolate_17",
+        "UseConstant": false,
+        "Constant": {
+          "B": 0,
+          "G": 0,
+          "R": 0,
+          "A": 0,
+          "Hex": "000000"
+        }
+      },
+      "CustomizedUVs": {
+        "Expression": null,
+        "OutputIndex": 16,
+        "InputName": "",
+        "Mask": 1,
+        "MaskR": 1,
+        "MaskG": 1,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "None",
+        "UseConstant": false,
+        "Constant": {
+          "X": 0.0,
+          "Y": 0.0
+        }
+      },
+      "bUsedWithStaticLighting": true,
+      "EditorX": 384,
+      "EditorY": -96,
+      "Expressions": [
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionScalarParameter_161'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.20"
+        },
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionScalarParameter_148'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.7"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'M_Chill_Ice_MASTER_JM2:MaterialExpressionMaterialFunctionCall_28'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.3"
+        },
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionScalarParameter_149'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.8"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'M_Chill_Ice_MASTER_JM2:MaterialExpressionMaterialFunctionCall_27'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.2"
+        },
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionVectorParameter_40'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.29"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSampleParameter2D'M_Chill_Ice_MASTER_JM2:MaterialExpressionTextureSampleParameter2D_25'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.24"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSampleParameter2D'M_Chill_Ice_MASTER_JM2:MaterialExpressionTextureSampleParameter2D_26'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.25"
+        },
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionScalarParameter_150'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.9"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSampleParameter2D'M_Chill_Ice_MASTER_JM2:MaterialExpressionTextureSampleParameter2D_27'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.26"
+        },
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionScalarParameter_151'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.10"
+        },
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionScalarParameter_152'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.11"
+        },
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionVectorParameter_41'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.30"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionScalarParameter_153'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.12"
+        },
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionScalarParameter_154'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.13"
+        },
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionVectorParameter_42'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.31"
+        },
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionScalarParameter_155'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.14"
+        },
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionScalarParameter_156'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.15"
+        },
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionScalarParameter_157'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.16"
+        },
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionScalarParameter_158'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.17"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionVectorParameter_43'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.32"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionScalarParameter_159'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.18"
+        },
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionScalarParameter_160'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.19"
+        },
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionVectorParameter_1'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.27"
+        },
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionVectorParameter_4'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.28"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureSample'M_Chill_Ice_MASTER_JM2:MaterialExpressionTextureSample_1'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.23"
+        },
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionScalarParameter_14'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.6"
+        },
+        null,
+        null,
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'M_Chill_Ice_MASTER_JM2:MaterialExpressionMaterialFunctionCall_2'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.1"
+        },
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'M_Chill_Ice_MASTER_JM2:MaterialExpressionMaterialFunctionCall_3'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.4"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureObject'M_Chill_Ice_MASTER_JM2:MaterialExpressionTextureObject_4'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.22"
+        },
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'M_Chill_Ice_MASTER_JM2:MaterialExpressionMaterialFunctionCall_4'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.5"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureObject'M_Chill_Ice_MASTER_JM2:MaterialExpressionTextureObject_2'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.21"
+        },
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'M_Chill_Ice_MASTER_JM2:MaterialExpressionVectorParameter_6'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/M_Chill_Ice_MASTER_JM2.33"
+        }
+      ],
+      "MaterialFunctionInfos": [
+        {
+          "StateId": "66F45EB5-4557E1DE-AA50C7B3-CAA415AC",
+          "Function": {
+            "ObjectName": "MaterialFunction'BlendAngleCorrectedNormals'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Utility/BlendAngleCorrectedNormals"
+          }
+        },
+        {
+          "StateId": "DD3ECAB1-4171CD36-9B81A2A4-85C252BA",
+          "Function": {
+            "ObjectName": "MaterialFunction'FuzzyShading'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Shading/FuzzyShading"
+          }
+        },
+        {
+          "StateId": "A51E0969-4B5D54D5-6D9D7CA2-31FADCD9",
+          "Function": {
+            "ObjectName": "MaterialFunction'WorldAlignedTexture'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedTexture"
+          }
+        },
+        {
+          "StateId": "B7C71B91-4E2BB667-772D6CBE-2AB55665",
+          "Function": {
+            "ObjectName": "MaterialFunction'LinearGradient'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Gradient/LinearGradient"
+          }
+        },
+        {
+          "StateId": "3FA44BF2-462D624C-FA222987-6FE1F968",
+          "Function": {
+            "ObjectName": "MaterialFunction'CheapContrast'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast"
+          }
+        },
+        {
+          "StateId": "A51E0969-4B5D54D5-6D9D7CA2-31FADCD9",
+          "Function": {
+            "ObjectName": "MaterialFunction'WorldAlignedTexture'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedTexture"
+          }
+        },
+        {
+          "StateId": "B7C71B91-4E2BB667-772D6CBE-2AB55665",
+          "Function": {
+            "ObjectName": "MaterialFunction'LinearGradient'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Gradient/LinearGradient"
+          }
+        },
+        {
+          "StateId": "3FA44BF2-462D624C-FA222987-6FE1F968",
+          "Function": {
+            "ObjectName": "MaterialFunction'CheapContrast'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast"
+          }
+        },
+        {
+          "StateId": "A51E0969-4B5D54D5-6D9D7CA2-31FADCD9",
+          "Function": {
+            "ObjectName": "MaterialFunction'WorldAlignedTexture'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedTexture"
+          }
+        },
+        {
+          "StateId": "B7C71B91-4E2BB667-772D6CBE-2AB55665",
+          "Function": {
+            "ObjectName": "MaterialFunction'LinearGradient'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Gradient/LinearGradient"
+          }
+        },
+        {
+          "StateId": "3FA44BF2-462D624C-FA222987-6FE1F968",
+          "Function": {
+            "ObjectName": "MaterialFunction'CheapContrast'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast"
+          }
+        }
+      ],
+      "bCanMaskedBeAssumedOpaque": true,
+      "StateId": "44DEEADF-40AC76DD-603EFABD-D1AD008E"
+    }
+  }
+}

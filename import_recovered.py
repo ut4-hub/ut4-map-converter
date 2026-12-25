@@ -33,6 +33,10 @@ _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+try:
+    import matcolor                       # colour source of a rebuilt author material (pure python, tools/matcolor)
+except Exception as _mcex:
+    matcolor = None
 
 def _finite3(p):
     try:
@@ -396,6 +400,96 @@ def make_typed(target, j, kind):
     m("mat TYPED %s kind=%s texture=%s two_sided=%s" % (target, kind, tex_p, bool(props.get("TwoSided"))))
     return True
 
+
+# ---- colour source of a rebuilt author material (matcolor.py) ---------------------------------------------------------
+MAT_COLOR = os.environ.get("MAPPORT_MAT_COLOR", "1") == "1" and matcolor is not None    # 0: the old texture choice everywhere
+FLAT_TAG = "MapportFlatColor"        # metadata tag on a stand-in whose colour is a flat Tint (value = why)
+colour_gaps = []                     # rebuilt opaque Materials that end without any colour source (the MATERIAL-COLOR-CHECK line)
+_TC_NAMES = {"TC_NORMALMAP": "TC_Normalmap", "TC_MASKS": "TC_Masks", "TC_GRAYSCALE": "TC_Grayscale", "TC_ALPHA": "TC_Alpha", "TC_HDR": "TC_HDR",
+             "TC_DISTANCEFIELDFONT": "TC_DistanceFieldFont", "TC_VECTORDISPLACEMENTMAP": "TC_VectorDisplacementmap", "TC_DISPLACEMENTMAP": "TC_Displacementmap"}
+
+def tc_name(pkg):
+    """compression setting of a texture: the recovered texture's own meta first, else the asset in the tree; None when unknown"""
+    try:
+        meta = os.path.join(RDIR, "textures", pkg.rsplit("/", 1)[-1] + ".png.meta.json")
+        if os.path.exists(meta):
+            return json.load(open(meta)).get("compression")
+        if exists(pkg):
+            tex = unreal.load_asset(pkg)
+            if tex is not None:
+                v = str(tex.get_editor_property("compression_settings")).split(".")[-1].upper()
+                return _TC_NAMES.get(v)
+    except Exception:
+        pass
+    return None
+
+def color_decision(j):
+    """matcolor.decide for an opaque lit author Material -> dict, or None when the rule is off / failed (old choice stands)"""
+    if not MAT_COLOR: return None
+    try:
+        refs = [str(r).split(".")[0] for r in j.get("textureRefs") or []]
+        return matcolor.decide(j, {p: tc_name(p) for p in refs})
+    except Exception as ex:
+        m("  matcolor failed %s: %r (old texture choice kept)" % (j.get("name"), ex))
+        return None
+
+def make_flat(target, d, why):
+    """opaque stand-in with no base texture: Tint = the chosen mid-tone, an explicit Roughness, the material's normal map"""
+    dd, name = split(target); mel = unreal.MaterialEditingLibrary
+    parent = ensure_pbr_parent()
+    mic = at.create_asset(name, dd, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    if mic is None or parent is None:
+        m("mat create FAILED %s" % target); return False
+    mel.set_material_instance_parent(mic, parent)
+    t = d["tint"]
+    mel.set_material_instance_vector_parameter_value(mic, "Tint", unreal.LinearColor(t[0], t[1], t[2], 1.0))
+    mel.set_material_instance_scalar_parameter_value(mic, "Roughness", float(d.get("rough") or 0.85))
+    if d.get("normal") and exists(d["normal"]):
+        nt = unreal.load_asset(d["normal"])
+        if nt: mel.set_material_instance_texture_parameter_value(mic, "Normal", nt)
+    try:
+        EAL.set_metadata_tag(mic, FLAT_TAG, why[:120])
+    except Exception as ex:
+        m("  tag: %s" % str(ex)[:60])
+    ue.assets.save_asset(target)
+    created.append(target)
+    m("mat TINT %s tint=(%.3f, %.3f, %.3f) roughness=%.2f normal=%s [%s]" % (target, t[0], t[1], t[2], float(d.get("rough") or 0.85), d.get("normal"), why))
+    return True
+
+def make_twin(target, d):
+    """instance of the stock twin (an author copy of a stock material): its graph and parameter defaults"""
+    twin = d["twin"]
+    if not in_tree(twin):
+        m("mat TWIN-FALLBACK %s twin %s is not in the tree" % (target, twin)); return False
+    pa = unreal.load_asset(twin)
+    if pa is None or not isinstance(pa, unreal.MaterialInterface):
+        m("mat TWIN-FALLBACK %s twin %s does not load as a material" % (target, twin)); return False
+    dd, name = split(target); mel = unreal.MaterialEditingLibrary
+    mic = at.create_asset(name, dd, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    if mic is None:
+        m("mat create FAILED %s" % target); return False
+    mel.set_material_instance_parent(mic, pa)
+    try:
+        mel.update_material_instance(mic)
+        EAL.set_metadata_tag(mic, REAL_TAG, twin)
+    except Exception as ex:
+        m("  tag/update: %s" % str(ex)[:60])
+    ue.assets.save_asset(target)
+    created.append(target)
+    m("mat TWIN %s parent=%s [%s]" % (target, twin, d.get("why")))
+    return True
+
+def flat_in_chain(q):
+    hops = 0
+    while q is not None and hops < 16:
+        try:
+            if EAL.get_metadata_tag(q, FLAT_TAG): return True
+            q = q.get_editor_property("parent") if isinstance(q, unreal.MaterialInstance) else None
+        except Exception:
+            return False
+        hops += 1
+    return False
+
 def classify_textures(refs):
     base = norm = fallback = None
     for r in refs or []:
@@ -521,6 +615,7 @@ def make_instance(target, j):
         m("mat create FAILED %s" % target); return False
     mel.set_material_instance_parent(mic, pa)
     notes = []
+    role_flat = ""
     s_ok = s_all = v_ok = v_all = t_ok = t_all = 0
     for e in P.get("ScalarParameterValues") or []:
         n = _pname(e); s_all += 1
@@ -529,8 +624,18 @@ def make_instance(target, j):
             mel.set_material_instance_scalar_parameter_value(mic, n, float(e.get("ParameterValue") or 0.0)); s_ok += 1
         except Exception as ex:
             notes.append("scalar %s: %s" % (n, str(ex)[:60]))
+    flat = MAT_COLOR and on_standin and flat_in_chain(pa)          # the parent is a flat-colour stand-in of ours
+    flat_done = False
     for e in P.get("VectorParameterValues") or []:
         n = _pname(e); v_all += 1; c = e.get("ParameterValue") or {}
+        if flat and not flat_done and isinstance(c, dict) and matcolor.is_color_param(n) and (vn is None or "tint" in vn):
+            # the author's own colour for this instance: the stand-in's Tint (its colour came from nothing but a guess)
+            try:
+                mel.set_material_instance_vector_parameter_value(mic, "Tint", unreal.LinearColor(float(c.get("R", 0)), float(c.get("G", 0)), float(c.get("B", 0)), 1.0))
+                v_ok += 1; flat_done = True; role_flat = " Tint=%s" % n
+                continue
+            except Exception as ex:
+                notes.append("vector %s -> Tint: %s" % (n, str(ex)[:60]))
         if not n or not isinstance(c, dict) or (vn is not None and n.lower() not in vn): continue
         try:
             mel.set_material_instance_vector_parameter_value(mic, n, unreal.LinearColor(float(c.get("R", 0)), float(c.get("G", 0)), float(c.get("B", 0)), float(c.get("A", 1))))
@@ -552,7 +657,7 @@ def make_instance(target, j):
         except Exception as ex:
             notes.append("texture %s: %s" % (n, str(ex)[:60]))
     unmapped = (s_all - s_ok) + (v_all - v_ok) + (t_all - t_ok)
-    role = ""
+    role = role_flat
     if on_standin and tn:
         # the stand-in masters expose BaseColor (and Normal on the PBR one): an instance that overrides textures shows its
         # own colour texture there, chosen as for any stand-in; nothing else is guessed
@@ -669,6 +774,17 @@ def _make_material(target, json_file=None):
             except Exception as ex:
                 m("mat TYPED failed %s: %r -> opaque stand-in" % (target, ex))
                 if exists(target): ue.assets.delete_asset(target)
+    cdec = color_decision(j) if (j and j.get("type") == "Material" and master_kind((j.get("properties") or {}).get("Properties")) == "pbr") else None
+    if cdec and cdec["action"] != "KEEP":
+        a = cdec["action"]
+        if a == "REBASE":
+            m("mat COLOR-REBASE %s base %s -> %s [%s]" % (target, base_t, cdec["base"], cdec["why"]))
+            base_t, norm_t = cdec["base"], cdec["normal"]
+        elif a == "TWIN" and make_twin(target, cdec):
+            return
+        elif a in ("TINT", "TWIN") and cdec.get("tint"):
+            if make_flat(target, cdec, cdec["why"]): return
+            if exists(target): ue.assets.delete_asset(target)
     d, name = split(target)
     mel = unreal.MaterialEditingLibrary
     mic = at.create_asset(name, d, unreal.MaterialInstanceConstant,
@@ -688,6 +804,7 @@ def _make_material(target, json_file=None):
         ue.assets.save_asset(target)
         created.append(target)
         m("mat PBR %s base=%s normal=%s" % (target, base_t, norm_t))
+        if not base_tex: colour_gaps.append(target)
         return
     parent = unreal.load_asset(DEFAULT_MESH_MAT)
     if parent:
@@ -703,6 +820,7 @@ def _make_material(target, json_file=None):
     ue.assets.save_asset(target)
     created.append(target)
     m("mat SUBSTITUTE %s (parent=%s) [no recoverable textures]" % (target, DEFAULT_MESH_MAT))
+    colour_gaps.append(target)
 
 # ---- drive from manifest ----------------------------------------------------
 manifest = json.load(open(os.path.join(RDIR, "manifest.json")))
@@ -741,6 +859,9 @@ for e in manifest:
 
 m("processed meshes=%d textures=%d materials=%d not-in-pak=%d created=%d present=%d"
   % (mesh_n, tex_n, mat_n, miss_n, len(created), len(present)))
+# report only: opaque stand-ins that ended on the sandstone default or on a normal map alone (nothing says what colour they were)
+m("MATERIAL-COLOR-CHECK %s %d materials without a colour source%s" % (
+    "FAIL" if colour_gaps else "OK", len(colour_gaps), (": " + ", ".join(g.rsplit("/", 1)[-1] for g in colour_gaps[:12]) + (" ..." if len(colour_gaps) > 12 else "")) if colour_gaps else ""))
 if CREATED_OUT:
     with open(CREATED_OUT, "w") as f:
         f.write("\n".join(present) + ("\n" if present else ""))

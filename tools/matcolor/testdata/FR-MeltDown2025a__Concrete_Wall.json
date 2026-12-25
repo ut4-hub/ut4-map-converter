@@ -1,0 +1,184 @@
+{
+  "name": "Concrete_Wall",
+  "target": "/Game/tidu/meltdown2/Concrete_Wall",
+  "type": "Material",
+  "textureRefs": [
+    "/Game/RestrictedAssets/Environments/ShellResources/Textures/shell_brick_mask.shell_brick_mask",
+    "/Game/RestrictedAssets/Environments/ShellResources/Textures/shell_cloud_mask.shell_cloud_mask",
+    "/Game/RestrictedAssets/Environments/ShellResources/Textures/shell_pebbles.shell_pebbles"
+  ],
+  "properties": {
+    "Type": "Material",
+    "Name": "Concrete_Wall",
+    "Class": "UScriptClass'Material'",
+    "Properties": {
+      "BaseColor": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionLinearInterpolate_16",
+        "UseConstant": false,
+        "Constant": {
+          "B": 128,
+          "G": 128,
+          "R": 128,
+          "A": 255,
+          "Hex": "808080"
+        }
+      },
+      "Metallic": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionLinearInterpolate_17",
+        "UseConstant": false,
+        "Constant": 0.0
+      },
+      "Roughness": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionLinearInterpolate_18",
+        "UseConstant": false,
+        "Constant": 0.5
+      },
+      "bUsedWithStaticLighting": true,
+      "Expressions": [
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureSample'Concrete_Wall:MaterialExpressionTextureSample_1'",
+          "ObjectPath": "UnrealTournament/Content/tidu/meltdown2/Concrete_Wall.13"
+        },
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'Concrete_Wall:MaterialExpressionVectorParameter_12'",
+          "ObjectPath": "UnrealTournament/Content/tidu/meltdown2/Concrete_Wall.14"
+        },
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'Concrete_Wall:MaterialExpressionVectorParameter_14'",
+          "ObjectPath": "UnrealTournament/Content/tidu/meltdown2/Concrete_Wall.15"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'Concrete_Wall:MaterialExpressionScalarParameter_28'",
+          "ObjectPath": "UnrealTournament/Content/tidu/meltdown2/Concrete_Wall.4"
+        },
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'Concrete_Wall:MaterialExpressionScalarParameter_36'",
+          "ObjectPath": "UnrealTournament/Content/tidu/meltdown2/Concrete_Wall.9"
+        },
+        null,
+        null,
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'Concrete_Wall:MaterialExpressionScalarParameter_31'",
+          "ObjectPath": "UnrealTournament/Content/tidu/meltdown2/Concrete_Wall.5"
+        },
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'Concrete_Wall:MaterialExpressionScalarParameter_32'",
+          "ObjectPath": "UnrealTournament/Content/tidu/meltdown2/Concrete_Wall.6"
+        },
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'Concrete_Wall:MaterialExpressionScalarParameter_33'",
+          "ObjectPath": "UnrealTournament/Content/tidu/meltdown2/Concrete_Wall.7"
+        },
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'Concrete_Wall:MaterialExpressionScalarParameter_34'",
+          "ObjectPath": "UnrealTournament/Content/tidu/meltdown2/Concrete_Wall.8"
+        },
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'Concrete_Wall:MaterialExpressionScalarParameter_37'",
+          "ObjectPath": "UnrealTournament/Content/tidu/meltdown2/Concrete_Wall.10"
+        },
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'Concrete_Wall:MaterialExpressionMaterialFunctionCall_2'",
+          "ObjectPath": "UnrealTournament/Content/tidu/meltdown2/Concrete_Wall.1"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureObject'Concrete_Wall:MaterialExpressionTextureObject_0'",
+          "ObjectPath": "UnrealTournament/Content/tidu/meltdown2/Concrete_Wall.11"
+        },
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'Concrete_Wall:MaterialExpressionScalarParameter_0'",
+          "ObjectPath": "UnrealTournament/Content/tidu/meltdown2/Concrete_Wall.3"
+        },
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'Concrete_Wall:MaterialExpressionMaterialFunctionCall_3'",
+          "ObjectPath": "UnrealTournament/Content/tidu/meltdown2/Concrete_Wall.2"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureObject'Concrete_Wall:MaterialExpressionTextureObject_1'",
+          "ObjectPath": "UnrealTournament/Content/tidu/meltdown2/Concrete_Wall.12"
+        }
+      ],
+      "MaterialFunctionInfos": [
+        {
+          "StateId": "A51E0969-4B5D54D5-6D9D7CA2-31FADCD9",
+          "Function": {
+            "ObjectName": "MaterialFunction'WorldAlignedTexture'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedTexture"
+          }
+        },
+        {
+          "StateId": "B7C71B91-4E2BB667-772D6CBE-2AB55665",
+          "Function": {
+            "ObjectName": "MaterialFunction'LinearGradient'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Gradient/LinearGradient"
+          }
+        },
+        {
+          "StateId": "3FA44BF2-462D624C-FA222987-6FE1F968",
+          "Function": {
+            "ObjectName": "MaterialFunction'CheapContrast'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast"
+          }
+        },
+        {
+          "StateId": "A51E0969-4B5D54D5-6D9D7CA2-31FADCD9",
+          "Function": {
+            "ObjectName": "MaterialFunction'WorldAlignedTexture'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedTexture"
+          }
+        },
+        {
+          "StateId": "B7C71B91-4E2BB667-772D6CBE-2AB55665",
+          "Function": {
+            "ObjectName": "MaterialFunction'LinearGradient'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Gradient/LinearGradient"
+          }
+        },
+        {
+          "StateId": "3FA44BF2-462D624C-FA222987-6FE1F968",
+          "Function": {
+            "ObjectName": "MaterialFunction'CheapContrast'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast"
+          }
+        }
+      ],
+      "bCanMaskedBeAssumedOpaque": true,
+      "StateId": "7DC80E7A-4C76865B-860BDCA0-7EDFAC49"
+    }
+  }
+}

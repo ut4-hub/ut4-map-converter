@@ -1,0 +1,43 @@
+{
+  "name": "Screenshot_2024-07-18_105501_Mat",
+  "target": "/Game/maps/FR-District/Screenshot_2024-07-18_105501_Mat",
+  "type": "Material",
+  "textureRefs": [
+    "/Game/maps/FR-District/Screenshot_2024-07-18_105501.Screenshot_2024-07-18_105501"
+  ],
+  "properties": {
+    "Type": "Material",
+    "Name": "Screenshot_2024-07-18_105501_Mat",
+    "Class": "UScriptClass'Material'",
+    "Properties": {
+      "BaseColor": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 1,
+        "MaskR": 1,
+        "MaskG": 1,
+        "MaskB": 1,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionTextureSample_0",
+        "UseConstant": false,
+        "Constant": {
+          "B": 128,
+          "G": 128,
+          "R": 128,
+          "A": 255,
+          "Hex": "808080"
+        }
+      },
+      "bUsedWithStaticLighting": true,
+      "Expressions": [
+        {
+          "ObjectName": "MaterialExpressionTextureSample'Screenshot_2024-07-18_105501_Mat:MaterialExpressionTextureSample_0'",
+          "ObjectPath": "UnrealTournament/Content/maps/FR-District/Screenshot_2024-07-18_105501_Mat.1"
+        }
+      ],
+      "bCanMaskedBeAssumedOpaque": true,
+      "StateId": "2E553F1E-41FA758E-B5DB2DA5-B6AD46D0"
+    }
+  }
+}

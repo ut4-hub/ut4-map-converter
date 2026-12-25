@@ -1,0 +1,65 @@
+{
+  "name": "burger_low_Material_001_BaseColor_Mat",
+  "target": "/Game/maps/FR-SteakIsland/burger/burger_low_Material_001_BaseColor_Mat",
+  "type": "Material",
+  "textureRefs": [
+    "/Game/maps/FR-SteakIsland/burger/burger_low_Material_001_BaseColor.burger_low_Material_001_BaseColor",
+    "/Game/maps/FR-SteakIsland/burger/burger_low_Material_001_Normal.burger_low_Material_001_Normal"
+  ],
+  "properties": {
+    "Type": "Material",
+    "Name": "burger_low_Material_001_BaseColor_Mat",
+    "Class": "UScriptClass'Material'",
+    "Properties": {
+      "BaseColor": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 1,
+        "MaskR": 1,
+        "MaskG": 1,
+        "MaskB": 1,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionTextureSample_0",
+        "UseConstant": false,
+        "Constant": {
+          "B": 128,
+          "G": 128,
+          "R": 128,
+          "A": 255,
+          "Hex": "808080"
+        }
+      },
+      "Normal": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 1,
+        "MaskR": 1,
+        "MaskG": 1,
+        "MaskB": 1,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionTextureSample_7",
+        "UseConstant": false,
+        "Constant": {
+          "X": 0.0,
+          "Y": 0.0,
+          "Z": 0.0
+        }
+      },
+      "bUsedWithStaticLighting": true,
+      "Expressions": [
+        {
+          "ObjectName": "MaterialExpressionTextureSample'burger_low_Material_001_BaseColor_Mat:MaterialExpressionTextureSample_0'",
+          "ObjectPath": "UnrealTournament/Content/maps/FR-SteakIsland/burger/burger_low_Material_001_BaseColor_Mat.1"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSample'burger_low_Material_001_BaseColor_Mat:MaterialExpressionTextureSample_7'",
+          "ObjectPath": "UnrealTournament/Content/maps/FR-SteakIsland/burger/burger_low_Material_001_BaseColor_Mat.2"
+        }
+      ],
+      "bCanMaskedBeAssumedOpaque": true,
+      "StateId": "901280F7-47B8D9C4-6B1A9EA1-75E92526"
+    }
+  }
+}
