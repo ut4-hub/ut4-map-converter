@@ -48,7 +48,15 @@ NS = unreal.NavigationSystemV1
 TQ = unreal.TraceTypeQuery.TRACE_TYPE_QUERY1
 
 BASE_CLASSES = ("BlitzFlagSpawner", "BlitzDeliveryPoint", "CTFFlagBase", "FlagBase")
+# An objective is anything that derives from the game's objective base class (AUTGameObjective: Flag Run spawner and
+# delivery point, CTF flag bases, domination / other game types' goals); the name list is only the fallback for a
+# class the python API does not expose.  This leg never moves one.
+_OBJ_BASE = getattr(unreal, "UTGameObjective", None)
 def is_base(a):
+    if _OBJ_BASE is not None:
+        try:
+            if isinstance(a, _OBJ_BASE): return True
+        except Exception: pass
     cn = a.get_class().get_name()
     return any(k in cn for k in BASE_CLASSES)
 
@@ -141,7 +149,7 @@ START_HH = 92.0
 START_SUNK_TOL = float(os.environ.get("MAPPORT_START_SUNK_TOL", "12"))
 n_lift = 0
 for a in actors:
-    if "PlayerStart" not in a.get_class().get_name():
+    if "PlayerStart" not in a.get_class().get_name() or is_base(a):
         continue
     try:
         loc = a.get_actor_location()
@@ -173,5 +181,5 @@ for a in actors:
 
 if (n_team or n_lift) and not CHECK:
     ue.save_map(world, PKG)
-m("floor-snapped bases=%d  team-assigned starts=%d  lifted starts=%d%s  (collision scene %d of %d)" % (snapped, n_team, n_lift, " CHECK MODE: nothing moved or saved" if CHECK else "", SCENE[0], SCENE[1]))
+m("objective base class=%s; " % ("UTGameObjective" if _OBJ_BASE is not None else "name list") + "floor-snapped bases=%d  team-assigned starts=%d  lifted starts=%d%s  (collision scene %d of %d)" % (snapped, n_team, n_lift, " CHECK MODE: nothing moved or saved" if CHECK else "", SCENE[0], SCENE[1]))
 m("done")
