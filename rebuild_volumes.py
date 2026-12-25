@@ -140,6 +140,10 @@ def _set(a, pn, key, w, cur):
 def props_pass(dump_entries, actors_, set_values):
     stats = {"with": 0, "props": 0, "before": 0, "set": 0}
     still, unread = [], []
+    have = set()
+    for a in actors_:
+        lab = a.get_actor_label(); have.add(lab); have.add(lab.replace("Recon_Vol_", "", 1))
+    stats["missing"] = [n for n, e in dump_entries.items() if vp.wanted(e) and n not in have]
     for a in actors_:
         lab = a.get_actor_label()
         e = dump_entries.get(lab) or dump_entries.get(lab.replace("Recon_Vol_", "", 1))
@@ -166,7 +170,7 @@ try:
     _dump = json.load(open(os.environ["MAPPORT_JSON"], encoding="utf-8"))
     _ent = {e["Name"]: e for e in _dump if e.get("Outer") == "PersistentLevel" and e.get("Type") in vp.PROPS}
 except Exception as ex:
-    _ent = {}; m("VOLUME-PROPS-CHECK skipped: no dump (%r)" % ex)
+    _ent = {}; m(vp.skipped("no dump (%r)" % ex))
 if _ent:
     _st, _still, _un = props_pass(_ent, vols, MODE != "probe")
     if _st["set"]:
@@ -175,7 +179,8 @@ if _ent:
         world = ue.load_map(PKG)
         vols = [a for a in ue.actors().get_all_level_actors() if isinstance(a, unreal.Volume)]
         _st2, _still, _un = props_pass(_ent, vols, False)         # what the saved package holds is what the cook sees
-    m(vp.verdict(len(vols), _st["with"], _st["props"], _st["before"], _st["set"], _still, _un))
+        _st["missing"] = _st2["missing"]
+    m(vp.verdict(len(vols), _st["with"], _st["props"], _st["before"], _st["set"], _still, _un, _st["missing"]))
     for s_ in _still[:20]: m("  VOLUME-PROP-DIFF " + s_)
     for s_ in _un[:10]: m("  VOLUME-PROP-UNREADABLE " + s_)
 

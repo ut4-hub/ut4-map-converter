@@ -63,8 +63,19 @@ def compare(want, got):
         if norm(w) != norm(got[k]): diff.append((k, w, got[k]))
     return diff, unread
 
-def verdict(volumes, with_want, props, differ_before, set_ok, still, unreadable):
-    """The one status line.  FAIL = a value that is still different after the set (or could not be set)."""
-    st = "FAIL" if still else "OK"
-    return ("VOLUME-PROPS-CHECK %s volumes=%d with_author_props=%d props=%d differ_before=%d set=%d still_different=%d unreadable=%d"
-            % (st, volumes, with_want, props, differ_before, set_ok, len(still), len(unreadable)))
+CRITICAL = ("DamagePerSec", "bEntryPain", "TeamIndex", "bIsTeamSafeVolume")     # unreadable on a volume that has them in the dump = FAIL
+
+def verdict(volumes, with_want, props, differ_before, set_ok, still, unreadable, missing=()):
+    """The one status line.  FAIL = a value that is still different after the set (or could not be set), a critical property
+    (CRITICAL) that cannot be read, or a dump volume with author properties that has no counterpart in the level.
+    `unreadable` entries are "<label>.<key>", `missing` entries are dump volume names."""
+    crit = [u for u in unreadable if u.rsplit(".", 1)[-1] in CRITICAL]
+    st = "FAIL" if (still or crit or missing) else "OK"
+    line = ("VOLUME-PROPS-CHECK %s volumes=%d with_author_props=%d props=%d differ_before=%d set=%d still_different=%d unreadable=%d critical_unreadable=%d missing_in_level=%d"
+            % (st, volumes, with_want, props, differ_before, set_ok, len(still), len(unreadable), len(crit), len(missing)))
+    if missing: line += " missing: " + ",".join(list(missing)[:5])
+    if crit: line += " unreadable: " + ",".join(crit[:5])
+    return line
+
+def skipped(why):
+    return "VOLUME-PROPS-CHECK FAIL skipped: %s" % why
