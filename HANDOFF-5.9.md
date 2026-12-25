@@ -1638,6 +1638,32 @@ there are alerts; the current alert lines),
   *Seen on the way:* standing notes are stale on repaired maps (FR-Cheops-v01's `claims/<Map>/note` still says "extra
   objective actors from a converter fallback ...; bots cannot path until nav-last" after its nav + objective repair): the
   note files of repaired maps need removing by whoever owns them.
+  **TASK 2: "carrier never routed" (FR-Avast, FR-CastleRush) - MECHANISM OBSERVED 10:00-10:12Z: the squads have no flag.**
+  Not a nav-connectivity matter and not the duplicate objective pair. *Observed (node2 GPU, alone, 240 s, extra one-time
+  `getall` commands through SCORE_XCMDS; `verify59/scoring4/out_cr1|aq1|av1.txt`, logs under `score/`):* FR-CastleRush
+  (pak 4fa8ffdea8d5, nav-repaired): 4 squads of class UTAsymCTFSquadAI, `Objective` = the delivery point in all 4,
+  **`Flag = None` in all 4** at game second 50 and 150; the bots never get a squad goal (no "Get inventory", "Go to
+  defense point", "Attack enemy base", "Find flag", "Head to enemy base with flag" in 138 goal samples - only the
+  non-squad ones: "Wander to inventory" 46, "Hunt" 33, "Get super pickup" 7 ...); the first sample (game s 10) has NO
+  flag object, from game s 20 on `UTRedBlitzFlag_C` exists and is Home. FR-Avast AFTER its objective repair (pak
+  41f6ed5d68e9, `spawners=1 deliveries=1`): the same - `Flag = None` x4, no flag object in the first sample, `FAIL ...
+  carrier was never routed`, 0 squad goals. Control FR-Aquarium (pak 9c9b82245941): `Flag = UTRedBlitzFlag_C_...` in all
+  4 squads, flag in the first sample, `OK captures=1`.
+  *Why (game source, `UTAsymCTFSquadAI.cpp:14-40`, `UTGameObjective.cpp:38-47`, `UTFlagRunGame.cpp:2251-2255`):* a squad
+  takes its flag ONCE, in `Initialize()` (`Flag = GS->FlagSpawner->GetCarriedObject()`), called when the squad is made
+  and by `ReinitSquads()` at every round start; `CheckSquadObjectives()` falls back to the base squad logic while `Flag
+  == NULL`. The spawner creates its flag in `InitializeObjective()` - at once, or by a timer after `InitialSpawnDelay`
+  seconds when that property is > 0. **The source spawners of exactly these two maps carry the AUTHOR's
+  `InitialSpawnDelay` (CastleRush 13.0, Avast 20.0)**; the gate's match starts < 10 s after the map loads (standalone,
+  spectator + bots: `ReadyToStartMatch` is fulfilled at once), i.e. BEFORE the flag exists, so round 1 runs with
+  flag-less squads. Scan of all 82 source dumps (38 node3 + 44 node2, `<Map>-actors.json`): a spawner delay is set on
+  FR-Avast 20, FR-CastleRush 13, FR-Fortress-V5 20, FR-Hydrodam 15, FR-Mall 20 (+ FR-City's delivery point 2.0, no
+  effect); no map that captured or routed in any gate run has one. PREDICTION: Fortress-V5, Hydrodam and Mall show the
+  same verdict in a 240 s gate.
+  *Whose defect:* INFERRED, not a converter defect - the property is the author's and is converted faithfully (the flag
+  appears 10-20 s after load in the client, as authored); the stock game has the same squad code, and in real play a
+  match starts later than 20 s after the map load (players ready up; a hub waits for players). It is an artefact of the
+  gate's instant start + a stock AI weakness. So no converter leg changes; the GATE must not judge round 1 of such a map.
   SCORING4-END
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
