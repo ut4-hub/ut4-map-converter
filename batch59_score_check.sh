@@ -13,7 +13,8 @@
 # <pak> "-" = a map the client ships (control: `batch59_score_check.sh FR-Fort - <client>` -> captures >= 1).
 # Env: SCORE_SECS (240), SCORE_BOTS (6), SCORE_URL (map URL; default /Game/RecoveredMaps/<Map>, or <Map> with pak "-"),
 #      SCORE_GATE=1 (default) waits until no other ut4view-/ut4ct- client container runs and counts any that starts
-#      during the match ("overlaps=N" is appended; an overlapped FAIL should be repeated), SCORE_IMAGE (editor image).
+#      during the match ("overlaps=N" is appended; an overlapped FAIL should be repeated), SCORE_IMAGE (editor image),
+#      SCORE_DOCKER_ARGS (extra docker run options, e.g. "--memory 12g --memory-swap 12g --cpu-shares 256" on a build host).
 # Calibration and thresholds: see score_digest.py.  A 240 s match takes 2-4 min of wall time.
 set -uo pipefail
 M=${1:?map}; PAK=${2:?pak or -}; C=${3:?client dir}; OUT=${4:-$PWD/score}; HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -37,7 +38,8 @@ for d in "$C"/UnrealTournament/*; do b=$(basename "$d"); [ "$b" = Saved ] || [ "
 for d in "$C"/UnrealTournament/Content/*; do b=$(basename "$d"); [ "$b" = Paks ] || MNT+=(-v "$d:/client/UnrealTournament/Content/$b:ro"); done
 MNT+=(-v "$MD/paks:/client/UnrealTournament/Content/Paks:ro")
 echo "$(date -u +%FT%TZ) start $R secs=$SECS bots=$BOTS pak=${PAK:+$(md5sum "$PAK" | cut -c1-12)}" > "$MD/run.txt"
-timeout -k 15 $((SECS*3+300)) docker run --rm --network none --name "ut4view-$R" \
+# shellcheck disable=SC2086  # SCORE_DOCKER_ARGS is a list of docker options, split on purpose
+timeout -k 15 $((SECS*3+300)) docker run --rm --network none --name "ut4view-$R" ${SCORE_DOCKER_ARGS:-} \
   --device /dev/dri --group-add "$(getent group render | cut -d: -f3)" --group-add "$(getent group video | cut -d: -f3)" \
   -u "$(id -u):$(id -g)" -e HOME=/home/ut -v "$MD/home:/home/ut" "${MNT[@]}" \
   -v "$MD/esaved:/client/Engine/Saved" -v "$MD/saved:/client/UnrealTournament/Saved" -w /client \
