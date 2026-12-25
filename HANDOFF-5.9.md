@@ -1644,13 +1644,14 @@ there are alerts; the current alert lines),
   lines: node2's own loop ran next to it), results `botmatch` / column 14 `OK route=yes`, record call = plain `--note`
   with the queued part replaced, status still ready, scoreq empty; (3) `SCORECHECK=1` from checkq: check + match
   `OK captures=1` (kills 13, 94/138, alone), record call `--from-checker --note 'bot match: OK captures=1 (...)...'`.
-  **INSTALL SET (operator installs; nothing is live):** commit 21db681 (origin/fidelity-v4). Into EACH loop dir (node2
+  **INSTALL SET (operator installs; nothing is live):** commit 0950986 (origin/fidelity-v4; = 21db681 + the flag-late
+  rule of task 2 + SCORE_STEP). Into EACH loop dir (node2
   `/mnt/nvme/ut4/mapport/batch59check/`, node3 `/mnt/nvme/ut4/mapport/batch59check-n3/`, `INSTALL_DEST=<dir>
-  tools/batch59/install_legs.sh <node> 21db681 ...`): `batch59_check.sh batch59_score_decide.sh batch59_score_check.sh
+  tools/batch59/install_legs.sh <node> 0950986 ...`): `batch59_check.sh batch59_score_decide.sh batch59_score_check.sh
   score_digest.py score_note.py` (`batch59_notjudged.sh` and `ut4view.sh` are unchanged since the live 61cb1ea: live md5
   on both hosts = that commit's). Nothing goes into a converter work dir (score_note.py is fed to the build host over
   stdin). Rides along vs live 61cb1ea, same on both loops: `batch59_check.sh` = 1762a18 (SCORECHECK=defer + scoreq) +
-  21db681; the four other files are new in the loop dirs (score gate as of 437ad2b + 8b49b03). Start settings (in each
+  21db681 + 0950986; the four other files are new in the loop dirs (score gate as of 0950986). Start settings (in each
   `start_check.sh`, before the `exec`): node2 `export SCORECHECK=1 SCORECHECK_HOLD=0 SCORE_DOCKER_ARGS="--memory 12g
   --memory-swap 12g"` (node2's start script sets no UT4VIEW_DOCKER_ARGS, so the bot-match container would run uncapped;
   measured peak 3.1-5.8 GB); node3 `export SCORECHECK=defer SCORECHECK_HOLD=0`. Restart each loop at idle (children of
@@ -1689,6 +1690,30 @@ there are alerts; the current alert lines),
   appears 10-20 s after load in the client, as authored); the stock game has the same squad code, and in real play a
   match starts later than 20 s after the map load (players ready up; a hub waits for players). It is an artefact of the
   gate's instant start + a stock AI weakness. So no converter leg changes; the GATE must not judge round 1 of such a map.
+  *PROOF of the mechanism (one variable: match length; `out_cr2.txt`, 10:11-10:17Z):* FR-CastleRush, same pak, 540 game
+  seconds (samples every 20 s, new `SCORE_STEP=600`): built spawner `InitialSpawnDelay = 13.000000` (client `getall`);
+  round 1 `Flag = None` x4 and no squad goal; from round 2 on `Flag = UTBlueBlitzFlag_C...` / `UTRedBlitzFlag_C...` in
+  all 4 squads, squad goals appear ("Go to defense point", "Attack enemy base (via squad alternate route)", "Go to rally
+  point BP_RallyPoint_C_4", "Head to enemy base with flag"), **`SCORE-CHECK OK captures=1`**, team_score 5, kills 44,
+  rounds 1,2,3, carrier_route 8, 19 overlap lines, rc 0 under the 12 GB cap. So the delivery point IS reachable on the
+  nav-repaired map; nothing is wrong with its nav connectivity, rally points (5 built, used) or defense points (5
+  auto-generated).
+  *FIX = in the gate, not in a converter leg (0950986, NOT installed):* `score_digest.py` - Flag Run, no flag object in
+  the first sample, only round 1 seen and no routed carrier = `SCORE-CHECK NOTJUDGED flag-late: no flag until game second
+  N (flag spawner InitialSpawnDelay), squads have no flag in round 1` (exit 4, info `flag_from_s=N`);
+  `batch59_score_decide.sh` `score_env` + the loop's `score_run` - after such a line the match is repeated ONCE over two
+  rounds (`SCORE_SECS=540 SCORE_STEP=600`: the command string stays as short as 240 / 300) and judged on that; a second
+  flag-late line is final (`bot match: NOTJUDGED flag-late ...`). Recalibrated on 21 recorded matches: fires on
+  FR-CastleRush x2 and on the repaired FR-Avast, on nothing else; the pre-repair FR-Avast run keeps `FAIL carrier never
+  routed` (its fallback second spawner had a flag in the first sample - that pak is gone). Cost: ~6 min more for the 5
+  maps with a spawner delay. *Recommended to the PORT (game code, not mine to change):* `AUTAsymCTFSquadAI::
+  CheckSquadObjectives` should take the flag from `GS->FlagSpawner` when its `Flag` is still NULL (one line); then a
+  match started before the delay ran out also plays round 1.
+  *FR-8-Ball-v02 / FR-Basilica-v2 ("routed, 0 captures"):* FR-8-Ball-v02 after its objective repair (pak 9ccae245f569,
+  `out_8b2.txt`): `OK route=yes`, captures 0, kills 6, `spawners=1 deliveries=1` (duplicate gone), path goals 122/138 -
+  79 of 138 goal samples are "Get inventory", the carrier is routed in 4. Same verdict as before the repair: the
+  duplicate pair was not what kept it from capturing. A 540 s run (`8b3`) and FR-Basilica-v2 after its repair (10:14Z,
+  `bas2`) are queued in `verify59/scoring4/gx.log`; results below when written.
   SCORING4-END
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
