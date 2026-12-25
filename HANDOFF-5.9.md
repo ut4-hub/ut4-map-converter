@@ -917,6 +917,13 @@ there are alerts; the current alert lines),
   FR-andAction's pak and record again; backups in `takeover/scoring/backup2/FR-andAction/`). If it has no `OBJFIX END`
   line with rc=0, the map was restored only in the "leg did not finish" case - otherwise check the pak md5 against
   2d0c8b266dd8 (the nav-last proof pak) before using FR-andAction as a reference.
+  (5) Objective-leg editor run on FR-andAction FINISHED 05:53Z rc=0 (`takeover/scoring/jobs.log`, `FR-andAction_blitzbases.txt`
+  there): `kept spawner UTRedFlagBase_4 at the source transform (-7.1,7513.6,250.0) team=0`, `kept delivery UTBlueFlagBase_5
+  ... (0.0,-1750.0,300.0) team=1`, `removed UTBlitzFlagSpawner_C UTRedFlagBase at (0.0,9500.0,2954.5): not a source
+  position`, `removed UTBlitzDeliveryPoint_C UTBlueFlagBase at (0.0,-8400.0,2954.5)`, `OBJECTIVE-CHECK OK spawner=1
+  delivery=1 from=source`; then nav,closure,cook,pak -> pak c58695005f50 (now FR-andAction's pak on node3). STILL MISSING
+  for the proof: the bot match on that pak (`batch59_score_check.sh FR-andAction <pak> <client>` -> expect SCORE-CHECK OK)
+  and a client check that only one flag exists. Not run by me.
   **HAND-OVER STATE (05:05Z 2026-12-25; the scoring agent is at its context limit - a successor continues from here).**
   Commits on origin/fidelity-v4: 12ba6d8 objective leg (`fix_blitz_bases.py`, `blitz_objectives.py`,
   `test_blitz_objectives.py`), 652655c + 4ae640f `rebake.sh` nav-after-last-save + `nav_probe.py`, 17d9a32 + the commit
