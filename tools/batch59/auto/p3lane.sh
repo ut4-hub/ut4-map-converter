@@ -42,9 +42,9 @@ while :; do
   CMD=$(grep -v '^#' "$P3C" | awk -F'\t' -v k="$KIND" '$1==k{print $2; exit}')
   say "JOB $MAP $KIND sha ${SHA:0:12} evidence=$EVID"
   ( while sleep 60; do bq p3-beat "$ID" "$MAP" "$KIND" >/dev/null 2>&1 || break; done ) >/dev/null 2>&1 & BEAT=$!
-  P3_MAP="$MAP" P3_PAK="$PAK" P3_SHA="$SHA" P3_OUT="$OUT" P3_HOST="$HOSTN" P3_EVIDENCE="$EVID" bash -c "$CMD" > "$OUT/run.log" 2>&1; rc=$?
+  P3_HERE="$HERE" P3_MAP="$MAP" P3_PAK="$PAK" P3_SHA="$SHA" P3_OUT="$OUT" P3_HOST="$HOSTN" P3_EVIDENCE="$EVID" bash -c "$CMD" > "$OUT/run.log" 2>&1; rc=$?
   kill "$BEAT" 2>/dev/null; wait "$BEAT" 2>/dev/null
   printf 'host=%s\nkind=%s\nrc=%s\nutc=%s\nsha256=%s\nevidence=%s\n' "$HOSTN" "$KIND" "$rc" "$(date -u +%FT%TZ)" "$SHA" "$EVID" > "$OUT/RESULT.txt"
   [ "$EVID" = looks-only ] && echo "looks only: this host's run is for the reviewer's eye, not release evidence" >> "$OUT/RESULT.txt"
-  bq p3-done "$ID" "$MAP" "$KIND" "$rc" "$(tail -1 "$OUT/run.log" | cut -c1-150)" >/dev/null 2>&1; say "END $MAP $KIND rc=$rc"
+  bq p3-done "$ID" "$MAP" "$KIND" "$rc" "$(tail -1 "$OUT/run.log" | cut -c1-150)" >/dev/null 2>&1; say "END $MAP $KIND rc=$rc"; [ "$rc" = 79 ] && sleep "${P3_LATER_S:-120}"
 done

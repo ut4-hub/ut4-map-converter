@@ -763,7 +763,12 @@ def c_p3_done(S, args, out):
     for r in rows:
         if len(args) >= 4 and (r["map"], r["kind"], r["runner"], r["state"]) == (args[1], args[2], args[0], "running"):
             ok = args[3] == "0"
-            r.update(state="done" if ok else ("queued" if int(num(r["tries"], 0)) < 2 else "failed"), runner=r["runner"] if ok else "", note=(" ".join(args[4:]) or "ok")[:200])
+            if args[3] == "78":                                                       # skipped: nothing to run for this map (the note says why); not a failure, not retried for this pak
+                r.update(state="skipped", note=(" ".join(args[4:]) or "skipped")[:200])
+            elif args[3] == "79":                                                     # later (a slot or client limit): back in the queue, the try is not counted
+                r.update(state="queued", runner="", tries=str(max(0, int(num(r["tries"], 1)) - 1)), note=(" ".join(args[4:]) or "later")[:200])
+            else:
+                r.update(state="done" if ok else ("queued" if int(num(r["tries"], 0)) < 2 else "failed"), runner=r["runner"] if ok else "", note=(" ".join(args[4:]) or "ok")[:200])
             p3_save(S, rows)
             event(S, "P3-%s %s %s by %s" % ("DONE" if ok else "FAIL", r["map"], r["kind"], args[0]))
             return 0
