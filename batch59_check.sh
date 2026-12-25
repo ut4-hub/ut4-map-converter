@@ -217,7 +217,7 @@ PY
   [ "$V" = WARN ] && [ "${vout:-}" = voidonly ] && V=PASS
   dark=ok; python3 -c "import sys; sys.exit(0 if (float('$dmean') > ${DARK_MEAN:-0.10} or int('${dn:-0}') >= 2 or float('$dmax') > ${DARK_MAX_SHOT:-0.60}) else 1)" 2>/dev/null && dark=DARK
   [ "$dmax" = NA ] && dark=unknown
-  bw=$(bh "cat $BD/work-mapport/batch59/claims/$M/buildwarn 2>/dev/null" | tr -d "'" | cut -c1-300)
+  bw=$(bh "cat $BD/work-mapport/batch59/claims/$M/buildwarn 2>/dev/null" | tr -d "'")      # no cut here: the accept filters below work on whole findings
   # reviewed acceptance of the build's floor findings (claims/<Map>/acceptfloornodes, first line = reason): the
   # FLOORNODE-CHECK FAIL / HOLEPATCH-CHECK FAIL items (qa_findings.py through buildwarn_lines.sh) leave the build
   # findings, the reason and the accepted counts go into the ready note; every other finding still holds the map
@@ -331,6 +331,7 @@ sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.star
     else scnote=$(score_queued_note); scshort=queued; sq="mkdir -p $QS && : > $QS/$M;"; fi
   fi
   [ "${gap:-0}" -gt 0 ] && bwgap="; known client gap: editor plugin material (not in the base pak, no effect in game)" || bwgap=""
+  bw=$(printf '%s' "$bw" | awk 'BEGIN { FS = OFS = "; " } { for (i = 1; i <= NF; i++) $i = substr($i, 1, 200) } 1')   # BW-ITEM-CUT: only now, per finding, for the note
   note="ut4view ${V:-none}, missing=$miss, unbuilt=$unbraw${unbnote:+ (accepted)}, dark max/mean=$dmax/$dmean${bw:+; build: $bw}$bwgap; client $CH; report $(hostname):$PWD/view/v1/$M/report.html"
   if [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && { [ "$dark" != ok ] || [ -n "$bw" ]; }; then st=pending; flag="--checked linux --hold 'needs a look (too dark or a build-time finding): $note'"
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && score_deferred "$M" && [ "${SCORECHECK_HOLD:-0}" = 1 ] && [ -z "$(bh "head -1 $BD/work-mapport/batch59/claims/$M/acceptscore 2>/dev/null")" ]; then

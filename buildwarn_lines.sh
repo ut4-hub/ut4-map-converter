@@ -2,7 +2,8 @@
 # buildwarn_lines.sh <Map>_rebake.status [more status files]
 # THE one place that says which build-time findings hold a map.  Prints, on one line, every finding of the LAST rebake
 # run in the status file(s): all matching lines (not only the last one), leading blanks removed, duplicates dropped,
-# joined with "; ", cut at BUILDWARN_MAX characters (default 600).  Nothing printed = no finding.  The workers and
+# joined with "; ".  Each FINDING is cut at BUILDWARN_ITEM characters (default 300); the line itself is never cut, so a long finding
+# cannot push a later one out (2026-12-25: a 600-character cut across findings hid findings behind a long floor-node list).  Nothing printed = no finding.  The workers and
 # finish scripts write that line into claims/<Map>/buildwarn; batch59_check.sh turns a non-empty buildwarn into
 # "pending".  rebake.sh truncates its status at every start, so the file normally IS the last run; if a file holds
 # several runs anyway (a concatenated copy), only what follows the previous "REBAKE OK|INCOMPLETE" line counts.
@@ -24,5 +25,5 @@ for f in "$@"; do
     if [ -f "$HERE/qa_findings.py" ]; then
       python3 "$HERE/qa_findings.py" "$(dirname "$f")" "$(basename "$f" _rebake.status)" 2>/dev/null | grep -aE "$BUILDWARN_RE"
     fi;; esac
-done | awk '!seen[$0]++' | awk 'NR > 1 { printf "; " } { printf "%s", $0 } END { if (NR) print "" }' | cut -c1-"${BUILDWARN_MAX:-600}"
+done | awk '!seen[$0]++' | awk -v max="${BUILDWARN_ITEM:-300}" 'NR > 1 { printf "; " } { printf "%s", substr($0, 1, max) } END { if (NR) print "" }'
 exit 0
