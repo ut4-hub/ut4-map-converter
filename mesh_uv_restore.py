@@ -12,8 +12,8 @@ EXISTING asset (vertex instances are matched to the JSON vertices by position +
 UV0), sets the lightmap index and resolution, and saves it.  Idempotent (a mesh
 whose lightmap channel bake prep made afterwards counts as done).
 
-ONLY a mesh the converter built is written (under /Game/RecoveredMaps, or without
-an import source file).  An original of the shared editor tree is never touched,
+ONLY a mesh the converter built is written (ue_compat.converter_built: under
+/Game/RecoveredMaps, or no stock package and no import source file).  An original of the shared editor tree is never touched,
 however well it matches: the tree is shared by every map on the host, the client's
 base pak ships the stock mesh, and 89 + more tree meshes were rewritten in place
 before this rule ("uv-restore SKIPPED tree asset ...", skipped_tree=N).  Follow-up,
@@ -36,17 +36,6 @@ def m(s):
     with open(SF, "a") as f: f.write(str(s) + "\n")
     unreal.log("MESHUV: " + str(s))
 sms = ue.static_mesh_lib()
-def converter_built(pkg, mesh):
-    """May this asset be written?  Same test as mesh_normals_inplace.owned (commit 429073b; probe
-    takeover/usage/own_probe.txt): ours by folder, or no import source file.  Every original of the editor tree has
-    one (an .FBX path); a mesh the pipeline built from a description has none."""
-    if pkg.startswith("/Game/RecoveredMaps/"): return True
-    if not pkg.startswith("/Game/"): return False
-    try:
-        d = mesh.get_editor_property("asset_import_data")
-        return not (d is not None and d.get_first_filename())
-    except Exception:
-        return False
 def key(p, uv):
     return (round(p[0], 2), round(p[1], 2), round(p[2], 2), round(uv[0], 4), round(uv[1], 4))
 
@@ -69,7 +58,7 @@ for jf in sorted(glob.glob(os.path.join(MD, "*.json"))):
         # every rebake.
         if have >= want and lci < 1 and 1 <= alci < have:
             kept += 1; kept_prep += 1; continue
-        if not converter_built(target, sm):
+        if not ue.converter_built(target, sm):
             skipped_tree += 1
             m("uv-restore SKIPPED tree asset %s (authored lightmap channel differs; not written)" % target)
             continue

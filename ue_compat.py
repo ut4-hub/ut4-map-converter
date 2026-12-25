@@ -232,6 +232,51 @@ def zero_normal_fraction(sm):
                 zero += 1
     return (zero / float(tot)) if tot else 0.0
 
+# ---- whose asset is it? ------------------------------------------------------
+# The editor content tree is SHARED by every map on a build host, and the client's base pak ships the stock assets.
+# A leg may write an asset in place only when the converter built it; a change one of our legs needs on an original
+# of the tree has to become a map-local copy under /Game/RecoveredMaps/ with the map's components repointed
+# (collision_localize.py does that), never an edit of the tree file.  2026-12-24: the author-UV leg, bake prep behind
+# it and force_collision rewrote several hundred stock meshes in place; every later map on the host inherited them.
+_stock_pkgs = None
+def stock_packages():
+    """Packages of the stock editor tree: MAPPORT_TREE_STOCK_LIST or $MAPPORT_WORK/tree_stock_packages.txt, one
+    /Game/... package per line (made from the pristine snapshot of the tree; tools/batch59/tree_guard.py notes).
+    Empty when the file is absent: then only the import-source test below applies."""
+    global _stock_pkgs
+    if _stock_pkgs is None:
+        _stock_pkgs = set()
+        f = os.environ.get("MAPPORT_TREE_STOCK_LIST") or os.path.join(os.environ.get("MAPPORT_WORK", ""), "tree_stock_packages.txt")
+        try:
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                _stock_pkgs = {l.strip() for l in fh if l.startswith("/Game/")}
+        except Exception:
+            pass
+    return _stock_pkgs
+
+def converter_built(pkg, asset=None):
+    """May a leg write this asset in place?  True only for an asset the converter built:
+      * under /Game/RecoveredMaps/, or
+      * not a stock package (stock_packages()) and without an import source file.  Every imported original of the
+        tree names its source (asset_import_data, an .FBX path); a mesh the pipeline built from a description has
+        none (probe: node3 takeover/usage/own_probe.txt).  Six stock meshes without import data exist
+        (SM_LiftBasic, SM_TeamDeco_BoostPad, crown, ...): the stock list covers those.
+    pkg is the package path (/Game/X/Y; an object path is accepted).  Anything unreadable counts as NOT ours."""
+    pkg = str(pkg).split(".")[0]
+    if pkg.startswith("/Game/RecoveredMaps/"): return True
+    if not pkg.startswith("/Game/"): return False
+    if pkg in stock_packages(): return False
+    try:
+        if asset is None: asset = unreal.load_asset(pkg)
+        if asset is None: return False
+        try:
+            d = asset.get_editor_property("asset_import_data")
+        except Exception:
+            return True                      # a class without import data (materials): the stock list is the only test
+        return not (d is not None and d.get_first_filename())
+    except Exception:
+        return False
+
 def _unshared_copy(sm, folder, name):
     """Temporary copy of a mesh with one vertex per triangle corner, keeping UV channels."""
     sms = static_mesh_lib()
