@@ -15,6 +15,8 @@ def sha(p):
         for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
     return h.hexdigest()
 ap = argparse.ArgumentParser(); ap.add_argument("map"); ap.add_argument("--mapsrc"); ap.add_argument("--host")
+ap.add_argument("--from-checker", action="store_true", help="the client check passed: the only caller that may turn a pending/failed record ready")
+ap.add_argument("--release", help="reason: explicitly turn a pending/failed record ready without a check")
 ap.add_argument("--origin", default="mapsrc"); ap.add_argument("--fail"); ap.add_argument("--note", help="a note published with a ready record (e.g. a known client gap)"); ap.add_argument("--accept-dark", dest="accept_dark", help="reviewed: the map is dark as authored; bypasses ONLY the client check's dark rule, the reason is published with the record"); ap.add_argument("--hold", help="not drainable YET (status pending): awaiting a check or a decision; --fail is for real failures"); ap.add_argument("--checked", default="", help="comma list of platforms whose pak was run in a client (linux,mac,win)"); ap.add_argument("--pak", action="append", default=[], help="extra pak path (e.g. a Windows/Mac pak in a hand-off dir); platform from its name"); ap.add_argument("--base-sha", dest="base_sha", help="sha256 of the base-pak list a --pak was built against"); ap.add_argument("--suffix", default="", help="record name suffix, e.g. .mac, so several hosts can each write one record per map"); a = ap.parse_args()
 ENG_ENV = os.environ.get("MAPPORT_UE_VERSION", "")
 _D = os.environ.get("MAPPORT_DATA", "/mnt/vms")
@@ -96,6 +98,16 @@ except Exception:
     _hold = ""
 if _hold and rec["status"] == "ready":
     rec["status"] = "pending"; rec["reason"] = "HOLD: " + _hold
+# only the checker's passing verdict (--from-checker) or an explicit --release turns a pending/failed record ready: any other
+# caller (the Mac/Windows pak legs add their pak with a plain call) keeps the status and reason the record has
+if rec["status"] == "ready" and not a.from_checker and not a.release:
+    try: _old = json.load(open(os.path.join(W, "ready", "%s%s.json" % (M, a.suffix))))
+    except Exception: _old = None
+    if _old and _old.get("status") in ("pending", "failed"):
+        rec["status"] = _old["status"]; rec["reason"] = _old.get("reason")
+        for _k in ("notes", "accepted_dark"):
+            if _old.get(_k) and not rec.get(_k): rec[_k] = _old[_k]
+if a.release and rec["status"] == "ready": a.note = ((a.note + "; ") if a.note else "") + "released: " + a.release
 # a reviewed "dark as authored" acceptance stays with the record across reruns (Mac/Windows paks are added later by other hosts)
 _out = os.path.join(W, "ready", "%s%s.json" % (M, a.suffix))
 if a.accept_dark == "none": a.accept_dark = None          # a fresh check that needs no acceptance clears an old one
