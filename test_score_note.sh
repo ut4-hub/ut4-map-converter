@@ -44,4 +44,12 @@ t h-out "$(sn FR-B L "$(sha FR-B)" "$B2" --file-only)" "botmatch: file written";
 # 8 a Mac pak added later by a plain call keeps the note
 echo mac > "$S/rec/FR-A/paks/FR-A-Recovered-MacNoEditor.pak"; rr FR-A --host h@x --checked linux
 t mac-notes "$(get FR-A notes) / $(get FR-A status)" "known client gap: editor plugin material; standing remark; $B2; checked with client exe:abc on picknode-03 / ready"
+# 9 a record with a Linux and a (not client-checked) Mac pak: the note arrives, both paks stay as they were
+mk FR-M; sleep 1; echo mac > "$S/rec/FR-M/paks/FR-M-Recovered-MacNoEditor.pak"; rr FR-M --checked linux --from-checker --note "checked with client x on A"
+pk() { python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); print(sorted((p, v["sha256"][:8], v["client_checked"]) for p, v in j["paks"].items()))' "$S/work/ready/$1.json"; }
+m0=$(pk FR-M); t m-out "$(sn FR-M L "$(sha FR-M)" "$B1")" "botmatch: file written; record note updated"; t m-paks "$(pk FR-M)" "$m0"; t m-two "$(echo "$m0" | grep -c "mac")" 1
+t m-notes "$(get FR-M notes)" "$B1; checked with client x on A"
+# 10 the Mac pak is gone from the disk (a scratch copy of the tree): the call would drop it from the record -> the record is put back
+rm "$S/rec/FR-M/paks/FR-M-Recovered-MacNoEditor.pak"; x0=$(shasum "$S/work/ready/FR-M.json")
+t x-out "$(sn FR-M L "$(sha FR-M)" "$B2" | cut -c1-52)" "botmatch: file written; record PUT BACK unchanged (t"; t x-same "$(shasum "$S/work/ready/FR-M.json")" "$x0"
 echo "test_score_note: $((n-bad)) of $n ok"; [ $bad = 0 ]
