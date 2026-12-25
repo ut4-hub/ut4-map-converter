@@ -324,6 +324,35 @@ there are alerts; the current alert lines),
   rebuild from the restored tree (rebake or re-convert; `closure,cook,pak` at least) so that its pak carries the stock
   bytes again.
 
+- **Tree repair: state at 02:42Z and what the merged rebuild queue still owes.** Restored and verified equal to the
+  snapshot: node3 85 files, node2 112 (table above). Rebuilt since the ownership-tested legs went live (02:01Z), i.e.
+  baked and packed from the restored tree:
+  | map | host | Lightmass UV warnings (wrapping+overlapping) before -> after | MESH-UV now | check | dark max/mean before -> after | record before -> after |
+  |---|---|---|---|---|---|---|
+  | FR-Aquarium | node3 | 0+166 -> 0+62 (old leg, 01:51Z) -> 0+60 | `restored=0 already_ok=41 skipped_tree=5` | PASS 02:28Z | 0.16/0.03 -> same | ready -> ready |
+  | FR-City | node2 | 3+127 -> 3+71 (old leg, 01:50Z, + `mat_upgrade2`) -> 3+39 | `restored=0 already_ok=24 skipped_tree=29` | PASS 02:21Z | 0.20/0.18 -> 0.20/0.16 | ready (accept-dark) -> same |
+  | FR-CelticCavesV14 | node3 | 0+2 -> 0+0 | `restored=0 already_ok=3 skipped_tree=1` | rebake still running at 02:42Z: re-check not in yet | 0.28/0.11 -> ? | ready (accept-dark) -> ? |
+  | FR-CWLv9d | node2 | 2+17 -> ? | running at 02:42Z (`mat_upgrade2`: INSTANCE 1) | not in yet | 0.07/0.03 -> ? | ready -> ? |
+  No hand-written note was involved (none of these maps has `claims/<Map>/note`); accept-dark came back through the
+  claim file. FR-City's background buildings went from flat red/green/blue to textured night buildings with lit windows
+  (`mat_upgrade2.sh` first run on node2: TYPED 21, INSTANCE 4, INSTANCE-ON-STANDIN 14, INSTANCE-FALLBACK 0).
+  Pre-rebuild paks / statuses of these four: node3 `takeover/usage/rebake-backup{,2}/<Map>/`, node2
+  `work-mapport/restore/rebake-backup{,2}/<Map>/`.
+  **Still baked and packed against tree meshes that are stock again** (count = restored stock packages in the map's
+  closure; all of them ship in the map pak at the stock path, so the pak holds the edited mesh until the rebuild):
+  node3-built FR-CanyonWIP4 37, FR-Coastal 11, FR-Ceres 9, FR-ChocolateFactory 8, FR-AlphainSpain 7, FR-ChurchAttackA3 6,
+  FR-BrokenStreet 3, FR-Chill_V2 3, FR-8-Ball-v02 2, FR-Blackstone-UC 2, FR-Blackstone-stock 2, FR-Blackstone 2 (not in
+  its pak), FR-Aycombohon 1, FR-Canyon_MMT 1 (also the authored-index defect), FR-CastleTest03 1, FR-CaveAssault 1;
+  node2-built FR-Emberstorm 13, FR-Diesel 10, FR-Crescendo 5, FR-DormantCoast 5, FR-CYA 1, FR-Chopse 1,
+  FR-Decimatus-Beta005W 1, FR-Diofra 1, FR-Downtown-v01 1. (`q5.py` with the four restore lists; maps built after 01:54Z
+  were converted from the restored tree.) Their queue lines: `rerun.queue.deferred-treerepair` (coordinator's reorder)
+  and `rerun.queue.held-restore` (node3 Coastal, CanyonWIP4; node2 Downtown-v01, District-v5, Decimatus-Beta005W) next
+  to each queue file. Expect on each: `skipped_tree=N` in the `MESH-UV` line, fewer `UV-WARNINGS overlapping=`, and the
+  stock mesh lit through its own lightmap channel.
+  Guard since the restore: node3 PASS every pass, only `RESTORED` lines; node2 PASS, two `KNOWN force_collision`
+  (`SM_LightStand_01`, `SM_Liandri_Railing_Cap01` by FR-FFwip7's convert 01:51Z). The 37 `ALERT CHANGED` lines at
+  01:54:51Z in node3's log are the restore itself, seen by one pass before the snapshot hashes were given to the guard.
+
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
