@@ -29,7 +29,8 @@ remote_pending() {
   # MAPPORT_HANDOFF_PUSH=user@host:/dir (default: unset): a host that cannot mount the hand-off share stages into a
   # local MAPPORT_HANDOFF and copies the map's folder there over ssh; STAGED goes last, as consumers wait for it
   if [ -n "${MAPPORT_HANDOFF_PUSH:-}" ] && [ -f "${MAPPORT_HANDOFF:-/mnt/ut4-ddc/handoff}/$M/STAGED" ]; then
-    { rcopy -a --delete --exclude=STAGED "${MAPPORT_HANDOFF:-/mnt/ut4-ddc/handoff}/$M/" "$MAPPORT_HANDOFF_PUSH/$M/" && rcopy -t "${MAPPORT_HANDOFF:-/mnt/ut4-ddc/handoff}/$M/STAGED" "$MAPPORT_HANDOFF_PUSH/$M/" \
+    # (no owner/group from this host: the share's setgid dir gives the group; modes as the share's other folders, so its consumers can add their platform dirs)
+    { rcopy -rltp --chmod=D2775,F664 --delete --exclude=STAGED "${MAPPORT_HANDOFF:-/mnt/ut4-ddc/handoff}/$M/" "$MAPPORT_HANDOFF_PUSH/$M/" && rcopy -tp --chmod=F664 "${MAPPORT_HANDOFF:-/mnt/ut4-ddc/handoff}/$M/STAGED" "$MAPPORT_HANDOFF_PUSH/$M/" \
       && echo "hand-off pushed to $MAPPORT_HANDOFF_PUSH/$M" || echo "HAND-OFF PUSH FAILED: $MAPPORT_HANDOFF_PUSH/$M"; } >> "$MAPPORT_WORK/batch59/logs/$M.handoff.log" 2>&1
   fi
   rcopy -t "$MAPPORT_WORK/batch59/logs/$M.handoff.log" "$BH:$RB/logs/" || true
