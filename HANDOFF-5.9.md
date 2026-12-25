@@ -870,6 +870,35 @@ there are alerts; the current alert lines),
   standing pawn's centre at -410. The earlier start lift changed nothing here (floor "(nav)" -505 came from the nav mesh,
   which exists; the collision does not). Fix belongs to the collision legs: a recovered mesh without collision under a
   PlayerStart must get one (and "NO FLOOR under a PlayerStart" should be a `-CHECK FAIL`). Not done by me.
+  **RESULTS AFTER THE HAND-OVER TEXT BELOW (06:00Z; these supersede its "still to run" parts).**
+  (1) node3 nav-probe census DONE 05:47Z (`takeover/scoring/navprobe.log`, 62 maps with a pak). **FAIL (30, need the
+  nav-last repair):** CTF-EyeofRa58, FR-8-Ball-v02, Avast, Basilica-v2, Blackstone-stock, CWLv9d, CastleRush, CastleTest03,
+  CaveAssault, CelticCavesV14, Ceres, Cheops, ChocolateFactory, ChurchAttackA3, City, Coastal, D-Day-v3,
+  Decimatus-Beta005W, Diofra, District-CUP, Double_Loh_Heaven, EternalCave-V5, FFwip7, FaceClassic-v04, Fort5,
+  Fortress-V5, Foundry-WIP6, Garden, Gardens01, Gardens02. **OK (32):** CTF-Castle, DM-EKPlayground, DM-GD57_Korbin,
+  DM-Mik14b, DM-OrbitalDebris, FR-AlphainSpain, Aquarium, Ashes01, Aycombohon, Blackstone, Blackstone-UC, BrokenStreet,
+  CYA, CanyonWIP4, Canyon_MMT, Cheops-v01, Chill_V2, Chopse, Cliffhanger, Crescendo, Diesel, District-v5, DormantCoast,
+  Downtown-v01, Fallen-v13, Fallen-v14, Farage, Forever-Beta003, FudgeFactory, Gardens03, andAction (after its repair),
+  citadel. OK with many starts off the mesh (look at these): Gardens03 11/22, District-v5 7/13, Cliffhanger 7/12.
+  **EASY TO MISREAD:** the probe judges the .umap in THAT host's content tree. For a map built on node2, node3's copy is
+  not the file its pak was cooked from: FR-Chopse probes OK on node3 but its published pak (960e7a8efbb0, built on node2)
+  is dead (node2's file: on_nav=0/20). Trust a host's line only for maps built on that host (`claims/<Map>/owner`); the
+  node2 census started 05:46Z (`/mnt/nvme/ut4/mapport-w/work-mapport/takeover/scoring/navprobe.log`).
+  (2) **rebake.sh proof on FR-Chopse (node2, my copy, steps `closure,cook,pak`, NAV=0, 05:36-05:46Z): PASS.** Rebake
+  status: `NAV-CHECK FAIL ... on_nav=0/20` -> `NAV: ticking-editor nav build (the saved map has no usable nav tiles)` ->
+  `NAV OK` -> `NAV-CHECK OK on_nav=20/20` -> `PAK Linux OK ... md5=d84bb7c095b9`; .umap 7,702,260 -> 8,096,097 bytes.
+  Gate on the new pak (no overlap): `SCORE-CHECK OK captures=1 team_score=3 kills=13 ... goals=138 lost=0 path_goals=80
+  carrier_route=9 rounds=1,2` (old pak: FAIL, 0 of 138 path-driven, Lost 136, kills 0). The new pak is ONLY in node2's
+  `recovered/FR-Chopse/paks/` (nothing pushed to node3, no record written; previous files in
+  `takeover/scoring/backup/FR-Chopse/`): the published Chopse is still the dead one until a normal finish run.
+  (3) Gate standalone test: PASS on six runs - stock FR-Fort OK captures=1, stock CTF-TitanPass OK captures=3 kills=33,
+  stock DM-Outpost23 OK kills=64 (49/138 goals path-driven), FR-andAction nav-last pak OK captures=1 (85/138),
+  FR-andAction old pak FAIL no route (0/138, Lost 49), FR-Chopse old pak FAIL no route (0/138, Lost 136).
+  (4) Objective-leg proof job `job_objfix.sh FR-andAction` STARTED 05:47Z in node3 slot 2 (leg, then nav,closure,cook,pak):
+  read `takeover/scoring/jobs.log` lines `OBJFIX` / `OBJFIX END`; do NOT queue it a second time (it replaces
+  FR-andAction's pak and record again; backups in `takeover/scoring/backup2/FR-andAction/`). If it has no `OBJFIX END`
+  line with rc=0, the map was restored only in the "leg did not finish" case - otherwise check the pak md5 against
+  2d0c8b266dd8 (the nav-last proof pak) before using FR-andAction as a reference.
   **HAND-OVER STATE (05:05Z 2026-12-25; the scoring agent is at its context limit - a successor continues from here).**
   Commits on origin/fidelity-v4: 12ba6d8 objective leg (`fix_blitz_bases.py`, `blitz_objectives.py`,
   `test_blitz_objectives.py`), 652655c + 4ae640f `rebake.sh` nav-after-last-save + `nav_probe.py`, 17d9a32 + the commit
