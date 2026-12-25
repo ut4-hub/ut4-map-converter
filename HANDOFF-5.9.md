@@ -1103,8 +1103,20 @@ there are alerts; the current alert lines),
   Untested guess: something queued per frame (the CSV profiler behind `-csvCaptureFrames`, which carries the samples)
   is not drained when frames come fast. Not measured on node2 (uncapped there). The gate reports a killed client distinctly
   (below): an OK seen before the kill stands, a FAIL becomes NA (retried once by the checker, then held as "not judged").
-  To settle before the gate goes live on a capped loop: a 2 s `docker stats` trace of one fast run, then either a shorter
-  match (SCORE_SECS), fewer CSV categories, or a higher cap for the gate container only.
+  Third kill, with a 3-4 s `docker stats` trace (stock CTF-TitanPass, node3 `verify59-n3/scoring/score/mem_titan.log`):
+  flat at 4.5-4.8 GB for 3 min, then 4.76 -> 8.1 -> 8.6 -> 10.1 -> 11.8 GB in 15 s (06:41:55-06:42:11Z) and killed at game
+  second 50. `docker events`: the other client on the GPU (the check loop's ut4view-v1-FR-8-Ball-v02) had ended at
+  06:41:45Z, ten seconds before the runaway; the andAction kill also came right as the overlapping check ended; the Chopse
+  kill had no other client at all. Runs that stayed slow to the end (andAction alone under load 37, the old Face II pak
+  with 75 overlap lines: flat 4.0 GB, rc=0) were not killed. So the runaway starts when the client gets the GPU to itself
+  = renders fast; it is sudden, not an accumulation, so a shorter match does not avoid it. Untested guess: offscreen frames
+  (`-RenderOffscreen`, 1280x720) or another per-frame queue produced faster than drained when the fixed-step benchmark
+  runs unthrottled. Next test (one run each, 4 s trace, GPU otherwise idle): a frame cap (`t.MaxFPS 30` as the first
+  csvExecCmd), then without `-RenderOffscreen`. Until then the gate must NOT run in a capped check loop (cbb11d8 not to be
+  installed): an OK seen before the kill stands, but a FAIL becomes "not judged" and would hold maps wrongly.
+  CTF calibration (score_digest PATH_GOALS + "Attack objective", "Return to base with enemy flag", "Find friendly flag
+  carrier"): stock CTF-TitanPass (node2 run of 04:57Z) 87 of 138 path-driven, 3 captures; a dead-nav CTF map (Face II old
+  pak, below) 0 of 138, "Lost" 89 - the 5 % rule separates them as in Flag Run.
   *Census (nav_probe.py; a host's line counts ONLY for maps built on that host - the probe reads that host's .umap; builder =
   node3 `batch59/claims/<Map>/owner`, "built on picknode-02" or a `wN` label = node3):*
   node3-built, FAIL (19): 8-Ball-v02, Avast, Basilica-v2, CastleRush, CastleTest03, CelticCavesV14, Ceres, Cheops,
@@ -1187,7 +1199,9 @@ there are alerts; the current alert lines),
   CTF bases, spawned by import_gameplay as RESTORED_UTRedFlagBase_2 / RESTORED_UTBlueFlagBase_2; snap lifted blue 520 -> 536);
   `fix_blitz_bases.py` did not run (correct). 7 `Generic_Lift` failed in import_gameplay (`Accessed None ... property Mesh`)
   but Generic_Lift3..7 are in the built .umap (restored by a later leg; client behaviour not looked at). Nav probe on node2:
-  FAIL on_nav=0/38. Nav-last queued at the END of node2 `rerun.queue` 05:59Z (`takeover/scoring2/face2.list` through the
+  FAIL on_nav=0/38. BEFORE (old pak ceaedb705cc8, node3 GPU 06:47-06:53Z, 75 overlap lines, rc=0): `SCORE-CHECK FAIL bots
+  have no route (path-driven goals 0 of 138, Lost 89)`, captures 0, kills 6, bases=2, flags_seen=2; GoalStrings include
+  "Wait for lift to stop moving" (7), so the lifts exist and move in the client. Nav-last queued at the END of node2 `rerun.queue` 05:59Z (`takeover/scoring2/face2.list` through the
   pass job; result in `takeover/scoring2/navpass/navpass.tsv`); then the CTF gate on node3's GPU (stock CTF-TitanPass: 3
   captures, 33 kills). The operator writes the `accepthard` claim after a capture is shown - not this agent.
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
