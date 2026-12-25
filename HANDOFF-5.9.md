@@ -577,36 +577,43 @@ there are alerts; the current alert lines),
   then `python3 pak_path_conflicts.py --pak-lists lists --out conflicts.tsv`. The map name is the pak name without
   `[-Recovered]-<Plat>NoEditor`. Any other listing works as `--rows file.tsv` (platform, pak, path, hash). The sha1 is
   of the stored entry, so compare only paks made by the same UnrealPak and compression settings.
-- **nixtop editor-worker test (set-up 04:28Z, build started 04:39:35Z 2026-12-25; agent worktree `ut4-mc-wt/nixtop`; IN PROGRESS).** One map,
-  FR-CastleRush (smallest candidate, node3-built `w1`, ready, no open defect class), built on nixtop as a COMPARISON only:
-  no claim, record, results line, hand-off or check queue is written on node3.
-  **Where.** nixtop `/mnt/vms/ut4-edworker/` (everything of ours; NOT `/mnt/vms/ut4-worker`, the idle relay clone of 12-23):
-  `rootless/` (scripts = repo `tools/batch59/rootless/`, see its README), `rootless_host.env`, `mapport_host.env`,
-  `ue-stub/`, `Content/` (local copy of node2 `mapport-w/Content`), `ue59-scratch/`, `ddc-local/`, `uehome/`,
-  `ut4-map-converter/` + `work-mapport/` (node3's clone at ec57d88 and node3's live legs, pushed 04:28Z; hashes in
-  `in/legs.sha256`), `mapsrc-out/FR-CastleRush`, `recovered/`, `state/` (before-state `before.txt`, pids, `measure.tsv`,
-  `guard.samples`, `run.out`).
-  **Rootless design (no host sudo on nixtop).** Engine tree = docker NFS volume `ut4nx-ue59` (node2 `/mnt/nvme/ut4/ue59`,
-  mounted `ro,nfsvers=4.2,soft`), `Engine/` and `UnrealTournament/` mounted into the containers by `volume-subpath`; the
-  five dirs the editor writes are local copies with node2's upper dirs (Lightmass embree/tbb/AgentInterface, UdpMessaging
-  module) on top; content tree and DDC are local. Volume `ut4nx-content` is used only for the one-time content copy.
-  **Changed on node2 (the only change outside nixtop):** two runtime-only read-only exports to 192.168.68.158, added
-  04:27:51Z with `sudo exportfs -o ro,async,no_subtree_check,all_squash,anonuid=1000,anongid=1000
-  192.168.68.158:/mnt/nvme/ut4/ue59` and the same for `/mnt/nvme/ut4/mapport-w/Content` (no file in `/etc/exports*`, no
-  package: node2 already ran an NFS server). Remove: `sudo exportfs -u 192.168.68.158:/mnt/nvme/ut4/ue59; sudo exportfs -u
-  192.168.68.158:/mnt/nvme/ut4/mapport-w/Content`. Also an empty dir node2 `/mnt/nvme/ut4/mapport/verify59/nixtop-test/`.
-  **Limits.** Every container `--memory 12g --memory-swap 12g --cpus 8 --cpu-shares 256`, worker id 77 (containers
-  `ut4-*-w77`; helpers `ut4nx-*`), bake on lavapipe (`MAPPORT_REBAKE_GPU=none`: the host GPU is not passed in).
-  **Guard.** `rootless_guard.sh` (pid in `state/guard.pid`) reads `~/ut4-health/health-*.log` and /proc every 5 s; on
-  memavail < 2000 M, PSI full avg10 > 5 %, CPU > 95 C or the log silent > 60 s it writes `GUARD_TRIPPED`, ends the build's
-  process group and stops the `-w77` containers.
-  **Stop by hand:** `ssh nixtop 'cd /mnt/vms/ut4-edworker; kill -TERM -- -$(cat state/build.pgid); docker stop $(docker ps
-  --format "{{.Names}}" | grep -- "-w77$")'`. **Clean up everything:** `ssh nixtop 'bash
-  /mnt/vms/ut4-edworker/rootless/rootless_worker_teardown.sh /mnt/vms/ut4-edworker --purge'` (removes the `-w77` / `ut4nx-*`
-  containers, volumes `ut4nx-ue59` `ut4nx-content`, image `ut4-mapport-editor:mesa24`, the dir; leaves the pre-existing
-  `ut4-mapport-editor:latest`), then the two `exportfs -u` on node2 and `rmdir` of `verify59/nixtop-test`.
-  **Before-state on nixtop (04:28:30Z):** /mnt/vms 566 G free, / 308 G free; 27 images, of ours only
-  `ut4-mapport-editor:latest 3129a6fc9536` (kept); 19 volumes, none named `ut4nx-*`; no container named `*-w77`/`ut4nx-*`.
+- **nixtop editor-worker test: DONE 07:23Z 2026-12-25, PASSED; worker NOT started (coordinator's go needed).** Agent worktree
+  `ut4-mc-wt/nixtop`; scripts `tools/batch59/rootless/` (README there: design, set-up, permanent-worker commands).
+  One map, FR-CastleRush, built on nixtop as a comparison (no claim/record/results/hand-off/check queue written on node3).
+  **Result.** Convert 41 min (node3 reference 42), warm rebake 5.4 min (bake 104 s, cook 96 s; node3 129-143 s / 144-229 s);
+  client check of the nixtop pak on node2 = the reference pak's numbers (loaded, 0 missing, 0 unbuilt, dark 0.00/0.00, per-shot
+  luma equal). Health: max 83 C in the health log (85 C on the guard's hottest sensor), PSI full max 0.53 %, min memavail
+  9.4 GB, no log gap > 23 s, guard never tripped. Peak container memory under the 12 GB cap: convert 7.1 GiB, warm bake 7.5,
+  cook 9.4 to 10.1, cold shader compile in the bake/cook 11.4 (13 workers; now capped at 5, cold peak with the cap untested).
+  **Three things learned the hard way.** (1) The 5.9 bake needs the host render node: with Mesa llvmpipe it crashes
+  (SIGSEGV at the first Vulkan compute pipeline); user allowed `/dev/dri` for the BAKE container only (relayed by the
+  coordinator); on the AMD GPU the editor runs Vulkan bindless + SM6, node2/node3's Intel GPUs SM5, so the first bake compiled
+  ~28 min of shaders that no other host has (now in nixtop's local Zen cache, `uehome/`). (2) A cold DDC is unworkable (first
+  cook not finished after 47 min): the shared DDC is mounted READ-ONLY over NFS (node2's existing export, client-side `ro`);
+  puts fail with a warning, new data stays local. (3) Content over NFS works (names-only view 9 MB, only `RecoveredMaps/`
+  local; this map wrote 9 files / 22 MB there) but each editor leg starts 20 to 50 s slower than with the local copy.
+  **State left on nixtop** `/mnt/vms/ut4-edworker/` (49 GB: `Content/` 39 GB local copy, `ue59-scratch/` 6 GB, `uehome/` 3.3 GB,
+  `state/` logs + `state/test-FR-CastleRush/` the test's pak and leg logs): ready as ONE worker, id 77, 12g/12g, 8 cpus,
+  cpu-shares 256, 5 shader workers, bake-only render node; legs = node3's live set of 07:23Z (`in/legs.sha256`) with ONE local
+  difference, `rebake.sh` + the default-off `MAPPORT_COOK_GPU` knob (repo commit of this entry); clone = node3's ec57d88 +
+  the default-off `MAPPORT_HANDOFF_PUSH` hook in `batch59_remote_lib.sh`. Docker: image `ut4-mapport-editor:mesa24` (493 MB,
+  loaded by us), volumes `ut4nx-ue59`, `ut4nx-content`, `ut4nx-ddc` (read-only NFS definitions); no container, no process of
+  ours running (guard, sampler stopped). Before: 27 images / 19 volumes; now 28 / 22.
+  **Changed on node2:** two runtime-only read-only exports to 192.168.68.158 (`/mnt/nvme/ut4/ue59`,
+  `/mnt/nvme/ut4/mapport-w/Content`; added 04:27:51Z with `sudo exportfs -o ro,async,no_subtree_check,all_squash,anonuid=1000,
+  anongid=1000 192.168.68.158:<path>`; no file in `/etc/exports*`, no package; they vanish at a node2 reboot, and the worker's
+  preflight then fails closed). Remove: `sudo exportfs -u 192.168.68.158:<path>` for both. Dir node2
+  `/mnt/nvme/ut4/mapport/verify59/nixtop-test/` (check script, `ref/` and `nx/` runs). Nothing changed on node3.
+  **To start the worker (not done):** prerequisite: nixtop has NO ssh key on node3 (`Permission denied (publickey)`; node2
+  works), `batch59_worker_remote.sh` needs it. Then on nixtop: `cd /mnt/vms/ut4-edworker && (setsid nohup bash
+  rootless/rootless_guard.sh $PWD >> state/guard.out 2>&1 < /dev/null &) && . ./mapport_host.env && rm -f BATCH_STOP && export
+  MAPPORT_HANDOFF=$PWD/handoff MAPPORT_HANDOFF_PUSH=pick@192.168.69.2:/mnt/nvme/ut4/ddc-shared/handoff && (setsid nohup bash -c
+  'echo $$ > state/build.pgid; exec nice -n 10 bash ut4-map-converter/batch59_worker_remote.sh 77 pick@192.168.69.3
+  /mnt/nvme/ut4/mapport nx' >> work-mapport/batch59/worker77.out 2>&1 < /dev/null &)`. Stop: `touch
+  /mnt/vms/ut4-edworker/BATCH_STOP`. Guard trip = `GUARD_TRIPPED` in the base dir, worker group ended, claim left on node3
+  (release by hand). UNTESTED: the remote worker loop itself on nixtop, the hand-off push hook, the cook knob (3 lines).
+  **Clean up everything:** `ssh nixtop 'bash /mnt/vms/ut4-edworker/rootless/rootless_worker_teardown.sh /mnt/vms/ut4-edworker
+  --purge'`, the two `exportfs -u` on node2, `rm -rf` of `verify59/nixtop-test`.
 - **UTCC engine-free extraction (worktrees `utcc`, then `utccpub`; state 05:25Z 2026-12-25; NOTHING PUBLISHED, publishing is the
   coordinator's loop; a successor takes over from this entry).** UTCC-STATE-BEGIN
   **Finding: the stage had already run** on node1 on 2026-12-23 (012d277..745ee38): 1,123 paks in

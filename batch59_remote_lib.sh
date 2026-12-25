@@ -26,6 +26,12 @@ remote_pending() {
   local M="$1" MS="${2:-$BD/mapsrc-out/$1}" OR="${3:-mapsrc}" HOLD="${4:-built; awaiting the client check}" HERE_="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
   rsh "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py '$M' --mapsrc '$MS' --origin $OR --host $BH --hold '$(printf '%s' "$HOLD" | tr -d "'")' >/dev/null"
   bash "$HERE_/stage_handoff.sh" "$M" "${MAPPORT_HANDOFF:-/mnt/ut4-ddc/handoff}" > "$MAPPORT_WORK/batch59/logs/$M.handoff.log" 2>&1 || true
+  # MAPPORT_HANDOFF_PUSH=user@host:/dir (default: unset): a host that cannot mount the hand-off share stages into a
+  # local MAPPORT_HANDOFF and copies the map's folder there over ssh; STAGED goes last, as consumers wait for it
+  if [ -n "${MAPPORT_HANDOFF_PUSH:-}" ] && [ -f "${MAPPORT_HANDOFF:-/mnt/ut4-ddc/handoff}/$M/STAGED" ]; then
+    { rcopy -a --delete --exclude=STAGED "${MAPPORT_HANDOFF:-/mnt/ut4-ddc/handoff}/$M/" "$MAPPORT_HANDOFF_PUSH/$M/" && rcopy -t "${MAPPORT_HANDOFF:-/mnt/ut4-ddc/handoff}/$M/STAGED" "$MAPPORT_HANDOFF_PUSH/$M/" \
+      && echo "hand-off pushed to $MAPPORT_HANDOFF_PUSH/$M" || echo "HAND-OFF PUSH FAILED: $MAPPORT_HANDOFF_PUSH/$M"; } >> "$MAPPORT_WORK/batch59/logs/$M.handoff.log" 2>&1
+  fi
   rcopy -t "$MAPPORT_WORK/batch59/logs/$M.handoff.log" "$BH:$RB/logs/" || true
   rsh "mkdir -p $RB/claims/'$M'"
   rwrite "$RB/claims/$M/buildwarn" "$(bash "$MAPPORT_WORK/buildwarn_lines.sh" "$MAPPORT_WORK/${M}_rebake.status" || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run")"

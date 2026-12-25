@@ -45,5 +45,6 @@ if [ $bad = 0 ]; then
 fi
 free_g=$(df -BG --output=avail "$RL_BASE" | tail -1 | tr -dc 0-9)
 [ "${free_g:-0}" -ge "${RL_MIN_FREE_G:-15}" ] || { say "FAIL only ${free_g}G free under $RL_BASE (need ${RL_MIN_FREE_G:-15}G)"; bad=1; }
+if [ "${RL_REQUIRE_GUARD:-0}" = 1 ]; then gp=$(cat "$RL_STATE/guard.pid" 2>/dev/null || true); [ -n "$gp" ] && kill -0 "$gp" 2>/dev/null || { say "FAIL the health guard is not running (rootless_guard.sh)"; bad=1; }; fi
 [ ! -f "$RL_BASE/GUARD_TRIPPED" ] || { say "FAIL $RL_BASE/GUARD_TRIPPED exists (the health guard stopped a build: read it, then remove it)"; bad=1; }
 exit $bad

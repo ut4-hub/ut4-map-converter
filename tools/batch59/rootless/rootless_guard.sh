@@ -40,6 +40,7 @@ trip() {
   done
   echo "guard: tripped ($why)"; rm -f "$RL_STATE/guard.pid"; exit 3
 }
+idle_since=""
 echo "guard: started $(rl_now) pid $$ thresholds memavail<${MINA}M psi_full>${MAXP}% temp>${MAXT}C health=${RL_HEALTH_GLOB:-none}"
 while :; do
   [ -f "$RL_BASE/GUARD_STOP" ] && { echo "guard: stop file, exiting $(rl_now)"; rm -f "$RL_STATE/guard.pid"; exit 0; }
@@ -58,6 +59,14 @@ while :; do
       cpu=$(docker stats --no-stream --format '{{.CPUPerc}}' $(rl_containers) 2>/dev/null | tr -d '%' | awk '{s+=$1}END{print int(s)}')
       [ "${cpu:-0}" -lt "${RL_GUARD_IDLE_CPU:-25}" ] && why="bake log $wl silent for ${wa}s and the container idle (${cpu:-0}% CPU) with the render node in use (GPU hang?)"
     fi; fi
+  # idle watch (any leg, also under batch59_worker_remote.sh, which writes no watch.log): one of our containers alive
+  # but using < RL_GUARD_IDLE_CPU % CPU for RL_GUARD_IDLE_S (default 900 s) in a row = hung (GPU driver, NFS)
+  cs=$(rl_containers | tr '\n' ' ')
+  if [ -n "$cs" ]; then
+    icpu=$(docker stats --no-stream --format '{{.CPUPerc}}' $cs 2>/dev/null | tr -d '%' | awk '{s+=$1}END{print int(s)}')
+    if [ "${icpu:-0}" -lt "${RL_GUARD_IDLE_CPU:-25}" ]; then idle_since=${idle_since:-$(date +%s)}; else idle_since=""; fi
+    [ -n "$idle_since" ] && [ $(( $(date +%s) - idle_since )) -gt "${RL_GUARD_IDLE_S:-900}" ] && why="container(s) $cs idle (<${RL_GUARD_IDLE_CPU:-25}% CPU) for $(( $(date +%s) - idle_since ))s: hung leg?"
+  else idle_since=""; fi
   echo "$(rl_now) memavail=${ma}M psi_full=$psi temp=${tc}C gpumem=$(gpumem)M bakelog_age=${wa}" >> "$RL_STATE/guard.samples"
   [ "$ma" -lt "$MINA" ] && why="memavail ${ma}M < ${MINA}M"
   awk -v a="$psi" -v b="$MAXP" 'BEGIN{exit !(a>b)}' && why="memory PSI full avg10 $psi% > $MAXP%"

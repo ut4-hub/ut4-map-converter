@@ -129,7 +129,7 @@ export MAPPORT_DATA=$RL_BASE
 export MAPPORT_EDITOR_IMAGE=$RL_IMAGE
 export MAPPORT_MEM=${RL_MEM:-12g} MAPPORT_CPUS=${RL_CPUS:-8} MAPPORT_MIN_AVAIL_MB=${RL_MIN_AVAIL_MB:-5000}
 export MAPPORT_WORKER_ID=$RL_WORKER_ID
-export MAPPORT_REBAKE_GPU=${RL_REBAKE_GPU:-none}
+export MAPPORT_REBAKE_GPU=${RL_REBAKE_GPU:-none} MAPPORT_COOK_GPU=none   # render node: bake container only
 export PATH=$RL_BASE/bin:\$PATH
 export ZLIBNG_PATH=$RL_BASE/work-mapport/libz-ng.so
 export MAPPORT_DOCKER_EXTRA="--cpu-shares ${RL_CPU_SHARES:-256} --mount type=volume,src=$RL_VOL_UE,dst=/ue/Engine,volume-subpath=Engine,readonly --mount type=volume,src=$RL_VOL_UE,dst=/ue/UnrealTournament,volume-subpath=UnrealTournament,readonly -v $S/ProjSaved:/ue/UnrealTournament/Saved -v $S/EngSaved:/ue/Engine/Saved -v $S/Int:/ue/UnrealTournament/Intermediate -v $S/Bin:/ue/Engine/Binaries/Linux -v $S/Prog:/ue/Engine/Programs -v $S/Ddc:/ue/UnrealTournament/DerivedDataCache -v $S/Udp:/ue/Engine/Plugins/Messaging/UdpMessaging$content_mounts$ddc_mounts"
@@ -140,5 +140,10 @@ export MAPPORT_BASEPAK_LIST=$RL_BASE/work-mapport/basepak-linux.txt
 export MAPPORT_BASEPAK_FLOOR=$RL_BASE/work-mapport/basepak-floor-linux.list
 ENV
 mv "$RL_BASE/$RL_HOSTENV.new" "$RL_BASE/$RL_HOSTENV"
+# batch59_worker_remote.sh runs $MAPPORT_DATA/mapport_mounts.sh at start and before every claim
+if [ "$RL_HOSTENV" = mapport_host.env ]; then
+  printf '#!/usr/bin/env bash\n# mount preflight of this rootless worker (see tools/batch59/rootless/README.md); non-zero = claim nothing\nRL_REQUIRE_GUARD=1 exec bash %q %q "$@"\n' "$HERE/rootless_preflight.sh" "$RL_BASE" > "$RL_BASE/mapport_mounts.sh.new"
+  chmod +x "$RL_BASE/mapport_mounts.sh.new"; mv "$RL_BASE/mapport_mounts.sh.new" "$RL_BASE/mapport_mounts.sh"
+fi
 say "set-up done; preflight:"
 "$HERE/rootless_preflight.sh" "$RL_BASE" && say "PREFLIGHT OK"

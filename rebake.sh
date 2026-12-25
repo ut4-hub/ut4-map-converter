@@ -344,7 +344,10 @@ for PLAT in ${PLATFORMS//,/ }; do
     say "=== [6/7] COOK $PLAT (-noiostore, private output dir)"
     t0=$(date +%s)
     rm -rf "$COOKDIR"; mkdir -p "$COOKDIR"
-    MAPPORT_DOCKER_ARGS="$GPU_ARGS" mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" \
+    # MAPPORT_COOK_GPU=none (default: unset = as before): the cook container does not get the render node even when the
+    # bake does (hosts where the GPU is lent for the bake leg only; the cook needs no RHI)
+    COOK_GPU_ARGS="$GPU_ARGS"; [ "${MAPPORT_COOK_GPU:-}" = none ] && COOK_GPU_ARGS=""
+    MAPPORT_DOCKER_ARGS="$COOK_GPU_ARGS" mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" \
       ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
       -run=Cook -Map="$PKG" -TargetPlatform="$PLAT" -unversioned -noiostore -OutputDir="$COOKDIR" \
       -IgnoreCookErrors -unattended -stdout -NoLogTimes \

@@ -47,6 +47,27 @@ compute pipeline, nixtop 2026-12-25).  `rootless_run_map.sh` therefore runs the 
 `RL_REBAKE_GPU` (the only container that may get `/dev/dri`), then nav, closure, cook, pak with `none`.  While the bake
 runs the guard watches its log (`state/watch.log`) and records GPU memory in every sample.
 
+## As a permanent batch worker (claims on the batch host)
+
+`batch59_worker_remote.sh` works unchanged on a rootless worker: the set-up writes `<base>/mapport_mounts.sh` (the
+preflight it runs at start and before every claim; with `RL_REQUIRE_GUARD=1` it also fails while the guard is not
+running or after a guard trip, so the worker then claims nothing).  Needed besides the set-up: ssh from the worker to
+the batch host (claims, mapsrc, results) and to the host that holds the hand-off share.
+
+    cd <base> && (setsid nohup bash rootless/rootless_guard.sh $PWD >> state/guard.out 2>&1 < /dev/null &)
+    . ./mapport_host.env && rm -f BATCH_STOP
+    export MAPPORT_HANDOFF=$PWD/handoff MAPPORT_HANDOFF_PUSH=<user@share host>:<hand-off dir>   # no share mount here
+    setsid nohup bash -c 'echo $$ > state/build.pgid; exec nice -n 10 bash ut4-map-converter/batch59_worker_remote.sh \
+      "$MAPPORT_WORKER_ID" <user@batch host> <its mapport dir> <label>' >> work-mapport/batch59/worker.out 2>&1 < /dev/null &
+
+Stop: `touch <base>/BATCH_STOP` (finishes its map).  `mapport_host.env` sets `MAPPORT_REBAKE_GPU` from `RL_REBAKE_GPU`
+and `MAPPORT_COOK_GPU=none` (a default-off knob in `rebake.sh`: the cook container gets no render node).  After a guard
+trip the worker's process group is ended mid-map: its claim on the batch host stays without a record and must be
+released by hand (`rm -rf <batch dir>/claims/<Map>`, re-append the map).  Legs: refresh `work-mapport/` from the batch
+host's live set before starting (`rootless_push_inputs.sh` with only `LEGS_*` set, then `cp -a in/work-legs/. work-mapport/`).
+A names-only content view (`RL_CONTENT_MODE=nfs`) is a snapshot: rebuild it (delete `Content/.rootless-content-complete`,
+run the set-up) when the source tree gained packages.
+
 Rules the set-up keeps: every container runs under `--memory == --memory-swap`, `--cpus`, `--cpu-shares`; editor and
 cook legs `--network none`, the bake on the bridge with DNS off (the wrappers' own behaviour, untouched); every editor
 leg gets the wrappers' arguments (`p.BodySetupSkipDDCThreshold`, DDC graph) because only `mapport_host.env` knobs are
