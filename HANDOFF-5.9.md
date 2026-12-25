@@ -327,6 +327,56 @@ there are alerts; the current alert lines),
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
+- **Existence checks, relocation save gap, override guard (02:10Z; work in progress, state for whoever continues).**
+  **Rule: never call `does_asset_exist` in a leg; use `ue.asset_exists(path)`** (`ue_compat.py`). Probe on both hosts
+  (`takeover/realparent/probe3.txt`; node2 `work-mapport/realparent/probe3.txt`): for an on-disk asset under `/Game/maps/...`
+  (the tree has `Content/Maps` AND `Content/maps`) `does_asset_exist` is False, and stays False after
+  `scan_paths_synchronous(force)` of those folders; it turns True only once the asset is loaded. `asset_exists` = registry,
+  then (once per session) `ue.scan_map_folders()` (the case-colliding top folders + the map-local folders from
+  `MAPPORT_JSON` / `MAPPORT_OUTPKG`), a registry lookup by package, then the file on disk (every folder spelling) plus a load.
+  42 calls replaced in 24 files (commits 6abf3bc, 4701605, 74a898a). **One line still to commit by the blocking-volume
+  agent:** `rebuild_bv_from_hulls.py` line ~175 `if ue.assets.does_asset_exist(FULL):` -> `if ue.asset_exists(FULL):` (it is
+  in the shared working tree mixed with that agent's edits). One-off scripts (probe*, save_*, test_*, horus_meshfix,
+  *masterchief*, fix_summary_shot2, revert_and_fix_doors) were left alone.
+  **Relocation save gap (fixed, 74a898a):** `duplicate_asset` does not write the file (probe: `file_on_disk=False` until
+  `save_asset`), and `relocate_maplocal.matfix_copy` saved a copy only when it repointed something inside it. The map was
+  saved pointing at packages that were never on disk and lost those overrides at its next load, silently ("0 missing").
+  Now every copy is saved and checked on disk: `FAIL not saved <pkg>`, summary `relocated=N created=N not_saved=N`.
+  **`WARN-MAT-NOTSHIPPED` (verify_visible) is NOT a defect line:** it means "the material on this component is not in the pak
+  listing yet" (2562 such lines on 30 maps, almost all for recovered materials that do ship). Do not read it as a lost override.
+  **Override guard `override_check.py` (read-only leg, report-only so far):** compares the dump's `OverrideMaterials` per
+  StaticMeshActor with the final map; classes ok / `replaced_by=<leg>:N` (fix_liquid_material:glass, :liquid,
+  verify_visible:rebuilt, :tan) / dropped (with `maps=` sub-count; stock glass on a non-glass material counts as dropped)
+  / unknown / unrecovered / no_actor / no_slot. Line: `OVERRIDE-CHECK OK|INFO|FAIL dropped=N (K materials, maps=M)
+  unknown=U ok=.. replaced_by=.. unrecovered=.. no_actor=.. no_slot=.. : names`. One map: `MAPPORT_OUTPKG` + `MAPPORT_JSON`;
+  many: `MAPPORT_OVERRIDE_MAPS=A,B MAPPORT_OVERRIDE_OUT=<dir>` (runner `takeover/realparent/override_all.sh <base> <id>
+  <out dir> <script> <maps...>`, 6 maps per editor session). `MAPPORT_OVERRIDE_CHECK_FAIL=1` makes dropped+unknown a FAIL.
+  NOT wired into the build yet: to do = run it after import and after rebake, print its line into `<Map>_rebake.status`,
+  and extend the `PREP-CHECK FAIL|BAKE-CHECK FAIL` grep to `OVERRIDE-CHECK FAIL` in `batch59_worker.sh`,
+  `batch59_remote_lib.sh`, `tools/batch59/finish_map2.sh` (and node3's `oracle/cal/finish_map2.sh` copy),
+  `finish_map_remote.sh`. Keep it INFO until (a) the `no_actor` class is classified (another agent owns the MATCHING code in
+  that file: FR-Cliffhanger 47 of 72, FR-DormantCoast 202 of 1178) and (b) FR-Ceres' 5 drops on stock in-tree materials
+  (G_Invisible x4, M_Shell_PaintedMetal_LongCrate x1) are explained; the stacked-copies rule (any same-mesh component at the
+  spot carrying the material = ok) was added for that and its rerun is part of the node3 all-maps run.
+  **Results so far (report-only).** node2, all 17 maps (TSV node2 `work-mapport/realparent/ovr_all/override_check.tsv`):
+  FR-District-v5 dropped 38 of 229 (posters under /Game/maps, most now stock glass), FR-Downtown-v01 1, FR-Decimatus-Beta005W 1,
+  the other 14 dropped 0, unknown 0 everywhere. node3 first pass (older rule set): FR-D-Day-v3 26 of 317 (the fortress
+  lights `bk*_Emissive_Blue_Inst5`), FR-8-Ball-v02 19 of 58 (pool balls, skybox), FR-District-CUP 2 (+2 posters as glass),
+  FR-Ceres 5 (the unexplained class).
+  **Installed:** node3 `work-mapport/`: ue_compat + 23 legs incl. the relocation fix since 01:52Z (previous copies in
+  `takeover/realparent/legs_before/`: restore from there if a leg fails on `ue.asset_exists`). node2: only the additive
+  ue_compat cbd2678; the legs + relocation fix go there after FR-D-Day-v3 passes (py_compile the host copies).
+  **Running / queued (mine):** node3 slot 2 (`takeover/rerun2.queue`, worker id 4): `takeover/realparent/job_rebuild.sh
+  FR-D-Day-v3` = the worker's full build + post steps + override check, output `takeover/realparent/rebuild_FR-D-Day-v3.out`,
+  started 01:56Z (its relocation already logged `repointed override=26`, `not_saved=0`); then `override_all.sh` over the 31
+  node3-built maps -> `takeover/realparent/ovr_all/`. Backups of D-Day before the rebuild:
+  `takeover/realparent/backup/FR-D-Day-v3/before_rebuild/`. Expected proof: PASS, 0 missing, `OVERRIDE-CHECK` dropped 0 for
+  the three /Game/maps materials, the emissive instances in the pak. No other map is queued: the coordinator merges the
+  rebuild lists. Open question the D-Day result answers: on the first build the rebake's relocation repointed only 12 of 25
+  emissive overrides (the actors faithful_restore re-creates), so a rebake from `lights` probably does not rebind what was
+  lost at import, and affected maps need a re-convert.
+  **Dumper improvement (open list, not now):** emit static switch / component mask values for MaterialInstanceConstants
+  (0 of 1394 instances carry them, 388 have a static permutation).
 - **Recovered material instances sit on their REAL parent (01:10Z, `import_recovered.py`, on by default; installed on
   node3 and node2 at c3ea2d0).** A map-own MaterialInstanceConstant that is missing from the tree was rebuilt as a generic
   stand-in even when its parent is a stock material in the tree (FR-City: background buildings = instances of the stock
