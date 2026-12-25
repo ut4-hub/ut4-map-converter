@@ -33,8 +33,11 @@ stopped() { [ -f "$MAPPORT_DATA/BATCH_STOP" ] || [ -f "$MAPPORT_DATA/BATCH_STOP.
 # preflight: 0 = host ready; 1 = a stop file appeared while waiting for it
 preflight() { [ -x "$PRE" ] || return 0; local n=0; until "$PRE"; do n=$((n+1)); echo "PREFLIGHT FAILED $(date -u +%FT%TZ) ($PRE, attempt $n): claiming nothing, retry in 120 s"; stopped && return 1; sleep 120; done; return 0; }
 preflight || { echo "BATCH_STOP seen while the preflight failed"; exit 1; }
-rsh "cat $RB/list.txt" > "$B/list.txt.new" && [ -s "$B/list.txt.new" ] || { echo "FATAL: cannot fetch $BH:$RB/list.txt"; exit 1; }
-mv "$B/list.txt.new" "$B/list.txt"
+# MAPPORT_LIST_REMOTE=<path on the batch host>: work another ordered list (a mass-pass list, a one-map list) instead of
+# batch59/list.txt; its local copy gets the worker's label so the main list copy of this host's other workers stays
+RL="${MAPPORT_LIST_REMOTE:-$RB/list.txt}"; LL="$B/list.txt"; [ -n "${MAPPORT_LIST_REMOTE:-}" ] && LL="$B/list.$LBL.txt"
+rsh "cat $RL" > "$LL.new" && [ -s "$LL.new" ] || { echo "FATAL: cannot fetch $BH:$RL"; exit 1; }
+mv "$LL.new" "$LL"
 while read -r M <&3; do
   [ -n "$M" ] || continue
   stopped && { echo "BATCH_STOP seen"; break; }
@@ -70,5 +73,5 @@ while read -r M <&3; do
     rwrite "$RB/claims/$M/fatal" "$fatal"
     rsh "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py '$M' --mapsrc $BD/mapsrc-out/'$M' --host $BH --fail '$(printf '%s' "$why $fatal" | tr -d "'")' >/dev/null"
   fi
-done 3< "$B/list.txt"
+done 3< "$LL"
 echo "worker $MAPPORT_WORKER_ID ($LBL) finished $(date -u +%FT%TZ)"
