@@ -27,7 +27,7 @@ BH=${NAVPASS_BH:-pick@192.168.69.3}; BD=${NAVPASS_BD:-/mnt/nvme/ut4/mapport}; RE
 export FINISH_ID=${FINISH_ID:-$([ "$REMOTE" = 1 ] && echo 25 || echo 4)}
 md5() { [ -s "$1" ] && md5sum "$1" | cut -c1-12 || echo -; }
 row() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$@" >> "$O/navpass.tsv"; }
-record() { if [ "$REMOTE" = 1 ]; then ssh -o BatchMode=yes "$BH" "cat $BD/work-mapport/ready/$1.json" 2>/dev/null; else cat "$W/ready/$1.json" 2>/dev/null; fi; }
+record() { if [ "$REMOTE" = 1 ]; then ssh -n -o BatchMode=yes "$BH" "cat $BD/work-mapport/ready/$1.json" 2>/dev/null; else cat "$W/ready/$1.json" 2>/dev/null; fi; }
 recfield() { python3 -c '
 import json, os, sys
 try: j = json.load(sys.stdin)
@@ -37,10 +37,10 @@ ms = j.get("mapsrc") or ""
 print({"origin": j.get("origin") or "", "mapsrc": os.path.dirname(ms) if ms.endswith("/mapsrc") else "", "pak": p}[sys.argv[1]])' "$1"; }
 probe() {   # read-only nav_probe.py (the installed one) on the saved map -> NAV-CHECK line
   MAPPORT_WORKER_ID=$FINISH_ID MAPPORT_OUTPKG=/Game/RecoveredMaps/$1 MAPPORT_JSON=$W/$1-actors.json MAPPORT_STATUS=$O/$1_navprobe.txt \
-    bash "$W/run_editor.sh" "$W/nav_probe.py" "$O/$1_navprobe.log" >/dev/null 2>&1
+    bash "$W/run_editor.sh" "$W/nav_probe.py" "$O/$1_navprobe.log" >/dev/null 2>&1 < /dev/null
   grep -a '^NAV-CHECK' "$O/$1_navprobe.txt" 2>/dev/null | tail -1
 }
-while read -r M CMD5 _; do
+while read -r M CMD5 _ <&9; do                # the list is read on fd 9: ssh/rsync inside the wrappers must not eat it
   case "$M" in ""|\#*) continue;; esac
   [ -e "$O/NAVPASS_STOP" ] && { row "$M" "SKIP stop file" 0 - - - - - -; continue; }
   mkdir "$O/done/$M" 2>/dev/null || continue                                   # taken by this or the other slot's job
@@ -69,14 +69,14 @@ while read -r M CMD5 _; do
   [ -n "$ORIGIN" ] && export FINISH_ORIGIN=$ORIGIN || unset FINISH_ORIGIN
   [ -n "$MAPSRC" ] && export FINISH_MAPSRC=$MAPSRC || unset FINISH_MAPSRC
   if [ "$REMOTE" = 1 ]; then
-    bash ut4-map-converter/tools/batch59/finish_map_remote.sh "$M" nav,closure,cook,pak > "$O/$M.finish.out" 2>&1; rc=$?
+    bash ut4-map-converter/tools/batch59/finish_map_remote.sh "$M" nav,closure,cook,pak > "$O/$M.finish.out" 2>&1 < /dev/null; rc=$?
     FL=$(tail -1 "$W/rerun/finish_$M.log" 2>/dev/null)
   else
-    FINISH_PLAIN=$PLAIN bash "$W/oracle/cal/finish_map2.sh" "$M" nav,closure,cook,pak > "$O/$M.finish.out" 2>&1; rc=$?
+    FINISH_PLAIN=$PLAIN bash "$W/oracle/cal/finish_map2.sh" "$M" nav,closure,cook,pak > "$O/$M.finish.out" 2>&1 < /dev/null; rc=$?
     FL=$(tail -1 "$W/oracle/cal/finish_$M.log" 2>/dev/null); case "$FL" in "FINISH OK"*) ;; *) [ $rc = 0 ] && rc=1;; esac
   fi
   N=$(grep -a 'NAV-CHECK' "$W/${M}_rebake.status" 2>/dev/null | tail -1 | sed 's/^ *//' | cut -c1-200)
   case "$rc:$N" in 0:"NAV-CHECK OK"*) R=REPAIRED;; 0:*) R=NAVFAIL;; *) R="FAILED rc=$rc";; esac
   row "$M" "$R" $(( $(date +%s)-t0 )) "$ub" "$(md5 "$U/$M.umap")" "$pb" "$(md5 "$P")" "${N:--}" "${FL:--}"
-done < "$LIST"
+done 9< "$LIST"
 row "-" "PASS-END $(basename "$LIST")" 0 - - - - - -
