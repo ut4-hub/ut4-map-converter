@@ -1534,6 +1534,42 @@ there are alerts; the current alert lines),
   picked up but its carrier was never routed to the enemy base`** (held 8/23 samples, carrier goals "Wander to inventory
   WeaponBase_C_2" x5, path goals 97/138, lost 1, `spawners=2 deliveries=1`, gs_delivery=UTBlitzDeliveryPoint_C_1): the
   carrier has no route to the delivery point = next root cause on that map. None of the three captured in 240 s.
+  **STATE AT STOP 09:35Z 2026-12-25 (scoring3 at its context limit; a successor continues from here).**
+  *Nav-last pass node3 DONE 09:25Z (17 maps):* REPAIRED 15, SKIP-OK 1 (ChurchAttackA3), NAVFAIL 1 (D-Day-v3, above), FAILED 0.
+  The plain-stem list (CTF-EyeofRa58, FR-Fort5) started 09:25:28Z in slot 2 (`takeover/scoring2/navpass_plain.out`, rows in
+  the same navpass.tsv); my read-only gates proof (FR-andAction, FR-8-Ball-v02, DM-Mik14b -> `takeover/scoring3/objgates.log`)
+  is behind it. node3 obj list for ONE job now: `takeover/scoring3/objfix_node3_all.list` (28 lines; D-Day-v3 in the combined
+  form) - use it instead of the `_A` list, same queue line and out dir.
+  *Aquarium repeats (node2, 240 s):* new pak captures 1,1 (aq-new3, aq-new4), route=yes (aquarium2), FAIL no pickup
+  (aquarium, overlapped); old pak captures 1 (aquarium-old), route=yes (aq-old2), FAIL no pickup with kills 0 (aq-old3,
+  alone). The "attackers stand at their start, kills 0, no pickup" match happens with BOTH paks (1 of 4 / 1 of 3): a trait
+  of the map or of the match start, not of the leg; not understood (candidate: something at the attackers' exit at
+  (18792,4015,-213) that sometimes does not open).
+  *Gate memory on node2's GPU (Iris Xe), 14 consecutive completed runs 08:37-09:26Z, container cap 12 GB
+  (`verify59/scoring3/score/mem_<tag>.log`, 5 s samples):* peak 3.1-5.8 GB, no kill, no burst (memory rises smoothly over
+  the match: stock FR-Fort 2.8 -> 5.2, stock CTF-TitanPass 1.4 -> 5.8, stock DM-Outpost23 2.9 -> 4.9; converted maps 3.1-4.8);
+  4 of them overlapped by another client (12-18 samples). Controls: FR-Fort `OK captures=2`, CTF-TitanPass `OK captures=2
+  kills=25`, DM-Outpost23 `OK kills=57`. FR-CastleRush (nav-repaired): `FAIL flag picked up but its carrier was never
+  routed`, lost 4, path goals 66/138. Client startup crashes on node2: 1 real (TitanPass first try, `Array.h:1311` assertion)
+  + 4 caused by an over-long `-csvExecCmds` string (SCORE_SECS=600 twice; liftwatch with a sample every 15 frames twice:
+  rc 139 after 14 log lines) - keep the gate at 240 s and any extra sampling sparse.
+  *Gate install set (NOT installed; all at origin/fidelity-v4 HEAD of this block's commit):* `batch59_check.sh
+  batch59_notjudged.sh batch59_score_check.sh batch59_score_decide.sh score_digest.py` into each loop's dir +
+  `tools/batch59/check/ut4view.sh`; start settings node2 `SCORECHECK=1`, node3 `SCORECHECK=defer` (in `start_check.sh`).
+  Rides along in batch59_check.sh vs live 880ffb3: 591051d (acceptfloornodes), b88ca97 (acceptfloor). The checker-only
+  install (not-judged rule without the gate) = `batch59_check.sh batch59_notjudged.sh tools/batch59/check/ut4view.sh` with
+  `SCORECHECK=0`. Not proven in a LIVE loop: the gate block itself ran only in the predecessor's dry check; the not-judged
+  and defer paths only in the stub test.
+  *Face II lifts in the client (node2, `score/watch_f2before3.txt`, bot match, sparse samples):* not a clean measurement
+  (the XY filter also catches pawns far above the lift); only Mover5_Lift shows a pawn at z 634 by a lift whose authored top
+  is 432. The editor probe is the evidence for Face II, the human-pawn ride for FR-Cliffhanger.
+  *Client helper scripts are in the repo:* `tools/batch59/client/` (g.sh, gq2.sh, liftwatch.sh, liftride.sh; node2 paths).
+  *NOT done:* Face II / EyeofRa58 lift-link cause of the "Lost" samples (EyeofRa58 waits for its nav repair in the plain
+  list); FR-Avast / FR-CastleRush "carrier never routed" (next root causes; `lost_at=` and carrier goals are in their
+  verdict lines / stdout.log); D-Day-v3 partial mesh; map-local lift SoundCues + cleared sounds; the fresh-spawn branch of
+  the lift adoption; CTF check and gates in a real rebake / convert (objective_check.py, rebake.sh hunk, blitz gates:
+  proven only through `job_objgates_proof.sh`); gates on node2's repaired maps (its pass has not run); `nav_probe.py`'s
+  FAIL text for a partial mesh.
   SCORING3-END
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
