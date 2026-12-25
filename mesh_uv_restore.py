@@ -9,7 +9,8 @@ Lightmass then maps lightmaps onto the tiling texture UVs ("wrapping UVs" /
 
 For every mesh JSON whose asset exists this leg adds the missing channels to the
 EXISTING asset (vertex instances are matched to the JSON vertices by position +
-UV0), sets the lightmap index and resolution, and saves it.  Idempotent.  The
+UV0), sets the lightmap index and resolution, and saves it.  Idempotent (a mesh
+whose lightmap channel bake prep made afterwards counts as done).  The
 rebuild leaves zero-length normals like every description build; rebake_prep
 (which runs next) repairs those with its clone.
 
@@ -30,7 +31,7 @@ sms = ue.static_mesh_lib()
 def key(p, uv):
     return (round(p[0], 2), round(p[1], 2), round(p[2], 2), round(uv[0], 4), round(uv[1], 4))
 
-done = kept = failed = absent = 0
+done = kept = failed = absent = kept_prep = 0
 for jf in sorted(glob.glob(os.path.join(MD, "*.json"))):
     try:
         j = json.load(open(jf)); target = j.get("target"); ch = j.get("uvChannels") or []
@@ -40,8 +41,15 @@ for jf in sorted(glob.glob(os.path.join(MD, "*.json"))):
             absent += 1; continue
         lci = int(j.get("lightMapCoordinateIndex") or 0); res = int(j.get("lightMapResolution") or 0)
         want = len(ch)
-        if sms.get_num_uv_channels(sm, 0) >= want and sm.get_editor_property("light_map_coordinate_index") == lci:
+        have = sms.get_num_uv_channels(sm, 0); alci = sm.get_editor_property("light_map_coordinate_index")
+        if have >= want and alci == lci:
             kept += 1; continue
+        # The source names no lightmap channel (index 0) and the asset has every channel plus a lightmap index of
+        # its own: rebake_prep gave it one after an earlier restore.  Restoring again would only set the index back
+        # to 0 and zero the normals, and prep would redo its part: 17 meshes of FR-ChurchAttackA3 went round at
+        # every rebake.
+        if have >= want and lci < 1 and 1 <= alci < have:
+            kept += 1; kept_prep += 1; continue
         pos = j.get("positions") or []
         src = {}
         for i, p in enumerate(pos):
@@ -88,5 +96,5 @@ for jf in sorted(glob.glob(os.path.join(MD, "*.json"))):
     except Exception as ex:
         failed += 1
         m("uv-restore FAILED %s %r" % (os.path.basename(jf), ex))
-m("MESH-UV restored=%d already_ok=%d failed=%d asset_absent=%d" % (done, kept, failed, absent))
+m("MESH-UV restored=%d already_ok=%d failed=%d asset_absent=%d%s" % (done, kept, failed, absent, " (already_ok includes %d with the lightmap channel bake prep made)" % kept_prep if kept_prep else ""))
 m("done")
