@@ -65,6 +65,25 @@ EOF
 # qdrop: the command that drops the queue entry of $M unless it was queued again since the claim; qrel: drops this loop's claim
 qdrop() { echo "[ \"\$(stat -c %y $Q/$M 2>/dev/null)\" = \"$QM\" ] && rm -f $Q/$M"; }
 qrel() { echo "{ read -r ol op _ < $CL/$M/owner; } 2>/dev/null; [ \"\$ol \$op\" = \"$LABEL $$\" ] && rm -rf $CL/$M; true"; }
+# recinfo: the command that, ON the build host, prints "<Linux pak file name>\t<origin>\t<map dir holding mapsrc/>" of $M.
+# The pak stem is the map's own: batch maps pack as <Map>-Recovered-LinuxNoEditor.pak, maps built from found source
+# (origin upgrade-5.8 / mapsrc-src: FR-Fort5, CTF-EyeofRa58, CTF-Castle, DM-*) as <Map>-LinuxNoEditor.pak.  Taken from the
+# record's paks.linux.path when that file exists, else whichever of the two exists (Recovered first); origin and mapsrc
+# dir are the record's, so a re-check does not rewrite a found-source record as a batch one.  Never an empty field.
+recinfo() { cat <<EOF
+python3 - "$M" "$BD" <<'PY'
+import json, os, re, sys
+M, BD = sys.argv[1], sys.argv[2]; pd = os.path.join(BD, "recovered", M, "paks")
+try: j = json.load(open(os.path.join(BD, "work-mapport", "ready", M + ".json")))
+except Exception: j = {}
+cand = [os.path.basename(((j.get("paks") or {}).get("linux") or {}).get("path") or ""), M + "-Recovered-LinuxNoEditor.pak", M + "-LinuxNoEditor.pak"]
+ok = [c for c in cand if c in (cand[1], cand[2]) and os.path.isfile(os.path.join(pd, c))]
+o = j.get("origin") or "mapsrc"; o = o if re.fullmatch(r"[A-Za-z0-9._-]+", o) else "mapsrc"
+ms = j.get("mapsrc") or ""; ms = os.path.dirname(ms) if ms.endswith("/mapsrc") and os.path.isdir(ms) else os.path.join(BD, "mapsrc-out", M)
+print("%s\\t%s\\t%s" % (ok[0] if ok else cand[1], o, ms))
+PY
+EOF
+}
 # is somebody holding a flock on file $1 (this host)?  read from /proc/locks, the lock itself is not touched
 lock_held() { read -r d i <<<"$(stat -c '%D %i' "$1" 2>/dev/null)"; [ -n "${i:-}" ] || return 1; d=$((16#$d)); grep -q "FLOCK.* $(printf '%02x:%02x' $((d >> 8)) $((d & 255))):$i " /proc/locks 2>/dev/null; }
 while [ ! -f "$OUT/CHECK_STOP" ]; do
@@ -73,12 +92,14 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
   IFS=$'\t' read -r M QM <<<"$(bh "$(qclaim "$(pgrep -f "bash batch59_chec[k].sh" | tr '\n' ' ')")" | head -1)"
   if [ -z "$M" ]; then sleep "${CHECK_IDLE_S:-60}"; continue; fi
   mkdir -p "$OUT/$M"; cd "$OUT/$M"
-  rsync -a "$BHP$BD/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak" . && scp -q "$BHP$BD/recovered/$M/viewpoints.json" . || { bh "$(qdrop); $(qrel)"; cd "$OUT"; continue; }
+  IFS=$'\t' read -r PAKF RORIGIN RMAPSRC <<<"$(bh "$(recinfo)" | head -1)"
+  PAKF=${PAKF:-$M-Recovered-LinuxNoEditor.pak}; RORIGIN=${RORIGIN:-mapsrc}; RMAPSRC=${RMAPSRC:-$BD/mapsrc-out/$M}
+  rsync -a "$BHP$BD/recovered/$M/paks/$PAKF" . && scp -q "$BHP$BD/recovered/$M/viewpoints.json" . || { bh "$(qdrop); $(qrel)"; cd "$OUT"; continue; }
   P=""; for e in jpg png; do [ -n "$PREV" ] && [ -f "$PREV/$M.$e" ] && P="$PREV/$M.$e"; done
   # the client sometimes dies at startup, before any map code (SIGSEGV in FSlateTextureAtlas): one retry when the map never loaded
   for _try in 1 2; do
     [ $_try = 2 ] && export UT4VIEW_WARM=1100 || unset UT4VIEW_WARM      # second try waits longer before the first teleport
-    UT4VIEW_EXTRA_CMDS="705:DumpUnbuiltLightInteractions" UT4VIEW_MAPURL="/Game/RecoveredMaps/$M" bash "$HERE/ut4view.sh" -P "$PWD/$M-Recovered-LinuxNoEditor.pak" ${P:+-p "$P"} -o "$PWD/view" -r v1 "$C" "$M" "$PWD/viewpoints.json" > view.log 2>&1
+    UT4VIEW_EXTRA_CMDS="705:DumpUnbuiltLightInteractions" UT4VIEW_MAPURL="/Game/RecoveredMaps/$M" bash "$HERE/ut4view.sh" -P "$PWD/$PAKF" ${P:+-p "$P"} -o "$PWD/view" -r v1 "$C" "$M" "$PWD/viewpoints.json" > view.log 2>&1
     # also retried: shots taken while the view was still on the map's intro camera (the teleport did not take yet)
     grep -q "map loaded=True" view.log && ! grep -q "camera ended" "view/v1/$M/index.json" 2>/dev/null && break; cp view.log view.try$_try.log; cp "view/v1/$M/stdout.log" stdout.try$_try.log 2>/dev/null
   done
@@ -144,7 +165,7 @@ PY
     elif [ "${BH_LOCAL:-0}" = 1 ]; then python3 -I "$HERE/bv_tops.py" "$BD/work-mapport/$M-actors.json" "${BVDROP_N:-4}" > bvtops.json 2>/dev/null
     else ssh "$BH" "python3 - $BD/work-mapport/$M-actors.json ${BVDROP_N:-4}" < "$HERE/bv_tops.py" > bvtops.json 2>/dev/null; fi
     if grep -q '"name"' bvtops.json 2>/dev/null; then
-      bvline=$(bash "$HERE/batch59_bvdrop.sh" "$C" "$M" "$PWD/$M-Recovered-LinuxNoEditor.pak" "$PWD/viewpoints.json" "$PWD/bvtops.json" "$PWD/bvdrop" v1 2> bvdrop.detail | tail -1 | tr -d "'" | cut -c1-240)
+      bvline=$(bash "$HERE/batch59_bvdrop.sh" "$C" "$M" "$PWD/$PAKF" "$PWD/viewpoints.json" "$PWD/bvtops.json" "$PWD/bvdrop" v1 2> bvdrop.detail | tail -1 | tr -d "'" | cut -c1-240)
       echo "$bvline" > bvdrop.line; rm -rf bvdrop/view/v1/$M/paks bvdrop/view/v1/$M/saved bvdrop/view/v1/$M/esaved bvdrop/view/v1/$M/home 2>/dev/null
       abv=$(bh "head -1 $BD/work-mapport/batch59/claims/$M/acceptbvdrop 2>/dev/null" | tr -d "'" | cut -c1-160)
       case "$bvline" in "BV-DROP FAIL"*) [ -n "$abv" ] || bw="${bw:+$bw; }volumes without a collision body: blocking volumes do not block or a game volume does not register the pawn (${bvline#BV-DROP FAIL })";; esac
@@ -184,8 +205,8 @@ sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.star
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; nt="${bwgap:+known client gap: editor plugin material}"; nt="$nt${awnote:+${nt:+; }$awnote}"; nt="$nt${stockgap:+${nt:+; }$stockgap}"; nt="$nt${navnote:+${nt:+; }$navnote}"; nt="$nt${hardnote:+${nt:+; }audit HARD accepted: $hardnote}"; nt="$nt${snote:+${nt:+; }$snote}"; nt="$nt${nt:+; }checked with client $CH on $LABEL"; flag="--checked linux --from-checker $adflag${nt:+ --note '$nt'}"
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = WARN ]; then st=pending; flag="--checked linux --hold '$note'"
   else st=failed; flag="--fail 'client check: $note'"; fi
-  bh "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc \$PWD/mapsrc-out/$M --host $BH $flag >/dev/null && { $(qdrop); }; $(qrel)"
+  bh "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc '$RMAPSRC' --origin $RORIGIN --host $BH $flag >/dev/null && { $(qdrop); }; $(qrel)"
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unb" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" "$CH" "${bvline:--}" "$LABEL" >> "$RES"
-  rm -f "$M-Recovered-LinuxNoEditor.pak"; rm -rf view/v1/$M/paks view/v1/$M/saved view/v1/$M/esaved view/v1/$M/home 2>/dev/null
+  rm -f "$PAKF"; rm -rf view/v1/$M/paks view/v1/$M/saved view/v1/$M/esaved view/v1/$M/home 2>/dev/null
   cd "$OUT"
 done
