@@ -9,6 +9,11 @@ B=$R/$M/bundle; [ -d $B ] || B=$(ls $R/$M/*.mapsrc-bundle.tar.gz | head -1)
 python3 ut4-map-converter/mapsrc.py restore $R/$M/mapsrc $B $T | tail -1
 python3 - $T/recovered-assets/$M/manifest.json <<"PY"
 import json, sys, os
+sys.path.insert(0, os.path.join(os.environ.get("MAPPORT_WORK", ""), ""))
+try:
+    import matcolor as COLOR
+except Exception:
+    COLOR = None
 p = sys.argv[1]; man = json.load(open(p)); d = os.path.dirname(p); keep = []; ni = 0
 for e in man:
     if e.get("kind") != "material": continue
@@ -16,6 +21,7 @@ for e in man:
     except Exception: continue
     P = (j.get("properties") or {}).get("Properties") or {}
     if j.get("type") == "Material" and (str(P.get("BlendMode", "")).split("::")[-1] not in ("", "BLEND_Opaque") or "Unlit" in str(P.get("ShadingModel", ""))): keep.append(e)
+    elif j.get("type") == "Material" and COLOR and COLOR.decide(j, {}).get("action") not in (None, "KEEP"): keep.append(e)   # opaque: wrong colour source (matcolor.py)
     elif j.get("type") == "MaterialInstanceConstant" and (P.get("Parent") or {}).get("ObjectPath"): keep.append(e); ni += 1
 json.dump(keep, open(p, "w"), indent=1); print("materials to rebuild: %d of %d manifest entries (%d instances)" % (len(keep), len(man), ni))
 PY
