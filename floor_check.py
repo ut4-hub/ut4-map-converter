@@ -33,7 +33,8 @@ Status (MAPPORT_STATUS), last verdict line:
 Every point goes to MAPPORT_FLOOR_TSV (default <status dir>/<Map>_floorcheck.tsv).
 env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_FLOOR_TSV, MAPPORT_FLOOR_POINTS="label:x,y,z;..." (extra points, kind
 EXTRA, z = pawn centre), MAPPORT_FLOOR_NAV=0 (no nav sampling), MAPPORT_FLOOR_STEP (grid, default 200),
-MAPPORT_FLOOR_NAVMAX (default 4000 swept nav points), MAPPORT_FLOOR_PICKUP_FAIL=0 (pickups reported, not failing).
+MAPPORT_FLOOR_NAVMAX (default 4000 swept nav points), MAPPORT_FLOOR_PICKUP_FAIL=1 (a pickup over nothing fails the map;
+default: reported as "pickup_over_nothing=n" - authors hang powerups in the air: real-source CTF-Castle, DM-Mik14b).
 """
 import unreal, os, time
 import sys as _sys, os as _os
@@ -53,7 +54,7 @@ OBJ_HIGH = 320.0   # objective actor more than 300 uu above the ground a pawn la
 STEP = float(os.environ.get("MAPPORT_FLOOR_STEP", "200"))
 NAVMAX = int(os.environ.get("MAPPORT_FLOOR_NAVMAX", "4000"))
 DO_NAV = os.environ.get("MAPPORT_FLOOR_NAV", "1") != "0"
-PICKUP_FAIL = os.environ.get("MAPPORT_FLOOR_PICKUP_FAIL", "1") != "0"
+PICKUP_FAIL = os.environ.get("MAPPORT_FLOOR_PICKUP_FAIL", "0") == "1"
 T0 = time.time()
 open(SF, "w").close()
 def m(s):
@@ -186,6 +187,9 @@ TQ = unreal.TraceTypeQuery.TRACE_TYPE_QUERY1
 def sweep(x, y, z0, z1, ign):
     h = unreal.SystemLibrary.capsule_trace_single_by_profile(world, unreal.Vector(x, y, z0), unreal.Vector(x, y, z1), R, HH, "Pawn", False, ign, NONE, True)
     return h.to_tuple() if h else None
+def thin(x, y, z0, z1, ign):
+    h = unreal.SystemLibrary.capsule_trace_single_by_profile(world, unreal.Vector(x, y, z0), unreal.Vector(x, y, z1), 8.0, HH, "Pawn", False, ign, NONE, True)
+    return h.to_tuple() if h else None
 def line(x, y, z0, z1, cx, ign):
     h = unreal.SystemLibrary.line_trace_single(world, unreal.Vector(x, y, z0), unreal.Vector(x, y, z1), TQ, cx, ign, NONE, True)
     return ("%.0f" % h.to_tuple()[4].z) if h else "none"
@@ -261,6 +265,14 @@ for kind, lab, x, y, zc, actor in pts:
             if t[9] is None: break
             inside_of.append(t[9].get_actor_label()); ign = ign + [t[9]]; z0 = zc; t = sweep(x, y, z0, killz, ign)
         if inside_of: note = "starts inside %s (ignored)" % ",".join(inside_of)
+        if inside_of and not t and kind == "NAV":
+            # A nav sample closer than the capsule radius to a wall of the very body it stands on: the pawn-sized
+            # capsule touches the wall at every height, the body is ignored above and nothing is left (FR-8-Ball-v02:
+            # 81 samples along the boundary wall of the merged BSP shell, the floor is that same actor).  Ask again
+            # with a thin capsule from the sample, nothing ignored: a floor it finds is the floor.
+            t2 = thin(x, y, zc, killz, [actor] if actor is not None else [])
+            if t2 and not t2[1]:
+                t = t2; z0 = zc; note = "by a wall of %s: floor by thin probe" % ",".join(inside_of)
         if t and t[1]:
             verdict, drop, fz = "OK", 0.0, zc - HH; note = "embedded (capsule starts in geometry up to +150)"
             k, tie = killed(x, y, zc, zc)
@@ -295,12 +307,14 @@ with open(TSV, "w") as f:
 def n(kind=None, verdict=None):
     return sum(v for (k, vd), v in cnt.items() if (kind is None or k == kind) and (verdict is None or vd == verdict))
 kinds = " ".join("%s=%d" % (k.lower(), n(k)) for k in ("START", "OBJ", "PICKUP", "NAV", "EXTRA") if n(k))
-tail = "(%s) tie=%d hole=%d nav: %s safe_drop=%.0f killz=%.0f %.0fs" % (kinds, n(None, "TIE"), n(None, "HOLE"), navinfo, SAFE, killz, time.time() - T0)
+_pk = n("PICKUP", "FALL") + n("PICKUP", "DEEP") + n("PICKUP", "HIGH")
+tail = "(%s) tie=%d hole=%d%s nav: %s safe_drop=%.0f killz=%.0f %.0fs" % (kinds, n(None, "TIE"), n(None, "HOLE"), (" pickup_over_nothing=%d" % _pk) if _pk and not PICKUP_FAIL else "", navinfo, SAFE, killz, time.time() - T0)
 if not pts:
     m("FLOOR-CHECK NA no probe points " + tail)
 elif bad:
-    per = " ".join("%s:%d" % (k.lower(), n(k, "FALL") + n(k, "DEEP") + n(k, "HIGH")) for k in ("START", "OBJ", "PICKUP", "NAV", "EXTRA") if n(k, "FALL") + n(k, "DEEP") + n(k, "HIGH"))
-    m("FLOOR-CHECK FAIL fall=%d deep=%d high=%d of %d [%s]: %s%s %s" % (n(None, "FALL"), n(None, "DEEP"), n(None, "HIGH"), len(pts), per, " ".join(bad[:8]), " ..." if len(bad) > 8 else "", tail))
+    per = " ".join("%s:%d" % (k.lower(), n(k, "FALL") + n(k, "DEEP") + n(k, "HIGH")) for k in ("START", "OBJ", "PICKUP", "NAV", "EXTRA") if n(k, "FALL") + n(k, "DEEP") + n(k, "HIGH") and (k != "PICKUP" or PICKUP_FAIL))
+    nf = lambda v: n(None, v) - (0 if PICKUP_FAIL else n("PICKUP", v))
+    m("FLOOR-CHECK FAIL fall=%d deep=%d high=%d of %d [%s]: %s%s %s" % (nf("FALL"), nf("DEEP"), nf("HIGH"), len(pts), per, " ".join(bad[:8]), " ..." if len(bad) > 8 else "", tail))
 else:
     m("FLOOR-CHECK OK points=%d %s" % (len(pts), tail))
 m("done")
