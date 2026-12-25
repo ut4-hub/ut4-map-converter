@@ -234,6 +234,68 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
+- **Recovered material instances sit on their REAL parent (01:10Z, `import_recovered.py`, on by default; installed on
+  node3 and node2 at c3ea2d0).** A map-own MaterialInstanceConstant that is missing from the tree was rebuilt as a generic
+  stand-in even when its parent is a stock material in the tree (FR-City: background buildings = instances of the stock
+  `Building_01_Mat`, rebuilt as M_RecoveredPBR with the mask texture as colour). Now `make_instance` creates the instance on
+  the recorded parent (`Properties.Parent.ObjectPath`; `UnrealTournament/Content/X.0` and `/Game/X` forms) and applies
+  `ScalarParameterValues`, `VectorParameterValues`, `TextureParameterValues` by name (only names the parent exposes; a
+  texture recorded as null or not in the tree leaves the parent's default), flagged `BasePropertyOverrides` (blend mode,
+  two sided, clip value, shading model, dithered LOD) and the physical material. A parent that is itself in the manifest is
+  built first (recursion with a guard). Parent = one of OUR stand-ins (a recovered full Material): the instance is still
+  parented onto that rebuilt asset (coordinator's rule: keep the chain), name-matched parameters only, its own colour
+  texture by role into `BaseColor` (`typed_texture`) and normal into `Normal` when the stand-in has them, the rest counted
+  as `unmapped=N`; exception: a stand-in parent without `BaseColor` (sandstone substitute) under an instance that has its
+  own colour texture falls back to the independent stand-in. Parent not in the tree or no parent: as before.
+  Every instance made here carries the metadata tag `MapportRealParent` (= parent path); `is_our_substitute` accepts a
+  stand-in parent OR that tag, so `MAPPORT_MAT_UPGRADE=1` replaces old stand-ins and reruns idempotently, and a genuine
+  stock asset (no tag, real parent) still logs `mat exists (kept)`. Switches: `MAPPORT_MAT_REALPARENT=0` (whole path off),
+  `MAPPORT_MAT_CHAIN_STANDIN=0` (instances of our stand-ins stay independent stand-ins).
+  Status lines (`<Map>_recovered.txt`): `real-parent instances=True (static switch setter in this editor: True)`,
+  `mat INSTANCE <target> parent=<path> scalars=a/A vectors=b/B textures=c/C overrides=N static_set=N static_skipped=N
+  [static_values_not_in_dump=1] [fonts_skipped=N]`, `mat INSTANCE-ON-STANDIN ... unmapped=N by_role: BaseColor=<tex>`,
+  `mat INSTANCE-FALLBACK <target> parent=<path> <reason> -> stand-in` (followed by the usual `mat PBR/SUBSTITUTE` line).
+  **Counts (census of 124 mapsrc, target not a genuine stock file):** 250 instances reach a stock material (52 maps), 386
+  sit on a recovered full Material (stand-in chain), 2 unresolved, 21 without a parent. The earlier "977 with a stock parent"
+  included 735 that ARE genuine stock assets in the tree (kept, never rebuilt).
+  **Static parameters:** the editor has `MaterialEditingLibrary.set_material_instance_static_switch_parameter_value` and
+  the leg uses it, but NO dump carries `StaticParameters` (0 of 1394; 388 say `bHasStaticPermutationResource`): static
+  switch and component-mask values are not in the cooked property list the dumper reads, so those instances take the
+  parent's defaults (logged `static_values_not_in_dump=1`). Component masks have no Python setter (`static_skipped`). Font
+  parameters (7 in the census) are skipped. Fixing this needs the dumper to emit the static parameter set.
+  **Proof.** FR-ChurchAttackA3 (node3; the only already-built node3 map with such instances: 7 on stock
+  `M_Tut_Environment_Master`, were sandstone substitutes): `INSTANCE 7, kept 9`, second upgrade run rebuilds the same 7 (tag
+  works) and keeps the same 9 stock assets; check unchanged (WARN as before, 0 missing, 0 unbuilt, dark 0.03/0.01,
+  UV wrapping=0 overlapping=24, same single stock M_City_Statue_Master line) but NO visible change: the built map does not
+  reference those 7 (they are not in its cook closure). FR-D-Day-v3 (node3, built by worker 2 with stand-ins, then upgraded):
+  3 instances rebuilt (`bk-ballistic-metal` on stock `MI_Liandri_Floor_Tiling_02_Blue` scalars=13/14, three textures
+  recorded null; two `bk*_Emissive_Blue_Inst5` on stock `M_Emissive_Blue` scalars=1/2 vectors=1/1); check before
+  PASS 0/0 dark 0.00/0.00, 0 default-material lines, UV wrapping=2 overlapping=6; after: identical numbers, `MATFIX-USAGE
+  copied=0`, record ready again with the same automatic note. Visible: the red start room (shots `00-start_red`,
+  `03-UTBlitzFlagSpawner`): walls, steps and floor went from beige sandstone to the Liandri metal tiling the author used.
+  Backups: node3 `work-mapport/takeover/realparent/backup/<Map>/` (pak, record, umap, built data, old stand-in uassets).
+  **Found on the way (open, not mine):** the content tree has both `Content/Maps` and `Content/maps`; for an asset under
+  `/Game/maps/...` `does_asset_exist` is False until the asset is loaded (probe: `takeover/realparent/probe2.txt`). The
+  material leg now checks the file and loads (`in_tree`), but the conversion still logs such materials as `unresolved` and
+  drops the actors' overrides (`WARN-MAT-NOTSHIPPED`, FR-D-Day-v3: the fortress lights with `bk-M_Emissive_Blue_Inst5`, 69
+  references in the source, are not bound in the built map, so the rebuilt emissive instances are not in its pak). Every map
+  with assets under lowercase `/Game/maps/` is affected; fix belongs in the map-import leg's existence check.
+  **Apply to a built map (node3 rerun slot, one line):** `bash work-mapport/takeover/mat_upgrade2.sh <Map> >
+  work-mapport/takeover/mat/<Map>.out 2>&1; grep -q "INSTANCE [1-9]" work-mapport/takeover/mat/<Map>.out && FINISH_ID=3
+  FINISH_NAV=0 bash work-mapport/oracle/cal/finish_map2.sh <Map> prep,bake,closure,cook,pak` (`mat_upgrade2.sh` = repo
+  `tools/batch59/mat_upgrade2.sh`: mat_upgrade.sh plus every MaterialInstanceConstant entry; save pak and record first).
+  node2-built maps: the same two jobs through node2's rerun slot (`work-mapport/rerun/mat_upgrade2.sh`, then
+  `finish_map_remote.sh`). A map whose first `_recovered.txt` already shows `mat INSTANCE` lines needs nothing.
+  **Re-run list, built before the default (real + on-stand-in instances):** node3: FR-District-CUP 2+0 (queued in the
+  rerun slot at 01:10Z, see below), FR-Downtown-v02 4+0 (worker 2 was on it at the switch: check its `_recovered.txt`);
+  FR-ChurchAttackA3 and FR-D-Day-v3 are done. node2 (NOT done, needs node2's slot): FR-City 4+14 (the visual reference:
+  Building_Gemini_03 etc.), FR-CWLv9d 1+0, FR-CYA 1+0, FR-Cliffhanger 1+0, FR-Crescendo 1+0, FR-Diofra 1+0,
+  FR-District-v5 2+0, FR-DormantCoast 2+5, FR-Downtown-v01 4+0, and whatever node2 claimed before 01:10Z
+  (FR-Emberstorm 10+0, FR-EternalCave-V5 0+2). All other maps built so far have none.
+  **Not proven in a live map:** the `INSTANCE-ON-STANDIN` branch (no node3-built map has one; first cases: FR-City,
+  FR-DormantCoast on node2, FR-Flux_UT4 7+20, FR-Lucalis 30+130): look at the first such map's sheet, and use
+  `MAPPORT_MAT_CHAIN_STANDIN=0` if a chained instance looks worse than the old independent stand-in.
+  Per map, all 124 sources (real+on-stand-in; unlisted = 0): FR-CWLv9d 1+0, FR-CYA 1+0, FR-ChurchAttackA3 7+0, FR-City 4+14, FR-Cliffhanger 1+0, FR-Crescendo 1+0, FR-D-Day-v3 3+0, FR-Diofra 1+0, FR-District-CUP 2+0, FR-District-v5 2+0, FR-DormantCoast 2+5, FR-Downtown-v01 4+0, FR-Downtown-v02 4+0, FR-Emberstorm 10+0, FR-EternalCave-V5 0+2, FR-Fallen-v13 4+0, FR-Fallen-v14 4+0, FR-Flux_UT4 7+20, FR-Fortress-V5 14+3, FR-Foundry-WIP6 3+0, FR-Garden 2+3, FR-Gardens01 3+4, FR-Gardens02 3+4, FR-Gardens03 3+4, FR-H21-Alpha0007W 2+0, FR-Hill 3+0, FR-HornWood04 5+25, FR-HornWood05 5+25, FR-Invictus-Beta009W 1+0, FR-Kingscoast01 11+10, FR-Lifted01 10+15, FR-LostMemories 8+2, FR-Lucalis 30+130, FR-Mall 2+0, FR-Mars 0+3, FR-MeltDown2025a 15+2, FR-MeltDownpdv2019mai24 23+0, FR-MoonPatrol 0+21, FR-Morbias_Gothic 6+5, FR-Nemphis-V5 4+15, FR-NightCity 4+0, FR-Nova_CUP 3+2, FR-Nova_WIP2 3+4, FR-Oudegracht 2+0, FR-Ozone 5+1, FR-Pits 1+0, FR-Platforms 2+0, FR-Poundhouse01 1+13, FR-Quarry 1+1, FR-RicSim_Bathroom-v01 1+0, FR-Scrapyard 0+11, FR-Serenity_UT4 8+26, FR-Spacecadet_01 1+4, FR-SteakIsland 2+0, FR-TheObservatory 1+5, FR-U-Party 0+7, FR-Villa 4+0.
 - **Stock materials without the usage flag (21:50Z): `matfix_usage.py`, in the prep step of `rebake.sh`** (after
   `rebake_prep.py`; `MAPPORT_MATFIX_USAGE=0` turns it off; a failure of the leg does not stop the rebake). For every
   StaticMeshComponent that is lightmapped (mobility Static or lightmap type ForceSurface) or instanced, a used material
