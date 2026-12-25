@@ -33,7 +33,7 @@ Status (MAPPORT_STATUS), last verdict line:
 Every point goes to MAPPORT_FLOOR_TSV (default <status dir>/<Map>_floorcheck.tsv).
 env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_FLOOR_TSV, MAPPORT_FLOOR_POINTS="label:x,y,z;..." (extra points, kind
 EXTRA, z = pawn centre), MAPPORT_FLOOR_NAV=0 (no nav sampling), MAPPORT_FLOOR_STEP (grid, default 200),
-MAPPORT_FLOOR_NAVMAX (default 4000 swept nav points), MAPPORT_FLOOR_PICKUP_FAIL=1|0|restored (see PICKUP_MODE below).
+MAPPORT_FLOOR_NAVMAX (default 4000 swept nav points), MAPPORT_FLOOR_PICKUP_FAIL=graph|1|0|restored (see PICKUP_MODE below).
 """
 import unreal, os, time
 import sys as _sys, os as _os
@@ -53,15 +53,42 @@ OBJ_HIGH = 320.0   # objective actor more than 300 uu above the ground a pawn la
 STEP = float(os.environ.get("MAPPORT_FLOOR_STEP", "200"))
 NAVMAX = int(os.environ.get("MAPPORT_FLOOR_NAVMAX", "4000"))
 DO_NAV = os.environ.get("MAPPORT_FLOOR_NAV", "1") != "0"
-# pickups over nothing are REPORTED (pickup_over_nothing=n), not failing, by default ("0").  "1" = every one fails;
-# "restored" = a pickup base the faithful restore placed (label RESTORED_*) with nothing under it above KillZ fails.
-# Why not failing: client drops 2026-12-25 (node3 verify59-n3/floor2).  True: FR-D-Day-v3 ArmorBase3 (pawn dies), FR-City
-# ShockAmmoPickup5 (landscape was missing), FR-citadel PowerupBase_9 / WeaponBase_29 and FR-Coastal's two cable rally
-# points (pawn dies).  False: FR-Crescendo (pawn STANDS at 3 of 4 flagged pickups: a floor this commandlet does not
-# see), jump pads (the pawn is launched: FR-citadel, FR-Grim, FR-Fortress-V5); real-source maps hang powerups in the
-# air (CTF-Castle, DM-Mik14b).
-PICKUP_MODE = os.environ.get("MAPPORT_FLOOR_PICKUP_FAIL", "0")
+# PICKUP rule ("graph", default): a pickup / jump pad / teleporter with nothing under it above KillZ, or a deep drop,
+# FAILS when the SOURCE map's path graph uses the actor: it is a POI of a source UTPathNode (the 4.15 nav build found
+# walkable nav at it) or a reach spec names it (UTReachSpec_JumpPad.JumpPad, _Teleport.Teleporter, lifts).  An actor the
+# source graph does not know (supply chests, cable rally points, a pad hung in the air) floated for the author's own
+# nav build too: reported (pickup_over_nothing=n).  Read from the dump (MAPPORT_JSON or $MAPPORT_WORK/<Map>-actors.json);
+# no dump or no path nodes in it: every pickup is reported only.  Client drops 2026-12-25 behind the rule
+# (verify59-n3/floor2, floor3): FR-D-Day-v3 ArmorBase3 = POI, pawn dies (BSP floor dropped); FR-Coastal's cable rally
+# points and FR-ChurchAttackA3's BaseJumpPad5 are not in the graph.  MAPPORT_FLOOR_PICKUP_FAIL=1|0|restored = every
+# one / none / the RESTORED_* ones (the older rules).
+PICKUP_MODE = os.environ.get("MAPPORT_FLOOR_PICKUP_FAIL", "graph")
 PICKUP_FAIL = PICKUP_MODE == "1"
+GRAPH = None      # names of the source actors the source path graph uses; None = no graph to ask
+try:
+    _jp = os.environ.get("MAPPORT_JSON") or os.path.join(os.environ.get("MAPPORT_WORK", ""), MAP + "-actors.json")
+    if PICKUP_MODE == "graph" and os.path.exists(_jp):
+        import json as _json
+        _g = set(); _nodes = 0
+        _nm = lambda r: (r or {}).get("ObjectName", "").rsplit(".", 1)[-1].rstrip("'") if isinstance(r, dict) else ""
+        for _e in _json.load(open(_jp, encoding="utf-8")):
+            _t = _e.get("Type") or ""
+            if _t == "UTPathNode":
+                _nodes += 1
+                for _r in (_e.get("Properties") or {}).get("POIs") or []: _g.add(_nm(_r))
+            elif "ReachSpec" in _t:
+                for _k, _v in (_e.get("Properties") or {}).items():
+                    if _k != "GravityVolume" and isinstance(_v, dict) and "ObjectName" in _v: _g.add(_nm(_v))
+        _g.discard("")
+        if _nodes: GRAPH = _g
+except Exception as _ex:
+    GRAPH = None
+def in_graph(actor, lab):
+    if GRAPH is None: return False
+    names = [str(lab), str(lab)[len("RESTORED_"):] if str(lab).startswith("RESTORED_") else str(lab)]
+    try: names.append(actor.get_name())
+    except Exception: pass
+    return any(x in GRAPH for x in names)
 T0 = time.time()
 open(SF, "w").close()
 def m(s):
@@ -122,7 +149,7 @@ for t in os.environ.get("MAPPORT_FLOOR_POINTS", "").split(";"):
     if ":" in t:
         lab, v = t.split(":", 1); v = [float(x) for x in v.replace(" ", ",").split(",") if x.strip()]
         if len(v) == 3: pts.append(["EXTRA", lab.strip(), v[0], v[1], v[2], None])
-m("map %s actors=%d killz=%.0f safe_drop=%.0f lethal_volumes=%d flagbases_ignored=%d" % (PKG, len(acts), killz, SAFE, len(lethal), len(flagbases)))
+m("map %s actors=%d killz=%.0f safe_drop=%.0f lethal_volumes=%d flagbases_ignored=%d pickup_rule=%s source_graph_actors=%s" % (PKG, len(acts), killz, SAFE, len(lethal), len(flagbases), PICKUP_MODE, "none" if GRAPH is None else len(GRAPH)))
 
 # ---- nav surface samples ---------------------------------------------------------------------------------------
 NS = unreal.NavigationSystemV1
@@ -200,6 +227,16 @@ def thin(x, y, z0, z1, ign):
 def line(x, y, z0, z1, cx, ign):
     h = unreal.SystemLibrary.line_trace_single(world, unreal.Vector(x, y, z0), unreal.Vector(x, y, z1), TQ, cx, ign, NONE, True)
     return ("%.0f" % h.to_tuple()[4].z) if h else "none"
+def surface_only(t):
+    # A body that is only a surface: the merged BSP shell / a landscape mesh (complex-as-simple triangle soup, no
+    # primitives) or a Landscape.  A capsule that "starts inside" one merely touches a wall, a step or the floor
+    # itself; ignoring the whole actor from there down removes the floor too (FR-Crescendo: 6 pickups "over nothing"
+    # with "starts inside COLLISION_BSP_0/7 (ignored)", client pawn stands at 3 of the 4 tried and hangs at one).
+    try:
+        if t[9] is not None and "Landscape" in t[9].get_class().get_name(): return True
+        c = what(t)[3]
+        return c.startswith("prims=0,") and "COMPLEX_AS_SIMPLE" in c
+    except Exception: return False
 def what(t):
     a, c = t[9], t[10]; al = cl = mesh = coll = ""
     try:
@@ -257,11 +294,13 @@ m("physics volumes=%d lethal=%s not found by an overlap at their own centre (no 
 
 rows, cnt, bad = [], {}, []
 pkc = {"fail": 0, "info": 0}
+under_killz = 0
+pkf = {}
 for kind, lab, x, y, zc, actor in pts:
     ign = [actor] if actor is not None else []
-    note = ""; t = None; z0 = zc; wall_floor = None
+    note = ""; t = None; z0 = zc; wall_floor = None; soup = None
     if zc <= killz:
-        verdict, drop, fz = "FALL", "", ""; note = "point below KillZ %.0f" % killz
+        verdict, drop, fz = "FALL", "", ""; note = "point below KillZ %.0f" % killz; under_killz += 1
     else:
         for lift in (0.0, 60.0, 150.0):
             z0 = zc + lift; t = sweep(x, y, z0, killz, ign)
@@ -271,9 +310,22 @@ for kind, lab, x, y, zc, actor in pts:
             # still inside something 150 uu up (FR-City point i: a 3970 uu tall BlockingVolume; the client pawn fell and
             # died there): that body cannot be the floor.  Sweep again from the point without it.
             if t[9] is None: break
+            if surface_only(t): soup = t[9].get_actor_label(); break
             inside_of.append(t[9].get_actor_label()); ign = ign + [t[9]]; z0 = zc; t = sweep(x, y, z0, killz, ign)
         if inside_of: note = "starts inside %s (ignored)" % ",".join(inside_of)
-        if inside_of and not t and kind == "NAV":
+        if soup:
+            # thin capsule first (a wall beside the point), then a simple line from the top of the capsule: the first
+            # surface below is what the pawn's feet meet (or already stand in: "embedded", drop 0).
+            t2 = thin(x, y, zc, killz, ign)
+            if t2 and not t2[1]:
+                t = t2; z0 = zc; note = (note + "; " if note else "") + "touches %s: floor by thin probe" % soup
+            else:
+                h = unreal.SystemLibrary.line_trace_single(world, unreal.Vector(x, y, zc + HH), unreal.Vector(x, y, killz), TQ, False, ign, NONE, True)
+                t = None
+                if h:
+                    wall_floor = h.to_tuple()[4].z; note = (note + "; " if note else "") + "touches %s: floor by line from the capsule top" % soup
+                else: note = (note + "; " if note else "") + "touches %s, no surface under the capsule top" % soup
+        if inside_of and not t and kind == "NAV" and wall_floor is None:
             # A nav sample closer than the capsule radius to a wall of the very body it stands on: the pawn-sized
             # capsule touches the wall at every height, the body is ignored above and nothing is left (FR-8-Ball-v02:
             # 81 samples along the boundary wall of the merged BSP shell, the floor is that same actor).  Ask again
@@ -291,11 +343,22 @@ for kind, lab, x, y, zc, actor in pts:
             k, tie = killed(x, y, zc, zc)
             if k: verdict = "TIE" if tie else "FALL"; note = "kill volume %s; %s" % (k, note)
         elif not t and wall_floor is not None:
-            verdict, drop, fz = "OK", 0.0, wall_floor
+            drop = max(0.0, (zc - HH) - wall_floor); fz = wall_floor; land = min(zc, wall_floor + HH)
+            k, tie = killed(x, y, zc, land)
+            if k and not tie: verdict = "FALL"; note = "kill volume %s; %s" % (k, note)
+            elif drop > SAFE: verdict = "DEEP"
+            elif kind == "OBJ" and drop > OBJ_HIGH: verdict = "HIGH"
+            elif k: verdict = "TIE"; note = "kill volume %s; %s" % (k, note)
+            elif kind == "NAV" and drop > HOLE_DZ: verdict = "HOLE"
+            else: verdict = "OK"
         elif not t:
             verdict, drop, fz = "FALL", "", ""; note = (note + "; " if note else "") + "nothing above KillZ %.0f" % killz
             k, tie = killed(x, y, zc, killz)
             if k: note += "; kill volume %s" % k
+            try:     # is there ground under the kill plane?  Then the plane is the defect, not the geometry.
+                h = unreal.SystemLibrary.line_trace_single(world, unreal.Vector(x, y, killz), unreal.Vector(x, y, killz - 3000.0), TQ, False, ign, NONE, True)
+                if h: note += "; ground at z %.0f under KillZ" % h.to_tuple()[4].z; under_killz += 1
+            except Exception: pass
         else:
             land = t[4].z; drop = max(0.0, zc - land); fz = t[5].z
             k, tie = killed(x, y, zc, land)
@@ -311,8 +374,13 @@ for kind, lab, x, y, zc, actor in pts:
     if verdict != "OK":
         lc = line(x, y, zc, killz - 10.0, True, ign); ls = line(x, y, zc, killz - 10.0, False, ign)
     cnt[(kind, verdict)] = cnt.get((kind, verdict), 0) + 1
-    pk_fail = PICKUP_FAIL or (PICKUP_MODE == "restored" and verdict == "FALL" and str(lab).startswith("RESTORED_"))
-    if kind == "PICKUP" and verdict in ("FALL", "DEEP", "HIGH"): pkc["fail" if pk_fail else "info"] += 1
+    pk_fail = PICKUP_FAIL or (PICKUP_MODE == "restored" and verdict == "FALL" and str(lab).startswith("RESTORED_")) \
+        or (PICKUP_MODE == "graph" and kind == "PICKUP" and verdict in ("FALL", "DEEP") and in_graph(actor, lab))
+    if kind == "PICKUP" and verdict in ("FALL", "DEEP") and PICKUP_MODE == "graph":
+        note = (note + "; " if note else "") + ("in the source path graph" if pk_fail else "not in the source path graph" if GRAPH is not None else "no source path graph")
+    if kind == "PICKUP" and verdict in ("FALL", "DEEP", "HIGH"):
+        pkc["fail" if pk_fail else "info"] += 1
+        if pk_fail: pkf[verdict] = pkf.get(verdict, 0) + 1
     fails = verdict in ("FALL", "DEEP", "HIGH") and (kind != "PICKUP" or pk_fail)
     if fails: bad.append("%s:%s(%.0f,%.0f,%.0f)%s" % (kind, lab, x, y, zc, "" if verdict == "FALL" else "%s%.0f" % (verdict.lower(), drop)))
     rows.append((kind, lab, "%.0f" % x, "%.0f" % y, "%.0f" % zc, verdict + ("" if fails or verdict in ("OK", "HOLE", "TIE") else "(info)"),
@@ -325,12 +393,12 @@ def n(kind=None, verdict=None):
     return sum(v for (k, vd), v in cnt.items() if (kind is None or k == kind) and (verdict is None or vd == verdict))
 kinds = " ".join("%s=%d" % (k.lower(), n(k)) for k in ("START", "OBJ", "PICKUP", "NAV", "EXTRA") if n(k))
 _pk = pkc["info"]
-tail = "(%s) tie=%d hole=%d%s nav: %s safe_drop=%.0f killz=%.0f %.0fs" % (kinds, n(None, "TIE"), n(None, "HOLE"), (" pickup_over_nothing=%d" % _pk) if _pk else "", navinfo, SAFE, killz, time.time() - T0)
+tail = "(%s) tie=%d hole=%d%s nav: %s safe_drop=%.0f killz=%.0f %.0fs" % (kinds, n(None, "TIE"), n(None, "HOLE"), ((" pickup_over_nothing=%d" % _pk) if _pk else "") + ((" under_killz=%d" % under_killz) if under_killz else ""), navinfo, SAFE, killz, time.time() - T0)
 if not pts:
     m("FLOOR-CHECK NA no probe points " + tail)
 elif bad:
     per = " ".join("%s:%d" % (k.lower(), n(k, "FALL") + n(k, "DEEP") + n(k, "HIGH")) for k in ("START", "OBJ", "NAV", "EXTRA") if n(k, "FALL") + n(k, "DEEP") + n(k, "HIGH")) + ((" pickup:%d" % pkc["fail"]) if pkc["fail"] else "")
-    nf = lambda v: n(None, v) - n("PICKUP", v) + (n("PICKUP", v) if PICKUP_FAIL else (pkc["fail"] if v == "FALL" else 0))
+    nf = lambda v: n(None, v) - n("PICKUP", v) + (n("PICKUP", v) if PICKUP_FAIL else pkf.get(v, 0))
     m("FLOOR-CHECK FAIL fall=%d deep=%d high=%d of %d [%s]: %s%s %s" % (nf("FALL"), nf("DEEP"), nf("HIGH"), len(pts), per, " ".join(bad[:8]), " ..." if len(bad) > 8 else "", tail))
 else:
     m("FLOOR-CHECK OK points=%d %s" % (len(pts), tail))
