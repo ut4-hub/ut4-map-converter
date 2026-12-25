@@ -8,7 +8,7 @@
 #   SCORE-CHECK OK captures=N ...             >= 1 capture
 #   SCORE-CHECK OK route=yes ...              no capture in the time, but the carrier was routed to the enemy base
 #   SCORE-CHECK FAIL <why> ...                no pickup / bots have no route (navigation data unusable) / match never ran
-# Exit 0 = OK, 3 = FAIL, 4 = the client did not run.  The line is a finding the checker can hold a map on
+# Exit 0 = OK, 3 = FAIL, 4 = the client did not run or was killed before a FAIL could be trusted ("SCORE-CHECK NA ...").  The line is a finding the checker can hold a map on
 # (same form as the build-side "<NAME>-CHECK FAIL" lines).  NOT wired into batch59_check.sh.
 # <pak> "-" = a map the client ships (control: `batch59_score_check.sh FR-Fort - <client>` -> captures >= 1).
 # Env: SCORE_SECS (240), SCORE_BOTS (6), SCORE_URL (map URL; default /Game/RecoveredMaps/<Map>, or <Map> with pak "-"),
@@ -26,7 +26,7 @@ R="score-$M-$(date -u +%m%dT%H%M%S)"; MD="$OUT/$R"; mkdir -p "$MD/saved" "$MD/es
 for f in "$C"/UnrealTournament/Content/Paks/*; do ln "$f" "$MD/paks/" 2>/dev/null || cp "$f" "$MD/paks/"; done
 [ -n "$PAK" ] && { [ -s "$PAK" ] || { echo "SCORE-CHECK FAIL pak $PAK not found"; exit 4; }; ln "$PAK" "$MD/paks/" 2>/dev/null || cp "$PAK" "$MD/paks/"; }
 chmod -R a+rwX "$MD"
-FR=$((SECS*30)); X="r100:ViewNextPlayer"; f=300
+FR=$((SECS*30)); X="r100:ViewNextPlayer,290:getall UTGameObjective bHidden"; f=300
 while [ $f -lt $FR ]; do
   X="$X,$f:getall UTGameState MatchState,$((f+1)):getall UTFlagRunGameState CTFRound,$((f+2)):getall UTTeamInfo Score,$((f+3)):getall UTCarriedObject ObjectState,$((f+4)):getall UTCarriedObject HoldingPawn,$((f+5)):getall UTPlayerState FlagCaptures,$((f+6)):getall UTBot Pawn,$((f+7)):getall UTBot GoalString,$((f+8)):getall UTPlayerState Kills"
   f=$((f+300)); done
@@ -51,5 +51,11 @@ echo "$(date -u +%FT%TZ) end rc=$RC overlaps=$OV" >> "$MD/run.txt"
 rm -rf "$MD/paks" "$MD/home" "$MD/esaved"
 line=$(python3 "$HERE/score_digest.py" "$MD/stdout.log" --type $TYPE); drc=$?
 [ $RC != 0 ] && ! grep -aq "CsvExecCommand : getall UTTeamInfo Score" "$MD/stdout.log" && { echo "SCORE-CHECK FAIL client did not run the match (rc=$RC) map=$M run=$MD"; exit 4; }
+# rc 137 = the client was killed (the container's memory cap, or the wall limit): a FAIL from a match that was cut short
+# is not a verdict on the map ("SCORE-CHECK NA client killed ...", exit 4); an OK stands (the capture was seen) and says so
+if [ $RC = 137 ]; then
+  ks=$(echo "$line" | sed -n 's/.* last_game_s=\([0-9]*\).*/\1/p'); kn="client killed (memory or wall limit) at game second ${ks:-?} of $SECS"
+  if [ $drc = 0 ]; then line="$line killed=yes ($kn)"; else line="SCORE-CHECK NA $kn; cut-short match said: ${line#SCORE-CHECK }"; drc=4; fi
+fi
 echo "$line map=$M type=$TYPE secs=$SECS overlaps=$OV run=$MD" | tee "$MD/verdict.txt"
 exit $drc
