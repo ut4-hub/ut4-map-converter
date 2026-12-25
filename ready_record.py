@@ -78,6 +78,13 @@ for p in sorted(glob.glob(os.path.join(D, "paks", "*.pak"))) + a.pak:
                          "base_sha256": (open(p + ".base_sha256").read().strip() if os.path.exists(p + ".base_sha256") else None) or (a.base_sha if p in a.pak else None) or grab(r"PAK %s base=\S+ files=\d+ base_sha256=([0-9a-f]{64})" % mm.group(1), st)}
 vp = os.path.join(D, "viewpoints.json")
 if os.path.exists(vp): rec["viewpoints"] = vp
+# a call without --mapsrc / --checked (--release, --hold by hand) keeps what the record knew: the source bundle, and the client
+# check of every pak whose bytes are still the checked ones (2026-12-25: five released maps lost their bundle and the mark)
+try: _prev = json.load(open(os.path.join(W, "ready", "%s%s.json" % (M, a.suffix))))
+except Exception: _prev = {}
+if not a.mapsrc and a.origin == "mapsrc":
+    for _d in (os.path.dirname(_prev.get("mapsrc") or ""), os.path.join(_D, "mapsrc-out", M)):
+        if _d and os.path.isdir(os.path.join(_d, "mapsrc")): a.mapsrc = _d; break
 if a.mapsrc and os.path.isdir(os.path.join(a.mapsrc, "mapsrc")):
     rec["mapsrc"] = os.path.join(os.path.abspath(a.mapsrc), "mapsrc")
     try:
@@ -102,7 +109,9 @@ if a.mapsrc and os.path.isdir(os.path.join(a.mapsrc, "mapsrc")):
     except Exception as ex:
         rec["bundle_error"] = str(ex)
 _chk = set(x for x in a.checked.split(",") if x)
-for _p, _v in rec["paks"].items(): _v["client_checked"] = _p in _chk
+for _p, _v in rec["paks"].items():
+    _q = (_prev.get("paks") or {}).get(_p) or {}
+    _v["client_checked"] = _p in _chk or bool(_q.get("client_checked") and _q.get("sha256") == _v["sha256"])
 if a.fail:
     rec["status"] = "failed"; rec["reason"] = a.fail; rec["paks"] = {}
 elif a.hold:
