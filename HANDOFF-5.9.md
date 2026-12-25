@@ -514,6 +514,17 @@ BrokenStreet, Face2 CTF decision).
   the container limit: node3 Celtic, D-Day, Megapheus, FaceClassic; node2 Morbias killed at 12 GB, Fort5 6.5 GB, one Face2 run 4.6 GB.
   Killed for memory = NOTJUDGED, retried. Since ae0b021 every match writes `mem_peak_mb` / `mem_end_mb` (container anon + shmem) into
   its verdict and `match_mem.tsv`, and keeps the CSV profile in `memprofiles/` above 5 GB. Another worker has the cause (node1).
+- **VOLUME GATE + client check (2a8bb80).** Published paks from before the volume step have DEAD volumes (no body): on FR-Aquarium an
+  enemy pawn walks 1,000 uu into the red team-safe room unharmed (f5-aqw5). `ready_record.py`: a map from an extract is never ready
+  without `<Map>_rebuildvols.txt` OK/INFO older than the pak, or a line in `batch59/volumes_ok.tsv` (22 published paks seeded, by
+  sha256). `volume_client.py` reads `getall BrushComponent BrushBodySetup` from the client log: `VOLUME-CLIENT OK|FAIL ... dead/all
+  per class`; `batch59_check.sh` makes FAIL a build finding. Orders: no blanket hold; hold at once only where a dead volume lets a
+  player fall out, get stuck for good or bypass the objective / locked start (a worker judges that, files `verify59-n3/volrisk/`);
+  everything else is rebuilt once, merged with the other repairs, Blitz first.
+- **FR-CelticCavesV14 released**: delivery point, flag pickup and leaving the room tested with a pawn; 540 s match on node2 complete, no
+  capture (locked-door bot class). **FR-D-Day-v3**: match on node2 OK, 1 capture; drops at n528, n529, ammo (3300,-50) open.
+- **Drop heights:** the pawn's CENTRE goes to the given z. A point at the floor's own z puts it halfway through the floor and it falls:
+  no verdict (Ashes01 c5e-ash at z 1500). Use floor + 110 or more.
 
 ## State at 2026-12-24 19:40Z (read this first)
 
