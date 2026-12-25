@@ -2,17 +2,19 @@
 
 Two fixes, both generic + safe (no-op when not applicable):
 
-A. FLOOR-SNAP the flag spawner / delivery point / CTF flag bases: if a base sits
-   BELOW the walkable floor at its XY (buried -> looks missing/wrong), raise it to
-   the floor.  Uses navmesh projection (the true walkable surface), line-trace
-   fallback.  Only ever RAISES a buried base; never lowers a correctly-placed one.
+A. Flag spawner / delivery point / CTF flag bases: REPORT ONLY (trace floor and nav
+   floor under each base).  The leg no longer moves an objective: the objective leg
+   and the faithful restore own those.
 
 B. TEAM-ASSIGN player starts: a UTTeamPlayerStart with no valid team (dump had
    TeamNum=None -> class default 255/NoTeam) breaks that team's spawning + flag
    logic.  Assign each teamless start the team of the NEAREST team-tagged flag
    base (spawner=0/red, delivery=1/blue; CTF red/blue) so both teams spawn.
 
-env: MAPPORT_OUTPKG, MAPPORT_STATUS
+C. Lift a player start whose capsule is sunk into the floor (trace on the flushed
+   collision scene; nav mesh only where nothing answers).
+
+env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_SNAP_CHECK=1 (read-only), MAPPORT_SNAP_PREV
 """
 import unreal, os
 import sys as _sys, os as _os
@@ -31,6 +33,17 @@ def m(s):
 
 world = ue.load_map(PKG)
 eas = ue.actors()
+# a commandlet has no collision scene until asset compilation is flushed: every trace of this leg returned nothing
+# and the nav mesh stood in for the floor (HANDOFF "blind commandlet traces")
+SCENE = ue.world_ready_for_traces(world, m)
+CHECK = os.environ.get("MAPPORT_SNAP_CHECK", "0") == "1"      # read-only: decisions are printed, nothing moved or saved
+# MAPPORT_SNAP_PREV=<an earlier <Map>_snap.txt>: in check mode a start that run lifted is judged at the Z it had then
+PREV_Z = {}
+if CHECK and os.path.exists(os.environ.get("MAPPORT_SNAP_PREV", "")):
+    import re as _re
+    for _l in open(os.environ["MAPPORT_SNAP_PREV"], errors="ignore"):
+        _mo = _re.match(r"start-lift (\S+) Z (-?[\d.]+) -> (-?[\d.]+) \(floor (-?[\d.]+)", _l)
+        if _mo: PREV_Z[_mo.group(1)] = (float(_mo.group(2)), float(_mo.group(3)), float(_mo.group(4)))
 NS = unreal.NavigationSystemV1
 TQ = unreal.TraceTypeQuery.TRACE_TYPE_QUERY1
 
@@ -50,6 +63,7 @@ def team_of(a):
     return None
 
 def floor_at(x, y, zref):
+    """nav mesh height near the point (what the leg used as "floor" until the collision scene was flushed)"""
     try:
         r = NS.project_point_to_navigation(world, unreal.Vector(x, y, zref), None, None,
                                             unreal.Vector(400, 400, 4000))
@@ -57,34 +71,37 @@ def floor_at(x, y, zref):
             return r.z
     except Exception:
         pass
-    h = unreal.SystemLibrary.line_trace_single(
-        world, unreal.Vector(x, y, zref + 2500), unreal.Vector(x, y, zref - 2500),
-        TQ, False, [], unreal.DrawDebugTrace.NONE, True)
-    if h:
-        try:
-            return h.get_editor_property("location").z
-        except Exception:
-            pass
     return None
+
+def trace_floor(x, y, ztop, depth, ignore):
+    """first simple-collision hit (Visibility) straight down from ztop, or None"""
+    try:
+        h = unreal.SystemLibrary.line_trace_single(world, unreal.Vector(x, y, ztop), unreal.Vector(x, y, ztop - depth),
+                                                   TQ, False, [ignore] if ignore else [], unreal.DrawDebugTrace.NONE, True)
+        return h.to_tuple()[4].z if h else None     # HitResult.location is not readable as a property in 5.9
+    except Exception as ex:
+        m("trace failed %r" % (ex,)); return None
 
 actors = eas.get_all_level_actors()
 
-# ---- A. floor-snap flag bases ----------------------------------------------
+# ---- A. flag bases: REPORT ONLY ----------------------------------------------
+# This part used to raise a base it believed buried.  Its trace never saw a mesh (commandlet without a collision
+# scene), so the "floor" was always the nav mesh, which lies 5-10 uu above the collision floor, or a nav surface up
+# to 4000 uu away: 131 objectives were moved, most by about 10 uu, the 24 "fallback" ones by hundreds, and the
+# faithful restore then re-imported the author's objective next to the moved one.  An objective is placed by the
+# author; the objective leg (fix_blitz_bases.py) and the restore own it.  Nothing is moved here any more.
 bases = []           # (actor, team, location) for the team-assign step
 snapped = 0
 for a in actors:
     if not is_base(a):
         continue
     loc = a.get_actor_location()
-    fz = floor_at(loc.x, loc.y, loc.z)
-    if fz is not None and fz > loc.z + SNAP_MARGIN:
-        a.set_actor_location(unreal.Vector(loc.x, loc.y, fz + 2.0), False, False)
-        snapped += 1
-        m("floor-snap %s (%s) Z %.0f -> %.0f (was buried below floor)" %
-          (a.get_class().get_name(), a.get_actor_label(), loc.z, fz))
-    else:
-        m("base %s Z=%.0f floorZ=%s ok" % (a.get_class().get_name(), loc.z,
-                                           ("%.0f" % fz) if fz is not None else None))
+    nz = floor_at(loc.x, loc.y, loc.z)
+    tz = trace_floor(loc.x, loc.y, loc.z + 50.0, 350.0, a)
+    m("base %s (%s) Z=%.0f floor trace=%s nav=%s: not moved%s" % (
+        a.get_class().get_name(), a.get_actor_label(), loc.z, ("%.0f" % tz) if tz is not None else None,
+        ("%.0f" % nz) if nz is not None else None,
+        " (the old leg would have raised it to %.0f)" % (nz + 2.0) if nz is not None and nz > loc.z + SNAP_MARGIN else ""))
     bases.append((a, team_of(a), a.get_actor_location()))
 
 # ---- B. team-assign player starts ------------------------------------------
@@ -105,7 +122,7 @@ if teamed_bases:
             if d < best_d:
                 best_d, best_t = d, bt
         if best_t is not None:
-            for p in ("team_num", "TeamNum"):
+            for p in (() if CHECK else ("team_num", "TeamNum")):
                 try:
                     a.set_editor_property(p, best_t); break
                 except Exception:
@@ -128,22 +145,33 @@ for a in actors:
         continue
     try:
         loc = a.get_actor_location()
-        h = unreal.SystemLibrary.line_trace_single(world, loc, unreal.Vector(loc.x, loc.y, loc.z - 300.0),
-                                                   TQ, False, [a], unreal.DrawDebugTrace.NONE, True)
-        fz = h.get_editor_property("location").z if h else None; src = "trace"
-        if fz is None or not (0.0 < loc.z - fz):   # no collision scene in a commandlet run: the navmesh is the walkable floor
-            r = NS.project_point_to_navigation(world, loc, None, None, unreal.Vector(60, 60, 200))
-            fz = r.z if r is not None and abs(r.x - loc.x) < 80 and abs(r.y - loc.y) < 80 else None; src = "nav"
-        m("start %s Z=%.0f floor=%s (%s)" % (a.get_actor_label(), loc.z, ("%.0f" % fz) if fz is not None else None, src))
+        lab = a.get_actor_label()
+        z = loc.z; was = ""
+        if lab in PREV_Z:      # check mode: judge the start where it stood before the earlier run lifted it
+            z = PREV_Z[lab][0]; was = " [earlier run: Z %.0f -> %.0f on nav floor %.0f]" % PREV_Z[lab]
+        fz = trace_floor(loc.x, loc.y, z, 300.0, a); src = "trace"
+        nav = None
+        if fz is None or not (0.0 < z - fz) or CHECK:
+            r = NS.project_point_to_navigation(world, unreal.Vector(loc.x, loc.y, z), None, None, unreal.Vector(60, 60, 200))
+            nav = r.z if r is not None and abs(r.x - loc.x) < 80 and abs(r.y - loc.y) < 80 else None
+        if fz is None or not (0.0 < z - fz):   # nothing under the start answers the trace: the navmesh is the walkable floor
+            fz = nav; src = "nav"
+        m("start %s Z=%.0f floor=%s (%s)%s%s" % (lab, z, ("%.0f" % fz) if fz is not None else None, src,
+                                               (" nav=%s" % (("%.0f" % nav) if nav is not None else None)) if CHECK else "", was))
         tol = START_SUNK_TOL + (10.0 if src == "nav" else 0.0)   # the navmesh lies 5-9 uu above the collision floor
-        if fz is not None and 0.0 < loc.z - fz < START_HH - tol:
-            a.set_actor_location(unreal.Vector(loc.x, loc.y, fz + START_HH), False, False)
+        if fz is not None and 0.0 < z - fz < START_HH - tol:
             n_lift += 1
-            m("start-lift %s Z %.0f -> %.0f (floor %.0f was only %.0f below; capsule sunk)" % (a.get_actor_label(), loc.z, fz + START_HH, fz, loc.z - fz))
+            if CHECK:
+                m("start-lift %s WOULD go Z %.0f -> %.0f (floor %.0f by %s only %.0f below)%s" % (lab, z, fz + START_HH, fz, src, z - fz, was))
+            else:
+                a.set_actor_location(unreal.Vector(loc.x, loc.y, fz + START_HH), False, False)
+                m("start-lift %s Z %.0f -> %.0f (floor %.0f was only %.0f below; capsule sunk)" % (lab, loc.z, fz + START_HH, fz, loc.z - fz))
+        elif was:
+            m("start-keep %s stays at Z %.0f (floor %s by %s)%s" % (lab, z, ("%.0f" % fz) if fz is not None else None, src, was))
     except Exception as ex:
         m("start-lift failed %r" % ex)
 
-if snapped or n_team or n_lift:
+if (n_team or n_lift) and not CHECK:
     ue.save_map(world, PKG)
-m("floor-snapped bases=%d  team-assigned starts=%d  lifted starts=%d" % (snapped, n_team, n_lift))
+m("floor-snapped bases=%d  team-assigned starts=%d  lifted starts=%d%s  (collision scene %d of %d)" % (snapped, n_team, n_lift, " CHECK MODE: nothing moved or saved" if CHECK else "", SCENE[0], SCENE[1]))
 m("done")
