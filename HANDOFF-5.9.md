@@ -1396,6 +1396,26 @@ there are alerts; the current alert lines),
   path network at Mover6_Lift / Mover8 (two lift actors 2 uu apart in the source, travel 400 and 952) and Mover7_Lift.
   *node2 queue was EMPTY at 08:20Z* (the reconverts ended early); FR-Cliffhanger's saved map still probes `NAV-CHECK FAIL
   on_nav=0/14` there (08:14Z): the 29-map pass has not run.
+  **Checker / gate changes asked for by the coordinator through agent messages 08:3xZ (committed, NOT installed):**
+  (1) 61cb1ea `batch59_check.sh` + `batch59_notjudged.sh` + `tools/batch59/check/ut4view.sh`: a client killed by the memory
+  cap (`[ut4view] client rc=N oom=true` = docker's OOMKilled, read before the container is removed; `--rm` dropped) or
+  crashed before the map loaded (rc 139/134/137 after the in-check retry) is NOT JUDGED: no record, queue entry stays, results
+  status `NOTJUDGED client-oom|client-crash`, count in `batch59/checknotjudged/<Map>` on the build host; the 3rd in a row ->
+  pending "client killed for memory during the check, 3 times in a row (not a map verdict)". `UT4VIEW_ENV="NAME=value ..."`
+  hook for the client container. Tests: `bash test_notjudged.sh` (19), `IDLE_PREF=0 bash tools/batch59/test_check_claims.sh
+  <scratch> <script>` (cases T-Oom, T-Crash; IDLE_PREF=0 is needed on a host with live client containers) = CLAIM TEST OK.
+  (2) 3cadc87 + later: gate lines `SCORE-CHECK NOTJUDGED client-oom|client-crash rc=N|client-wall at game second X of S; ...`
+  (exit 4; an OK seen before stands), also `... before the match` for a startup crash. (3) 1762a18 `SCORECHECK=defer`: the
+  loop on a GPU that cannot run the bot match (node3 UHD 630) leaves a passed map pending "check passed on <label> ...;
+  awaiting the bot match" and queues it in `batch59/scoreq`; loops with `SCORECHECK=1` take scoreq entries when checkq is
+  empty, check again and run the bot match (test: loop A defers, loop B's record is the ready one; 3 of 6 went through scoreq).
+  Intended start settings: node2 `SCORECHECK=1`, node3 `SCORECHECK=defer`.
+  **My client runs moved to node2's GPU 08:37Z** (coordinator: the memory bursts are specific to node3's UHD 630): dir
+  node2 `/mnt/nvme/ut4/mapport/verify59/scoring3/` (same layout: `gate/gq2.sh` queue `gq.txt`, log `gq.log`, `score/out_<tag>.txt`,
+  `score/mem_<tag>.log`; "recovered" = the pak is fetched from node3's `recovered/`). node3's queue of mine is stopped (GQ_STOP)
+  after the FR-Aquarium gate. First node2 run: stock FR-Fort alone, `SCORE-CHECK OK captures=2`, wall 165 s, container memory
+  1.7 -> 5.2 GB rising smoothly (no burst). Stock CTF-TitanPass: client crashed 5 s after start (rc 139, `Assertion failed:
+  (Index >= 0) & (Index < ArrayNum) [Array.h:1311]`), re-queued.
   SCORING3-END
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
