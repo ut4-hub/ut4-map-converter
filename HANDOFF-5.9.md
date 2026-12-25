@@ -1017,6 +1017,9 @@ there are alerts; the current alert lines),
   `pending` "needs a look ... audit HARD: unhandled actor class Rotating_Skybox_Face2_C x1", written to
   `work-mapport/ready/<Map>.json` by the usual call; queue entry and claim gone; node2 did not touch it. Not compared
   with a node2 run of the same map (no client on node2 for this work).
+  *Second:* FR-Gardens03, claimed 05:41:36Z, record 05:43:55Z (client 100 s, load 14): WARN, 0/0, dark 0.97/0.42 ->
+  `pending`; node2's FR-Gardens01 and FR-Gardens02 (sibling versions, 05:16Z/05:18Z) gave WARN 0.97/0.42 too, and the
+  per-shot figures of Gardens03 here vs Gardens02 there agree within 0.7 luma / 0.003 dark share.
   *Open:* the check QUEUE was empty when this went live and node2 ran 44 checks in 5.2 h (back-to-back capacity ~25/h): what
   waits for node2's GPU are the testers' own client runs (`verify59/pullcheck`, pairs, score checks), not this queue. Those
   can use node3's GPU the same way (`ut4view.sh` with `UT4VIEW_DOCKER_ARGS`, client `/mnt/nvme/ut4/checker-client-n3/Linux`,
