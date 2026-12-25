@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# watch.sh <host name> [once]     one per host, single instance by lock.  Every minute:
+#   - mounts: while the host's mapport_mounts.sh fails (after a reboot) no lane is started; the check repeats every minute
+#   - lanes of this host (lanes.conf): a lane that is not running and was not stopped is restarted when the queue has a job this host can take
+#   - stale claims: bq.py release-stale (heartbeats + container + log times; a live build is never touched, only the queue row is released)
+#   - node3 (WATCH_SYNC=1): keeps sync_tests.py (push to / pull from the test runner) running;  WATCH_STATUS=1: status.py every 10 minutes
+#   - every host: status.py --check, a stale STATUS.md becomes S/alerts/status-stale
+# Nothing is killed here, ever.  Log: <base>/work-mapport/batch59/auto-lanes/watch.log.
+# AFTER A REBOOT the watch has to be started again.  Least invasive way per host (proposal; nothing here installs it): a line in the pick user's own crontab,
+#   @reboot cd <base> && nohup bash ut4-map-converter/tools/batch59/auto/watch.sh <host> >> work-mapport/batch59/auto-lanes/watch.out 2>&1 &
+# (node3: WATCH_SYNC=1 WATCH_STATUS=1 in front).  The watch waits for the mounts, then starts the lanes the queue needs.  No system service, no root.
+set -u
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+HOSTN="${1:?host name}"; MODE="${2:-loop}"
+CONF="${AUTO_LANES_CONF:-$HERE/lanes.conf}"
+S="${AUTO_S:-/mnt/nvme/ut4/mapport/work-mapport/batch59/auto}"
+BASE="${WATCH_BASE:-$(grep -v '^#' "$CONF" | awk -F'\t' -v h="$HOSTN" '$2==h{print $5; exit}')}"
+BQ="${WATCH_BQ:-$(grep -v '^#' "$CONF" | awk -F'\t' -v h="$HOSTN" '$2==h{print $6; exit}')}"
+BQ_REMOTE="${BQ_REMOTE:-/mnt/nvme/ut4/mapport/ut4-map-converter/tools/batch59/auto/bq.py}"
+LD="$BASE/work-mapport/batch59/auto-lanes"; mkdir -p "$LD"; LOG="$LD/watch.log"
+say() { echo "$(date -u +%FT%TZ) watch $HOSTN $*" >> "$LOG"; }
+if command -v flock >/dev/null 2>&1; then exec 8> "$LD/watch.lock"; flock -n 8 || { echo "watch for $HOSTN runs already"; exit 0; }
+else mkdir "$LD/watch.lockdir" 2>/dev/null || { echo "watch for $HOSTN runs already (lock dir)"; exit 0; }; fi
+echo $$ > "$LD/watch.pid"
+bq() {
+  if [ "$BQ" = local ]; then python3 "$HERE/bq.py" --state "$S" "$@"; return $?; fi
+  local a="" x; for x in "$@"; do a="$a $(printf '%q' "$x")"; done
+  ssh -o BatchMode=yes -o ConnectTimeout=20 "$BQ" "python3 $(printf '%q' "$BQ_REMOTE") --state $(printf '%q' "$S")$a"
+}
+alive() { local p; p=$(cat "$1" 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
+last_status=0
+while :; do
+  mounts_ok=1
+  if [ -x "$BASE/mapport_mounts.sh" ] && ! ( cd "$BASE"; . ./mapport_host.env 2>/dev/null; ./mapport_mounts.sh ) >> "$LOG" 2>&1; then mounts_ok=0; say "mounts not ready: no lane is started"; fi
+  if [ $mounts_ok = 1 ]; then
+    while IFS=$'\t' read -r lane h _; do
+      [ "$h" = "$HOSTN" ] || continue
+      if alive "$LD/$lane.pid" || [ -f "$LD/$lane.stop" ]; then continue; fi
+      if bq wants "$HOSTN" >/dev/null 2>&1; then say "lane $lane is not running and a job waits: starting it"; AUTO_S="$S" bash "$HERE/lane.sh" "$lane" start >> "$LOG" 2>&1; fi
+    done < <(grep -v '^#' "$CONF")
+  fi
+  out=$(bq release-stale 2>&1) && [ -n "$out" ] && say "release-stale: $(echo "$out" | tr '\n' ' ')"
+  if [ "${WATCH_SYNC:-0}" = 1 ] && ! alive "$LD/sync.pid"; then
+    say "starting sync_tests.py"; ( SID=""; command -v setsid >/dev/null 2>&1 && SID=setsid; nohup $SID python3 "$HERE/sync_tests.py" --state "$S" >> "$LD/sync.log" 2>&1 < /dev/null & echo $! > "$LD/sync.pid" )
+  fi
+  now=$(date +%s)
+  # the test runner on node1 does not come back after a reboot by itself: when its pulled heartbeat is older than 5 minutes, start it over ssh (its own lock
+  # keeps it single).  HL_START_CMD = the full ssh command line, e.g. ssh -o BatchMode=yes pick@node1 'bash <clone>/tools/gametest/headless_daemon.sh start /mnt/nvme/ut4/gametest-srv/hl/daemon'
+  if [ "${WATCH_SYNC:-0}" = 1 ] && [ -n "${HL_START_CMD:-}" ]; then
+    hbf="$S/pull/heartbeat.json"; hage=$(( now - $(stat -c %Y "$hbf" 2>/dev/null || echo 0) )); lastst=$(cat "$LD/hl.start" 2>/dev/null || echo 0)
+    if [ "$hage" -gt 300 ] && [ $((now-lastst)) -gt 600 ]; then say "test runner heartbeat is ${hage}s old: starting it ($HL_START_CMD)"; echo "$now" > "$LD/hl.start"; bash -c "$HL_START_CMD" >> "$LOG" 2>&1; fi
+  fi
+  if [ "${WATCH_STATUS:-0}" = 1 ] && [ $((now-last_status)) -ge 600 ]; then python3 "$HERE/status.py" --state "$S" >> "$LOG" 2>&1; last_status=$now; fi
+  if [ "${WATCH_STATUS:-0}" != 1 ] && [ "$BQ" = local ]; then :; fi
+  if st=$(python3 "$HERE/status.py" --state "$S" --check 2>&1); then rm -f "$S/alerts/status-stale" 2>/dev/null; else mkdir -p "$S/alerts" 2>/dev/null; echo "$st" > "$S/alerts/status-stale" 2>/dev/null; fi
+  date +%s > "$LD/watch.beat"
+  [ "$MODE" = once ] && break
+  sleep "${WATCH_SLEEP:-60}"
+done

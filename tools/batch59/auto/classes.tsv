@@ -1,0 +1,16 @@
+#class	route	rebuild	mark	note
+pass	phase3	none		the headless match passed
+weak	phase3	none	WEAK	passed with a weak result: phase 3 carries the mark
+door	phase3	none	DOOR	door problem seen: phase 3 carries the mark
+crash-soundwave	trouble	none	waits for server	server bug, a rebuild does not help
+crash-other	trouble	full		
+no-route	trouble	full		bots found no route
+never-held	trouble	full		the flag was never held
+no-capture	trouble	full		no capture in the match
+falls	trouble	repair		players fall through the floor: collision/volumes/kill height
+notjudged	trouble	none		the match gave no verdict (test side)
+nav-links	trouble	repair		navigation links missing: nav rebuild
+fail-other	trouble	full		
+error	trouble	none		the test runner failed (it already retried once)
+build-fail	trouble	full		the build did not give a pak
+build-infra	trouble	full		the build failed twice for infrastructure reasons

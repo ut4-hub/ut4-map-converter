@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""status.py [--state S] [--check]  - writes S/STATUS.md atomically (the watch loop runs it every 10 minutes).
+Per map: phase (queued | building | testing | phase3 | trouble | blocked), state and last result; per lane: job and since when; queue lengths; maps per hour
+(6 h); alerts: an idle lane while jobs wait, 2 failures in a row on a lane, disk, memory, the test runner's heartbeat older than 2 minutes, a pak push waiting,
+files of the state dir unreadable.  --check: exit 1 and print STATUS-STALE when STATUS.md is older than 20 minutes (any host's watch can call it)."""
+import json, os, shutil, sys, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import autolib as A
+import bq
+
+DISK_MIN_GB = float(os.environ.get("AUTO_DISK_MIN_GB", "40"))
+MEM_MIN_GB = float(os.environ.get("AUTO_MEM_MIN_GB", "6"))
+HB_MAX = 120
+STALE = 20 * 60
+
+
+def meminfo_gb():
+    try:
+        for l in open("/proc/meminfo"):
+            if l.startswith("MemAvailable"):
+                return int(l.split()[1]) / 1048576.0
+    except OSError:
+        pass
+    return None
+
+
+def build(S, now=None):
+    now = now or time.time()
+    q = bq.load(S)
+    cur = A.current_paks(S)
+    hist = A.read_tsv(os.path.join(S, "build.done.tsv"), 9, False)
+    p3 = {r[0]: r for r in A.read_tsv(os.path.join(S, "phase3.list"), 4, False)}
+    tr = {}
+    for t in bq.trouble_rows(S):
+        tr.setdefault(t["map"], t)
+    lanes = bq.lanes(S)
+    maps = {}
+    for r in q:
+        maps[r["map"]] = ("building" if r["state"] == "running" else "blocked" if r["state"] == "blocked" else "queued",
+                          ("%s on %s since %s" % (r["type"], r["lane"], r["since"])) if r["state"] == "running" else ("blocked: %s" % r["note"]) if r["state"] == "blocked" else "%s prio %s" % (r["type"], r["prio"]))
+    last = {}
+    for h in hist:
+        last[h[1]] = "%s %s rc=%s %s" % (h[0], h[2], h[5], h[8])
+    for m, c in cur.items():
+        if m in maps:
+            continue
+        if m in p3:
+            maps[m] = ("phase3", "%s (pak %s)" % (p3[m][2], c["sha256"][:12]))
+        elif m in tr:
+            maps[m] = ("trouble", "%s%s" % (tr[m]["class"], " [%s]" % tr[m]["mark"] if tr[m]["mark"] else ""))
+        else:
+            maps[m] = ("testing", "pak %s built %s" % (c["sha256"][:12], c["built_utc"]))
+    for m, t in tr.items():
+        if m not in maps:
+            maps[m] = ("trouble", "%s%s" % (t["class"], " [%s]" % t["mark"] if t["mark"] else ""))
+    L = ["# Auto pipeline status", "", "generated %s (epoch %d)" % (A.utc(now), now), ""]
+    alerts = []
+    # lanes
+    L += ["## Lanes", "", "| lane | host | state | job | since | last seen |", "|---|---|---|---|---|---|"]
+    waiting = {h: bool(bq.candidates(q, h)) for h in {l.get("host", "") for l in lanes.values()}}
+    for n, l in sorted(lanes.items()):
+        job = next((r for r in q if r["state"] == "running" and r["lane"] == n), None)
+        age = now - l.get("seen", 0)
+        L.append("| %s | %s | %s | %s | %s | %d s ago |" % (n, l.get("host"), l.get("state"), job["map"] if job else l.get("ended", "") or "-", job["since"] if job else "-", age))
+        if l.get("state") in ("idle", "ended") and waiting.get(l.get("host")):
+            alerts.append("idle lane %s on %s while jobs wait for that host" % (n, l.get("host")))
+        if job and age > 1800:
+            alerts.append("lane %s: no heartbeat for %d min while it holds %s" % (n, age / 60, job["map"]))
+        if job and l.get("container") and l.get("logmtime") and now - l["logmtime"] > 7200:
+            alerts.append("lane %s: %s has a live container but its log did not change for %d min (stuck?)" % (n, job["map"], (now - l["logmtime"]) / 60))
+    for n in sorted({h[3] for h in hist}):
+        mine = [h for h in hist if h[3] == n][-2:]
+        if len(mine) == 2 and all(h[5] != "0" for h in mine):
+            alerts.append("lane %s: 2 failures in a row (%s, %s)" % (n, mine[0][1], mine[1][1]))
+    # queues
+    c = {s: sum(1 for r in q if r["state"] == s) for s in ("queued", "running", "blocked")}
+    tq, pushed = A.read_tsv(os.path.join(S, "test.queue"), 5, False), {(r[0], r[1]) for r in A.read_tsv(os.path.join(S, "test.pushed"), 2, False)}
+    unp = sum(1 for r in tq if (r[0], r[2]) not in pushed)
+    L += ["", "## Queues", "", "- build queue: %d queued, %d running, %d blocked" % (c["queued"], c["running"], c["blocked"]),
+          "- test queue: %d paks, %d not yet pushed to node1" % (len(tq), unp), "- phase3.list: %d maps; trouble.tsv: %d maps" % (len(p3), len(tr))]
+    recent = [h for h in hist if h[5] == "0" and now - A.parse_utc(h[0]) <= 6 * 3600]
+    L.append("- maps per hour (last 6 h): %.2f (%d built)" % (len(recent) / 6.0, len(recent)))
+    # test runner
+    hb = None
+    try:
+        hb = json.load(open(os.path.join(S, "pull", "heartbeat.json")))
+        hbt = os.path.getmtime(os.path.join(S, "pull", "heartbeat.json"))
+        L.append("- test runner: state %s, queue %s, running %s" % (hb.get("state"), hb.get("queue"), hb.get("running")))
+        ts = hb.get("ts") or hb.get("time")
+        age = now - (float(ts) if isinstance(ts, (int, float)) else A.parse_utc(ts) if ts else hbt)
+        if age > HB_MAX:
+            alerts.append("test runner heartbeat is %d s old (limit %d)" % (age, HB_MAX))
+    except Exception:
+        L.append("- test runner: no heartbeat pulled yet")
+    for f in sorted(os.listdir(os.path.join(S, "alerts"))) if os.path.isdir(os.path.join(S, "alerts")) else []:
+        alerts.append("%s: %s" % (f, open(os.path.join(S, "alerts", f), errors="replace").read().strip()[:200]))
+    # disk / memory
+    for path, label in ((S, "state dir"), ("/", "/")):
+        try:
+            gb = shutil.disk_usage(path).free / 2 ** 30
+            L.append("- free disk %s: %.0f GB" % (label, gb))
+            if gb < DISK_MIN_GB:
+                alerts.append("disk: %.0f GB free on %s (< %.0f)" % (gb, label, DISK_MIN_GB))
+        except OSError:
+            pass
+    mg = meminfo_gb()
+    if mg is not None:
+        L.append("- memory available here: %.1f GB" % mg)
+        if mg < MEM_MIN_GB:
+            alerts.append("memory: %.1f GB available (< %.0f)" % (mg, MEM_MIN_GB))
+    L += ["", "## Alerts", ""] + (["- " + a for a in alerts] if alerts else ["none"])
+    L += ["", "## Maps", "", "| map | phase | state | last build |", "|---|---|---|---|"]
+    order = {"building": 0, "queued": 1, "blocked": 2, "testing": 3, "trouble": 4, "phase3": 5}
+    for m, (ph, st) in sorted(maps.items(), key=lambda kv: (order.get(kv[1][0], 9), kv[0])):
+        L.append("| %s | %s | %s | %s |" % (m, ph, st, last.get(m, "-")))
+    return "\n".join(L) + "\n", alerts
+
+
+def main(argv):
+    a = list(argv)
+    S = A.state_dir(bq.opt(a, "--state"))
+    if bq.opt(a, "--check", flag=True):
+        p = os.path.join(S, "STATUS.md")
+        age = time.time() - os.path.getmtime(p) if os.path.exists(p) else 1e9
+        if age > STALE:
+            print("STATUS-STALE %d min" % (age / 60))
+            return 1
+        return 0
+    try:
+        os.remove(os.path.join(S, "alerts", "status-stale"))
+    except OSError:
+        pass
+    text, alerts = build(S)
+    A.write_text(os.path.join(S, "STATUS.md"), text)
+    print("status: %d alerts" % len(alerts))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
