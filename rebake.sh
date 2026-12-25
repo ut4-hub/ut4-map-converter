@@ -379,6 +379,8 @@ for PLAT in ${PLATFORMS//,/ }; do
     rm -rf "$COOKDIR"; mkdir -p "$COOKDIR"
     # MAPPORT_COOK_GPU=none (default: unset = as before): the cook container does not get the render node even when the
     # bake does (hosts where the GPU is lent for the bake leg only; the cook needs no RHI)
+    # -filemapcachesize=0: the Unix file layer's path cache ignores case, so beside Content/Textures a folder Content/textures
+    # (another author's spelling, same tree) shadows it and the cook leaves out files that are there (FR-LavaGiant, FR-Morbias_Gothic)
     # the cook splits -Map= / -Package= at "+": such a name goes in through a list file (one package per line)
     COOK_MAP_ARG="-Map=$PKG"
     case "$MAP" in *+*) echo "$PKG" > "$W/${MAP}_cookmap.lst"; COOK_MAP_ARG="-PackageListFile=$W/${MAP}_cookmap.lst";; esac
@@ -386,13 +388,14 @@ for PLAT in ${PLATFORMS//,/ }; do
     MAPPORT_DOCKER_ARGS="$COOK_GPU_ARGS" mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" \
       ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
       -run=Cook "$COOK_MAP_ARG" -TargetPlatform="$PLAT" -unversioned -noiostore -OutputDir="$COOKDIR" \
-      -IgnoreCookErrors -unattended -stdout -NoLogTimes \
+      -IgnoreCookErrors -unattended -stdout -NoLogTimes -filemapcachesize=0 \
       "-ini:Engine:[CookSettings]:MemoryMaxUsedPhysical=${MAPPORT_COOK_MAXMB:-4500}" \
       "-ini:Engine:[CookSettings]:MemoryMinFreePhysical=${MAPPORT_COOK_MINFREEMB:-1800}" \
       "-ini:Engine:[CookSettings]:CookProcessCount=1" $MAPPORT_DDC_ARGS $MAPPORT_COLLISION_ARGS \
       > "$W/${MAP}_cook_$PLAT.log" 2>&1
     rc=$?
     CU=$(find "$COOKDIR" -name "$MAP.umap" | head -1)
+    say "  $(python3 "$W/cook_missing.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" 2>&1 | tail -1)"
     if [ -n "$CU" ] && [ $rc -ne 137 ] && [ $rc -ne 143 ] && grep -aq "LogCook: Display: Done\!\|Cook by the book total time\|LogCook: Display: Finishing up" "$W/${MAP}_cook_$PLAT.log"; then
       say "  COOK $PLAT OK rc=$rc secs=$(( $(date +%s)-t0 )) cooked=$(du -sh "$COOKDIR" | cut -f1) builtdata=$(ls "$(dirname "$CU")/${MAP}_BuiltData".* 2>/dev/null | wc -l) files"
       # Keep the map's FULL cooked closure (not just what today's base pak lacks):
