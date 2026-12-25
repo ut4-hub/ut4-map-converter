@@ -258,6 +258,35 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
   skipped; FR-ChurchAttackA3 was built by a worker minutes before that rule and carries a harmless flagged copy of
   WorldGridMaterial (9 copies, 190 slots repointed there, including one instance chain). Components made by a
   Blueprint construction script lose an override when the script reruns (see the next entry).
+- **Zero-normal meshes a component repoint cannot reach (00:40Z, commits fb23422, 91a5341): `mesh_normals_inplace.py`.**
+  `PREP-CHECK FAIL zero_normal_meshes=N` stayed on FR-ChurchAttackA3 (3) and FR-Canyon_MMT (1) although prep had rebuilt
+  each mesh as `<name>_N`. Census (every user of a zero-normal mesh): ChurchAttackA3 `/Game/SplineCylForLights` 152 Static
+  SplineMeshComponents made by `BP_SplineMesh_C`'s construction script, `/Game/Elevator` and `/Game/Box_Brush345_StaticMesh`
+  one `Generic_Lift_C` each (component `Mesh`, Movable, plus a hidden `Top Preview`); Canyon_MMT
+  `/Game/madandy/Meshes/MA_lift_stairs_Mesh` on 2 `Generic_Lift_C`. The Blueprint rebuilds these components with the
+  original mesh on every load, so prep's repoint to `_N` is lost. All four meshes are the map's own. No rebuild of an
+  existing asset gives it normals (measured on scratch copies: build settings, rebuild from its own description,
+  `set_lod_from_static_mesh` into it: all stay 100 % zero, also after save and reload); only a fresh asset does.
+  Fix: prep writes `ZN-LEFT <package>` per mesh still in use; `rebake.sh` then runs `mesh_normals_inplace.py` BEFORE any
+  map is loaded: for a map-own mesh (under `/Game/RecoveredMaps/` or not in `MAPPORT_BASEPAK_LIST`) with a good clone and
+  no simple collision, the original asset is deleted and a duplicate of the clone saved at the original path (the
+  original's material slots and lightmap index / resolution are put back; UV channels come with the clone). It then loads
+  the map, repeats prep's check, and ITS `PREP-CHECK` line is the one in `<Map>_rebake.status` (`ZN-INPLACE <mesh>:
+  replaced ..., zero normals 100% -> 0%`, `ZN-INPLACE meshes=N replaced=M`). Stock meshes are never changed (`ZN-INPLACE
+  skipped ...`, check stays FAIL). `MAPPORT_ZN_INPLACE=0` turns it off. The `_N` clones stay on disk.
+  Proof: FR-Canyon_MMT `PREP-CHECK OK zero_normal_meshes=0` (prep alone on the rerun: the replaced mesh survived save and
+  reload); FR-ChurchAttackA3 `ZN-INPLACE meshes=3 replaced=3`, `PREP-CHECK OK`. Both records lost the build finding:
+  Canyon_MMT pending for darkness only, ChurchAttackA3 pending for the dim-shot WARN only (0 unbuilt, 0 missing).
+  On ChurchAttackA3 the three meshes come back with zero normals at every rebake (a leg before the check rebuilds them
+  from their description, as it does for the meshes prep re-clones every time) and are replaced again: same end state,
+  about one extra minute.
+  **Usage flag for spline meshes:** once the spline meshes really drew the map-local M_BeretGold, the client logged
+  `.../MatFix/FR-ChurchAttackA3/M_BeretGold missing usage flag SplineMeshes`. `matfix_usage.py` now also requires
+  `bUsedWithSplineMeshes` for SplineMeshComponents and adds a missing flag to an existing copy (`copy <path>: usage
+  SplineMeshes added`, `reflagged=N` in the status line). Re-check 00:38Z: 0 "missing usage flag" lines.
+  Shared meshes: a map-own mesh used by two converted maps is replaced once, at its own path, for both; the other map's
+  baked lighting on that mesh is from the old asset until its next rebake. Backups of both maps before this work: node3
+  `work-mapport/takeover/usage_backup/zn-<Map>/` (record, paks, umap, built data, the mesh assets).
 - **`matfix_usage.py` follow-up (22:30Z, commit 1c80fb5): mesh slots of map-owned meshes.** FR-ChurchAttackA3 still logged
   the stock M_BeretGold after its first build. Dry-run census: 152 Static SplineMeshComponents (`NODE_AddSplineMeshComponent-0`
   on `BP_SplineMesh_C` actors, mesh `/Game/SplineCylForLights`, material from the mesh slot). The construction script rebuilds
