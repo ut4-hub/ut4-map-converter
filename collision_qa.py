@@ -270,6 +270,11 @@ m("CLIENT-MODEL: passthrough meshes on StaticMeshActors=%d (authentic-nocoll all
 
 # ---------------- B1. stair/ramp walk probes ---------------------------------
 def run_probes():
+    # 120 ticks after the load are not "asset compilation finished": a mesh that is still compiling has no physics
+    # body and answers no sweep (FR-DormantCoast: the 1,016,064-triangle landscape mesh, GRID line_hits=6267 of
+    # 243176 cells, 58 "floorless" nodes and 40 hole patches where the client pawn stands on the landscape).
+    if hasattr(ue, "world_ready_for_traces"):
+        ue.world_ready_for_traces(world, m)
 
     name2label = {}
     for a in actors:
