@@ -6,6 +6,8 @@
   mapsrc.py restore <mapsrc/Map> <bundle dir|bundle.tar.gz> <workdir>
   mapsrc.py verify  <extract/Map>/actors.json <mapsrc/Map> <bundle dir|tar>
   mapsrc.py pack    <out/Map>            (re-pack bundle/ -> deterministic tar.gz + digest)
+  mapsrc.py gz      <mapsrc/Map> [--over-mb 50]   (files over the limit -> <file>.gz, deterministic; restore and
+                    verify read <file>.gz wherever <file> is missing)
   mapsrc.py record  <published.tsv> <repo root>   (fill bundle.json oci ref/digest after publishing)
 
 `export` turns the editor-free extraction of a cooked pak (extract_batch.sh:
@@ -331,6 +333,47 @@ def sha256_file(p):
             h.update(blk)
     return h.hexdigest()
 
+# ---- large text files stored gzip-compressed (<file>.gz) in a git repo: every reader goes through these
+GZ_OVER_BYTES = 50 * 1000 * 1000
+def src_path(p):
+    """the file itself, or its .gz twin when only that exists"""
+    return p if os.path.exists(p) or not os.path.exists(p + ".gz") else p + ".gz"
+
+def open_src(p, mode="r"):
+    """open a mapsrc text file that may be stored as <p>.gz (mode r = utf-8 text, rb = bytes)"""
+    q = src_path(p)
+    if q.endswith(".gz") and not p.endswith(".gz"):
+        return gzip.open(q, "rt", encoding="utf-8") if mode == "r" else gzip.open(q, "rb")
+    return open(q, encoding="utf-8") if mode == "r" else open(q, "rb")
+
+def load_src(p):
+    with open_src(p) as f:
+        return json.load(f)
+
+def copy_src(p, dst):
+    """copy a mapsrc file to dst as PLAIN bytes, whether it is stored plain or as .gz"""
+    with open_src(p, "rb") as i, open(dst, "wb") as o:
+        shutil.copyfileobj(i, o, 1 << 20)
+
+def gzip_det(src, dst, level=6):
+    """deterministic gzip: no file name, mtime 0 (same input + same zlib => same bytes)"""
+    with open(src, "rb") as i, open(dst, "wb") as raw:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=level) as gz:
+            shutil.copyfileobj(i, gz, 1 << 20)
+
+def gz_large(S, over=GZ_OVER_BYTES):
+    """replace every file under S larger than `over` bytes by <file>.gz; -> [(rel, plain bytes, plain sha256, gz bytes)]"""
+    done = []
+    for root, _d, fs in os.walk(S):
+        for f in sorted(fs):
+            p = os.path.join(root, f)
+            if f.endswith(".gz") or os.path.islink(p) or os.path.getsize(p) <= over:
+                continue
+            n, h = os.path.getsize(p), sha256_file(p)
+            gzip_det(p, p + ".gz.tmp"); os.replace(p + ".gz.tmp", p + ".gz"); os.remove(p)
+            done.append((os.path.relpath(p, S), n, h, os.path.getsize(p + ".gz")))
+    return sorted(done)
+
 def dump_json(o, p, per_line_key=None):
     """compact but diffable: top-level lists under per_line_key get one element per line"""
     with open(p, "w", encoding="utf-8") as f:
@@ -505,7 +548,8 @@ def cmd_export(a):
         assets.append(ent)
     if os.path.isdir(os.path.join(X, "other")):
         for f in sorted(os.listdir(os.path.join(X, "other"))):
-            if "_maps_" in f.lower() and f.lower().endswith(name.lower() + ".json"):
+            # (a map exported as <Map>__utcc<id> still has the package of <Map>)
+            if "_maps_" in f.lower() and f.lower().endswith(re.sub(r"__utcc\d+$", "", name).lower() + ".json"):
                 continue                       # the map package itself == map.json
             dst = os.path.join(B, "other", f); os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copyfile(os.path.join(X, "other", f), dst)
@@ -589,7 +633,7 @@ def open_bundle(b, tmp):
     return tmp
 
 def load_buckets(S, B):
-    m = json.load(open(os.path.join(S, "map.json"), encoding="utf-8"))
+    m = load_src(os.path.join(S, "map.json"))
     bk = {"map": m["actors"] + m["level_objects"]}
     for k in ("bsp", "nav"):
         with gzip.open(os.path.join(B, "level", k + ".json.gz"), "rb") as f:
@@ -608,10 +652,10 @@ def cmd_restore(a):
     B = open_bundle(a.bundle, os.path.join(a.work, "_bundle_tmp"))
     m, bk = load_buckets(S, B)
     name = m["name"]
-    want = json.load(open(os.path.join(S, "bundle.json")))
+    want = load_src(os.path.join(S, "bundle.json"))
     ex = rebuild_exports(bk, m["package"], m.get("$order"))
     json.dump(ex, open(os.path.join(a.work, "%s-actors.json" % name), "w"))
-    land = json.load(open(os.path.join(S, "landscape.json")))
+    land = load_src(os.path.join(S, "landscape.json"))
     lh = {k: v for k, v in land.items() if k not in ("components", "encoding")}
     lh["comps"] = []
     for c in land.get("components", []):
@@ -622,13 +666,13 @@ def cmd_restore(a):
     R = os.path.join(a.work, "recovered-assets", name)
     shutil.rmtree(R, ignore_errors=True)
     man = []
-    for x in json.load(open(os.path.join(S, "assets.json")))["assets"]:
+    for x in load_src(os.path.join(S, "assets.json"))["assets"]:
         if x["kind"] not in ("mesh", "texture", "material"):
             continue
         sub = {"mesh": "meshes", "texture": "textures", "material": "materials"}[x["kind"]]
         src = os.path.join(S, "materials", os.path.basename(x["file"])) if x["in"] == "git" else os.path.join(B, x["file"])
         dst = os.path.join(R, sub, os.path.basename(x["file"])); os.makedirs(os.path.dirname(dst), exist_ok=True)
-        shutil.copyfile(src, dst)
+        copy_src(src, dst)                      # a material stored as .json.gz in git comes back plain
         if os.path.exists(src + ".meta.json"):
             shutil.copyfile(src + ".meta.json", dst + ".meta.json")
         man.append({"path": x["path"], "kind": x["kind"], "file": "%s/%s" % (sub, os.path.basename(x["file"])), "name": x.get("name")})
@@ -650,7 +694,7 @@ def cmd_restore(a):
     # component templates restore_bp_actors.py needs (was a pak-only dumppkg step of the bp-static leg)
     D = os.path.join(a.work, "%s-bpdump" % name)
     nbp = 0
-    for x in json.load(open(os.path.join(S, "assets.json")))["assets"]:
+    for x in load_src(os.path.join(S, "assets.json"))["assets"]:
         if x["kind"] != "other" or x.get("in") == "git":
             continue
         src = os.path.join(B, x["file"])
@@ -707,7 +751,7 @@ def cmd_verify(a):
         print("  diff", k, json.dumps(c1[k], sort_keys=True)[:200], "| vs |", json.dumps(c2.get(k), sort_keys=True)[:200])
     if a.record:
         pp = os.path.join(S, "provenance.json")
-        pr = json.load(open(pp)); pr["audit"]["roundtrip_lossless"] = ok; dump_json(pr, pp)
+        pr = load_src(pp); pr["audit"]["roundtrip_lossless"] = ok; dump_json(pr, pp)
     sys.exit(0 if ok else 1)
 
 def cmd_record(a):
@@ -743,6 +787,13 @@ def cmd_pack(a):
     d, s, n = pack_bundle(os.path.join(out, "bundle"), os.path.join(out, "%s.mapsrc-bundle.tar.gz" % name))
     print(d, s, n)
 
+def cmd_gz(a):
+    """mapsrc text as it is stored in a git repo: files over --over-mb become <file>.gz (deterministic)"""
+    S = a.mapsrc.rstrip("/")
+    S = os.path.join(S, "mapsrc") if os.path.isdir(os.path.join(S, "mapsrc")) else S
+    for rel, n, h, gn in gz_large(S, int(a.over_mb * 1000 * 1000)):
+        print("gz %s %d -> %d bytes sha256(plain)=%s" % (rel, n, gn, h))
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
@@ -754,6 +805,7 @@ def main():
     p = sp.add_parser("verify"); p.add_argument("actors"); p.add_argument("mapsrc"); p.add_argument("bundle")
     p.add_argument("--record", action="store_true"); p.set_defaults(fn=cmd_verify)
     p = sp.add_parser("pack"); p.add_argument("out"); p.set_defaults(fn=cmd_pack)
+    p = sp.add_parser("gz"); p.add_argument("mapsrc"); p.add_argument("--over-mb", type=float, default=GZ_OVER_BYTES / 1e6); p.set_defaults(fn=cmd_gz)
     p = sp.add_parser("record"); p.add_argument("tsv"); p.add_argument("root"); p.set_defaults(fn=cmd_record)
     a = ap.parse_args(); a.fn(a)
 

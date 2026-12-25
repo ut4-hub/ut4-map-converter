@@ -1,0 +1,17 @@
+{
+ "_doc": "Where the engine-free UTCC records (record_type mapsrc-only) are published. ONE table: edit here, nowhere else. rules: first match wins; a rule may have prefix (map-name prefix before the first '-', upper case), gametype (record gametype), letters (first letter of the map name after the prefix, e.g. 'A-M', digits sort before A: '0-C'); a rule with none of them is the default. Local clones: $UTCC_REPOS_DIR/<basename of repo> unless the env var named by clone_env is set. No credentials here or in the script: pushes use whatever git/oras auth the publishing machine already has.",
+ "bundle_package": "ghcr.io/ut4-hub/mapsrc",
+ "gz_over_mb": 50,
+ "max_file_mb": 95,
+ "repos": {
+  "ctf":  {"repo": "ut4-hub/ut4-mapsrc-ctf",  "remote": "origin", "branch": "main", "clone_env": "UTCC_REPO_CTF"},
+  "dm":   {"repo": "ut4-hub/ut4-mapsrc-dm",   "remote": "origin", "branch": "main", "clone_env": "UTCC_REPO_DM"},
+  "misc": {"repo": "ut4-hub/ut4-mapsrc-misc", "remote": "origin", "branch": "main", "clone_env": "UTCC_REPO_MISC"}
+ },
+ "index": {"repo": "ut4-hub/ut4-map-sources", "remote": "origin", "branch": "mapsrc-59", "clone_env": "MAPSRC_REPO"},
+ "rules": [
+  {"prefix": ["CTF", "ICTF"], "repo": "ctf"},
+  {"prefix": ["DM", "DUEL", "TDM"], "repo": "dm"},
+  {"repo": "misc"}
+ ]
+}

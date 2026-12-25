@@ -22,9 +22,8 @@ if a.catalog and os.path.exists(a.catalog):
     for m in json.load(open(a.catalog))["maps"]:
         for n in [m["name"]] + list(m.get("variants") or []):
             cat.setdefault(n.lower(), m)
-GT = {"FR": "FlagRun", "DM": "Deathmatch", "CTF": "CTF", "DUEL": "Duel", "TDM": "TeamDeathmatch", "AS": "Assault",
-      "SD": "Showdown", "TSD": "Showdown", "ICTF": "CTF", "BR": "BombingRun", "DOM": "Domination", "ONS": "Onslaught",
-      "WAR": "Warfare", "ELIM": "Elimination", "KOTH": "KingOfTheHill", "LMS": "LastManStanding", "SIEGE": "Siege"}
+import gametypes
+GT = gametypes.GT
 def gametype_of(name):
     if a.gametype != "auto":
         return a.gametype
@@ -60,15 +59,9 @@ for name in sorted(os.listdir(a.extract)):
     utcc = utcc or c.get("utcc")
     author = row.get("author") or c.get("author")
     url = row.get("url") or ("https://utcustomcontent.com/map/%s" % utcc if utcc else None)
-    gt = row.get("gametype") or ""
-    if gt and a.gametype == "auto" and "," in gt:
-        # several gametypes listed ("ELI,TDM,DM"): the output dir is ONE gametype - the one the map name's prefix
-        # names when it is a known prefix, else the first listed.  (Joining them gave dirs like "ELITDMDM".)
-        pre = name.split("-", 1)[0].upper() if "-" in name else ""
-        first = gt.split(",")[0].strip()
-        gt = GT.get(pre) or GT.get(first.upper(), re.sub(r"[^A-Za-z0-9]+", "", first) or None)
-    else:
-        gt = GT.get(gt.upper(), re.sub(r"[^A-Za-z0-9]+", "", gt.split("(")[0]) or None) if gt and a.gametype == "auto" else None
+    # a map with a manifest row gets ONE gametype from the fixed table in gametypes.py (name prefix / manifest column;
+    # unknown tokens -> Misc); without a manifest gametype column the name prefix decides as before (unknown -> Other)
+    gt = gametypes.canonical(name, row.get("gametype")) if row and "gametype" in row and a.gametype == "auto" else None
     cmd = [sys.executable, os.path.join(HERE, "mapsrc.py"), "export", X, a.out, "--gametype", gt or gametype_of(name),
            "--converter-commit", a.commit]
     if author: cmd += ["--author", author]

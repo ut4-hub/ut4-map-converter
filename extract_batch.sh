@@ -21,7 +21,9 @@ export MAPPORT_EXTRACT MAPPORT_DUMPER_DLL MAPPORT_DOTNET_IMAGE ZLIBNG_PATH MAPPO
 mkdir -p "$MAPPORT_EXTRACT"
 one() {
   pak="$1"; map=$(basename "$pak"); map=${map%-WindowsNoEditor.pak}; map=${map%.pak}
-  out="$MAPPORT_EXTRACT/$map"
+  # MAPPORT_EXTRACT_AS=<dir name>: extract ONE pak under another name (a pak name shared by two UTCC entries is
+  # extracted as <Map>__utcc<id>); the dumper is still given the map name the pak file carries
+  out="$MAPPORT_EXTRACT/${MAPPORT_EXTRACT_AS:-$map}"
   [ -f "$out/DONE" ] && { echo "skip $map"; return 0; }
   mkdir -p "$out/pak"; ln -f "$pak" "$out/pak/" 2>/dev/null || cp "$pak" "$out/pak/"
   sha256sum "$pak" | cut -d' ' -f1 > "$out/pak.sha256"; md5sum "$pak" | cut -d' ' -f1 > "$out/pak.md5"
@@ -39,7 +41,7 @@ one() {
   rm -rf "$out/pak"
   if [ -s "$out/actors.json" ] && [ -s "$out/packages.json" ]; then
     echo "ok secs=$(( $(date +%s)-t0 )) actors=$(grep -c '"ClassPath"' "$out/actors.json") pkgs=$(grep -c '"path"' "$out/packages.json") size=$(du -sh "$out" | cut -f1)" > "$out/DONE"
-    echo "OK   $map $(cat "$out/DONE")"
+    echo "OK   $(basename "$out") $(cat "$out/DONE")"
   else
     echo "FAIL $map (see $out/extract.log)"; tail -2 "$out/extract.log"
   fi
