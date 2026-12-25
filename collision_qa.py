@@ -481,7 +481,14 @@ def run_probes():
         # the conversion: counted apart, not failed (source_floor.py; FR-MiddlePoint 40 of 40).  Any error keeps the old behaviour.
         try:
             import source_floor
-            _cls = source_floor.classify_nodes(node_fail, dump)
+            _bnd = {}                                  # real mesh bounds: the editor's copy of each actor (asset bounds x world transform)
+            for _a in actors:
+                try:
+                    _o, _e = _a.get_actor_bounds(False)
+                    _bnd[_a.get_actor_label()] = ((_o.x - _e.x, _o.y - _e.y, _o.z - _e.z), (_o.x + _e.x, _o.y + _e.y, _o.z + _e.z))
+                except Exception:
+                    pass
+            _cls = source_floor.classify_nodes(node_fail, dump, _bnd)
             node_hazard = [n for n in node_fail if _cls.get(n[0]) == "hazard"]
             node_nosrc = [n for n in node_fail if _cls.get(n[0]) == "nosource"]
             node_fail = [n for n in node_fail if _cls.get(n[0]) not in ("hazard", "nosource")]

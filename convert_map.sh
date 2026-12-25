@@ -556,7 +556,7 @@ if ! grep -q "QA-COLLISION: PASS" $W/${MAP}_cqa.txt; then
   # flat invisible box collider at each (navmesh floor Z; flat => no wall,
   # engine Cube => reliable box collision, base-pak => no closure change) and
   # RE-VERIFY.  Only FATAL if collision still fails after patching.
-  if grep -qE "nodes_nofloor=[1-9]" $W/${MAP}_cqa.txt; then
+  if grep -qE "nodes_nofloor=[1-9]|nodes_nosource=[1-9]" $W/${MAP}_cqa.txt; then   # nosource nodes (source_floor.py) keep the old patch-leg behaviour: NODE-NOSOURCE lines are read like NODE-FAIL
     echo "=== [15.6] auto-patch no-floor nodes + re-verify collision (closed loop)"
     MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_CQA_STATUS=$W/${MAP}_cqa.txt \
       MAPPORT_STATUS=$W/${MAP}_patchnf.txt bash $W/run_editor.sh $W/patch_nofloor.py $W/${MAP}_patchnf.log

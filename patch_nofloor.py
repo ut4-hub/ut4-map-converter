@@ -23,7 +23,7 @@ def m(s):
 nodes=[]
 if CQA and os.path.exists(CQA):
     for line in open(CQA, errors="ignore"):
-        mo=re.search(r"NODE-FAIL.*?\((-?\d+),\s*(-?\d+),\s*(-?\d+)\)", line)
+        mo=re.search(r"NODE-(?:FAIL|NOSOURCE).*?\((-?\d+),\s*(-?\d+),\s*(-?\d+)\)", line)
         if mo: nodes.append(tuple(int(g) for g in mo.groups()))
 MODE=os.environ.get("MAPPORT_HOLEPATCH","0").strip().lower()
 if MODE=="remove":

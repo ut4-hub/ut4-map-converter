@@ -222,9 +222,9 @@ PY
   # FLOORNODE-CHECK FAIL / HOLEPATCH-CHECK FAIL items (qa_findings.py through buildwarn_lines.sh) leave the build
   # findings, the reason and the accepted counts go into the ready note; every other finding still holds the map
   afn=$(bh "head -1 $BD/work-mapport/batch59/claims/$M/acceptfloornodes 2>/dev/null" | tr -d "'" | cut -c1-160); fnnote=""
-  if [ -n "$afn" ] && printf '%s' "$bw" | grep -qE '(FLOORNODE|HOLEPATCH)-CHECK FAIL'; then
-    fnnote="floor findings accepted: $afn ($(printf '%s' "$bw" | grep -oE '(FLOORNODE|HOLEPATCH)-CHECK FAIL [0-9]+( of [0-9]+)?' | sed 's/-CHECK FAIL//' | tr '\n' ',' | sed 's/,$//'))"
-    bw=$(printf '%s' "$bw" | sed -E 's/(^|; )(FLOORNODE|HOLEPATCH)-CHECK FAIL[^;]*//g; s/^; //')   # FLOORACCEPT-FILTER
+  if [ -n "$afn" ] && printf '%s' "$bw" | grep -qE '(FLOORNODE(-NOSOURCE)?|HOLEPATCH)-CHECK FAIL'; then
+    fnnote="floor findings accepted: $afn ($(printf '%s' "$bw" | grep -oE '(FLOORNODE(-NOSOURCE)?|HOLEPATCH)-CHECK FAIL [0-9]+( of [0-9]+)?' | sed 's/-CHECK FAIL//' | tr '\n' ',' | sed 's/,$//'))"
+    bw=$(printf '%s' "$bw" | sed -E 's/(^|; )(FLOORNODE(-NOSOURCE)?|HOLEPATCH)-CHECK FAIL[^;]*//g; s/^; //')   # FLOORACCEPT-FILTER
   fi
   # the same for the floor guard of the rebake (floor_check.py, "FLOOR-CHECK FAIL ..."): claims/<Map>/acceptfloor,
   # first line = reason (e.g. a stray PlayerStart the game never uses)

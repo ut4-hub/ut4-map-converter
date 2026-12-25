@@ -65,9 +65,8 @@ def findings(W, M):
         n, N = int(mo.group(1)), int(mo.group(2))
         names = []
         mh = re.search(r"nodes_hazard=(\d+) nodes_nosource=(\d+)", q)
-        extra = ""
-        if mh and (int(mh.group(1)) or int(mh.group(2))):      # counted apart, never failed (source_floor.py)
-            extra = " (in author hazard %s, no floor in the source %s: not counted)" % (mh.group(1), mh.group(2))
+        nhaz, nsrc = (int(mh.group(1)), int(mh.group(2))) if mh else (0, 0)
+        extra = " (%d more in an author hazard volume: not counted)" % nhaz if nhaz else ""
         for line in open(cqa, errors="ignore"):
             m2 = re.match(r"NODE-FAIL (\S+) \((-?\d+),\s*(-?\d+),\s*(-?\d+)\)", line)
             if m2: names.append("%s(%s,%s,%s)" % (m2.group(1).replace("UTPathNode_", "n"), m2.group(2), m2.group(3), m2.group(4)))
@@ -76,10 +75,17 @@ def findings(W, M):
             tail = " (%d of them carried a hole patch until it was removed; QA not repeated)" % placed
         else:
             tail = ""
+        srcnames = []
+        if nsrc:
+            for line in open(cqa, errors="ignore"):
+                m3 = re.match(r"NODE-NOSOURCE (\S+) \((-?\d+),\s*(-?\d+),\s*(-?\d+)\)", line)
+                if m3: srcnames.append("%s(%s,%s,%s)" % (m3.group(1).replace("UTPathNode_", "n"), m3.group(2), m3.group(3), m3.group(4)))
         if n > 0:
             out.append("FLOORNODE-CHECK FAIL %d of %d author path nodes have no pawn floor: %s%s%s" % (n, N, " ".join(names[:3]), tail, extra))
         else:
             out.append("FLOORNODE-CHECK OK 0 of %d author path nodes without pawn floor%s" % (N, extra))
+        if nsrc:      # the source has no floor there either: a human looks (FR-MiddlePoint 40 of 40); accept with claims/<Map>/acceptfloornodes
+            out.append("FLOORNODE-NOSOURCE-CHECK FAIL %d of %d author path nodes have no floor in the source either (no BSP plane, landscape or mesh bounds under them) - needs a look: %s" % (nsrc, N, " ".join(srcnames[:3])))
     elif os.path.exists(cqa):
         out.append("FLOORNODE-CHECK NA %s_cqa.txt has no QA-COLLISION verdict line" % M)
     if placed and not removed:
