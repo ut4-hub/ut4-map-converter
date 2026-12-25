@@ -3843,3 +3843,25 @@ In-place maps with stock meshes and no copy (15, not 17: City now has 7 copies, 
 Placements at a node's floor: CWLv9d 64 (moss, grass, castle trim, boards), Crescendo 26 (Debris01 10, Debris_Wall01 2, arch 2, ivy 12), DormantCoast 10 (SmallStoneBox2 7, Tallwoodenbox 3), EternalCave-V5 6 (plants, floor tiles), ChurchAttackA3 4 (candles; its barrels are not at a node floor), FFwip7 4 (railing caps), Diesel 1 (tank), Foundry-WIP6 1 (railing); none: CYA, Decimatus, District-CUP, Downtown-v01, Emberstorm, Fallen-v13, Fortress-V5, Gardens02. A player notices: the boxes (DormantCoast), the Crescendo debris, the Diesel tank, railings; not grass, ivy, moss, candles, torches.
 The step changes nothing while the tree file still carries the in-place flag (every current pak was cooked that way and has collision). It matters only once the tree file is restored and the map is rebaked: then the stock mesh ships without simple collision. So the old pak with no collision does not exist yet: the proof needs a control build after the restore with `MAPPORT_FCOLL_REBAKE=0` and a second with the copies.
 Proof map: FR-DormantCoast (node2; 2 meshes used by no other map; 10 solid boxes at path-node floors; pending). Specs `tools/batch59/regress/fcoll/FR-DormantCoast-box1.json` / `-box2.json` (volrisk format, one box each because vr.sh limits the command list to 14000 characters: 12.5 k each), judge `tools/batch59/regress/fcoll/fcoll_walk_judge.py <spec> <digest without step> <digest with step>`, level A test `test_fcoll_walk_judge.py`. Not run on a client.
+
+## 5th shift, 21:20Z-21:55Z: triage of the finished maps, landscape colours, short names, level B
+
+- **District-v5 and Loh-IV (published) are fine.** Every start, both bases and the armour floors hold a pawn; the single "death" on each was a lost log line /
+  a respawn and did not repeat (Loh-IV armour: 3 of 3 further drops hold). `walk_judge.py` now knows: a pawn whose movement component is still listed is alive;
+  `BASE` = the other team's protected volume (health -875 at once); a walk that ends more than 300 uu lower `FELL` (dead volume at an edge).
+  Drop points at objectives must be 140 uu above the actor: 40 uu above put FR-Aycombohon's pawn INTO the author's floor (z=40) and it fell through.
+- **Landscape without the author's material:** `import_landscape.py` + `matcolor_landscape.py` (merge 723d064). Editor proof on scratch copies: FR-Canyon_MMT
+  (layered -> `MA_Ground_Cracks`), FR-AlphainSpain (plain `Blank_concrete`); same triangles and bounds, flag set, every slot set. No client picture yet.
+- **Short-name clash (new fault class, the dumper):** two packages of the same short name went to one file, the later one won. Fixed in the dumper (dd5cb31:
+  `<Name>__<8 hex of sha1(package)>` for every further one, manifest `file` says which); guard `dumper_names_check.py`; sweep of 124 FR and 1,107 UTCC maps.
+  FR maps where a placed object was wrong: U-Party (sphere mesh, Red), Serenity_UT4 (3), Horus_WIP03 (floor mesh, 23 placements), Avast (Crane_Tut, 165),
+  Flux_UT4 (43), Mars (M_Basic_Wall, 163), Lifted01 (2 via placed meshes), Loh-IV (one decal). No effect: Aquarium, Quarry, Chopse, DormantCoast, CYA,
+  Canyon_MMT, Platforms, MeltDownpdv, Chill_V2. New sources are live on node3 and node2, the old ones in `mapsrc-old-20261225/`. FR-Mall is not re-dumped
+  (its actor dump needs more than the 4 GB a dumper may use). UTCC: 111 maps with a loss are being re-dumped, CTF first.
+- **level_b.sh changed live files (my fault):** saving the scratch level also re-saved `<Map>_BuiltData` of the live map: FR-Ruination-Beta002, FR-Canyon_MMT,
+  FR-AlphainSpain, 21:22Z-21:39Z. No pak was built from them; all three restored, byte-identical to the hand-off. The repair guard found it. The script now keeps
+  both live files aside and puts them back after every case and on exit; level A has a test with an editor that does exactly this.
+- **nixtop:** the health guard tripped at 21:09Z (memory pressure 5.78 % > 5 % with two builds) and ended; builds went on without it until 21:47Z. It is running
+  again, limits unchanged, ONE build lane. FR-Meltup lost its `qa_gate.py` leg to the trip (stopped twice): its collision QA has to be repeated before release.
+- Class legs (source_floor, lift_cols, volume_props, buildwarn, qa_findings, collision_qa, patch_nofloor, rebuild_volumes, rebake.sh, convert_map.sh) are
+  installed on all three hosts at 723d064 / 35d6673, `batch59_check.sh` in both checker dirs.
