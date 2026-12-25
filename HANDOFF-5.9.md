@@ -675,6 +675,21 @@ there are alerts; the current alert lines),
   static-parameter update API, check it does not need a shader compile to save. The re-dumped FR mapsrc will be on node1
   `utcc-stage/fr-redump/` (separate dir + TSV; a build host adopts a map by replacing its mapsrc bundle files - see the
   "UTCC engine-free extraction" bullet). Prove on Canyon_MMT (sky visible in the client) and one instance with a switch.
+- **Mass-pass order (user, 04:50Z 2026-12-25): 1 Blitz/Flag Run, 2 CTF, 3 DM, 4 everything else; all hosts.** It takes
+  effect only when the remaining proofs have landed (scoring/objectives, bp-static, CollFix copies, rebake.sh with the UV
+  guard); until then proof work keeps its order. Queue = ordered lists on node3 `work-mapport/batch59/mass/` (claims stay
+  node3 `batch59/claims/<Map>/`, atomic mkdir, as now; every host's workers take the same list in order):
+  `1a_fr_remaining.txt` (the FR batch maps not yet claimed, 60 at 04:50Z; the running workers already work this list via
+  `batch59/list.txt`), 1b = the merged rebuild of built FR maps (rerun-slot jobs, not worker claims: published/broken first -
+  held-16 objectives, missing sun, dropped overrides, lost BlockingVolume, then the rest), `2_ctf.txt` (275), `3_dm.txt`
+  (715), `4_other.txt` (107: BT 39, AS 23, BR 16, CL 10, KO 6, DOM 4, ...), each small-bundle-first
+  (`tools/batch59/mass_queue.py` over node1 `/mnt/nvme/ut4/mapport/mapsrc-out`; full TSV `mass/queue_utcc.tsv`). There are
+  NO further FR maps in the UTCC set (its 1,097 exports are CTF/DM/other; the 124 FR were the earlier batch).
+  Not done yet for types 2-4: the UTCC mapsrc + bundles live on node1 only; a worker needs `<root>/<Map>/mapsrc` + bundle on
+  its batch host (copy per map at claim time, or an NFS/rsync step in the worker) - to be written when the pass starts.
+  Host limits: node2 3 workers; node3 2 workers + rerun slots while proofs remain; nixtop 1 capped worker after its test
+  passes; the extra build host 2-3 workers under the user's rules after nixtop passes and its image size is reported.
+  Projection per type (days) is owed to the coordinator once all hosts run, from measured per-host rates.
 - **More hosts (04:20Z 2026-12-25).** (a) nixtop editor-worker test with ONE map: agent worktree `ut4-mc-wt/nixtop`, its own
   HANDOFF bullet "nixtop editor-worker test"; rootless (no host sudo), 5.9 tree read-only over a Docker NFS volume from
   node2/node3, one container at 12 GB / no swap / low cpu-shares, health guard on `~/ut4-health/health-YYYYMMDD.log` (abort
