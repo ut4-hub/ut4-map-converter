@@ -1301,6 +1301,20 @@ there are alerts; the current alert lines),
   (e) *Gate memory runaway* (numbers above): test `t.MaxFPS 30` / no `-RenderOffscreen` on an idle GPU before cbb11d8 is
   installed. (f) node3 nav-last pass was at 6 of 17 (all REPAIRED) at 07:41Z; node2's 29-map line: ask the operator.
   (g) Checker 880ffb3 (stem + acceptunbuilt) is ready for install; then `navlast_node3_plain.list`.
+  **scoring3 STATE (worktree `scoring3`, branch `agent/scoring3`; opened 07:50Z 2026-12-25; this block is rewritten as results come in).**
+  SCORING3-BEGIN
+  Host dirs: node3 `work-mapport/takeover/scoring3/` (jobs, uninstalled leg copies, `gp/` gate outputs), node3
+  `/mnt/nvme/ut4/mapport/verify59-n3/scoring3/` (client work: `gate/` = gate copy + `g.sh` (one gate run + 5 s memory trace) +
+  `gq2.sh` (serial client queue: lines of `gq.txt`, log `gq.log`, stop `touch GQ_STOP`) + `liftride.sh`; `score/` runs,
+  `out_<tag>.txt` verdicts, `mem_<tag>.log`, `ride_<tag>.txt`); node2 `work-mapport/takeover/scoring3/`.
+  *OBSERVED 07:52Z: node2's 29-map nav-last pass was never queued* (`navlast_node2.list` is not in node2 `rerun.queue`, 0 lines
+  in `rerunq.log`; only Face II's one-map job ran). node2's `takeover/scoring2/job_navlast_pass.sh` is the OLD file (no
+  NAVPASS_OBJFIX); the current one is `takeover/scoring3/job_navlast_pass.sh` on both hosts (= repo).
+  *Queued by me (do not queue again):* node2 `rerun.queue` end (07:57Z / 08:00Z): `job_bp_repair.sh CTF-Face2-UT99_metal-4
+  FR-Cliffhanger` (lift probe -> repair -> probe -> nav,closure,cook,pak; log `takeover/scoring3/bp_repair.log`) and
+  `job_objgates_proof.sh CTF-Face2-UT99_metal-4 FR-CYA` (read-only; `takeover/scoring3/objgates.log`); node3 `rerun2.queue` end
+  (08:00Z): `job_objgates_proof.sh FR-andAction FR-8-Ball-v02 DM-Mik14b` (read-only).
+  SCORING3-END
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
   whose class name contains PlayerStart/Pickup/Weapon/Ammo/Health/Armor/Powerup/FlagBase/FlagSpawner, minus 120
