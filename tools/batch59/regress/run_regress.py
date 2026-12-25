@@ -13,7 +13,7 @@ sys.path.insert(0, HERE); sys.path.insert(0, ROOT)
 # existing tests that run offline.  Not in the set (need Unreal, or fail on the Mac for reasons unrelated to the converter):
 # test_kconvex*.py, test_smbuild.py (import unreal); test_score_note.sh, tools/batch59/test_check_claims.sh, tools/batch59/test_reconvert_map.sh (red on the Mac, see HANDOFF).
 SCRIPTS = ["test_qa_findings.py", "test_source_floor.py", "test_lift_cols.py", "test_volume_props.py", "test_killz_rule.py", "test_landscape_xform.py",
-           "test_blitz_objectives.py", "test_hull_geom.py", "test_uv_match.py", "test_uvwarn_check.py", "test_score_digest.py",
+           "test_blitz_objectives.py", "test_hull_geom.py", "test_uv_match.py", "test_uvwarn_check.py", "test_score_digest.py", "test_fcoll_walk_judge.py",
            "test_map_name_ok.sh", "test_convert_calls.sh", "test_notjudged.sh", "test_score_decide.sh", "tools/batch59/test_install_legs.sh"]
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--level", default="A"); ap.add_argument("--only"); ap.add_argument("--stamp"); ap.add_argument("--list", action="store_true")

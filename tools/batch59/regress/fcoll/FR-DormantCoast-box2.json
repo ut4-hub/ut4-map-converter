@@ -1,0 +1,1 @@
+[{"t": "warm", "p": [-9295, 3231, 110]}, {"t": "walk", "p": [-9295, 3231, 110], "yaw": 95, "vec": "X=-0.09,Y=1.00", "n": 90, "l": "BOX_INTO Tallwoodenbox (150 uu from its centre, walking at it)", "expect": "into", "dist": 150}, {"t": "walk", "p": [-9295, 3231, 110], "yaw": 275, "vec": "X=0.09,Y=-1.00", "n": 90, "l": "BOX_CONTROL same start, walking away", "expect": "control"}]
