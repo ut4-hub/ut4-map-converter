@@ -81,6 +81,24 @@ def resend(S, rem):
     return n
 
 
+def build_incomplete(S, m, sha):
+    """Why the build record says this pak is NOT a finished build ("" = fine or no record that speaks about this pak).  FR-Rooftops 2026-12-25: the lighting
+    step crashed (rc=10, light=FAILED), the pak was still made, a line in test.queue got it tested, and the test result (door case, no capture) was read as
+    a map fault.  The record (work-mapport/ready/<Map>.json, written by the build) holds the verdict: status failed, convert not OK, or lighting FAILED for
+    THIS sha = not pushed.  A record of another sha says nothing about this pak."""
+    rd = os.environ.get("READY_DIR") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(S))), "ready")
+    try:
+        rec = json.load(open(os.path.join(rd, "%s.json" % m)))
+    except (OSError, ValueError):
+        return ""
+    if ((rec.get("paks") or {}).get("linux") or {}).get("sha256") != sha:
+        return ""
+    ck = rec.get("checks") or {}
+    if rec.get("status") == "failed" or ck.get("convert") not in (None, "OK") or ck.get("lighting") == "FAILED":
+        return "build record: status=%s convert=%s lighting=%s (%s)" % (rec.get("status"), ck.get("convert"), ck.get("lighting"), (rec.get("reason") or "")[:100])
+    return ""
+
+
 def push(S, rem):
     pushed = {(r[0], r[1]) for r in A.read_tsv(os.path.join(S, "test.pushed"), 2, False)}
     n = 0
@@ -95,6 +113,11 @@ def push(S, rem):
         if bq.sha256(r["pak"]) != r["sha256"]:
             A.append_line(os.path.join(S, "test.pushed"), [r["map"], r["sha256"], "BAD-SHA", A.utc()])
             A.write_text(os.path.join(S, "alerts", "push-%s" % r["sha256"][:12]), "%s: the pak %s no longer matches its sha256: not pushed\n" % (r["map"], r["pak"]))
+            continue
+        bad = build_incomplete(S, r["map"], r["sha256"])
+        if bad:
+            A.append_line(os.path.join(S, "test.pushed"), [r["map"], r["sha256"], "BUILD-INCOMPLETE", A.utc()])
+            A.write_text(os.path.join(S, "alerts", "push-%s" % r["sha256"][:12]), "%s: the pak %s is not a finished build, not tested: %s\n" % (r["map"], r["pak"], bad))
             continue
         free = rem.free_gb()
         if 0 <= free < MIN_FREE_GB:

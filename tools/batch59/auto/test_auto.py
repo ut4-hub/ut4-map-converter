@@ -169,6 +169,18 @@ def sync_push_pull():
     assert len(open(os.path.join(hl, "queue", "queue.jsonl")).readlines()) == 2 and sync_tests.resend(S, rem) == 0                  # the same row only once
     put(os.path.join(hl, "routing", "need_resend.tsv"), "FR-Heist+\t%s\n" % ("0" * 64)); sync_tests.pull(S, rem); assert sync_tests.resend(S, rem) == 0   # not the current pak
     A.append_line(os.path.join(S, "test.queue"), ["FR-Gone", "/nonexistent", "1" * 64, "abc", "t"]); sync_tests.push(S, rem)    # a missing pak: alert, no crash
+    # a pak whose build record says "failed / lighting FAILED" for that very sha is not tested (FR-Rooftops); a record of another sha says nothing
+    rd = tempfile.mkdtemp(); os.environ["READY_DIR"] = rd
+    pk2 = mkpak(d, "FR-Roof", "roof pak"); sh2 = bq.sha256(pk2)
+    json.dump({"status": "failed", "reason": "build incomplete: convert_rc=10 lighting=FAILED", "checks": {"convert": "OK", "lighting": "FAILED"}, "paks": {"linux": {"sha256": sh2}}}, open(os.path.join(rd, "FR-Roof.json"), "w"))
+    A.append_line(os.path.join(S, "test.queue"), ["FR-Roof", pk2, sh2, "abc", "t"]); n0 = len(open(os.path.join(hl, "queue", "queue.jsonl")).readlines())
+    assert sync_tests.push(S, rem) == 0 and len(open(os.path.join(hl, "queue", "queue.jsonl")).readlines()) == n0, "failed record: not pushed"
+    assert ["FR-Roof", sh2, "BUILD-INCOMPLETE"] == [x for x in A.read_tsv(os.path.join(S, "test.pushed"), 3, False) if x[0] == "FR-Roof"][0][:3]
+    pk3 = mkpak(d, "FR-Roof", "roof pak 2"); sh3 = bq.sha256(pk3)       # a new pak: the old record is not about it
+    A.append_line(os.path.join(S, "test.queue"), ["FR-Roof", pk3, sh3, "abc", "t"]); assert sync_tests.push(S, rem) == 1
+    json.dump({"status": "pending", "checks": {"convert": "OK", "lighting": "OK"}, "paks": {"linux": {"sha256": sh3}}}, open(os.path.join(rd, "FR-Roof.json"), "w"))
+    assert sync_tests.build_incomplete(S, "FR-Roof", sh3) == "" and sync_tests.build_incomplete(S, "FR-Roof", sh2) == "", "pending + lighting OK: fine; another sha: not judged"
+    del os.environ["READY_DIR"]; shutil.rmtree(rd)
     put(os.path.join(hl, "headless.tsv"), "x\n"); put(os.path.join(hl, "routing", "phase3.tsv"), "FR-Heist+\t%s\tPASS\tpass\tt\n" % sha)
     put(os.path.join(hl, "results", "FR-Heist+-%s.json" % sha[:12]), "{}"); put(os.path.join(hl, "heartbeat", "heartbeat.json"), json.dumps({"pid": 1, "state": "idle", "ts": time.time()}))
     assert sync_tests.pull(S, rem) >= 4
