@@ -245,6 +245,69 @@ def watch_starts_lane_and_stale():
     assert A.current_paks(S).get("FR-W"), "the watch did not start the lane, or the lane did not run the job"
     assert os.path.exists(os.path.join(S, "alerts", "status-stale"))                                                              # no STATUS.md yet: stale alert
 
+@case
+def memory_budget_claim():
+    S = S_()
+    for i in range(7): Q(S, "add", "3", "full", "FR-B%d" % i, "node3", "14", "t")
+    got = []
+    for i in range(6):
+        rc, o = Q(S, "claim", "l%d" % i, "node3", "40", "--ram", "64", "--step", "10g", "--bake", "16g", "--reserve", "6"); got.append(rc)
+    assert got == [0, 0, 0, 0, 4, 4], got                       # 4 x 10 + one bake 16 = 56 <= 58; a fifth lane would need 66
+    assert [r["step_gb"] for r in rows(S) if r["state"] == "running"] == ["10"] * 4 and {r["bake_gb"] for r in rows(S) if r["state"] == "running"} == {"16"}
+    S = S_(); Q(S, "add", "3", "full", "FR-Mars", "node3", "34", "t", "--env", "FINISH_MEM=34g"); Q(S, "add", "3.5", "full", "FR-Small", "node3", "14", "t")
+    assert Q(S, "claim", "l0", "node3", "60", "--ram", "64", "--step", "10g", "--bake", "16g")[1].startswith("FR-Small")         # FR-Mars' own cap 34 holds for steps and the bake: 34 + 34 > 58, the small job goes
+    S = S_(); Q(S, "add", "3", "full", "FR-Mars", "node3", "34", "t", "--env", "FINISH_MEM=34g")
+    assert Q(S, "claim", "l0", "node3", "60", "--ram", "64", "--step", "10g", "--bake", "16g")[0] == 4                              # ... so on a 64 GB host it never starts
+    assert Q(S, "claim", "l0", "node3", "100", "--ram", "128", "--step", "10g", "--bake", "16g")[1].startswith("FR-Mars")
+    S = S_(); Q(S, "add", "3", "full", "FR-A", "node3", "14", "t"); assert Q(S, "claim", "l0", "node3", "9")[0] == 4 and Q(S, "claim", "l0", "node3", "20")[0] == 0   # without --ram: the old rule
+
+@case
+def bake_caps_and_one_lock():
+    base = tempfile.mkdtemp(); bd = tempfile.mkdtemp(); S = S_()
+    conf = os.path.join(base, "lanes.conf")
+    put(conf, "#h\nlx1\tnode3\tlocal\t7\t%s\tlocal\t1\t/\t0\t-\tSTEP_MEM=9g;BAKE_MEM=15g\nlx2\tnode3\tlocal\t8\t%s\tlocal\t1\t/\t0\t12g\t-\n" % (base, base))
+    Q(S, "add", "3", "full", "FR-A", "node3", "1", "t")
+    job = 'echo "$MAP step=$FINISH_STEP_MEM bake=$FINISH_BAKE_MEM lock=$MAPPORT_BAKE_LOCK own=$ENVS" >> "%s/env.txt"' % base
+    env = dict(os.environ, AUTO_S=S, AUTO_LANES_CONF=conf, AUTO_FREE_GB="50", AUTO_RAM_GB="200", AUTO_FREE_DISK_GB="500", LANE_SLEEP="1", LANE_JOB_CMD=job, LANE_BD=bd, LANE_BH="x")
+    for lane in ("lx1", "lx2"):
+        subprocess.run(["bash", os.path.join(HERE, "lane.sh"), lane, "run"], env=env, capture_output=True, text=True, timeout=120)
+        Q(S, "add", "3", "full", "FR-Mars", "node3", "1", "t", "--env", "FINISH_MEM=34g")
+    lines = open(os.path.join(base, "env.txt")).read().splitlines()
+    assert len(lines) == 2, lines
+    locks = {l.split("lock=")[1].split(" ")[0] for l in lines}
+    assert locks == {os.path.join(base, "work-mapport", "batch59", "bake.lock")}, locks                                     # every lane of the host: the same lock file
+    text = "\n".join(lines)
+    assert "step=9g bake=15g" in text or "step=10g bake=12g" in text, text                                                     # lane caps (the old finish_mem column = the bake cap)
+    assert "own=FINISH_MEM=34g" in text                                                                                                  # a job's own FINISH_MEM reaches the leg
+    rb = open(os.path.join(HERE, "..", "..", "..", "rebake.sh")).read()
+    assert 'MAPPORT_MEM="${MAPPORT_BAKE_MEM:-$MAPPORT_MEM}"' in rb and "mapport_docker \"ut4-rebake-${MAP//" in rb              # the bake container alone gets the bake cap
+
+@case
+def reconvert_memory_rule():
+    src = open(os.path.join(HERE, "..", "reconvert_map.sh")).read()
+    blk = src[src.index("MEM=${FINISH_MEM:-}\nif"):src.index("fi\n", src.index("MEM=${FINISH_MEM:-}\nif")) + 3]
+    def run(env, remote):
+        r = subprocess.run(["bash", "-c", "REMOTE=%d\n%s\necho \"${MAPPORT_MEM:-unset} ${MAPPORT_BAKE_MEM:-unset}\"" % (remote, blk)], env=dict({k: v for k, v in os.environ.items() if not k.startswith(("FINISH_", "MAPPORT_MEM", "MAPPORT_BAKE"))}, **env), capture_output=True, text=True)
+        return r.stdout.strip()
+    assert run({"FINISH_MEM": "34g", "FINISH_STEP_MEM": "10g", "FINISH_BAKE_MEM": "16g"}, 0) == "34g 16g"                       # the job's own cap for steps; an explicit bake cap stays
+    assert run({"FINISH_MEM": "34g"}, 1) == "34g 34g"
+    assert run({"FINISH_STEP_MEM": "10g", "FINISH_BAKE_MEM": "16g"}, 1) == "10g 16g"
+    assert run({}, 1) == "16g unset" and run({}, 0) == "unset unset"                                                           # nothing set: as before
+
+@case
+def nixtop_back_to_one_builder():
+    S = S_(); base = tempfile.mkdtemp(); os.makedirs(os.path.join(base, "work-mapport", "batch59", "auto-lanes"))
+    conf = os.path.join(base, "lanes.conf")
+    put(conf, "#h\nn1\tnixtop\trootless\t78\t%s\tlocal\t1\t/\t0\t-\tRESERVE_GB=4\nn2\tnixtop\trootless\t77\t%s\tlocal\t1\t/\t0\t-\tRESERVE_GB=4\n" % (base, base))
+    env = dict(os.environ, AUTO_S=S, AUTO_LANES_CONF=conf, WATCH_BASE=base, WATCH_BQ="local")
+    subprocess.run(["bash", os.path.join(HERE, "watch.sh"), "nixtop", "once"], env=env, capture_output=True, text=True, timeout=60)
+    LD = os.path.join(base, "work-mapport", "batch59", "auto-lanes")
+    assert not os.path.exists(os.path.join(LD, "n2.stop")) and not os.path.exists(os.path.join(S, "alerts", "nixtop-one-builder"))
+    open(os.path.join(base, "GUARD_TRIPPED"), "w").write("x")
+    subprocess.run(["bash", os.path.join(HERE, "watch.sh"), "nixtop", "once"], env=env, capture_output=True, text=True, timeout=60)
+    assert os.path.exists(os.path.join(LD, "n2.stop")) and not os.path.exists(os.path.join(LD, "n1.stop"))                      # the second builder ends after its job
+    assert "back to one builder" in open(os.path.join(S, "alerts", "nixtop-one-builder")).read()
+
 def main():
     bad = 0
     for f in CASES:

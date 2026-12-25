@@ -295,8 +295,11 @@ if has bake; then
   # resolution pointed at nothing (--dns 127.0.0.1) so the engine cannot
   # look up - and therefore cannot upload to - any outside host.
   BAKE_NET="${MAPPORT_BAKE_NET:-bridge}"
-  # Lightmass uses every core: with several workers on the host, bakes take turns (MAPPORT_BAKE_LOCK)
+  # Lightmass uses every core: with several workers on the host, bakes take turns (MAPPORT_BAKE_LOCK: ONE file per host, work-mapport/batch59/bake.lock,
+  # the same for every lane).  The bake container alone gets MAPPORT_BAKE_MEM (the lane's big cap); every other step MAPPORT_MEM.
   if [ -n "${MAPPORT_BAKE_LOCK:-}" ]; then exec 9>"$MAPPORT_BAKE_LOCK"; flock 9; t0=$(date +%s); fi
+  # the bake starts only with MAPPORT_BAKE_MIN_AVAIL_MB available (the other legs: MAPPORT_MIN_AVAIL_MB); after the lock, so the figure is the one that holds now
+  [ -n "${MAPPORT_BAKE_MIN_AVAIL_MB:-}" ] && { mapport_wait_mem "$MAPPORT_BAKE_MIN_AVAIL_MB" || say "  WAIT the bake started with less than $MAPPORT_BAKE_MIN_AVAIL_MB MB available after the wait"; }
   # A Lightmass that crashes or stops working does not end the editor: it waits for ever and keeps the host's bake lock
   # (MeltDown family, 2026-12-25).  bake_watchdog.sh stops THIS bake's container by its exact name when that happens.
   BAKE_CT="ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}${MAPPORT_WORKER_ID:+-w$MAPPORT_WORKER_ID}"; rm -f "$W/${MAP}_bakestall.txt"; WD=""

@@ -5,7 +5,7 @@
         a map is in the queue (queued, running or blocked) only once: a second add is refused (exit 3)
         PRIO: 1 no pak ever, 2 failed without pak, 3 full, 4 repair; a decimal (3.1) orders named maps inside a class
         TYPE: first | full | repair      HOME: node3 | node2 | nixtop | node1 (repair runs only there)
-  bq.py claim LANE HOST FREE_GB      prints "MAP<TAB>TYPE<TAB>ENV<TAB>PRIO<TAB>TRIES<TAB>HOME"; exit 0 job, 1 nothing this host can ever take
+  bq.py claim LANE HOST FREE_GB [--ram GB --step GB --bake GB --reserve GB]      prints "MAP<TAB>TYPE<TAB>ENV<TAB>PRIO<TAB>TRIES<TAB>HOME"; exit 0 job, 1 nothing this host can ever take
                                      (the lane ends), 4 jobs wait but none fits the free memory (the lane waits), 6 the lane has a job already
   bq.py done MAP RC --lane L [--pak P] [--commit C] [--log F] [--secs N] [--host H]
         rc 0 + a pak: the job leaves the queue; a new pak gets a line in S/test.queue.  rc != 0: ONE automatic retry for infrastructure causes
@@ -21,7 +21,7 @@ import json, os, re, sys, time, hashlib, subprocess
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import autolib as A
 
-COLS = ["prio", "type", "map", "home", "mingb", "reason", "tries", "added", "state", "lane", "host", "since", "env", "infra", "note"]
+COLS = ["prio", "type", "map", "home", "mingb", "reason", "tries", "added", "state", "lane", "host", "since", "env", "infra", "note", "step_gb", "bake_gb"]
 TYPES = ("first", "full", "repair")
 HOSTS_NEVER_REPAIR_ELSEWHERE = True
 INFRA_RC = {3, 4, 137, 143, 255}
@@ -71,7 +71,7 @@ def check_env(env):
 
 def new_row(prio, typ, m, home, mingb, reason, env="", blocked=""):
     return {"prio": str(prio), "type": typ, "map": m, "home": home, "mingb": str(mingb), "reason": reason, "tries": "0", "added": A.utc(),
-            "state": "blocked" if blocked else "queued", "lane": "", "host": "", "since": "", "env": env, "infra": "0", "note": blocked}
+            "state": "blocked" if blocked else "queued", "lane": "", "host": "", "since": "", "env": env, "infra": "0", "note": blocked, "step_gb": "", "bake_gb": ""}
 
 
 def trouble_rows(S):
@@ -150,9 +150,39 @@ def candidates(rows, host):
     return [r for r in rows if r["state"] == "queued" and (r["type"] != "repair" or r["home"] == host)]
 
 
+def gb(x, d=0.0):
+    """'10g' / '34G' / '12' -> 10.0"""
+    m = re.match(r"^\s*([0-9.]+)\s*[gG]?\s*$", str(x or ""))
+    return float(m.group(1)) if m else d
+
+
+def job_caps(r, step, bake):
+    """(step cap, bake cap) of a job in GB: its own FINISH_MEM (34g for FR-Mars) holds for every step and the bake; else the lane's caps"""
+    for kv in (r.get("env") or "").split(";"):
+        if kv.startswith("FINISH_MEM="):
+            v = gb(kv.split("=", 1)[1])
+            if v:
+                return v, v
+    return step, bake
+
+
+def budget_ok(rows, host, cand_step, cand_bake, ram, reserve, default_step=10.0, default_bake=16.0):
+    """sum of the non-bake caps of the jobs running on the host (with the new one) + ONE bake cap (the largest) must fit RAM minus the reserve"""
+    steps, bakes = [cand_step], [cand_bake]
+    for r in rows:
+        if r["state"] == "running" and r["host"] == host:
+            steps.append(gb(r.get("step_gb"), default_step) or default_step)
+            bakes.append(gb(r.get("bake_gb"), default_bake) or default_bake)
+    return sum(steps) + max(bakes) <= ram - reserve, sum(steps), max(bakes)
+
+
 def c_claim(S, args, out):
+    ram = gb(opt(args, "--ram", ""), 0.0)
+    lstep = gb(opt(args, "--step", ""), 10.0)
+    lbake = gb(opt(args, "--bake", ""), 16.0)
+    reserve = gb(opt(args, "--reserve", ""), 6.0)
     if len(args) != 3:
-        out("usage: claim LANE HOST FREE_GB")
+        out("usage: claim LANE HOST FREE_GB [--ram GB --step GB --bake GB --reserve GB]")
         return 2
     lane, host, free = args[0], args[1], num(args[2], -1)
     rows = load(S)
@@ -162,13 +192,19 @@ def c_claim(S, args, out):
     cand = candidates(rows, host)
     if not cand:
         return 1
-    fits = [r for r in cand if num(r["mingb"], 0) <= free]
+    def fits_row(r):
+        if not ram:                                    # the old rule: the job's minimum memory against the free memory
+            return num(r["mingb"], 0) <= free
+        st, bk = job_caps(r, lstep, lbake)
+        return st <= free and budget_ok(rows, host, st, bk, ram, reserve)[0]
+    fits = [r for r in cand if fits_row(r)]
     if not fits:
         return 4
     r = sorted(fits, key=lambda r: (num(r["prio"]), r["added"], r["map"]))[0]
-    r.update(state="running", lane=lane, host=host, since=A.utc(), tries=str(int(num(r["tries"], 0)) + 1))
+    st, bk = job_caps(r, lstep, lbake)
+    r.update(state="running", lane=lane, host=host, since=A.utc(), tries=str(int(num(r["tries"], 0)) + 1), step_gb="%g" % st, bake_gb="%g" % bk)
     save(S, rows)
-    event(S, "CLAIM %s %s by %s on %s (try %s)" % (r["map"], r["type"], lane, host, r["tries"]))
+    event(S, "CLAIM %s %s by %s on %s (try %s, caps %g/%g GB)" % (r["map"], r["type"], lane, host, r["tries"], st, bk))
     out("\t".join([r["map"], r["type"], r["env"] or "-", r["prio"], r["tries"], r["home"]]))
     return 0
 
@@ -220,7 +256,7 @@ def c_done(S, args, out):
         out("ok %s %s" % (m, "new pak, test queued" if new else "pak unchanged, not queued again"))
         return 0
     if rc == AWAY_RC:          # the build host vanished (laptop taken away): not the map's fault and not the retry's either
-        row.update(state="queued", lane="", host="", since="", note="host away (rc %d): back in the queue" % AWAY_RC)
+        row.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", note="host away (rc %d): back in the queue" % AWAY_RC)
         save(S, rows)
         A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc), secs, "-", "away"])
         event(S, "AWAY %s back in the queue (build host vanished; no retry counted)" % m)
@@ -230,7 +266,7 @@ def c_done(S, args, out):
     reason = why or "build failed rc=%d" % rc
     A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc if rc else 1), secs, "-", "infra" if infra else "fail"])
     if infra and row["infra"] == "0":
-        row.update(state="queued", lane="", host="", since="", infra="1", note="retry after infrastructure failure: " + reason)
+        row.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", infra="1", note="retry after infrastructure failure: " + reason)
         save(S, rows)
         event(S, "RETRY %s (infrastructure) rc=%d" % (m, rc))
         out("requeued once: infrastructure cause")
@@ -323,6 +359,24 @@ def c_heartbeat(S, args, out):
     return 0
 
 
+def c_alert(S, args, out):
+    """alert NAME TEXT... | alert-clear NAME : S/alerts/NAME (status.py shows every file there)"""
+    os.makedirs(os.path.join(S, "alerts"), exist_ok=True)
+    if len(args) < 1 or not re.match(r"^[A-Za-z0-9_.-]+$", args[0]):
+        out("usage: alert NAME TEXT")
+        return 2
+    A.write_text(os.path.join(S, "alerts", args[0]), " ".join(args[1:]) + "\n")
+    return 0
+
+
+def c_alert_clear(S, args, out):
+    try:
+        os.remove(os.path.join(S, "alerts", args[0]))
+    except OSError:
+        pass
+    return 0
+
+
 def c_lane_end(S, args, out):
     lane, reason = args[0], " ".join(args[1:])
     os.makedirs(os.path.join(S, "lanes"), exist_ok=True)
@@ -355,7 +409,7 @@ def c_release(S, args, out):
         elif not l.get("container") and l.get("logmtime", 0) and now - l["logmtime"] > lm:
             why = "log unchanged for %d min and no container runs" % int((now - l["logmtime"]) / 60)
         if why:
-            r.update(state="queued", lane="", host="", since="", note="released: " + why)
+            r.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", note="released: " + why)
             n += 1
             out("released %s: %s" % (r["map"], why))
             event(S, "RELEASE %s: %s" % (r["map"], why))
@@ -414,7 +468,7 @@ def c_list(S, args, out):
 
 
 COMMANDS = {"add": c_add, "claim": c_claim, "done": c_done, "requeue-class": c_requeue, "release-stale": c_release, "heartbeat": c_heartbeat,
-            "lane-end": c_lane_end, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
+            "lane-end": c_lane_end, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
 
 
 def main(argv):

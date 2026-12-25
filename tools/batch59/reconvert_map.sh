@@ -28,7 +28,16 @@ D=${MAPPORT_DATA:-$PWD}; [ -f "$D/mapport_host.env" ] || D=/mnt/nvme/ut4/mapport
 BH=${FINISH_BH:-pick@192.168.69.3}; BD=${FINISH_BD:-/mnt/nvme/ut4/mapport}
 REMOTE=1; [ "$D" = "$BD" ] && REMOTE=0
 cd "$D" && . ./mapport_host.env || { echo "reconvert_map.sh: cannot use $D (no mapport_host.env)" >&2; exit 2; }
-MEM=${FINISH_MEM:-}; [ $REMOTE = 1 ] && MEM=${MEM:-16g}; [ -n "$MEM" ] && export MAPPORT_MEM=$MEM
+# Memory caps: a job's own FINISH_MEM (34g for FR-Mars) holds for every step and the bake.  Without it the steps outside the bake run under
+# FINISH_STEP_MEM (the auto lanes: 10g; they use 0.3-5.6 GB) and only the light bake (rebake.sh) under FINISH_BAKE_MEM (16g), so the lanes of a host
+# need that much RAM only around the bake (one bake at a time per host: MAPPORT_BAKE_LOCK below).  Neither set: as before (the host's MAPPORT_MEM, remote 16g).
+MEM=${FINISH_MEM:-}
+if [ -n "$MEM" ]; then export MAPPORT_MEM=$MEM MAPPORT_BAKE_MEM=${FINISH_BAKE_MEM:-$MEM}
+else
+  [ -n "${FINISH_STEP_MEM:-}" ] && export MAPPORT_MEM=$FINISH_STEP_MEM
+  [ -n "${FINISH_BAKE_MEM:-}" ] && export MAPPORT_BAKE_MEM=$FINISH_BAKE_MEM
+  [ $REMOTE = 1 ] && [ -z "${FINISH_STEP_MEM:-}" ] && export MAPPORT_MEM=${FINISH_BAKE_MEM:-16g}
+fi
 . ut4-map-converter/mapport_env.sh
 # MAPPORT_MULTI_LEGS=1 or "RP1": in repair mode the kill height leg and the hole patch removal are ONE editor start (multi_legs.py)
 if [ -f "$MAPPORT_WORK/multi_legs.sh" ] && [ -f "$MAPPORT_WORK/multi_legs.py" ] && [ -f "$MAPPORT_WORK/run_editor_multi.sh" ]; then . "$MAPPORT_WORK/multi_legs.sh"

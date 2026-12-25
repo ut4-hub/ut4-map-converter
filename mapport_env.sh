@@ -75,11 +75,12 @@ export MAPPORT_COLLISION_ARGS MAPPORT_EDITOR_ARGS
 # launches anyway); the launchers retry a 143/137 exit once after waiting.
 : "${MAPPORT_MIN_AVAIL_MB:=5000}"
 : "${MAPPORT_MEM_WAIT_S:=300}"
+# mapport_wait_mem [min MB]: the threshold defaults to MAPPORT_MIN_AVAIL_MB; the light bake passes MAPPORT_BAKE_MIN_AVAIL_MB (e.g. 18000, the other legs 12000)
 mapport_wait_mem() {
-  local t=0 a
+  local t=0 a want="${1:-$MAPPORT_MIN_AVAIL_MB}"
   while :; do
     a=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
-    [ "${a:-0}" -ge "$MAPPORT_MIN_AVAIL_MB" ] && return 0
+    [ "${a:-0}" -ge "$want" ] && return 0
     [ $t -ge "$MAPPORT_MEM_WAIT_S" ] && { echo "mapport: only ${a}MB available after ${t}s wait - launching anyway" >&2; return 1; }
     sync; sleep 20; t=$((t+20))
   done

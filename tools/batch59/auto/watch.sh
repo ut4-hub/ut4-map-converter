@@ -20,7 +20,7 @@ BQ_REMOTE="${BQ_REMOTE:-/mnt/nvme/ut4/mapport/work-mapport/auto/bq.py}"
 LD="$BASE/work-mapport/batch59/auto-lanes"; mkdir -p "$LD"; LOG="$LD/watch.log"
 say() { echo "$(date -u +%FT%TZ) watch $HOSTN $*" >> "$LOG"; }
 if command -v flock >/dev/null 2>&1; then exec 8> "$LD/watch.lock"; flock -n 8 || { echo "watch for $HOSTN runs already"; exit 0; }
-else mkdir "$LD/watch.lockdir" 2>/dev/null || { echo "watch for $HOSTN runs already (lock dir)"; exit 0; }; fi
+else mkdir "$LD/watch.lockdir" 2>/dev/null || { echo "watch for $HOSTN runs already (lock dir)"; exit 0; }; trap 'rmdir "$LD/watch.lockdir" 2>/dev/null' EXIT; fi      # no flock (a Mac in the tests)
 echo $$ > "$LD/watch.pid"
 bq() {
   if [ "$BQ" = local ]; then python3 "$HERE/bq.py" --state "$S" "$@"; return $?; fi
@@ -38,6 +38,17 @@ while :; do
       if alive "$LD/$lane.pid" || [ -f "$LD/$lane.stop" ]; then continue; fi
       if bq wants "$HOSTN" >/dev/null 2>&1; then say "lane $lane is not running and a job waits: starting it"; AUTO_S="$S" bash "$HERE/lane.sh" "$lane" start >> "$LOG" 2>&1; fi
     done < <(grep -v '^#' "$CONF")
+  fi
+  # a rootless host (nixtop) runs a second builder only while its health guard has not tripped and RAM is not short: a trip, or less than the host's
+  # reserve available, puts every lane but the first on its stop file (it ends AFTER its job: nothing is killed) and raises an alert
+  rl=$(grep -v '^#' "$CONF" | awk -F'\t' -v h="$HOSTN" '$2==h && $3=="rootless"{print $1}')
+  if [ -n "$rl" ] && [ "$(echo "$rl" | wc -l)" -gt 1 ]; then
+    avail=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 99); res=$(grep -v '^#' "$CONF" | awk -F'\t' -v h="$HOSTN" '$2==h{print $11; exit}' | tr ';' '\n' | sed -n 's/^RESERVE_GB=//p')
+    why=""; [ -e "$BASE/GUARD_TRIPPED" ] && why="the health guard tripped"; [ -z "$why" ] && [ "${avail:-99}" -lt "${res:-4}" ] && why="only ${avail} GB RAM available (reserve ${res:-4})"
+    if [ -n "$why" ]; then
+      for l in $(echo "$rl" | tail -n +2); do [ -f "$LD/$l.stop" ] || { touch "$LD/$l.stop"; say "$HOSTN back to one builder ($why): $l ends after its job"; }; done
+      bq alert "$HOSTN-one-builder" "$HOSTN back to one builder: $why (start the second lane again with lane.sh <lane> start once it is clear)" >/dev/null 2>&1
+    elif ! ls $(for l in $(echo "$rl" | tail -n +2); do echo "$LD/$l.stop"; done) >/dev/null 2>&1; then bq alert-clear "$HOSTN-one-builder" >/dev/null 2>&1; fi
   fi
   out=$(bq release-stale 2>&1) && [ -n "$out" ] && say "release-stale: $(echo "$out" | tr '\n' ' ')"
   if [ "${WATCH_SYNC:-0}" = 1 ] && ! alive "$LD/sync.pid"; then

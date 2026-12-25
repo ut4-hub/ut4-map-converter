@@ -18,8 +18,13 @@ BQ_REMOTE="${BQ_REMOTE:-/mnt/nvme/ut4/mapport/work-mapport/auto/bq.py}"
 BH="${LANE_BH:-pick@192.168.69.3}"; BD="${LANE_BD:-/mnt/nvme/ut4/mapport}"           # the batch host and its mapport dir (claims, recovered, logs)
 LD="$BASE/work-mapport/batch59/auto-lanes"; mkdir -p "$LD/jobs" 2>/dev/null || { LD="${TMPDIR:-/tmp}/auto-lanes-$LANE"; mkdir -p "$LD/jobs"; }
 LOG="$LD/$LANE.log"; PIDF="$LD/$LANE.pid"; STOPF="$LD/$LANE.stop"
-SLEEP="${LANE_SLEEP:-120}"
 extra() { printf '%s' "$EXTRA" | tr ';' '\n' | sed -n "s/^$1=//p" | head -1; }
+SLEEP="${LANE_SLEEP:-120}"
+# memory caps (GB): STEP = every step outside the bake, BAKE = the light bake only (one bake at a time per host: the lock below), RESERVE = RAM kept free
+# for the host.  lanes.conf extra STEP_MEM / BAKE_MEM / RESERVE_GB; the old finish_mem column counts as the bake cap.
+STEP_MEM="$(extra STEP_MEM)"; BAKE_MEM="$(extra BAKE_MEM)"; RESERVE_GB="$(extra RESERVE_GB)"
+STEP_MEM="${STEP_MEM:-10g}"; BAKE_MEM="${BAKE_MEM:-${FMEM:-16g}}"; RESERVE_GB="${RESERVE_GB:-6}"
+BAKE_LOCK="$BASE/work-mapport/batch59/bake.lock"          # the one lock of the host: every lane of it has the same $BASE
 say() { echo "$(date -u +%FT%TZ) $LANE $*" >> "$LOG"; }
 case "$ACT" in
   start) [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null && { echo "lane $LANE already runs (pid $(cat "$PIDF"))"; exit 0; }
@@ -40,6 +45,7 @@ bq() {
 }
 meas() { local ms; ms="$(extra MEASURE_SSH)"; if [ -n "$ms" ]; then ssh -o BatchMode=yes -o ConnectTimeout=20 "$ms" "$1"; else bash -c "$1"; fi; }
 free_gb() { [ -n "${AUTO_FREE_GB:-}" ] && { echo "$AUTO_FREE_GB"; return; }; meas "awk '/MemAvailable/{print int(\$2/1048576)}' /proc/meminfo" 2>/dev/null || echo 0; }
+ram_gb() { [ -n "${AUTO_RAM_GB:-}" ] && { echo "$AUTO_RAM_GB"; return; }; meas "awk '/MemTotal/{print int(\$2/1048576)}' /proc/meminfo" 2>/dev/null || echo 0; }
 free_disk_gb() { [ -n "${AUTO_FREE_DISK_GB:-}" ] && { echo "$AUTO_FREE_DISK_GB"; return; }; meas "df -Pk '$DISKP' | tail -1 | awk '{print int(\$4/1048576)}'" 2>/dev/null || echo 0; }
 guarded() { [ "$KIND" != rootless ] && return 0; local p; [ ! -e "$BASE/GUARD_TRIPPED" ] && p=$(cat "$BASE/state/guard.pid" 2>/dev/null) && [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
 container_up() { if [ -n "${LANE_CONTAINER_CMD:-}" ]; then bash -c "$LANE_CONTAINER_CMD"; else docker ps --format '{{.Names}}' 2>/dev/null | grep -qE -- "-w${WID}\$"; fi; }
@@ -54,7 +60,8 @@ while :; do
   if ! guarded; then say "WAIT no living guard, or GUARD_TRIPPED"; sleep_hb "$SLEEP"; continue; fi
   disk=$(free_disk_gb); mem=$(free_gb)
   if [ "${disk:-0}" -lt "${MINDISK:-0}" ]; then say "WAIT disk $disk GB free on $DISKP (< $MINDISK)"; sleep_hb "$SLEEP"; continue; fi
-  out=$(bq claim "$LANE" "$HOSTN" "$mem"); rc=$?
+  ram=$(ram_gb)
+  out=$(bq claim "$LANE" "$HOSTN" "$mem" --ram "$ram" --step "$STEP_MEM" --bake "$BAKE_MEM" --reserve "$RESERVE_GB"); rc=$?
   case $rc in
     0) :;;
     1) say "queue empty (no job this host can take): lane ends"; bq lane-end "$LANE" "queue empty" >/dev/null 2>&1; break;;
@@ -62,7 +69,7 @@ while :; do
     *) say "WAIT claim rc=$rc: $out"; sleep_hb "$SLEEP"; continue;;
   esac
   IFS=$'\t' read -r MAP TYPE ENVS PRIO TRIES HOME <<< "$out"
-  say "JOB $MAP type=$TYPE prio=$PRIO try=$TRIES settings=$ENVS free_mem=${mem}GB"
+  say "JOB $MAP type=$TYPE prio=$PRIO try=$TRIES settings=$ENVS free_mem=${mem}GB caps step=$STEP_MEM bake=$BAKE_MEM ram=${ram}GB reserve=${RESERVE_GB}GB"
   T0=$(date +%s); JOUT="$LD/jobs/$MAP.out"
   if [ "$TYPE" = first ]; then
     # the hold keeps the map pending whoever writes the record; an existing claims dir (and its hold files) is never touched
@@ -71,7 +78,7 @@ while :; do
   fi
   ( while :; do hb "$MAP"; sleep 60; done ) & HBP=$!
   if [ -n "${LANE_JOB_CMD:-}" ]; then
-    MAP="$MAP" TYPE="$TYPE" ENVS="$ENVS" bash -c "$LANE_JOB_CMD" >> "$JOUT" 2>&1; JRC=$?
+    MAP="$MAP" TYPE="$TYPE" ENVS="$ENVS" FINISH_STEP_MEM="$STEP_MEM" FINISH_BAKE_MEM="$BAKE_MEM" MAPPORT_BAKE_LOCK="$BAKE_LOCK" bash -c "$LANE_JOB_CMD" >> "$JOUT" 2>&1; JRC=$?
   elif [ "$KIND" = push ]; then
     ( for kv in $(printf '%s' "$ENVS" | tr ';' ' '); do [ "$kv" = - ] || export "$kv"; done
       "$(extra PUSH_JOB)" "$MAP" "$TYPE" "$WID" ) >> "$JOUT" 2>&1; JRC=$?
@@ -79,7 +86,8 @@ while :; do
     ( cd "$BASE" || exit 2
       export FINISH_ID="$WID" MAPPORT_REBAKE_NAV=1
       [ "$KIND" = rootless ] && export HANDOFF_DIR="${HANDOFF_DIR:-$BASE/handoff}"      # the other hosts use the shared hand-off folder (reconvert_map.sh default)
-      [ -n "$FMEM" ] && export FINISH_MEM="$FMEM"
+      [ -n "$(extra MIN_AVAIL_MB)" ] && export MAPPORT_MIN_AVAIL_MB="$(extra MIN_AVAIL_MB)"; [ -n "$(extra BAKE_MIN_AVAIL_MB)" ] && export MAPPORT_BAKE_MIN_AVAIL_MB="$(extra BAKE_MIN_AVAIL_MB)"
+      export FINISH_STEP_MEM="$STEP_MEM" FINISH_BAKE_MEM="$BAKE_MEM" MAPPORT_BAKE_LOCK="$BAKE_LOCK"      # a job's own FINISH_MEM (below) overrides both
       [ "$KIND" = rootless ] && export MAPPORT_DATA="$BASE"
       for kv in $(printf '%s' "$ENVS" | tr ';' ' '); do [ "$kv" = - ] || export "$kv"; done
       [ "$TYPE" = repair ] && export RECONVERT_MODE=repair
