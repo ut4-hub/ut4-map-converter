@@ -11,6 +11,9 @@ mesh name + position) and per override slot, the recorded material NAME with the
   replaced    another material is on the slot (a deliberate rebind: reported by name, never a failure)
   unrecovered the recorded material is not in the tree at all (nothing to bind)
   no_actor    no component of that mesh at that position (actor not built / a component the converter does not make)
+  no_slot     the override index is beyond the mesh's material slots in the tree
+  (stock glass on a slot whose recorded material is not glass-like counts as dropped: the glass rebind saw the mesh's own
+  glass material because the override was already gone)
 
 Status lines:  OVERRIDE-CHECK INFO|FAIL dropped=N (K materials) ok=.. replaced=.. unrecovered=.. no_actor=.. : <names x count>
 FAIL only with MAPPORT_OVERRIDE_CHECK_FAIL=1 and dropped > 0 (default: INFO, report only).
@@ -121,7 +124,8 @@ def find(mesh, loc):
                         best = (d, c, lab)
     return best
 
-cnt = {"ok": 0, "dropped": 0, "replaced": 0, "unrecovered": 0, "no_actor": 0}
+GLASSY = ("glass", "window", "windshield", "transparent", "wr_glass")     # fix_liquid_material.GLASS_KW
+cnt = {"ok": 0, "dropped": 0, "replaced": 0, "unrecovered": 0, "no_actor": 0, "no_slot": 0}
 drop = {}; repl = {}; drop_actors = {}
 for name, mesh, loc, slots in want:
     hit = find(mesh, loc)
@@ -130,13 +134,21 @@ for name, mesh, loc, slots in want:
     comp = hit[1]
     try: ov = list(comp.get_editor_property("override_materials"))
     except Exception: ov = []
+    try: nslot = comp.get_num_materials()
+    except Exception: nslot = 999
     for i, exp in slots.items():
         cur = ov[i] if i < len(ov) else None
         curp = cur.get_path_name().split(".")[0] if cur is not None else ""
         if cur is not None and (base(curp) == base(exp) or base(curp).startswith(base(exp))):
             cnt["ok"] += 1
+        elif cur is not None and "glass" in base(curp) and not any(k in base(exp) for k in GLASSY) and in_tree(exp):
+            # the glass rebind keys on the material it finds on the slot: a poster or wall that shows stock glass lost its
+            # override first (the mesh's own glass slot material came through) -> the same defect, counted as dropped
+            cnt["dropped"] += 1; drop[exp] = drop.get(exp, 0) + 1; drop_actors.setdefault(exp, hit[2] + ", now " + base(curp))
         elif cur is not None:
             cnt["replaced"] += 1; k = "%s -> %s" % (exp.rsplit("/", 1)[-1], curp); repl[k] = repl.get(k, 0) + 1
+        elif i >= nslot:
+            cnt["no_slot"] += 1          # the mesh in the tree has fewer material slots than the source's override list
         elif in_tree(exp):
             cnt["dropped"] += 1; drop[exp] = drop.get(exp, 0) + 1; drop_actors.setdefault(exp, hit[2])
         else:
@@ -146,7 +158,7 @@ for k in sorted(repl, key=lambda x: -repl[x])[:40]:
 for k in sorted(drop, key=lambda x: -drop[x]):
     m("  dropped %d x %s (e.g. %s)" % (drop[k], k, drop_actors[k]))
 names = " ".join("%s(x%d)" % (k.rsplit("/", 1)[-1], drop[k]) for k in sorted(drop, key=lambda x: -drop[x])[:12])
-m("OVERRIDE-CHECK %s dropped=%d (%d materials) ok=%d replaced=%d unrecovered=%d no_actor=%d%s" % (
+m("OVERRIDE-CHECK %s dropped=%d (%d materials) ok=%d replaced=%d unrecovered=%d no_actor=%d no_slot=%d%s" % (
     "FAIL" if (AS_FAIL and cnt["dropped"]) else ("INFO" if cnt["dropped"] else "OK"), cnt["dropped"], len(drop), cnt["ok"], cnt["replaced"],
-    cnt["unrecovered"], cnt["no_actor"], (" : " + names) if names else ""))
+    cnt["unrecovered"], cnt["no_actor"], cnt["no_slot"], (" : " + names) if names else ""))
 m("done")
