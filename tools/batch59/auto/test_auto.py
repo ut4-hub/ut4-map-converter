@@ -497,6 +497,13 @@ def phase3_prep_queue_and_lane():
             if r["runner"] == "node2-p2": r["beat"] = str(int(_t.time()) - 1200)
         bq.p3_save(S, rs)
         assert Q(S, "p3-claim", "node3-p1", "look")[1].split("\t")[:2] == ["FR-Pub", "look"]
+        assert Q(S, "p3-claim", "node2-p9", "walk")[0] in (0, 1)
+        rs = bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5); w = next((r for r in rs if r["runner"] == "node2-p9"), None)
+        if w:
+            assert Q(S, "p3-done", "node2-p9", w["map"], "walk", "79", "later")[0] == 0 and Q(S, "p3-claim", "node2-p9", "walk")[1].split("\t")[:2] == [w["map"], "walk"]
+            tries = [r["tries"] for r in bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5) if r["runner"] == "node2-p9"]; assert tries == ["1"], tries                  # 79: the try is not counted
+            assert Q(S, "p3-done", "node2-p9", w["map"], "walk", "78", "no spec")[0] == 0
+            assert [r["state"] for r in bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5) if r["map"] == w["map"] and r["kind"] == "walk"] == ["skipped"]
         # the lane end to end with a stand-in command; node3 = looks only
         S2 = S_(); base = tempfile.mkdtemp(); p = os.path.join(d, "FR-New.pak")
         A.append_line(os.path.join(S2, "test.queue"), ["FR-New", p, "%064x" % 1, "c0", "2026-12-25T10:00:00Z"]); A.write_tsv(os.path.join(S2, "phase3.list"), [["FR-New", "%064x" % 1, "pass", "t"]])

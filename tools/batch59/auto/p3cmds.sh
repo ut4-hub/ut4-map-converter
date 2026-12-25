@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# p3cmds.sh look|drop|walk      the commands of the phase 3 preparation slots ON NODE2 (called by p3lane.sh through p3.conf; env P3_MAP P3_PAK P3_SHA P3_OUT P3_HOST).
+# They only wrap the phase 3 worker's own scripts (/mnt/nvme/ut4/verify59/p3/p3drop.sh, p3walk.sh), which take its slot lock (flock on p3/slot.lock) for the whole run,
+# rsync the current pak from node3 and append their result to node3's dropq.log / walkq.log in the old format (what release_map.py reads).
+# Exit codes (p3lane.sh -> bq.py p3-done):  0 done;  78 skipped (the note says why: nothing to run for this map, or the phase 3 worker has it);  79 later (not counted as a try);  other = failed.
+# Env overrides: P3_DIR (phase 3 worker's directory on node2), N3 (ssh target of node3), N3DIR (node3 mapport dir), CHECKDIR (node2 batch59check dir), P3_MAX_CLIENTS (default 2).
+set -u
+K="${1:?look|drop|walk}"; M="${P3_MAP:?}"; SHA="${P3_SHA:?}"
+P3="${P3_DIR:-/mnt/nvme/ut4/verify59/p3}"; N3="${N3:-pick@192.168.69.3}"; D="${N3DIR:-/mnt/nvme/ut4/mapport}"; CK="${CHECKDIR:-/mnt/nvme/ut4/mapport/batch59check}"
+n3() { ssh -o BatchMode=yes -o ConnectTimeout=20 "$N3" "$@"; }
+[ -e "$P3/claims/$M" ] && { echo "skipped: the phase 3 worker has $M (claims/$M)"; exit 78; }
+# the pak the worker's scripts will rsync (node3 recovered/<Map>/paks) must be the one that passed: same sha256 as the test queue's
+cur=$(n3 "sha256sum $D/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak 2>/dev/null | cut -d' ' -f1")
+[ "$K" = look ] || [ "$cur" = "$SHA" ] || { echo "skipped: node3 recovered/$M/paks is not the pak that passed (${cur:0:12} vs ${SHA:0:12})"; exit 78; }
+clients=$(docker ps --format '{{.Names}}' 2>/dev/null | grep -c ut4view); [ "$K" = look ] || [ "${clients:-0}" -lt "${P3_MAX_CLIENTS:-2}" ] || { echo "later: $clients clients run on this host (max ${P3_MAX_CLIENTS:-2})"; exit 79; }
+case "$K" in
+  look)   # the pictures come from node2's check loop (batch59check); here: present for this pak, or ask for them (touch node3 checkq/<Map>)
+    c="$CK/$M/view/v1/$M/contact.png"; pm=$(n3 "stat -c %Y $D/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak 2>/dev/null"); cm=$(stat -c %Y "$c" 2>/dev/null || echo 0)
+    if [ -f "$c" ] && [ "${pm:-0}" -le "$cm" ]; then ln -sfn "$CK/$M/view/v1/$M" "$P3_OUT/look" 2>/dev/null; echo "looks present: $CK/$M/view/v1/$M"; exit 0; fi
+    n3 "touch $D/work-mapport/batch59/checkq/$M" && echo "skipped: looks requested (checkq/$M touched); the check loop makes them" ; exit 78;;
+  drop)
+    l=$(n3 "grep -m1 '^$M|' $D/verify59-n3/floor3/dropq.list"); [ -n "$l" ] || { echo "skipped: no dropq.list line for $M"; exit 78; }
+    IFS='|' read -r _ _ a b c <<< "$l"; bash "$P3/p3drop.sh" "$M" "$a" "$b" "$c";;
+  walk)
+    n3 "test -f $D/verify59-n3/volrisk/specs/$M.json" || { echo "skipped: no volrisk spec for $M"; exit 78; }
+    [ -f "$P3/volrisk/specs/$M.json" ] || scp -q -o BatchMode=yes "$N3:$D/verify59-n3/volrisk/specs/$M.json" "$P3/volrisk/specs/$M.json" || exit 1
+    bash "$P3/p3walk.sh" "$M";;
+  *) echo "unknown kind $K"; exit 2;;
+esac
