@@ -15,9 +15,10 @@ say() { echo "$(date -u +%FT%TZ) $*" >> $L; }
 VP=$MAPPORT_RECOVERED/$M/viewpoints.json; VPB=$B/logs/$M.viewpoints.before-reconvert.json
 [ -s $VP ] && cp -p $VP $VPB
 say "START $M id=$MAPPORT_WORKER_ID $(env | grep '^MAPPORT_FCOLL' | tr '\n' ' ')"
-t0=$(date +%s)
+t0=$(date +%s); ST=$MAPPORT_WORK/${M}_rebake.status
+rm -f $ST          # a convert that fails must not be judged by the previous build's status (rebake.sh only truncates it when it starts)
 bash ut4-map-converter/build_from_mapsrc.sh "$ROOT/$M" --engine "$MAPPORT_UE" --platform Linux > $B/logs/$M.log 2>&1; rc=$?
-ST=$MAPPORT_WORK/${M}_rebake.status; g() { grep -aoE "$1" "$ST" 2>/dev/null | tail -1 | awk '{print $NF}'; }
+g() { grep -aoE "$1" "$ST" 2>/dev/null | tail -1 | awk '{print $NF}'; }
 lit=$(g 'LIGHTING (OK|FAILED)'); cook=$(g 'COOK Linux (OK|FAILED)'); pak=$(g 'PAK Linux (OK|FAILED)')
 P=$MAPPORT_RECOVERED/$M/paks/$M-Recovered-LinuxNoEditor.pak; mb=""; [ -s $P ] && mb=$(( $(stat -c %s $P) / 1048576 ))
 printf '%s\tr%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "$MAPPORT_WORKER_ID" "$rc" "${lit:--}" "${cook:--}" "${pak:--}" "$mb" "$(( $(date +%s)-t0 ))" "$(date -u +%FT%TZ)" >> $B/results.tsv
