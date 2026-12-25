@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Unit test of qa_findings.py, buildwarn_lines.sh's use of it and batch59_check.sh's acceptance filter, on real
+status files of built maps (testdata/qa: FR-City, FR-BrokenStreet, FR-Aquarium, FR-Coastal as they were on node3
+2026-12-25).  python3 test_qa_findings.py"""
+import os, re, shutil, subprocess, sys, tempfile, time
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import qa_findings as qf
+D = os.path.join(HERE, "testdata", "qa")
+fails = []
+def ok(cond, what):
+    print(("ok   " if cond else "FAIL ") + what)
+    if not cond: fails.append(what)
+
+T = tempfile.mkdtemp()
+for f in os.listdir(D): shutil.copy(os.path.join(D, f), T)
+def bw(m, status="=== [1/7]\n  PREP-CHECK OK\nREBAKE OK: x\n"):
+    open(os.path.join(T, m + "_rebake.status"), "w").write(status)
+    return subprocess.run(["bash", os.path.join(HERE, "buildwarn_lines.sh"), os.path.join(T, m + "_rebake.status")], capture_output=True, text=True).stdout.strip()
+
+f = qf.findings(T, "FR-City")
+ok(f[0].startswith("FLOORNODE-CHECK FAIL 18 of 263 author path nodes have no pawn floor: n700.JumpEnd(-2682,-6606,-350)"), "City: FLOORNODE-CHECK FAIL 18 of 263 with names")
+ok(f[1].startswith("HOLEPATCH-CHECK FAIL 40 invisible HolePatch colliders"), "City: HOLEPATCH-CHECK FAIL 40")
+b = bw("FR-City")
+ok("FLOORNODE-CHECK FAIL 18 of 263" in b and "HOLEPATCH-CHECK FAIL 40" in b and "; " in b, "City: both reach the buildwarn line of a rebake whose status has no finding")
+ok(len(b) <= 300, "City: the line fits the checker's 300 characters (%d)" % len(b))
+f = qf.findings(T, "FR-BrokenStreet")
+ok(f == ["FLOORNODE-CHECK OK 0 of 178 author path nodes without pawn floor", "HOLEPATCH-CHECK FAIL 1 invisible HolePatch colliders in the map stand in for missing ground: (-9297,16083)"], "BrokenStreet: no floor-node finding (0 of 178); its one hole patch is reported")
+b = bw("FR-BrokenStreet", "  PREP-CHECK FAIL zero_normal_meshes=3\nREBAKE OK\n")
+ok(b.startswith("PREP-CHECK FAIL zero_normal_meshes=3; HOLEPATCH-CHECK FAIL 1 ") and "FLOORNODE" not in b, "BrokenStreet: status finding first, no FLOORNODE item (the OK line does not hold)")
+ok(qf.findings(T, "FR-Coastal") == ["FLOORNODE-CHECK OK 0 of 149 author path nodes without pawn floor"] and bw("FR-Coastal") == "", "Coastal (no patch run, 0 nodes): no finding, empty buildwarn")
+ok(qf.findings(T, "FR-NoSuchMap") == [] and bw("FR-NoSuchMap") == "", "a map without convert statuses (found source): nothing")
+f = qf.findings(T, "FR-Aquarium")
+ok(f[0].startswith("FLOORNODE-CHECK FAIL 1 of 256 author path nodes have no pawn floor: n212.JumpEnd(19912,1307,-116)") and f[1].startswith("HOLEPATCH-CHECK FAIL 4 "), "Aquarium: 1 of 256 + 4 patches")
+
+# a patch status older than the map's QA gate status is from an earlier convert: not counted
+now = time.time()
+open(os.path.join(T, "FR-BrokenStreet_qa.txt"), "w").write("QA-GATE: PASS\n")
+os.utime(os.path.join(T, "FR-BrokenStreet_patchnf.txt"), (now - 5000, now - 5000))
+ok(qf.findings(T, "FR-BrokenStreet") == ["FLOORNODE-CHECK OK 0 of 178 author path nodes without pawn floor"], "stale patch status (older than <Map>_qa.txt) is ignored")
+os.utime(os.path.join(T, "FR-BrokenStreet_qa.txt"), (now - 9000, now - 9000))
+ok(len(qf.findings(T, "FR-BrokenStreet")) == 2, "patch status newer than the QA gate counts")
+
+# the report-only leg's status ("placed 0 patches"): only the floor nodes hold
+open(os.path.join(T, "FR-City_patchnf.txt"), "w").write("no-floor nodes to patch: 18\nHOLEPATCH report-only: 18 no-floor nodes, 0 patched (MAPPORT_HOLEPATCH=1 = old behaviour): (1,2,3)\nplaced 0 patches\ndone\n")
+f = qf.findings(T, "FR-City")
+ok(len(f) == 1 and f[0].startswith("FLOORNODE-CHECK FAIL 18 of 263"), "report-only patch leg: FLOORNODE only")
+
+# patches removed by the removal leg: the patched nodes count as floorless again
+open(os.path.join(T, "FR-Aquarium_holepatch_rm.txt"), "w").write("HOLEPATCH removed=4 saved=True\ndone\n")
+f = qf.findings(T, "FR-Aquarium")
+ok(len(f) == 1 and f[0].startswith("FLOORNODE-CHECK FAIL 5 of 256") and "carried a hole patch" in f[0], "Aquarium after patch removal: FLOORNODE 5 of 256, no HOLEPATCH item")
+open(os.path.join(T, "FR-Aquarium_holepatch_rm.txt"), "w").write("HOLEPATCH removed=0 saved=False\ndone\n")
+f = qf.findings(T, "FR-Aquarium")
+ok(len(f) == 1 and f[0].startswith("FLOORNODE-CHECK FAIL 1 of 256"), "removal leg found no patch in the map: no HOLEPATCH item")
+
+# landscape verdict repeated
+open(os.path.join(T, "FR-Coastal_land.txt"), "w").write("LANDSCAPE-CHECK FAIL 2 of 12 height grids belong to no LandscapeComponent of the dump (placed under the landheights root)\ndone\n")
+ok("LANDSCAPE-CHECK FAIL 2 of 12" in bw("FR-Coastal"), "LANDSCAPE-CHECK FAIL reaches the buildwarn line")
+
+# the checker's acceptance (claims/<Map>/acceptfloornodes): the very sed expression of batch59_check.sh
+src = open(os.path.join(HERE, "batch59_check.sh")).read()
+mo = re.search(r"sed -E '([^']*)'\)\s+# FLOORACCEPT-FILTER", src)
+ok(bool(mo), "batch59_check.sh carries the acceptance filter")
+def accept(line):
+    return subprocess.run(["sed", "-E", mo.group(1)], input=line, capture_output=True, text=True).stdout.strip()
+city = "FLOORNODE-CHECK FAIL 18 of 263 author path nodes have no pawn floor: n700.JumpEnd(-2682,-6606,-350); HOLEPATCH-CHECK FAIL 40 invisible HolePatch colliders in the map stand in for missing ground: (-5445,-6435)"
+ok(accept(city) == "", "acceptance removes the floor findings: nothing left")
+ok(accept("PREP-CHECK FAIL zero_normal_meshes=3; " + city) == "PREP-CHECK FAIL zero_normal_meshes=3", "acceptance keeps another finding in front")
+ok(accept(city + "; NAV-CHECK FAIL on_nav=0/15") == "NAV-CHECK FAIL on_nav=0/15", "acceptance keeps another finding behind")
+ok(accept("FLOOR-CHECK FAIL fall=6 deep=1; BAKE-CHECK FAIL x") == "FLOOR-CHECK FAIL fall=6 deep=1; BAKE-CHECK FAIL x", "FLOOR-CHECK (the client-model guard) is not covered by this acceptance")
+shutil.rmtree(T)
+print("%d failed" % len(fails)); sys.exit(1 if fails else 0)

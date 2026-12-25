@@ -1,7 +1,12 @@
-# Closed-loop collision gate (auto): read the collision-QA oracle's NO-FLOOR node
-# coords and drop a small flat invisible box collider at each (floor = navmesh
-# projection, else node_Z - 90).  Flat+small => no wall.  Engine Cube => reliable
-# box collision, base-pak asset (no closure change).
+# No-floor nodes of the collision QA (convert leg 15.6).  REPORT-ONLY by default (coordinator, 2026-12-25): the leg
+# used to drop an invisible box collider ("HolePatch_N", engine Cube 500 x 500 x 30, hidden, BlockAll) at each of the
+# first 40 no-floor nodes and so hid missing ground (FR-City: pawns stood on two patches over a void where the
+# landscape was missing).  Now it only reports; the map is held by FLOORNODE-CHECK FAIL (qa_findings.py), a map that
+# still carries patches by HOLEPATCH-CHECK FAIL.
+#   MAPPORT_HOLEPATCH unset / 0   report: "HOLEPATCH report-only: n no-floor nodes, 0 patched", nothing loaded or saved
+#   MAPPORT_HOLEPATCH=1           the old behaviour (patch per node; floor = navmesh projection, else node_Z - 90)
+#   MAPPORT_HOLEPATCH=remove      destroy every HolePatch_N actor of the map, save when any was there:
+#                                 "HOLEPATCH removed=k saved=True|False"  (status file <Map>_holepatch_rm.txt)
 import unreal, os, re, math
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
@@ -20,8 +25,20 @@ if CQA and os.path.exists(CQA):
     for line in open(CQA, errors="ignore"):
         mo=re.search(r"NODE-FAIL.*?\((-?\d+),\s*(-?\d+),\s*(-?\d+)\)", line)
         if mo: nodes.append(tuple(int(g) for g in mo.groups()))
+MODE=os.environ.get("MAPPORT_HOLEPATCH","0").strip().lower()
+if MODE=="remove":
+    world=ue.load_map(MAP); EAS=ue.actors(); k=0
+    for a in list(EAS.get_all_level_actors()):
+        try:
+            if a.get_actor_label().startswith("HolePatch_"): EAS.destroy_actor(a); k+=1
+        except Exception: pass
+    ok = ue.save_map(world, MAP) if k else False
+    m("HOLEPATCH removed=%d saved=%s"%(k, ok)); m("done"); raise SystemExit(0)
 m("no-floor nodes to patch: %d"%len(nodes))
 if not nodes: m("nothing to patch"); m("done"); raise SystemExit(0)
+if MODE not in ("1","patch"):
+    m("HOLEPATCH report-only: %d no-floor nodes, 0 patched (MAPPORT_HOLEPATCH=1 = old behaviour): %s"%(len(nodes), " ".join("(%d,%d,%d)"%n for n in nodes[:8])))
+    m("placed 0 patches"); m("done"); raise SystemExit(0)
 world=ue.load_map(MAP)
 NS=unreal.NavigationSystemV1; EAS=ue.actors()
 cube=unreal.load_asset("/Engine/BasicShapes/Cube")

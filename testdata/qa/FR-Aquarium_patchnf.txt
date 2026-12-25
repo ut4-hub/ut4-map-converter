@@ -1,0 +1,8 @@
+no-floor nodes to patch: 4
+patched (19912,1307) floorZ=192
+patched (16353,-3546) floorZ=-348
+patched (16908,-402) floorZ=-340
+patched (16893,-626) floorZ=-348
+placed 4 patches
+map saved ok=True
+done

@@ -8,11 +8,21 @@
 # several runs anyway (a concatenated copy), only what follows the previous "REBAKE OK|INCOMPLETE" line counts.
 # A leg that wants to hold a map prints a line containing  <NAME>-CHECK FAIL  (NAME = capitals, digits, dashes:
 # PREP-CHECK, BAKE-CHECK, ACTOR-CHECK, OVERRIDE-CHECK, ...), T3D-IMPORT FAIL or VOLUME-BODIES FAIL into the status.
+# For a status named <Map>_rebake.status the findings of the convert's QA are added (qa_findings.py, when installed
+# next to this script): FLOORNODE-CHECK FAIL, HOLEPATCH-CHECK FAIL, LANDSCAPE-CHECK FAIL.
 BUILDWARN_RE='[A-Z0-9-]+-CHECK FAIL|T3D-IMPORT FAIL|VOLUME-BODIES FAIL'
 [ $# -ge 1 ] || { echo "usage: buildwarn_lines.sh <status file>..." >&2; exit 2; }
+HERE="$(dirname "$(readlink -f "$0")")"
 for f in "$@"; do
   [ -f "$f" ] || { echo "BUILDWARN-CHECK FAIL no status file $(basename "$f")"; continue; }
   awk '{ if (ended) { n = 0; ended = 0 } buf[++n] = $0 } /^REBAKE (OK|INCOMPLETE)/ { ended = 1 } END { for (i = 1; i <= n; i++) print buf[i] }' "$f" \
     | grep -aE "$BUILDWARN_RE" | sed 's/^[[:space:]]*//'
+  # the convert's own QA (qa_findings.py: FLOORNODE-CHECK, HOLEPATCH-CHECK, LANDSCAPE-CHECK from <Map>_cqa.txt,
+  # _patchnf.txt, _land.txt next to the status): its verdicts are in no rebake status, and a rebake does not repeat
+  # those legs, so they are added here for every build of the map
+  case "$(basename "$f")" in *_rebake.status)
+    if [ -f "$HERE/qa_findings.py" ]; then
+      python3 "$HERE/qa_findings.py" "$(dirname "$f")" "$(basename "$f" _rebake.status)" 2>/dev/null | grep -aE "$BUILDWARN_RE"
+    fi;; esac
 done | awk '!seen[$0]++' | awk 'NR > 1 { printf "; " } { printf "%s", $0 } END { if (NR) print "" }' | cut -c1-"${BUILDWARN_MAX:-600}"
 exit 0

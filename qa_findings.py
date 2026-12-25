@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""qa_findings.py <work dir> <Map>   (pure python, read-only)
+
+The build's own QA as HOLDING findings.  The convert writes its verdicts into per-leg status files that no worker
+reads (<Map>_cqa.txt, <Map>_patchnf.txt, <Map>_land.txt); a rebake does not repeat those legs.  This prints them as
+status lines; buildwarn_lines.sh adds the FAIL ones to the findings of every build (fresh build and rebake alike), so
+they reach claims/<Map>/buildwarn and the map is held.
+
+  FLOORNODE-CHECK FAIL n of N author path nodes have no pawn floor: <name>(x,y,z) ...     (first 3 names)
+      n = nodes_nofloor of the LAST collision QA run (collision_qa.py "ORIGINAL-WALKABLE oracle": the author's
+      UTPathNode / reach-spec points, pawn sweep 150 above to 300 below).  When hole patches were placed and have
+      been removed since (<Map>_holepatch_rm.txt newer than the patch run), the patched nodes count again.
+      Reviewed case: claims/<Map>/acceptfloornodes (first line = reason; applied by batch59_check.sh).
+  FLOORNODE-CHECK OK 0 of N author path nodes without pawn floor
+  HOLEPATCH-CHECK FAIL k invisible HolePatch colliders in the map stand in for missing ground: (x,y) ...
+      patch_nofloor.py's old behaviour (MAPPORT_HOLEPATCH=1), or a map built before the leg became report-only.
+      They go with a re-convert (or patch_nofloor.py MAPPORT_HOLEPATCH=remove); a rebake from lights keeps them.
+  LANDSCAPE-CHECK FAIL ...      import_landscape.py's verdict, repeated
+Nothing is printed for a map without these status files (a found-source map has no convert legs).
+exit 0 always; the lines are the result.
+"""
+import os, re, sys
+
+def last(path, pat):
+    out = None
+    try:
+        for line in open(path, errors="ignore"):
+            if re.search(pat, line):
+                out = line.strip()
+    except OSError:
+        return None
+    return out
+
+def findings(W, M):
+    out = []
+    p = lambda suffix: os.path.join(W, M + suffix)
+    cqa, pnf, rm, land = p("_cqa.txt"), p("_patchnf.txt"), p("_holepatch_rm.txt"), p("_land.txt")
+    # ---- hole patches in the map
+    patched = []; placed = 0
+    if os.path.exists(pnf):
+        lines = [l.strip() for l in open(pnf, errors="ignore")]
+        for l in lines:
+            mo = re.match(r"patched \((-?\d+),\s*(-?\d+)\)", l)
+            if mo: patched.append("(%s,%s)" % mo.groups())
+            mo = re.match(r"placed (\d+) patches", l)
+            if mo: placed = int(mo.group(1))
+    # a status left over from an earlier convert of this map says nothing about the map as it is now: the patch leg
+    # runs after the QA gate (<Map>_qa.txt, leg 15) of its own convert
+    qa = p("_qa.txt")
+    if placed and os.path.exists(qa) and os.path.getmtime(pnf) < os.path.getmtime(qa):
+        placed = 0; patched = []
+    removed = False
+    if placed and os.path.exists(rm) and os.path.getmtime(rm) >= os.path.getmtime(pnf):
+        r = re.match(r"HOLEPATCH removed=(\d+) saved=(\w+)", last(rm, r"^HOLEPATCH removed=\d+") or "")
+        if r and int(r.group(1)) == 0:
+            placed = 0; patched = []           # the removal leg looked: the map holds no patch
+        elif r and r.group(2) == "True":
+            removed = True; placed = int(r.group(1))
+    # ---- author path nodes without pawn floor
+    q = last(cqa, r"^QA-COLLISION:") if os.path.exists(cqa) else None
+    mo = re.search(r"nodes_nofloor=(\d+)/(\d+)", q or "")
+    if mo:
+        n, N = int(mo.group(1)), int(mo.group(2))
+        names = []
+        for line in open(cqa, errors="ignore"):
+            m2 = re.match(r"NODE-FAIL (\S+) \((-?\d+),\s*(-?\d+),\s*(-?\d+)\)", line)
+            if m2: names.append("%s(%s,%s,%s)" % (m2.group(1).replace("UTPathNode_", "n"), m2.group(2), m2.group(3), m2.group(4)))
+        if placed and removed:
+            n += placed; names += ["patched%s" % c for c in patched]
+            tail = " (%d of them carried a hole patch until it was removed; QA not repeated)" % placed
+        else:
+            tail = ""
+        if n > 0:
+            out.append("FLOORNODE-CHECK FAIL %d of %d author path nodes have no pawn floor: %s%s" % (n, N, " ".join(names[:3]), tail))
+        else:
+            out.append("FLOORNODE-CHECK OK 0 of %d author path nodes without pawn floor" % N)
+    elif os.path.exists(cqa):
+        out.append("FLOORNODE-CHECK NA %s_cqa.txt has no QA-COLLISION verdict line" % M)
+    if placed and not removed:
+        out.append("HOLEPATCH-CHECK FAIL %d invisible HolePatch colliders in the map stand in for missing ground: %s" % (placed, " ".join(patched[:2])))
+    # ---- landscape leg
+    l = last(land, r"^LANDSCAPE-CHECK") if os.path.exists(land) else None
+    if l and l.startswith("LANDSCAPE-CHECK FAIL"):
+        out.append(l[:300])
+    return [s.replace(";", ",") for s in out]      # ';' separates findings in claims/<Map>/buildwarn
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        sys.stderr.write("usage: qa_findings.py <work dir> <Map>\n"); sys.exit(2)
+    for s in findings(sys.argv[1], sys.argv[2]):
+        print(s)
