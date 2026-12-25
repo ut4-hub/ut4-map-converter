@@ -146,6 +146,8 @@ if [ $ok = 1 ]; then
     case "$OWNER" in *"$HERE_LINE"*) ;; *) rsh "mkdir -p $RB/claims/'$M'"; rwrite "$RB/claims/$M/owner" "r$MAPPORT_WORKER_ID $(date -u +%FT%TZ) $HERE_LINE"$'\n'; say "owner line rewritten (was: ${OWNER:-none})";; esac
     REMOTE_NOQ=${FINISH_NOQ:-0} remote_pending "$M" "$MS" mapsrc "built; awaiting the client check"
   else
+    # built here although another host's owner line stood: the checker and the repairs must look here now (no "built on" = the batch host)
+    if grep -q "built on" "$B/claims/$M/owner" 2>/dev/null; then echo "w$MAPPORT_WORKER_ID $(date -u +%FT%TZ)" > "$B/claims/$M/owner"; say "owner line rewritten: built on the batch host"; fi
     python3 ut4-map-converter/ready_record.py $M --mapsrc $ROOT/$M --host $BH --hold "built; awaiting the client check" >/dev/null
     bash ut4-map-converter/stage_handoff.sh $M /mnt/ut4-ddc/handoff > $B/logs/$M.handoff.log 2>&1 || true
     mkdir -p $B/claims/$M; { bash $MAPPORT_WORK/buildwarn_lines.sh $ST || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; } > $B/claims/$M/buildwarn
