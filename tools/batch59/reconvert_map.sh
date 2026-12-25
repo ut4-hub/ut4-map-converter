@@ -72,6 +72,10 @@ repair() {          # RECONVERT_MODE=repair, see the head
   MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS="$w/${M}_killz.txt" bash "$w/run_editor.sh" "$w/auto_killz.py" "$w/${M}_killz.log" > /dev/null
   grep -a "^KILLZ-CHECK\|^walkable refs\|^map saved" "$w/${M}_killz.txt"
   grep -aq "^KILLZ-CHECK OK" "$w/${M}_killz.txt" && grep -aq "^map saved ok=True" "$w/${M}_killz.txt" || { echo "REPAIR FAILED: kill height leg"; return 22; }
+  # author materials with a mask as colour (black rocks): rebuilt on the right colour source, no bake needed (FR-Gardens01 in the client, 2026-12-25)
+  if [ "${REPAIR_MAT:-1}" = 1 ] && [ -f "$w/mat_upgrade2.sh" ]; then
+    MAT_IF_COLOUR=1 bash "$w/mat_upgrade2.sh" "$M" "$ROOT" 2>&1 | tail -n 30
+  fi
   # old invisible HolePatch boxes (convert leg 15.6 before 2026-12-25): out, and the floor QA again without them.  One of them closed
   # the top of FR-Crescendo's lift shaft.  Nodes that really have no floor then count in FLOORNODE-CHECK, which holds the map.
   local pn="$w/${M}_patchnf.txt" hr="$w/${M}_holepatch_rm.txt" cq="$w/${M}_cqa.txt"
