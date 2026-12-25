@@ -83,15 +83,19 @@ class UmapDump
                 if (ex is UTexture2D t2) texByName[t2.Name] = t2;
             var bmpCache = new Dictionary<string, SKBitmap>();
             var comps = new List<Dictionary<string, object>>();
-            double[] rootLoc = { 0, 0, 0 }; double[] rootScale = { 100, 100, 100 };
+            // A Landscape root without RelativeScale3D has the CLASS DEFAULT 128,128,256 (ALandscapeProxy's constructor),
+            // not 100,100,100 (FR-City: 12 components ended at x 189 instead of 9009).  This json still carries ONE
+            // root and no rotation: import_landscape.py takes every component's own actor transform from the level
+            // dump (landscape_xform.py) and uses these two only when there is no dump.
+            double[] rootLoc = { 0, 0, 0 }; double[] rootScale = { 128, 128, 256 };
             foreach (var ex in exps)
             {
                 if (ex.ExportType == "SceneComponent" && ex.Name == "RootComponent0" &&
-                    ex.Outer != null && ex.Outer.Name.StartsWith("Landscape"))
+                    ex.Outer != null && (ex.Outer.ExportType.StartsWith("Landscape") || ex.Outer.Name.StartsWith("Landscape")))
                 {
                     var rl = ex.GetOrDefault<CUE4Parse.UE4.Objects.Core.Math.FVector>("RelativeLocation");
                     var rs = ex.GetOrDefault<CUE4Parse.UE4.Objects.Core.Math.FVector>("RelativeScale3D",
-                        new CUE4Parse.UE4.Objects.Core.Math.FVector(100, 100, 100));
+                        new CUE4Parse.UE4.Objects.Core.Math.FVector(128, 128, 256));
                     rootLoc = new double[] { rl.X, rl.Y, rl.Z };
                     rootScale = new double[] { rs.X, rs.Y, rs.Z };
                 }
