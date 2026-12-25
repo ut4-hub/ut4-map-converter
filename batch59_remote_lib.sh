@@ -28,6 +28,6 @@ remote_pending() {
   bash "$HERE_/stage_handoff.sh" "$M" "${MAPPORT_HANDOFF:-/mnt/ut4-ddc/handoff}" > "$MAPPORT_WORK/batch59/logs/$M.handoff.log" 2>&1 || true
   rcopy -t "$MAPPORT_WORK/batch59/logs/$M.handoff.log" "$BH:$RB/logs/" || true
   rsh "mkdir -p $RB/claims/'$M'"
-  rwrite "$RB/claims/$M/buildwarn" "$(grep -aE "PREP-CHECK FAIL|BAKE-CHECK FAIL" "$MAPPORT_WORK/${M}_rebake.status" | tail -1 | sed 's/^ *//')"
+  rwrite "$RB/claims/$M/buildwarn" "$(bash "$MAPPORT_WORK/buildwarn_lines.sh" "$MAPPORT_WORK/${M}_rebake.status" || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run")"
   [ "${REMOTE_NOQ:-0}" = 1 ] || rsh ": > $RB/checkq/'$M'"
 }

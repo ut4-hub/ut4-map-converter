@@ -87,6 +87,15 @@ if { has cook || has pak; } && ! has bake && [ "${MAPPORT_ALLOW_NOBAKE:-0}" != 1
 fi
 [ -n "$LVL" ] && echo "$(date -u +%FT%TZ) steps=$LVL" > "$NEEDSBAKE"
 
+# A run without the lights step after a fresh convert: the convert's own faithful restore (convert_map.sh 12.8) was
+# the last T3D import into this level, and its guard lines are in no status a worker reads.  Repeat them here so that
+# a FAIL holds the map; not when a later lights run has replaced them (its lines were that run's).
+FC="$W/${MAP}_faithful.txt"
+if ! has lights && [ -f "$FC" ] && { [ ! -f "$W/${MAP}_faithful_lights.txt" ] || [ "$FC" -nt "$W/${MAP}_faithful_lights.txt" ]; } && grep -aq '^T3D-IMPORT\|^ACTOR-CHECK' "$FC"; then
+  say "=== convert's faithful restore (no lights step in this run)"
+  grep -a '^T3D-IMPORT\|^ACTOR-CHECK' "$FC" | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"
+fi
+
 if has lights; then
   say "=== [1/7] restore source lights (faithful_restore, lights on)"
   grep -q '"ClassPath"' "$MAPPORT_JSON" 2>/dev/null || { say "FATAL: $MAPPORT_JSON has no ClassPath (re-run the dump leg with the v4 dumper)"; exit 3; }

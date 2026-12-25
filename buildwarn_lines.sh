@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# buildwarn_lines.sh <Map>_rebake.status [more status files]
+# THE one place that says which build-time findings hold a map.  Prints, on one line, every finding of the LAST rebake
+# run in the status file(s): all matching lines (not only the last one), leading blanks removed, duplicates dropped,
+# joined with "; ", cut at BUILDWARN_MAX characters (default 600).  Nothing printed = no finding.  The workers and
+# finish scripts write that line into claims/<Map>/buildwarn; batch59_check.sh turns a non-empty buildwarn into
+# "pending".  rebake.sh truncates its status at every start, so the file normally IS the last run; if a file holds
+# several runs anyway (a concatenated copy), only what follows the previous "REBAKE OK|INCOMPLETE" line counts.
+# A leg that wants to hold a map prints a line containing  <NAME>-CHECK FAIL  (NAME = capitals, digits, dashes:
+# PREP-CHECK, BAKE-CHECK, ACTOR-CHECK, OVERRIDE-CHECK, ...), T3D-IMPORT FAIL or VOLUME-BODIES FAIL into the status.
+BUILDWARN_RE='[A-Z0-9-]+-CHECK FAIL|T3D-IMPORT FAIL|VOLUME-BODIES FAIL'
+[ $# -ge 1 ] || { echo "usage: buildwarn_lines.sh <status file>..." >&2; exit 2; }
+for f in "$@"; do
+  [ -f "$f" ] || { echo "BUILDWARN-CHECK FAIL no status file $(basename "$f")"; continue; }
+  awk '{ if (ended) { n = 0; ended = 0 } buf[++n] = $0 } /^REBAKE (OK|INCOMPLETE)/ { ended = 1 } END { for (i = 1; i <= n; i++) print buf[i] }' "$f" \
+    | grep -aE "$BUILDWARN_RE" | sed 's/^[[:space:]]*//'
+done | awk '!seen[$0]++' | awk 'NR > 1 { printf "; " } { printf "%s", $0 } END { if (NR) print "" }' | cut -c1-"${BUILDWARN_MAX:-600}"
+exit 0

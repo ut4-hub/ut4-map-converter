@@ -27,7 +27,7 @@ if [ "$lit" = OK ] && [ "$cook" = OK ] && [ "$pak" = OK ] && [ -s $P ] && [ -s $
   fi
   python3 ut4-map-converter/ready_record.py $M --mapsrc $ROOT/$M --host pick@192.168.69.3 --hold "built; awaiting the client check" >/dev/null
   bash ut4-map-converter/stage_handoff.sh $M /mnt/ut4-ddc/handoff > $B/logs/$M.handoff.log 2>&1 || true
-  mkdir -p $B/claims/$M; grep -aE "PREP-CHECK FAIL|BAKE-CHECK FAIL" $ST | tail -1 | sed 's/^ *//' > $B/claims/$M/buildwarn
+  mkdir -p $B/claims/$M; { bash $MAPPORT_WORK/buildwarn_lines.sh $ST || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; } > $B/claims/$M/buildwarn
   [ "${FINISH_NOQ:-0}" = 1 ] || : > $B/checkq/$M
   say "RECONVERT OK $M rc=$rc secs=$(( $(date +%s)-t0 ))"
 else

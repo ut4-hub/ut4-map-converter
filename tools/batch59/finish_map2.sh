@@ -10,6 +10,6 @@ P=$MAPPORT_RECOVERED/$M/paks/$M-Recovered-LinuxNoEditor.pak; [ "${FINISH_PLAIN:-
 if [ $rc = 0 ] && [ -s $P ] && [ -s $MAPPORT_RECOVERED/$M/viewpoints.json ]; then
   python3 ut4-map-converter/ready_record.py $M --mapsrc ${FINISH_MAPSRC:-$PWD/mapsrc-out/$M} --origin ${FINISH_ORIGIN:-mapsrc} --host pick@192.168.69.3 --hold "${FINISH_HOLD:-built; awaiting the client check}" >/dev/null
   bash ut4-map-converter/stage_handoff.sh $M /mnt/ut4-ddc/handoff > $B/logs/$M.handoff.log 2>&1 || true
-  mkdir -p $B/claims/$M; { grep -aE "PREP-CHECK FAIL|BAKE-CHECK FAIL" $ST 2>/dev/null | tail -1 | sed "s/^[^:]*: *//"; } > $B/claims/$M/buildwarn
+  mkdir -p $B/claims/$M; { bash $MAPPORT_WORK/buildwarn_lines.sh $ST || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; } > $B/claims/$M/buildwarn
   [ "${FINISH_NOQ:-0}" = 1 ] || : > $B/checkq/$M; echo "FINISH OK $M" >> $O/finish_$M.log
 else echo "FINISH FAILED $M rc=$rc" >> $O/finish_$M.log; fi
