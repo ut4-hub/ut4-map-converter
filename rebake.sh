@@ -40,6 +40,9 @@ set -uo pipefail
 . "$(dirname "$(readlink -f "$0")")/mapport_env.sh"
 MAP="${1:?usage: rebake.sh <MapName> [platforms]}"
 PLATFORMS="${2:-Linux}"
+# Names go into commandlet switches, find patterns and container names.  "+" is handled below; anything else outside this
+# set (spaces, brackets, parentheses, umlauts) needs an alias directory name, as the extraction makes (<Map>__utccN).
+case "$MAP" in *[!A-Za-z0-9_.+-]*) echo "FATAL: map name '$MAP' has a character the build cannot pass on: build it under an alias" >&2; exit 2;; esac
 W=$MAPPORT_WORK
 QUALITY="${MAPPORT_LM_QUALITY:-Medium}"
 STEPS=",${MAPPORT_REBAKE_STEPS:-lights,prep,bake,nav,closure,cook,pak},"
@@ -223,13 +226,18 @@ if has bake; then
   if [ -f "$W/bake_watchdog.sh" ]; then
     bash "$W/bake_watchdog.sh" "$BAKE_CT" "$W/${MAP}_lightmass.log" "$W/${MAP}_bakestall.txt" $$ 9>&- >/dev/null 2>&1 & WD=$!
   fi
+  # ResavePackages splits -MAP= at "+" (FR-Heist+ baked and OVERWROTE the stock map FR-Heist); -PACKAGE= is taken whole.
+  BAKE_MAP_ARG="-MAP=$MAP"; case "$MAP" in *+*) BAKE_MAP_ARG="-PACKAGE=$PKG";; esac
   MAPPORT_DOCKER_NET="$BAKE_NET" MAPPORT_DOCKER_ARGS="$GPU_ARGS --dns 127.0.0.1" mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" \
     ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
     -run=ResavePackages -buildlighting -buildreflectioncaptures -AllowCommandletRendering -RenderOffscreen \
-    -Quality="$QUALITY" -MAP="$MAP" -Messaging -UDPMESSAGING_TRANSPORT_UNICAST=127.0.0.1:16665 \
+    -Quality="$QUALITY" "$BAKE_MAP_ARG" -Messaging -UDPMESSAGING_TRANSPORT_UNICAST=127.0.0.1:16665 \
     -unattended -onethread -stdout -NoLogTimes -filemapcachesize=0 $RHI_ARGS $MAPPORT_DDC_ARGS $MAPPORT_COLLISION_ARGS > "$W/${MAP}_lightmass.log" 2>&1
   rc=$?; [ -n "${MAPPORT_BAKE_LOCK:-}" ] && { flock -u 9; exec 9>&-; }
   [ -n "$WD" ] && { kill "$WD" 2>/dev/null; wait "$WD" 2>/dev/null; }
+  # the commandlet must have resaved THIS map and no other one
+  other=$(grep -aoE "Resaving package \[[^]]*" "$W/${MAP}_lightmass.log" | sed 's/.*\[//' | grep -vF "/RecoveredMaps/$MAP.umap" | head -1)
+  [ -n "$other" ] && say "  BAKE-CHECK FAIL the bake resaved another package: $other (restore it from a clean copy)"
   [ -s "$W/${MAP}_bakestall.txt" ] && say "  BAKE-CHECK FAIL bake stopped by the watchdog: $(head -1 "$W/${MAP}_bakestall.txt")"
   : 
   lm=$(grep -aE "Lightmass on .*total" "$W/${MAP}_lightmass.log" | tail -1 | cut -c1-200)
@@ -371,10 +379,13 @@ for PLAT in ${PLATFORMS//,/ }; do
     rm -rf "$COOKDIR"; mkdir -p "$COOKDIR"
     # MAPPORT_COOK_GPU=none (default: unset = as before): the cook container does not get the render node even when the
     # bake does (hosts where the GPU is lent for the bake leg only; the cook needs no RHI)
+    # the cook splits -Map= / -Package= at "+": such a name goes in through a list file (one package per line)
+    COOK_MAP_ARG="-Map=$PKG"
+    case "$MAP" in *+*) echo "$PKG" > "$W/${MAP}_cookmap.lst"; COOK_MAP_ARG="-PackageListFile=$W/${MAP}_cookmap.lst";; esac
     COOK_GPU_ARGS="$GPU_ARGS"; [ "${MAPPORT_COOK_GPU:-}" = none ] && COOK_GPU_ARGS=""
     MAPPORT_DOCKER_ARGS="$COOK_GPU_ARGS" mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" \
       ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
-      -run=Cook -Map="$PKG" -TargetPlatform="$PLAT" -unversioned -noiostore -OutputDir="$COOKDIR" \
+      -run=Cook "$COOK_MAP_ARG" -TargetPlatform="$PLAT" -unversioned -noiostore -OutputDir="$COOKDIR" \
       -IgnoreCookErrors -unattended -stdout -NoLogTimes \
       "-ini:Engine:[CookSettings]:MemoryMaxUsedPhysical=${MAPPORT_COOK_MAXMB:-4500}" \
       "-ini:Engine:[CookSettings]:MemoryMinFreePhysical=${MAPPORT_COOK_MINFREEMB:-1800}" \
