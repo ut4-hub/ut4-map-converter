@@ -5,6 +5,12 @@ spec = json.load(open(sys.argv[1])); dig = open(sys.argv[2], errors="replace").r
 # by frame, not by label: entry i belongs to the i-th teleport, up to the next one
 F = [int(x) for x in re.findall(r"(?m)^== frame (\d+) teleport", dig)] + [10 ** 9]
 POSE = [(int(m[1]), m[0]) for m in re.finditer(r"(?m)^\s+f(\d+)\s+pose=.*$", dig)]
+# a sample without a pawn is a lost log line when the SAME pawn (its object number) is there again later (FR-CastleTest03 f3570/f4004)
+ids = [(f, (re.search(r"_C_(\d+)=\d", l) or [None, None])[1]) for f, l in POSE]
+def lost_line(f):
+    a = [i for g, i in ids if g < f and i][-1:]; b = [i for g, i in ids if g > f and i][:1]
+    return bool(a) and a == b
+POSE = [(f, l) for f, l in POSE if not ("NO-UTCharacter" in l and lost_line(f))]
 secs = ["\n".join(l for f, l in POSE if F[i] <= f < F[i + 1]) if i + 1 < len(F) else "" for i in range(len(spec))]
 died = 0
 for i, e in enumerate(spec):
