@@ -1,0 +1,277 @@
+"""restore_bp_actors.py -- level actors of map-local Blueprint classes that do not exist in the editor tree.
+
+A community map's own Blueprints (jump pad / door / shield variants, bridges assembled from hundreds of mesh
+components, buttons, pickups ...) are cooked BlueprintGeneratedClass packages: the editor cannot load them, so
+faithful_restore logs their actors as "unresolved classes" and nothing builds them.  This leg does, from the map
+dump plus the class package dumps (mapsrc bundle/other, or <Map>-bpdump from the source pak) - see bp_templates.py:
+every component is resolved to full properties (class template + instance delta) and the actor is imported as
+T3D (the faithful leg's path) as an actor of a class that DOES exist, chosen per class in this order:
+
+  twin      a stock Blueprint the map-local class is a variant of: same native ancestor (or the same stock
+            parent), and its name is the head of the map-local name (BP_Generic_Button -> BP_Generic_Button_3xvolume)
+            or, under a gameplay native class, contained in it (BaseJumpPad -> JumpPad1color under UTJumpPad).
+            The stock class brings the gameplay (launch, door, lift, pickup); the map-local class defaults and the
+            instance values are written on top, and components the twin lacks are added.
+  ancestor  the stock Blueprint parent when the map-local class derives from one (BP_TeamDeco_C ...).
+  native    the native parent when it is a placeable gameplay class (UTJumpPad, UTLift, UTPickupHealth, UTHat ...):
+            native behaviour, the Blueprint's components added as instance components.
+  actor     a plain Actor carrying the Blueprint's components at their source transforms, with the source
+            collision and visibility.  Graph logic (timelines, triggers) is lost: the actor rests at its authored
+            pose.  Classes with a timeline are named in the status (`timeline=True`): somebody has to look at
+            whether a resting door or bridge is right.
+
+Idempotent: an actor whose label is the source name is left alone.  Record for the audit census:
+<Map>-bpactors.json {"built": {source name: {class, as, kind, mesh_expected, mesh_built, timeline}}, "missing": [...]}.
+
+env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_STATUS, MAPPORT_BPCLASS_DIRS (':'-separated dump dirs),
+MAPPORT_BASEPAK_LIST, MAPPORT_BPACTORS_JSON (record), MAPPORT_BPACTORS_T3D, MAPPORT_BPACTORS_SKIP (class leaf
+names, comma separated), MAPPORT_BPACTORS_NOTWIN=1 (never substitute a twin), MAPPORT_BPACTORS_DRY=1 (no import).
+"""
+import os, json, re, sys
+import unreal
+_f = globals().get("__file__") or ""
+for _p in (os.path.dirname(os.path.abspath(_f)) if _f else "", os.environ.get("MAPPORT_WORK", "")):
+    if _p and _p not in sys.path: sys.path.append(_p)
+import ue_compat as ue
+import bp_templates as bt
+import xform_chain as xc
+
+PKG = os.environ["MAPPORT_OUTPKG"]
+JSON_IN = os.environ["MAPPORT_JSON"]
+SF = os.environ.get("MAPPORT_STATUS", "/tmp/restore_bp_actors.txt")
+DIRS = [d for d in os.environ.get("MAPPORT_BPCLASS_DIRS", "").split(":") if d and os.path.isdir(d)]
+BASEPAK = os.environ.get("MAPPORT_BASEPAK_LIST", "")
+MAPN = PKG.rsplit("/", 1)[-1]
+REC = os.environ.get("MAPPORT_BPACTORS_JSON", os.path.join(os.path.dirname(SF), MAPN + "-bpactors.json"))
+T3D = os.environ.get("MAPPORT_BPACTORS_T3D", os.path.join(os.path.dirname(SF), MAPN + "-bpactors.t3d"))
+SKIP = set(x for x in os.environ.get("MAPPORT_BPACTORS_SKIP", "").split(",") if x)
+NOTWIN = os.environ.get("MAPPORT_BPACTORS_NOTWIN", "0") == "1"
+DRY = os.environ.get("MAPPORT_BPACTORS_DRY", "0") == "1"
+open(SF, "w").close()
+def m(s):
+    with open(SF, "a") as fh: fh.write(str(s) + "\n")
+    unreal.log("BPACTORS: " + str(s))
+
+def main():
+    exports = json.load(open(JSON_IN, encoding="utf-8"))
+    cd = bt.ClassDumps(DIRS)
+    m("class dumps: %d classes from %s" % (len(cd.by_path), DIRS))
+    _ex = {}
+    def asset_ok(p):
+        pkg = p.split(".", 1)[0]
+        if pkg.startswith("/Script/"): return True
+        if pkg not in _ex:
+            try: r = bool(ue.asset_exists(pkg))
+            except Exception: r = False
+            if not r and not pkg.startswith("/Game/"):
+                try: r = unreal.load_asset(pkg) is not None
+                except Exception: r = False
+            _ex[pkg] = r
+        return _ex[pkg]
+    _cls = {}
+    def load_cls(cp):
+        if cp not in _cls:
+            c = None
+            try:
+                if cp.startswith("/Script/"): c = ue.load_class(cp)
+                elif asset_ok(cp): c = unreal.load_class(None, cp)
+            except Exception:
+                c = None
+            _cls[cp] = c
+        return _cls[cp]
+    def wanted(cp):
+        return cd.get(cp) is not None and bt.leaf(cp) not in SKIP and load_cls(cp) is None
+    plan = bt.plan_actors(exports, cd, wanted)
+    world = ue.load_map(PKG)
+    if not world:
+        m("FATAL: cannot load " + PKG); return
+    eas = ue.actors()
+    def labels():
+        out = {}
+        for a in eas.get_all_level_actors():
+            try: out.setdefault(a.get_actor_label(), a)
+            except Exception: pass
+        return out
+    live = labels()
+    todo = [a for a in plan if a["name"] not in live]
+    m("source actors of map-local Blueprint classes: %d (already in the map: %d)" % (len(plan), len(plan) - len(todo)))
+
+    # stock Blueprint index (basename -> package), as import_gameplay reads it
+    pak = {}
+    if BASEPAK and os.path.exists(BASEPAK):
+        for line in open(BASEPAK, encoding="utf-8", errors="replace"):
+            line = line.strip()
+            if line.endswith(".uasset") and line.startswith("UnrealTournament/Content/"):
+                pak.setdefault(line.rsplit("/", 1)[1][:-7], []).append("/Game/" + line[len("UnrealTournament/Content/"):-7])
+    def is_child(c, base):
+        try: return bool(unreal.MathLibrary.class_is_child_of(c, base))
+        except Exception: return False
+    actor_cls = ue.load_class("/Script/Engine.Actor")
+
+    def probe(cls):
+        try:
+            p = eas.spawn_actor_from_class(cls, unreal.Vector(0, 0, -900000.0), unreal.Rotator(0, 0, 0))
+        except Exception as ex:
+            return None, None, repr(ex)[:160]
+        if not p:
+            return None, None, "spawn returned None"
+        try:
+            names = set(c.get_name() for c in p.get_components_by_class(unreal.ActorComponent))
+            rc = p.get_editor_property("root_component")
+            return names, (rc.get_name() if rc else None), None
+        finally:
+            eas.destroy_actor(p)
+
+    choice = {}
+    def choose(a):
+        cp = a["class"]
+        if cp in choice:
+            return choice[cp]
+        end = a["chain"][-1]
+        end_cls = load_cls(end) if end != cp else None
+        base = bt.leaf(cp)[:-2] if bt.leaf(cp).endswith("_C") else bt.leaf(cp)
+        res = None
+        native_gameplay = end.startswith("/Script/") and end_cls is not None and end != "/Script/Engine.Actor"
+        if not NOTWIN and end_cls is not None:
+            cands = []
+            for b, pkgs in pak.items():
+                core = re.sub(r"^(Base|BP_)", "", b)
+                head = len(b) >= 8 and base.startswith(b) and base != b
+                inside = native_gameplay and len(core) >= 6 and core.lower() in base.lower()
+                if head or inside:
+                    cands.append((len(b), b, sorted(pkgs, key=lambda p: ("/Blueprints/" not in p, len(p)))[0]))
+            for _n, b, pkgp in sorted(cands, reverse=True):
+                tp = "%s.%s_C" % (pkgp, b)
+                if tp == end:
+                    continue
+                tc = load_cls(tp)
+                if tc is None or not is_child(tc, actor_cls) or not is_child(tc, end_cls):
+                    continue
+                names, root, err = probe(tc)
+                if names is None:
+                    m("twin %s for %s not spawnable: %s" % (tp, cp, err)); continue
+                res = ("twin", tp, names, root); break
+        if res is None and end_cls is not None and end != "/Script/Engine.Actor":
+            names, root, err = probe(end_cls)
+            if names is not None:
+                res = ("native" if end.startswith("/Script/") else "ancestor", end, names, root)
+            else:
+                m("parent %s of %s not spawnable: %s" % (end, cp, err))
+        if res is None:
+            res = ("actor", "/Script/Engine.Actor", set(), None)
+        choice[cp] = res
+        return res
+
+    blocks, expect, stats = [], {}, {}
+    PAYLOAD = ("MeshComponent", "ParticleSystemComponent", "TextRenderComponent", "DecalComponent", "AudioComponent")
+    nojunk = 0
+    for a in todo:
+        kind, sp, names, root = choose(a)
+        if kind == "actor" and not any(any(h in bt.leaf(c["class"]) for h in PAYLOAD) for c in a["comps"]):
+            nojunk += 1                 # pure logic (a trigger box and a graph): a plain actor would stand in for nothing
+            continue
+        try:
+            t, exp = bt.actor_t3d(a, sp, names, root, asset_ok, with_actor_props=True, stats=stats)
+        except Exception as ex:
+            m("t3d fail %s %r" % (a["name"], ex)); continue
+        blocks.append(t); expect[a["name"]] = exp
+    if nojunk:
+        m("not built (logic only, nothing to show or hear without the graph): %d actors" % nojunk)
+    for k in sorted(k for k in stats if k != "mesh_missing"):
+        m("t3d %s=%d" % (k, stats[k]))
+    for x in stats.get("mesh_missing", [])[:40]:
+        m("MESH-ASSET-MISSING %s" % x)
+    if blocks and not DRY:
+        # a named map: without a name the level factory takes the first actor's name as the map name and cuts
+        # into the first "Begin Actor" line (the first actor of the import is dropped); see faithful_restore.
+        text, moved = ue.fix_t3d_classes("Begin Map Name=MapportBpActorsT3D\n   Begin Level\n" + "\n".join(blocks) + "\n   End Level\nBegin Surface\nEnd Surface\nEnd Map\n")
+        with open(T3D, "w") as fh: fh.write(text)
+        n0 = len(live)
+        unreal.SystemLibrary.execute_console_command(world, "MAP IMPORTADD FILE=" + T3D)
+        ok = ue.save_map(world, PKG)
+        world = ue.load_map(PKG)
+        live = labels()
+        m("imported: labels %d -> %d (save=%s)" % (n0, len(live), ok))
+        # source world transform (the text import leaves an actor whose root was attached to another actor at
+        # its parent-relative numbers; and a root that was renamed onto the class's own root is checked here)
+        nfix = 0
+        for a in todo:
+            la = live.get(a["name"])
+            rc = next((c for c in a["comps"] if c["name"] == a.get("root")), None)
+            if la is None or rc is None:
+                continue
+            wl, wr, ws = rc["world"]["loc"], rc["world"]["rot"], rc["world"]["scale"]
+            l = la.get_actor_location()
+            r = la.get_actor_rotation()
+            s = la.get_actor_scale3d()
+            q1, q2 = xc.quat_of(wr), xc.quat_of((r.pitch, r.yaw, r.roll))
+            if abs(l.x - wl[0]) + abs(l.y - wl[1]) + abs(l.z - wl[2]) > 0.5 or abs(abs(sum(x * y for x, y in zip(q1, q2))) - 1.0) > 1e-6 \
+               or abs(s.x - ws[0]) + abs(s.y - ws[1]) + abs(s.z - ws[2]) > 1e-3:
+                la.set_actor_transform(unreal.Transform(unreal.Vector(*wl), unreal.Rotator(roll=wr[2], pitch=wr[0], yaw=wr[1]),
+                                                        unreal.Vector(*ws)), False, True)
+                nfix += 1
+        # the save right after MAP IMPORTADD can return False although the package is written (the import renames
+        # the map package for its duration); this second save, on the reloaded world, is the one that counts
+        ok2 = ue.save_map(world, PKG)
+        m("root transforms set from the source world transform: %d (save after reload=%s)" % (nfix, ok2))
+        if not ok2:
+            m("FATAL: the map could not be saved after the import")
+            return
+
+    # what is in the map now, per planned actor
+    rec = {"built": {}, "missing": [], "classes": {}}
+    per = {}
+    for a in plan:
+        la = live.get(a["name"])
+        kind, sp = (choice.get(a["class"]) or ("existing", None))[:2]
+        st = per.setdefault(a["class"], {"n": 0, "built": 0, "exp": 0, "got": 0, "kind": kind, "as": sp, "timeline": a["timeline"], "off": 0.0})
+        st["n"] += 1
+        want = sum(1 for c in a["comps"] if c.get("mesh") and c["method"] != "UserConstructionScript")
+        if la is None:
+            rec["missing"].append({"name": a["name"], "class": a["class"], "mesh_expected": want})
+            st["exp"] += want
+            continue
+        got, worst = 0, 0.0
+        src = dict((bt.safe_name(c["name"]), c) for c in a["comps"])
+        src.update(dict((c["name"], c) for c in a["comps"]))
+        try:
+            for c in la.get_components_by_class(unreal.SceneComponent):
+                has = False
+                if isinstance(c, unreal.StaticMeshComponent):
+                    has = c.get_editor_property("static_mesh") is not None
+                elif isinstance(c, unreal.SkeletalMeshComponent):
+                    try: has = c.get_skeletal_mesh_asset() is not None
+                    except Exception: has = c.get_editor_property("skeletal_mesh") is not None
+                if not has:
+                    continue
+                got += 1
+                sc = src.get(c.get_name())
+                if sc is not None:
+                    w = c.get_world_location()
+                    worst = max(worst, abs(w.x - sc["world"]["loc"][0]) + abs(w.y - sc["world"]["loc"][1]) + abs(w.z - sc["world"]["loc"][2]))
+        except Exception as ex:
+            m("verify fail %s %r" % (a["name"], ex))
+        if worst > 5.0:
+            got = min(got, max(0, want - 1))      # a mesh that is not where the source has it does not count as built
+        rec["built"][a["name"]] = {"class": a["class"], "as": la.get_class().get_path_name(), "kind": kind,
+                                   "mesh_expected": want, "mesh_built": got, "timeline": a["timeline"], "max_offset": round(worst, 2)}
+        st["built"] += 1; st["exp"] += want; st["got"] += got; st["off"] = max(st["off"], worst)
+        if kind == "existing":
+            st["as"] = la.get_class().get_path_name()
+    short = 0
+    for cp, st in per.items():
+        bad = st["built"] < st["n"] or st["got"] < st["exp"] or st["off"] > 5.0
+        short += 1 if bad else 0
+        rec["classes"][cp] = st
+        m("BP-ACTOR %s %s x%d built=%d as=%s kind=%s meshes=%d/%d max_offset=%.1f timeline=%s" % (
+            "SHORT" if bad else "ok", cp, st["n"], st["built"], st["as"], st["kind"], st["got"], st["exp"], st["off"], st["timeline"]))
+    json.dump(rec, open(REC, "w"), indent=1)
+    m("BP-ACTORS %s classes=%d actors=%d built=%d missing=%d classes_short=%d record=%s" % (
+        "FAIL" if (rec["missing"] or short) else "OK", len(per), len(plan), len(rec["built"]), len(rec["missing"]), short, REC))
+    m("done")
+
+try:
+    main()
+except Exception as ex:
+    import traceback
+    m("FATAL %r\n%s" % (ex, traceback.format_exc()))
