@@ -420,8 +420,35 @@ BrokenStreet, Face2 CTF decision).
   `verify59-n3/coord5-keep-crash/` and node2 `verify59/coord5/keep-crash/`.
 - **Maps without BSP** (FR-MoonPatrol, FR-Kingscoast01, FR-Flux_UT4 failed "bsp-textured leg"): c90a678 lets an empty level model
   with 0 ModelComponents through (`BSP-NONE`); with ModelComponents it still fails. Installed on 3 hosts; re-converts queued on node3.
-- **FR-Heist+:** OPEN. ResavePackages and Cook split `-MAP=` at "+", so bake and cook look for FR-Heist. The bake could use
-  `-PACKAGE=` (not split), the cook `-PackageListFile=`; rebake.sh not changed yet.
+- **"+" in a map name (FR-Heist+, the only one):** ResavePackages and Cook split `-MAP=` at "+". The bake loaded and OVERWROTE the
+  stock map `RestrictedAssets/Maps/WIP/FR-Heist` + BuiltData in node3's content (restored from node2's copy, md5 equal; overwritten
+  files in `takeover/coord5/stock-heist-overwritten/`). 94fdfa9 (3 hosts): bake `-PACKAGE=`, cook `-PackageListFile=`, a bake that
+  resaved another package = `BAKE-CHECK FAIL`, any other special character in a name is refused (use an alias). 148 other bake logs
+  clean. Real-build proof: FR-Heist+ queued node3 slot 2. NOT checked: "+" in the GitHub asset name / the game's download URL.
+- **Mass lists:** 11 names in 2_ctf/3_dm have no mapsrc-out folder and would be skipped silently (CTF-Bloxeh, CTF-HillVille,
+  CTF-NovemberCE-Xaer0, "CTF-Utulek-WindowsNoEditor (1)", DM-Deep-03g, DM-Devolve-Elite, DM-FUUnreal, DM-Grendelkeep,
+  DM-Intercept-Elite, DM-Mythic, DM-Spiritmonger8): node1 has them as `<Map>__utccN`, mostly two versions. The public names are the
+  main session's decision (asked 17:25Z); fix the lists after it.
+- **nixtop had old legs** (no killz_rule/landscape_xform/blitz_objectives/qa_findings; old auto_killz, import_landscape, fix_blitz_bases,
+  patch_nofloor, buildwarn_lines, stage_handoff, reconvert_map): brought to node3's exact versions 17:20Z. After EVERY install compare
+  the md5 of all legs on the three hosts. Rebuild its maps: Ruination-Beta002, Sprint, Theatre (published; objectives, starts, pickups
+  above KillZ, no pull), Station, Meltup (hold: flag bases), NecrisLohBeta (building across the change), Schwanstein (cook rc=135).
+- **Blueprint-actor leg INSTALLED 17:15Z on 3 hosts** (5eed03b: xform_chain, bp_templates, restore_bp_actors, audit_census, convert_map
+  step 12.9). Proof: Chill_V2 11 bridges 1210/1210 meshes, pawns stand on 6 (run bpp-3); Aycombohon 60/60 actors, pawn stands at the
+  delivery point (bpp-4); CWLv9d 45/45 meshes (editor only). Not yet run inside a full build: read the first `<Map>_bpactors.txt`.
+  Rebuild: Aycombohon, Chill_V2, ChocolateFactory, CYA, Chopse, City, Cliffhanger, CWLv9d, Diofra; attach fix: DormantCoast.
+  Chill_V2's client needs more than 12 GB (killed at map load; 26 GB was enough for the samples, killed at the end).
+- **finish_map2 / finish_map_remote (5eed03b):** a build stopped in its bake has no viewpoints.json; the finish then said FAILED rc=0 and
+  handed nothing over. They generate it now. MeltDown_wip2 and pdv handed over by hand 17:18Z.
+- **"attackers never leave their start"** (Megapheus-v01, HornWood04, Fallen-v14, City; FaceClassic-v04 at times): the attackers stand at
+  their own locked BP_TeamDoor, which opens on the flag pickup; the flag is inside their room. Likely the bot code: weapon first
+  (`UTAsymCTFSquadAI::CheckSquadObjectives`), and `UTReachSpec_Team` ignores `bIsLocked`. Observed: positions, door states, goals.
+  Inferred: the code path, and that a human is not stuck (no team-0 pawn probe yet).
+- **Stair-rule losses, exact** (`floor3/sr`, node2 `floor3/srx`, triangles): CastleTest03 377, Gardens03 590, Gardens01 544, HornWood05 226,
+  Ashes01 133, Aquarium 24, Grim 8, Lucalis 6. Client drops: Grim solid at all four spots (one 100 uu lower on the rock mesh).
+  Never teleport the probe pawn into a closed team door or an enemy team-safe volume: it dies there, which says nothing about the floor.
+- **FR-CelticCavesV14** rebuilt: check PASS, KillZ rule=source, pawn stands at the delivery point (run f5-cc1); bot match on node3
+  (`verify59-n3/c5match/match.sh`), then release the hold and ask main to restore it.
 - **Objective passes read** (`navobjpass/navpass.tsv` node2, `objpass/navpass.tsv` node3; the .out files are empty by
   design): 50 REPAIRED, 13 SKIP-OK, NAVFAIL FR-CWLv9d (0/18, open) and FR-D-Day-v3 (old build, fixed since). node2's
   floor-guard job did nothing: its `job_floor.sh` ignores FLOOR_PY (node3's copy knows it); put the script there as
