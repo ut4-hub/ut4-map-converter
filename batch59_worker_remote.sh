@@ -43,9 +43,12 @@ while read -r M <&3; do
   stopped && { echo "BATCH_STOP seen"; break; }
   grep -qxF -- "$M" "$MAPPORT_DATA/batch59_skip.txt" 2>/dev/null && continue
   preflight || { echo "BATCH_STOP seen while the preflight failed"; break; }
+  # MAPPORT_MAX_BUNDLE_MB=<n> (default: unset = no limit): a host with a small memory cap does not claim a map whose
+  # mapsrc bundle on the batch host is larger than n MiB (or has no bundle: size unknown); the map stays in the queue
+  SZ=""; [ -n "${MAPPORT_MAX_BUNDLE_MB:-}" ] && SZ="s=\$(stat -c %s $BD/mapsrc-out/'$M'/'$M'.mapsrc-bundle.tar.gz 2>/dev/null) || { echo NOBUNDLE; exit; }; [ \$s -le $((MAPPORT_MAX_BUNDLE_MB * 1048576)) ] || { echo TOOBIG \$((s / 1048576)) MiB; exit; }; "
   # one round trip: stop file, source present, atomic claim (mkdir fails = someone else has it, or it is done)
-  r=$(rsh "[ -f $BD/BATCH_STOP ] && { echo STOP; exit; }; [ -d $BD/mapsrc-out/'$M'/mapsrc ] || { echo NOSRC; exit; }; mkdir $RB/claims/'$M' 2>/dev/null && echo '$LBL $(date -u +%FT%TZ) built on $(hostname) in $MAPPORT_DATA' > $RB/claims/'$M'/owner && echo CLAIMED || echo TAKEN") || { echo "batch host unreachable - stopping before $M"; break; }
-  case "$r" in STOP) echo "BATCH_STOP seen on $BH"; break;; NOSRC) echo "skip $M: no mapsrc under $BH:$BD/mapsrc-out"; continue;; CLAIMED) ;; *) continue;; esac
+  r=$(rsh "[ -f $BD/BATCH_STOP ] && { echo STOP; exit; }; [ -d $BD/mapsrc-out/'$M'/mapsrc ] || { echo NOSRC; exit; }; ${SZ}mkdir $RB/claims/'$M' 2>/dev/null && echo '$LBL $(date -u +%FT%TZ) built on $(hostname) in $MAPPORT_DATA' > $RB/claims/'$M'/owner && echo CLAIMED || echo TAKEN") || { echo "batch host unreachable - stopping before $M"; break; }
+  case "$r" in STOP) echo "BATCH_STOP seen on $BH"; break;; NOSRC) echo "skip $M: no mapsrc under $BH:$BD/mapsrc-out"; continue;; TOOBIG*|NOBUNDLE) echo "skip $M: bundle $r, limit ${MAPPORT_MAX_BUNDLE_MB:-} MiB (MAPPORT_MAX_BUNDLE_MB) - not claimed"; continue;; CLAIMED) ;; *) continue;; esac
   # the batch host's mapsrc is the source (it is edited there); without a fresh copy the claim is given back
   rcopy -a --delete "$BH:$BD/mapsrc-out/$M/" "$ROOT/$M/" && [ -d "$ROOT/$M/mapsrc" ] || { echo "skip $M: cannot copy its mapsrc - claim released"; rsh "rm -rf $RB/claims/'$M'"; continue; }
   # viewpoints.py merges hand-added viewpoints from the existing file: the batch host's copy is the one people edit

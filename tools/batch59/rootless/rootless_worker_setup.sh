@@ -118,6 +118,11 @@ if [ -n "${RL_SHADER_WORKERS:-}" ]; then
   unused=$(( $(nproc) - RL_SHADER_WORKERS )); [ $unused -lt 1 ] && unused=1
   shader_line="export MAPPORT_COLLISION_ARGS=\"-ini:Engine:[ConsoleVariables]:p.BodySetupSkipDDCThreshold=2000000000 -ini:Engine:[DevOptions.Shaders]:NumUnusedShaderCompilingThreads=$unused -ini:Engine:[DevOptions.Shaders]:PercentageUnusedShaderCompilingThreads=0\""
 fi
+# RL_COOK_MAXMB: the cook's MemoryMaxUsedPhysical (rebake.sh MAPPORT_COOK_MAXMB, default 4500).  RL_MAX_BUNDLE_MB: the
+# remote worker does not claim maps whose mapsrc bundle is larger (batch59_worker_remote.sh MAPPORT_MAX_BUNDLE_MB)
+knob_line="# cook memory / bundle-size limit: defaults"
+[ -z "${RL_COOK_MAXMB:-}" ] || knob_line="export MAPPORT_COOK_MAXMB=$RL_COOK_MAXMB"
+[ -z "${RL_MAX_BUNDLE_MB:-}" ] || knob_line="$knob_line"$'\n'"export MAPPORT_MAX_BUNDLE_MB=$RL_MAX_BUNDLE_MB"
 cat > "$RL_BASE/$RL_HOSTENV.new" <<ENV
 # rootless worker host configuration (UE 5.9), written by rootless_worker_setup.sh $(rl_now): \`. mapport_host.env\`
 # Engine tree: READ-ONLY NFS docker volume $RL_VOL_UE (Engine/ and UnrealTournament/ mounted by sub-path); MAPPORT_UE is a
@@ -136,6 +141,7 @@ export MAPPORT_DOCKER_EXTRA="--cpu-shares ${RL_CPU_SHARES:-256} --mount type=vol
 export MAPPORT_EDITOR_ARGS="-EnablePlugins=PythonScriptPlugin,EditorScriptingUtilities,GPULightmass"
 export MAPPORT_DDC=$RL_BASE/ddc-local
 $shader_line
+$knob_line
 export MAPPORT_BASEPAK_LIST=$RL_BASE/work-mapport/basepak-linux.txt
 export MAPPORT_BASEPAK_FLOOR=$RL_BASE/work-mapport/basepak-floor-linux.list
 ENV
