@@ -458,7 +458,7 @@ there are alerts; the current alert lines),
   `ut4-mapport-editor:latest`), then the two `exportfs -u` on node2 and `rmdir` of `verify59/nixtop-test`.
   **Before-state on nixtop (04:28:30Z):** /mnt/vms 566 G free, / 308 G free; 27 images, of ours only
   `ut4-mapport-editor:latest 3129a6fc9536` (kept); 19 volumes, none named `ut4nx-*`; no container named `*-w77`/`ut4nx-*`.
-- **UTCC engine-free extraction (worktree `utcc`; state 04:45Z 2026-12-25; NOTHING PUBLISHED, publishing is the
+- **UTCC engine-free extraction (worktrees `utcc`, then `utccpub`; state 05:25Z 2026-12-25; NOTHING PUBLISHED, publishing is the
   coordinator's loop; a successor takes over from this entry).** UTCC-STATE-BEGIN
   **Finding: the stage had already run** on node1 on 2026-12-23 (012d277..745ee38): 1,123 paks in
   `/mnt/nvme/ut4/utcc/paks/<utcc id>/` (manifest `/mnt/nvme/ut4/utcc/manifest.tsv`, 1,119 rows `ok`), 1,087 extracted and
@@ -540,14 +540,75 @@ there are alerts; the current alert lines),
   NecrisLohBeta FR-Nemphis-V5 FR-Nexus_WIP1 FR-Ozone FR-Pits FR-Poundhouse01 FR-Process FR-Quarry FR-RAILROADS FR-
   RicSim_Bathroom-v01 FR-RiverCity FR-Rooftops FR-Ruination-Beta002 FR-Spacecadet_01 FR-Sprint FR-SteakIsland FR-
   Theatre FR-citadel.
-  **Open items handed over (coordinator's publishing plan, none started):** (1) mapsrc text is 6.1 GB working tree for
-  the 1,092 exported maps (sample of 30: packed git = 10% of the working tree): it goes to per-gametype repos, not
-  ut4-map-sources; by name family: ctf 273 maps 2.28 GB, dm 708 maps 3.36 GB, other 107 maps 0.47 GB. (2) files over
-  50 MB stored as deterministic `map.json.gz`, read transparently by `mapsrc.py` (CTF-SANCTUM map.json gzips 226 -> 42
-  MB, CTF-Terra-v1 103 -> 8 MB); then the 3 held maps can leave pending. (3) the 10 same-name pairs: name both
-  `<Map>__utcc<id>` (valid lower-case OCI tag) and dump the skipped member; same for unclean names. (4) a sibling
-  `publish_utcc.sh` keyed on `record_type == "mapsrc-only"` (gametype -> repo table, index entry in ut4-map-sources),
-  dry-run only. (5) CTF-Hex-V6-3 parser OOM. (6) 32 exports have the placeholder author "—".
+  **PUBLISH PREP (successor, worktree `utccpub`, state 05:25Z 2026-12-25; NOTHING PUBLISHED; this paragraph overrides
+  the "Records" paragraph above where they differ).** Commits 4f2fe74 (+ c0dd767: 4f2fe74 reverted 8 unrelated files by
+  mistake for ~2 minutes, c0dd767 restored them byte-identically: never install from 4f2fe74), a635816, a991687 and later.
+  *Tools on node1 run from a SECOND clone* `utcc-stage/pub-tools/` (commit in `utcc-stage/PUB_COMMIT`), because the
+  re-dump (and the FR re-dump that follows it) runs from `ut4-map-converter/` at 6825c32 and must not have its checkout
+  changed; update it with `git -C utcc-stage/pub-tools fetch origin fidelity-v4 && git ... checkout --detach <sha>` only
+  when `utcc-stage/after_redump.pid` is not running. Status / records: `bash utcc-stage/pub-tools/tools/utcc/
+  utcc_status.sh [records]` (the old clone's copy writes records WITHOUT the fields the publisher needs; the loop below
+  repairs them).
+  *Gametype:* `gametypes.py` is the one table (used by mapsrc_batch.py): AS/AS2 Assault, BT BunnyTrack, BR BombingRun,
+  CL Clutch (`/Game/ClutchV2/UT4Clutch_GM`), KO KnockOut (`/Game/Laambo/Maps/KnockOut/BP_KOv8GameMode`; the manifest
+  lists KO-* as DM, the prefix wins), ELI Elimination, DUEL Duel, TDM TeamDeathmatch, DOM Domination, SD/TSD Showdown,
+  iCTF CTF; several listed = name prefix when known, else first listed; one listed = that one; unknown token (U1, SB) or
+  nothing = Misc. `tools/utcc/utcc_regametype.py <data> [--apply]` re-exports (no re-dump) every map whose map.json
+  differs from the table, record removed first, LOSSLESS checked: 217 re-exported at 05:07Z (195 of the 426 maps outside
+  the re-dump set, the other 231 already had the right value; 22 re-dumped AS maps), 28 more at 05:16Z (BT/CL maps the
+  re-dump had exported with the raw token), 0 failures. The re-dump keeps producing raw tokens (ELI, ...) until it ends:
+  `tools/utcc/utcc_after_redump.sh` (RUNNING on node1 from pub-tools since 05:18Z, pid `utcc-stage/after_redump.pid`,
+  log `after_redump.log`, stop `touch utcc-stage/AFTER_REDUMP_STOP`) runs pairs + regametype + records every 15 min
+  while `redump.pid` lives and once more after it exits, then exits. The publisher refuses a gametype outside the table.
+  *Names:* same-name pairs and unclean pak names are `<Map>__utcc<id>` for BOTH members (`tools/utcc/utcc_pairs.py`,
+  `MAPPORT_EXTRACT_AS` in extract_batch.sh; map.json `name`, dirs, bundle file and tag `<lower>__utcc<id>-v1` all carry
+  it; the level package keeps the pak's name). Done 05:13Z: 10 second members dumped (new dumper, 4g, one at a time)
+  + exported LOSSLESS; first members renamed + re-exported: CTF-Bloxeh 1139, DM-Devolve-Elite 1854, DM-FUUnreal 1477,
+  DM-Grendelkeep 1856, DM-Mythic 1578, and `CTF-Utulek-WindowsNoEditor (1)` -> `CTF-Utulek__utcc1108`. Five first
+  members wait for their own re-dump (CTF-HillVille 1067, CTF-NovemberCE-Xaer0 1237, DM-Deep-03g 1964,
+  DM-Intercept-Elite 1279, DM-Spiritmonger8 998): the loop renames them when `REDUMP_V2` appears (a stub
+  `extract/<old>/{REDUMP_V2,RENAMED}` stays so the re-dump does not dump the old name again). The mass lists on node3
+  (`mass/2_ctf.txt`, `3_dm.txt`) still name the plain names: they have no record any more, so they are never staged;
+  add the suffixed names there to build them. The re-dump's `v2=` progress counter includes the 10 new dirs.
+  *Records* (`utcc_records.py`): new fields `mapsrc_text_sha256` (+ `mapsrc_text_stat`, every mapsrc file but
+  provenance.json; assets.json does not cover map.json), `mapsrc_bytes`, `large_text_files`, `pak_map_name`; a record
+  is rewritten when gametype / text / hold state changes; a record file with no live record is removed; no hold for
+  large text any more (CTF-SANCTUM, CTF-High-UT99_metal-4, CTF-Terra-v1 are `ready`); holds left: an unresolved pair,
+  an unclean name, a duplicate bundle tag (none now). 05:18Z: 544 ready, 0 pending, 562 awaiting re-dump.
+  *Publishing layout:* table `tools/utcc/utcc_repos.json` (coordinator's decision, packed-size limit): name prefix
+  CTF/ICTF -> `ut4-hub/ut4-mapsrc-ctf`, DM/DUEL/TDM -> `ut4-hub/ut4-mapsrc-dm`, everything else ->
+  `ut4-hub/ut4-mapsrc-misc`; path `<Gametype>/<Map>/mapsrc/`; a rule may also carry `gametype` or `letters` ("N-Z"),
+  so a further split is a table edit. Measured working-tree text on node1 05:20Z (1,095 exports): ctf 264 maps 2.23 GB
+  (0.71 GB of it in 4 map.json over 50 MB), dm 715 maps 3.40 GB, misc 116 maps 0.55 GB; packed size NOT measured here
+  (predecessor's 30-map sample: ~10%). Bundles stay tags of `ghcr.io/ut4-hub/mapsrc`. ut4-map-sources gets
+  `<Gametype>/<Map>/index.json` only (provenance, utcc url/ids, author, bundle ref/sha256/size/digest, source repo +
+  path + url, text sha, gz list).
+  *gz rule:* done at publish staging only (node1's export and the bundles stay plain, so build hosts are unaffected):
+  files over `gz_over_mb` (50) become `<file>.gz`, deterministic (no name, mtime 0; `mapsrc.py gz`), and `mapsrc.py`
+  restore/verify read `<file>.gz` wherever `<file>` is missing. The bytes depend on the zlib build, so the publisher
+  compares a .gz with the repo by CONTENT and index.json records the plain sha256. Verified on the Mac: staged
+  CTF-SANCTUM (map.json 226 -> 42 MB) `verify` = LOSSLESS (19,735 objects), decompressed sha256 = node1's map.json;
+  CTF-High-UT99_metal-4 292 -> 72 MB, CTF-Terra-v1 103 -> 8 MB (a file still over `max_file_mb` 95 is refused).
+  *Publisher:* `publish_utcc.sh [--live] [--only A,B] [--no-fetch] [--batch N] <user@host:/.../utcc-stage/ready>`:
+  DRY BY DEFAULT; only `record_type == "mapsrc-only"` records, `publish_ready.sh` is unchanged (do NOT point
+  publish_ready.sh at `utcc-stage/ready`: it would push the 6 GB of text into ut4-map-sources). Env: `UTCC_REPOS_DIR`
+  (parent of the three clones; or `UTCC_REPO_CTF|DM|MISC`), `MAPSRC_REPO` (ut4-map-sources clone, branch mapsrc-59),
+  `STATE` (default `~/.ut4-publish-utcc.json`), `STAGE`; no credentials in script or table. In dry mode `git`
+  (except read-only queries), `oras`, `gh` are shell functions that refuse; `tools/utcc/test_utcc.py` (9 tests) runs
+  the dry mode against local fixtures with logging stubs on PATH (no call, nothing written outside STAGE, no state
+  file). Six dry runs against node1 at 05:19Z passed (3 gametypes, CTF-SANCTUM gz, DM-Mythic pair, re-dumped
+  CTF-Azcanize-LE102-UT99-V2 replacing its first bundle c3e3d7fa...). **The `--live` branch has never been executed**
+  (not allowed here): first live run should be `--only <one small map>`.
+  *Staged copies on node3:* `tools/utcc/utcc_staged_check.sh [--remove]` lists staged mapsrc that differ from node1
+  (re-exported after staging); `--remove` deletes only UNCLAIMED stale ones. 05:22Z: 5 stale unclaimed removed
+  (CTF-TestingGround-02, DM-AaronTestMap, DM-GymTest, DM-Jewel-a07, DM-Molten-01), 0 stale left. Run it again after
+  the re-dump ends (a re-dumped map with a raw token can be staged up to 15 min before the loop re-exports it).
+  **Left:** CTF-Hex-V6-3 dumper OOM at 15g (9,826 exports; parser allocation); 32 exports with author "—" (manifest
+  placeholder; the level summary's Author would be the fallback in mapsrc_batch.py - not done, needs a re-export);
+  `failures.tsv`: 49 no-download + 1 downloader error (DM-MorpheusPhönix_UT4, non-UTF-8 name), 4 md5-mismatch
+  (CTF-CWL, CTF-DuelingKeeps, DM-Bairro, DM-LDK), 2 not a map (DM-Goop!, Movements_Elite); CTF-High-UT99_metal-4's
+  map.json.gz is 72 MB (GitHub warns over 50 MB, accepts under 100); FS-* maps are filed as CTF (manifest) though
+  their game mode is `FS_Gamemode`; U1-01-VortexRikers is Misc.
   UTCC-STATE-END
 - **Blueprint actors of map-local classes / actors attached to the Landscape (worktree `bpactors`; state 03:55Z
   2026-12-25; NOTHING INSTALLED; a successor takes installs and the rebuild list from this entry).**
