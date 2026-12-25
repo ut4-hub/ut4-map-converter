@@ -356,6 +356,78 @@ there are alerts; the current alert lines),
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
+- **Collision leg 11.5 no longer edits tree meshes (04:55Z 12-25, commit 0f5cd87; installed on node3 and node2 with
+  `install_legs.sh`: `collfix.py`, `force_collision.py`, `collision_localize.py`, in that order).**
+  `force_collision.py` gave every StaticMeshActor mesh without simple collision the flag complex-as-simple ON THE MESH
+  ASSET and saved it at its own path: a stock mesh of the shared tree was rewritten in place (10 packages node3, 72 node2;
+  the tree-guard's category (d)). Now: a mesh the converter built (`ue_compat.converter_built`) keeps the in-place flag; an
+  original of the tree is not written. The map gets or reuses `/Game/RecoveredMaps/CollFix/<Name>`, the flag goes on the
+  copy, and the map's StaticMeshActor components are repointed (a construction-script component would be reported
+  `NOT FIXED <actor> <mesh>` and counted; the leg only handles plain StaticMeshActors, so none so far).
+  **One copy for both collision legs:** `collfix.py` (`copy_for`) is the only code that makes a CollFix copy;
+  `collision_localize.py` (11.6) calls it too and skips a component that is already on a copy (`already_on_copy=N`), so no
+  mesh is copied twice. A copy carries its source in the metadata tag `CollFixSrc`. Name: `CollFix/<leaf>` when free or
+  already the copy of that source (tag; an untagged older copy counts when LOD0 triangles and bounds extent equal the
+  source's), else `CollFix/<leaf>_<8 hex of sha1(source path)>` (two stock meshes with one leaf name). An existing copy
+  that has the flag is NOT saved again (the old localize leg re-saved every clone for every map).
+  Status (`<Map>_fcoll.txt`): `FCOLL-COPY <stock> -> <copy> (made|reused)`, `FORCE-COLLISION copies=N reused=M
+  inplace_converter_built=K not_fixed=U repointed_components=R mode=copy`; `<Map>_cloc.txt`: `clones=.. already_on_copy=..
+  (copies made=.. reused=.. name_clash=..)`. `<Map>-collision-modified.txt` now lists what was written or is used (the
+  copies and converter-built meshes edited in place); `<Map>-collfix-created.txt` lists every CollFix package the map's
+  StaticMeshActors use after 11.6. The hand-off carries the copies (they are `/Game/RecoveredMaps` closure packages; an
+  in-place edit of a `/Game/RestrictedAssets` mesh never reached the Windows / Mac cooks).
+  **Emergency switch (dirties the tree again):** `MAPPORT_FCOLL_INPLACE=1`, or a file `work-mapport/FCOLL_INPLACE` while
+  the variable is unset. `MAPPORT_FCOLL_INPLACE=0` forces copy mode even with the file.
+  **Behaviour that changed with it:** a stock mesh that is in the client's base pak and had no collision used to be solid
+  only in the editor (the tree edit could not ship) unless 11.6 cloned it; 11.6 keeps "authentic no-collision" meshes
+  (4.15 truth) pass-through. 11.5 now copies before 11.6 looks, so such a mesh is solid in the client too, as it already
+  was on every platform whose base list lacks it (FR-Coastal: `Sand/Meshes/Debris01`, `Debris_Wall01`, `Doorway2` were
+  solid on Linux, "authentic no-collision" for the Mac list). If authenticity should win, move the truth test into 11.5.
+  **Proof, FR-Coastal (node3, full re-convert through slot 2, `tools/batch59/reconvert_map.sh`, 5373 s):** before the run
+  `Outside/Meshes/Gate/SM_Castle_Gate_Whole_Window` restored from the snapshot (the other four category (d) files of this
+  map already equalled it). `FORCE-COLLISION copies=4 reused=1 inplace_converter_built=0 not_fixed=0
+  repointed_components=12`, floor rays 20/20; 11.6 `clones=3 already_on_copy=5 copies made=0 reused=3 name_clash=0`.
+  Collision QA identical to the in-place build (`QA-COLLISION: PASS`, grid 83160 cells / 7434 hits / 0 pass-through / 4
+  hover, nodes 0/149, reach 0/316; census "authentic-nocoll allowed" 9 -> 6 because three of them are now on copies).
+  Client: PASS, 0 missing, 0 unbuilt, dark 0.01/0.00, ready, 0 `SpawnActor failed because of collision` (same as before).
+  Pak response file and re-staged hand-off hold all 8 CollFix copies; the five stock files are byte-identical to the
+  snapshot after the build (sha256). Record: ready before and after; notes went from none to the checker's automatic
+  "known client gap: editor plugin material; checked with client ..."; the Mac pak is `.stale` until the Mac loop recooks.
+  Backup of the previous build: node3 `work-mapport/takeover/fcoll/backup/FR-Coastal/` (paks, record, claim files, umap,
+  built data, leg statuses, cooked hashes, hand-off closure; the edited tree file under `tree-edited/`), contact sheet
+  node2 `batch59check/fcoll-backup/FR-Coastal/`.
+  **Not done (tree-repair agent):** the other maps' category (d) files are still edited in both trees; restore them from
+  the snapshot now that the leg is installed. A map built earlier keeps its old pak (stock path with the flag) until it
+  is re-converted; only a re-convert moves it onto copies.
+  **Found on the way:** (1) older shared CollFix copies have been rewritten in place by later legs (normals / UV; they
+  are 12 to 15 KB beside 77 to 97 KB stock files, and `SM_Sheet_500_N` exists with 10 different contents in 10 paks):
+  shared copies are "converter-built" for those legs. (2) During the proof FR-D-Day-v3's rebuild ran with the first
+  version of the copy test (vertex counts) and made 6 copies under hashed names (`SM_Shell_Crater_542f9cd6`, ...): harmless
+  duplicates, that map only. (3) The two base-pak weapon meshes the old leg edited on node2 are author decoration in
+  FR-Downtown-v01 only: one StaticMeshActor `S_Sniper_Rifle_5` (a rifle prop) and three `Sphere33/38/41` actors that use
+  `SM_LinkBeam_Translucent` scaled (1.59, 0.8, 0.8) with NoCollision in the source. 11.6 had already cloned both to
+  CollFix, so the client had solid copies; unchanged now. Note that 11.5 sets BlockAll on every StaticMeshActor component,
+  so the author's NoCollision on those three spheres is overridden (old behaviour, not touched).
+- **Pak path conflicts (`tools/batch59/pak_path_conflicts.py`, pure Python, read-only).** With several map paks mounted
+  the client takes a package path from one pak for every map; this lists every package that two or more map paks carry
+  with different content, per platform. TSV: platform, package, paks, distinct, kind (`stock` | `shared-copy` =
+  under `RecoveredMaps/`, i.e. CollFix / MatFix), groups (`<hash12>: MapA,MapB | <hash12>: MapC`); stdout: paths in
+  conflict, maps involved, worst maps; exit 1 when there are conflicts.
+  node3, all built maps' Linux closures (2 min, hashes the kept cooked files; with `--work` a map's own
+  `<Map>-rebake-Linux.rsp` limits the tree to what its pak holds, else `--base-list` drops what the base pak ships):
+  `cd /mnt/nvme/ut4/mapport && python3 ut4-map-converter/tools/batch59/pak_path_conflicts.py --recovered recovered
+  --platform Linux --work work-mapport --base-list work-mapport/basepak-linux.txt --out conflicts_linux.tsv`
+  **Result 2026-12-25 05:00Z, 59 Linux paks: 477 packages are in two or more paks, 42 in conflict (35 stock, 7 shared
+  copies), 39 maps involved.** Worst: FR-CanyonWIP4 12 (10 stock), FR-City 10 (8), FR-Chill_V2 8 (4), FR-FudgeFactory 7
+  (5), FR-Diesel 6 (5); FR-Emberstorm 4 (3), FR-Coastal 2 (1), FR-Aquarium 2 (2). (At 02:00Z, 51 paks: 25 = 16 + 9.) This
+  is far below the audit's estimate (FR-City about 40, FR-CanyonWIP4 37): the scan counts a path only when two PAKS
+  differ, not when a pak's stock package differs from the pristine tree. Lists: node3
+  `work-mapport/takeover/fcoll/conflicts_linux.tsv`, `conflicts_linux_before.tsv`.
+  **Against published paks, per OS (publish host; nothing was run there):** save each pak's listing once,
+  `UnrealPak <pak> -List > lists/<Plat>/<pak name>.txt` (Plat = Linux, Mac, Windows; the listing has a sha1 per entry),
+  then `python3 pak_path_conflicts.py --pak-lists lists --out conflicts.tsv`. The map name is the pak name without
+  `[-Recovered]-<Plat>NoEditor`. Any other listing works as `--rows file.tsv` (platform, pak, path, hash). The sha1 is
+  of the stored entry, so compare only paks made by the same UnrealPak and compression settings.
 - **nixtop editor-worker test (set-up 04:28Z, build started 04:39:35Z 2026-12-25; agent worktree `ut4-mc-wt/nixtop`; IN PROGRESS).** One map,
   FR-CastleRush (smallest candidate, node3-built `w1`, ready, no open defect class), built on nixtop as a COMPARISON only:
   no claim, record, results line, hand-off or check queue is written on node3.
