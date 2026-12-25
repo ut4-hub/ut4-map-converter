@@ -906,6 +906,46 @@ there are alerts; the current alert lines),
   static-parameter update API, check it does not need a shader compile to save. The re-dumped FR mapsrc will be on node1
   `utcc-stage/fr-redump/` (separate dir + TSV; a build host adopts a map by replacing its mapsrc bundle files - see the
   "UTCC engine-free extraction" bullet). Prove on Canyon_MMT (sky visible in the client) and one instance with a switch.
+- **OPERATOR STATE 05:05Z 2026-12-25 (read this before the older bullets; it supersedes "TOP PRIORITY (03:50Z)" where they differ).**
+  *Dead bots, root cause (scoring agent, bullet "Flag Run scoring"):* the cooked map has no usable nav tiles when the nav build
+  is not the last save of the map. FR-andAction: `FINISH_NAV=1 finish_map2.sh <Map> nav,closure,cook,pak` -> 3 captures (0
+  before). The misplaced objective pair (24 "fallback" maps, cause in `fix_blitz_bases.py`) is a separate defect; on andAction
+  the game uses the real pair. rebake.sh fix on origin, NOT installed: 652655c + 4ae640f + `nav_probe.py` (nav always after
+  the last map save; `NAV-CHECK OK|FAIL`). Its proof = FR-Chopse on node2 (queued). Then the OPERATOR installs
+  `nav_probe.py rebake.sh` on both hosts (INSTALL_ACK needed), then a nav-last pass over the maps the probe census marks FAIL
+  (node3 census: `takeover/scoring/navprobe.log`), each verified by the bot-match gate (`batch59_score_check.sh`, written,
+  not in the checker). Not every map is dead (BrokenStreet's nav is fine).
+  *Held / pulled (hold files `batch59/claims/<Map>/hold`; old records in `takeover/hold16/`):* the 16 fallback maps; FR-BrokenStreet
+  (red starts have no floor: its floor actors use the 5.9 ENGINE's `/Engine/MapTemplates/SM_Template_Map_Floor`, probe queued by
+  the collision agent); FR-Aycombohon (delivery-point floor = missing door Blueprints; pit); FR-Chill_V2 (bridges). A hold beats
+  every ready write (`ready_record.py`); only `--from-checker` or `--release` turns pending/failed into ready.
+  *Awaiting a client result (single GPU on node2 is the bottleneck):* FR-ChurchAttackA3 (4 starts "NO FLOOR" in `_fcoll.txt`;
+  runs `pullck-church1`, `pullck-frchurch1` in node2 `verify59/pullcheck/`, reading rules in that tester's final report:
+  rest = `Walk` near z 2379 with the same character id; PULL = Fall / NO-UTCharacter / one team never leaves x 25558);
+  FR-Ashes01 `pullck-ashes1`; FR-City `pullck-city2`; the pair check of the 16 (`verify59/pairs/`); CTF-Face2-UT99_metal-4
+  (first CTF map: building on node2 rerun slot id 25 since 04:44Z via `MAPPORT_LIST_REMOTE`; then nav-last + a CTF bot match).
+  *Proven and installed on both hosts:* first-actor fix; volume bodies (rebake.sh ed6848e runs them after every lights step);
+  nav bounds from the author's volume; relocation save + override guard (report-only); ownership-tested legs; author-UV
+  whole-triangle matching + UV-REGRESSION check; stale-BuiltData refusal; hold path for every `<NAME>-CHECK FAIL` line
+  (`buildwarn_lines.sh`; node3 worker 1 and node2 workers 22-24 still need a restart to use it); force_collision COPY mode
+  (0f5cd87; in-place marker removed). *Proven/committed, NOT installed:* hull default f64adea (waits for f196e82's proof: same
+  file); KillZ rule cbc2d7a (FR-Ceres dry run); `stage_handoff.sh` PAKSTEM 8772f3a; force_collision as a rebake step dec4a23
+  (proof FR-ChurchAttackA3 queued node3 slot 2); bp actors (`restore_bp_actors.py`, after-test pending); PainCausingVolume
+  classes (WIP e0541a1 on origin/agent/rebuildprep; FR-Cheops proof); objective-leg fix (scoring worktree, WIP).
+  *Do NOT restore the remaining force_collision-edited stock files yet:* in-place-built maps cook them from the tree; a rebake
+  after a restore loses their collision until dec4a23 is installed (lists in the collision agent's HANDOFF entry 45836b6).
+  *Tree guard alerts now:* map-own meshes rewritten by the fixed UV leg (node3 `tidu/volcano/*_split`, node2
+  `CWLmodStoneArch`, a ChocolateFactory mesh) + the 3 files the collision agent restored for its proof: not stock damage.
+  *UTCC:* 1,097 exports LOSSLESS on node1; re-dump of 671 running there; records `utcc-stage/ready/`; publishing layout
+  (repos `ut4-mapsrc-ctf|dm|misc`, gz > 50 MB, `__utcc<id>` names, sibling publish script) with agent `utccpub`; the
+  coordinator switches its loop on only when that agent reports records rewritten + six dry runs. Stager on node3
+  (`batch59/mass/stager.pid`) pulls staged maps from node1 (key restricted to node3).
+  *Hosts:* nixtop editor test with agent `nixtop`; the extra build host only after that passes AND after asking the coordinator
+  again: the user's stored note allows that machine for extraction only, under ~/Downloads - confirm the editor-work
+  permission before touching it. Second check loop on another GPU (node3 UHD 630 first) is wanted before the mass pass.
+  *install_legs.sh:* resolves the commit locally, lists commits that ride along, refuses >1 without `INSTALL_ACK=<hashes>`.
+  Test the script itself only with `INSTALL_DEST=<scratch dir>` (a test against the live dir installed a stale rebake.sh for
+  14 s at 04:54Z; corrected, nothing ran).
 - **Mass-pass order (user, 04:50Z 2026-12-25): 1 Blitz/Flag Run, 2 CTF, 3 DM, 4 everything else; all hosts.** It takes
   effect only when the remaining proofs have landed (scoring/objectives, bp-static, CollFix copies, rebake.sh with the UV
   guard); until then proof work keeps its order. Queue = ordered lists on node3 `work-mapport/batch59/mass/` (claims stay
