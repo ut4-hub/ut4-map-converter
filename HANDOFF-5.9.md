@@ -445,6 +445,15 @@ there are alerts; the current alert lines),
   why the burst comes 2-3 wall minutes in, later when the host is busy). It stops at a plateau when the creations are done
   (6.0 / 6.8 / 9.9 GB seen) unless the 12 GB cap is hit first (stock FR-Fort: 4 of 4). Map content only decides how many
   pipelines are needed (bots, weapons, effects on screen), so every map is exposed; FR-Chopse was just the first one seen.
+  **State 08:23Z: nothing of mine runs on node3 (chains and watchers stopped by PID; no hold, pull, record or map touched).**
+  NOT RUN (the gate never opened in 27 min - other clients held node3's GPU back to back): (1) the FR-andAction 6-bot
+  control in this harness (scoring2's numbers stand: alone and slow 1.8 -> 2.9 GB, overlapped killed at 8.7 GB); (2) 1-2 bots;
+  (3) `NORMAL=1 DOCKER_ENV="-e MALLOC_ARENA_MAX=1" bash mem3.sh Fort-arena1 FR-Fort - 240
+  "?Game=FlagRun?BotFill=0?ForceNoBots=1?SpectatorOnly=1" ""` (plain stock session, died 4 of 4 without the variable: flat
+  = the driver's transient compile memory is only being retained in per-thread malloc arenas; still growing = it is held).
+  FOR THE CLIENT OWNER, not the converter: a real windowed client on Intel/Mesa has to be watched for the same 2-3 minute
+  jump (resident memory of the game process) before this is called harness-only; the bot-match gate and the check clients on
+  an integrated GPU need headroom or a cap-aware verdict (they already report `killed`), since any map can reach 12 GB.
   CHOPSEMEM-END
 - **FR-BrokenStreet: the attackers die in a KillZVolume, the floor is fine (06:20Z 12-25, agent `coll`; client-proven,
   pak 5b6bf67c, node2 `verify59/gamevol` runs `coll-bs1`, `coll-bs2`, `coll-bs3`: `digest_<run>.txt`).**
