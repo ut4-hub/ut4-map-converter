@@ -1229,6 +1229,40 @@ there are alerts; the current alert lines),
   waits for node2's GPU are the testers' own client runs (`verify59/pullcheck`, pairs, score checks), not this queue. Those
   can use node3's GPU the same way (`ut4view.sh` with `UT4VIEW_DOCKER_ARGS`, client `/mnt/nvme/ut4/checker-client-n3/Linux`,
   one client at a time - the loop does not know about them); nobody has moved them yet.
+- **OPERATOR STATE 06:25Z 2026-12-25 (newest; read before the 05:05Z one).**
+  *Installed on both hosts since 05:05Z (all via install_legs.sh, ride-alongs acknowledged):* `xform_chain.py` +
+  `faithful_restore.py` f64adea (attach fix, fast hulls) then f7d1a71 (PainCausingVolume / PhysicsVolume / UTKillZVolume
+  built); `nav_probe.py` + `rebake.sh` 4ae640f (nav always after the last map save; NAV-CHECK; proven on FR-Chopse) -
+  that rebake.sh deliberately lacks dec4a23 (collision rebake step, proof FR-ChurchAttackA3 running), 65e6406 (FLOOR-CHECK)
+  and the OBJECTIVE-CHECK hunk; checker fb1b7a2 then e97ef17 (standing note `claims/<Map>/note`; two loops share the queue by
+  claim: node2 `batch59check/`, node3 `batch59check-n3/` on its UHD 630 with client `/mnt/nvme/ut4/checker-client-n3`);
+  `pak_guard.py` loop on node3 (`batch59/pak_guard.pid`: a ready record whose pak changed goes pending + check queue);
+  `utcc_stage.sh` + stager loop (`batch59/mass/stager.pid`). The 7 heavy maps were released; Kingscoast01, MoonPatrol,
+  U-Party are HELD out of the queue again (landscape fix pending: claim owner "held").
+  *Holds now (`claims/<Map>/hold`):* AlphainSpain (5 starts flagged, untested), City (landscape built too small: street
+  void), BrokenStreet (bodiless game volume under an author kill slab; rebake from lights queued node3 slot 1, re-probe by
+  agent `coll`), Aycombohon (delivery-point floor = unbuilt door Blueprints), Double_Loh_Heaven (second Landscape actor
+  built under the first one's root). The other 14 of the "16" are released with standing notes; FR-andAction is the first
+  map verified end to end (nav, one objective pair, one flag, 2 captures) - its fresh check was queued 06:15Z.
+  *Running / queued:* nav-last pass node3 (`takeover/scoring2/job_navlast_pass.sh`, 17 maps, slot 2) and node2 (29 maps);
+  FR-Aquarium proof of the objective leg 81b95c1 (node3 slot 1) -> then install `blitz_objectives.py fix_blitz_bases.py`
+  @81b95c1 and switch the passes to `NAVPASS_OBJFIX=1` (every built FR map gets the leg once); Face II nav-last on node2
+  then CTF gate (then operator writes `accepthard` for `Rotating_Skybox_Face2_C` + note "skybox static (rotating sky
+  Blueprint)"); host-neutral re-convert proof FR-District-v5 on node2 (agent `reconvert`); floor sweeps at the end of both
+  queues (`takeover/floor/floorcheck.log`); UTCC re-dump on node1 (publishing is LIVE on the coordinator's side with
+  `publish_utcc.sh`, pinned dc52d80).
+  *Agents alive:* `scoring2` (nav lists, Face II, gate into checker, stem-aware checker + `acceptunbuilt` for the 7
+  found-source maps - files written, objective leg), `floor2` (landscape root transform fix: per-actor transforms from
+  map.json, default scale 128/128/256; FLOORNODE-CHECK / HOLEPATCH-CHECK; floor_check into rebake; DormantCoast cause; snap
+  leg), `coll` (near its limit: ChurchAttackA3 rebake-step verdict, BrokenStreet re-probe, City ground probe), `reconvert`,
+  `nixtop` (bake re-run with the GPU allowed by the user; then the extra build host: image 493 MB, content must be read
+  over NFS, start only on the coordinator's go after nixtop passes), `chopsemem` (FR-Chopse client memory grows ~40 MB per
+  game second in a bot match: player question first), check2 done.
+  *Not installed, waiting for a proof:* dec4a23, 81b95c1 objective leg, restore_bp_actors (bridges/doors unproven; jump pads
+  proven), KillZ rule cbc2d7a (dry run), floor_check 0d4fa7b + 65e6406, PAKSTEM stage_handoff 8772f3a (install with the
+  worker restart), stem-aware checker, gate in the checker, host-neutral reconvert, snap-leg fix.
+  *Do NOT restore the remaining collision-flag tree files* until dec4a23 is installed (see the 05:05Z bullet).
+  *Workers still need one restart each* (hold path of ed6848e): node3 worker 1, node2 22/23/24 - at a map boundary.
 - **OPERATOR STATE 05:05Z 2026-12-25 (read this before the older bullets; it supersedes "TOP PRIORITY (03:50Z)" where they differ).**
   *Dead bots, root cause (scoring agent, bullet "Flag Run scoring"):* the cooked map has no usable nav tiles when the nav build
   is not the last save of the map. FR-andAction: `FINISH_NAV=1 finish_map2.sh <Map> nav,closure,cook,pak` -> 3 captures (0
