@@ -406,6 +406,20 @@ there are alerts; the current alert lines),
   Source KillZ wins when authored (coordinator: keep, also where the author's KillZ is above a liquid bottom); otherwise below
   the lowest liquid/pain volume bottom. 16 built maps affected (list in the killz bullet); a rebake does not run this leg:
   re-convert, or the leg + closure/cook/pak. Install order: `killz_rule.py auto_killz.py`. Size CTF/DM maps when they come.
+- **Matinee movers (sized 03:25Z 2026-12-25; APPROVED but LOW priority: start only after volume bodies, first actor, bp-static,
+  force_collision copies and KillZ are proven).** 132 sources: 13 maps have a MatineeActor (30); 7 camera-only; 23 on 9 maps
+  drive actors. Loop + play-on-load (7): CanyonWIP4 `MatineeActor3` (mine cart), Canyon_MMT x2 (signs), Flux_UT4
+  `MatineeActor6_4`, Serenity_UT4, SteakIsland x2. Triggered (16): CanyonWIP4 hatch + BlockingVolume, City (6 meshes, 2
+  PainCausingVolumes), Flux_UT4 x4, Morbias_Gothic x3, MoonPatrol, U-Party x6 (one moves a BlockingVolume). All 23 have a Move
+  track; 18 are Move-only on one StaticMeshActor. Route: a LevelSequence authored by the Python API (transform keys from the
+  InterpTrackMove data in map.json, Visibility next; LevelSequenceActor autoplay/loop from `bPlayOnLevelLoad`/`bLooping`).
+  Order: the 7 loop-on-load ones; then check each triggered mover's actors sit at key 0, and give collision/hazard movers left
+  at rest (CanyonWIP4 hatch, City hazard, U-Party) a record note "mover is static". Triggered ones cannot be made faithful
+  from the dump as it is: `level_objects` carries the level blueprint's generated class (variable names, the
+  `..._K2Node_ActorBoundEvent_N_...` event names that say WHICH actor's event exists, `MatineeActor_N_ExecuteUbergraph` refs)
+  but no function objects and no bytecode, so what an event does is not recorded; that would need a dumper change
+  (export UFunction Script) - open item. Sizing script: operator scratchpad `matinee_size.py` (re-run for UTCC when its
+  extraction starts; not sampled now).
 - **PROCESS RULE (02:38Z 2026-12-25, coordinator): one worktree per agent, one install path.** Nobody edits the shared Mac
   checkout `ut4-map-converter/` any more (two failed builds came from one agent's uncommitted hunk going out in another's commit).
   Each agent: `git fetch origin; git worktree add /Users/lucaspick/workspace/ut4-mc-wt/<name> -b agent/<name> origin/fidelity-v4`,
