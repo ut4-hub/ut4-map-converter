@@ -68,5 +68,12 @@ ok(accept(city) == "", "acceptance removes the floor findings: nothing left")
 ok(accept("PREP-CHECK FAIL zero_normal_meshes=3; " + city) == "PREP-CHECK FAIL zero_normal_meshes=3", "acceptance keeps another finding in front")
 ok(accept(city + "; NAV-CHECK FAIL on_nav=0/15") == "NAV-CHECK FAIL on_nav=0/15", "acceptance keeps another finding behind")
 ok(accept("FLOOR-CHECK FAIL fall=6 deep=1; BAKE-CHECK FAIL x") == "FLOOR-CHECK FAIL fall=6 deep=1; BAKE-CHECK FAIL x", "FLOOR-CHECK (the client-model guard) is not covered by this acceptance")
+mo2 = re.search(r"sed -E '([^']*)'\)\s+# FLOORCHECK-ACCEPT-FILTER", src)
+ok(bool(mo2), "batch59_check.sh carries the FLOOR-CHECK acceptance filter (claims/<Map>/acceptfloor)")
+def accept2(line):
+    return subprocess.run(["sed", "-E", mo2.group(1)], input=line, capture_output=True, text=True).stdout.strip()
+fl = "FLOOR-CHECK FAIL fall=0 deep=1 high=0 of 117 [start:1]: START:Player Start(0,0,112)deep2279 (start=25 obj=2 pickup=90) tie=0 hole=0"
+ok(accept2(fl) == "" and accept2("NAV-CHECK FAIL on_nav=0/15; " + fl) == "NAV-CHECK FAIL on_nav=0/15", "acceptfloor removes the FLOOR-CHECK item only")
+ok(accept2(city) == city and accept(fl) == fl, "the two acceptances do not touch each other's items")
 shutil.rmtree(T)
 print("%d failed" % len(fails)); sys.exit(1 if fails else 0)

@@ -159,6 +159,13 @@ PY
     fnnote="floor findings accepted: $afn ($(printf '%s' "$bw" | grep -oE '(FLOORNODE|HOLEPATCH)-CHECK FAIL [0-9]+( of [0-9]+)?' | sed 's/-CHECK FAIL//' | tr '\n' ',' | sed 's/,$//'))"
     bw=$(printf '%s' "$bw" | sed -E 's/(^|; )(FLOORNODE|HOLEPATCH)-CHECK FAIL[^;]*//g; s/^; //')   # FLOORACCEPT-FILTER
   fi
+  # the same for the floor guard of the rebake (floor_check.py, "FLOOR-CHECK FAIL ..."): claims/<Map>/acceptfloor,
+  # first line = reason (e.g. a stray PlayerStart the game never uses)
+  afl=$(bh "head -1 $BD/work-mapport/batch59/claims/$M/acceptfloor 2>/dev/null" | tr -d "'" | cut -c1-160)
+  if [ -n "$afl" ] && printf '%s' "$bw" | grep -qE '(^|; )FLOOR-CHECK FAIL'; then
+    fnnote="${fnnote:+$fnnote; }floor check accepted: $afl ($(printf '%s' "$bw" | grep -oE 'FLOOR-CHECK FAIL fall=[0-9]+ deep=[0-9]+ high=[0-9]+' | sed 's/FLOOR-CHECK FAIL //'))"
+    bw=$(printf '%s' "$bw" | sed -E 's/(^|; )FLOOR-CHECK FAIL[^;]*//g; s/^; //')   # FLOORCHECK-ACCEPT-FILTER
+  fi
   # an incomplete navmesh (bots cannot path: offline play and hubs fill with bots) holds the map, unless accepted for
   # that map with a reason in claims/<Map>/acceptnav (e.g. a deliberately bot-less map)
   nv=$(bh "head -1 $BD/work-mapport/${M}_navstatus.txt 2>/dev/null; echo; head -1 $BD/work-mapport/batch59/claims/$M/acceptnav 2>/dev/null" | tr -d "'")
