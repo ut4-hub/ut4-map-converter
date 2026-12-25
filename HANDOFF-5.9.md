@@ -596,6 +596,28 @@ built 2026-12-25 01:41Z to 01:43Z right after the restore), `manifest.tsv.new` (
   them. Watch each new `MATFIX-USAGE` line: there must be no `WorldGridMaterial` copy any more (path check c838fd8; the
   one made on FR-ChurchAttackA3 predates it), and check FR-ChurchAttackA3's client result (9 copies, 190 repoints, 156 of
   them M_BeretGold on bell meshes) when worker 2 finishes it.
+- **01:46Z (12-25) THE AUTHOR-UV LEG IS DISABLED ON BOTH HOSTS** (`work-mapport/mesh_uv_restore.py` renamed to
+  `mesh_uv_restore.py.disabled-tree-writes`; rebake.sh skips the leg when the file is absent). Reason: it writes lightmap
+  channels into SHARED editor-tree meshes in place, also after fix aba2409 (when UV0 matches). The tree guard caught it on
+  node2 (SM_LightStand_01, FR-City's rebake). After the 89 restored files, node3 still has about 45 and node2 about 113
+  stock-dir meshes that differ from the snapshot `/mnt/nvme/ut4/mapport/stock-content/`. Re-enable ONLY with the ownership
+  test (write converter-built meshes only: no import source file / created by this map's convert; skip and count tree
+  originals), installed under the original name by rename. Standing rule from the coordinator: a change our legs need on
+  a tree asset becomes a map-local copy under /Game/RecoveredMaps/<fix dir>/<Map>/ with repointing, never an in-place
+  edit; the trees stay pristine. The tree-repair agent owns: the stop-gap, the same review of bake prep and of the
+  collision leg behind `<Map>-collision-modified.txt`, restoring the remaining leg-modified stock files, the guard (to run
+  every few minutes until the trees stay clean), re-queueing the HELD rebakes (removed from both rerun queues, saved next
+  to them), and the open question whether ready maps carry lightmaps baked against edited stock meshes that the client's
+  base pak serves unedited.
+- **Relocation save gap (suspected, probe on node2):** `relocate_maplocal.matfix_copy` seems to save a copy only when it
+  repointed something inside it; other copies are reported as relocated but are not on disk, and the map silently drops
+  those overrides (FR-D-Day-v3's fortress lights). `WARN-MAT-NOTSHIPPED` is NOT evidence of anything (it only means "not
+  in the pak listing yet" at that leg). The material-instance agent owns: probe, save fix, per-host audit (reported vs on
+  disk vs referenced), a permanent dropped-override guard (report-only first), and the `ue.asset_exists()` helper
+  replacing bare `does_asset_exist` in 24 legs (done locally, pushed only after the probe).
+- **Blocking volumes:** dedicated agent, proof on FR-Chill_V2; seven maps with >= 200 volumes are held by pre-claims
+  (`claims/<Map>/owner` says "held"); FR-Fallen-v13/-v14 were already building on node2. Incomplete nav now holds a map
+  in the checker (`claims/<Map>/acceptnav` to accept); FR-Chill_V2 and FR-CanyonWIP4 are pending for it.
 - **01:50Z (12-25): ready 42, pending 7 (Canyon_MMT, CaveAssault, Cliffhanger, CYA, Decimatus-Beta005W, DormantCoast,
   Blackstone test), failed 1 (Blackstone-stock test).** Agents at work (all report to the operator; if they are gone,
   their HANDOFF entries below/above say where each stood):
