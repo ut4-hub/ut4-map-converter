@@ -4,6 +4,7 @@
 # origin/fidelity-v4, never from a working tree.  For each file it takes the file's content AT THAT COMMIT on the host's
 # clone, compiles it, import-tests it when it is pure Python (no `import unreal`), installs it into the host's work dir by
 # rename, and appends one line per file to <work dir>/install.log (time, commit, file, sha256, who).
+# INSTALL_DEST=<dir> installs into another live dir of that host instead of the work dir (the checker's dir on node2).
 # A dependency goes BEFORE its importer on the command line (files are installed in the order given); if any file fails
 # its checks NOTHING is installed.  Run it from the Mac; it does everything on the host over ssh.
 set -euo pipefail
@@ -12,6 +13,7 @@ case "$H" in
   node3) SSH=pick@192.168.69.3; CLONE=/mnt/nvme/ut4/mapport/ut4-map-converter; W=/mnt/nvme/ut4/mapport/work-mapport;;
   node2) SSH=pick@192.168.69.2; CLONE=/mnt/nvme/ut4/mapport-w/ut4-map-converter; W=/mnt/nvme/ut4/mapport-w/work-mapport;;
   *) echo "host must be node3 or node2"; exit 2;; esac
+[ -n "${INSTALL_DEST:-}" ] && W="$INSTALL_DEST"   # another live dir on that host (e.g. node2 /mnt/nvme/ut4/mapport/batch59check)
 WHO="${INSTALL_WHO:-$(whoami)}"
 ssh "$SSH" bash -s -- "$CLONE" "$W" "$C" "$WHO" "$@" <<'REMOTE'
 set -euo pipefail
