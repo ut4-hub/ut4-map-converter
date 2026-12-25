@@ -1,6 +1,11 @@
 """Blitz-readiness: apply TeamNum to UTTeamPlayerStarts (matched by position
 against the dump) and restore WorldSettings DefaultGameMode (UTFlagRunGame)."""
 import unreal, os, json, re
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 JSON_IN = os.environ["MAPPORT_JSON"]
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/fix_blitz_status.txt")
@@ -21,8 +26,8 @@ for c in exports:
         L = rp.get("RelativeLocation") or {}
         dump_starts.append(((L.get("X", 0), L.get("Y", 0), L.get("Z", 0)), int(p.get("TeamNum", 0))))
 m("dump starts=%d (blue=%d)" % (len(dump_starts), sum(1 for _, t in dump_starts if t == 1)))
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 fixed = 0
 for a in eas.get_all_level_actors():
     if a.get_class().get_name() != "UTTeamPlayerStart":
@@ -43,10 +48,10 @@ for a in eas.get_all_level_actors():
         m("NO dump match for %s at %s" % (a.get_actor_label(), loc))
 m("starts fixed=%d" % fixed)
 try:
-    ws = unreal.EditorLevelLibrary.get_editor_world().get_world_settings()
+    ws = ue.editor_world().get_world_settings()
     ws.set_editor_property("default_game_mode", unreal.UTFlagRunGame)
     m("DefaultGameMode=UTFlagRunGame restored")
 except Exception as ex:
     m("default_game_mode failed %r" % ex)
-m("save_map ok=%s" % unreal.EditorLoadingAndSavingUtils.save_map(world, PKG))
+m("save_map ok=%s" % ue.save_map(world, PKG))
 m("done")

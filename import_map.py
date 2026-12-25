@@ -8,6 +8,11 @@ argv (via -script + we read env): JSON_IN, OUT_PKG passed through sys.argv after
 We instead read two module-level constants injected by the launcher via env vars.
 """
 import unreal, json, re, os, traceback
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 JSON_IN = os.environ["MAPPORT_JSON"]
 OUT_PKG = os.environ["MAPPORT_OUTPKG"]     # e.g. /Game/RecoveredMaps/FR-Morbias
@@ -88,8 +93,8 @@ def to_game(pkg):
     name = p.rsplit("/",1)[-1]
     return p, "%s.%s" % (p, name)
 
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-world = unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
+eas = ue.actors()
+world = ue.new_blank_map(False)
 mark("blank world=%s" % (world.get_name() if world else None))
 
 def start_class(tname):
@@ -120,14 +125,14 @@ for e in exports:
                 stats["sma_skipped_custom"] += 1; continue
             game_pkg, objpath = g
             if game_pkg not in mesh_cache:
-                mesh_cache[game_pkg] = unreal.EditorAssetLibrary.does_asset_exist(game_pkg)
+                mesh_cache[game_pkg] = ue.asset_exists(game_pkg)
             if not mesh_cache[game_pkg]:
                 stats["sma_skipped_custom"] += 1; continue
             x,y,z = vec(p, "RelativeLocation")
             pi,ya,ro = rot(p, "RelativeRotation")
             sx,sy,sz = vec(p, "RelativeScale3D", (1.0,1.0,1.0))
             a = eas.spawn_actor_from_class(unreal.StaticMeshActor, V(x,y,z), R(pi,ya,ro))
-            mesh = unreal.EditorAssetLibrary.load_asset(objpath)
+            mesh = ue.assets.load_asset(objpath)
             comp = a.static_mesh_component
             comp.set_static_mesh(mesh)
             a.set_actor_scale3d(V(sx,sy,sz))
@@ -169,6 +174,6 @@ for e in exports:
 
 mark("stats=%s" % json.dumps(stats))
 mark("saving to %s" % OUT_PKG)
-ok = unreal.EditorLoadingAndSavingUtils.save_map(world, OUT_PKG)
-mark("save_map ok=%s exists=%s" % (ok, unreal.EditorAssetLibrary.does_asset_exist(OUT_PKG)))
+ok = ue.save_map(world, OUT_PKG)
+mark("save_map ok=%s exists=%s" % (ok, ue.asset_exists(OUT_PKG)))
 mark("done")

@@ -45,6 +45,10 @@
 #   12.7 reflection        authored Sphere/BoxReflectionCapture probes respawned
 #                          from the dump (restore_reflection.py; HDR data still
 #                          needs a real-RHI build pass)
+#   12.8 faithful restore  generic cooked-export -> source: T3D import of every
+#                          actor class the legs above drop (real brush volumes
+#                          from baked hulls, emitters, cameras, ...) + ALL dumped
+#                          properties on every actor (faithful_restore.py)
 #   13. navmesh            NavMeshBoundsVolume (build_navmesh.py) then a
 #                          TICKING-editor nav build (nav_editor_build.py, full
 #                          editor main loop under nullrhi = the only headless
@@ -54,31 +58,54 @@
 #   16. export            umap + SM_* deps + provenance + SHA256SUMS ->
 #                          /mnt/vms/recovered/<Map>/
 #
+# Then:  rebake.sh <Map> [platforms]  = source lights + Lightmass bake + cook + pak.
+#
 # Client-side visual check (separate machine, not run here): cook + pak, then
 #   UnrealTournament "<mapurl>?SpectatorOnly=1?BotFill=4" -game -RenderOffscreen \
 #     -benchmark -fps=4 -seconds=75 -dumpmovie
 # and verify frame mean luminance is ~40..120 + no "not available" LoadErrors.
 set -euo pipefail
-cd /mnt/vms/work-mapport
+# Host paths / editor image / memory cap: mapport_env.sh (all env-overridable,
+# so the pipeline ports to another build host without editing any script).
+. "$(dirname "$(readlink -f "$0")")/mapport_env.sh"
+cd "$MAPPORT_WORK"
 
 MAP="${1:?usage: convert_map.sh <MapName> [pak]}"
-PAK="${2:-$(ls /mnt/vms/ut4-archive/blitz-maps/paks/${MAP}-*.pak 2>/dev/null | head -1)}"
-[ -f "$PAK" ] || { echo "FATAL: no pak for $MAP"; exit 2; }
-W=/mnt/vms/work-mapport
-OUT=/mnt/vms/recovered/$MAP
-PROJ_CONTENT=$HOME/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content
+PAK="${2:-$( (ls "$MAPPORT_PAKS"/${MAP}-*.pak 2>/dev/null || true) | head -1)}"
+# MAPPORT_FROM_MAPSRC=1 (build_from_mapsrc.sh): the dump, landscape grids and
+# recovered-asset inputs were regenerated from mapsrc, so NO pak is needed.
+# The few pak-only sub-steps (authored-collision truth, bp-static class dump,
+# completeness census) run only when the original pak happens to be present.
+FROM_MAPSRC="${MAPPORT_FROM_MAPSRC:-0}"
+if [ "$FROM_MAPSRC" = "1" ]; then
+  [ -f "${PAK:-}" ] || PAK=""
+else
+  [ -f "$PAK" ] || { echo "FATAL: no pak for $MAP"; exit 2; }
+fi
+W=$MAPPORT_WORK
+OUT=$MAPPORT_RECOVERED/$MAP
+PROJ_CONTENT=$MAPPORT_CONTENT
 export MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP"
 export MAPPORT_JSON="$W/$MAP-actors.json"
 UMAP_SRC="$PROJ_CONTENT/RecoveredMaps/$MAP.umap"
 mkdir -p "$OUT"
 
 echo "=== [1/16] dump $PAK"
-PAKDIR=$(mktemp -d /mnt/vms/work-mapport/pakdir.XXXX); trap 'rm -rf "$PAKDIR"' EXIT
-cp "$PAK" "$PAKDIR/"
+PAKDIR=$(mktemp -d "$W/pakdir.XXXX"); trap 'rm -rf "$PAKDIR"' EXIT
+[ -n "$PAK" ] && cp "$PAK" "$PAKDIR/"
+if [ "$FROM_MAPSRC" = "1" ]; then
+  [ -s "$MAPPORT_JSON" ] || { echo "FATAL: $MAPPORT_JSON missing (mapsrc.py restore first)"; exit 2; }
+  echo "  (from mapsrc: using restored $MAPPORT_JSON)"
+else
 # dotnet is provided by nix-shell (not on the login PATH); the CUE4Parse dumper
 # targets net8.0 and runs on the net9 SDK via DOTNET_ROLL_FORWARD=Major.
 # ZLIBNG_PATH -> libz-ng.so is required to decompress the Zlib community pak.
-ZLIBNG_PATH=${ZLIBNG_PATH:-/nix/store/00xpncfcvafhr6vx9q05hkhazm70zw5g-zlib-ng-2.2.5/lib/libz-ng.so}
+ZLIBNG_PATH=${ZLIBNG_PATH:-$( (ls /nix/store/*-zlib-ng-*/lib/libz-ng.so /usr/lib/x86_64-linux-gnu/libz-ng.so* 2>/dev/null || true) | head -1)}
+# No system dotnet (NixOS): every `nix-shell -p dotnet-sdk_9 --run "<cmd>"` below
+# works unchanged on a host WITH dotnet through this shim.
+if ! command -v nix-shell >/dev/null 2>&1; then
+  nix-shell() { while [ $# -gt 0 ] && [ "$1" != "--run" ]; do shift; done; bash -c "$2"; }
+fi
 (cd $W/dumper && nix-shell -p dotnet-sdk_9 --run \
   "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release '$PAKDIR' '$MAP' '$MAPPORT_JSON'")
 
@@ -86,6 +113,7 @@ echo "=== [1.5] landscape heightfield extraction (no-op if map has no Landscape)
 (cd $W/dumper && nix-shell -p dotnet-sdk_9 --run \
   "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release --no-build landheights '$PAKDIR' '$MAP' '$W/$MAP-landheights.json'") \
   >/dev/null 2>&1 || echo "  (no landscape or landheights failed - continuing)"
+fi
 
 echo "=== [2/16] deps check"
 python3 $W/deps_check.py "$MAPPORT_JSON" $W/basepak-mac.list $W/$MAP-deps.json "$MAP" "$W/$MAP.waivers" || true  # gate enforces
@@ -100,13 +128,26 @@ echo "=== [2.5] recover missing source-pak assets (meshes/materials/textures)"
 # Mount-point-aware pak listing (the old inline grep silently yielded an
 # EMPTY list for paks mounted at "../../../UnrealTournament/", disabling this
 # whole recovery leg - found by the self_audit completeness census).
+if [ "$FROM_MAPSRC" != "1" ]; then
 python3 $W/pak_pkgs.py "$PAK" $W/$MAP-pak-pkgs.txt \
   || echo "WARN: pak_pkgs produced no packages for $PAK"
+fi
 python3 $W/recover_list.py "$MAPPORT_JSON" "$PROJ_CONTENT" $W/$MAP-recover.txt $W/$MAP-pak-pkgs.txt || true
 RDIR=$W/recovered-assets/$MAP
-if [ -s "$W/$MAP-recover.txt" ]; then
+if [ -s "$W/$MAP-recover.txt" ] && [ "$FROM_MAPSRC" = "1" ]; then
+  # mapsrc restore laid down EVERY pak asset; keep exactly the ones the tree lacks
+  python3 - "$RDIR/manifest.json" "$W/$MAP-recover.txt" <<'PYEOF3'
+import json, sys
+man = json.load(open(sys.argv[1])); want = {l.strip().lower() for l in open(sys.argv[2]) if l.strip()}
+keep = [m for m in man if (m.get("path") or "").lower() in want]
+json.dump(keep, open(sys.argv[1], "w"), indent=1); print("  mapsrc assets to import: %d of %d" % (len(keep), len(man)))
+PYEOF3
+  MAPPORT_RECOVER_DIR="$RDIR" MAPPORT_RECOVER_CREATED=$W/$MAP-recovered-created.txt \
+    MAPPORT_STATUS=$W/${MAP}_recovered.txt bash $W/run_editor.sh $W/import_recovered.py $W/${MAP}_recovered.log
+  grep -q "^done" $W/${MAP}_recovered.txt || echo "WARN: recover leg produced no done marker"
+elif [ -s "$W/$MAP-recover.txt" ]; then
   mkdir -p "$RDIR"
-  RPAKDIR=$(mktemp -d /mnt/vms/work-mapport/rec.XXXX)
+  RPAKDIR=$(mktemp -d "$W/rec.XXXX")
   cp "$PAK" "$RPAKDIR/"
   (cd $W/dumper && nix-shell -p dotnet-sdk_9 --run \
     "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release --no-build recover '$RPAKDIR' '$RDIR' $(tr '\n' ' ' < $W/$MAP-recover.txt)") || echo "WARN: dumper recover returned nonzero"
@@ -199,13 +240,20 @@ for e in d:
 print(" ".join(sorted(out)))
 PYEOF2
 )
-if [ -n "$BPCLASSES" ]; then
+# The class dumps are the input of restore_bp_actors.py (step 12.9), which builds these actors from the dump +
+# class templates: from the pak here when one is present, from the mapsrc bundle otherwise (mapsrc.py restore
+# lays them into the same dir; the leg also reads <data>/mapsrc-out/<Map>/bundle/other).  The old stand-in leg
+# (one BlockAll StaticMeshActor per mesh template, pak only - it never ran in a mapsrc build) runs only with
+# MAPPORT_BPSTATIC_LEGACY=1; both together would build the meshes twice.
+if [ -n "$BPCLASSES" ] && [ -n "$PAK" ]; then
   echo "  candidate BP classes: $BPCLASSES"
   (cd $W/dumper && nix-shell -p dotnet-sdk_9 --run \
     "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release dumppkg '$PAKDIR' '$BPDUMP' $BPCLASSES") || true
+  if [ "${MAPPORT_BPSTATIC_LEGACY:-0}" = 1 ]; then
   MAPPORT_BPDUMP_DIR=$BPDUMP MAPPORT_STATUS=$W/${MAP}_bpstatic.txt \
     bash $W/run_editor.sh $W/reconstruct_bp_static.py $W/${MAP}_bpstatic.log
   grep -q "^done" $W/${MAP}_bpstatic.txt || echo "WARN: bp-static leg produced no done marker"
+  fi
 fi
 
   echo "=== [5/16] blitz starts (team IDs on PlayerStarts + DefaultGameMode=UTFlagRunGame)"
@@ -282,7 +330,7 @@ echo "=== [11.6] client-side collision localize (base-pak skew fix)"
 # Authenticity: meshes the ORIGINAL 4.15 pak carried WITHOUT collision stay
 # pass-through (matches the original game) unless walk-critical.
 python3 $W/refs_from_dump.py "$MAPPORT_JSON" $W/$MAP-meshrefs.txt || true
-if [ -s "$W/$MAP-meshrefs.txt" ]; then
+if [ -s "$W/$MAP-meshrefs.txt" ] && [ -n "$PAK" ]; then
   (cd $W/dumper && nix-shell -p dotnet-sdk_9 --run \
     "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release --no-build dumppkg '$PAKDIR' '$W/truth415/$MAP' $(tr '\n' ' ' < $W/$MAP-meshrefs.txt)") \
     >/dev/null 2>&1 || echo "WARN: dumppkg truth extraction returned nonzero"
@@ -318,7 +366,7 @@ echo "=== [11.8] stock-material era fix (4.15 base-pak originals vs repurposed t
 # texture sets), and matfix_apply.py builds /Game/RecoveredMaps/MatFix
 # era-correct substitutes + repoints the map's component slots.  Stock tree
 # assets are never modified.  No-op if the base pak dir is absent.
-BASE415=${MAPPORT_BASE415_DIR:-/mnt/vms/ut4-archive/base415}
+BASE415=${MAPPORT_BASE415_DIR:-$MAPPORT_DATA/ut4-archive/base415}
 if ls "$BASE415"/*.pak >/dev/null 2>&1; then
   python3 $W/stock_matfix.py "$MAPPORT_JSON" "$PROJ_CONTENT" "$BASE415" \
     $W/dumper $W/recovered-stock/$MAP $W/$MAP-matfix.json \
@@ -388,9 +436,13 @@ echo "=== [11.95] auto-KillZ safety net (never trapped underneath the map)"
 # let a pawn drop through the floor.  A default/absent KillZ (blank maps ship it
 # far below, e.g. -2600) means the pawn falls a long way and SNAGS on the BSP
 # underside ABOVE the kill plane -> permanently trapped "underneath the map".
-# Pin KillZ just below the lowest walkable reference (player starts/pickups/bases)
-# so any fall-through drops <margin and respawns instead of wedging.  Universal,
-# location-independent; zero risk to legit play (nothing walkable sits that low).
+# Rule (killz_rule.py, pure Python, test_killz_rule.py): the source's own KillZ when
+# the dump has one (WorldSettings carries a KillZ property = not the engine default);
+# else pin KillZ just below the lowest walkable reference (player starts/pickups/bases)
+# so any fall-through drops <margin and respawns instead of wedging, AND below the
+# bottom of every liquid/pain/physics volume (swimming deep must not kill: the old
+# floor-only rule put KillZ inside FR-Ceres' water and FR-CastleRush's lava).
+# MAPPORT_KILLZ_DRYRUN=1 = report only, no save.
 MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_KILLZ_MARGIN=120 \
   MAPPORT_STATUS=$W/${MAP}_killz.txt bash $W/run_editor.sh $W/auto_killz.py $W/${MAP}_killz.log
 grep -q "^done" $W/${MAP}_killz.txt || echo "WARN: auto-KillZ leg produced no done marker"
@@ -415,6 +467,35 @@ echo "=== [12.7] reflection captures (authored Sphere/Box probes from the dump)"
 # to contribute on desktop clients -- placement is the data-fix prerequisite.
 MAPPORT_STATUS=$W/${MAP}_refl.txt bash $W/run_editor.sh $W/restore_reflection.py $W/${MAP}_refl.log
 grep -q "^done" $W/${MAP}_refl.txt || echo "WARN: reflection-capture leg produced no done marker"
+
+echo "=== [12.8] FAITHFUL RESTORE (generic cooked-export -> source actors + properties)"
+# Everything above restores the classes it knows, a few properties each.  This
+# leg closes the gap generically from the dump itself (dumper v4 ClassPath):
+# every cooked level actor with no counterpart is imported as T3D source text
+# (real brush VOLUMES rebuilt from the baked hulls, emitters, cameras, defense
+# points, any stock-BP actor the name-guess missed), and every existing actor
+# gets ALL its dumped actor/component properties applied.  Runs BEFORE navmesh
+# + collision QA so the restored BlockingVolumes/NoCollision flags are what
+# those gates verify.  Lights stay on the unbaked stand-ins here unless
+# MAPPORT_FAITHFUL_LIGHTS=1; rebake.sh restores source lights + bakes them.
+# Measured against real uncooked source by oracle/oracle_diff.py.
+MAPPORT_FAITHFUL_LIGHTS=${MAPPORT_FAITHFUL_LIGHTS:-0} MAPPORT_FAITHFUL_T3D=$W/${MAP}-faithful.t3d \
+  MAPPORT_STATUS=$W/${MAP}_faithful.txt bash $W/run_editor.sh $W/faithful_restore.py $W/${MAP}_faithful.log
+grep -q "^done" $W/${MAP}_faithful.txt && grep "^summary" $W/${MAP}_faithful.txt \
+  || echo "WARN: faithful_restore leg produced no done marker (map keeps the per-class reconstruction)"
+
+echo "=== [12.9] actors of map-local Blueprint classes (class templates + instance delta -> stock twin / parent / plain actor)"
+# faithful_restore cannot load a class that only exists cooked in the map's pak ("unresolved classes"); this leg
+# builds those actors (jump pad / door / shield variants as their stock class, bridges and props with every mesh
+# component at its source transform).  Its record <Map>-bpactors.json is what the audit census counts as built;
+# an actor it could not build stays "UNHANDLED actor class" (HARD: the checker holds the map).
+if [ "${MAPPORT_BPACTORS:-1}" = 1 ] && [ ! -f "$W/${MAP}_bpstatic.txt" ]; then
+  MAPPORT_BPCLASS_DIRS="$W/${MAP}-bpdump:$MAPPORT_DATA/mapsrc-out/$MAP/bundle/other" MAPPORT_STATUS=$W/${MAP}_bpactors.txt \
+    MAPPORT_BPACTORS_JSON=$W/${MAP}-bpactors.json MAPPORT_BPACTORS_T3D=$W/${MAP}-bpactors.t3d \
+    bash $W/run_editor.sh $W/restore_bp_actors.py $W/${MAP}_bpactors.log
+  grep -a "^BP-ACTOR" $W/${MAP}_bpactors.txt | cut -c1-300
+  grep -q "^done" $W/${MAP}_bpactors.txt || echo "WARN: restore_bp_actors leg produced no done marker (Blueprint actors of map-local classes are not in the map)"
+fi
 
 echo "=== [13/16] navmesh (bounds + ticking-editor build)"
 MAPPORT_STATUS=$W/${MAP}_navbounds.txt bash $W/run_editor.sh $W/build_navmesh.py $W/${MAP}_navbounds.log
@@ -541,9 +622,9 @@ echo "=== [15.7] completeness census (map-pak inventory + original base referenc
 # from - map-pak side OR base side - can be silently unaccounted.  The audit
 # dumper is a separate build (audit/dumper) so it never races the batch's
 # in-place `dotnet run` rebuild of the main dumper.
-CBASE=${MAPPORT_BASE415_DIR:-/mnt/vms/ut4-archive/base415}
+CBASE=${MAPPORT_BASE415_DIR:-$MAPPORT_DATA/ut4-archive/base415}
 ls "$CBASE"/*.pak >/dev/null 2>&1 || CBASE=-
-(cd $W/audit/dumper && nix-shell -p dotnet-sdk_9 --run \
+[ -n "$PAK" ] && (cd $W/audit/dumper && nix-shell -p dotnet-sdk_9 --run \
   "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release --no-build census '$PAKDIR' '$CBASE' '$W/$MAP-census.json'") \
   || echo "WARN: census dumper returned nonzero (self_audit will report the gap)"
 

@@ -9,6 +9,11 @@ so the render tris act as collision -> a walkable floor/walls surface, no CSG ne
 build_bsp_collision_mesh(model_json, out_pkg) -> (StaticMesh, ntris)
 """
 import unreal
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 def _v(p): return unreal.Vector(float(p["X"]), float(p["Y"]), float(p["Z"]))
 
@@ -16,8 +21,8 @@ def build_static_mesh_from_polys(polys, out_pkg, asset_name):
     """polys: list of list[(x,y,z)] convex polygons (world space). Returns (sm, ntris)."""
     at = unreal.AssetToolsHelpers.get_asset_tools()
     # fresh asset
-    if unreal.EditorAssetLibrary.does_asset_exist(out_pkg + "/" + asset_name):
-        unreal.EditorAssetLibrary.delete_asset(out_pkg + "/" + asset_name)
+    if ue.asset_exists(out_pkg + "/" + asset_name):
+        ue.assets.delete_asset(out_pkg + "/" + asset_name)
     sm = at.create_asset(asset_name, out_pkg, unreal.StaticMesh, None)
     desc = sm.create_static_mesh_description()
     grp = desc.create_polygon_group()
@@ -49,7 +54,7 @@ def build_static_mesh_from_polys(polys, out_pkg, asset_name):
         sm.set_editor_property("body_setup", unreal.BodySetup())
         bs = sm.get_editor_property("body_setup")
     bs.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
-    unreal.EditorAssetLibrary.save_asset(out_pkg + "/" + asset_name)
+    ue.assets.save_asset(out_pkg + "/" + asset_name)
     return sm, ntris
 
 def world_bsp_polys(model_json):

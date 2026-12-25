@@ -1,0 +1,366 @@
+#!/usr/bin/env bash
+# rebake.sh <MapName> [platforms]        (platforms: comma list, default "Linux")
+#
+# Post-conversion REBAKE: turns a reconstructed uncooked map into a properly
+# lit, cooked, shippable per-platform pak.  Lightmaps are not recoverable from
+# a cooked pak -- they are REBUILT here from the restored source light setup:
+#
+#   1. source lights    faithful_restore.py with MAPPORT_FAITHFUL_LIGHTS=1: the
+#                       unbaked movable-light stand-ins are replaced by the
+#                       map's real lights (static/stationary mobility, authored
+#                       intensity/falloff/colour, sky light cubemap, fog, PPV,
+#                       reflection captures, LightmassImportanceVolume,
+#                       WorldSettings.LightmassSettings)
+#   2. bake prep        rebake_prep.py: lightmap UVs + resolution on the
+#                       pipeline-built meshes, importance volume fallback
+#                       matfix_usage.py: map-local flagged copies of stock
+#                       materials that lack the StaticLighting usage flag
+#   3. LIGHTING         CPU Lightmass + reflection captures
+#                       (ResavePackages -buildlighting -buildreflectioncaptures)
+#                       uvwarn_check.py: per-mesh Lightmass UV warnings against the
+#                       map's last good bake ("BAKE-CHECK FAIL UV-REGRESSION ...")
+#   4. NAV              ticking-editor nav build (skipped if the convert already
+#                       built it; MAPPORT_REBAKE_NAV=1 forces)
+#   5. closure          recursive dependency closure of the baked map
+#   6. COOK             per platform, -noiostore, into a PRIVATE output dir
+#                       (never touches the shared Saved/Cooked/<Platform>)
+#   7. PAK              <Map>-Recovered-<Platform>NoEditor.pak holding the map,
+#                       its BuiltData and every closure package the base client
+#                       pak lacks (+ the version file the client validator wants)
+#
+# Everything host-specific comes from mapport_env.sh (env-overridable).
+#   MAPPORT_LM_QUALITY   Preview|Medium|High|Production   (default Medium)
+#   MAPPORT_REBAKE_STEPS subset of "lights,prep,bake,nav,closure,cook,pak" (+ "volumes": volume bodies without the
+#                        lights step; with lights they are always rebuilt)
+#   MAPPORT_ALLOW_NOBAKE 1 = allow lights/volumes/prep followed by cook/pak without a bake (default: refused, rc 14)
+#   MAPPORT_NETVERSION   network version for the pak version file (default: the engine tree's compatible changelist)
+#   MAPPORT_REBAKE_OUT   pak output dir (default $MAPPORT_RECOVERED/<Map>/paks)
+#   MAPPORT_KEEP_COOKED  1 = keep the private cooked tree (default: delete after pak)
+set -uo pipefail
+. "$(dirname "$(readlink -f "$0")")/mapport_env.sh"
+MAP="${1:?usage: rebake.sh <MapName> [platforms]}"
+PLATFORMS="${2:-Linux}"
+W=$MAPPORT_WORK
+QUALITY="${MAPPORT_LM_QUALITY:-Medium}"
+STEPS=",${MAPPORT_REBAKE_STEPS:-lights,prep,bake,nav,closure,cook,pak},"
+# The client unmounts a map pak whose <stem>-version.txt differs from its network
+# version ("is version X, but needs to be version Y").  That version is the
+# engine's compatible changelist, so take it from the tree being built for.
+NETVER="${MAPPORT_NETVERSION:-$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); print(v.get("CompatibleChangelist") or v.get("Changelist") or "")' "$MAPPORT_UE/Engine/Build/Build.version" 2>/dev/null)}"
+NETVER="${NETVER:-55116800}"
+OUT="${MAPPORT_REBAKE_OUT:-$MAPPORT_RECOVERED/$MAP/paks}"
+PKG="/Game/RecoveredMaps/$MAP"
+UMAP="$MAPPORT_CONTENT/RecoveredMaps/$MAP.umap"
+BUILT="$MAPPORT_CONTENT/RecoveredMaps/${MAP}_BuiltData.uasset"
+COOKROOT="$W/cooked-rebake/$MAP"
+ST="$W/${MAP}_rebake.status"
+export MAPPORT_OUTPKG="$PKG" MAPPORT_JSON="$W/$MAP-actors.json"
+[ -f "$UMAP" ] || { echo "FATAL: $UMAP not found (run convert_map.sh $MAP first)"; exit 2; }
+mkdir -p "$OUT"; : > "$ST"
+say() { echo "$*" | tee -a "$ST"; }
+has() { case "$STEPS" in *",$1,"*) return 0;; *) return 1;; esac; }
+ed()  { MAPPORT_DOCKER_NAME=ut4-rebake bash "$W/run_editor.sh" "$@" >/dev/null; }
+# The lighting build needs a real RHI (-AllowCommandletRendering).  Use the
+# host GPU when there is a render node (the container user must be in the
+# node's group), otherwise Mesa lavapipe - which UE only accepts with
+# -AllowCPUDevices.  MAPPORT_REBAKE_GPU=auto|none ("none" forces lavapipe).
+GPU_ARGS=""; RHI_ARGS="-AllowCPUDevices"
+if [ -e /dev/dri/renderD128 ] && [ "${MAPPORT_REBAKE_GPU:-auto}" != "none" ]; then
+  GPU_ARGS="--device /dev/dri --group-add $(stat -c %g /dev/dri/renderD128)"; RHI_ARGS=""
+fi
+rc_all=0
+
+# RULE (coordinator, 2026-12-25): a pak never ships built data older than the level.  lights / volumes / prep save the
+# map (lights, actors, lightmap UVs, materials); a faithful restore over a baked map cannot even re-save
+# <Map>_BuiltData, the old one stays on disk until the next bake.  So a step list that changes the level and goes on
+# to cook or pak without a bake is refused before anything runs.  The same holds across runs: ${MAP}_needsbake is
+# written when a level-changing step starts and removed by a good bake.  MAPPORT_ALLOW_NOBAKE=1 overrides both.
+NEEDSBAKE="$W/${MAP}_needsbake"; LVL=""
+for s in lights volumes prep; do has $s && LVL="$LVL,$s"; done; LVL="${LVL#,}"
+if { has cook || has pak; } && ! has bake && [ "${MAPPORT_ALLOW_NOBAKE:-0}" != 1 ]; then
+  SL="${STEPS#,}"; SL="${SL%,}"
+  if [ -n "$LVL" ]; then
+    say "BAKE-CHECK FAIL stale built data: steps $SL change the level without a bake"; say "REBAKE INCOMPLETE rc=14: $MAP"; exit 14
+  elif [ -f "$NEEDSBAKE" ]; then
+    say "BAKE-CHECK FAIL stale built data: steps $SL cook or pak a level that an earlier run changed without a bake since ($(head -1 "$NEEDSBAKE" | cut -c1-120))"; say "REBAKE INCOMPLETE rc=14: $MAP"; exit 14
+  fi
+fi
+[ -n "$LVL" ] && echo "$(date -u +%FT%TZ) steps=$LVL" > "$NEEDSBAKE"
+
+# A run without the lights step after a fresh convert: the convert's own faithful restore (convert_map.sh 12.8) was
+# the last T3D import into this level, and its guard lines are in no status a worker reads.  Repeat them here so that
+# a FAIL holds the map; not when a later lights run has replaced them (its lines were that run's).
+FC="$W/${MAP}_faithful.txt"
+if ! has lights && [ -f "$FC" ] && { [ ! -f "$W/${MAP}_faithful_lights.txt" ] || [ "$FC" -nt "$W/${MAP}_faithful_lights.txt" ]; } && grep -aq '^T3D-IMPORT\|^ACTOR-CHECK' "$FC"; then
+  say "=== convert's faithful restore (no lights step in this run)"
+  grep -a '^T3D-IMPORT\|^ACTOR-CHECK' "$FC" | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"
+fi
+
+if has lights; then
+  say "=== [1/7] restore source lights (faithful_restore, lights on)"
+  grep -q '"ClassPath"' "$MAPPORT_JSON" 2>/dev/null || { say "FATAL: $MAPPORT_JSON has no ClassPath (re-run the dump leg with the v4 dumper)"; exit 3; }
+  MAPPORT_FAITHFUL_LIGHTS=1 MAPPORT_STATUS=$W/${MAP}_faithful_lights.txt \
+    MAPPORT_FAITHFUL_T3D=$W/${MAP}-faithful-lights.t3d \
+    ed "$W/faithful_restore.py" "$W/${MAP}_faithful_lights.log"
+  grep -q "^done" "$W/${MAP}_faithful_lights.txt" || { say "FATAL: faithful_restore failed"; tail -5 "$W/${MAP}_faithful_lights.txt"; exit 4; }
+  say "  $(grep '^summary' $W/${MAP}_faithful_lights.txt)"
+  # one status line per guard line (a FAIL is copied into claims/<Map>/buildwarn line by line)
+  grep -a '^T3D-IMPORT\|^ACTOR-CHECK' "$W/${MAP}_faithful_lights.txt" 2>/dev/null | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"
+  FAITHFUL_RAN=1
+  # actors of map-local Blueprint classes (the faithful leg's "unresolved classes"): built here for a map that was
+  # converted before restore_bp_actors existed; a map that has them already is left alone (the leg skips an actor
+  # whose label is in the map).  Before the relocation pass below, which repoints their /Game/Maps meshes too.
+  if [ -f "$W/restore_bp_actors.py" ] && [ "${MAPPORT_BPACTORS:-1}" = 1 ] && [ ! -f "$W/${MAP}_bpstatic.txt" ] && grep -q '^unresolved classes' "$W/${MAP}_faithful_lights.txt"; then
+    MAPPORT_BPCLASS_DIRS="$W/${MAP}-bpdump:$MAPPORT_DATA/mapsrc-out/$MAP/bundle/other" MAPPORT_STATUS=$W/${MAP}_bpactors.txt \
+      MAPPORT_BPACTORS_JSON=$W/${MAP}-bpactors.json MAPPORT_BPACTORS_T3D=$W/${MAP}-bpactors.t3d \
+      ed "$W/restore_bp_actors.py" "$W/${MAP}_bpactors.log"
+    say "  $(grep -a '^BP-ACTORS' $W/${MAP}_bpactors.txt 2>/dev/null | tail -1 | cut -c1-200)"
+  fi
+  # The faithful restore re-applies the DUMPED properties, and with them the original /Game/Maps/<folder> paths the
+  # early relocation leg had repointed (FR-8-Ball-v02: 30 packages relocated, 15 still missing in the client because
+  # its spheres' OverrideMaterials came back).  Run the relocation's repoint pass again on the restored actors.
+  if [ -f "$W/relocate_maplocal.py" ] && grep -qiE '(UnrealTournament/Content|/Game)/maps/' "$MAPPORT_JSON" 2>/dev/null; then
+    MAPPORT_STATUS=$W/${MAP}_reloc2.txt MAPPORT_MATFIX_DIR=/Game/RecoveredMaps/MatFix ed "$W/relocate_maplocal.py" "$W/${MAP}_reloc2.log"
+    say "  relocation after restore: $(grep -E '^repointed|^relocated=' $W/${MAP}_reloc2.txt 2>/dev/null | tr '\n' ' ')"
+  fi
+fi
+
+# Volume collision bodies.  The T3D import gives a volume its brush polygons and no body (a BlockingVolume does not
+# block in the client, a game volume never registers a pawn), so every run of the faithful restore above is followed
+# by rebuild_volumes.py, which builds the bodies and probes them (VOLUME-BODIES OK|INFO|FAIL).  Without the lights
+# step the leg runs only when "volumes" is named (repair of a map converted before the fix; never in the default
+# steps, never added to a plain prep,... list).  A FAIL does not stop the run: it is a finding that holds the map
+# (claims/<Map>/buildwarn), like PREP-CHECK FAIL.
+if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
+  say "=== [1b/7] volume collision bodies (rebuild_volumes.py)"
+  rm -f "$W/${MAP}_rebuildvols.txt"
+  [ -f "$W/rebuild_volumes.py" ] && MAPPORT_STATUS=$W/${MAP}_rebuildvols.txt ed "$W/rebuild_volumes.py" "$W/${MAP}_rebuildvols.log"
+  VB="$(grep -a '^VOLUME-BODIES' "$W/${MAP}_rebuildvols.txt" 2>/dev/null | tail -1 | cut -c1-300)"
+  say "  ${VB:-VOLUME-BODIES FAIL the leg did not finish (see $W/${MAP}_rebuildvols.log)}"
+fi
+
+if has prep; then
+  say "=== [2/7] bake prep (lightmap UVs, importance volume)"
+  # the map's own meshes get the author's UV channels + lightmap index back (mapsrc bundle meshes/*.json) before prep looks at them
+  MD=""; for r in "$MAPPORT_DATA/mapsrc-out" "$MAPPORT_DATA/mapsrc-src"; do [ -z "$MD" ] && ls "$r/$MAP/bundle/meshes"/*.json >/dev/null 2>&1 && MD="$r/$MAP/bundle/meshes"; done
+  if [ -n "$MD" ] && [ -f "$W/mesh_uv_restore.py" ]; then
+    MAPPORT_MESH_DIR="$MD" MAPPORT_STATUS=$W/${MAP}_meshuv.txt ed "$W/mesh_uv_restore.py" "$W/${MAP}_meshuv.log"
+    say "  $(grep '^MESH-UV' $W/${MAP}_meshuv.txt 2>/dev/null | tail -1)"
+  fi
+  MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ed "$W/rebake_prep.py" "$W/${MAP}_rebakeprep.log"
+  grep -q "^done" "$W/${MAP}_rebakeprep.txt" || { say "FATAL: rebake_prep failed"; exit 5; }
+  say "  $(grep -E 'lightmap UVs|LightmassImportanceVolume' $W/${MAP}_rebakeprep.txt | tr '\n' ' ')"
+  # zero-normal meshes still in use after prep (users a Blueprint rebuilds on load): the map's own mesh asset is
+  # replaced in place by a copy of its _N clone; that leg repeats the check, and its verdict is the one shown
+  PC="$(grep -E '^PREP-CHECK' $W/${MAP}_rebakeprep.txt | tail -1)"
+  if grep -q '^ZN-LEFT ' "$W/${MAP}_rebakeprep.txt" && [ -f "$W/mesh_normals_inplace.py" ] && [ "${MAPPORT_ZN_INPLACE:-1}" = 1 ]; then
+    MAPPORT_ZN_LEFT=$W/${MAP}_rebakeprep.txt MAPPORT_STATUS=$W/${MAP}_zninplace.txt ed "$W/mesh_normals_inplace.py" "$W/${MAP}_zninplace.log"
+    grep -a '^ZN-INPLACE' "$W/${MAP}_zninplace.txt" 2>/dev/null | head -20 | cut -c1-300 | sed 's/^/  /' | tee -a "$ST"
+    P2="$(grep -a '^PREP-CHECK' "$W/${MAP}_zninplace.txt" 2>/dev/null | tail -1)"
+    if [ -n "$P2" ]; then PC="$P2"; else say "  ZN-INPLACE leg did not finish (see $W/${MAP}_zninplace.log); prep's check stands"; fi
+  fi
+  say "  $PC"
+  # stock materials on lightmapped / instanced meshes without the usage flag: map-local flagged copies, set as
+  # component overrides (the client would draw the default material: "missing usage flag StaticLighting")
+  if [ -f "$W/matfix_usage.py" ] && [ "${MAPPORT_MATFIX_USAGE:-1}" = 1 ]; then
+    MAPPORT_STATUS=$W/${MAP}_matfixusage.txt ed "$W/matfix_usage.py" "$W/${MAP}_matfixusage.log"
+    grep -aE '^MATFIX-USAGE-(MAT|BSP) ' "$W/${MAP}_matfixusage.txt" 2>/dev/null | head -40 | cut -c1-320 | sed 's/^/  /' | tee -a "$ST"
+    say "  $(grep -a '^MATFIX-USAGE ' "$W/${MAP}_matfixusage.txt" 2>/dev/null | tail -1 | grep . || echo 'MATFIX-USAGE leg did not finish (see '"$W/${MAP}_matfixusage.log"')')"
+  fi
+fi
+
+if has bake; then
+  say "=== [3/7] LIGHTING: CPU Lightmass ($QUALITY) + reflection captures"
+  t0=$(date +%s)
+  rm -f "$BUILT"
+  # UV-warning regression check (uvwarn_check.py).  ${MAP}_uvwarn.tsv = per-mesh warning counts of the latest bake,
+  # ${MAP}_uvwarn.tsv.prev = the REFERENCE: the last bake that did not regress (it does not move while a regression
+  # stands; to accept one: cp the .tsv over the .prev).  A map baked before this check existed gets its reference
+  # from the log this bake is about to overwrite.
+  UVW="$W/${MAP}_uvwarn.tsv"
+  if [ -f "$W/uvwarn_check.py" ] && [ ! -f "$UVW.prev" ] && grep -aqE "Lightmass on .*total" "$W/${MAP}_lightmass.log" 2>/dev/null; then
+    python3 "$W/uvwarn_check.py" counts "$W/${MAP}_lightmass.log" "$UVW.prev" >/dev/null 2>&1 || rm -f "$UVW.prev"
+  fi
+  # -filemapcachesize=0: on 5.9 the commandlet could not move the freshly written
+  # <Map>_BuiltData temp file from Saved/ into Content/ ("MoveFile was unable to
+  # move ... Error Code 2"): the Unix file layer's case-insensitive path cache
+  # did not see the temp file.  Disabling that cache for the bake avoids it.
+  # The editor talks to UnrealLightmass over UDP messaging (Swarm), and the
+  # Swarm layer first checks that it can join the 230.0.0.1 multicast group.
+  # That needs an interface with a multicast route: it fails with --network
+  # none ("Failed to connect to Swarm") and on an --internal network (no
+  # gateway).  So the bake alone runs on the default bridge, with name
+  # resolution pointed at nothing (--dns 127.0.0.1) so the engine cannot
+  # look up - and therefore cannot upload to - any outside host.
+  BAKE_NET="${MAPPORT_BAKE_NET:-bridge}"
+  # Lightmass uses every core: with several workers on the host, bakes take turns (MAPPORT_BAKE_LOCK)
+  if [ -n "${MAPPORT_BAKE_LOCK:-}" ]; then exec 9>"$MAPPORT_BAKE_LOCK"; flock 9; t0=$(date +%s); fi
+  MAPPORT_DOCKER_NET="$BAKE_NET" MAPPORT_DOCKER_ARGS="$GPU_ARGS --dns 127.0.0.1" mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" \
+    ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
+    -run=ResavePackages -buildlighting -buildreflectioncaptures -AllowCommandletRendering -RenderOffscreen \
+    -Quality="$QUALITY" -MAP="$MAP" -Messaging -UDPMESSAGING_TRANSPORT_UNICAST=127.0.0.1:16665 \
+    -unattended -onethread -stdout -NoLogTimes -filemapcachesize=0 $RHI_ARGS $MAPPORT_DDC_ARGS $MAPPORT_COLLISION_ARGS > "$W/${MAP}_lightmass.log" 2>&1
+  rc=$?; [ -n "${MAPPORT_BAKE_LOCK:-}" ] && { flock -u 9; exec 9>&-; }
+  : 
+  lm=$(grep -aE "Lightmass on .*total" "$W/${MAP}_lightmass.log" | tail -1 | cut -c1-200)
+  # A map that already had built data elsewhere (an upgraded source map whose
+  # registry lives at /Game/<mount>/<Map>_BuiltData) is rebuilt THERE, not next
+  # to the map: accept the freshest <Map>_BuiltData anywhere in the content tree.
+  if [ ! -f "$BUILT" ] || [ "$(stat -c %Y "$BUILT")" -lt "$t0" ]; then
+    alt=$(find "$MAPPORT_CONTENT" -maxdepth 4 -name "${MAP}_BuiltData.uasset" -newermt "@$t0" 2>/dev/null | head -1)
+    [ -n "$alt" ] && { BUILT="$alt"; say "  built data written at ${alt#$MAPPORT_CONTENT/} (the map's existing registry path)"; }
+  fi
+  if [ -f "$BUILT" ] && [ "$(stat -c %Y "$BUILT")" -ge "$t0" ] && [ -n "$lm" ]; then
+    say "  LIGHTING OK rc=$rc secs=$(( $(date +%s)-t0 )) builtdata=$(du -h "$BUILT" | cut -f1)"
+    rm -f "$NEEDSBAKE"
+    say "  $lm"
+    say "  $(grep -aoE "Scene radius [0-9.]+, Importance bounds radius [0-9.]+" "$W/${MAP}_lightmass.log" | tail -1)"
+    say "  UV-WARNINGS wrapping=$(grep -ac "wrapping UVs" "$W/${MAP}_lightmass.log") overlapping=$(grep -ac "overlapping UVs" "$W/${MAP}_lightmass.log")"
+    if [ -f "$W/uvwarn_check.py" ] && python3 "$W/uvwarn_check.py" counts "$W/${MAP}_lightmass.log" "$UVW" >/dev/null 2>&1; then
+      if [ -f "$UVW.prev" ]; then
+        # a mesh that gained more than a few warnings, or a total up by more than 10 %: "BAKE-CHECK FAIL UV-REGRESSION
+        # ... <mesh> +n", which goes into claims/<Map>/buildwarn like every BAKE-CHECK FAIL (the map is held as pending)
+        uvr="$(python3 "$W/uvwarn_check.py" compare "$UVW.prev" "$UVW" 2>&1)"; uvrc=$?
+        case $uvrc in 0) say "  $uvr"; cp "$UVW" "$UVW.prev";; 3) say "  $uvr";; *) say "  UV-REGRESSION check did not run (uvwarn_check.py rc=$uvrc)";; esac
+      else
+        cp "$UVW" "$UVW.prev"; say "  UV-REGRESSION none: first bake of this map with the check (reference written)"
+      fi
+    fi
+    if grep -aqE "Importance bounds radius 0\.0\b" "$W/${MAP}_lightmass.log" && ! grep -aq "No importance volume found" "$W/${MAP}_lightmass.log"; then
+      # Lightmass zeroes the radius when the volume's sphere is larger than the scene's (harmless: everything is inside
+      # the volume, as the author made it) or when its centre lies outside the scene (a misplaced volume: a finding)
+      sr=$(grep -aoE "Scene radius [0-9.]+" "$W/${MAP}_lightmass.log" | tail -1 | awk '{print $NF}')
+      lr=$(grep -a '^LIV-BOUNDS radius=' "$W/${MAP}_rebakeprep.txt" 2>/dev/null | tail -1 | sed 's/.*radius=\([0-9.]*\).*/\1/')
+      if [ -n "$lr" ] && [ -n "$sr" ] && awk "BEGIN{exit !($lr >= $sr)}"; then say "  importance volume (radius $lr) encloses the scene (radius $sr): Lightmass treats the whole scene as important"
+      else say "  BAKE-CHECK FAIL importance volume is disabled by Lightmass (radius 0.0; volume radius ${lr:-unknown}, scene radius ${sr:-unknown}): its centre is outside the scene or it has no bounds"; fi
+    fi
+    grep -aq "No importance volume found" "$W/${MAP}_lightmass.log" && say "  BAKE-CHECK FAIL no importance volume reached Lightmass (indirect light is spread over the whole scene)"
+    echo "lighting=baked quality=$QUALITY" > "$W/${MAP}_lightstatus.txt"
+  else
+    say "  LIGHTING FAILED rc=$rc (no fresh ${MAP}_BuiltData / no Lightmass summary) -- see $W/${MAP}_lightmass.log"
+    grep -aE "Fatal|Error: .*[Ll]ightmass|Failed to|Out of memory|Killed" "$W/${MAP}_lightmass.log" | tail -5 | cut -c1-240 | tee -a "$ST"
+    echo "lighting=FAILED" > "$W/${MAP}_lightstatus.txt"
+    rc_all=10
+  fi
+fi
+
+if has bake && [ -f "$W/bsp_collision_probe.py" ]; then
+  # guard for maps with real BSP: every BSP component must still have its own collision after the lighting build
+  MAPPORT_STATUS=$W/${MAP}_bspprobe.txt ed "$W/bsp_collision_probe.py" "$W/${MAP}_bspprobe.log"
+  bp=$(grep -a '^BSP-PROBE' "$W/${MAP}_bspprobe.txt" 2>/dev/null | tail -1)
+  case "$bp" in "BSP-PROBE NA"*|"") ;; "BSP-PROBE OK"*) say "  $bp";; *) say "  $bp"; say "  BAKE-CHECK FAIL BSP collision lost ($bp)";; esac
+fi
+
+if has nav; then
+  if [ "${MAPPORT_REBAKE_NAV:-0}" = "1" ] || ! grep -q "nav_complete" "$W/${MAP}_navstatus.txt" 2>/dev/null; then
+    say "=== [4/7] NAV: ticking-editor nav build"
+    MAPPORT_DOCKER_NAME=ut4-rebake-loop bash "$W/run_editor_mainloop.sh" "$W/nav_editor_build.py" "$W/${MAP}_naved.log" "$W/${MAP}_naved.txt" >/dev/null
+    if grep -q "done - quitting" "$W/${MAP}_naved.txt"; then echo nav_complete > "$W/${MAP}_navstatus.txt"; say "  NAV OK";
+    else echo nav_incomplete > "$W/${MAP}_navstatus.txt"; say "  NAV INCOMPLETE (bots cannot path; map still playable)"; fi
+  else
+    say "=== [4/7] NAV: already built by the convert (nav_complete) -- kept"
+  fi
+fi
+
+if has closure; then
+  say "=== [5/7] dependency closure of the baked map"
+  MAPPORT_CLOSURE_OUT=$W/${MAP}-closure.txt MAPPORT_STATUS=$W/${MAP}_closure.txt ed "$W/deps_closure.py" "$W/${MAP}_closure.log"
+  [ -s "$W/${MAP}-closure.txt" ] || { say "FATAL: no closure list"; exit 6; }
+  # the lighting build's BuiltData package is a sibling the closure walk may not name
+  [ -f "$MAPPORT_CONTENT/RecoveredMaps/${MAP}_BuiltData.uasset" ] && ! grep -qx "$PKG"_BuiltData "$W/${MAP}-closure.txt" && echo "${PKG}_BuiltData" >> "$W/${MAP}-closure.txt"
+  say "  closure packages: $(wc -l < $W/${MAP}-closure.txt)"
+fi
+
+for PLAT in ${PLATFORMS//,/ }; do
+  COOKDIR="$COOKROOT/$PLAT"
+  if has cook; then
+    say "=== [6/7] COOK $PLAT (-noiostore, private output dir)"
+    t0=$(date +%s)
+    rm -rf "$COOKDIR"; mkdir -p "$COOKDIR"
+    MAPPORT_DOCKER_ARGS="$GPU_ARGS" mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" \
+      ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
+      -run=Cook -Map="$PKG" -TargetPlatform="$PLAT" -unversioned -noiostore -OutputDir="$COOKDIR" \
+      -IgnoreCookErrors -unattended -stdout -NoLogTimes \
+      "-ini:Engine:[CookSettings]:MemoryMaxUsedPhysical=${MAPPORT_COOK_MAXMB:-4500}" \
+      "-ini:Engine:[CookSettings]:MemoryMinFreePhysical=${MAPPORT_COOK_MINFREEMB:-1800}" \
+      "-ini:Engine:[CookSettings]:CookProcessCount=1" $MAPPORT_DDC_ARGS $MAPPORT_COLLISION_ARGS \
+      > "$W/${MAP}_cook_$PLAT.log" 2>&1
+    rc=$?
+    CU=$(find "$COOKDIR" -name "$MAP.umap" | head -1)
+    if [ -n "$CU" ] && [ $rc -ne 137 ] && [ $rc -ne 143 ] && grep -aq "LogCook: Display: Done\!\|Cook by the book total time\|LogCook: Display: Finishing up" "$W/${MAP}_cook_$PLAT.log"; then
+      say "  COOK $PLAT OK rc=$rc secs=$(( $(date +%s)-t0 )) cooked=$(du -sh "$COOKDIR" | cut -f1) builtdata=$(ls "$(dirname "$CU")/${MAP}_BuiltData".* 2>/dev/null | wc -l) files"
+      # Keep the map's FULL cooked closure (not just what today's base pak lacks):
+      # the pak step can then be redone against another base-pak list without
+      # recooking.  The rest of the cook output (the whole game, ~5 GB) goes.
+      KEEP="$MAPPORT_RECOVERED/$MAP/cooked/$PLAT"; rm -rf "$KEEP"; mkdir -p "$KEEP"
+      CROOT=${CU%/UnrealTournament/Content/*}
+      python3 "$W/closure_from_cooked.py" "$W/${MAP}-closure.txt" "$CROOT" | tee -a "$ST"
+      # What is kept = closure minus MAPPORT_BASEPAK_FLOOR: a file list every future
+      # base pak is expected to CONTAIN (default: today's base list; /dev/null keeps
+      # the whole closure, ~2.4 GB per map per OS).  A repack against a base that
+      # ships less than the floor needs a recook (the pak step says so).
+      FLOOR="${MAPPORT_BASEPAK_FLOOR:-${MAPPORT_BASEPAK_LIST:-$W/basepak-mac.list}}"; [ -e "$FLOOR" ] || FLOOR=/dev/null
+      python3 "$W/mac_make_paklist.py" "$MAP" "$W/${MAP}-closure.txt" "$FLOOR" "$CROOT" "$W/${MAP}-keep-$PLAT.rsp" >/dev/null
+      { [ "$FLOOR" = /dev/null ] && echo none || sha256sum "$FLOOR" | cut -d' ' -f1; } > "$KEEP.floor"
+      for f in "$CROOT/UnrealTournament/Content/RecoveredMaps/${MAP}_BuiltData".*; do [ -e "$f" ] && echo "\"$f\" \"../../../${f#$CROOT/}\"" >> "$W/${MAP}-keep-$PLAT.rsp"; done
+      python3 - "$W/${MAP}-keep-$PLAT.rsp" "$KEEP" <<'PY'
+import sys, os, shutil, re
+n = 0
+for line in open(sys.argv[1]):
+    m = re.match(r'"([^"]+)" "\.\./\.\./\.\./([^"]+)"', line)
+    if not m or not os.path.isfile(m.group(1)): continue
+    d = os.path.join(sys.argv[2], m.group(2)); os.makedirs(os.path.dirname(d), exist_ok=True)
+    if not os.path.exists(d): shutil.copy2(m.group(1), d); n += 1
+print(n)
+PY
+      say "  kept cooked closure: $(find "$KEEP" -type f | wc -l) files $(du -sh "$KEEP" | cut -f1) -> $KEEP"
+      [ "${MAPPORT_KEEP_COOKED:-0}" = "1" ] || rm -rf "$COOKDIR"
+    else
+      say "  COOK $PLAT FAILED rc=$rc (killed, unfinished, or no cooked $MAP.umap) -- see $W/${MAP}_cook_$PLAT.log"
+      grep -aE "Unknown platform|Fatal|LogCook: Error" "$W/${MAP}_cook_$PLAT.log" | tail -4 | cut -c1-240 | tee -a "$ST"
+      rc_all=11; continue
+    fi
+  fi
+  if has pak; then
+    say "=== [7/7] PAK $PLAT"
+    ROOT="$MAPPORT_RECOVERED/$MAP/cooked/$PLAT"        # the kept full closure (see COOK)
+    [ -d "$ROOT/UnrealTournament" ] || { say "  PAK $PLAT FAILED: no kept cooked closure at $ROOT (run the cook step)"; rc_all=12; continue; }
+    # validator chops the pak name at its LAST dash.  Reconstructions from cooked
+    # paks are "<Map>-Recovered"; maps built from the author's real source keep the
+    # plain "<Map>" stem (MAPPORT_PAK_PLAIN=1) so they replace earlier releases.
+    STEM="$MAP-Recovered"; [ "${MAPPORT_PAK_PLAIN:-0}" = 1 ] && STEM="$MAP"
+    PAK="$OUT/$STEM-${PLAT}NoEditor.pak"
+    RSP="$W/${MAP}-rebake-$PLAT.rsp"
+    BASELIST="${MAPPORT_BASEPAK_LIST:-$W/basepak-mac.list}"
+    [ -s "$BASELIST" ] || { say "  PAK $PLAT FAILED: base pak list $BASELIST missing/empty"; rc_all=12; continue; }
+    BASESHA=$(sha256sum "$BASELIST" | cut -d' ' -f1)
+    # the kept closure only covers bases that contain its floor list
+    if [ -s "$ROOT.floor" ] && [ "$(cat "$ROOT.floor")" != none ] && [ "$(cat "$ROOT.floor")" != "$BASESHA" ]; then
+      FL="${MAPPORT_BASEPAK_FLOOR:-}"
+      if [ -z "$FL" ] || [ -n "$(comm -23 <(sort "$FL") <(sort "$BASELIST") | head -1)" ]; then
+        say "  PAK $PLAT FAILED: kept closure was cut against another base list and this base does not contain it -- rerun the cook step"; rc_all=12; continue
+      fi
+    fi
+    say "  PAK $PLAT base=$BASELIST files=$(wc -l < "$BASELIST") base_sha256=$BASESHA (must match the target client, see tools/basepak_list.sh)"
+    python3 "$W/mac_make_paklist.py" "$MAP" "$W/${MAP}-closure.txt" "$BASELIST" "$ROOT" "$RSP" | tee -a "$ST"
+    for f in "$ROOT/UnrealTournament/Content/RecoveredMaps/${MAP}_BuiltData".*; do
+      [ -e "$f" ] && ! grep -qF "\"$f\"" "$RSP" && echo "\"$f\" \"../../../${f#$ROOT/}\"" >> "$RSP"
+    done
+    printf '%s\r\n' "$NETVER" > "$W/$STEM-version.txt"
+    echo "\"$W/$STEM-version.txt\" \"../../../UnrealTournament/$STEM-version.txt\"" >> "$RSP"
+    rm -f "$PAK" "$OUT/$MAP-Recovered-${PLAT}NoEditor.pak" "$OUT/$MAP-${PLAT}NoEditor.pak"   # UnrealPak refuses to overwrite; never leave the other stem behind
+    mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" ./Engine/Binaries/Linux/UnrealPak "$PAK" -create="$RSP" -compress -mountpoint=../../../ \
+      > "$W/${MAP}_pak_$PLAT.log" 2>&1
+    if [ -s "$PAK" ] && grep -q "/$MAP.umap\"" "$RSP"; then
+      say "  PAK $PLAT OK $(du -h "$PAK" | cut -f1) entries=$(wc -l < "$RSP") md5=$(md5sum "$PAK" | cut -d' ' -f1) -> $PAK"
+    else
+      say "  PAK $PLAT FAILED (no pak, or the map umap is not in the pak list) -- see $W/${MAP}_pak_$PLAT.log"; rm -f "$PAK"; rc_all=13
+    fi
+  fi
+done
+rmdir "$COOKROOT" 2>/dev/null || true
+cp "$UMAP" "$MAPPORT_RECOVERED/$MAP/$MAP.umap" 2>/dev/null
+[ -f "$BUILT" ] && cp "$BUILT" "$MAPPORT_RECOVERED/$MAP/" 2>/dev/null
+cp "$ST" "$MAPPORT_RECOVERED/$MAP/rebake-status.txt" 2>/dev/null
+say "REBAKE $([ $rc_all -eq 0 ] && echo OK || echo "INCOMPLETE rc=$rc_all"): $MAP"
+exit $rc_all

@@ -12,6 +12,11 @@ First gadget = LIFT -> AUTLiftAuto.
 env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_STATUS
 """
 import unreal, os, json, re
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
 JSON_IN = os.environ["MAPPORT_JSON"]
@@ -61,8 +66,8 @@ def mesh_path(ref):
 def children(actor_name):
     return [e for e in exports if e.get("Outer") == actor_name]
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 
 # idempotency: drop any gadget this leg spawned on a prior run
 for a in list(eas.get_all_level_actors()):
@@ -105,11 +110,11 @@ def find_stock_bp(base_name, hint_dirs=()):
     hit = None
     for d in hint_dirs:
         cand = d.rstrip("/") + "/" + base_name
-        if unreal.EditorAssetLibrary.does_asset_exist(cand) and is_bp(cand):
+        if ue.asset_exists(cand) and is_bp(cand):
             hit = cand; break
     if hit is None:
         try:
-            for ap in unreal.EditorAssetLibrary.list_assets(
+            for ap in ue.assets.list_assets(
                     "/Game/RestrictedAssets", recursive=True, include_folder=False):
                 p = str(ap).split(".")[0]
                 if p.rsplit("/", 1)[-1] == base_name and is_bp(p):
@@ -180,7 +185,7 @@ def handle_lift(e):
                                  "/Game/RestrictedAssets/Blueprints"))
     if stock:
         try:
-            bpcls = unreal.EditorAssetLibrary.load_blueprint_class(stock)
+            bpcls = ue.assets.load_blueprint_class(stock)
         except Exception as ex:
             bpcls = None; m("  load_blueprint_class(%s) err %r" % (stock, ex))
         if bpcls is not None:
@@ -266,6 +271,6 @@ for e in exports:
             break
 
 if counts:
-    unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+    ue.save_map(world, PKG)
 m("reconstructed gadgets: %s  (no-op if empty)" % (counts or "none"))
 m("done")

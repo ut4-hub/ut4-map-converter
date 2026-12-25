@@ -25,8 +25,14 @@ env: MAPPORT_RECOVER_DIR   recovered-assets/<Map> dir (has manifest.json)
      MAPPORT_STATUS        status file
      MAPPORT_RECOVER_CREATED  (optional) path to write created-package list
      MAPPORT_DEFAULT_MESH_MAT  (optional) stock material for recovered mesh slots
+     MAPPORT_MAT_REALPARENT  0 = off; default: a recovered MaterialInstanceConstant whose parent is in the tree is rebuilt on that parent
 """
 import unreal, os, json, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 def _finite3(p):
     try:
@@ -53,7 +59,7 @@ at = unreal.AssetToolsHelpers.get_asset_tools()
 created = []
 
 def exists(pkg):
-    return unreal.EditorAssetLibrary.does_asset_exist(pkg)
+    return ue.asset_exists(pkg)
 
 def split(target):
     d, n = target.rsplit("/", 1)
@@ -155,9 +161,9 @@ def build_mesh(j):
             if cand.startswith("/Game/Maps/"):
                 reloc = "/Game/RecoveredMaps/MatFix/" + cand.rsplit("/", 1)[-1]
                 if not exists(reloc) and exists(cand):
-                    unreal.EditorAssetLibrary.make_directory("/Game/RecoveredMaps/MatFix")
-                    if unreal.EditorAssetLibrary.duplicate_asset(cand, reloc):
-                        unreal.EditorAssetLibrary.save_asset(reloc)
+                    ue.assets.make_directory("/Game/RecoveredMaps/MatFix")
+                    if ue.assets.duplicate_asset(cand, reloc):
+                        ue.assets.save_asset(reloc)
                         created.append(reloc)
                         m("  relocated uncookable %s -> %s" % (cand, reloc))
                 cand = reloc
@@ -179,7 +185,7 @@ def build_mesh(j):
         bs = sm.get_editor_property("body_setup")
     bs.set_editor_property("collision_trace_flag",
                            unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
-    unreal.EditorAssetLibrary.save_asset(target)
+    ue.assets.save_asset(target)
     created.append(target)
     m("mesh OK %s verts=%d tris=%d slots=%d" % (target, nv, ntri, len(slots)))
 
@@ -205,7 +211,7 @@ def import_texture(target, png_path):
                 meta = json.load(open(meta_p))
                 tex = unreal.load_asset(target)
                 tex.set_editor_property("srgb", bool(meta.get("srgb", True)))
-                unreal.EditorAssetLibrary.save_asset(target)
+                ue.assets.save_asset(target)
             except Exception:
                 pass
         created.append(target)
@@ -222,9 +228,23 @@ def import_texture(target, png_path):
 PBR_PARENT = "/Game/RecoveredMaps/M_RecoveredPBR"
 MAT_UPGRADE = os.environ.get("MAPPORT_MAT_UPGRADE", "0") == "1"
 
+def master_usage(mat):
+    """A stand-in sits on lightmapped meshes and instanced meshes: without the usage flag the game falls back to the
+    default material ("missing usage flag StaticLighting": FR-Ashes01's sky stayed a grid).  -> True when changed"""
+    ch = False
+    for f in ("used_with_static_lighting", "used_with_instanced_static_meshes"):
+        try:
+            if not mat.get_editor_property(f):
+                mat.set_editor_property(f, True); ch = True
+        except Exception as ex:
+            m("  usage flag %s not set: %r" % (f, ex))
+    return ch
+
 def ensure_pbr_parent():
     if exists(PBR_PARENT):
-        return unreal.load_asset(PBR_PARENT)
+        mat = unreal.load_asset(PBR_PARENT)
+        if master_usage(mat): ue.assets.save_asset(PBR_PARENT)   # parents made before the usage flags fell back to the default material
+        return mat
     d, name = split(PBR_PARENT)
     mel = unreal.MaterialEditingLibrary
     mat = at.create_asset(name, d, unreal.Material, unreal.MaterialFactoryNew())
@@ -254,10 +274,127 @@ def ensure_pbr_parent():
     except Exception:
         pass
     mel.connect_material_property(norm, "RGB", unreal.MaterialProperty.MP_NORMAL)
-    mel.recompile_material(mat)
-    unreal.EditorAssetLibrary.save_asset(PBR_PARENT)
+    master_usage(mat)
+    try:
+        mel.recompile_material(mat)
+    except Exception:
+        pass
+    ue.assets.save_asset(PBR_PARENT)
     m("built PBR parent %s" % PBR_PARENT)
     return mat
+
+# Stand-ins by the ORIGINAL material's type.  The cooked Material keeps BlendMode / ShadingModel / TwoSided; an opaque
+# lit stand-in for a translucent, additive or unlit material is the wrong surface (opaque glass, black sky domes, dead
+# glows).  One master per type; the instance carries the texture, the tint and the TwoSided override.
+MASTERS = {"pbr": PBR_PARENT,
+           "masked": "/Game/RecoveredMaps/M_RecoveredMasked",
+           "translucent": "/Game/RecoveredMaps/M_RecoveredTranslucent",
+           "additive": "/Game/RecoveredMaps/M_RecoveredAdditive",
+           "unlit": "/Game/RecoveredMaps/M_RecoveredUnlit",
+           "unlit_translucent": "/Game/RecoveredMaps/M_RecoveredUnlitTranslucent"}
+MAT_TYPED = os.environ.get("MAPPORT_MAT_TYPED", "1") == "1"
+
+def master_kind(props):
+    bm = str((props or {}).get("BlendMode", "")).split("::")[-1]
+    unlit = "Unlit" in str((props or {}).get("ShadingModel", ""))
+    if bm == "BLEND_Masked": return "masked"
+    if bm == "BLEND_Additive": return "additive"
+    if bm in ("BLEND_Translucent", "BLEND_Modulate", "BLEND_AlphaComposite"): return "unlit_translucent" if unlit else "translucent"
+    return "unlit" if unlit else "pbr"
+
+def ensure_master(kind):
+    path = MASTERS[kind]
+    if kind == "pbr":
+        return ensure_pbr_parent()
+    if exists(path):
+        mat = unreal.load_asset(path)
+        if master_usage(mat): ue.assets.save_asset(path)
+        return mat
+    d, name = split(path)
+    mel = unreal.MaterialEditingLibrary; MP = unreal.MaterialProperty
+    mat = at.create_asset(name, d, unreal.Material, unreal.MaterialFactoryNew())
+    master_usage(mat)
+    base = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -800, -250)
+    base.set_editor_property("parameter_name", "BaseColor")
+    wt = unreal.load_asset("/Engine/EngineResources/WhiteSquareTexture")
+    if wt: base.set_editor_property("texture", wt)
+    tint = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -800, 20)
+    tint.set_editor_property("parameter_name", "Tint"); tint.set_editor_property("default_value", unreal.LinearColor(1, 1, 1, 1))
+    col = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -450, -120)
+    mel.connect_material_expressions(base, "RGB", col, "A"); mel.connect_material_expressions(tint, "", col, "B")
+    def scalar(pname, default, y):
+        e = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -800, y)
+        e.set_editor_property("parameter_name", pname); e.set_editor_property("default_value", default); return e
+    def times(x, xo, y, yy):
+        e = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -200, yy)
+        mel.connect_material_expressions(x, xo, e, "A"); mel.connect_material_expressions(y, "", e, "B"); return e
+    emissive = kind in ("additive", "unlit", "unlit_translucent")
+    if emissive:
+        mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+        mel.connect_material_property(times(col, "", scalar("EmissiveScale", 1.0, 200), 0), "", MP.MP_EMISSIVE_COLOR)
+    else:
+        mel.connect_material_property(col, "", MP.MP_BASE_COLOR)
+        mel.connect_material_property(scalar("Roughness", 0.8 if kind == "masked" else 0.2, 200), "", MP.MP_ROUGHNESS)
+    if kind == "masked":
+        mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+        mel.connect_material_property(base, "A", MP.MP_OPACITY_MASK)
+    elif kind == "additive":
+        mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_ADDITIVE)
+    elif kind in ("translucent", "unlit_translucent"):
+        mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+        mel.connect_material_property(times(base, "A", scalar("Opacity", 0.5 if kind == "translucent" else 1.0, 380), 300), "", MP.MP_OPACITY)
+    try:
+        mel.recompile_material(mat)       # refuses under -nullrhi ("this editor has no renderer"); the bake and cook legs compile it
+    except Exception as ex:
+        m("  recompile skipped for %s: %s" % (name, str(ex)[:80]))
+    ue.assets.save_asset(path)
+    m("built %s parent %s" % (kind, path))
+    return mat
+
+def typed_texture(refs, target):
+    """colour/emissive texture for a non-opaque stand-in: the map's own textures before stock utility ones (FR-Ashes01's
+    sky lists two stock noise textures before its own cloud texture), never a normal map or a noise/mask helper."""
+    own_dir = target.rsplit("/", 1)[0].lower(); cands = []
+    for r in refs or []:
+        pkg = str(r).split(".")[0]; n = pkg.rsplit("/", 1)[-1].lower()
+        if "normal" in n or n.endswith("_n") or n.endswith("_nrm"): continue
+        helper = any(k in n for k in ("noise", "mask", "gradient", "rough", "metal", "_ao", "occlusion", "height", "distort", "flow"))
+        own = pkg.rsplit("/", 1)[0].lower() == own_dir
+        cands.append((0 if own and not helper else 1 if not helper else 2 if own else 3, len(cands), pkg))
+    cands = [c for c in sorted(cands) if exists(c[2])]
+    return cands[0][2] if cands and cands[0][0] < 3 else None
+
+def make_typed(target, j, kind):
+    """-> True when a typed stand-in was made"""
+    props = (j.get("properties") or {}).get("Properties") or {}
+    d, name = split(target); mel = unreal.MaterialEditingLibrary
+    tex_p = typed_texture(j.get("textureRefs"), target)
+    parent = ensure_master(kind)
+    mic = at.create_asset(name, d, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    if mic is None or parent is None:
+        m("mat create FAILED %s" % target); return False
+    mel.set_material_instance_parent(mic, parent)
+    if tex_p:
+        mel.set_material_instance_texture_parameter_value(mic, "BaseColor", unreal.load_asset(tex_p))
+    else:
+        c = (props.get("EmissiveColor" if kind in ("additive", "unlit", "unlit_translucent") else "BaseColor") or {}).get("Constant")
+        if isinstance(c, dict) and (c.get("R", 0) + c.get("G", 0) + c.get("B", 0)) > 0:
+            mel.set_material_instance_vector_parameter_value(mic, "Tint", unreal.LinearColor(c.get("R", 0) / 255.0, c.get("G", 0) / 255.0, c.get("B", 0) / 255.0, 1.0))
+        elif kind == "translucent":
+            mel.set_material_instance_vector_parameter_value(mic, "Tint", unreal.LinearColor(0.75, 0.85, 0.9, 1.0))
+        if kind == "translucent":
+            mel.set_material_instance_scalar_parameter_value(mic, "Opacity", 0.35)
+    if props.get("TwoSided") or kind in ("unlit", "unlit_translucent"):      # a dome is seen from inside
+        try:
+            o = mic.get_editor_property("base_property_overrides")
+            o.set_editor_property("override_two_sided", True); o.set_editor_property("two_sided", True)
+            mic.set_editor_property("base_property_overrides", o); mel.update_material_instance(mic)
+        except Exception as ex:
+            m("  two-sided override failed %s: %r" % (name, ex))
+    ue.assets.save_asset(target)
+    created.append(target)
+    m("mat TYPED %s kind=%s texture=%s two_sided=%s" % (target, kind, tex_p, bool(props.get("TwoSided"))))
+    return True
 
 def classify_textures(refs):
     base = norm = fallback = None
@@ -273,27 +410,234 @@ def classify_textures(refs):
             fallback = pkg   # unlabeled color texture (e.g. Substance "pharoe")
     return (base or fallback), norm
 
-def is_our_substitute(target):
-    """Only OUR reconstructions may be rebuilt: a MaterialInstanceConstant
-    parented to the sandstone default or to the PBR parent.  Real stock/tree
-    materials must NEVER be clobbered (regression across every map)."""
-    a = unreal.load_asset(target)
-    if a is None:
-        return True
+# ---- instances of a REAL parent ------------------------------------------------
+# A recovered MaterialInstanceConstant whose parent is in the content tree (a stock material, or an instance rebuilt here
+# before it) is rebuilt as an instance of THAT parent with its recorded parameter values: the parent's graph does the
+# work, so the surface looks as authored (FR-City's background buildings are instances of the stock Building_01_Mat with
+# a mask texture; as an M_RecoveredPBR stand-in the mask was the base colour).  MAPPORT_MAT_REALPARENT=0 turns it off.
+MAT_REALPARENT = os.environ.get("MAPPORT_MAT_REALPARENT", "1") == "1"
+MAT_CHAIN_STANDIN = os.environ.get("MAPPORT_MAT_CHAIN_STANDIN", "1") == "1"   # 0: an instance of one of our stand-ins is an independent stand-in, as before
+REAL_TAG = "MapportRealParent"       # metadata tag on every instance made here (value = its parent): how an upgrade run knows it is ours
+EAL = unreal.EditorAssetLibrary
+MAT_FILES = {}                       # manifest material target -> its JSON (filled before the manifest loop; parents are built first)
+_mat_done = set(); _mat_stack = []
+
+def in_tree(pkg):
+    """kept name; the registry-miss handling (/Game/maps beside /Game/Maps) now lives in ue.asset_exists, which exists() calls"""
+    return exists(pkg)
+
+def game_path(op):
+    """dump object path -> package path ('UnrealTournament/Content/A/B.0' and '/Game/A/B.B' -> '/Game/A/B')"""
+    op = str(op or "").strip()
+    if not op or op == "None": return ""
+    d, _, n = op.rpartition("/")
+    op = (d + "/" if d else "") + n.split(".")[0]
+    for pre, to in (("UnrealTournament/Content/", "/Game/"), ("/UnrealTournament/Content/", "/Game/"), ("Engine/Content/", "/Engine/")):
+        if op.startswith(pre): return to + op[len(pre):]
+    return op
+
+def is_standin_instance(a):
+    """a MaterialInstanceConstant on the sandstone default, on one of our generic masters, or without a parent"""
     try:
         if isinstance(a, unreal.MaterialInstanceConstant):
             par = a.get_editor_property("parent")
             pp = par.get_path_name().split(".")[0] if par else ""
-            return pp in (DEFAULT_MESH_MAT, PBR_PARENT) or par is None
+            return pp in (DEFAULT_MESH_MAT, PBR_PARENT) or pp in MASTERS.values() or par is None
     except Exception:
         pass
     return False
 
+def real_tag(a):
+    try:
+        return str(EAL.get_metadata_tag(a, REAL_TAG) or "")
+    except Exception:
+        return ""
+
+def is_our_substitute(target):
+    """Only OUR reconstructions may be rebuilt: a MaterialInstanceConstant
+    parented to the sandstone default or to one of our masters, or one that carries
+    our metadata tag (an instance rebuilt on its real parent).  Real stock/tree
+    materials must NEVER be clobbered (regression across every map)."""
+    a = unreal.load_asset(target)
+    if a is None:
+        return True
+    if not isinstance(a, unreal.MaterialInstanceConstant):
+        return False
+    return is_standin_instance(a) or bool(real_tag(a))
+
+def _enum(cls, s, default=None):
+    """'EBlendMode::BLEND_AlphaComposite' / 'MSM_DefaultLit' -> the Python enum value"""
+    n = str(s or "").split("::")[-1]
+    if not n: return default
+    pre, _, rest = n.partition("_")
+    snake = "".join(("_" + c) if (c.isupper() and i and not rest[i - 1].isupper() and rest[i - 1] != "_") else c for i, c in enumerate(rest))
+    for cand in (n.upper(), (pre + "_" + snake).upper()):
+        v = getattr(cls, cand, None)
+        if v is not None: return v
+    return default
+
+def _pname(e):
+    return str(e.get("ParameterName") or ((e.get("ParameterInfo") or {}).get("Name")) or "")
+
+def _names(fn, parent):
+    """lower-cased parameter names the parent exposes, None when they cannot be read (then every value is applied)"""
+    try:
+        return set(str(x).lower() for x in fn(parent))
+    except Exception:
+        return None
+
+def make_instance(target, j):
+    """-> True when the instance was rebuilt on its real parent"""
+    P = (j.get("properties") or {}).get("Properties") or {}
+    par = game_path((P.get("Parent") or {}).get("ObjectPath"))
+    if not par or par == target:
+        return False
+    if par in MAT_FILES and par not in _mat_done and par not in _mat_stack:      # a recovered parent is built first
+        make_material(par, MAT_FILES[par])
+    if not in_tree(par):
+        m("mat INSTANCE-FALLBACK %s parent=%s is not in the tree -> stand-in" % (target, par)); return False
+    pa = unreal.load_asset(par)
+    if pa is None or not isinstance(pa, unreal.MaterialInterface):
+        m("mat INSTANCE-FALLBACK %s parent=%s does not load as a material -> stand-in" % (target, par)); return False
+    # a stand-in anywhere in the chain (the parent is a recovered full Material, whose graph is lost): the instance still
+    # sits on that rebuilt parent, so the chain stays intact; only parameters the stand-in really has are applied
+    q = pa; hops = 0; on_standin = False
+    while isinstance(q, unreal.MaterialInstance) and hops < 16:
+        if is_standin_instance(q): on_standin = True; break
+        q = q.get_editor_property("parent"); hops += 1
+    if q is not None and q.get_path_name().split(".")[0] in (list(MASTERS.values()) + [DEFAULT_MESH_MAT]): on_standin = True
+    if on_standin and not MAT_CHAIN_STANDIN:
+        m("mat INSTANCE-FALLBACK %s parent=%s is one of our stand-ins (MAPPORT_MAT_CHAIN_STANDIN=0) -> stand-in" % (target, par)); return False
+    d, name = split(target); mel = unreal.MaterialEditingLibrary
+    sn = _names(mel.get_scalar_parameter_names, pa); vn = _names(mel.get_vector_parameter_names, pa); tn = _names(mel.get_texture_parameter_names, pa)
+    tps = [game_path(v.get("ObjectPath")) for v in [e.get("ParameterValue") for e in P.get("TextureParameterValues") or []] if isinstance(v, dict)]
+    tps = [t for t in tps if t]
+    col = typed_texture(tps, target) if (on_standin and tps) else None
+    if col and "basecolor" not in (tn or ()):
+        # e.g. a sandstone substitute parent: the instance's own colour texture could not be shown on it
+        m("mat INSTANCE-FALLBACK %s parent=%s is a stand-in without a BaseColor parameter and the instance has its own colour texture -> stand-in" % (target, par)); return False
+    mic = at.create_asset(name, d, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    if mic is None:
+        m("mat create FAILED %s" % target); return False
+    mel.set_material_instance_parent(mic, pa)
+    notes = []
+    s_ok = s_all = v_ok = v_all = t_ok = t_all = 0
+    for e in P.get("ScalarParameterValues") or []:
+        n = _pname(e); s_all += 1
+        if not n or (sn is not None and n.lower() not in sn): continue
+        try:
+            mel.set_material_instance_scalar_parameter_value(mic, n, float(e.get("ParameterValue") or 0.0)); s_ok += 1
+        except Exception as ex:
+            notes.append("scalar %s: %s" % (n, str(ex)[:60]))
+    for e in P.get("VectorParameterValues") or []:
+        n = _pname(e); v_all += 1; c = e.get("ParameterValue") or {}
+        if not n or not isinstance(c, dict) or (vn is not None and n.lower() not in vn): continue
+        try:
+            mel.set_material_instance_vector_parameter_value(mic, n, unreal.LinearColor(float(c.get("R", 0)), float(c.get("G", 0)), float(c.get("B", 0)), float(c.get("A", 1))))
+            v_ok += 1
+        except Exception as ex:
+            notes.append("vector %s: %s" % (n, str(ex)[:60]))
+    for e in P.get("TextureParameterValues") or []:
+        n = _pname(e); t_all += 1; v = e.get("ParameterValue")
+        tp = game_path(v.get("ObjectPath") if isinstance(v, dict) else v)
+        if not n or (tn is not None and n.lower() not in tn):
+            notes.append("texture parameter %s is not in the parent" % n); continue
+        if not tp:
+            continue                                                         # recorded as empty: the parent's default stays
+        tex = unreal.load_asset(tp) if in_tree(tp) else None
+        if tex is None or not isinstance(tex, unreal.Texture):
+            notes.append("texture %s=%s missing (parent default kept)" % (n, tp)); continue
+        try:
+            mel.set_material_instance_texture_parameter_value(mic, n, tex); t_ok += 1
+        except Exception as ex:
+            notes.append("texture %s: %s" % (n, str(ex)[:60]))
+    unmapped = (s_all - s_ok) + (v_all - v_ok) + (t_all - t_ok)
+    role = ""
+    if on_standin and tn:
+        # the stand-in masters expose BaseColor (and Normal on the PBR one): an instance that overrides textures shows its
+        # own colour texture there, chosen as for any stand-in; nothing else is guessed
+        named = set(_pname(e).lower() for e in P.get("TextureParameterValues") or [])
+        nrm = classify_textures(tps)[1] if tps else None
+        for pname, tp in (("BaseColor", col), ("Normal", nrm)):
+            if not tp or pname.lower() not in tn or pname.lower() in named or not in_tree(tp): continue
+            tex = unreal.load_asset(tp)
+            if tex is None or not isinstance(tex, unreal.Texture): continue
+            try:
+                mel.set_material_instance_texture_parameter_value(mic, pname, tex); unmapped -= 1
+                role += " %s=%s" % (pname, tp.rsplit("/", 1)[-1])
+            except Exception as ex:
+                notes.append("texture %s: %s" % (pname, str(ex)[:60]))
+    if on_standin:
+        notes = [n for n in notes if "is not in the parent" not in n]          # counted in unmapped
+    fonts = len(P.get("FontParameterValues") or [])
+    # base property overrides: only the ones the dump flags (an unflagged value is the struct default)
+    bpo = P.get("BasePropertyOverrides") or {}; bpo_n = 0
+    if any(bpo.get(k) for k in bpo if k.startswith("bOverride_")):
+        try:
+            o = mic.get_editor_property("base_property_overrides")
+            if bpo.get("bOverride_BlendMode"):
+                o.set_editor_property("override_blend_mode", True); o.set_editor_property("blend_mode", _enum(unreal.BlendMode, bpo.get("BlendMode"), unreal.BlendMode.BLEND_OPAQUE)); bpo_n += 1
+            if bpo.get("bOverride_TwoSided"):
+                o.set_editor_property("override_two_sided", True); o.set_editor_property("two_sided", bool(bpo.get("TwoSided", False))); bpo_n += 1
+            if bpo.get("bOverride_OpacityMaskClipValue"):
+                o.set_editor_property("override_opacity_mask_clip_value", True); o.set_editor_property("opacity_mask_clip_value", float(bpo.get("OpacityMaskClipValue", 0.3333))); bpo_n += 1
+            if bpo.get("bOverride_ShadingModel"):
+                o.set_editor_property("override_shading_model", True); o.set_editor_property("shading_model", _enum(unreal.MaterialShadingModel, bpo.get("ShadingModel"), unreal.MaterialShadingModel.MSM_DEFAULT_LIT)); bpo_n += 1
+            if bpo.get("bOverride_DitheredLODTransition"):
+                o.set_editor_property("override_dithered_lod_transition", True); o.set_editor_property("dithered_lod_transition", bool(bpo.get("DitheredLODTransition", False))); bpo_n += 1
+            mic.set_editor_property("base_property_overrides", o)
+        except Exception as ex:
+            notes.append("base property overrides: %s" % str(ex)[:80])
+    # static switches / component masks: applied only when the dump carries them AND the Python API has the setter
+    sp = P.get("StaticParameters") or P.get("StaticParametersRuntime") or {}
+    static_set = static_skipped = 0
+    setter = getattr(mel, "set_material_instance_static_switch_parameter_value", None)
+    for e in sp.get("StaticSwitchParameters") or []:
+        n = _pname(e)
+        if not e.get("bOverride", True): continue
+        if setter is None or not n:
+            static_skipped += 1; continue
+        try:
+            setter(mic, n, bool(e.get("Value"))); static_set += 1
+        except Exception as ex:
+            static_skipped += 1; notes.append("static switch %s: %s" % (n, str(ex)[:60]))
+    static_skipped += len([e for e in (sp.get("StaticComponentMaskParameters") or []) if e.get("bOverride", True)])   # no Python setter
+    pm = game_path((P.get("PhysMaterial") or {}).get("ObjectPath"))
+    if pm and in_tree(pm):
+        try: mic.set_editor_property("phys_material", unreal.load_asset(pm))
+        except Exception: pass
+    try:
+        mel.update_material_instance(mic)       # no recompile_material here: it raises without a renderer (-nullrhi)
+    except Exception as ex:
+        notes.append("update: %s" % str(ex)[:60])
+    try:
+        EAL.set_metadata_tag(mic, REAL_TAG, par)
+    except Exception as ex:
+        notes.append("tag: %s" % str(ex)[:60])
+    ue.assets.save_asset(target)
+    created.append(target)
+    m("mat %s %s parent=%s scalars=%d/%d vectors=%d/%d textures=%d/%d overrides=%d static_set=%d static_skipped=%d%s%s%s" % (
+        "INSTANCE-ON-STANDIN" if on_standin else "INSTANCE", target, par, s_ok, s_all, v_ok, v_all, t_ok, t_all, bpo_n, static_set, static_skipped,
+        (" unmapped=%d by_role:%s" % (unmapped, role or " none")) if on_standin else "",
+        " static_values_not_in_dump=1" if (P.get("bHasStaticPermutationResource") and not sp) else "",
+        " fonts_skipped=%d" % fonts if fonts else ""))
+    for n in notes: m("  %s" % n)
+    return True
+
 def make_material(target, json_file=None):
-    if exists(target):
+    if target in _mat_done:                     # already handled as the parent of an earlier instance
+        return
+    _mat_done.add(target); _mat_stack.append(target)
+    try:
+        _make_material(target, json_file)
+    finally:
+        _mat_stack.pop()
+
+def _make_material(target, json_file=None):
+    if exists(target) or (MAT_UPGRADE and in_tree(target)):
         if not (MAT_UPGRADE and json_file and is_our_substitute(target)):
             m("mat exists (kept) %s" % target); return
-        unreal.EditorAssetLibrary.delete_asset(target)
+        ue.assets.delete_asset(target)
         m("mat upgrade: rebuilding %s" % target)
     j = None
     if json_file and os.path.exists(json_file):
@@ -311,6 +655,20 @@ def make_material(target, json_file=None):
                 tint = unreal.LinearColor(c.get("R", 128) / 255.0, c.get("G", 128) / 255.0, c.get("B", 128) / 255.0, 1.0)
         except Exception:
             pass
+    if j and MAT_REALPARENT and j.get("type") == "MaterialInstanceConstant":
+        try:
+            if make_instance(target, j): return
+        except Exception as ex:
+            m("mat INSTANCE failed %s: %r -> stand-in" % (target, ex))
+        if in_tree(target): ue.assets.delete_asset(target)
+    if j and MAT_TYPED and j.get("type") == "Material":
+        kind = master_kind((j.get("properties") or {}).get("Properties"))
+        if kind != "pbr":                       # opaque lit materials keep the stand-in they always had
+            try:
+                if make_typed(target, j, kind): return
+            except Exception as ex:
+                m("mat TYPED failed %s: %r -> opaque stand-in" % (target, ex))
+                if exists(target): ue.assets.delete_asset(target)
     d, name = split(target)
     mel = unreal.MaterialEditingLibrary
     mic = at.create_asset(name, d, unreal.MaterialInstanceConstant,
@@ -327,7 +685,7 @@ def make_material(target, json_file=None):
             nt = unreal.load_asset(norm_t)
             if nt:
                 mel.set_material_instance_texture_parameter_value(mic, "Normal", nt)
-        unreal.EditorAssetLibrary.save_asset(target)
+        ue.assets.save_asset(target)
         created.append(target)
         m("mat PBR %s base=%s normal=%s" % (target, base_t, norm_t))
         return
@@ -342,7 +700,7 @@ def make_material(target, json_file=None):
             mel.set_material_instance_vector_parameter_value(mic, "Tint", tint)
         except Exception:
             pass
-    unreal.EditorAssetLibrary.save_asset(target)
+    ue.assets.save_asset(target)
     created.append(target)
     m("mat SUBSTITUTE %s (parent=%s) [no recoverable textures]" % (target, DEFAULT_MESH_MAT))
 
@@ -359,6 +717,10 @@ def note_present(target):
 # textures first, then MATERIALS, then meshes: mesh slot binding (below) must be
 # able to load recovered materials, so they have to exist before meshes build.
 manifest.sort(key=lambda e: {"texture": 0, "material": 1, "mesh": 2}.get(e.get("kind"), 3))
+for e in manifest:
+    if e.get("kind") == "material" and e.get("path"):
+        MAT_FILES[e["path"]] = os.path.join(RDIR, e.get("file", ""))
+m("real-parent instances=%s (static switch setter in this editor: %s)" % (MAT_REALPARENT, hasattr(unreal.MaterialEditingLibrary, "set_material_instance_static_switch_parameter_value")))
 for e in manifest:
     kind = e.get("kind")
     path = e.get("path")

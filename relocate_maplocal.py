@@ -26,6 +26,11 @@ env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_MATFIX_DIR (default
 /Game/RecoveredMaps/MatFix), MAPPORT_CREATED_OUT (append created pkg paths)
 """
 import unreal, os, re
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 OUTPKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
 SF = os.environ.get("MAPPORT_STATUS", "/tmp/relocate_maplocal.txt")
@@ -40,7 +45,7 @@ def m(s):
         f.write(str(s) + "\n"); f.flush()
     unreal.log("RELOC: " + str(s))
 
-EAL = unreal.EditorAssetLibrary
+EAL = ue.assets
 MEL = unreal.MaterialEditingLibrary
 
 def pkg_of(o):
@@ -50,7 +55,8 @@ def pkg_of(o):
         return ""
 
 def unshippable(pkg):
-    return bool(pkg) and pkg.startswith("/Game/Maps/")
+    # the cooker's refusal is by folder, whatever the spelling a community pak used (/Game/maps/...)
+    return bool(pkg) and pkg.lower().startswith("/game/maps/")
 
 created = []
 _redirect = {}   # src pkg -> dst pkg (or None if unrecoverable)
@@ -59,16 +65,21 @@ def matfix_copy(src):
     """Duplicate a /Game/Maps asset into MatFix; memoized. Returns dst pkg."""
     if src in _redirect:
         return _redirect[src]
-    if not EAL.does_asset_exist(src):
+    if not ue.asset_exists(src) and unreal.load_asset(src) is None:
         _redirect[src] = None
+        m("FAIL not loadable %s" % src)
         return None
     dst = MATFIX + "/" + src.rsplit("/", 1)[-1]
-    if not EAL.does_asset_exist(dst):
+    if not ue.asset_exists(dst):
         EAL.make_directory(MATFIX)
         if not EAL.duplicate_asset(src, dst):
             _redirect[src] = None
             m("FAIL duplicate %s" % src)
             return None
+        # a copy that needs no internal repoint was never saved (fix_asset_internal_refs saves only what it changed): the
+        # map was then saved pointing at a package that is not on disk and lost the reference at its next load
+        try: EAL.save_asset(dst)
+        except Exception as ex: m("save %s raised %r" % (dst, ex))
         created.append(dst)
         m("relocated %s -> %s" % (src, dst))
     _redirect[src] = dst
@@ -114,16 +125,59 @@ def fix_asset_internal_refs(dst_pkg):
         EAL.save_asset(dst_pkg)
 
 # ---- 1. relocate every map-local asset ---------------------------------------
-srcs = []
+# Which folders are "the map's own"?  Not only /Game/Maps/<MapName>: community
+# paks keep their assets under /Game/maps/<some other name>/ (FR-8-Ball-v02's
+# live in /Game/maps/FR-8-Ball/).  Take every /Game/Maps/<folder> the map's own
+# dump references, plus the classic /Game/Maps/<MapName>.
+local_dirs = [MAPS_DIR]
 try:
-    for ap in EAL.list_assets(MAPS_DIR, recursive=True, include_folder=False):
-        p = str(ap).split(".")[0]
-        if p.rsplit("/", 1)[-1] == MAP_SHORT:
-            continue   # skip the map package itself
-        srcs.append(p)
+    _txt = open(os.environ.get("MAPPORT_JSON", ""), encoding="utf-8", errors="replace").read()
+    for _m in set(re.findall(r'(?:UnrealTournament/Content|/Game)/([Mm]aps/[^/"\\.]+)/', _txt)):
+        d = "/Game/" + _m
+        if d.lower() not in [x.lower() for x in local_dirs]:
+            local_dirs.append(d)
 except Exception as ex:
-    m("list_assets %s failed %r" % (MAPS_DIR, ex))
-m("map-local assets under %s: %d" % (MAPS_DIR, len(srcs)))
+    m("dump scan for map-local folders failed %r" % ex)
+srcs = []
+# In a commandlet the asset registry has not scanned these folders, and does_asset_exist / duplicate_asset /
+# list_assets all answer from the registry: FR-8-Ball-v02 found its 30 packages on disk and then relocated none.
+# Scan the map's folders (every spelling) and the MatFix dir before asking.
+try:
+    _scan = sorted(set(local_dirs) | {"/Game/Maps/" + d.split("/", 3)[3] for d in local_dirs} | {"/Game/maps/" + d.split("/", 3)[3] for d in local_dirs} | {MATFIX})
+    unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous(_scan, True)
+    m("asset registry scanned: %s" % ", ".join(_scan))
+except Exception as ex:
+    m("asset registry scan failed %r" % ex)
+_content = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())
+def _on_disk(game_dir):
+    """Packages of a folder, read from DISK: in a commandlet the asset registry has not scanned
+    these folders (list_assets returned 0 for a folder whose assets load fine)."""
+    rel = game_dir[len("/Game/"):]; base = os.path.join(_content, rel); found = []
+    if not os.path.isdir(base):                       # spelling on disk may differ from the reference's
+        for cand in (os.listdir(_content) if os.path.isdir(_content) else []):
+            if cand.lower() == rel.split("/")[0].lower():
+                base = os.path.join(_content, cand, *rel.split("/")[1:]); break
+    for root, _dirs, files in os.walk(base):
+        for f in sorted(files):
+            if f.endswith(".uasset"):
+                found.append("/Game/" + os.path.relpath(os.path.join(root, f[:-7]), _content).replace(os.sep, "/"))
+    return found
+for _d in local_dirs:
+    try:
+        _listed = [str(ap).split(".")[0] for ap in EAL.list_assets(_d, recursive=True, include_folder=False)]
+        for p in sorted(set(_listed) | set(_on_disk(_d))):
+            if p.rsplit("/", 1)[-1] == MAP_SHORT:
+                continue   # skip the map package itself
+            try:
+                if str(EAL.find_asset_data(p).asset_class_path.asset_name) in ("World", "MapBuildDataRegistry"):
+                    continue   # another level (or its built data) living in the same folder is not an asset to relocate
+            except Exception:
+                pass
+            if p not in srcs:
+                srcs.append(p)
+    except Exception as ex:
+        m("list_assets %s failed %r" % (_d, ex))
+m("map-local assets under %s: %d" % (", ".join(local_dirs), len(srcs)))
 for s in srcs:
     matfix_copy(s)
 # 2. repoint the relocated copies' internal deps -- ALL relocated copies, not
@@ -149,8 +203,8 @@ def redirect_mi(mi):
     return mi, False
 
 # ---- 3+4. repoint placed actors ----------------------------------------------
-world = unreal.EditorLoadingAndSavingUtils.load_map(OUTPKG)
-actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
+world = ue.load_map(OUTPKG)
+actors = ue.actors().get_all_level_actors()
 m("actors=%d" % len(actors))
 dirty = False
 n_mesh = n_ovr = n_slot = n_decal = n_assigned = 0
@@ -223,7 +277,7 @@ m("repointed: mesh=%d override=%d slot=%d decal=%d bp-mesh-assigned=%d" %
 # actor (label carries <X>, convention BP_<X>) and spawn a StaticMeshActor at
 # that actor's ALREADY-CORRECT placed transform with the mesh + its map-local
 # material, so the decoration renders in the right place.  Generic + defensive.
-EAS = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+EAS = ue.actors()
 # idempotency: drop any proxy from a prior run before recomputing/ respawning
 for a in list(actors):
     try:
@@ -252,7 +306,7 @@ for mesh_name, mesh_dst in mesh_by_name.items():
     mat_asset = None
     for mcand in ("M_%s_Inst" % core, "M_%s" % core):
         mp = MATFIX + "/" + mcand
-        if EAL.does_asset_exist(mp):
+        if ue.asset_exists(mp):
             mat_asset = unreal.load_asset(mp)
             break
     for host in hosts:
@@ -282,12 +336,22 @@ for mesh_name, mesh_dst in mesh_by_name.items():
 m("bp-proxy decorations spawned=%d" % n_proxy)
 
 if dirty:
-    ok = unreal.EditorLoadingAndSavingUtils.save_map(world, OUTPKG)
+    ok = ue.save_map(world, OUTPKG)
     m("map resaved ok=%s" % ok)
 
 if CREATED_OUT and created:
     with open(CREATED_OUT, "a") as f:
         f.write("\n".join(created) + "\n")
     m("appended %d created pkgs -> %s" % (len(created), CREATED_OUT))
-m("relocated=%d created=%d" % (len([v for v in _redirect.values() if v]), len(created)))
+# every copy this run points the map at must be a file on disk
+not_saved = 0
+for _dst in sorted({v for v in _redirect.values() if v}):
+    try:
+        if ue._disk_file(_dst) is None:
+            EAL.save_asset(_dst)
+        if ue._disk_file(_dst) is None:
+            not_saved += 1; m("FAIL not saved %s" % _dst)
+    except Exception as ex:
+        not_saved += 1; m("FAIL not saved %s (%r)" % (_dst, ex))
+m("relocated=%d created=%d not_saved=%d" % (len([v for v in _redirect.values() if v]), len(created), not_saved))
 m("done")

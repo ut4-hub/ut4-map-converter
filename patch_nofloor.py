@@ -3,6 +3,11 @@
 # projection, else node_Z - 90).  Flat+small => no wall.  Engine Cube => reliable
 # box collision, base-pak asset (no closure change).
 import unreal, os, re, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 SF=os.environ.get("MAPPORT_STATUS","/tmp/patch_nofloor.txt")
 MAP=os.environ.get("MAPPORT_OUTPKG","/Game/RecoveredMaps/FR-ChocolateFactory")
 CQA=os.environ.get("MAPPORT_CQA_STATUS","")
@@ -17,8 +22,8 @@ if CQA and os.path.exists(CQA):
         if mo: nodes.append(tuple(int(g) for g in mo.groups()))
 m("no-floor nodes to patch: %d"%len(nodes))
 if not nodes: m("nothing to patch"); m("done"); raise SystemExit(0)
-world=unreal.EditorLoadingAndSavingUtils.load_map(MAP)
-NS=unreal.NavigationSystemV1; EAS=unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world=ue.load_map(MAP)
+NS=unreal.NavigationSystemV1; EAS=ue.actors()
 cube=unreal.load_asset("/Engine/BasicShapes/Cube")
 # never patch a node on a lift's travel column: the lift IS the floor there (a
 # static patch = phantom walkway/ceiling at the lift top the player's head hits)
@@ -58,5 +63,5 @@ for i,(hx,hy,nz) in enumerate(nodes):
     c.set_collision_profile_name("BlockAll")
     m("patched (%d,%d) floorZ=%.0f"%(hx,hy,fz)); placed+=1
 m("placed %d patches"%placed)
-m("map saved ok=%s"%unreal.EditorLoadingAndSavingUtils.save_map(world, MAP))
+m("map saved ok=%s"%ue.save_map(world, MAP))
 m("done")

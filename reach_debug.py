@@ -2,6 +2,11 @@
 For each spot: line-see floor, sweeps at r=42/20/8 from z+120 with overlap
 detection, and the blocking actor LABEL + component. Mainloop-aware."""
 import unreal, os, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/reach_debug.txt")
@@ -9,7 +14,7 @@ open(SF, "w").close()
 def m(s):
     open(SF, "a").write(str(s) + "\n"); unreal.log("RD: " + str(s))
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+world = ue.load_map(PKG)
 TQ = unreal.TraceTypeQuery.TRACE_TYPE_QUERY1
 
 # (label, blocked-at x,y,z(floor), toward x,y)

@@ -1,5 +1,10 @@
 """navcov_loop.py -- TICKING-editor navmesh coverage vs walkable floor, per y-band."""
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 MAP = os.environ.get("MAPPORT_NAVCOV_MAP", "/Game/RecoveredMaps/FR-ChocolateFactory")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/_navcov.txt")
 open(SF, "w").close()
@@ -8,10 +13,10 @@ def m(s):
     unreal.log("NAVCOV: " + str(s))
 _TQ = unreal.TraceTypeQuery.TRACE_TYPE_QUERY1
 state = {"ticks": 0, "done": False}
-world = unreal.EditorLoadingAndSavingUtils.load_map(MAP)
+world = ue.load_map(MAP)
 
 def work():
-    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    eas = ue.actors()
     w = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
     bounds = None
     for a in eas.get_all_level_actors():

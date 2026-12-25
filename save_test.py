@@ -1,4 +1,9 @@
 import unreal, traceback
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 SF = "/mnt/vms/work-mapport/save_status.txt"
 def mark(s):
@@ -11,7 +16,7 @@ open(SF, "w").close()
 mark("python-start")
 
 les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+eas = ue.actors()
 mark("subsystems les=%s eas=%s" % (les is not None, eas is not None))
 
 pkg = "/Game/RecoveredMaps/_savetest"
@@ -26,7 +31,7 @@ except Exception as e:
 
 # spawn an engine cube
 try:
-    cube = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Cube.Cube")
+    cube = ue.assets.load_asset("/Engine/BasicShapes/Cube.Cube")
     mark("loaded cube=%s" % (cube is not None))
     a = eas.spawn_actor_from_object(cube, unreal.Vector(0,0,100))
     mark("spawned actor=%s" % (a is not None))
@@ -44,7 +49,7 @@ except Exception as e:
 
 # confirm the package exists on disk
 try:
-    exists = unreal.EditorAssetLibrary.does_asset_exist(pkg)
+    exists = ue.assets.does_asset_exist(pkg)
     mark("does_asset_exist(%s)=%s" % (pkg, exists))
 except Exception as e:
     mark("exist EXC: %r" % e)

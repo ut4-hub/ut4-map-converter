@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# install_legs.sh <node3|node2> <commit> <file> [file...]
+# THE ONLY WAY a leg reaches a live work dir (coordinator's rule, 2026-12-25): from a commit that is pushed to
+# origin/fidelity-v4, never from a working tree.  For each file it takes the file's content AT THAT COMMIT on the host's
+# clone, compiles it, import-tests it when it is pure Python (no `import unreal`), installs it into the host's work dir by
+# rename, and appends one line per file to <work dir>/install.log (time, commit, file, sha256, who).
+# INSTALL_DEST=<dir> installs into another live dir of that host instead of the work dir (the checker's dir on node2).
+# A dependency goes BEFORE its importer on the command line (files are installed in the order given); if any file fails
+# its checks NOTHING is installed.  Run it from the Mac; it does everything on the host over ssh.
+set -euo pipefail
+H="${1:?node3|node2}"; C="${2:?commit}"; shift 2; [ $# -ge 1 ] || { echo "no files"; exit 2; }
+case "$H" in
+  node3) SSH=pick@192.168.69.3; CLONE=/mnt/nvme/ut4/mapport/ut4-map-converter; W=/mnt/nvme/ut4/mapport/work-mapport;;
+  node2) SSH=pick@192.168.69.2; CLONE=/mnt/nvme/ut4/mapport-w/ut4-map-converter; W=/mnt/nvme/ut4/mapport-w/work-mapport;;
+  *) echo "host must be node3 or node2"; exit 2;; esac
+[ -n "${INSTALL_DEST:-}" ] && W="$INSTALL_DEST"   # another live dir on that host (e.g. node2 /mnt/nvme/ut4/mapport/batch59check)
+WHO="${INSTALL_WHO:-$(whoami)}"
+ssh "$SSH" bash -s -- "$CLONE" "$W" "$C" "$WHO" "$@" <<'REMOTE'
+set -euo pipefail
+CLONE=$1; W=$2; C=$3; WHO=$4; shift 4
+cd "$CLONE"; git fetch -q origin
+git merge-base --is-ancestor "$C" origin/fidelity-v4 || { echo "REFUSED: $C is not on origin/fidelity-v4 (commit and push first)"; exit 3; }
+FULL=$(git rev-parse "$C"); T=$(mktemp -d "$W/.install.XXXXXX"); trap 'rm -rf "$T"' EXIT
+for f in "$@"; do
+  mkdir -p "$T/$(dirname "$f")"; git show "$FULL:$f" > "$T/$f" || { echo "REFUSED: $f not in $C"; exit 4; }
+  case "$f" in
+    *.py) python3 -m py_compile "$T/$f" || { echo "REFUSED: $f does not compile"; exit 5; };;
+    *.sh) bash -n "$T/$f" || { echo "REFUSED: $f has a shell syntax error"; exit 5; };;
+  esac
+done
+# import smoke test for pure-Python modules, against the staged set first and the live work dir second
+for f in "$@"; do
+  case "$f" in *.py) if ! grep -qE '^\s*(import|from) unreal' "$T/$f"; then
+      (cd "$T" && PYTHONPATH="$T:$W" python3 -I -c "import importlib.util,sys; sys.path[:0]=['$T','$W']; s=importlib.util.spec_from_file_location('m','$T/$f'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m)" >/dev/null 2>"$T/err") \
+        || { if grep -q "SystemExit\|usage\|argv" "$T/err"; then :; else echo "REFUSED: $f fails to import: $(tail -1 "$T/err")"; exit 6; fi; }
+    else   # editor leg: every non-unreal module it imports at top level must exist in the staged set or the work dir
+      for m in $(grep -oE '^(import|from) [A-Za-z_][A-Za-z0-9_]*' "$T/$f" | awk '{print $2}' | sort -u); do
+        [ "$m" = unreal ] && continue
+        python3 -c "import $m" 2>/dev/null || [ -f "$T/$m.py" ] || [ -f "$W/$m.py" ] || { echo "REFUSED: $f imports $m, which is neither staged nor in $W"; exit 6; }
+      done
+    fi;; esac
+done
+for f in "$@"; do
+  b=$(basename "$f"); dst="$W/$b"; [ -f "$dst" ] && chmod --reference="$dst" "$T/$f" 2>/dev/null || true
+  cp "$T/$f" "$dst.new.$$"; mv "$dst.new.$$" "$dst"
+  printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "${FULL:0:10}" "$b" "$(sha256sum "$dst" | cut -c1-16)" "$WHO" >> "$W/install.log"
+  echo "installed $b @ ${FULL:0:10}"
+done
+REMOTE

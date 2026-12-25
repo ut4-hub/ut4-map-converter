@@ -1,8 +1,13 @@
 import unreal, os, json
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 SF="/mnt/vms/work-mapport/fix_summary_shot.txt"; open(SF,"w").close()
 def m(s): open(SF,"a").write(str(s)+"\n"); unreal.log("SUMSHOT: "+str(s))
 PKG="/Game/RecoveredMaps/FR-Horus_WIP03"
-world=unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+world=ue.load_map(PKG)
 obj=unreal.load_object(None,PKG+".LevelSummary")
 m("summary=%s"%obj)
 if obj:
@@ -14,6 +19,6 @@ if obj:
         obj.set_editor_property("screenshot",tex)
         try: obj.set_editor_property("description","WIP")
         except Exception: pass
-        ok=unreal.EditorLoadingAndSavingUtils.save_map(world,PKG)
+        ok=ue.save_map(world,PKG)
         m("set + save_map=%s"%ok)
 m("done")

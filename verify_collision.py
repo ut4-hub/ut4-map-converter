@@ -1,4 +1,9 @@
 import unreal, json
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 SF = "/mnt/vms/work-mapport/verify2.txt"
 open(SF, "w").close()
 def m(s):
@@ -17,8 +22,8 @@ v = ad.is_cooked
 m("umap is_cooked = %s" % (v() if callable(v) else v))
 
 # load map and enumerate actors
-unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+ue.load_map(PKG)
+eas = ue.actors()
 actors = eas.get_all_level_actors()
 m("total level actors = %d" % len(actors))
 import collections
@@ -42,7 +47,7 @@ for a in coll:
       % (a.get_actor_label(), sm.get_name(), ntri, ctf, sm.get_bounds().box_extent))
 
 # downward line traces from player starts -> prove a floor blocks
-world = unreal.EditorLevelLibrary.get_editor_world()
+world = ue.editor_world()
 exports = json.load(open(JSON_IN))
 starts = [e for e in exports if "PlayerStart" in e.get("Type", "")]
 def loc_of(e):

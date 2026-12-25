@@ -12,6 +12,11 @@ Idempotent: only writes when the current state differs.
 env: MAPPORT_OUTPKG, MAPPORT_STATUS
 """
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/repair_bp_collision.txt")
@@ -43,8 +48,8 @@ def apply(c, s):
             c.set_collision_response_to_channel(ch, r); changed = True
     return changed
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 actors = list(eas.get_all_level_actors())
 
 templates = {}   # class name -> {comp name: snapshot}
@@ -93,6 +98,6 @@ for a in actors:
 m("classes templated=%d skipped=%d; actors repaired=%d components=%d"
   % (len(templates), len(skipped), touched_actors, repaired))
 if repaired:
-    ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+    ok = ue.save_map(world, PKG)
     m("map saved=%s" % ok)
 m("done")

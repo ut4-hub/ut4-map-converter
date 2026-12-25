@@ -5,23 +5,36 @@
 # produces UT's node graph (TAB minimap + bot pathing).
 # The script must save its work and call unreal.SystemLibrary.quit_editor().
 # usage: run_editor_mainloop.sh SCRIPT.py [logfile] [statusfile]
+# Host paths / image / memory cap come from mapport_env.sh (env-overridable).
 set -u
-UE=$HOME/workspace/ue58
-E=$HOME/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content
+. "$(dirname "$(readlink -f "$0")")/mapport_env.sh"
 SCRIPT="$1"
-LOG="${2:-/mnt/vms/work-mapport/run_editor_mainloop.log}"
-STATUS="${3:-${MAPPORT_STATUS:-/mnt/vms/work-mapport/mainloop_status.txt}}"
-docker rm -f ut4-mapport-loop >/dev/null 2>&1
-timeout 1800 docker run --rm --name ${MAPPORT_DOCKER_NAME:-ut4-mapport-loop} --network host \
-  -v "$UE:/ue" -v "$E:/ue/UnrealTournament/Content" \
-  -v /mnt/vms:/mnt/vms \
-  -v "$HOME/workspace/ue58-home:/uehome" -w /ue -u 1000:1000 -e HOME=/uehome \
-  --env-file <(env | grep "^MAPPORT_" || true) \
-  -e MAPPORT_STATUS="$STATUS" \
-  ue56-build:cook \
-  ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd \
-    /ue/UnrealTournament/UnrealTournament.uproject \
-    -nullrhi -unattended -nopause -nosplash -stdout -NoLogTimes \
-    -ExecCmds="py $SCRIPT" ${MAPPORT_EDITOR_ARGS:-} \
-  > "$LOG" 2>&1
-echo "rc=$? log=$LOG"
+LOG="${2:-$MAPPORT_WORK/run_editor_mainloop.log}"
+export MAPPORT_STATUS="${3:-${MAPPORT_STATUS:-$MAPPORT_WORK/mainloop_status.txt}}"
+MAPPORT_DOCKER_NAME="${MAPPORT_DOCKER_NAME:-ut4-mapport-loop}"
+launch() {
+  mapport_wait_mem || true
+  timeout "${MAPPORT_MAINLOOP_TIMEOUT:-1800}" bash -c "$(declare -f mapport_docker); mapport_docker \"\$@\"" _ \
+    "$MAPPORT_DOCKER_NAME" \
+    ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd \
+      /ue/UnrealTournament/UnrealTournament.uproject \
+      -nullrhi -unattended -nopause -nosplash -stdout -NoLogTimes \
+      -ExecCmds="py $SCRIPT" ${MAPPORT_EDITOR_ARGS:-} \
+    > "$LOG" 2>&1
+}
+# A script that finishes calls quit_editor(), which ALSO exits 143 here, so a
+# kill is told apart by the host OOM killer's own journal line, not the code.
+killed_lowmem() {
+  grep -aqE "quitting|^done" "$MAPPORT_STATUS" 2>/dev/null && return 1
+  [ "$1" -eq 143 ] || [ "$1" -eq 137 ]
+}
+launch; rc=$?
+if killed_lowmem $rc; then
+  echo "KILLED-LOWMEM rc=$rc (no quit marker in $MAPPORT_STATUS) - retrying once: $SCRIPT" >&2
+  cp "$LOG" "$LOG.killed" 2>/dev/null; launch; rc=$?
+  killed_lowmem $rc && echo "KILLED-LOWMEM again rc=$rc: $SCRIPT" >&2
+fi
+# the container runs under the per-worker name (mapport_docker appends -w<id>); without the suffix a timed-out editor that
+# hangs in its exit stayed up for hours at 200% CPU (FR-CanyonWIP4's nav leg, twice)
+[ $rc -eq 124 ] && docker rm -f "$MAPPORT_DOCKER_NAME${MAPPORT_WORKER_ID:+-w$MAPPORT_WORKER_ID}" >/dev/null 2>&1
+echo "rc=$rc log=$LOG"

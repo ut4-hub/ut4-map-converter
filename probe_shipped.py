@@ -1,4 +1,9 @@
 import unreal
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 SF="/mnt/vms/work-mapport/probe_shipped_status.txt"
 open(SF,"w").close()
 def m(s):
@@ -18,7 +23,7 @@ def dump_actor(a):
 
 def probe_cdo(path):
     m("== CDO %s =="%path)
-    bpcls=unreal.EditorAssetLibrary.load_blueprint_class(path)
+    bpcls=ue.assets.load_blueprint_class(path)
     if not bpcls:
         m("   load_blueprint_class FAILED"); return
     cdo=unreal.get_default_object(bpcls)
@@ -33,8 +38,8 @@ def probe_cdo(path):
 for mp in ["/Game/RestrictedAssets/Maps/WIP/FR-Fort","/Game/RestrictedAssets/Maps/WIP/FR-MeltDown"]:
     m("###### MAP %s ######"%mp)
     try:
-        w=unreal.EditorLoadingAndSavingUtils.load_map(mp)
-        eas=unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+        w=ue.load_map(mp)
+        eas=ue.actors()
         for a in eas.get_all_level_actors():
             cn=a.get_class().get_name()
             if any(k in cn for k in ["Blitz","Flag","Delivery","Spawner","FlagBase"]):

@@ -27,9 +27,10 @@
 # Produces uncooked umaps under /mnt/vms/recovered/<Map>/ + the QA verdict table
 # ONLY. NO Mac cook, NO ghcr/OCI push this pass.
 set -uo pipefail
-W=/mnt/vms/work-mapport
-PAKROOT=/mnt/vms/ut4-archive/blitz-maps/paks
-REC=/mnt/vms/recovered
+. "$(dirname "$(readlink -f "$0")")/mapport_env.sh"
+W=$MAPPORT_WORK
+PAKROOT=$MAPPORT_PAKS
+REC=$MAPPORT_RECOVERED
 TSV=$W/batch_results.tsv
 LOG=$W/batch.log
 

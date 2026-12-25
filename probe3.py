@@ -1,4 +1,9 @@
 import unreal, traceback
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 SF = "/mnt/vms/work-mapport/save_status.txt"
 def mark(s):
     with open(SF, "a") as f:
@@ -7,9 +12,9 @@ def mark(s):
 open(SF, "w").close()
 mark("python-start")
 
-world = unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
+world = ue.new_blank_map(False)
 mark("new_blank_map world=%s" % (world.get_name() if world else None))
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+eas = ue.actors()
 
 def try_spawn(label, cls, loc=(0,0,0)):
     try:
@@ -31,7 +36,7 @@ try_spawn("PlayerStart", unreal.PlayerStart, (0,0,150))
 # now try to set a mesh on the static mesh actor (deferred component)
 if sma:
     try:
-        mesh = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Cube.Cube")
+        mesh = ue.assets.load_asset("/Engine/BasicShapes/Cube.Cube")
         comp = sma.static_mesh_component
         mark("got comp=%s" % (comp is not None))
         comp.set_static_mesh(mesh)
@@ -42,9 +47,9 @@ if sma:
 mark("about to save")
 pkg = "/Game/RecoveredMaps/_probe"
 try:
-    ok = unreal.EditorLoadingAndSavingUtils.save_map(world, pkg)
+    ok = ue.save_map(world, pkg)
     mark("save_map ok=%s" % ok)
-    mark("exists=%s" % unreal.EditorAssetLibrary.does_asset_exist(pkg))
+    mark("exists=%s" % ue.assets.does_asset_exist(pkg))
 except Exception as e:
     mark("save EXC: %r" % e); mark(traceback.format_exc())
 mark("python-end")

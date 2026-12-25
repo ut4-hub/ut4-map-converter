@@ -1,4 +1,9 @@
 import unreal, collections
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 SF = "/mnt/vms/work-mapport/verify_final2.txt"
 open(SF, "w").close()
 def m(s):
@@ -13,8 +18,8 @@ ad = ar.get_asset_by_object_path(PKG + ".FR-Morbias")
 v = ad.is_cooked
 m("umap is_cooked = %s" % (v() if callable(v) else v))
 
-unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
+ue.load_map(PKG)
+actors = ue.actors().get_all_level_actors()
 m("total actors=%d classes=%s" % (len(actors), dict(collections.Counter(a.get_class().get_name() for a in actors))))
 
 MOV = unreal.ComponentMobility.MOVABLE

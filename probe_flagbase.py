@@ -1,11 +1,16 @@
 import unreal
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 SF = "/mnt/vms/work-mapport/probe_fb_status.txt"
 open(SF, "w").close()
 def m(s):
     with open(SF, "a") as f: f.write(str(s)+"\n"); f.flush()
 for path in ("/Game/RestrictedAssets/Proto/UT3_Pickups/Flag/UTRedFlagBase",
              "/Game/RestrictedAssets/Proto/UT3_Pickups/Flag/UTBlueFlagBase"):
-    cls = unreal.EditorAssetLibrary.load_blueprint_class(path)
+    cls = ue.assets.load_blueprint_class(path)
     if cls is None:
         m("%s: NOT FOUND at this path" % path)
         continue
@@ -23,8 +28,8 @@ for name in ("UTRedFlagBase", "UTBlueFlagBase"):
     assets = ar.get_assets_by_package_name("/Game") or []
     m("(direct lookup skipped)")
     break
-world = unreal.EditorLoadingAndSavingUtils.load_map("/Game/RecoveredMaps/FR-Morbias")
-for a in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors():
+world = ue.load_map("/Game/RecoveredMaps/FR-Morbias")
+for a in ue.actors().get_all_level_actors():
     n = a.get_class().get_name()
     if "FlagBase" in n or "FlagSpawner" in n or "Delivery" in n:
         chain = []

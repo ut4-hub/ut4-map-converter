@@ -1,0 +1,28 @@
+# Headless UE5.8 UT editor runtime image used by run_editor.sh /
+# run_editor_mainloop.sh / rebake.sh (python commandlets, ticking editor,
+# Lightmass bake, cook, UnrealPak).  The engine + project are bind-mounted at
+# /ue; this image only carries the shared-library runtime the prebuilt Linux
+# editor binaries link against, plus a Mesa new enough for UE5.8's Vulkan RHI
+# (-RenderOffscreen / -AllowCommandletRendering: the lighting build).  Ubuntu
+# 22.04's Mesa 23 is rejected by the RHI ("None of the devices meet all the
+# criteria") - hence 24.04.
+#
+#   docker build -t ut4-mapport-editor:latest -f docker/Dockerfile.editor docker
+#
+# Override the image the scripts use with MAPPORT_EDITOR_IMAGE.
+FROM ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl python3 xdg-user-dirs unzip zip \
+      libssl3t64 libxml2 zlib1g libuuid1 \
+      libsdl2-2.0-0 libvulkan1 mesa-vulkan-drivers vulkan-tools \
+      libgl1 libglu1-mesa libegl1 libgbm1 libdrm2 \
+      libx11-6 libxcursor1 libxrandr2 libxinerama1 libxi6 libxext6 \
+      libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxss1 libxtst6 \
+      libfreetype6 libfontconfig1 \
+      libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 \
+      libpango-1.0-0 libpangocairo-1.0-0 libcairo2 libcups2t64 libasound2t64 \
+      libdbus-1-3 libglib2.0-0t64 \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /ue
+CMD ["/bin/bash"]

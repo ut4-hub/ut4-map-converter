@@ -16,6 +16,11 @@ change.  MAPPORT_CONTAIN_APPLY=0 -> audit/report only.
 env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_CONTAIN_APPLY, MAPPORT_VOLUME_CONTAIN_PAD
 """
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/volume_contain.txt")
@@ -30,7 +35,7 @@ _TQ = unreal.TraceTypeQuery.TRACE_TYPE_QUERY1
 OFFCOMP = {}
 OFFPTS = []
 state = {"ticks": 0, "done": False}
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+world = ue.load_map(PKG)
 
 def offenders(world, cx, cy, cz, hx, hy, hz):
     top = cz + hz
@@ -58,7 +63,7 @@ def offenders(world, cx, cy, cz, hx, hy, hz):
     return pts
 
 def work():
-    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    eas = ue.actors()
     w = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
     # trace sanity: a known-any hit must exist somewhere in the level or the
     # audit is vacuous -- probe straight down over every volume centre
@@ -164,7 +169,7 @@ def work():
         m("WARN trace sanity FAILED (no hits even through volume columns) -- audit VOID, nothing applied")
         return
     if changed and APPLY:
-        unreal.EditorLoadingAndSavingUtils.save_map(w, PKG)
+        ue.save_map(w, PKG)
         m("map saved (%d volume(s) resized)" % changed)
     m("done")
 

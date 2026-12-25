@@ -4,14 +4,19 @@ arena center, mark bLoadingCamera, and mirror into WorldSettings
 LoadingCameraLocation/Rotation. Fixes the at-origin under-floor pre-game camera
 (and the spectator fall/bounce loop it causes with KillZ)."""
 import unreal, os, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/spectcam_status.txt")
 open(SF, "w").close()
 def m(s):
     with open(SF, "a") as f: f.write(str(s)+"\n"); f.flush()
     unreal.log("SPECTCAM: " + str(s))
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 actors = eas.get_all_level_actors()
 if any(a.get_class().get_name() == "UTSpectatorCamera" for a in actors):
     m("UTSpectatorCamera already present")
@@ -54,11 +59,11 @@ else:
         m("bLoadingCamera set failed %r" % ex)
     m("camera at %s rot(p=%.1f y=%.1f)" % (cam, pitch, yaw))
     try:
-        ws = unreal.EditorLevelLibrary.get_editor_world().get_world_settings()
+        ws = ue.editor_world().get_world_settings()
         ws.set_editor_property("loading_camera_location", cam)
         ws.set_editor_property("loading_camera_rotation", rot)
         m("WorldSettings loading camera mirrored")
     except Exception as ex:
         m("worldsettings mirror failed %r" % ex)
-m("save_map ok=%s" % unreal.EditorLoadingAndSavingUtils.save_map(world, PKG))
+m("save_map ok=%s" % ue.save_map(world, PKG))
 m("done")

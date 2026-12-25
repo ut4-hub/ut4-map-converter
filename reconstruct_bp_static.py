@@ -18,6 +18,11 @@ Inputs:
 Idempotent: wipes prior BPSTATIC_* actors.
 """
 import unreal, os, json, glob, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
 JSON_IN = os.environ["MAPPORT_JSON"]
@@ -99,8 +104,8 @@ for e in exports:
                       (S.get("X", 1.0) or 1.0, S.get("Y", 1.0) or 1.0, S.get("Z", 1.0) or 1.0)))
 m("instances: %s" % [(n, t) for n, t, _, _, _ in instances])
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 for a in list(eas.get_all_level_actors()):
     try:
         if a.get_actor_label().startswith("BPSTATIC_"):
@@ -123,8 +128,8 @@ for (iname, icls, iloc, irot, iscale) in instances:
         mesh_path = tpl["mesh"]
         if mesh_path.startswith("/Game/Maps/"):
             dst = "/Game/RecoveredMaps/MatFix/" + mesh_path.rsplit("/", 1)[-1]
-            if not unreal.EditorAssetLibrary.does_asset_exist(dst):
-                unreal.EditorAssetLibrary.duplicate_asset(mesh_path, dst)
+            if not ue.asset_exists(dst):
+                ue.assets.duplicate_asset(mesh_path, dst)
                 dup = unreal.load_asset(dst)
                 if dup is not None:
                     sms = list(dup.get_editor_property("static_materials"))
@@ -139,14 +144,14 @@ for (iname, icls, iloc, irot, iscale) in instances:
                             for cand in ("/Game/RecoveredMaps/MatFix/" + nm2,
                                          "/Game/RecoveredMaps/MatFix/M_" + nm2 + "_Rebuilt",
                                          "/Game/RecoveredMaps/MatFix/" + nm2 + "_Rebuilt"):
-                                if unreal.EditorAssetLibrary.does_asset_exist(cand):
+                                if ue.asset_exists(cand):
                                     smat.set_editor_property("material_interface", unreal.load_asset(cand))
                                     changedm = True
                                     m("  repointed slot material %s -> %s" % (nm2, cand))
                                     break
                     if changedm:
                         dup.set_editor_property("static_materials", sms)
-                    unreal.EditorAssetLibrary.save_asset(dst, only_if_is_dirty=False)
+                    ue.assets.save_asset(dst, only_if_is_dirty=False)
                 m("  relocated %s -> %s (shippable)" % (mesh_path, dst))
             mesh_path = dst
         mesh = unreal.load_asset(mesh_path)
@@ -178,7 +183,7 @@ for (iname, icls, iloc, irot, iscale) in instances:
                 if prims == 0:
                     bs.set_editor_property("collision_trace_flag",
                                            unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
-                    unreal.EditorAssetLibrary.save_loaded_asset(mesh)
+                    ue.assets.save_loaded_asset(mesh)
                     m("  CAS applied to prim-less mesh %s" % tpl["mesh"])
         except Exception as ex:
             m("  WARN CAS check failed (%r)" % ex)
@@ -189,6 +194,6 @@ for (iname, icls, iloc, irot, iscale) in instances:
             iname, tpl["name"], tpl["mesh"].rsplit("/", 1)[-1],
             wt.translation.x, wt.translation.y, wt.translation.z))
 if spawned:
-    unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+    ue.save_map(world, PKG)
 m("spawned %d stand-in mesh actor(s); map saved=%s" % (spawned, spawned > 0))
 m("done")

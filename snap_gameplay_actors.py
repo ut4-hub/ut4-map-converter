@@ -15,6 +15,11 @@ B. TEAM-ASSIGN player starts: a UTTeamPlayerStart with no valid team (dump had
 env: MAPPORT_OUTPKG, MAPPORT_STATUS
 """
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
 SF = os.environ.get("MAPPORT_STATUS", "/tmp/snap_gameplay_actors.txt")
@@ -24,8 +29,8 @@ def m(s):
     with open(SF, "a") as f: f.write(str(s) + "\n"); f.flush()
     unreal.log("SNAP: " + str(s))
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 NS = unreal.NavigationSystemV1
 TQ = unreal.TraceTypeQuery.TRACE_TYPE_QUERY1
 
@@ -110,7 +115,35 @@ if teamed_bases:
 else:
     m("no team-tagged flag bases -> skip team-assign")
 
-if snapped or n_team:
-    unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
-m("floor-snapped bases=%d  team-assigned starts=%d" % (snapped, n_team))
+# ---- C. lift player starts whose capsule is sunk into the floor ----------------
+# A start is placed with its capsule (half-height 92) resting on the floor.  FR-BrokenStreet's author left the blue
+# starts 60 uu above it (as in the source: BSP floor at Z=40, starts at Z=100); 4.15 pushed the pawn out at spawn, the
+# 5.9 client fails with "SpawnActor failed because of collision at the spawn location" and the team cannot spawn.
+# Starts 84 uu up do spawn, so only a start more than START_SUNK_TOL into the floor is raised to rest on it.
+START_HH = 92.0
+START_SUNK_TOL = float(os.environ.get("MAPPORT_START_SUNK_TOL", "12"))
+n_lift = 0
+for a in actors:
+    if "PlayerStart" not in a.get_class().get_name():
+        continue
+    try:
+        loc = a.get_actor_location()
+        h = unreal.SystemLibrary.line_trace_single(world, loc, unreal.Vector(loc.x, loc.y, loc.z - 300.0),
+                                                   TQ, False, [a], unreal.DrawDebugTrace.NONE, True)
+        fz = h.get_editor_property("location").z if h else None; src = "trace"
+        if fz is None or not (0.0 < loc.z - fz):   # no collision scene in a commandlet run: the navmesh is the walkable floor
+            r = NS.project_point_to_navigation(world, loc, None, None, unreal.Vector(60, 60, 200))
+            fz = r.z if r is not None and abs(r.x - loc.x) < 80 and abs(r.y - loc.y) < 80 else None; src = "nav"
+        m("start %s Z=%.0f floor=%s (%s)" % (a.get_actor_label(), loc.z, ("%.0f" % fz) if fz is not None else None, src))
+        tol = START_SUNK_TOL + (10.0 if src == "nav" else 0.0)   # the navmesh lies 5-9 uu above the collision floor
+        if fz is not None and 0.0 < loc.z - fz < START_HH - tol:
+            a.set_actor_location(unreal.Vector(loc.x, loc.y, fz + START_HH), False, False)
+            n_lift += 1
+            m("start-lift %s Z %.0f -> %.0f (floor %.0f was only %.0f below; capsule sunk)" % (a.get_actor_label(), loc.z, fz + START_HH, fz, loc.z - fz))
+    except Exception as ex:
+        m("start-lift failed %r" % ex)
+
+if snapped or n_team or n_lift:
+    ue.save_map(world, PKG)
+m("floor-snapped bases=%d  team-assigned starts=%d  lifted starts=%d" % (snapped, n_team, n_lift))
 m("done")

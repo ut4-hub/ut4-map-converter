@@ -12,6 +12,11 @@ sealed-BSP guarantee the original had. Fix, generic:
 env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_WORLD_MIN_Z, MAPPORT_KILL_Z, MAPPORT_STATUS
 """
 import unreal, os, json, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 def _finite_xyz(v):
     try:
@@ -71,13 +76,13 @@ for nd in world_model["Nodes"]:
 m("world model polys=%d dropped-below-z%d=%d" % (len(polys) + dropped, int(MIN_Z), dropped))
 
 # --- rebuild the collision mesh asset in place (actor references keep working) ---
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+world = ue.load_map(PKG)
 at = unreal.AssetToolsHelpers.get_asset_tools()
 full = COLL_DIR + "/" + MESH_NAME
 
 def build_sm_from_tris(tri_polys, asset_name):
-    if unreal.EditorAssetLibrary.does_asset_exist(COLL_DIR + "/" + asset_name):
-        unreal.EditorAssetLibrary.delete_asset(COLL_DIR + "/" + asset_name)
+    if ue.asset_exists(COLL_DIR + "/" + asset_name):
+        ue.assets.delete_asset(COLL_DIR + "/" + asset_name)
     sm = at.create_asset(asset_name, COLL_DIR, unreal.StaticMesh, None)
     desc = sm.create_static_mesh_description()
     grp = desc.create_polygon_group()
@@ -107,7 +112,7 @@ def build_sm_from_tris(tri_polys, asset_name):
         sm.set_editor_property("body_setup", unreal.BodySetup())
         bs = sm.get_editor_property("body_setup")
     bs.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
-    unreal.EditorAssetLibrary.save_asset(COLL_DIR + "/" + asset_name)
+    ue.assets.save_asset(COLL_DIR + "/" + asset_name)
     return sm, ntris
 
 sm, ntris = build_sm_from_tris(polys, MESH_NAME)
@@ -115,7 +120,7 @@ m("rebuilt %s tris=%d" % (MESH_NAME, ntris))
 
 # re-point the collision actor's component at the rebuilt asset (delete_asset
 # cleared the old reference) and restore its floor-material override
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+eas = ue.actors()
 mat = unreal.load_asset(os.environ.get(
     "MAPPORT_BSP_MATERIAL",
     "/Game/RestrictedAssets/Environments/Liandri/Materials/RK/M_Grey_Floor2"))
@@ -139,7 +144,7 @@ for a in eas.get_all_level_actors():
 # --- KillZ ---
 ws = None
 try:
-    ws = unreal.EditorLevelLibrary.get_editor_world().get_world_settings()
+    ws = ue.editor_world().get_world_settings()
 except Exception as ex:
     m("get_world_settings() unavailable: %r" % ex)
 if ws is None:
@@ -155,7 +160,7 @@ if KILL_Z is None:
     # static-mesh actor (UT4 floors are frequently static meshes below z=0)
     sm_min_z = bsp_min_z
     try:
-        for a in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors():
+        for a in ue.actors().get_all_level_actors():
             for c in a.get_components_by_class(unreal.StaticMeshComponent):
                 if c.get_editor_property("static_mesh"):
                     z = c.get_world_location().z
@@ -174,6 +179,6 @@ if ws:
 else:
     m("WorldSettings NOT FOUND - KillZ not set")
 
-ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+ok = ue.save_map(world, PKG)
 m("save_map ok=%s" % ok)
 m("done")

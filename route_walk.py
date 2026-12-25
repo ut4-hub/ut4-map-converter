@@ -14,6 +14,11 @@ env:
   MAPPORT_LANES    lanes spec "name:x0,x1,y0,y1[;name:...]" (order along -Y)
 """
 import unreal, os, math, json, heapq
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/route_walk.txt")
@@ -27,7 +32,7 @@ open(SF, "w").close()
 def m(s):
     open(SF, "a").write(str(s) + "\n"); unreal.log("RW: " + str(s))
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+world = ue.load_map(PKG)
 TQ = unreal.TraceTypeQuery.TRACE_TYPE_QUERY1
 PAWN_R = 42.0
 MAX_STEP = 60.0
@@ -59,7 +64,7 @@ def hit_actor_name(h):
             pass
     return "?"
 
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+eas = ue.actors()
 _actors = eas.get_all_level_actors()
 # doors are dynamic (open in play); ignore for route sim
 DOOR_IGNORE = [a for a in _actors

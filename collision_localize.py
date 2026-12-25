@@ -13,7 +13,13 @@ for each such mesh used by a plain StaticMeshActor in the map, DUPLICATE the
 mesh into the map-pak namespace (/Game/RecoveredMaps/CollFix/<Name>), set
 complex-as-simple on the CLONE, and repoint the map's components at it.  The
 clone always ships in the map pak; the base pak is untouched; other maps are
-unaffected.  Clones are shared across maps (same name = same fixed asset).
+unaffected.  Clones are shared across maps and with force_collision.py (leg
+11.5): collfix.py makes them, one per stock mesh (metadata tag CollFixSrc; a
+second stock mesh with the same leaf name gets <Name>_<8 hex>), so a mesh the
+previous leg already copied is found on its copy here and is not copied again,
+and an existing copy that has the flag is not rewritten.  MAPPORT_COLLFIX_CREATED
+lists every CollFix package the map's StaticMeshActors use after this leg (this
+leg's and the previous leg's).
 
 AUTHENTICITY RULE: if the original 4.15 community pak carries a cooked copy of
 the mesh (dumppkg JSON in MAPPORT_TRUTH_DIR) and that copy shows NO collision
@@ -36,6 +42,16 @@ env:
   MAPPORT_STATUS            status file
 """
 import unreal, os, json, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
+try:
+    import collfix
+except Exception as _ex:          # work dir without collfix.py: the inline clone below
+    collfix = None
+    unreal.log_warning("CLOC: collfix.py not importable (%r): inline clone" % (_ex,))
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
 BASEPAK = os.environ.get("MAPPORT_BASEPAK_LIST", "/mnt/vms/work-mapport/basepak-mac.list")
@@ -96,8 +112,8 @@ def prim_count(sm):
         pass
     return tot
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 actors = eas.get_all_level_actors()
 m("loaded %s actors=%d" % (PKG, len(actors)))
 
@@ -141,12 +157,20 @@ created = []
 def clone_for(orig_pkg, sm):
     if orig_pkg in clones:
         return clones[orig_pkg]
+    if collfix is not None:
+        cp, cl, made = collfix.copy_for(orig_pkg, sm, m)
+        if cp is None:
+            m("CLONE-FAIL %s" % orig_pkg)
+            return None
+        clones[orig_pkg] = cp
+        created.append(cp)
+        return cp
     name = orig_pkg.rsplit("/", 1)[-1]
     clone_pkg = CLONE_ROOT + "/" + name
-    if unreal.EditorAssetLibrary.does_asset_exist(clone_pkg):
-        cl = unreal.EditorAssetLibrary.load_asset(clone_pkg)
+    if ue.asset_exists(clone_pkg):
+        cl = ue.assets.load_asset(clone_pkg)
     else:
-        cl = unreal.EditorAssetLibrary.duplicate_asset(orig_pkg, clone_pkg)
+        cl = ue.assets.duplicate_asset(orig_pkg, clone_pkg)
         if cl is None:
             m("CLONE-FAIL %s" % orig_pkg)
             return None
@@ -155,12 +179,13 @@ def clone_for(orig_pkg, sm):
         cl.set_editor_property("body_setup", unreal.BodySetup())
         bs = cl.get_editor_property("body_setup")
     bs.set_editor_property("collision_trace_flag", CAS)
-    unreal.EditorAssetLibrary.save_asset(clone_pkg)
+    ue.assets.save_asset(clone_pkg)
     clones[orig_pkg] = clone_pkg
     created.append(clone_pkg)
     return clone_pkg
 
 repointed = 0
+prior_copies = 0
 for a in actors:
     if a.get_class().get_name() != "StaticMeshActor":
         continue  # never touch gameplay BP components (pickup bases etc.)
@@ -170,6 +195,8 @@ for a in actors:
             continue
         path = sm.get_path_name().split(".")[0]
         if path.startswith(CLONE_ROOT):
+            if path not in created:
+                created.append(path); prior_copies += 1   # force_collision (or an earlier run) put it there
             continue  # already localized
         if path not in basepak:
             continue  # ships via map pak from the tree - tree CAS is effective
@@ -185,17 +212,18 @@ for a in actors:
         cp = clone_for(path, sm)
         if not cp:
             continue
-        cl = unreal.EditorAssetLibrary.load_asset(cp)
+        cl = ue.assets.load_asset(cp)
         c.set_editor_property("static_mesh", cl)
         repointed += 1
 
-m("clones=%d repointed_components=%d" % (len(clones), repointed))
+m("clones=%d repointed_components=%d already_on_copy=%d%s" % (len(clones), repointed, prior_copies,
+  (" (copies made=%d reused=%d name_clash=%d)" % (collfix.stats["made"], collfix.stats["reused"], collfix.stats["name_clash"])) if collfix is not None else " (inline clone: no collfix.py)"))
 for o, c in sorted(clones.items()):
     m("LOCALIZED %s -> %s" % (o, c))
 for p in skipped_auth:
     m("AUTHENTIC-NOCOLL (kept pass-through, matches original 4.15) %s" % p)
 
-unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+ue.save_map(world, PKG)
 if CREATED_OUT:
     open(CREATED_OUT, "w").write("\n".join(sorted(set(created))) + ("\n" if created else ""))
 m("saved map; collfix packages=%d" % len(set(created)))

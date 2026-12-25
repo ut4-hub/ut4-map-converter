@@ -12,6 +12,11 @@ Applies to any BP actor component that BLOCKS Pawn and uses a base-pak
 prim-less mesh (overlap/decor components respond Overlap/Ignore -> skipped).
 """
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 SF=os.environ.get("MAPPORT_STATUS","/mnt/vms/work-mapport/door_panel_collfix.txt"); open(SF,"w").close()
 def m(s): open(SF,"a").write(str(s)+"\n"); unreal.log("DPCF: "+str(s))
 PKG=os.environ.get("MAPPORT_OUTPKG","/Game/RecoveredMaps/FR-Horus_WIP03")
@@ -40,8 +45,8 @@ def blocks_pawn(c):
     except Exception as e:
         m("  response API unavailable %r"%e)
         return None
-world=unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas=unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world=ue.load_map(PKG)
+eas=ue.actors()
 clones={}
 overridden=0
 created=[]
@@ -62,20 +67,20 @@ for a in eas.get_all_level_actors():
         cp=clones.get(path)
         if cp is None:
             cp=CLONE_ROOT+"/"+name
-            if not unreal.EditorAssetLibrary.does_asset_exist(cp):
-                cl=unreal.EditorAssetLibrary.duplicate_asset(path,cp)
+            if not ue.asset_exists(cp):
+                cl=ue.assets.duplicate_asset(path,cp)
                 bs=cl.get_editor_property("body_setup")
                 if bs is None:
                     cl.set_editor_property("body_setup",unreal.BodySetup())
                     bs=cl.get_editor_property("body_setup")
                 bs.set_editor_property("collision_trace_flag",unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
-                unreal.EditorAssetLibrary.save_asset(cp)
+                ue.assets.save_asset(cp)
                 created.append(cp)
             clones[path]=cp
         c.set_editor_property("static_mesh",unreal.load_asset(cp))
         overridden+=1
         m("OVERRIDE %s.%s %s -> %s (blocksPawn=%s)"%(a.get_actor_label(),c.get_name(),path,cp,bp))
 m("clones=%d component overrides=%d"%(len(clones),overridden))
-ok=unreal.EditorLoadingAndSavingUtils.save_map(world,PKG)
+ok=ue.save_map(world,PKG)
 m("save_map=%s"%ok)
 m("done")

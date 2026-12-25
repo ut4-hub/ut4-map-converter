@@ -6,6 +6,11 @@ trigger a rebuild, and report honestly whether tiles actually generate without a
 ticking editor. Saves whatever nav infrastructure ends up present.
 """
 import unreal, os, time, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/navmesh_status.txt")
 open(SF, "w").close()
@@ -14,8 +19,8 @@ def m(s):
         f.write(str(s) + "\n"); f.flush()
     unreal.log("NAVMESH: " + str(s))
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 actors = eas.get_all_level_actors()
 
 # arena bounds = union of all StaticMeshActor bounds (generic; no per-map hardcoding)
@@ -62,20 +67,127 @@ def classes():
     return dict(collections.Counter(a.get_class().get_name() for a in actors))
 m("loaded %s; classes=%s" % (PKG, classes()))
 
-# 1) ensure a NavMeshBoundsVolume covering the arena
+# 1) nav bounds.  MAPPORT_NAV_BOUNDS=auto (default) | arena (the old union of every StaticMeshActor).
+# The arena box takes in the backdrop: FR-Chill_V2 300,000 x 308,000 uu around a 25,000 uu play area (far rock
+# meshes with collision), FR-CanyonWIP4 281,000 x 327,000.  Recast then builds tiles on the scenery (464 s / 178 s
+# instead of 4-14 s) and UT's own path-node pass over that navmesh (AUTRecastNavMesh::BuildNodeNetwork +
+# BuildSpecialLinks, run to the end inside the first editor tick after an in-editor build) did not finish in the
+# 30 min leg: nav_incomplete, bots cannot path.  auto = the AUTHOR's NavMeshBoundsVolumes from the dump (their
+# cooked brush hull gives each box), else a box around the game actors (as bake prep fits the importance volume).
+import json as _json
+MODE = os.environ.get("MAPPORT_NAV_BOUNDS", "auto").lower()
+OUR_PREFIX = "NavMeshBounds_"
+
+def _src_boxes():
+    """[(name, world centre, (pitch, yaw, roll), half extent)] of the dump's NavMeshBoundsVolumes."""
+    path = os.environ.get("MAPPORT_JSON", "")
+    if not path or not os.path.isfile(path):
+        return []
+    try:
+        exports = _json.load(open(path, encoding="utf-8"))
+    except Exception as ex:
+        m("nav bounds: cannot read %s: %r" % (path, ex)); return []
+    vols = set(e.get("Name") for e in exports if e.get("Type") == "NavMeshBoundsVolume")
+    out = []
+    for e in exports:
+        if e.get("Type") != "BrushComponent" or e.get("Outer") not in vols:
+            continue
+        P = e.get("Properties") or {}
+        ref = P.get("BrushBodySetup") or {}
+        try:
+            bs = exports[int((ref.get("ObjectPath") or "").rsplit(".", 1)[1])]
+        except Exception:
+            bs = None
+        if not bs or bs.get("Type") != "BodySetup":
+            continue
+        S = P.get("RelativeScale3D") or {}
+        sc = (S.get("X", 1.0), S.get("Y", 1.0), S.get("Z", 1.0))
+        pts = []
+        for ce in (((bs.get("Properties") or {}).get("AggGeom") or {}).get("ConvexElems") or []):
+            for v in (ce.get("VertexData") or []):
+                p = (float(v.get("X", 0)) * sc[0], float(v.get("Y", 0)) * sc[1], float(v.get("Z", 0)) * sc[2])
+                if all(math.isfinite(c) for c in p):
+                    pts.append(p)
+        if len(pts) < 4:
+            continue
+        lo = [min(p[i] for p in pts) for i in range(3)]; hi = [max(p[i] for p in pts) for i in range(3)]
+        half = tuple((hi[i] - lo[i]) / 2.0 for i in range(3))
+        if min(half) < 1.0 or max(half) > EXT_CAP:
+            continue
+        L = P.get("RelativeLocation") or {}; R = P.get("RelativeRotation") or {}
+        rot = (R.get("Pitch", 0.0), R.get("Yaw", 0.0), R.get("Roll", 0.0))
+        c = unreal.Rotator(roll=rot[2], pitch=rot[0], yaw=rot[1]).quaternion().rotate_vector(
+            unreal.Vector((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0))
+        out.append((e.get("Outer"), (c.x + L.get("X", 0.0), c.y + L.get("Y", 0.0), c.z + L.get("Z", 0.0)), rot, half))
+    return out
+
+def _inside(p, box):
+    _n, c, rot, half = box
+    q = unreal.Rotator(roll=rot[2], pitch=rot[0], yaw=rot[1]).quaternion().unrotate_vector(
+        unreal.Vector(p[0] - c[0], p[1] - c[1], p[2] - c[2]))
+    return abs(q.x) <= half[0] and abs(q.y) <= half[1] and abs(q.z) <= half[2]
+
+GAME = ("PlayerStart", "Pickup", "WeaponBase", "PowerupBase", "ArmorBase", "Health_", "JumpPad", "_Lift", "FlagBase",
+        "FlagSpawner", "DeliveryPoint", "RallyPoint", "WeaponLocker", "SupplyChest")
+game_pts, start_pts = [], []
+for a in actors:
+    try:
+        cn = a.get_class().get_name()
+        if any(k in cn for k in GAME):
+            l = a.get_actor_location(); game_pts.append((l.x, l.y, l.z))
+            if "PlayerStart" in cn:
+                start_pts.append((l.x, l.y, l.z))
+    except Exception:
+        pass
+
+def _spawn(label, c, rot, half):
+    nb = eas.spawn_actor_from_class(unreal.NavMeshBoundsVolume, unreal.Vector(*c),
+                                    unreal.Rotator(roll=rot[2], pitch=rot[0], yaw=rot[1]))
+    # default volume brush is a 200-unit cube (half-extent 100)
+    nb.set_actor_scale3d(unreal.Vector(half[0] / 100.0, half[1] / 100.0, half[2] / 100.0))
+    nb.set_actor_label(label)
+    m("spawned NavMeshBoundsVolume %s centre=%s rot=%s half=%s" % (
+        label, [round(x) for x in c], [round(x, 1) for x in rot], [round(x) for x in half]))
+
 have_bounds = [a for a in actors if a.get_class().get_name() == "NavMeshBoundsVolume"]
-if not have_bounds:
-    nb = eas.spawn_actor_from_class(unreal.NavMeshBoundsVolume,
-                                    unreal.Vector(*B_ORIGIN), unreal.Rotator(0, 0, 0))
-    # default volume brush is a 200-unit cube (half-extent 100); scale to cover 2*extent
-    sx = (2 * B_EXTENT[0]) / 200.0
-    sy = (2 * B_EXTENT[1]) / 200.0
-    sz = (2 * B_EXTENT[2]) / 200.0
-    nb.set_actor_scale3d(unreal.Vector(sx, sy, sz))
-    nb.set_actor_label("NavMeshBounds_Arena")
-    m("spawned NavMeshBoundsVolume scale=(%.1f,%.1f,%.1f) at %s" % (sx, sy, sz, B_ORIGIN))
+ours = [a for a in have_bounds if a.get_actor_label().startswith(OUR_PREFIX)]
+foreign = [a for a in have_bounds if not a.get_actor_label().startswith(OUR_PREFIX)]
+arena = ("NavMeshBounds_Arena", B_ORIGIN, (0.0, 0.0, 0.0), B_EXTENT)
+if MODE == "arena":
+    if not have_bounds:
+        _spawn(*arena)
+        m("NAV-BOUNDS arena volumes=1 half=%s" % [round(x) for x in B_EXTENT])
+    else:
+        m("NAV-BOUNDS kept volumes=%d (arena mode)" % len(have_bounds))
+elif foreign:
+    # volumes that are not ours came with the map (a map built from the author's source): theirs to keep
+    m("NAV-BOUNDS kept volumes=%d (the map's own NavMeshBoundsVolumes)" % len(foreign))
 else:
-    m("NavMeshBoundsVolume already present (%d)" % len(have_bounds))
+    boxes = _src_boxes()
+    src = "source"
+    if boxes and start_pts:
+        ins = sum(1 for p in start_pts if any(_inside(p, b) for b in boxes))
+        m("source NavMeshBoundsVolumes=%d player starts inside=%d/%d" % (len(boxes), ins, len(start_pts)))
+        if ins == 0:
+            boxes = []                           # wrong place: do not trust them
+    if not boxes and len(game_pts) >= 4:
+        PAD = (float(os.environ.get("MAPPORT_NAV_PAD_XY", "2500")),) * 2 + (float(os.environ.get("MAPPORT_NAV_PAD_Z", "1500")),)
+        lo = [max(mins[i] - 200.0, min(p[i] for p in game_pts) - PAD[i]) for i in range(3)]
+        hi = [min(maxs[i] + 200.0, max(p[i] for p in game_pts) + PAD[i]) for i in range(3)]
+        boxes = [("Fit", tuple((lo[i] + hi[i]) / 2.0 for i in range(3)), (0.0, 0.0, 0.0),
+                  tuple(max((hi[i] - lo[i]) / 2.0, 100.0) for i in range(3)))]
+        src = "fit to %d game actors" % len(game_pts)
+    if not boxes:
+        boxes = [("Arena", B_ORIGIN, (0.0, 0.0, 0.0), B_EXTENT)]
+        src = "arena (no source volume, no game actors)"
+    for a in ours:
+        lab = a.get_actor_label()
+        eas.destroy_actor(a)
+        m("removed our earlier NavMeshBoundsVolume %s" % lab)
+    for i, (name, c, rot, half) in enumerate(boxes):
+        _spawn(OUR_PREFIX + ("Src%d_%s" % (i, name) if src == "source" else name), c, rot, half)
+    m("NAV-BOUNDS %s volumes=%d largest_half=%s (arena box would be half=%s)" % (
+        src, len(boxes), [round(x) for x in max(boxes, key=lambda b: b[3][0] * b[3][1])[3]], [round(x) for x in B_EXTENT]))
 
 # 2) navigation system?
 navsys = unreal.NavigationSystemV1.get_navigation_system(world)
@@ -113,6 +225,6 @@ m("RecastNavMesh actors present=%d (headless build does not generate tiles)" % l
 
 actors = eas.get_all_level_actors()
 m("final classes=%s" % classes())
-ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+ok = ue.save_map(world, PKG)
 m("save_map ok=%s" % ok)
 m("done")

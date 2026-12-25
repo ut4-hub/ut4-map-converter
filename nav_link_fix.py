@@ -11,6 +11,11 @@ UT's link tolerance). This pass, run via run_editor_mainloop.sh:
   3. rebuilds once more so links bind at the corrected spots, saves, quits.
 """
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/nav_link_status.txt")
 SNAP_MIN = float(os.environ.get("MAPPORT_NAV_SNAP_MIN", "60"))     # uu gap before snapping
@@ -24,12 +29,12 @@ def m(s):
     unreal.log("NAVLINK: " + str(s))
 
 state = {"phase": "build1", "ticks": 0, "idle": 0, "done": False}
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+world = ue.load_map(PKG)
 unreal.SystemLibrary.execute_console_command(world, "RebuildNavigation")
 m("build1 issued")
 
 def snap_actors(w):
-    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    eas = ue.actors()
     checked = snapped = far = 0
     for a in eas.get_all_level_actors():
         cn = a.get_class().get_name()
@@ -60,7 +65,7 @@ def on_tick(dt):
         return
     state["ticks"] += 1
     try:
-        w = unreal.EditorLevelLibrary.get_editor_world()
+        w = ue.editor_world()
         ns = unreal.NavigationSystemV1.get_navigation_system(w)
         building = ns.is_navigation_being_built(w) if ns else None
         if state["ticks"] < 60:
@@ -79,7 +84,7 @@ def on_tick(dt):
             m("build2 issued (after %d snaps)" % n)
         elif state["phase"] == "build2":
             state["done"] = True
-            ok = unreal.EditorLoadingAndSavingUtils.save_map(w, PKG)
+            ok = ue.save_map(w, PKG)
             m("save_map ok=%s at tick=%d" % (ok, state["ticks"]))
             m("done - quitting")
             unreal.unregister_slate_post_tick_callback(state["cb"])

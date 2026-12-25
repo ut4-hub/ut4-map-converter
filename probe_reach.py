@@ -1,11 +1,16 @@
 import unreal
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 SF="/mnt/vms/work-mapport/probe_reach_status.txt"
 open(SF,"w").close()
 def m(s):
     with open(SF,"a") as f: f.write(str(s)+"\n")
     unreal.log("REACH: "+str(s))
-w=unreal.EditorLoadingAndSavingUtils.load_map("/Game/RecoveredMaps/FR-Morbias")
-eas=unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+w=ue.load_map("/Game/RecoveredMaps/FR-Morbias")
+eas=ue.actors()
 acts=eas.get_all_level_actors()
 def floor_under(loc):
     # trace down 6000 units to find floor

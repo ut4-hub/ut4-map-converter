@@ -3,6 +3,11 @@ material renders sterile white and kills the map's look). Generic leg: set
 MAPPORT_BSP_MESH (asset path) + MAPPORT_BSP_MATERIAL (stock material present in
 the shipped base pak)."""
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 MESH = os.environ.get("MAPPORT_BSP_MESH", "/Game/RecoveredMaps/SM_FR_Morbias_Collision")
 MAT = os.environ.get("MAPPORT_BSP_MATERIAL",
                      "/Game/RestrictedAssets/Environments/Liandri/Materials/M_ConcreteWall_Medium")
@@ -20,6 +25,6 @@ if mesh and mat:
     m("sections=%d material_slots=%d" % (n, len(mats)))
     for i in range(max(1, len(mats))):
         mesh.set_material(i, mat)
-    ok = unreal.EditorAssetLibrary.save_asset(MESH)
+    ok = ue.assets.save_asset(MESH)
     m("save_asset ok=%s" % ok)
 m("done")

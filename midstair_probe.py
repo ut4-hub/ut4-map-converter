@@ -1,7 +1,12 @@
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 SF=os.environ.get("MAPPORT_STATUS","/mnt/vms/work-mapport/midstair_probe.txt"); open(SF,"w").close()
 def m(s): open(SF,"a").write(str(s)+"\n"); unreal.log("MSP: "+str(s))
-world=unreal.EditorLoadingAndSavingUtils.load_map("/Game/RecoveredMaps/FR-Horus_WIP03")
+world=ue.load_map("/Game/RecoveredMaps/FR-Horus_WIP03")
 TQ=unreal.TraceTypeQuery.TRACE_TYPE_QUERY1
 def probe(x,y,z0,z1,r):
     h=unreal.SystemLibrary.sphere_trace_single(world,unreal.Vector(x,y,z0),unreal.Vector(x,y,z1),r,TQ,False,[],unreal.DrawDebugTrace.NONE,True)

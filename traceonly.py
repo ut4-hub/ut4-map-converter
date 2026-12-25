@@ -1,4 +1,9 @@
 import unreal, json
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 SF = "/mnt/vms/work-mapport/traceonly.txt"
 open(SF, "w").close()
 def m(s):
@@ -8,10 +13,10 @@ def m(s):
 
 PKG = "/Game/RecoveredMaps/FR-Morbias"
 JSON_IN = "/mnt/vms/work-mapport/FR-Morbias-actors.json"
-unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+ue.load_map(PKG)
+eas = ue.actors()
 actors = eas.get_all_level_actors()
-world = unreal.EditorLevelLibrary.get_editor_world()
+world = ue.editor_world()
 
 exports = json.load(open(JSON_IN))
 wm = None

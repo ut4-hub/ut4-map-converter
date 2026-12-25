@@ -15,6 +15,11 @@ but aren't surfaces).
 env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_MATFIX_DIR, MAPPORT_CREATED_OUT
 """
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
 SF = os.environ.get("MAPPORT_STATUS", "/tmp/fix_liquid_material.txt")
@@ -25,7 +30,7 @@ def m(s):
     with open(SF, "a") as f: f.write(str(s) + "\n"); f.flush()
     unreal.log("LIQMAT: " + str(s))
 
-EAL = unreal.EditorAssetLibrary
+EAL = ue.assets
 MEL = unreal.MaterialEditingLibrary
 AT = unreal.AssetToolsHelpers.get_asset_tools()
 
@@ -37,7 +42,7 @@ created = []
 
 def build_mat(name, flow):
     dst = MATFIX + "/" + name
-    if EAL.does_asset_exist(dst):
+    if ue.asset_exists(dst):
         return unreal.load_asset(dst)
     EAL.make_directory(MATFIX)
     mat = AT.create_asset(name, MATFIX, unreal.Material, unreal.MaterialFactoryNew())
@@ -121,7 +126,7 @@ def build_glass():
     # prefer the stock, proven-translucent glass; verify its blend mode instead
     # of trusting the name ("assigned a material that isn't actually translucent"
     # is the exact failure mode this leg exists to kill).
-    if EAL.does_asset_exist(GLASS_STOCK):
+    if ue.asset_exists(GLASS_STOCK):
         gm = unreal.load_asset(GLASS_STOCK)
         try:
             base = gm if isinstance(gm, unreal.Material) else gm.get_base_material()
@@ -134,7 +139,7 @@ def build_glass():
             return gm
         m("stock glass %s blend=%s NOT translucent -> custom fallback" % (GLASS_STOCK, bm))
     dst = MATFIX + "/M_GlassClear"
-    if EAL.does_asset_exist(dst):
+    if ue.asset_exists(dst):
         return unreal.load_asset(dst)
     EAL.make_directory(MATFIX)
     mat = AT.create_asset("M_GlassClear", MATFIX, unreal.Material, unreal.MaterialFactoryNew())
@@ -177,8 +182,8 @@ pool_mat = build_mat("M_ChocolatePool", False)
 flow_mat = build_mat("M_ChocolateFlow", True)
 glass_mat = build_glass()
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 MAPTOK = PKG.rsplit("/", 1)[-1].lower().replace("-", "_")
 rebound = 0
 glass_rebound = 0
@@ -299,7 +304,7 @@ if MANIFEST and manifest:
         for (lbl, cname, slot), kind in sorted(manifest.items()):
             f.write("%s\t%s\t%d\t%s\n" % (lbl, cname, slot, kind))
 if rebound or glass_rebound or reasserted:
-    unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+    ue.save_map(world, PKG)
 if CREATED_OUT and created:
     with open(CREATED_OUT, "a") as f:
         f.write("\n".join(created) + "\n")

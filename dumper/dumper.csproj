@@ -6,6 +6,8 @@
     <Nullable>disable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>umapdump</AssemblyName>
+    <!-- NixOS cannot exec the generic-linux apphost stub; run via the dotnet host -->
+    <UseAppHost>false</UseAppHost>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="/mnt/vms/work-mapport/CUE4Parse/CUE4Parse/CUE4Parse.csproj" />

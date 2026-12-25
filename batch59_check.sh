@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# batch59_check.sh <build host user@ip> <build host mapport dir> <client dir> <previews dir>   (runs on the client-check host)
+# Client-check loop of the 5.9 batch: for every map the build workers queued,
+# fetch the Linux pak + viewpoints, run ut4view by full package path against
+# the 5.9 client (with the catalog preview in the report), and rewrite the
+# map's ready record on the build host:
+#   ready    map loaded, 0 missing packages, 0 unbuilt light interactions, verdict PASS, not too dark
+#            (in-map shots only - overview and spectator-camera shots are left out: mean near-black
+#            share <= DARK_MEAN=0.10, at most one shot > DARK_SHOT=0.40, none > DARK_MAX_SHOT=0.60), no build-time finding
+#   pending  loaded but verdict WARN (needs a look)  -- reason says why
+#   failed   did not load / crashed / missing packages / unbuilt lighting
+# Stop: touch ./CHECK_STOP in the working directory.
+set -uo pipefail
+BH="$1"; BD="$2"; C="$3"; PREV="${4:-}"; HERE="$(cd "$(dirname "$0")" && pwd)"; OUT="$PWD"
+# packages the BASE pak itself lacks and the release gate (ut4-install tests/client/check-map-paks.sh) allowlists too:
+# an editor-only modeling-tools plugin material behind the engine's debug-line material; no visible effect in game
+KNOWN_GAPS="${KNOWN_GAPS:-/MeshModelingToolsetExp/Materials/GetDisplacementVectorForDepthBias}"
+Q="$BD/work-mapport/batch59/checkq"; RES="$OUT/results.tsv"; [ -f "$RES" ] || printf 'map\tverdict\tloaded\tmissing\tunbuilt\tdark_max\tdark_mean\tstatus\tchecked_utc\n' > "$RES"
+# The client under test is the PUBLISHED one (what players get), kept current: CLIENT_SYNC_CMD (the installer's sync
+# against the client dir) runs between checks when the last sync is older than CLIENT_SYNC_S; every result line and
+# record note carries the client's hash (sha256 of its executable, 12 hex), so a verdict names the build it judged.
+client_hash() { f=$(find "$C/UnrealTournament/Binaries/Linux" -maxdepth 1 -type f -size +1M 2>/dev/null | sort | head -1); x=$([ -n "$f" ] && sha256sum "$f" | cut -c1-12 || echo unknown); mf="$C/../.installed-manifest.tsv"; [ -f "$mf" ] && echo "exe:$x/manifest:$(sha256sum "$mf" | cut -c1-12)" || echo "exe:$x"; }
+client_sync() {
+  [ -n "${CLIENT_SYNC_CMD:-}" ] || return 0
+  now=$(date +%s); last=$(cat "$OUT/.client_sync" 2>/dev/null || echo 0)
+  [ $((now - last)) -ge "${CLIENT_SYNC_S:-3600}" ] || return 0
+  before=$(client_hash)
+  if bash -c "$CLIENT_SYNC_CMD" > "$OUT/client_sync.log" 2>&1 < /dev/null; then echo "$now" > "$OUT/.client_sync"; else echo "$(date -u +%FT%TZ) client sync FAILED (see client_sync.log); checking with the client as it is" >> "$OUT/client_sync.history"; fi
+  after=$(client_hash); [ "$before" = "$after" ] || echo "$(date -u +%FT%TZ) client $before -> $after" >> "$OUT/client_sync.history"
+}
+while [ ! -f "$OUT/CHECK_STOP" ]; do
+  client_sync; CH=$(client_hash)
+  M=$(ssh -n "$BH" "ls -tr $Q 2>/dev/null | head -1")
+  if [ -z "$M" ]; then sleep 60; continue; fi
+  mkdir -p "$OUT/$M"; cd "$OUT/$M"
+  rsync -a "$BH:$BD/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak" . && scp -q "$BH:$BD/recovered/$M/viewpoints.json" . || { ssh -n "$BH" "rm -f $Q/$M"; cd "$OUT"; continue; }
+  P=""; for e in jpg png; do [ -n "$PREV" ] && [ -f "$PREV/$M.$e" ] && P="$PREV/$M.$e"; done
+  # the client sometimes dies at startup, before any map code (SIGSEGV in FSlateTextureAtlas): one retry when the map never loaded
+  for _try in 1 2; do
+    [ $_try = 2 ] && export UT4VIEW_WARM=1100 || unset UT4VIEW_WARM      # second try waits longer before the first teleport
+    UT4VIEW_EXTRA_CMDS="705:DumpUnbuiltLightInteractions" UT4VIEW_MAPURL="/Game/RecoveredMaps/$M" bash "$HERE/ut4view.sh" -P "$PWD/$M-Recovered-LinuxNoEditor.pak" ${P:+-p "$P"} -o "$PWD/view" -r v1 "$C" "$M" "$PWD/viewpoints.json" > view.log 2>&1
+    # also retried: shots taken while the view was still on the map's intro camera (the teleport did not take yet)
+    grep -q "map loaded=True" view.log && ! grep -q "camera ended" "view/v1/$M/index.json" 2>/dev/null && break; cp view.log view.try$_try.log; cp "view/v1/$M/stdout.log" stdout.try$_try.log 2>/dev/null
+  done
+  L="view/v1/$M/stdout.log"; V=$(grep -oE ": (PASS|WARN|FAIL) " view.log | tail -1 | tr -d ': ')
+  loaded=$(grep -c "map loaded=True" view.log); miss=$(grep -a "a dependent package" "$L" 2>/dev/null | grep -a -c -v -E "$KNOWN_GAPS"); gap=$(grep -a "a dependent package" "$L" 2>/dev/null | grep -a -c -E "$KNOWN_GAPS"); unb=$(grep -a "Primitives with unbuilt" "$L" 2>/dev/null | grep -o "[0-9]*$" | tail -1)
+  # the client's "Primitives with unbuilt interactions: N" line can be split by another thread's output
+  # (FR-CWLv9d: "Primitives with unbuilUE_PROFILER!BUGIT:..." and later "t interactions: 0"): take the tail fragment then
+  if [ -z "$unb" ] && grep -a -q "Primitives with unbuil" "$L" 2>/dev/null; then unb=$(grep -a -oE "(^|[a-z])t interactions: [0-9]+$" "$L" | grep -o "[0-9]*$" | tail -1); fi
+  miss=${miss:-0}; unb=${unb:-NA}
+  # dark-area share per shot (near-black pixels, from the harness's own metrics).  Reference runs: stock and
+  # correctly lit maps stay <= 0.21 in every shot (mean <= 0.08); a map with a black shell had 8 of 10 shots > 0.5
+  # (mean 0.69); one with only its terrain black had a 0.58 shot (mean 0.13).
+  # Only viewpoints INSIDE the map count: overview and spectator-camera shots look at the map from outside, and a
+  # map without a sky is then mostly black void (FR-Aycombohon: 0.83 / 0.69 / 0.52 on a correctly lit map).
+  read -r dmax dmean dn vout <<<"$(python3 - "view/v1/$M/index.json" viewpoints.json "${DARK_SHOT:-0.40}" <<'PY'
+import json, sys
+try:
+    vps = json.load(open(sys.argv[2])); vps = vps.get("viewpoints", vps) if isinstance(vps, dict) else vps
+    outside = {i for i, v in enumerate(vps) if v.get("kind") in ("overview", "map_camera")}
+    df = [v["metrics"]["dark_frac"] for i, v in enumerate(json.load(open(sys.argv[1]))["viewpoints"]) if "metrics" in v and v.get("index", i) not in outside]
+    # a WARN that comes only from "mostly black" outside shots is the same void, not a finding
+    fl = [(i, v) for i, v in enumerate(json.load(open(sys.argv[1]))["viewpoints"]) if v.get("problems") or v.get("warnings")]
+    void_only = bool(fl) and all(v.get("index", i) in outside and not v.get("warnings") and all(p.startswith(("mostly black", "no image variance")) for p in v["problems"]) for i, v in fl)   # a fully black outside shot also reports "no image variance" (FR-ChocolateFactory's overview)
+    print("%.2f %.2f %d %s" % (max(df), sum(df) / len(df), sum(1 for x in df if x > float(sys.argv[3])), "voidonly" if void_only else ("darkonly" if fl and all(not v.get("warnings") and all(p.startswith("mostly black") for p in v["problems"]) for _i, v in fl) else "-")))
+except Exception:
+    print("NA NA 0 -")
+PY
+)"
+  # too dark = mean > DARK_MEAN, or two or more in-map shots > DARK_SHOT, or any one > DARK_MAX_SHOT (one dim room is not a finding)
+  [ "$V" = WARN ] && [ "${vout:-}" = voidonly ] && V=PASS
+  dark=ok; python3 -c "import sys; sys.exit(0 if (float('$dmean') > ${DARK_MEAN:-0.10} or int('${dn:-0}') >= 2 or float('$dmax') > ${DARK_MAX_SHOT:-0.60}) else 1)" 2>/dev/null && dark=DARK
+  [ "$dmax" = NA ] && dark=unknown
+  bw=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/buildwarn 2>/dev/null" | tr -d "'" | cut -c1-300)
+  # an incomplete navmesh (bots cannot path: offline play and hubs fill with bots) holds the map, unless accepted for
+  # that map with a reason in claims/<Map>/acceptnav (e.g. a deliberately bot-less map)
+  nv=$(ssh -n "$BH" "head -1 $BD/work-mapport/${M}_navstatus.txt 2>/dev/null; echo; head -1 $BD/work-mapport/batch59/claims/$M/acceptnav 2>/dev/null" | tr -d "'")
+  navst=$(printf '%s\n' "$nv" | sed -n 1p); navok=$(printf '%s\n' "$nv" | sed -n 2p | cut -c1-160); navnote=""
+  if [ "$navst" = nav_incomplete ]; then if [ -n "$navok" ]; then navnote="navmesh incomplete, accepted: $navok"; else bw="${bw:+$bw; }navmesh incomplete (bots cannot path)"; fi; fi
+  # every HARD finding of the map's self-audit holds the map (a source actor class no leg builds = actors missing from
+  # the map: jump pads, team doors, bridges...), unless accepted per finding with a reason in claims/<Map>/accepthard
+  # (lines "<Class>: <reason>").  The audit said so all along; nothing read it (199 actors on 13 maps, 2026-12-25).
+  hd=$(ssh -n "$BH" "python3 $BD/work-mapport/audit_hard.py $BD/recovered/$M/$M-selfaudit.json $BD/work-mapport/batch59/claims/$M/accepthard 2>/dev/null" | tr -d "'")
+  hardhold=$(printf '%s\n' "$hd" | sed -n 1p | cut -c1-400); hardnote=$(printf '%s\n' "$hd" | sed -n 2p | cut -c1-300)
+  [ -n "$hardhold" ] && bw="${bw:+$bw; }audit HARD: $hardhold"
+  # an explicit hold (claims/<Map>/hold = reason): the map stays pending whatever this check finds, until somebody removes
+  # the file (e.g. the 16 maps with objectives at fallback coordinates, 2026-12-25: fixed only when a bot match captures)
+  hf=$(ssh -n "$BH" "head -1 $BD/work-mapport/batch59/claims/$M/hold 2>/dev/null" | tr -d "'" | cut -c1-300)
+  [ -n "$hf" ] && bw="${bw:+$bw; }HOLD: $hf"
+  # blocking volumes that do not block (T3D-imported volumes without a collision body: the pawn falls through invisible
+  # floors and walls the author placed): second, short client run that drops the pawn onto up to BVDROP_N sampled top
+  # faces of the dump's pawn-blocking BlockingVolumes (bv_tops.py reads <Map>-actors.json on the host that built the
+  # map: the owner line of a node2-built map names its dir on this host).  A map without such volumes is not run.
+  # The same run then teleports the pawn into one UTGameVolume when the dump has any (bvtops.json "gamevol"): the
+  # volume must show up as the capsule's PhysicsVolume or the character's LastGameVolume ("gamevol=set").
+  # A fall or "gamevol=none" is a finding unless accepted with a reason in claims/<Map>/acceptbvdrop.  BVDROP=0 switches the test off.
+  bvline=""
+  if [ "${BVDROP:-1}" = 1 ] && [ "$loaded" = 1 ] && [ -f "$HERE/batch59_bvdrop.sh" ] && [ -f "$HERE/bv_tops.py" ]; then
+    od=$(ssh -n "$BH" "sed -n 's/.*built on [^ ]* in \([^ ]*\).*/\1/p' $BD/work-mapport/batch59/claims/$M/owner 2>/dev/null" | head -1)
+    if [ -n "$od" ] && [ -f "$od/work-mapport/$M-actors.json" ]; then python3 -I "$HERE/bv_tops.py" "$od/work-mapport/$M-actors.json" "${BVDROP_N:-4}" > bvtops.json 2>/dev/null
+    else ssh "$BH" "python3 - $BD/work-mapport/$M-actors.json ${BVDROP_N:-4}" < "$HERE/bv_tops.py" > bvtops.json 2>/dev/null; fi
+    if grep -q '"name"' bvtops.json 2>/dev/null; then
+      bvline=$(bash "$HERE/batch59_bvdrop.sh" "$C" "$M" "$PWD/$M-Recovered-LinuxNoEditor.pak" "$PWD/viewpoints.json" "$PWD/bvtops.json" "$PWD/bvdrop" v1 2> bvdrop.detail | tail -1 | tr -d "'" | cut -c1-240)
+      echo "$bvline" > bvdrop.line; rm -rf bvdrop/view/v1/$M/paks bvdrop/view/v1/$M/saved bvdrop/view/v1/$M/esaved bvdrop/view/v1/$M/home 2>/dev/null
+      abv=$(ssh -n "$BH" "head -1 $BD/work-mapport/batch59/claims/$M/acceptbvdrop 2>/dev/null" | tr -d "'" | cut -c1-160)
+      case "$bvline" in "BV-DROP FAIL"*) [ -n "$abv" ] || bw="${bw:+$bw; }volumes without a collision body: blocking volumes do not block or a game volume does not register the pawn (${bvline#BV-DROP FAIL })";; esac
+    fi
+  fi
+  # a material the game replaced by the default material (e.g. "missing usage flag StaticLighting! Default Material will
+  # be used in game", or "Failed to compile Material for platform ..."): the surface renders as the grey grid.  A finding
+  # unless allowlisted (a stock accessory material; materials of the client's own base pak are the client's to fix).
+  # a STOCK material (base-game content shipped in the map pak, not under a map folder) that fails to compile on 5.9
+  STOCK_NOCOMPILE='Content/RestrictedAssets/(Epic|Environments|Effects|Weapons|Proto|Tutorials?|UI|Pickups|Character)/[^ ]*\.uasset: Failed to compile'
+  dm=$(grep -a "Default Material will be used" "$L" 2>/dev/null | grep -a -v -E "${MATERIAL_FALLBACK_OK:-/CustomAccessories/Materials/M_Sunglasses|Paks/UnrealTournament-[A-Za-z]+\.pak/|$STOCK_NOCOMPILE}" | sed -E 's/.*Material ([^ ]+)\.[^ .]+ missing.*/\1/; s/.*\/([^\/]+)\.uasset: Failed to compile.*/\1(compile failed)/; s#.*/##' | sort -u | tr '\n' ' ' | tr -d "'" | cut -c1-200)
+  [ -n "$dm" ] && bw="${bw:+$bw; }default material used in game for: $dm"
+  # allowlisted WITH a note: a stock material that does not compile on 5.9 (cosmetic; on the 5.9.1 list)
+  sg=$(grep -a "Default Material will be used" "$L" 2>/dev/null | grep -a -E "$STOCK_NOCOMPILE" | sed -E 's/.*\/([^\/]+)\.uasset: Failed to compile.*/\1/' | sort -u | tr '\n' ' ' | tr -d "'" | cut -c1-160)
+  stockgap=""; [ -n "$sg" ] && stockgap="stock material(s) that do not compile on 5.9 draw as the default material (5.9.1): $sg"
+  # reviewed acceptance of a WARN that consists only of camera-pose warnings and/or "looks like engine checkerboard"
+  # (an author's own WorldGridMaterial graybox, e.g. FR-CastleRush: 1083 BSP surfaces) (claims/<Map>/acceptwarn = reason),
+  # e.g. FR-BrokenStreet: the first shot is taken before the player has a pawn; spawn verified by hand
+  # A second line "dimshots: name1,name2" in that file extends the acceptance to a reviewed dim/dark shot: the harness's
+  # "mostly black" / "no image variance" problems on EXACTLY those viewpoints (FR-ChurchAttackA3: start_blue).  Nothing else
+  # is covered: missing packages, unbuilt lighting, default-material findings and the dark-share rule are judged as always.
+  awf=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/acceptwarn 2>/dev/null" | tr -d "'")
+  aw=$(printf '%s\n' "$awf" | head -1 | cut -c1-200); awnote=""
+  awshots=$(printf '%s\n' "$awf" | sed -n 's/^dimshots: *//p' | head -1 | tr -d ' ' | cut -c1-200)
+  if [ "$V" = WARN ] && [ -n "$aw" ] && python3 -c "
+import json,sys
+v=json.load(open('view/v1/$M/index.json'))['viewpoints']
+dim=set(n for n in '$awshots'.split(',') if n)
+ok=lambda x,p: p.startswith('looks like engine checkerboard') or (x.get('name') in dim and p.startswith(('mostly black','no image variance')))
+sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.startswith('camera ended') for w in (x.get('warnings') or [])) for x in v) else 1)" 2>/dev/null; then V=PASS; awnote="$aw"; fi
+  # reviewed acceptance of a dark scene (claims/<Map>/acceptdark holds the reason): bypasses the dark rule only
+  ad=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/acceptdark 2>/dev/null" | tr -d "'" | head -1 | cut -c1-300); adflag="--accept-dark none"
+  if [ "$dark" = DARK ] && [ -n "$ad" ]; then adflag="--accept-dark '$ad (dark share max/mean $dmax/$dmean)'"; dark=ok; [ "$V" = WARN ] && [ "${vout:-}" = darkonly ] && V=PASS; fi
+  [ "${gap:-0}" -gt 0 ] && bwgap="; known client gap: editor plugin material (not in the base pak, no effect in game)" || bwgap=""
+  note="ut4view ${V:-none}, missing=$miss, unbuilt=$unb, dark max/mean=$dmax/$dmean${bw:+; build: $bw}$bwgap; client $CH; report $(hostname):$PWD/view/v1/$M/report.html"
+  if [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && { [ "$dark" != ok ] || [ -n "$bw" ]; }; then st=pending; flag="--checked linux --hold 'needs a look (too dark or a build-time finding): $note'"
+  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; nt="${bwgap:+known client gap: editor plugin material}"; nt="$nt${awnote:+${nt:+; }$awnote}"; nt="$nt${stockgap:+${nt:+; }$stockgap}"; nt="$nt${navnote:+${nt:+; }$navnote}"; nt="$nt${hardnote:+${nt:+; }audit HARD accepted: $hardnote}"; nt="$nt${nt:+; }checked with client $CH"; flag="--checked linux --from-checker $adflag${nt:+ --note '$nt'}"
+  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = WARN ]; then st=pending; flag="--checked linux --hold '$note'"
+  else st=failed; flag="--fail 'client check: $note'"; fi
+  ssh -n "$BH" "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc \$PWD/mapsrc-out/$M --host $BH $flag >/dev/null && rm -f $Q/$M"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unb" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" "$CH" "${bvline:--}" >> "$RES"
+  rm -f "$M-Recovered-LinuxNoEditor.pak"; rm -rf view/v1/$M/paks view/v1/$M/saved view/v1/$M/esaved view/v1/$M/home 2>/dev/null
+  cd "$OUT"
+done

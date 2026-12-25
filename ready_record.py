@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""ready_record.py <Map> [--mapsrc <map dir with mapsrc/ + bundle tar>] [--host user@ip] [--origin mapsrc|upgrade-5.8|uncooked-source]
+                   [--fail "<reason>"]
+
+Write $MAPPORT_WORK/ready/<Map>.json: everything a publisher needs for one
+built map - per-OS pak paths + sha256, check results, mapsrc dir, bundle
+tarball + sha256, viewpoints - or, for a failed map, the reason and no paks.
+publish_ready.sh (run by whoever holds the publishing authority) drains these.
+Pure python; run on the build host after rebake / build_from_mapsrc.
+"""
+import os, sys, json, glob, hashlib, re, argparse, time, socket, getpass
+def sha(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
+    return h.hexdigest()
+ap = argparse.ArgumentParser(); ap.add_argument("map"); ap.add_argument("--mapsrc"); ap.add_argument("--host")
+ap.add_argument("--from-checker", action="store_true", help="the client check passed: the only caller that may turn a pending/failed record ready")
+ap.add_argument("--release", help="reason: explicitly turn a pending/failed record ready without a check")
+ap.add_argument("--origin", default="mapsrc"); ap.add_argument("--fail"); ap.add_argument("--note", help="a note published with a ready record (e.g. a known client gap)"); ap.add_argument("--accept-dark", dest="accept_dark", help="reviewed: the map is dark as authored; bypasses ONLY the client check's dark rule, the reason is published with the record"); ap.add_argument("--hold", help="not drainable YET (status pending): awaiting a check or a decision; --fail is for real failures"); ap.add_argument("--checked", default="", help="comma list of platforms whose pak was run in a client (linux,mac,win)"); ap.add_argument("--pak", action="append", default=[], help="extra pak path (e.g. a Windows/Mac pak in a hand-off dir); platform from its name"); ap.add_argument("--base-sha", dest="base_sha", help="sha256 of the base-pak list a --pak was built against"); ap.add_argument("--suffix", default="", help="record name suffix, e.g. .mac, so several hosts can each write one record per map"); a = ap.parse_args()
+ENG_ENV = os.environ.get("MAPPORT_UE_VERSION", "")
+_D = os.environ.get("MAPPORT_DATA", "/mnt/vms")
+W = os.environ.get("MAPPORT_WORK", os.path.join(_D, "work-mapport")); REC = os.environ.get("MAPPORT_RECOVERED", os.path.join(_D, "recovered"))
+if not ENG_ENV:
+    try: ENG_ENV = "%(MajorVersion)s.%(MinorVersion)s" % json.load(open(os.path.join(os.environ.get("MAPPORT_UE", ""), "Engine/Build/Build.version")))
+    except Exception: pass
+ENG = ENG_ENV
+M = a.map; D = os.path.join(REC, M)
+def grab(rx, f):
+    try:
+        m = re.findall(rx, open(f, errors="replace").read()); return m[-1] if m else None
+    except OSError: return None
+st = os.path.join(W, "%s_rebake.status" % M)
+rec = {"map": M, "engine": ENG, "origin": a.origin, "host": a.host or "%s@%s" % (getpass.getuser(), socket.gethostname()),
+       "built_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+       "checks": {"convert": "OK" if os.path.exists(os.path.join(D, M + ".umap")) or os.path.exists(os.path.join(D, "viewpoints.json")) else None,
+                  "qa_gate": grab(r"QA-GATE: ([A-Z]+)", os.path.join(W, "%s_qa.txt" % M)),
+                  "collision": grab(r"QA-COLLISION: ([A-Z]+)", os.path.join(W, "%s_cqa.txt" % M)),
+                  "self_audit": grab(r"SELF-AUDIT: ([A-Z-]+)", os.path.join(W, "%s-selfaudit.txt" % M)),
+                  "lighting": grab(r"LIGHTING (OK|FAILED)", st), "lightmap_uv_warnings": grab(r"UV-WARNINGS (wrapping=\d+ overlapping=\d+)", st), "nav": (open(os.path.join(W, "%s_navstatus.txt" % M)).read().strip() if os.path.exists(os.path.join(W, "%s_navstatus.txt" % M)) else None)},
+       "paks": {}, "mapsrc": None, "bundle": None, "viewpoints": None, "status": "ready", "reason": None}
+# A Mac/Windows pak cooked BEFORE the current Linux pak belongs to an earlier build of the map (the Linux pak was rebuilt
+# since): it is set aside as <pak>.stale and left out of the record, so the Mac pass sees "no Mac pak" and cooks again
+# (Windows recooks from the re-staged hand-off).  Without this the publisher kept the old Mac pak beside the new Linux one.
+_lin = [q for q in glob.glob(os.path.join(D, "paks", "*-LinuxNoEditor.pak"))]
+_lin_t = max((os.path.getmtime(q) for q in _lin), default=None)
+stale = []
+for p in sorted(glob.glob(os.path.join(D, "paks", "*.pak"))):
+    if _lin_t is not None and not p.endswith("-LinuxNoEditor.pak") and os.path.getmtime(p) < _lin_t:
+        for q in (p, p + ".base_sha256"):
+            if os.path.exists(q): os.replace(q, q + ".stale")
+        stale.append(os.path.basename(p))
+if stale: print("stale paks set aside (older than the Linux pak): %s" % ", ".join(stale))
+for p in sorted(glob.glob(os.path.join(D, "paks", "*.pak"))) + a.pak:
+    mm = re.search(r"-(Linux|Windows|Mac)NoEditor\.pak$", os.path.basename(p))
+    if not mm or "-" not in os.path.basename(p): continue
+    plat = {"Linux": "linux", "Windows": "win", "Mac": "mac"}[mm.group(1)]
+    ok = grab(r"PAK %s (OK|FAILED)" % mm.group(1), st)
+    rec["paks"][plat] = {"path": p, "sha256": sha(p), "size": os.path.getsize(p), "cook": grab(r"COOK %s (OK|FAILED)" % mm.group(1), st), "pak": ok or ("OK" if (p in a.pak or os.path.exists(p + ".base_sha256")) else None),
+                         # which client base-pak file list the pak was packed against (a pak is only right for that client)
+                         "base_sha256": (open(p + ".base_sha256").read().strip() if os.path.exists(p + ".base_sha256") else None) or (a.base_sha if p in a.pak else None) or grab(r"PAK %s base=\S+ files=\d+ base_sha256=([0-9a-f]{64})" % mm.group(1), st)}
+vp = os.path.join(D, "viewpoints.json")
+if os.path.exists(vp): rec["viewpoints"] = vp
+if a.mapsrc and os.path.isdir(os.path.join(a.mapsrc, "mapsrc")):
+    rec["mapsrc"] = os.path.join(os.path.abspath(a.mapsrc), "mapsrc")
+    try:
+        bj = os.path.join(a.mapsrc, "mapsrc", "bundle.json")
+        b = json.load(open(bj))
+        # ONE package, per-map tags (MAPSRC-v1.md): ghcr.io/ut4-hub/mapsrc:<tag>.  The ref is
+        # derived from the map name here, never trusted from an old export: early exports wrote
+        # a per-map package (ghcr.io/ut4-hub/mapsrc/<map>:v1), which GitHub would create private.
+        want = "ghcr.io/ut4-hub/mapsrc:" + re.sub(r"[^a-z0-9._-]+", "-", M.lower()) + "-v%d" % int(b.get("mapsrc_version") or 1)
+        if b["oci"].get("ref") != want:
+            print("fixing stale bundle ref %s -> %s" % (b["oci"].get("ref"), want))
+            b["oci"] = {"ref": want, "digest": None, "published": False}
+            json.dump(b, open(bj, "w"), sort_keys=True, ensure_ascii=False, indent=1); open(bj, "a").write("\n")
+        t = os.path.join(os.path.abspath(a.mapsrc), b["file"])
+        rec["bundle"] = {"path": t if os.path.exists(t) else None, "sha256": b["sha256"], "ref": b["oci"]["ref"], "published": bool(b["oci"].get("published"))}
+        pv = json.load(open(os.path.join(a.mapsrc, "mapsrc", "provenance.json")))
+        rec["utcc_url"] = pv.get("source_url"); rec["author"] = pv.get("author"); rec["roundtrip_lossless"] = (pv.get("audit") or {}).get("roundtrip_lossless")
+    except Exception as ex:
+        rec["bundle_error"] = str(ex)
+_chk = set(x for x in a.checked.split(",") if x)
+for _p, _v in rec["paks"].items(): _v["client_checked"] = _p in _chk
+if a.fail:
+    rec["status"] = "failed"; rec["reason"] = a.fail; rec["paks"] = {}
+elif a.hold:
+    rec["status"] = "pending"; rec["reason"] = a.hold
+elif a.pak and not rec["paks"]:
+    rec["status"] = "failed"; rec["reason"] = "--pak given but no usable <Map>-...-(Linux|Windows|Mac)NoEditor.pak"
+elif not rec["paks"] and not rec["mapsrc"]:
+    rec["status"] = "failed"; rec["reason"] = "nothing publishable (no pak, no mapsrc)"
+# an explicit hold (batch59/claims/<Map>/hold = reason) keeps the record pending whoever writes it (checker, Mac/Windows
+# pak legs): only removing the file releases the map
+try:
+    _hold = open(os.path.join(W, "batch59", "claims", M, "hold")).readline().strip()
+except Exception:
+    _hold = ""
+if _hold and rec["status"] == "ready":
+    rec["status"] = "pending"; rec["reason"] = "HOLD: " + _hold
+# only the checker's passing verdict (--from-checker) or an explicit --release turns a pending/failed record ready: any other
+# caller (the Mac/Windows pak legs add their pak with a plain call) keeps the status and reason the record has
+if rec["status"] == "ready" and not a.from_checker and not a.release:
+    try: _old = json.load(open(os.path.join(W, "ready", "%s%s.json" % (M, a.suffix))))
+    except Exception: _old = None
+    if _old and _old.get("status") in ("pending", "failed"):
+        rec["status"] = _old["status"]; rec["reason"] = _old.get("reason")
+        for _k in ("notes", "accepted_dark"):
+            if _old.get(_k) and not rec.get(_k): rec[_k] = _old[_k]
+    elif _old and _old.get("status") == "ready" and not a.note and not a.accept_dark and not a.hold and not a.fail:
+        # a plain write over a ready record (a pak leg adding its platform) keeps the checker's reason and notes: the
+        # catalogue shows them and they carry the review decisions
+        for _k in ("reason", "notes", "accepted_dark"):
+            if _old.get(_k) and not rec.get(_k): rec[_k] = _old[_k]
+if a.release and rec["status"] == "ready": a.note = ((a.note + "; ") if a.note else "") + "released: " + a.release
+# a reviewed "dark as authored" acceptance stays with the record across reruns (Mac/Windows paks are added later by other hosts)
+_out = os.path.join(W, "ready", "%s%s.json" % (M, a.suffix))
+if a.accept_dark == "none": a.accept_dark = None          # a fresh check that needs no acceptance clears an old one
+elif not a.accept_dark:
+    try: a.accept_dark = json.load(open(_out)).get("accepted_dark")
+    except Exception: pass
+if a.accept_dark and rec["status"] == "ready":
+    rec["accepted_dark"] = a.accept_dark; rec["reason"] = "dark scene accepted: " + a.accept_dark
+if a.note:
+    rec["notes"] = a.note
+    if rec["status"] == "ready": rec["reason"] = (rec["reason"] + "; " if rec.get("reason") else "") + a.note
+os.makedirs(os.path.join(W, "ready"), exist_ok=True)
+out = os.path.join(W, "ready", M + a.suffix + ".json"); json.dump(rec, open(out, "w"), indent=1)
+print("ready record %s: status=%s paks=%s mapsrc=%s" % (out, rec["status"], sorted(rec["paks"]), bool(rec["mapsrc"])))

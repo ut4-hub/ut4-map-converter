@@ -25,6 +25,11 @@ env: MAPPORT_OUTPKG, MAPPORT_JSON (actor dump), MAPPORT_TRUTH_DIR (dumppkg
      JSONs from the source pak), MAPPORT_STATUS
 """
 import unreal, os, json, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
 JSON_IN = os.environ.get("MAPPORT_JSON", "/mnt/vms/work-mapport/FR-Horus_WIP03-actors.json")
@@ -129,7 +134,7 @@ for actor, info in brush_actors.items():
 m("baked BlockingVolume hulls extracted=%d skipped=%d (blocking actors=%d)"
   % (len(hulls), skipped, len(blocking)))
 
-sm = unreal.EditorAssetLibrary.load_asset(BV_MESH)
+sm = ue.assets.load_asset(BV_MESH)
 if sm is None:
     m("WARN no BlockingVols mesh %s - skipping part A" % BV_MESH)
 else:
@@ -147,7 +152,7 @@ else:
     bs.set_editor_property("agg_geom", agg)
     # authored behavior: simple hulls for sweeps; keep complex available
     bs.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_DEFAULT)
-    unreal.EditorAssetLibrary.save_asset(BV_MESH)
+    ue.assets.save_asset(BV_MESH)
     m("A: %s now has %d TRUE simple convex hulls (flag=UseDefault, was CAS trisoup)"
       % (BV_MESH, len(elems)))
 
@@ -196,14 +201,14 @@ if TRUTH and os.path.isdir(TRUTH):
             trials.append("/Game/RestrictedAssets/Sand/Meshes/" + rel[len("RestrictedAssets_Sand_Meshes_"):])
         tgt = None
         for t in trials:
-            if unreal.EditorAssetLibrary.does_asset_exist(t):
-                a = unreal.EditorAssetLibrary.load_asset(t)
+            if ue.asset_exists(t):
+                a = ue.assets.load_asset(t)
                 if isinstance(a, unreal.StaticMesh):
                     tgt = t
                     break
         if not tgt:
             continue
-        smx = unreal.EditorAssetLibrary.load_asset(tgt)
+        smx = ue.assets.load_asset(tgt)
         bsx = smx.get_editor_property("body_setup")
         if bsx is None:
             smx.set_editor_property("body_setup", unreal.BodySetup())
@@ -216,7 +221,7 @@ if TRUTH and os.path.isdir(TRUTH):
         agg.set_editor_property("convex_elems", elems)
         bsx.set_editor_property("agg_geom", agg)
         bsx.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_DEFAULT)
-        unreal.EditorAssetLibrary.save_asset(tgt)
+        ue.assets.save_asset(tgt)
         applied += 1
         m("B: %s <- %d authored hulls (flag=UseDefault, source-pak truth)" % (tgt, len(elems)))
 m("authored-hull meshes applied=%d" % applied)

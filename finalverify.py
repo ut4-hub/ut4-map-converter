@@ -1,4 +1,9 @@
 import unreal, collections
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 SF = "/mnt/vms/work-mapport/finalverify.txt"
 open(SF, "w").close()
 def m(s):
@@ -18,8 +23,8 @@ for obj in ["/Game/RecoveredMaps/FR-Morbias.FR-Morbias",
     else:
         m("%s  MISSING" % obj)
 
-unreal.EditorLoadingAndSavingUtils.load_map("/Game/RecoveredMaps/FR-Morbias")
-actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
+ue.load_map("/Game/RecoveredMaps/FR-Morbias")
+actors = ue.actors().get_all_level_actors()
 byc = collections.Counter(a.get_class().get_name() for a in actors)
 m("total actors=%d  breakdown=%s" % (len(actors), dict(byc)))
 coll = [a.get_actor_label() for a in actors if a.get_actor_label().startswith("COLLISION_")]

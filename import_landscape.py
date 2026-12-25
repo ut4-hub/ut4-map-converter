@@ -22,6 +22,11 @@ env: MAPPORT_OUTPKG, MAPPORT_LANDJSON, MAPPORT_STATUS,
      MAPPORT_SAND_NORMAL  (default Tuba T_Sand_01Tile_N)
 """
 import unreal, os, json, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
 LJ = os.environ.get("MAPPORT_LANDJSON", "/mnt/vms/work-mapport/FR-Horus_WIP03-landheights.json")
@@ -60,12 +65,12 @@ DIR = PKG.rsplit("/", 1)[0]
 MESH = "SM_%s_Landscape" % MAP_BASE
 FULL = DIR + "/" + MESH
 
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+world = ue.load_map(PKG)
 at = unreal.AssetToolsHelpers.get_asset_tools()
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+eas = ue.actors()
 
-if unreal.EditorAssetLibrary.does_asset_exist(FULL):
-    unreal.EditorAssetLibrary.delete_asset(FULL)
+if ue.asset_exists(FULL):
+    ue.assets.delete_asset(FULL)
 sm = at.create_asset(MESH, DIR, unreal.StaticMesh, None)
 desc = sm.create_static_mesh_description()
 grp = desc.create_polygon_group()
@@ -118,16 +123,16 @@ if bs is None:
     sm.set_editor_property("body_setup", unreal.BodySetup())
     bs = sm.get_editor_property("body_setup")
 bs.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
-unreal.EditorAssetLibrary.save_asset(FULL)
+ue.assets.save_asset(FULL)
 m("mesh %s tris=%d verts=%d" % (FULL, ntris, len(vid_of)))
 
 # ---- sand material (map-pak-shipping MI of the PBR parent) ------------------
 MAT = DIR + "/MI_%s_Sand" % MAP_BASE
 mel = unreal.MaterialEditingLibrary
-if not unreal.EditorAssetLibrary.does_asset_exist(MAT):
+if not ue.asset_exists(MAT):
     parent = None
     PBR = DIR + "/M_RecoveredPBR"
-    if unreal.EditorAssetLibrary.does_asset_exist(PBR):
+    if ue.asset_exists(PBR):
         parent = unreal.load_asset(PBR)
     mic = at.create_asset(MAT.rsplit("/", 1)[1], DIR, unreal.MaterialInstanceConstant,
                           unreal.MaterialInstanceConstantFactoryNew())
@@ -140,7 +145,7 @@ if not unreal.EditorAssetLibrary.does_asset_exist(MAT):
         if tn:
             mel.set_material_instance_texture_parameter_value(mic, "Normal", tn)
         m("sand MI %s base=%s(%s) normal=%s(%s)" % (MAT, SAND_D, td is not None, SAND_N, tn is not None))
-    unreal.EditorAssetLibrary.save_asset(MAT)
+    ue.assets.save_asset(MAT)
 mat = unreal.load_asset(MAT)
 
 # ---- spawn/replace the actor ------------------------------------------------
@@ -159,6 +164,6 @@ try:
     c.set_collision_profile_name("BlockAll")
 except Exception:
     pass
-ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+ok = ue.save_map(world, PKG)
 m("actor COLLISION_Landscape spawned; save_map ok=%s" % ok)
 m("done")

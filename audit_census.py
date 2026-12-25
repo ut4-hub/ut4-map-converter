@@ -113,7 +113,7 @@ def parse_gameplay_status(path):
 def build_accounting(map_name, workdir=W, content_dir=None, registry_path=None,
                      census_path=None, out_path=None):
     content_dir = content_dir or os.path.expanduser(
-        "~/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content")
+        os.environ.get("MAPPORT_CONTENT", "~/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content"))
     registry_path = registry_path or os.path.join(workdir, "class_registry.json")
     census_path = census_path or os.path.join(workdir, "%s-census.json" % map_name)
     out_path = out_path or os.path.join(workdir, "%s-accounting.json" % map_name)
@@ -160,9 +160,45 @@ def build_accounting(map_name, workdir=W, content_dir=None, registry_path=None,
     dispositions = {}
     unhandled_classes = collections.Counter()
     gap_hits = {}
+    # faithful_restore's per-actor record: the actor exists in the reconstructed
+    # map as its TRUE class (spawned from T3D or patched) -> handled, whatever
+    # the class registry says about the class in general.
+    faithful = {}
+    fpath = os.path.join(workdir, "%s-faithful.json" % map_name)
+    if os.path.exists(fpath):
+        try:
+            faithful = json.load(open(fpath)).get("restored", {})
+        except Exception:
+            faithful = {}
+    # restore_bp_actors' record: actors of map-local Blueprint classes built as a class that exists (twin /
+    # ancestor / native parent) or as a plain actor carrying every source mesh component.  Counted only when the
+    # leg SAW the actor in the map with all its meshes; a plain actor without meshes is not a stand-in for anything.
+    bpbuilt = {}
+    try:
+        bpbuilt = json.load(open(os.path.join(workdir, "%s-bpactors.json" % map_name))).get("built", {})
+    except Exception:
+        bpbuilt = {}
+    def bp_ok(name, cls):
+        b = bpbuilt.get(name)
+        if not b or not str(b.get("class", "")).endswith("." + cls):
+            return None
+        if b.get("mesh_built", 0) < b.get("mesh_expected", 0):
+            return None
+        if b.get("kind") == "actor" and not b.get("mesh_expected", 0):
+            return None
+        return b
     for a in actors:
         cls, name = a.get("Type", "?"), a.get("Name", "?")
-        if cls in handled:
+        if bp_ok(name, cls) and cls not in handled and name not in faithful:
+            b = bp_ok(name, cls)
+            d = {"disposition": "substituted", "leg": "restore_bp_actors",
+                 "note": "built as %s (%s, %d mesh components%s)" % (
+                     str(b.get("as", "")).rsplit(".", 1)[-1], b.get("kind"), b.get("mesh_built", 0),
+                     "; graph logic lost, rests at the authored pose" if b.get("kind") == "actor" and b.get("timeline") else "")}
+        elif name in faithful and cls not in handled:
+            d = {"disposition": "handled", "leg": "faithful_restore",
+                 "note": "restored as %s (%s)" % (faithful[name].get("class"), faithful[name].get("mode"))}
+        elif cls in handled:
             d = {"disposition": "handled", "leg": handled[cls]}
         elif cls in substituted:
             d = {"disposition": "substituted", "leg": substituted[cls]["leg"],
@@ -237,7 +273,7 @@ def build_accounting(map_name, workdir=W, content_dir=None, registry_path=None,
     # /Engine -> engine Content) - built once, a few seconds
     engine_dir = os.environ.get(
         "MAPPORT_ENGINE_CONTENT",
-        os.path.expanduser("~/workspace/ue58/Engine/Content"))
+        os.path.expanduser(os.path.join(os.environ.get("MAPPORT_UE", "~/workspace/ue58"), "Engine/Content")))
     tree_index = set()
     for root_pkg, base_dir in (("/Game/", content_dir), ("/Engine/", engine_dir)):
         if not os.path.isdir(base_dir):

@@ -1,9 +1,14 @@
 import unreal, os, re
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 SF="/mnt/vms/work-mapport/revert_and_fix_doors.txt"; open(SF,"w").close()
 def m(s): open(SF,"a").write(str(s)+"\n"); unreal.log("RFD: "+str(s))
 PKG="/Game/RecoveredMaps/FR-Horus_WIP03"
-world=unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas=unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world=ue.load_map(PKG)
+eas=ue.actors()
 # ---- revert the 63 broad overrides (log-driven) ----
 pairs=[]
 for L in open("/mnt/vms/work-mapport/door_panel_collfix.txt"):
@@ -24,13 +29,13 @@ m("reverted=%d of %d"%(reverted,len(pairs)))
 # ---- targeted DOOR PANEL fix (base-pak truth: SM_SecurityDoor is prim-less) --
 src="/Game/RestrictedAssets/Proto/Overlord/SM_SecurityDoor"
 dst="/Game/RecoveredMaps/CollFix/SM_SecurityDoor"
-if not unreal.EditorAssetLibrary.does_asset_exist(dst):
-    cl=unreal.EditorAssetLibrary.duplicate_asset(src,dst)
+if not ue.assets.does_asset_exist(dst):
+    cl=ue.assets.duplicate_asset(src,dst)
     bs=cl.get_editor_property("body_setup")
     if bs is None:
         cl.set_editor_property("body_setup",unreal.BodySetup()); bs=cl.get_editor_property("body_setup")
     bs.set_editor_property("collision_trace_flag",unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
-    unreal.EditorAssetLibrary.save_asset(dst)
+    ue.assets.save_asset(dst)
     m("clone created %s"%dst)
 clone=unreal.load_asset(dst)
 fixed=0
@@ -42,5 +47,5 @@ for a in eas.get_all_level_actors():
             fixed+=1
             m("DOOR PANEL %s.SM_Door -> %s"%(a.get_actor_label(),dst))
 m("door panels fixed=%d"%fixed)
-ok=unreal.EditorLoadingAndSavingUtils.save_map(world,PKG)
+ok=ue.save_map(world,PKG)
 m("save_map=%s"%ok); m("done")

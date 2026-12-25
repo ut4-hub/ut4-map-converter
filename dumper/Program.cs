@@ -135,6 +135,55 @@ class UmapDump
             Console.Error.WriteLine($"landheights: {comps.Count} components -> {args[3]}");
             return;
         }
+        if (args.Length > 0 && args[0] == "extractall")
+        {
+            // extractall <dirWithPak> <outDir>
+            // Engine-independent raw material for mapsrc: EVERY package in the
+            // pak.  Meshes/textures/materials go through the recover exporters
+            // (neutral geometry JSON / PNG / param JSON); every package whose
+            // exports are of any other kind (Blueprint classes, particle
+            // systems, sound cues, curves, ...) is dumped as full property
+            // JSON under other/, so nothing in the pak is left unrepresented.
+            var prov = Mount(args[1]);
+            var outDir2 = args[2];
+            var all = prov.Files.Values
+                .Where(f => f.Path.EndsWith(".uasset", StringComparison.OrdinalIgnoreCase))
+                .Select(f => f.Path).Distinct().OrderBy(x => x).ToList();
+            var game = new List<string>();
+            foreach (var path in all)
+            {
+                var noext = path.Substring(0, path.Length - ".uasset".Length);
+                int ci = noext.IndexOf("Content/", StringComparison.OrdinalIgnoreCase);
+                game.Add(ci >= 0 ? "/Game/" + noext.Substring(ci + "Content/".Length) : noext);
+            }
+            Console.Error.WriteLine($"extractall: {game.Count} packages");
+            Recover(args[1], outDir2, game.ToArray());
+            Directory.CreateDirectory(Path.Combine(outDir2, "other"));
+            var inv = new List<Dictionary<string, object>>();
+            for (int i = 0; i < all.Count; i++)
+            {
+                try
+                {
+                    var pk = prov.LoadPackage(all[i]);
+                    var exps = pk.GetExports().ToArray();
+                    var kinds = exps.Select(e => e.ExportType).Distinct().OrderBy(x => x).ToArray();
+                    bool neutral = exps.Any(e => e is UStaticMesh || e is UTexture2D || e is UMaterialInterface);
+                    string other = null;
+                    if (!neutral)
+                    {
+                        other = "other/" + game[i].TrimStart('/').Replace('/', '_') + ".json";
+                        File.WriteAllText(Path.Combine(outDir2, other), JsonConvert.SerializeObject(exps, Formatting.Indented));
+                    }
+                    inv.Add(new Dictionary<string, object> { { "path", game[i] }, { "exports", kinds }, { "other", other } });
+                }
+                catch (Exception ex)
+                {
+                    inv.Add(new Dictionary<string, object> { { "path", game[i] }, { "error", ex.Message } });
+                }
+            }
+            File.WriteAllText(Path.Combine(outDir2, "packages.json"), JsonConvert.SerializeObject(inv, Formatting.Indented));
+            return;
+        }
         if (args.Length > 0 && args[0] == "savepkg")
         {
             // savepkg <dirWithPak> <outDir> <pkgPath1> [...] - write raw package bytes
@@ -213,8 +262,68 @@ class UmapDump
         var pkg = provider.LoadPackage(key);
         var exports = pkg.GetExports().ToArray();
         Console.Error.WriteLine($"Exports: {exports.Length}");
-        File.WriteAllText(outJson, JsonConvert.SerializeObject(exports, Formatting.Indented));
+        // Annotate every export with its TRUE class / archetype / outer taken
+        // from the package tables.  CUE4Parse reports actors whose class lives
+        // outside the pak (every stock Blueprint instance) as bare "UObject"
+        // with no class, which forced downstream legs to GUESS the class from
+        // the object name.  The export table always carries the real class
+        // import path (+ the archetype since UE4.14), so emit them:
+        //   ClassPath      /Game/.../BP_Foo.BP_Foo_C   or /Script/Engine.PointLight
+        //   ArchetypePath  the object template (CDO or component template)
+        //   OuterIdx       export index of the outer (-1 = package root)
+        //   Flags          raw EObjectFlags
+        var arr = Newtonsoft.Json.Linq.JArray.Parse(JsonConvert.SerializeObject(exports));
+        if (pkg is Package lp)
+        {
+            int n = Math.Min(lp.ExportMap.Length, arr.Count);
+            for (int i = 0; i < n; i++)
+            {
+                var ex = lp.ExportMap[i];
+                if (!(arr[i] is Newtonsoft.Json.Linq.JObject jo)) continue;
+                jo["ClassPath"] = IndexPath(lp, ex.ClassIndex);
+                jo["ArchetypePath"] = IndexPath(lp, ex.TemplateIndex);
+                jo["OuterIdx"] = (ex.OuterIndex != null && ex.OuterIndex.IsExport) ? ex.OuterIndex.Index - 1 : -1;
+                jo["Flags"] = ex.ObjectFlags;
+            }
+        }
+        File.WriteAllText(outJson, arr.ToString(Formatting.Indented));
         Console.Error.WriteLine($"Wrote {outJson}");
+    }
+
+    // Full object path of a package index, walked through the import/export
+    // tables WITHOUT loading the referenced package (works for classes that
+    // only exist in the base pak): "<package>.<outer>.<object>".
+    static string IndexPath(Package p, CUE4Parse.UE4.Objects.UObject.FPackageIndex idx)
+    {
+        if (idx == null || idx.IsNull) return null;
+        var parts = new List<string>();
+        var cur = idx;
+        int guard = 0;
+        bool rootIsExport = false;
+        while (cur != null && !cur.IsNull && guard++ < 64)
+        {
+            if (cur.IsImport)
+            {
+                int ii = -cur.Index - 1;
+                if (ii < 0 || ii >= p.ImportMap.Length) break;
+                var im = p.ImportMap[ii];
+                parts.Add(im.ObjectName.Text);
+                cur = im.OuterIndex;
+                rootIsExport = false;
+            }
+            else
+            {
+                int ei = cur.Index - 1;
+                if (ei < 0 || ei >= p.ExportMap.Length) break;
+                var e = p.ExportMap[ei];
+                parts.Add(e.ObjectName.Text);
+                cur = e.OuterIndex;
+                rootIsExport = true;
+            }
+        }
+        if (rootIsExport) parts.Add(p.Name.StartsWith("/") ? p.Name : "/" + p.Name);
+        parts.Reverse();
+        return string.Join(".", parts);
     }
 
     // ---- census helpers ----------------------------------------------------
@@ -419,6 +528,9 @@ class UmapDump
                         case UTexture2D tex:
                             ExportTexture(tex, gamePath, outDir, manifest);
                             break;
+                        case UTextureCube cube:
+                            ExportTextureCube(cube, gamePath, outDir, manifest);
+                            break;
                         case UMaterialInterface mat:
                             ExportMaterial(mat, pkg, gamePath, outDir, manifest);
                             break;
@@ -486,9 +598,37 @@ class UmapDump
                 Console.Error.WriteLine($"  mesh {sm.Name}: slot materials from IMPORT TABLE ({string.Join(",", fallback)})");
             }
         }
+        // v2 additions (mapsrc): EVERY uv channel (channel 0 alone loses the
+        // authored lightmap unwrap), tangents, vertex colours, the lightmap
+        // settings and the authored simple collision (BodySetup AggGeom).
+        float[][][] uvChannels = null; float[][] tangents = null; int[][] colors = null;
+        if (uvItems != null && uvItems.Length == pos.Length && uvItems.Length > 0)
+        {
+            int nch = uvItems[0].UV.Length;
+            uvChannels = new float[nch][][];
+            for (int c = 0; c < nch; c++)
+                uvChannels[c] = uvItems.Select(u => c < u.UV.Length ? new[] { u.UV[c].U, u.UV[c].V } : new[] { 0f, 0f }).ToArray();
+            tangents = uvItems.Select(u => { var t = (CUE4Parse.UE4.Objects.Core.Math.FVector) u.Normal[0]; return new[] { t.X, t.Y, t.Z }; }).ToArray();
+        }
+        var cvb = lod.ColorVertexBuffer;
+        if (cvb != null && cvb.Data != null && cvb.Data.Length == pos.Length)
+            colors = cvb.Data.Select(c => new[] { (int) c.R, (int) c.G, (int) c.B, (int) c.A }).ToArray();
+        object collision = null;
+        try
+        {
+            var bs = sm.BodySetup?.Load<UObject>();
+            if (bs != null)
+                collision = Newtonsoft.Json.Linq.JToken.Parse(JsonConvert.SerializeObject(bs))["Properties"];
+        }
+        catch (Exception ex) { Console.Error.WriteLine($"  mesh {sm.Name}: collision read failed: {ex.Message}"); }
+        int lmIndex = sm.GetOrDefault("LightMapCoordinateIndex", 0);
+        int lmRes = sm.GetOrDefault("LightMapResolution", 0);
         var outFile = Path.Combine(outDir, "meshes", sm.Name + ".json");
         File.WriteAllText(outFile, JsonConvert.SerializeObject(new {
-            name = sm.Name, target = gamePath, positions, normals, uvs, indices, sections, materials = mats
+            name = sm.Name, target = gamePath, positions, normals, uvs, indices, sections, materials = mats,
+            format = 2, uvChannels, tangents, colors, collision,
+            lightMapCoordinateIndex = lmIndex, lightMapResolution = lmRes,
+            numLods = sm.RenderData?.LODs?.Length ?? 0
         }));
         Console.Error.WriteLine($"  mesh {sm.Name}: {positions.Length} verts {indices.Length/3} tris {mats.Length} mats");
         manifest.Add(new Dictionary<string, object> { { "path", gamePath }, { "kind", "mesh" }, { "file", "meshes/" + sm.Name + ".json" }, { "name", sm.Name } });
@@ -507,6 +647,46 @@ class UmapDump
         }));
         Console.Error.WriteLine($"  texture {tex.Name}: {bmp.Width}x{bmp.Height} srgb={tex.SRGB}");
         manifest.Add(new Dictionary<string, object> { { "path", gamePath }, { "kind", "texture" }, { "file", "textures/" + tex.Name + ".png" }, { "name", tex.Name } });
+    }
+
+    // Cube textures (sky / reflection cubemaps): the pixels of the first mip, which no other output carries
+    // (the package's property dump under other/ has sizes and format only).
+    //   cubemaps/<Name>.raw   first mip exactly as cooked: the faces +X,-X,+Y,-Y,+Z,-Z one after the other, each
+    //                         sizeX x faceSizeY in the engine pixel format (PF_FloatRGBA = 4 half floats per pixel)
+    //   cubemaps/<Name>.png   8-bit preview, the six faces stacked top to bottom (HDR range is clipped)
+    //   cubemaps/<Name>.json  name, target path, format, sizes, slices, srgb
+    // Manifest kinds are new (texturecube*), with an empty "path": readers that only know mesh/texture/material
+    // skip them and the map's external-reference list is unchanged.
+    static void ExportTextureCube(UTextureCube cube, string gamePath, string outDir, List<Dictionary<string, object>> manifest)
+    {
+        var mip = cube.GetFirstMip();
+        if (mip?.BulkData?.Data == null || mip.BulkData.Data.Length == 0) { Console.Error.WriteLine($"  texturecube {cube.Name}: no mip data"); return; }
+        int slices = cube.PlatformData.GetNumSlices(); if (slices <= 0) slices = 6;
+        Directory.CreateDirectory(Path.Combine(outDir, "cubemaps"));
+        var rel = "cubemaps/" + cube.Name;
+        File.WriteAllBytes(Path.Combine(outDir, rel + ".raw"), mip.BulkData.Data);
+        bool png = false;
+        try
+        {
+            var bmp = ((UTexture) cube).Decode(mip);
+            if (bmp != null)
+            {
+                using (var fs = File.Create(Path.Combine(outDir, rel + ".png")))
+                    bmp.Encode(SKEncodedImageFormat.Png, 100).SaveTo(fs);
+                png = true;
+            }
+        }
+        catch (Exception ex) { Console.Error.WriteLine($"  texturecube {cube.Name}: preview decode failed: {ex.Message}"); }
+        File.WriteAllText(Path.Combine(outDir, rel + ".json"), JsonConvert.SerializeObject(new {
+            name = cube.Name, target = gamePath, format = cube.Format.ToString(), sizeX = mip.SizeX, faceSizeY = mip.SizeY / slices,
+            slices, srgb = cube.SRGB, compression = cube.CompressionSettings.ToString(), rawBytes = mip.BulkData.Data.Length, preview = png
+        }));
+        Console.Error.WriteLine($"  texturecube {cube.Name}: {mip.SizeX}x{mip.SizeY / slices} x{slices} {cube.Format} raw={mip.BulkData.Data.Length} png={png}");
+        foreach (var (kind, ext) in new[] { ("texturecube-raw", ".raw"), ("texturecube-meta", ".json"), ("texturecube", ".png") })
+        {
+            if (ext == ".png" && !png) continue;
+            manifest.Add(new Dictionary<string, object> { { "path", "" }, { "target", gamePath }, { "kind", kind }, { "file", rel + ext }, { "name", cube.Name } });
+        }
     }
 
     static void ExportMaterial(UMaterialInterface mat, IPackage pkg, string gamePath, string outDir, List<Dictionary<string, object>> manifest)
@@ -532,11 +712,27 @@ class UmapDump
             }
         }
         var outFile = Path.Combine(outDir, "materials", mat.Name + ".json");
-        File.WriteAllText(outFile, JsonConvert.SerializeObject(new {
+        var json = JsonConvert.SerializeObject(new {
             name = mat.Name, target = gamePath, type = mat.ExportType,
             textureRefs = texRefs.Distinct().ToArray(),
             properties = mat
-        }, Formatting.Indented, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore, Error = (s, e) => e.ErrorContext.Handled = true }));
+        }, Formatting.Indented, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore, Error = (s, e) => e.ErrorContext.Handled = true });
+        // Static parameter set of a material instance (static switches, component masks): serialized natively after
+        // the properties, so it is not in "properties".  Appended as one extra key ONLY when the instance has one;
+        // the text before it is byte-identical to what earlier dumper builds wrote.
+        if (mat is UMaterialInstance mi && mi.StaticParameters != null)
+        {
+            var sp = mi.StaticParameters;
+            var spJson = JsonConvert.SerializeObject(new {
+                switches = (sp.StaticSwitchParameters ?? new CUE4Parse.UE4.Assets.Exports.Material.Parameters.FStaticSwitchParameter[0])
+                    .Select(x => new { name = x.Name, value = x.Value, overridden = x.bOverride, guid = x.ExpressionGuid.ToString() }).ToArray(),
+                componentMasks = (sp.StaticComponentMaskParameters ?? new CUE4Parse.UE4.Assets.Exports.Material.Parameters.FStaticComponentMaskParameter[0])
+                    .Select(x => new { name = x.Name, r = x.R, g = x.G, b = x.B, a = x.A, overridden = x.bOverride, guid = x.ExpressionGuid.ToString() }).ToArray()
+            }, Formatting.Indented).Replace("\n", "\n  ");
+            int close = json.LastIndexOf('}');
+            if (close > 0) json = json.Substring(0, close).TrimEnd() + ",\n  \"staticParameters\": " + spJson + "\n}";
+        }
+        File.WriteAllText(outFile, json);
         Console.Error.WriteLine($"  material {mat.Name} ({mat.ExportType}) texrefs={texRefs.Count}");
         manifest.Add(new Dictionary<string, object> { { "path", gamePath }, { "kind", "material" }, { "file", "materials/" + mat.Name + ".json" }, { "name", mat.Name } });
     }

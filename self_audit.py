@@ -217,10 +217,10 @@ def check_geometry(a, acc):
     # landscape before leg [11.7] existed): the welded landscape mesh asset
     mb = a.map.replace("-", "_")
     content = os.environ.get("MAPPORT_CONTENT_DIR", os.path.expanduser(
-        "~/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content"))
+        os.environ.get("MAPPORT_CONTENT", "~/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content")))
     land_asset = (os.path.exists(os.path.join(
         content, "RecoveredMaps", "SM_%s_Landscape.uasset" % mb))
-        or os.path.exists(os.path.join("/mnt/vms/recovered", a.map,
+        or os.path.exists(os.path.join(os.environ.get("MAPPORT_RECOVERED", "/mnt/vms/recovered"), a.map,
                                        "SM_%s_Landscape.uasset" % mb)))
     if orig_land and not (os.path.exists(lh) and os.path.getsize(lh) > 2):
         probs.append("original HAS a Landscape but no landheights extraction")
@@ -234,16 +234,30 @@ def check_geometry(a, acc):
                      "leg [11.7] to reconfirm")
     # BSP + BlockingVolume collision artifacts present iff original had them
     mb = a.map.replace("-", "_")
-    outdir = "/mnt/vms/recovered/" + a.map
+    outdir = os.path.join(os.environ.get("MAPPORT_RECOVERED", "/mnt/vms/recovered"), a.map)
+    # The audit runs BEFORE the export leg, so on a first conversion the export
+    # dir is still empty: the content tree is the authoritative place to look.
+    cdir = os.path.join(os.environ.get("MAPPORT_CONTENT_DIR", os.path.expanduser(os.environ.get(
+        "MAPPORT_CONTENT", "~/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content"))),
+        "RecoveredMaps")
+    # real BlockingVolume actors restored by faithful_restore supersede the merged mesh
+    real_bv = 0
+    try:
+        fr = json.load(open(a.p("%s-faithful.json" % a.map))).get("restored", {})
+        real_bv = sum(1 for v in fr.values() if v.get("class") == "BlockingVolume")
+    except Exception:
+        pass
     if acc:
         if acc["actors"]["by_class"].get("ModelComponent") and not (
                 glob.glob(os.path.join(outdir, "SM_%s_BSP_*.uasset" % mb))
-                or glob.glob(a.p("../recovered/%s/SM_%s_BSP_*.uasset" % (a.map, mb)))):
-            probs.append("original has BSP but no SM_*_BSP_* exports found")
+                or glob.glob(os.path.join(cdir, "SM_%s_BSP_*.uasset" % mb))):
+            probs.append("original has BSP but no SM_*_BSP_* meshes found")
             hard = True
-        if acc["actors"]["by_class"].get("BlockingVolume") and not (
-                os.path.exists(os.path.join(outdir, "SM_%s_BlockingVols.uasset" % mb))):
-            probs.append("original has BlockingVolumes but no BlockingVols export")
+        nbv = acc["actors"]["by_class"].get("BlockingVolume") or 0
+        if nbv and not (real_bv >= nbv
+                        or os.path.exists(os.path.join(outdir, "SM_%s_BlockingVols.uasset" % mb))
+                        or os.path.exists(os.path.join(cdir, "SM_%s_BlockingVols.uasset" % mb))):
+            probs.append("original has %d BlockingVolumes but only %d restored and no BlockingVols mesh" % (nbv, real_bv))
     det = "nan_lines=%d orig_landscape=%s land_leg_done=%s" % (nan, orig_land, land_done)
     a.add("geometry", ("FAIL" if hard else ("FLAG" if probs else "PASS")),
           det + (" | " + "; ".join(probs) if probs else ""))

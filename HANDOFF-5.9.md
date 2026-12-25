@@ -1,0 +1,1800 @@
+# UE 5.9 batch: operator hand-off
+
+How to run what is running. History, numbers and root causes are in `VERIFY-5.9.md`.
+Branch `fidelity-v4`. State as of 2026-12-24 ~07:10 local.
+
+## Running now: do not disturb
+
+| Where | What | Process |
+|---|---|---|
+| picknode-03 (`pick@192.168.69.3`) | 2 build workers | `bash ut4-map-converter/batch59_worker.sh 1\|2 ...` |
+| picknode-02 (`pick@192.168.69.2`) | client-check loop | `bash batch59_check.sh ...` in `/mnt/nvme/ut4/mapport/batch59check` |
+| picknode-02 | 3 build workers (ids 22, 23, 24; `n2`, `n2b`, `n2c` in results) | `bash ut4-map-converter/batch59_worker_remote.sh <id> ...` in `/mnt/nvme/ut4/mapport-w` |
+| this Mac | the coordinator's publish loop (not mine) | runs `publish_ready.sh` and `batch59_mac.sh` every 30 min |
+
+- Do not `docker stop`/`rm` containers named `ut4-*-w1`, `ut4-*-w2` on node3: that kills a map mid-build.
+- Do not edit files under node3 `$MAPPORT_CONTENT/RecoveredMaps/` or `Content/58/` by hand while a worker
+  is on that map. `Content/58/` holds the SHIPPED authors' built data for CTF-EyeofRa58 and FR-Fort5.
+- node2 is the release agent's host: only the check loop and `ut4view`/`ut4test` runs belong there.
+- node3's engine tree `/mnt/nvme/ut4/ue59` is read-only for us; writes go to the overlay/scratch mounts in
+  `MAPPORT_DOCKER_EXTRA` (`/mnt/nvme/ut4/mapport/ue59-scratch/`).
+- nixtop: not used (no 5.9 editor tree there). node1: no editor work (RAM).
+
+## Batch on node3
+
+Base dir `/mnt/nvme/ut4/mapport` (`$MAPPORT_DATA`). Always `. ./mapport_host.env` first; it sets the engine
+tree, content tree, 24 GB container cap, shared DDC, and the Linux base-pak list.
+
+| Thing | Path |
+|---|---|
+| repo clone | `ut4-map-converter/` (pull here) |
+| work dir (legs run from here) | `work-mapport/` — after a pull, install a changed leg by RENAME: `scp x work-mapport/x.new && mv work-mapport/x.new work-mapport/x`. Never `cp` over a `.sh` there while workers run: bash reads a running script from the file, and an in-place overwrite killed FR-8-Ball-v02's rebake mid-run |
+| map sources | `mapsrc-out/<Map>/` (123 FR maps), `mapsrc-src/<Map>/` (real sources) |
+| batch dir `$B` | `work-mapport/batch59/` |
+| map list (order of work) | `$B/list.txt` |
+| claims | `$B/claims/<Map>/` (exists = taken or done; `owner`, `buildwarn`, `fatal` inside) |
+| build results | `$B/results.tsv` (map, worker, convert rc, lighting, cook, pak, MB, secs) |
+| per-map build log | `$B/logs/<Map>.log`; leg logs `work-mapport/<Map>_*.log|txt`; bake status `work-mapport/<Map>_rebake.status` |
+| check queue | `$B/checkq/<Map>` (empty file = waiting for the client check) |
+| outputs | `recovered/<Map>/paks/`, `recovered/<Map>/viewpoints.json`, `recovered/<Map>/cooked/<Plat>/` (kept cook for repacks) |
+| ready records | `work-mapport/ready/<Map>.json` |
+
+**Start workers** (two fit: 12 cores, 61 GB):
+
+    cd /mnt/nvme/ut4/mapport && . ./mapport_host.env && rm -f BATCH_STOP
+    for w in 1 2; do (MAPPORT_RECORD_HOST=pick@192.168.69.3 nohup bash ut4-map-converter/batch59_worker.sh $w \
+      $PWD/work-mapport/batch59/list.txt $PWD/mapsrc-out >> work-mapport/batch59/worker$w.out 2>&1 < /dev/null &); sleep 20; done
+
+**Stop:** `touch /mnt/nvme/ut4/mapport/BATCH_STOP` (each worker finishes its current map, 30-60 min).
+`restart_workers.sh` there does stop-wait-start in one go. When matching processes with `pgrep`/`pkill -f`
+over ssh, use a bracket (`batch59_worke[r]`): a plain pattern matches your own ssh command and kills it.
+
+**Requeue a map:** `rm -rf $B/claims/<Map>` and `echo <Map> >> $B/list.txt`. Workers read the list top to
+bottom once; a line appended before they reach the end is picked up. A restarted worker starts from the top
+and takes any unclaimed map.
+
+**Worker ids / containers / bake lock.** `MAPPORT_WORKER_ID` suffixes every container name (`-w1`, `-w2`);
+use `9` or `8` for manual runs so they never collide. Caps: `--memory 24g --memory-swap 24g`, `--network none`
+except the bake leg (docker bridge, DNS off). Lightmass runs take turns through
+`MAPPORT_BAKE_LOCK=$B/bake.lock` (flock); set the same variable in manual bakes. `rebake.sh` also names its
+containers per map.
+
+**Throughput:** 35-55 min per map per worker; convert ~25-45, bake 2-6, cook 2-3.
+
+## Client check on node2
+
+Dir `/mnt/nvme/ut4/mapport/batch59check/` (script copy, `ut4view.sh`, `view_report.py`, `analyze.py`).
+
+    cd /mnt/nvme/ut4/mapport/batch59check && rm -f CHECK_STOP
+    nohup bash batch59_check.sh pick@192.168.69.3 /mnt/nvme/ut4/mapport \
+      /mnt/nvme/ut4/ue59/UnrealTournament/Saved/StagedBuilds/Linux /mnt/nvme/ut4/mapport/verify59/previews >> check.out 2>&1 &
+
+- Stop: `touch CHECK_STOP`. Results: `results.tsv` (verdict, loaded, missing, unbuilt, dark max, dark mean,
+  status). Per map: `<Map>/view/v1/<Map>/report.html`, `contact.png`, `index.json`, `stdout.log`.
+- It runs maps by FULL path (`/Game/RecoveredMaps/<Map>`); short names need the client build that scans that path.
+- To re-check a map: `touch` its file in node3 `$B/checkq/`.
+- To accept a map that is dark as authored (reviewed; bypasses only the dark rule): write the reason into node3
+  `$B/claims/<Map>/acceptdark`, then re-check. The record becomes ready with `accepted_dark` and the reason is
+  published (`ready_record.py --accept-dark "<reason>"` is what the checker calls).
+- Updating the script: copy the new one in and restart the loop (it reads the file once).
+- Rule it applies: **ready** = loaded, 0 missing packages, 0 unbuilt light interactions, ut4view PASS, in-map shots only
+  (overview and spectator cameras excluded): mean near-black share ≤ 10 %, at most one shot > 40 %, none > 60 % (`DARK_MAX_SHOT`, `DARK_MEAN`), no build-time finding. **pending** = loaded
+  and complete but WARN, too dark, or a `PREP-CHECK FAIL`. **failed** = anything else.
+- Manual one-off views: `verify59/viewone.sh <dir> <Map>` (env `STEMX=` for plain-stem paks, `RUNID=`), and
+  `verify59/harness/clientview.sh` + `ut4test.sh` (`UT4TEST_MAPURL=/Game/RecoveredMaps/<Map>`) for a bot match.
+
+## Worker on node2
+
+One extra build worker of the same batch. Base dir `/mnt/nvme/ut4/mapport-w` (NOT `/mnt/nvme/ut4/mapport`, which is the
+check loop's): repo clone, `work-mapport/` (from `install_workdir.sh`; the rename rule applies here too), its own
+`mapport_host.env`, its own content tree `Content/` (a copy of node3's), `mapsrc-out/`, `recovered/`, `uehome/`,
+`ue59-scratch/`. Claims, `results.tsv`, logs, check queue and records stay on node3: `batch59_worker_remote.sh` claims by
+`ssh node3 mkdir $B/claims/<Map>`, refreshes `mapsrc-out/<Map>` from node3, builds locally, then copies
+`recovered/<Map>/`, the build log, the leg logs/statuses (`<Map>_*.txt|log`, `_rebake.status`) to the usual node3 paths,
+appends the results line (worker column `n2`), runs `ready_record.py` ON node3, stages the hand-off locally into the same
+share (`/mnt/ut4-ddc` on node2 is a bind mount of the exported directory) and creates `$B/checkq/<Map>`.
+
+    cd /mnt/nvme/ut4/mapport-w && . ./mapport_host.env && rm -f BATCH_STOP
+    nohup nice -n 10 bash ut4-map-converter/batch59_worker_remote.sh 22 pick@192.168.69.3 /mnt/nvme/ut4/mapport n2 \
+      >> work-mapport/batch59/worker22.out 2>&1 < /dev/null &
+
+- **Three workers run there (since 2026-12-24 22:03Z):** 22 (`n2`, 20g), 23 (`n2b`, 16g), 24 (`n2c`, 16g). Start 23/24 like 22
+  with `export MAPPORT_MEM=16g` after sourcing `mapport_host.env`, their id and label, and `worker<id>.out`. They share the
+  scratch mounts, `uehome`, the content tree and the bake lock, as node3's workers do. Measured peaks per container: convert
+  legs 5 to 7 GiB, bake up to 9.7 GiB (FR-City); `setup-logs/mem.log` is a 15 s sampler (`setup-logs/memsample.sh`).
+- **Stop:** `touch /mnt/nvme/ut4/mapport-w/BATCH_STOP` on node2 (every node2 worker finishes its map), or `BATCH_STOP.<id>`
+  (e.g. `BATCH_STOP.23`) for one worker. node3's `BATCH_STOP` stops it too, so
+  after `restart_workers.sh` on node3 start it again by hand. It reads node3's `list.txt` once at start.
+- **Logs:** node2 `work-mapport/batch59/worker22.out`, `work-mapport/batch59/logs/<Map>.log`, leg logs
+  `work-mapport/<Map>_*`; copies of all of them are on node3 after the map. `owner` in the claim says `n2 ... built on picknode-02`.
+- **Caps:** `--memory 20g --memory-swap 20g --cpus 8 --cpu-shares 256` (shares: under contention it yields to the check loop), worker id 22 (containers `ut4-*-w22`), own bake lock
+  (`work-mapport/batch59/bake.lock` on node2). Lower `MAPPORT_CPUS` in `mapport_host.env` if the check loop slows down.
+- **Engine tree:** `/mnt/nvme/ut4/ue59` on node2 is shared and must not be written. `MAPPORT_UE` is a READ-ONLY bind mount
+  of it (`mapport-w/ue59-ro`), with the same five scratch mounts as node3 on top (three overlays) plus two more overlays:
+  `UnrealTournament/DerivedDataCache` (the editor writes virtual-texture chunks to `DerivedDataCache/VT/`; node3 has no
+  scratch mount for that dir, so there they land in the engine tree) and `Engine/Plugins/Messaging/UdpMessaging`.
+  None of the six mounts (bind + five overlays) survives a reboot. `mapport-w/mapport_mounts.sh` (repo:
+  `tools/batch59/node2_mapport_mounts.sh`) recreates what is missing with `sudo -n mount` (works unattended for pick on
+  node2), checks that the bind is read-only, that the Lightmass files below are visible and that the DDC share is
+  mounted; `--check` only looks. The worker runs it at start and before every claim; while it fails the worker claims
+  nothing and writes no record (`PREFLIGHT FAILED ...` in `worker<id>.out` every 120 s).
+- **Lightmass files node2's tree lacks** (it was copied from node3 before UnrealLightmass was built there): in
+  `Engine/Binaries/Linux` `libembree4.so*`, `libtbb*.so*`, `AgentInterface.dll` (without them: `UnrealLightmass: error
+  while loading shared libraries: libembree4.so.4`, LIGHTING FAILED in seconds), and
+  `Engine/Plugins/Messaging/UdpMessaging/Binaries/Linux/` (`libUnrealLightmass-UdpMessaging.so`, `.modules`,
+  `.uclasses`; without them Lightmass starts but never reaches the editor: `Plugin 'UdpMessaging' failed to load`, then
+  `Timed out waiting for the recipient` every minute). Copies from node3's tree are in the overlays' upper dirs
+  `ue59-scratch/BinUpper/` and `ue59-scratch/UdpUpper/` and must stay there. Nothing else differs between the two trees'
+  `Binaries` dirs for the editor legs (compared by name and size, 2026-12-24).
+- **A map built on node2 can only be re-baked on node2**: its editor assets (`Content/RecoveredMaps/<Map>*`) and leg inputs
+  (`work-mapport/<Map>-*`) are there, node3 has only the outputs (`owner` in the claim names the host). `finish_map2.sh`
+  on node3 does not work for these maps. To move a map's editor state to node3 instead: rsync node2
+  `Content/RecoveredMaps/` entries of its `work-mapport/<Map>-closure.txt` (the list `stage_handoff.sh` copies) plus
+  `work-mapport/<Map>[-_]*` to the same paths on node3, while no node3 job is on that map.
+- **Rerun slot on node2** (one job at a time, like node3's `takeover/rerunq.sh`): append ONE shell command per line to
+  `/mnt/nvme/ut4/mapport-w/work-mapport/rerun.queue`; it runs in the base dir. Log `work-mapport/rerunq.log`
+  (`START` / `END rc=`), pid `work-mapport/rerunq.pid`, stop `touch work-mapport/RERUNQ_STOP` (the running job finishes).
+  It runs the mount preflight before each job and leaves the job queued while that fails. Start:
+  `cd /mnt/nvme/ut4/mapport-w && rm -f work-mapport/RERUNQ_STOP && (nohup nice -n 10 bash rerunq.sh >/dev/null 2>&1 </dev/null &)`
+  (`rerunq.sh` = repo `tools/batch59/node2_rerunq.sh`). Jobs:
+  - `bash ut4-map-converter/tools/batch59/finish_map_remote.sh <Map> prep,bake,closure,cook,pak` = `finish_map2.sh` for
+    a node2-built map: `rebake.sh` locally (worker id 25, 16g no swap, 8 cpus, the workers' bake lock), then outputs,
+    status and leg logs to node3, pending record there, hand-off re-staged, `buildwarn`, check queue. Same `FINISH_*`
+    variables (`FINISH_MAPSRC` is a path ON node3). Log `work-mapport/rerun/finish_<Map>.log`, copied to node3
+    `$B/logs/finish_<Map>.log`. It never pushes node2's `viewpoints.json` (node3's copy is the edited one) and refuses a
+    map that has no `Content/RecoveredMaps/<Map>.umap` on node2.
+  - `bash work-mapport/rerun/mat_upgrade.sh <Map>` / `mat_upgrade2.sh <Map>`: node3's scripts with node2's base dir,
+    id 25 and 16g (regenerate them from node3 `takeover/mat_upgrade.sh` / repo `tools/batch59/mat_upgrade2.sh` when
+    those change: only the `cd` line differs). Output `work-mapport/takeover/mat/<Map>/recovered.txt`; follow with the
+    finish job.
+- **Never built on node2:** names in `/mnt/nvme/ut4/mapport-w/batch59_skip.txt` (maps that a node3 queue owns although
+  they have no claim, e.g. worker 8's re-converts).
+- Requeue of a node2 map works as on node3 (`rm -rf $B/claims/<Map>`, append to `list.txt`); whichever host takes it
+  converts it again from mapsrc.
+
+## Records and publishing
+
+`ready_record.py <Map> --mapsrc <dir> --host pick@192.168.69.3 [flags]` rewrites `ready/<Map>.json` from what
+is on disk (paks in `recovered/<Map>/paks/`, statuses, mapsrc bundle).
+
+| Status | Meaning | Flag |
+|---|---|---|
+| ready | publish it | (none) |
+| pending | built, held for a check or a decision; shown as pending on the site | `--hold "<reason>"` |
+| failed | a real failure | `--fail "<reason>"` |
+
+Other flags: `--checked linux[,mac,win]` (platforms run in a client; unchecked ones publish as "not
+client-tested"), `--origin mapsrc|upgrade-5.8|uncooked-source`, `--pak <path> --base-sha <sha>` (a pak cooked
+elsewhere), `--suffix`. Rerunning it replaces hand-added notes in the record.
+
+- **Pak stems:** reconstructions from cooked paks are `<Map>-Recovered-<Plat>NoEditor.pak`; maps built from the
+  author's real source use the plain stem (`MAPPORT_PAK_PLAIN=1` in `rebake.sh` / `mac_cook_pak.sh`).
+- **Base-list rule:** a pak is cut against the target client's base-pak file list and records its sha256
+  (`base_sha256`; Mac/Windows paks carry a `<pak>.base_sha256` sidecar). `publish_ready.sh` refuses a pak whose
+  hash differs from `basepak-<plat>.txt` on `client-<plat>-59-nightly`. When a base list changes: put the new
+  list at `MAPPORT_BASEPAK_LIST`, then `MAPPORT_REBAKE_STEPS=pak bash rebake.sh <Map> Linux` (no recook, as long
+  as the new list contains `MAPPORT_BASEPAK_FLOOR`), then rerun `ready_record.py`.
+- **Hand-off for Windows/Mac:** `stage_handoff.sh <Map> /mnt/ut4-ddc/handoff` (the worker does this for every
+  map that builds) writes `handoff/<Map>/{Content/,closure.txt,README.txt,SHA256SUMS,STAGED}` on the share. The
+  Windows VM's poller cooks from it and writes `handoff/<Map>/win64/` + `DONE`; the coordinator publishes those
+  only for maps whose record is not pending/failed. Record status is the gate, not the STAGED marker.
+- **Mac:** `batch59_mac.sh pick@192.168.69.3 /mnt/nvme/ut4/mapport ~/mnt/ut4-ddc/handoff <basepak-mac.txt>`
+  (run by the coordinator's loop). For each ready record without a Mac pak it cooks via `mac_cook_pak.sh`,
+  copies pak + sidecar to node3 `recovered/<Map>/paks/` and reruns `ready_record.py`. It refuses to cook while
+  another cook runs and retries next pass. Log `$MAC_SCRATCH/batch59_mac.tsv`. Never yet run end to end.
+- **Publisher:** `publish_ready.sh [--dry-run] pick@192.168.69.3:/mnt/nvme/ut4/mapport/work-mapport/ready`
+  (coordinator runs it; needs `UT4_INSTALL`, `MAPSRC_REPO`). Bundle refs must be
+  `ghcr.io/ut4-hub/mapsrc:<tag>-v1`. I do not publish, merge or drain; the coordinator does.
+
+## Lightmass calibration: done, no change (2026-12-24)
+
+Result: the 5.9 bake matches the reference, so `rebake_prep.py` sets no Lightmass boost. Evidence (node2
+`verify59/cal/`, rows from `calview.sh`, which runs ut4view with auto exposure and with `ShowFlag.EyeAdaptation 0`):
+
+| DM-Deadfall, fixed exposure, mean luma per shot | |
+|---|---|
+| release pak | 24 89 25 16 25 13 42 29 17 |
+| 5.9 rebake of a scratch copy, as is | 24 88 25 16 25 13 42 29 17 |
+| same with `diffuse_boost=2` | 29 100 29 18 28 15 48 32 19 |
+
+- The stock maps' built data in the content tree was rebaked on 5.8 (2026-07-21); 5.8 and 5.9 Lightmass agree.
+  The untouched 4.15 originals carry no usable lighting on 5.9 (release DM-Underland: 2638 primitives with unbuilt
+  interactions, DM-DeckTest: 70), so no Epic-lit reference can be rendered in this client.
+- CTF-EyeofRa58's author data is a 5.8 bake with 273 unbuilt primitives in the client: not a bake reference.
+- FR-Aquarium: exposure is fixed (EV100 0, +1) because its PPVs have no exposure overrides and the project sets
+  `r.DefaultFeature.AutoExposure=False` (as 4.15 did). Sunlit floor 0.233 nit = 4.5 lux sun on albedo ~0.23:
+  the direct bake is physically right. No defect found; the map is dark at that exposure.
+- To repeat on another map: node3 `work-mapport/oracle/cal/` (`cal_setup.sh <Map> </Game/dir>` makes
+  `CTRL-<Map>` with the stock built data detached, `cal_run.sh <Map> <tag> [name=value]` bakes it from its pristine
+  copy with one changed WorldSettings Lightmass value, `cal_lights.py` lists a map's lights). A stock bake holds
+  the batch bake lock: use small maps (Deadfall 2 min; CTF-Face > 60 min under load).
+- `VisualizeHDR` (`CAL_FIXCMD="60:ShowFlag.VisualizeHDR 1" calview.sh ...`) prints exposure, and luminance at the
+  screen centre, into the shot.
+
+## Manual reruns of one batch map
+
+node3 `work-mapport/oracle/cal/finish_map2.sh <Map> <rebake steps>` (copies of these helpers: `tools/batch59/`) reruns rebake steps for a map and then does what
+the worker does (pending record, hand-off re-stage, buildwarn, check queue). Env: `FINISH_ID` (worker id, default 7),
+`FINISH_NAV=1` (rebuild nav, as the worker does), `FINISH_NOQ=1` (no check queue), `FINISH_MAPSRC`/`FINISH_ORIGIN`/
+`FINISH_HOLD` for found sources (`mapsrc-src/<Map>`, `uncooked-source`). `go_ppv.sh <Map>` clears the exposure pin on an
+already built map and repacks (cook, pak; no bake lock needed). Run one such job per worker id at a time.
+
+Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless noted):
+- **Importance volume:** 20 of 124 maps have none in their source. The fitted fallback never reached Lightmass (T3D brush
+  without bounds); it is now a spawned, scaled volume around the game actors, and `rebake.sh` prints
+  `Scene radius .., Importance bounds radius ..` and `BAKE-CHECK FAIL` when Lightmass still reports none.
+- **Sky dome:** a backdrop-sized unlit mesh enclosing the map no longer casts static shadows.
+- **Exposure pin:** 30 of 124 maps have no source PostProcessVolume; the converter's `PPV_Restored` kept
+  restore_sky's pin (bias -1.5, min 0.35, max 1.0) and showed them 1.5 stops dark. Prep clears it for such maps.
+- **Zero normals:** vertices that only touch zero-area triangles do not count (`ue_compat.zero_normal_fraction`).
+- **Relocation** (`relocate_maplocal.py`): the map-local folders are scanned into the asset registry first.
+- **Checker:** dark rule on in-map shots only (mean > 0.10, or two shots > 0.40, or one > 0.60); void-only WARN counts
+  as PASS; one retry for a client startup crash or shots taken before the first teleport; `acceptdark`.
+
+## Tree guard: a pre-existing file of the content tree changed (2026-12-25)
+
+`tools/batch59/tree_guard.py` (python3, no editor) compares a host's content tree with a manifest of expected sha256
+and runs in a loop on both build hosts every 30 min. It exists because a leg rewrote 89 stock meshes in place and
+nothing noticed.
+
+| | node3 | node2 |
+|---|---|---|
+| dir `$G` | `/mnt/nvme/ut4/mapport/work-mapport/takeover/tree_guard/` | `/mnt/nvme/ut4/mapport-w/work-mapport/tree_guard/` |
+| tree | `$MAPPORT_CONTENT` | `/mnt/nvme/ut4/mapport-w/Content` |
+| loop pid (restarted 01:55Z, 180 s) | 248946 (`$G/tree_guard.pid`) | 1145294 |
+
+Files in `$G`: `tree_guard.py` (install by rename), `manifest.tsv` (path, size, mtime ns, sha256; 24737 files, 35.7 GB,
+built 2026-12-25 01:41Z to 01:43Z right after the restore), `manifest.tsv.new` (files that are not guarded),
+`manifest.tsv.pristine`, `manifest.tsv.known`, `tree_guard.log`, `tree_guard.pid`, `tree_guard.ALERT` (exists only while
+there are alerts; the current alert lines),
+`pristine_paths.txt` (the snapshot's file list), `snapshot_diff_n3.txt` / `snapshot_diff_n2.txt`.
+
+- **What it reports.** `ALERT CHANGED <path> size a->b mtime .. sha256 x->y` and `ALERT VANISHED <path>` for a file of
+  the manifest, repeated every pass until someone accepts or restores it; the pass line is `PASS ...` or `ALERT ...
+  changed=N vanished=M`. `NEW <path>` (once per file, never an alert) for a file the manifest does not have: map-own
+  recovered assets at their original paths. `RecoveredMaps/` is not looked at. Guarded = every file that is in node3's
+  snapshot `stock-content/` (`build --only-list pristine_paths.txt`); what was in the tree but not in the snapshot when
+  the manifest was built (node3 172 files, node2 603) is in `manifest.tsv.new` and not tracked.
+- **Cost.** A pass compares size and mtime (under a second) and hashes only files where one of them changed; a file that
+  was only touched gets its manifest time updated silently. The loop runs at nice 10 / idle I/O class.
+- **Run by hand:** `python3 $G/tree_guard.py check <tree> $G/manifest.tsv` (exit 1 = alerts; `--log F` appends instead of
+  printing). **Stop the loop:** `touch $G/TREE_GUARD_STOP` (ends within 5 s; remove the file before starting again).
+  **Start:** `rm -f $G/TREE_GUARD_STOP; (nohup python3 $G/tree_guard.py loop <tree> $G/manifest.tsv --dir $G --every 1800
+  >/dev/null 2>&1 </dev/null &)`. It does not survive a reboot.
+- **After a reviewed change or a restore:** `python3 $G/tree_guard.py accept <tree> $G/manifest.tsv <relative path>...`
+  takes the file's current state as expected. **Rebuild the manifest** (3 min node3, 1 min node2): `build <tree>
+  $G/manifest.tsv --only-list $G/pristine_paths.txt --force`. **Against the snapshot** (node3): `snapshot <tree>
+  $G/manifest.tsv /mnt/nvme/ut4/mapport/stock-content` (same inode = same; else hashes the snapshot file).
+- **Not alerts (since 01:55Z):** `RESTORED <path>` = a changed file now has the snapshot's hash
+  (`manifest.tsv.pristine`, path + sha256 of node3's `stock-content/` for every guarded file); `KNOWN <label> <path>` = a
+  changed file is on `manifest.tsv.known` (the category d lists below) or its package is named in a file matching the
+  loop's `--known-glob` (`<work-mapport>/*-collision-modified.txt`, label `force_collision`). Both are logged once and the
+  manifest takes the new state. Caveat: ANY edit of a file on those lists is reported as KNOWN. The loops run with
+  `--every 180 --known-glob '<work-mapport>/*-collision-modified.txt'` (node3 pid 248946, node2 pid 1145294 at 01:55Z);
+  go back to 1800 when the trees have been quiet for some hours.
+- **What the tree looked like and what was put back (2026-12-25 01:35Z to 01:54Z).** Compared with the snapshot,
+  pre-existing files differed: node3 282, node2 324. Classified per host (`classify_n3.tsv` / `classify_n2.tsv` in
+  `$G`: category, path, tree mtime, legs whose logs name it, maps):
+  | | node3 | node2 |
+  |---|---|---|
+  | position-only UV damage (the audit's lists), restored 01:35Z | 48 | 41 |
+  | a: stock package changed by our legs since 12-24 15:00Z, restored 01:53Z | 37 | 71 |
+  | b: not a stock package (map-own folders, converter-built meshes rebuilt by re-converts), left | 187 | 156 |
+  | c: changed before 12-24 (DM-Underland / DM-DeckTest map + built data, 07-19), left | 4 | 4 |
+  | d: stock package named in a `force_collision` list, left until the CollFix rework is in | 6 | 52 |
+  All 197 restored files equal the snapshot (sha256 before / snapshot / after: node3
+  `work-mapport/takeover/usage/restore_hashes.tsv`; damaged originals in `damaged-backup/node3` 85 files, node2 112;
+  the guard logged them as `restored=37` / `restored=71`, then PASS). "Stock package" = on
+  `work-mapport/tree_stock_packages.txt` (both hosts; 23252 packages: snapshot files of the original extraction, mtime
+  before 2026-07-20, or carrying an import source file; `$G/stocklist.py <snapshot> <out>`).
+  Category d still holds some UV-type edits (node2 `SM_LightStand_01` + 8 named by prep logs, node3
+  `SM_Sheet_500_tesselated`). When the force_collision rework is installed on both hosts: restore d the same way
+  (`usage/restore_survey.sh`, `restore_replace.sh`; node2 `restore/replace_remote.sh`), empty `manifest.tsv.known`.
+- **Who wrote tree originals in place** (found through the guard's first alert, `SM_LightStand_01` on node2 at 01:41Z):
+  - `mesh_uv_restore.py`: also "clean" matches (UV0 equal), not only the position-only ones. Disabled 01:46Z, back since
+    02:01Z with `ue.converter_built()`: `uv-restore SKIPPED tree asset <path> ...`, `skipped_tree=N` in the `MESH-UV` line.
+  - `rebake_prep.py`: its test for "ours" outside `/Game/RecoveredMaps` was zero normals, which a tree original has once
+    the UV leg rebuilt it; it then unwrapped it in place and saved an `_N` clone beside it. Now also
+    `ue.converter_built()`: `prep SKIPPED tree asset <path> (zero normals; ...)`, `skipped_tree=N` in the
+    `recovered meshes:` line; such a mesh stays in `PREP-CHECK` as a zero-normal mesh.
+  - `force_collision.py` (convert leg 11.5): sets complex-as-simple on the mesh ASSET of every StaticMeshActor without
+    simple collision and saves it at its tree path (`<Map>-collision-modified.txt`). Still live (another agent is moving
+    it to CollFix copies; `work-mapport/FCOLL_INPLACE` on node3 keeps the old behaviour until its proof passes).
+  - `ue_compat.converter_built(pkg, asset=None)` (commit d1416c0) is the one test: under `/Game/RecoveredMaps/`, or not a
+    stock package and no import source file. The stock list is needed because six stock meshes have no import data
+    (SM_LiftBasic, SM_TeamDeco_BoostPad, SM_TeamDeco_WeaponShield_Cylinder, crown, SM_Blood_mesh_03,
+    SM_SecurityScanner_Base). `matfix_usage.py` and `mesh_normals_inplace.py` still carry their own `owned()`.
+    Follow-up, not built: map-local copy + repoint for a tree mesh that needs authored channels or normals.
+  - Proof (node3 rerun slot, scratch status files `takeover/verify/`, FR-Aquarium, 02:00Z): `MESH-UV restored=0
+    already_ok=41 ... skipped_tree=5`, prep `own_path_meshes=34 kept_authored=47 zero_normal_meshes_fixed=39`,
+    `PREP-CHECK OK`, guard PASS changed=0. Not shown yet: a fresh restore onto a converter-built mesh under the new test.
+- **OPEN, for the coordinator: one stock package path, different content in several map paks.** Almost none of the
+  edited tree meshes are in the client's base-pak list (node3 2 of 282, node2 18 of 324), so each map pak ships its own
+  copy of the edited mesh at the STOCK path. A map's lightmaps match the mesh in its own pak, but with several map paks
+  mounted the client takes one pak's version of that path for every map. Maps that ship such packages (built before the
+  restore; count = modified stock-path packages in the pak): node3 FR-CanyonWIP4 37, FR-Coastal 11, FR-Aquarium 10,
+  FR-Ceres 9, FR-ChurchAttackA3 9, FR-AlphainSpain 8, FR-ChocolateFactory 8, FR-Canyon_MMT 8, FR-Aycombohon 3,
+  FR-BrokenStreet 3, FR-Chill_V2 3, FR-8-Ball-v02 2, FR-Blackstone-UC 2, FR-CastleTest03 2, FR-Ashes01 1,
+  FR-CelticCavesV14 1, FR-CaveAssault 1; node2 FR-City 40, FR-Emberstorm 16, FR-Diesel 11, FR-CWLv9d 6, FR-Crescendo 5,
+  FR-DormantCoast 5 and 1 each in FR-CYA, FR-Chopse, FR-Decimatus-Beta005W, FR-Diofra, FR-Downtown-v01,
+  FR-EternalCave-V5. (`python3 $G/q5.py <work-mapport> $MAPPORT_BASEPAK_LIST $G/ready_status.txt <diff list> <restore
+  list>` prints the table; the counts include map-own packages that were in the tree before the snapshot.) The only
+  base-pak packages among them are two weapon meshes with the collision flag (`S_Sniper_Rifle`,
+  `SM_LinkBeam_Translucent`): the client serves its own copy, no lightmap is involved. Each of these maps needs one
+  rebuild from the restored tree (rebake or re-convert; `closure,cook,pak` at least) so that its pak carries the stock
+  bytes again.
+
+- **Tree repair: state at 02:42Z and what the merged rebuild queue still owes.** Restored and verified equal to the
+  snapshot: node3 85 files, node2 112 (table above). Rebuilt since the ownership-tested legs went live (02:01Z), i.e.
+  baked and packed from the restored tree:
+  | map | host | Lightmass UV warnings (wrapping+overlapping) before -> after | MESH-UV now | check | dark max/mean before -> after | record before -> after |
+  |---|---|---|---|---|---|---|
+  | FR-Aquarium | node3 | 0+166 -> 0+62 (old leg, 01:51Z) -> 0+60 | `restored=0 already_ok=41 skipped_tree=5` | PASS 02:28Z | 0.16/0.03 -> same | ready -> ready |
+  | FR-City | node2 | 3+127 -> 3+71 (old leg, 01:50Z, + `mat_upgrade2`) -> 3+39 | `restored=0 already_ok=24 skipped_tree=29` | PASS 02:21Z | 0.20/0.18 -> 0.20/0.16 | ready (accept-dark) -> same |
+  | FR-CelticCavesV14 | node3 | 0+2 -> 0+0 | `restored=0 already_ok=3 skipped_tree=1` | rebake still running at 02:42Z: re-check not in yet | 0.28/0.11 -> ? | ready (accept-dark) -> ? |
+  | FR-CWLv9d | node2 | 2+17 -> ? | running at 02:42Z (`mat_upgrade2`: INSTANCE 1) | not in yet | 0.07/0.03 -> ? | ready -> ? |
+  No hand-written note was involved (none of these maps has `claims/<Map>/note`); accept-dark came back through the
+  claim file. FR-City's background buildings went from flat red/green/blue to textured night buildings with lit windows
+  (`mat_upgrade2.sh` first run on node2: TYPED 21, INSTANCE 4, INSTANCE-ON-STANDIN 14, INSTANCE-FALLBACK 0).
+  Pre-rebuild paks / statuses of these four: node3 `takeover/usage/rebake-backup{,2}/<Map>/`, node2
+  `work-mapport/restore/rebake-backup{,2}/<Map>/`.
+  **Still baked and packed against tree meshes that are stock again** (count = restored stock packages in the map's
+  closure; all of them ship in the map pak at the stock path, so the pak holds the edited mesh until the rebuild):
+  node3-built FR-CanyonWIP4 37, FR-Coastal 11, FR-Ceres 9, FR-ChocolateFactory 8, FR-AlphainSpain 7, FR-ChurchAttackA3 6,
+  FR-BrokenStreet 3, FR-Chill_V2 3, FR-8-Ball-v02 2, FR-Blackstone-UC 2, FR-Blackstone-stock 2, FR-Blackstone 2 (not in
+  its pak), FR-Aycombohon 1, FR-Canyon_MMT 1 (also the authored-index defect), FR-CastleTest03 1, FR-CaveAssault 1;
+  node2-built FR-Emberstorm 13, FR-Diesel 10, FR-Crescendo 5, FR-DormantCoast 5, FR-CYA 1, FR-Chopse 1,
+  FR-Decimatus-Beta005W 1, FR-Diofra 1, FR-Downtown-v01 1. (`q5.py` with the four restore lists; maps built after 01:54Z
+  were converted from the restored tree.) Their queue lines: `rerun.queue.deferred-treerepair` (coordinator's reorder)
+  and `rerun.queue.held-restore` (node3 Coastal, CanyonWIP4; node2 Downtown-v01, District-v5, Decimatus-Beta005W) next
+  to each queue file. Expect on each: `skipped_tree=N` in the `MESH-UV` line, fewer `UV-WARNINGS overlapping=`, and the
+  stock mesh lit through its own lightmap channel.
+  Guard since the restore: node3 PASS every pass, only `RESTORED` lines; node2 PASS, two `KNOWN force_collision`
+  (`SM_LightStand_01`, `SM_Liandri_Railing_Cap01` by FR-FFwip7's convert 01:51Z). The 37 `ALERT CHANGED` lines at
+  01:54:51Z in node3's log are the restore itself, seen by one pass before the snapshot hashes were given to the guard.
+
+## State at 2026-12-24 19:40Z (read this first)
+
+**Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
+- **UTCC engine-free extraction (worktree `utcc`; state 04:10Z 2026-12-25; NOTHING PUBLISHED, publishing is the
+  coordinator's loop).** UTCC-STATE-BEGIN
+  **Finding: the stage had already run** on node1 on 2026-12-23 (commits 012d277..745ee38): 1,123 paks in
+  `/mnt/nvme/ut4/utcc/paks/<utcc id>/` (manifest `/mnt/nvme/ut4/utcc/manifest.tsv`, 1,119 rows `ok`), 1,087 extracted and
+  exported, but only 258 recorded LOSSLESS. The other 829 were NOT mismatches: `mapsrc.py verify` unpacked every bundle
+  into `/tmp/_mapsrc_verify_<pid>` and never removed it; node1's `/tmp` is a 16 GB tmpfs with a user quota, 3,543 dead
+  dirs (12.1 GB of RAM) filled it and every later verify died with `OSError: Disk quota exceeded`, which
+  `mapsrc_batch.py` reported as MISMATCH; the worker then re-exported the same 829 maps every pass (50 min each) until
+  it was stopped. That tmpfs leak is also why node1 showed only 9 GB free (18 GB available after the cleanup).
+  **Fix (fdc444a):** verify reads only `level/` of the tarball into a scratch dir next to the bundle (or `$MAPPORT_TMP`)
+  and always removes it; a verify with no verdict is `VERIFY-ERROR`, not MISMATCH; `--skip-done` only re-verifies a
+  complete export that has no verdict (no re-export). Export output is unchanged since 745ee38 (bundles are
+  deterministic), so the existing exports stand. The dead `/tmp/_mapsrc_verify_*` dirs on node1 were removed (owner
+  pick, no live pid).
+  **Host / dirs:** node1 `pick@192.168.69.1`, `$MAPPORT_DATA=/mnt/nvme/ut4/mapport` (`. ./mapport_host.env`), clone
+  `ut4-map-converter/` (detached at the commit named in `utcc-stage/COMMIT`), `extract/<Map>/` (160 GB),
+  `mapsrc-out/<Map>/{mapsrc/,bundle/,<Map>.mapsrc-bundle.tar.gz}` (208 GB; `bundle/` duplicates the tarball), 236 GB
+  free. Stage dir `utcc-stage/`: logs (`reverify.log`, `retry_oom.log`), pid files, `done_elsewhere.txt` (137 names
+  converted on node2/node3 or already in ut4-map-sources: 0 overlap with the UTCC set), `ready/`, `index.tsv`,
+  `failures.tsv`. **nixtop: not used** (nothing left to shard; its relay clone `/mnt/vms/ut4-worker` from 12-23 is idle,
+  no worker running, untouched). node1 `WORKER_STOP` is still present and the worker loop is NOT running on purpose: the
+  queue is empty, and a looping worker re-dumps the not-a-map paks every 2 minutes.
+  **Status:** `bash /mnt/nvme/ut4/mapport/ut4-map-converter/tools/utcc/utcc_status.sh` (writes nothing: done / failed by
+  class / last-hour rate / workers / memory / disk). `... utcc_status.sh records` also writes records for newly verified
+  maps (idempotent).
+  **Records (mapsrc-only, drainable by `publish_ready.sh` as it is):** `utcc-stage/ready/<Map>.json`, written by
+  `tools/utcc/utcc_records.py` through `ready_record.py`: `status` ready, `paks` {} (never a playable map), `origin`
+  `utcc-extract`, `record_type` `mapsrc-only`, `engine` null, `mapsrc` dir, `bundle` {path, sha256, size, ref
+  `ghcr.io/ut4-hub/mapsrc:<map>-v1`}, `utcc_url`, `utcc_ids`, `author`, `gametype`, `source_pak` {name, sha256, md5},
+  `roundtrip_lossless` true. Written only when the export is LOSSLESS and the tarball on disk hashes to `bundle.json`.
+  One line per record in `utcc-stage/index.tsv`; everything without a ready record is in `utcc-stage/failures.tsv` with
+  its class. Drain: `publish_ready.sh pick@192.168.69.1:/mnt/nvme/ut4/mapport/utcc-stage/ready`. Dry run with an
+  isolated `STAGE`/`STATE` on 3 records: `DRY bundle` + `DRY mapsrc` per ready record, status `converted`, the pending
+  one held. A pak name used by two UTCC entries with different content was extracted once: that record is `pending`
+  (reason names the other UTCC id).
+  **Restart a worker** (only when new paks arrive): `cd /mnt/nvme/ut4/mapport && . ./mapport_host.env && rm WORKER_STOP &&
+  MAPPORT_DUMPER_MEM=5g MAPPORT_DUMPER_MEM_BIG=12g setsid nohup bash ut4-map-converter/utcc_worker.sh -j 2 >>
+  utcc_worker.log 2>&1 < /dev/null &`; stop: `touch /mnt/nvme/ut4/mapport/WORKER_STOP`. OOM maps one at a time:
+  `utcc-stage/retry_oom.sh` (12g then 15g; stop `touch utcc-stage/RETRY_STOP`).
+  **Dumper improvements: SKIPPED, re-dump later.** A dumper build needs the CUE4Parse checkout (only on node2
+  `work-mapport/CUE4Parse` @57e6351) and a NuGet restore; no package cache exists on any host and package downloads were
+  outside what this stage was allowed to fetch. Both changes are small in `dumper/Program.cs`: (a) cubemaps: `Recover`
+  and `extractall` only handle `UTexture2D`; `TextureDecoder.Decode(this UTexture, mip, platform, zLayer)` exists at
+  57e6351, so a `UTextureCube` case can write one PNG per face; (b) static switches: `UMaterialInstance.StaticParameters`
+  is parsed (4.15 native serialization after the properties) but its `WriteJson` does not emit it; `ExportMaterial` can
+  add `staticSwitches`/`componentMasks` beside `properties`. Maps to re-dump once built: `utcc-stage/cubemap_maps.txt`
+  (168 maps, 265 TextureCube packages) and `utcc-stage/static_switch_maps.txt` (625 maps, 3,513 instances with
+  `bHasStaticPermutationResource`). A re-dump changes `bundle/` content (new files), so bundle sha256 and records of
+  those maps change: re-dump BEFORE their bundles are published, or bump the bundle version.
+  UTCC-STATE-END
+- **Blueprint actors of map-local classes / actors attached to the Landscape (worktree `bpactors`; state 03:55Z
+  2026-12-25; NOTHING INSTALLED; a successor takes installs and the rebuild list from this entry).**
+  **Commits (origin/fidelity-v4):** de9aa47 `xform_chain.py` + `tools/batch59/attach_offline.py`; f196e82
+  `faithful_restore.py` attach fix; ededc51 `restore_bp_actors.py` + `bp_templates.py` + `tools/batch59/bp_actor_census.py`;
+  3e9ce9c `mapsrc.py restore` lays class dumps; 64140a8 `audit_census.py` hook; d2d8cda `convert_map.sh` 12.9 + `rebake.sh`.
+  **Defect A: Blueprint actors never created.** Cause: a level actor whose class is one of the map's own Blueprints (a
+  cooked BlueprintGeneratedClass in the map pak) cannot be loaded by the editor; `faithful_restore.py` logs it under
+  `unresolved classes` and no leg builds it. The old stand-in leg (`reconstruct_bp_static.py`, convert step 4.6) is gated
+  on `$PAK` because it makes its class dumps from the SOURCE PAK (`dumppkg`); a mapsrc build has no pak, so it never ran.
+  The same dumps are in every mapsrc bundle (`mapsrc-out/<Map>/bundle/other/*.json`, one per class package: SCS node
+  templates, CDO subobjects, inheritable-component overrides): the batch's inputs ARE enough. Offline, every source
+  mesh component of every affected actor resolves and is written (dry run of the T3D writer, 15 maps, 0 errors).
+  Census (`bp_actor_census.py <work dir> <mapsrc-out>`: actors / with meshes / mesh components): node2 FR-CYA 55/44/80,
+  FR-Chopse 28/28/34, FR-Cliffhanger 21/21/31, FR-City 18/15/63 (21 of the 63 are construction-script spline meshes),
+  FR-Diofra 2/1/2, FR-CWLv9d 1/1/45, FR-Crescendo 1/0/0, FR-EternalCave-V5 2/0/0; node3 FR-Aycombohon 60/53/73,
+  FR-Chill_V2 20/20/1401, FR-ChocolateFactory 6/5/7, FR-CastleTest03 5/0/0, FR-Aquarium 4/0/0, FR-Ceres 1/0/0,
+  FR-Foundry-WIP6 1/0/0. Per-class lists with parent and timeline flag: column 8 of node2 `/tmp/bpa/census_n2.tsv`, node3
+  `/tmp/bpa/census_n3.tsv` (re-run the tool; /tmp is not durable).
+  **Client BEFORE (node2 `verify59/bpactors/`: `bp.sh <run> <Map> <pak> <viewpoints.json> "label:x y z"...` = `gv.sh` with
+  own viewpoints and a wait for a free GPU; `digest_<run>.txt`, shots `view/<run>/<Map>/shots/`):** FR-Cliffhanger (pak md5
+  3a724b54, run `cliff-before`): pawn put on 4 map-local jump pads stands there 5.5 s, MOVE_Walking (pad2_8851 z 5210 =
+  pad + 110; pad_3086, padspot_1002, pad3_10996 the same); the 4 shots show bare floor; the stock lift Generic_Lift_530
+  carries the pawn z 5277 -> 6040 (lifts are in the built map although the gameplay leg logs `SPAWN-FAIL Generic_Lift`).
+  FR-Chill_V2 (pak md5 ead0b9a1, run `chill-before`): pawn placed on the deck of BP_SiegeBridge10 (floor mesh at z 1551)
+  falls 1781 -> 723 and dies (new character at a start); shots show an open chasm: geometry AND gameplay missing.
+  **What the leg does per class** (first that applies; status `<Map>_bpactors.txt` lines `BP-ACTOR ok|SHORT <class> xN
+  built= as= kind= meshes=got/expected max_offset= timeline=`, last line `BP-ACTORS OK|FAIL`; record `<Map>-bpactors.json`):
+  `twin` = stock Blueprint the class is a variant of: derives from the same native ancestor / stock parent AND its name
+  is the head of the map-local name (>= 8 chars), or, under a gameplay native class, its name without Base/BP_ is
+  contained in it. Seen: JumpPad1color_C / JumpPad1color_spot_C -> BaseJumpPad_C; BP_TeamDeco_SpawnShield_green/_yellow_C
+  -> BP_TeamDeco_SpawnShield_C; BP_Generic_Button_3xvolume_C -> BP_Generic_Button_C. Expected by the same rule, NOT yet
+  run: BP_TeamDoor_Ctru* -> BP_TeamDoor, Generic_Lift_1200 -> Generic_Lift, Health_Small_* / Health_Medium_honey ->
+  Health_Small / Health_Medium, BP_Generic_Button_* -> BP_Generic_Button. The map-local class defaults and instance values
+  are written on top; components the twin lacks are added as instance components. `ancestor` = the stock Blueprint parent
+  (BP_TeamDeco_Weapon_Shield-custom_C, BP_TeamDeco_Panel_B_C -> BP_TeamDeco_C; BP_Cable_C -> BP_SplineMesh_C, whose
+  construction script made its 21 spline meshes). `native` = the native parent when spawnable (UTJumpPad, UTLift,
+  UTPickupHealth, UTHat, UTTeamPathBlocker ...; not yet exercised). `actor` = plain Actor with the source components
+  at source transform and source collision / visibility (Actuator_C, WallClock_C, Broken_button_C, character_spline_C;
+  graph logic lost, rests at the authored pose; `timeline=True` marks classes somebody must look at: a door or ramp
+  that never moves). A logic-only class (no mesh / particle / text / decal / audio component) is not built at all.
+  Never added: light components (the lights legs build those), timelines, movement / arrow / billboard / radial-force
+  components, anything the construction script creates. Known losses: per-instance colours fed through the map-local
+  class's own variables (JumpPadColor), dynamic material instances; `/Game/Maps/**` meshes are repointed only by the
+  relocation pass that runs after the leg in `rebake.sh`.
+  **Editor proof (node2 slot, scratch copies `Content/RecoveredMaps/_bpa/<Map>.umap`; `takeover/bpactors/job1.sh`,
+  `out/`, `timing.txt`):** FR-Cliffhanger `BP-ACTORS OK classes=7 actors=21 built=21`, meshes 31/31, max offset 0.0;
+  fresh-editor dump (`out/_bpa/FR-Cliffhanger-built.json`) 367 -> 388 actors, pads are `BaseJumpPad_C` at the source
+  location with JumpPadMesh scale 2.4 and the cone. FR-City 18/18 built, but WallClock_C's 3 meshes were at the world
+  origin (root is an ArrowComponent, which the first version did not add): fixed (the root and every attach ancestor of
+  an added component are always added; an offset > 5 uu now makes the class SHORT) - **re-run is `job2.sh`, queued
+  03:46Z: its result is not read yet.** `job2.sh` also cooks and paks the two scratch maps (private cooked dir,
+  closure from `deps_closure.py`) to `takeover/bpactors/paks/<Map>BPA-Recovered-LinuxNoEditor.pak`, map URL
+  `/Game/RecoveredMaps/_bpa/<Map>`. Note `imported: ... (save=False)`: the save right after MAP IMPORTADD returns False
+  but the actors are in the fresh-editor dump; the leg now saves again after the reload and stops if that fails.
+  **Client AFTER: NOT DONE.** Next step, exactly: when `timing.txt` has `job2 end` and a `pak FR-Cliffhanger` line with
+  `umap_in_rsp=1`: on node2 `cd verify59/bpactors; sed 's#/Game/RecoveredMaps/\$M#/Game/RecoveredMaps/_bpa/$M#' bp.sh >
+  bp_scratch.sh; bash bp_scratch.sh cliff-after FR-Cliffhanger <that pak> $PWD/vp/FR-Cliffhanger.json` with the six
+  teleports of `run1.sh`; expected: the pawn leaves the four pads (z rising towards the JumpTarget: +500, +1210, +1850,
+  +880) and pad meshes in shots 0-3. Bridges: no after-proof exists (FR-Chill_V2's map belongs to the `bv` work; the
+  offline writer covers its 1,401 meshes; FR-CWLv9d's bridge Blueprint, 45 meshes, is the stand-in to prove on).
+  **Hold / audit:** `audit_census.py` counts an actor as `substituted` only when the leg saw it in the map with all its
+  meshes at the source place; everything else stays `UNHANDLED actor class` = the checker's HARD hold (d958045).
+  FR-Cliffhanger offline with the scratch record: HARD 8 -> 1. Still HARD after the leg, by design (logic-only or lost
+  logic): AddHealthZone_C (FR-Ceres), BP_TrebuchetSpawn_C / FirePit_BP_C / MapScaler_C (FR-CastleTest03), HeatMap* /
+  ScreenshotController_BO_C (FR-Aquarium), CameraClient_C (FR-Crescendo), conveyor_C / explosionRF_* / activationC*
+  without meshes (FR-CYA, FR-Aycombohon, FR-Diofra), DigitalClock_C / Mistic_C / ShowLeaderName_C (FR-City: text and
+  particles are built, but without meshes the census does not count them), MatineeActor. ShootThroughableShield_C
+  (FR-ChocolateFactory) is built as a plain actor with the source collision: verify in the client that shots pass.
+  **Defect B: actors attached to an actor that is not built. PROVEN.** Cause: the faithful leg's re-attach skipped a
+  child whose parent actor is not in the map (`Landscape` is in its NEVER list), leaving the parent-relative transform
+  as world transform. Offline (`attach_offline.py <actors.json> [built.json]`): FR-DormantCoast 46 Landscape children +
+  2 grandchildren, up to 12,925 uu off (DoorArch10 at (149, 332, 0), source world (-10252, 8004, 93)); the composition
+  matches 310 actors the editor attached itself on four maps to 0 uu. Fixed leg on the scratch copy (03:38Z-03:41Z):
+  `placed_by_source_world(parent not built)=46`, `ACTOR-CHECK OK`; fresh-editor dump: `attached=281 at_source=281
+  at_relative=0 elsewhere=0` (before 233 / 46 / 2). Also affected: FR-Aycombohon 3 actors (parent is a map-local
+  Blueprint actor). No client run was made for this defect.
+  **To install (successor; one install per host, both hosts):** `faithful_restore.py` needs `xform_chain.py` NEXT TO IT
+  (import at module level: without it the leg fails like the hull_geom incident) - install `xform_chain.py` first;
+  `restore_bp_actors.py` needs `bp_templates.py` + `xform_chain.py`; then `audit_census.py`, `convert_map.sh`, `rebake.sh`
+  (the last two only syntax-checked), `mapsrc.py` if the hosts run it from the work dir. Rebuild a map with rebake step
+  `lights` (it runs the faithful leg, then `restore_bp_actors.py` when the faithful status has `unresolved classes`).
+  **Maps needing the rebuild:** Blueprint actors: node2-built FR-CYA, FR-Chopse, FR-City, FR-Cliffhanger, FR-CWLv9d,
+  FR-Diofra; node3-built FR-Aycombohon, FR-Chill_V2, FR-ChocolateFactory (coordinator's order: Aycombohon, Chopse, City
+  first). Attach fix: FR-DormantCoast (node2), FR-Aycombohon (node3). No visible gain, class stays HARD: FR-Crescendo,
+  FR-EternalCave-V5, FR-CastleTest03, FR-Aquarium, FR-Ceres, FR-Foundry-WIP6.
+  **Clean up when done:** node2 `Content/RecoveredMaps/_bpa/` (scratch umaps + BuiltData copies), `takeover/bpactors/cooked/`.
+- **Author-UV restore wrote overlapping lightmap channels; fixed, two guards (03:46Z 2026-12-25, commit cd3eb9f).**
+  Symptom: FR-CWLv9d's tree-repair rebake (02:37Z) went from Lightmass UV warnings 2+17 to 2+142 (`CWLwoodpillar_..._N`
+  129, `CWLbridge2_N` 9; one warning per COMPONENT, the mesh is used 128 times) and the client check passed it as ready
+  (dark max 0.07 -> 0.15).
+  **Cause (observed, read-only probe `takeover/uvguard/uv_probe.py`, node2 `takeover/uvguard/probe1.txt`):** the `_N`
+  clone is innocent: original and clone agree in channel count, lightmap index and every measure. The ORIGINAL already
+  carried a wrong channel 2: woodpillar 310 triangles, bridge2 557 with other lightmap UVs than the author's, plus 129 /
+  200 corners at (0,0); 60 % / 70 % of the channel's texels covered twice (author's channel: 0.2 %). `mesh_uv_restore.py`
+  wrote it, two defects: (1) corner-by-corner matching by position + UV0 takes the FIRST source vertex with that key, and
+  at a seam of the lightmap unwrap two source vertices share position and UV0 (woodpillar 128, bridge2 192 vertices):
+  those corners got the other side's UV and counted as matched; (2) keys were rounded decimals of the JSON's doubles on
+  one side and of the asset's float32 on the other (129 / 200 "unmatched" corners, reproduced exactly offline), which the
+  leg left at (0,0). Why it showed only now: both meshes have authored index 2, an older prep had moved them to its own
+  generated unwrap (index 1), so the leg restored them again in this run (`restored=2`). CWLDoor_Blue (268 wrong
+  triangles, no unmatched corner) warned in both bakes: defect 1 alone trips the warning. CWLbridge had only defect 2 (24
+  corners at 0,0) and did NOT warn in Lightmass although the same raster measure reads 49 %: not explained; such a mesh
+  still has 20 triangles stretched to the atlas origin.
+  **Fix:** `uv_match.py` (pure Python, `python3 test_uv_match.py [mesh.json ...]`) matches TRIANGLES on float32 keys;
+  duplicates are handed out in source order. The leg also CHECKS a mesh that already has the channels and the author's
+  index against the source and restores it again where it differs (`repaired=N` in the `MESH-UV` line), so every map's
+  next rebake (prep step) repairs what the old rule wrote. Expect `restored=N repaired=N` once per map, then 0.
+  **Guard 1 (same leg):** nothing is written unless EVERY triangle is matched (`MAPPORT_UV_MAX_UNMATCHED`, share of
+  triangles, default 0; before: counted after the description had been modified, limit 2 %). `uv-restore SKIPPED <mesh>:
+  n of m triangles not matched ...`, `skipped_unmatched=N` / `skipped_uv0_differs=N`; the mesh keeps what it has. 0 and
+  not 1 % because CWLv9d's 0.2-0.3 % would pass 1 % and one unmatched corner stretches a triangle across the unwrap.
+  **Guard 2:** `uvwarn_check.py` (`python3 test_uvwarn_check.py [lightmass.log]`) + `rebake.sh`: `<Map>_uvwarn.tsv` =
+  per-mesh counts of the latest bake, `<Map>_uvwarn.tsv.prev` = the reference (last bake that did not regress; seeded from
+  the old `_lightmass.log` at a map's first bake with the check; it does not move while a regression stands; accept one
+  with `cp <Map>_uvwarn.tsv <Map>_uvwarn.tsv.prev`). A mesh gaining more than 3 warnings (`X` and `X_N` are one mesh), or a
+  total up by more than 10 % and more than 3, prints `BAKE-CHECK FAIL UV-REGRESSION total a -> b: <mesh> +n, ...`, which
+  the existing `PREP-CHECK FAIL|BAKE-CHECK FAIL` greps copy to `claims/<Map>/buildwarn` (map held as pending). Known
+  limit: those greps take the LAST fail line only (`tail -1`), so a later BSP-probe failure hides this one.
+  **Proof (node2 rerun slot, private copies in `takeover/uvguard/`, FR-CWLv9d 03:06-03:36Z):** `MESH-UV restored=10
+  already_ok=24 repaired=10` (the ten CWL meshes, unmatched=0 each), `UV-WARNINGS wrapping=2 overlapping=4`, `UV-REGRESSION
+  none: total 6 -> 6`; per mesh woodpillar_N 129 -> 0, bridge2_N 9 -> 0, CWLDoor_Blue_N 4 -> 4 (now the author's own
+  channel, components bake at an overridden 32 px), SM_MERGED_RedSideBox 2 -> 2. After-probe `probe2.txt`: 0 differing
+  triangles, 0 corners at (0,0), on original and clone of all four. Second run of the leg: `restored=0 already_ok=34`.
+  Client check 03:41Z PASS, dark 0.06/0.03, pak md5 927c4e4c. Backups: pre-regression pak + status node2
+  `restore/rebake-backup/FR-CWLv9d/`, regressed pak + logs `takeover/uvguard/backup/FR-CWLv9d/`.
+  **Installed (install_legs, cd3eb9f, both hosts, 03:45Z):** `uv_match.py`, `uvwarn_check.py`, `mesh_uv_restore.py`.
+  **NOT installed: `rebake.sh`** (guard 2 is inert until it is): the file at cd3eb9f also contains the blocking-volume
+  agent's ca10dc5 hunk (lights-step status line + explicit step `volumes`), which that entry marks "NOT installed, not yet
+  run". Whoever clears that: `tools/batch59/install_legs.sh <node3|node2> <commit> rebake.sh` (destination is right: the
+  live copy is `work-mapport/rebake.sh` on both hosts, identical to a4b21fc's).
+  **Scope elsewhere (SIMULATION, upper bound; node3 `takeover/uvguard/survey.txt`, `survey.py`):** under the old rule
+  1412 of 2447 bundle meshes with an authored lightmap channel come out different from the author's (91 of 99 bundles;
+  1036 with seam corners, 376 with rounding misses only). It counts meshes the leg never wrote (tree originals,
+  UV0-differs skips), so the real number is what `repaired=` reports at each map's next rebake.
+  FR-CWLv9d's record: pending since 03:41Z for ANOTHER guard's finding (`audit HARD: unhandled actor class
+  CWLFR_bridge30_Blueprint_C x1; UTTeamDeco x1`), not for lightmaps.
+- **Flag Run scoring (worktree `scoring`; opened 03:55Z 2026-12-25; IN PROGRESS - this bullet is updated after each finding).**
+  Defect: bots never capture on converted FR maps (tester: FR-andAction, FR-Chopse, FR-BrokenStreet 0 captures; stock FR-Fort 3).
+  **Finding 1 (objectives, from files, 03:50Z; OBSERVED).** `fix_blitz_bases.py` (convert leg 6) first destroys the
+  UTBlitzFlagSpawner_C / UTBlitzDeliveryPoint_C that `import_gameplay.py` restored at the source transform ("removed stale blitz
+  actor"), then looks the transform up in `<Map>-actors.json` by actor NAME (`_dump_transform("BlitzFlagSpawner")`). Where the
+  author's actor is of class UTBlitzFlagSpawner_C but NAMED `UTRedFlagBase_N` / `UTBlueFlagBase_N` (class is only in
+  `ClassPath`), the lookup misses and the leg places the objective at the hard-coded FR-Morbias coordinates
+  (0,9500,1500) / (0,-8400,512) ("audit fallback"). `faithful_restore.py` (later leg) matches cooked actors to live ones by
+  class + position <= 1.5 uu; the misplaced one does not match, so it imports the real one from T3D as well -> TWO spawners
+  and/or TWO delivery points in the built map (FR-andAction `_faithful.txt`: `t3d actors=8 by_class={... 'UTBlitzDeliveryPoint_C':
+  1, 'UTBlitzFlagSpawner_C': 1 ...}`; `_snap.txt`: `floor-snap UTBlitzFlagSpawner_C (UTRedFlagBase) Z 1500 -> 2952`).
+  **Table (status files + mapsrc `map.json`, both hosts; every source has exactly 1 spawner + 1 delivery point except FR-CYA,
+  whose author placed 2 delivery points; no source has a UTRedFlagBase/UTBlueFlagBase/UTCTFFlagBase CLASS):**
+  fallback on BOTH (22; built 2 spawners + 2 delivery points): 8-Ball-v02, AlphainSpain, Basilica-v2, Blackstone-UC,
+  Blackstone-stock, CanyonWIP4, Canyon_MMT, Cheops, Cheops-v01, Crescendo, D-Day-v3 (latest class census shows 1+1: verify),
+  Diesel, District-CUP, District-v5, Downtown-v01, EternalCave-V5, FaceClassic-v04, Fallen-v13, Fallen-v14, Flux_UT4 (no pak
+  yet), Foundry-WIP6 (no pak yet), andAction. Fallback on the SPAWNER only (2; built 2 spawners + 1 delivery): Avast, City.
+  No fallback, 1+1 built, at the source transform (26 on node3 + Fortress-V5, FudgeFactory on node2): Aquarium, Ashes01,
+  Aycombohon, BrokenStreet, CWLv9d, CYA (2 delivery = as authored), CastleRush, CastleTest03, CaveAssault, CelticCavesV14,
+  Ceres, Chill_V2, ChocolateFactory, Chopse, ChurchAttackA3, Cliffhanger, Coastal, Decimatus-Beta005W, Diofra, DormantCoast,
+  Double_Loh_Heaven, Emberstorm, FFwip7, Farage, Forever-Beta003, citadel. So FR-Chopse and FR-BrokenStreet do NOT have the
+  fallback/duplicate (the tester's note was wrong for those two); their causes are separate (below, open).
+  **Finding 2 (04:00Z; OBSERVED in the client; this CORRECTS the working assumption): the duplicate objectives are NOT why
+  bots do not capture on FR-andAction.** Game source (`UTFlagRunGameState::CacheGameObjective`, `UTFlagRunGame::
+  GameObjectiveInitialized`, `UTAsymCTFSquadAI::Initialize`): the game state keeps ONE `DeliveryPoint` and ONE `FlagSpawner`
+  (the last objective of each class that initialises); squads take `Objective = GS->DeliveryPoint`, `Flag =
+  GS->FlagSpawner->GetCarriedObject()`. A capture is the delivery point's own capsule overlap (`UTCTFFlagBase::OnOverlapBegin`:
+  carrier's flag team != base team, base's own flag home/none, no ECC_Pawn line-trace hit between pawn and capsule), so EITHER
+  delivery point would score. Client run `verify59/scoring/fr/aa-ev1` (03:46Z, no overlap): `UTFlagRunGameState.DeliveryPoint =
+  UTBlueFlagBase_0` (class UTBlitzDeliveryPoint_C, the T3D-imported REAL one at (0,-1750,300)), `.FlagSpawner = UTRedFlagBase_0`
+  (real, (-7,7513,250)); all 4 `UTAsymCTFSquadAI.Objective = UTBlueFlagBase_0`, `.Flag` = the real spawner's flag; team 0 / 1.
+  The misplaced pair (`UTBlitzFlagSpawner_C_1`, `UTBlitzDeliveryPoint_C_1`) is ignored by the game on this map (its flag sits
+  Home for ever). The client's "two sets" are both Blitz classes: the T3D import keeps the author's NAMES (UTRedFlagBase_N).
+  Which pair wins on another map depends on actor order: not checked per map, so the duplicate is still a defect to remove.
+  Run `aa-car1` (03:50Z, 270 s, no overlap; carrier tracked every 10 s): the carrier bot's `GoalString` is
+  "Lost, wander randomly..." (7 of 14 carrier samples) or an enemy goal (Hunt / Charge / RangedAttack); it only leaves the flag
+  base when chasing an enemy (closest 1014 uu from the delivery point, then killed). I.e. the bot has NO ROUTE to the
+  objective. Next: same sampling on stock FR-Fort, then why pathing to the delivery point fails (path nodes / nav / doors).
+  **Finding 3 (04:30Z; OBSERVED): on FR-andAction NO bot can path anywhere - it is a navigation-data failure, not an
+  objective or door failure.** Runs under node2 `verify59/scoring/fr/` (tools `verify59/scoring/tools/`: `frx.sh` = the
+  tester's fr2.sh + XPRE/XEACH/PERIOD/XARGS hooks, `carrier.py`, `goals.py`, `navgraph.py`, `navreach.py`), none overlapped:
+  (a) `goals.py` on `aa-car1` vs stock `fort-car1`: all 6 andAction bots, BOTH teams, sit in "Lost, wander randomly..."
+  (48 of ~150 goal samples) and otherwise only enemy-driven goals (Hunt, Ranged Attack, Hunt down enemy flag carrier); there
+  is not ONE path-driven goal (no "Head to enemy base with flag", "Attack enemy base", "Get inventory ...", "Go to defense
+  point"), which make up most of FR-Fort's goals (Fort: 3 captures in 130 s in the same run).
+  (b) the saved UT path graph is sound: `navgraph.py`/`navreach.py` on `getall UTPathNode Paths/POIs/Polys` (`aa-nav1`,
+  `fort-nav1`): andAction 101 nodes / 631 links, spawner node -> delivery node REACHABLE (walk + UTReachSpec_Team through the
+  red team doors, link size r92 h108), same structure as Fort (672 nodes; also only reachable through team-door links).
+  `UTReachSpec_Team.Arbiter` is set on all 21 team links (`aa-nav3`); door state (`aa-door1/2`: bIsLocked True -> False on
+  flag pickup, bWillOpenOnFlagPickup True, MyTeam Red/Blue) behaves exactly as Fort's doors (`fort-door2`).
+  (c) at run time andAction's path nodes hold NO pickup as a point of interest (POI classes: rally point 1, spawner 1,
+  delivery 1, team doors 4; the map has 18 pickups), Fort's hold all of its pickups. Pickups register themselves at BeginPlay
+  (`AUTRecastNavMesh::AddToNavigation`: nearest nav poly -> `PolyToNode`); the bases/doors/rally were stored by the editor
+  build. So every run-time "which node am I on" lookup fails on andAction, which is also what FindBestPath needs first.
+  RecastNavMesh settings are identical on both maps (`aa-nav4`/`fort-nav4`: Static, TileSizeUU 1000, agent 46x138, ...).
+  **Hypothesis under test (ONE change): the nav mesh the path nodes refer to is not the one in the pak.** In the convert the
+  ticking-editor nav build (`nav_editor_build.py`, `_naved.txt` 14:45Z) is followed by 9 more editor legs that load and SAVE
+  the map (snap 14:46, qa, cqa, liqmat2, blitzgates, faithful_lights, reloc2, rebakeprep, the lighting bake 15:01, bspprobe),
+  and rebake.sh keeps the convert's nav ("already built by the convert (nav_complete) -- kept"). Experiment queued at the
+  front of node3 slot 2 (04:27Z, waits for the FR-Coastal reconvert): `takeover/scoring/job_navlast.sh FR-andAction` =
+  backups (`takeover/scoring/backup/FR-andAction/`: pak, ready record, rebake status, nav status, .umap, BuiltData) then
+  `FINISH_NAV=1 FINISH_NOQ=1 finish_map2.sh FR-andAction nav,closure,cook,pak` (nav build as the LAST editor step, nothing
+  else changed; the duplicate objectives stay in). Then the same bot match: PASS = path-driven goals + captures > 0.
+  **Objective-leg fix (written, unit-tested, NOT committed/installed until the nav cause is settled):** `blitz_objectives.py`
+  (lookup by class from `ClassPath`/`Type`; match live actors to the source within 1.5 uu) + `fix_blitz_bases.py` (keep
+  restored actors at the source transform, spawn missing ones there, remove objective actors at no source position, no
+  fallback coordinates; `OBJECTIVE-CHECK OK spawner=1 delivery=1 from=source` / `OBJECTIVE-CHECK FAIL <why>` and no `done`).
+  Open: result of the nav-last experiment, BrokenStreet spawn, Chopse, objective-leg proof, gate.
+- **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
+  rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
+  whose class name contains PlayerStart/Pickup/Weapon/Ammo/Health/Armor/Powerup/FlagBase/FlagSpawner, minus 120
+  (`MAPPORT_KILLZ_MARGIN`), overwriting the `fix_out_of_world.py` value (lowest geometry - 1000). Reason it exists: a pawn
+  that drops through a collision seam must reach the kill plane and respawn instead of wedging under the map. It read
+  neither the source's KillZ nor any volume. **New rule** (`killz_rule.py`, pure Python, `python3 test_killz_rule.py`):
+  (1) the source's own KillZ when the dump's WorldSettings export carries a `KillZ` property (the dump holds only
+  non-default properties; engine default is -1048575, `WorldSettings.cpp:116`, UTWorldSettings does not change it; observed:
+  45 of 59 dumps carry one, lowest -20000, none carries the default); (2) otherwise floor - margin as before, lowered to
+  (lowest bottom of UTWaterVolume / UTPainVolume / PainCausingVolume / PhysicsVolume, from the dump hulls with rotation and
+  from the live volumes) - margin (`MAPPORT_KILLZ_LIQUID_MARGIN`, default = the margin). KillZVolume and UTGameVolume do not
+  move it. `MAPPORT_KILLZ_DRYRUN=1` = report, no save; `MAPPORT_KILLZ_IGNORE_SOURCE=1` = skip (1).
+  **Sizing (offline, `tools/batch59/killz_size.py`, files read 03:05Z; rows = maps with `_killz.txt` AND dump on that host):**
+  recorded KillZ above the bottom of at least one liquid/pain volume: **node3 10 of 27**: FR-AlphainSpain (KillZ 50, bottom
+  -730, new -250 = source), FR-Avast (30, -300, new -420), FR-CanyonWIP4 (-1220, -2000, new -2120), FR-Canyon_MMT (-183,
+  -1186, new -5000 = source), FR-CastleRush (-420, -600, new -720), FR-CelticCavesV14 (1442, -1154, new 600 = source),
+  FR-Ceres (-2820, -4900, new -5020), FR-ChocolateFactory (-625, -877, new -10000 = source), FR-Coastal (-545, -2500, new
+  -2620), FR-D-Day-v3 (430, -2634, new -1000 = source); **node2 6 of 22**: FR-CWLv9d (-552, -8490, new -8050 = source),
+  FR-Decimatus-Beta005W (-1570, -3750, new -10000 = source), FR-DormantCoast (-8, -2377, new -2497), FR-EternalCave-V5
+  (-1810, -17450, new -20000 = source), FR-Forever-Beta003 (130, -300, new -500 = source), FR-citadel (-45, -270, new -1000 =
+  source). In FR-AlphainSpain, FR-CelticCavesV14 (2 volumes), FR-D-Day-v3 and FR-CWLv9d the SOURCE KillZ is itself above a
+  volume bottom: kept, as in the source (the leg prints a NOTE). **Side effect of "source wins":** 27 further maps (node3
+  12, node2 15) have a source KillZ and no affected volume; their KillZ moves DOWN to the source value (e.g. FR-FaceClassic-v04
+  -72 -> -8000, FR-Cliffhanger 4040 -> -201, FR-andAction 178 -> -1000): faithful, but the fall-through net is as deep as the
+  author's. In no map is the source KillZ above the old computed one. Unchanged: FR-Aquarium, Ashes01, BrokenStreet,
+  ChurchAttackA3, Farage. Not sized: maps without `_killz.txt` (mapsrc builds CTF-*/DM-*, maps not yet converted).
+  **To apply:** `install_legs.sh <host> <commit> killz_rule.py auto_killz.py` (module first), then the leg must RUN on each
+  built map (a rebake does not run it; a re-convert does, or the leg alone + closure/cook/pak). **Proof:** offline test on
+  the recorded inputs (FR-Ceres -2820 -> -5020, FR-CastleRush -420 -> -720, FR-Aquarium / FR-BrokenStreet unchanged,
+  FR-Canyon_MMT -> source -5000, FR-DormantCoast -8 -> -2497); editor dry run of FR-Ceres queued at the end of node3
+  `takeover/rerun2.queue` (`takeover/killz/job_killz_dry.sh`, no save): result in `takeover/killz/FR-Ceres_killz_dry.txt`
+  and `timing.txt` (expect `KillZ: -2820.0 -> -5020.0`, `rule=liquid:UTWaterVolume:UTWaterVolume13`, `DRYRUN`).
+- **More hosts (04:20Z 2026-12-25).** (a) nixtop editor-worker test with ONE map: agent worktree `ut4-mc-wt/nixtop`, its own
+  HANDOFF bullet "nixtop editor-worker test"; rootless (no host sudo), 5.9 tree read-only over a Docker NFS volume from
+  node2/node3, one container at 12 GB / no swap / low cpu-shares, health guard on `~/ut4-health/health-YYYYMMDD.log` (abort
+  on memavail < 2 GB, PSI full > a few %, CPU > 95 C); comparison build only (writes no record/claim/hand-off). Never touch,
+  inspect or mention non-UT workloads there. (b) PLANNED, start ONLY after (a) passes and the operator says go: "an extra
+  build host" lent by the user (address NOT in git; ask the coordinator). User's rules: everything under ONE folder in the
+  lender's Downloads dir (`ut4-build/`), nothing anywhere else, no packages/services/timers/system changes; engine + content
+  read-only over NFS from node3/node2; one map per worker at a time, results (outputs, record inputs, hand-off) shipped to
+  node3 immediately and local scratch deleted; a hard folder cap set from the measured per-map need (number to be reported to
+  the coordinator before start); 2-3 workers, each <= 16 GB no swap, low priority; editor image loaded once and `docker rmi`
+  at the end with before/after `docker images`, `du`, `df`; mount preflight + install-script discipline as on node2;
+  clean-up commands written down at start. Reusable scripts for both: `tools/batch59/rootless/` (setup, teardown, per-map
+  wrapper), being written by the nixtop agent. Earlier, for the engine-free stage, the same lent machine was offered and NOT
+  used (the stage had already run on node1).
+- **TOP PRIORITY (03:50Z 2026-12-25): Flag Run scoring fails on converted maps.** Bot matches in the published client
+  (`?Game=FlagRun?BotFill=6?SpectatorOnly=1`, tools node2 `verify59/gamevol/tools/fr.sh`, `fr2.sh`, runs under `gamevol/fr/`):
+  stock FR-Fort 3 captures in 6 min; FR-andAction 0 (2 runs), FR-Chopse 0, FR-BrokenStreet 0 (attackers recycled at spawn).
+  Cause 1, read in `fix_blitz_bases.py`: objective transforms are looked up in the dump by actor NAME ("BlitzFlagSpawner" /
+  "BlitzDeliveryPoint"); in 24 built maps the author's actors have those classes but are named `UTRedFlagBase_N` /
+  `UTBlueFlagBase_N`, so the leg destroys the restored ones as "stale" and places new ones at hard-coded FR-Morbias
+  coordinates (0,9500,1500)/(0,-8400,512) ("audit fallback" in `<Map>_blitzbases.txt`). Maps: 8-Ball-v02, AlphainSpain, Avast
+  (red only), Basilica-v2, Blackstone-UC, Blackstone-stock, CanyonWIP4, Canyon_MMT, Cheops, Cheops-v01, City (red only),
+  Crescendo, D-Day-v3, Diesel, District-CUP, District-v5, Downtown-v01, EternalCave-V5, FaceClassic-v04, Fallen-v13,
+  Fallen-v14, Flux_UT4, Foundry-WIP6, andAction (16 of them ready/published; pulling is the coordinator's decision, pending a
+  human-scoring probe on andAction). Census script: `obj_census.py` in the operator scratchpad. Chopse and BrokenStreet have
+  source-derived positions and still fail: other causes (BrokenStreet hypothesis: KillZ -550 = lowest start -430 - 120 kills
+  attackers before they land; untested). Scoring agent: worktree `ut4-mc-wt/scoring`, its own HANDOFF bullet "Flag Run scoring".
+  **The merged rebuild waits for this** beyond its first proof map (FR-Ashes01, by the `rebuildprep` agent, which also adds
+  the stale-BuiltData refusal to rebake.sh and wires T3D-IMPORT / ACTOR-CHECK / VOLUME-BODIES FAIL into `buildwarn`).
+  Proven and installed so far: first-actor fix (6c5279f), volume bodies (5282295), nav bounds (e6dd59b), relocation save +
+  override guard (node3; node2 install pending), ownership-tested legs. Proven, not installed: none. Unproven: force_collision
+  copies (FR-Coastal run in node3 slot 2), bp-static / Blueprint actors (`bpactors`), PainCausingVolume classes, KillZ rule
+  (cbc2d7a; FR-Ceres dry run first in node3 slot 2 after Coastal), UV guards + CWLv9d cause (`uvguard`), pull check of 7
+  published maps with missing gameplay Blueprints (tester, node2 `verify59/pullcheck/`).
+- **Audit HARD findings hold a map (03:10Z 2026-12-25, d958045).** `batch59_check.sh` reads `recovered/<Map>/<Map>-selfaudit.json`
+  through `work-mapport/audit_hard.py` (node3) and adds every HARD finding ("unhandled actor class X xN" = source actors no
+  leg builds) as a build finding -> pending. Acceptance per map and finding: `claims/<Map>/accepthard`, lines
+  `<Class>: <reason>` (prefix match on the class). Written so far (coordinator-approved / reviewed from source): Aquarium (dev
+  tools), Crescendo (CameraClient), EternalCave-V5 (ambient sound BP), AlphainSpain (TextRender + empty Actor), citadel and
+  CastleTest03 (Matinees drive cameras only), Canyon_MMT (Matinees swing deco signs). NOT acceptable (gameplay): CanyonWIP4's
+  Matinees (one loops a mine cart, one moves a floor hatch + BoxBrush36_1), City's Matinee (Ball, Pain_ball, Pain_laser,
+  actuator groups), jump pads, team doors, rally activation, shields, health zone, bridges, trebuchet spawn. Ready maps this
+  holds at their next check (not force-flipped; they stay published): Aycombohon 60, Chopse 28, City 19, CastleTest03 5,
+  ChocolateFactory 6, Diofra 2, Ceres 1. The bp-actor agent (worktree `bpactors`) is fixing the cause.
+  Not wired yet: the audit's `collision` FAIL (23 maps) and the static gate suite's HELD (33 of 47: G4 17, G5 16, G8 21, G7 9,
+  G1/G2 on Aycombohon and CYA) - to be calibrated against the client (~3 maps per gate) after the Flag Run scoring test.
+  The check loop was restarted for this (start it only with `batch59check/start_check.sh`); the checker installs with
+  `INSTALL_DEST=/mnt/nvme/ut4/mapport/batch59check tools/batch59/install_legs.sh node2 <commit> batch59_check.sh`.
+- **auto_killz (cbc2d7a, NOT installed; goes in with the merged rebuild after the FR-Ceres dry run queued in node3 slot 2).**
+  Source KillZ wins when authored (coordinator: keep, also where the author's KillZ is above a liquid bottom); otherwise below
+  the lowest liquid/pain volume bottom. 16 built maps affected (list in the killz bullet); a rebake does not run this leg:
+  re-convert, or the leg + closure/cook/pak. Install order: `killz_rule.py auto_killz.py`. Size CTF/DM maps when they come.
+- **Matinee movers (sized 03:25Z 2026-12-25; APPROVED but LOW priority: start only after volume bodies, first actor, bp-static,
+  force_collision copies and KillZ are proven).** 132 sources: 13 maps have a MatineeActor (30); 7 camera-only; 23 on 9 maps
+  drive actors. Loop + play-on-load (7): CanyonWIP4 `MatineeActor3` (mine cart), Canyon_MMT x2 (signs), Flux_UT4
+  `MatineeActor6_4`, Serenity_UT4, SteakIsland x2. Triggered (16): CanyonWIP4 hatch + BlockingVolume, City (6 meshes, 2
+  PainCausingVolumes), Flux_UT4 x4, Morbias_Gothic x3, MoonPatrol, U-Party x6 (one moves a BlockingVolume). All 23 have a Move
+  track; 18 are Move-only on one StaticMeshActor. Route: a LevelSequence authored by the Python API (transform keys from the
+  InterpTrackMove data in map.json, Visibility next; LevelSequenceActor autoplay/loop from `bPlayOnLevelLoad`/`bLooping`).
+  Order: the 7 loop-on-load ones; then check each triggered mover's actors sit at key 0, and give collision/hazard movers left
+  at rest (CanyonWIP4 hatch, City hazard, U-Party) a record note "mover is static". Triggered ones cannot be made faithful
+  from the dump as it is: `level_objects` carries the level blueprint's generated class (variable names, the
+  `..._K2Node_ActorBoundEvent_N_...` event names that say WHICH actor's event exists, `MatineeActor_N_ExecuteUbergraph` refs)
+  but no function objects and no bytecode, so what an event does is not recorded; that would need a dumper change
+  (export UFunction Script) - open item. Sizing script: operator scratchpad `matinee_size.py` (re-run for UTCC when its
+  extraction starts; not sampled now).
+- **PROCESS RULE (02:38Z 2026-12-25, coordinator): one worktree per agent, one install path.** Nobody edits the shared Mac
+  checkout `ut4-map-converter/` any more (two failed builds came from one agent's uncommitted hunk going out in another's commit).
+  Each agent: `git fetch origin; git worktree add /Users/lucaspick/workspace/ut4-mc-wt/<name> -b agent/<name> origin/fidelity-v4`,
+  commits with explicit paths after reading `git diff --cached`, `git pull --rebase origin fidelity-v4`,
+  `git push origin HEAD:fidelity-v4`. A leg reaches a live work dir ONLY through
+  `tools/batch59/install_legs.sh <node3|node2> <commit> <file>...` (commit must be on origin; compile + import checks on the
+  host; rename; one line per file in `<work dir>/install.log`). Unproven code runs from the agent's own `takeover/<dir>/`, not
+  under a live name. **Push rule (user, 04:25Z 12-25): every agent pushes at least hourly and before it stops; nothing stays
+  only in a worktree.** Coherent work goes to `fidelity-v4` (the main line: every agent/* branch head was an ancestor of
+  origin/fidelity-v4 at 04:25Z, so no separate merges are pending); unfinished work goes to the agent's own remote branch as
+  "WIP:" (`git push origin HEAD:refs/heads/agent/<name>`). Unproven code may be on the branch; it must not be installed.
+  Worktrees: `operator`, `bv`, `coll`, `override`, `treerestore`.
+  **Queue order (coordinator):** proofs of the new fixes go before routine rebakes; a map is rebuilt ONCE with all fixes
+  (first-actor, volume bodies, saved relocations, ownership-tested legs). The tree-repair rebakes that had not started were
+  moved unchanged to `rerun.queue.deferred-treerepair` (node3 `takeover/`: Ceres, AlphainSpain, CaveAssault, Canyon_MMT; node2
+  work dir: Diesel, Diofra, Emberstorm, DormantCoast, CYA, Cliffhanger). Rebuild order once fixes are proven: gameplay-volume
+  breakage if confirmed -> missing sun (D-Day-v3, Crescendo, Emberstorm, Decimatus-Beta005W) -> bodiless blocking volumes ->
+  dropped overrides -> tree-repair / material rebakes. Published maps stay up meanwhile.
+  FR-D-Day-v3's first rebuild (02:18Z) is NOT a proof (faithful leg failed on a missing module); run 2 is queued in node3 slot 2.
+- **Blocking volumes, nav bounds, T3D import (02:40Z 2026-12-25; IN PROGRESS, proof not finished; a successor can finish from
+  this entry).** Task: maps with hundreds of blocking volumes take hours and end `nav_incomplete` (FR-Chill_V2, FR-CanyonWIP4).
+  **Corrected premise.** The 1.79 M-triangle merged mesh `SM_FR_Chill_V2_BlockingVols` is NOT in the final map and is not what
+  nav chokes on: `faithful_restore.py` (convert step 12.8) spawns the 913 real BlockingVolume actors from the dump and deletes
+  the mesh actor `COLLISION_BlockingVolumes` (`removed={'merged-bv-mesh': 1}` in `<Map>_faithful.txt`) before nav and Lightmass.
+  **Hull statistics (FR-Chill_V2 dump):** 913 volumes, 1,129 hulls, 11,308 vertices; 670 hulls have 8 vertices (306 plain
+  boxes); two round hulls have 559 and 564 vertices (BlockingVolume_17, _25). Per-volume collision is in the dump
+  (`BodyInstance.CollisionResponses.ResponseArray`): 852 default, 54 BlockAll, 6 IgnoreOnlyPawn, 1 CharacterMesh; the merged
+  mesh ignored it (those 7 blocked pawns in it).
+  **Where the time went.** `hull_faces()` in `rebuild_bv_from_hulls.py` and in `faithful_restore.py` tested every point triple
+  against every point: O(n^4) in pure Python. The two round hulls = 100 of the bvh leg's 130 min and nearly all of its 68,556
+  (overlapping) faces; the same code = 23 of the faithful leg's 26 min. Cost follows hull VERTEX count, not volume count:
+  FR-SteakIsland (21 volumes, one 789-vertex hull, list position 117, not held) would take ~8 h; next FR-Thatcher_003,
+  FR-City, FR-Flux_UT4, FR-Canyon_MMT (minutes). The "1,865 s snap leg" was the nav timeout + a 1 min snap leg.
+  **`hull_geom.py` (committed 3b2e8d4; live on both hosts next to `faithful_restore.py`):** exact integer incremental hull +
+  coplanar merge, old code kept as `hull_faces_brute` (fallback / oracle); `python3 test_hull_geom.py [corpus.json.gz]`. On 2,880
+  hulls of 34 dumps every new face is an old face (the old code only adds overlapping slivers). In the editor on FR-Chill_V2
+  the bvh leg took 95 s (was 7,805 s): 7,075 faces, 41,032 triangles (was 68,556 / 1,792,242).
+  **Switches, both OFF by default (commit ba0fdde, `faithful_restore.py` md5 0800269608ed on node3 AND node2):**
+  `MAPPORT_HULL_FACES=fast` (new extraction; default = old brute force), `MAPPORT_FAITHFUL_KEEP_BVMESH=1` (the merged mesh
+  actor stays; default 0 = removed as before). Nothing else of this work is live under a live name.
+  **Nav finding.** In both maps the Recast build COMPLETES (Chill 464 s, Canyon 178 s; healthy maps 4-14 s), then the editor
+  never reaches tick 30 before the 1800 s timeout: UT builds its path nodes in the first tick after an in-editor build
+  (`AUTRecastNavMesh::Tick -> BuildNodeNetwork + BuildSpecialLinks(MAX)`). The nav volume `NavMeshBounds_Arena`
+  (`build_navmesh.py`) was the union of all StaticMeshActors: ~300,000 uu around a 25,000 uu play area (backdrop rocks with
+  collision). With the AUTHOR's NavMeshBoundsVolume from the dump (cooked brush hull -> box; 123 of 124 sources have one, only
+  FR-Meltup has none) FR-CanyonWIP4: Recast 3.9 s, whole nav leg 129 s, `done - quitting` (node3
+  `takeover/bv/FR-CanyonWIP4_naved.txt`, `_navbounds.txt`). FR-Chill_V2 nav not yet rerun (in `job_chill2.sh`).
+  FR-CanyonWIP4's far objects (Lightmass scene radius 2.3 M) are the author's sky backdrop: `BP_Planet_264` at ~1.9 M uu,
+  `S_EV_FogSheet_012_10` scale 2000, clouds, planet ring, mountains: visual role, nothing deleted.
+  **DEFECT 1: T3D-imported volumes have no collision body in the cooked client.** Evidence (node2 `verify59/bv/`):
+  `bvdrop.sh <run> <Map> <pak> "x y z" ...` teleports the pawn 250 uu above a volume's top face and logs z: FR-Chill_V2
+  (published pak md5 ead0b9a1) falls through 3 of 3 volumes (e.g. top 4600: z 4845 -> 541), FR-Ceres falls through (top 7100
+  -> rests 2210); FR-Ashes01 rests at top + 110 on 3 of 3 (its merged mesh survived only because one volume was missing:
+  `live=58 < cooked=59`). Client console `getall BrushComponent BrushBodySetup` on FR-Ceres: 92 of 99 `= None` (the 7 with a
+  body are volumes other legs spawn from their class). Cause (engine source): nothing on the `MAP IMPORTADD` path calls
+  `UBrushComponent::BuildSimpleBrushCollision`. So every T3D-imported volume (BlockingVolume, UTGameVolume, PostProcessVolume,
+  AudioVolume ...) is bodiless, and where the mesh actor was removed nothing blocks. Mesh removed (`grep -l merged-bv-mesh
+  *_faithful.txt`): node3-built FR-8-Ball-v02, AlphainSpain, Aquarium, Avast, Basilica-v2, Blackstone-UC, Blackstone-stock,
+  CanyonWIP4, Canyon_MMT, CastleTest03, CaveAssault, Ceres, Cheops, Chill_V2, ChocolateFactory, ChurchAttackA3, Coastal,
+  D-Day-v3, District-CUP, andAction; node2-built FR-CWLv9d, CYA, Cheops-v01, Chopse, City, Crescendo, Decimatus-Beta005W,
+  Diesel, Diofra, District-v5, DormantCoast, Double_Loh_Heaven, Downtown-v01, Emberstorm, FFwip7, Fallen-v13, Fallen-v14,
+  citadel (+ anything built since). Mesh kept: FR-Ashes01, Aycombohon, BrokenStreet, CastleRush, CelticCavesV14, Cliffhanger,
+  EternalCave-V5, FaceClassic-v04.
+  **Proposed fix (UNTESTED):** editor console command `REBUILDVOLUMES` (`HandleRebuildVolumesCommand`: BuildSimpleBrushCollision
+  on every AVolume) (a) inside `faithful_restore.py` before its final save, (b) as leg `rebuild_volumes.py` for built maps; keep
+  the merged mesh too (`KEEP_BVMESH=1`) until real volumes are proven to block alone; `rebuild_bv_from_hulls.py` leaves out
+  volumes whose recorded response lets pawns through and re-spawns the mesh actor when it is missing.
+  **DEFECT 2: the first actor of every faithful T3D import is dropped.** The T3D starts `Begin Map` without a name;
+  `ULevelFactory::FactoryCreateText` takes the first `Name=` in the text (the first ACTOR's), renames the map package to it
+  and skips that many characters, cutting into the first `Begin Actor` line. Seen live: FR-Chill_V2 respawn of 913 volumes
+  came back `live=912`, missing the first one (BlockingVolDefBridge1). Census (`takeover/bv` / scratch `firstlost.py`: first
+  actor of `<Map>-faithful-lights.t3d` absent from `<Map>-faithful.json`): node3 17 of 26, node2 13 of 19. Dropped actor per
+  map: DirectionalLight in FR-CaveAssault (DirectionalLight_0), FR-D-Day-v3 (DirectionalLight2_0), FR-Crescendo
+  (DirectionalLight_0), FR-Decimatus-Beta005W (DirectionalLight_1), FR-Emberstorm (DirectionalLight2_9); BlockingVolume in
+  FR-Ashes01 (BlockingVolume10_7), FR-CelticCavesV14 (BlockingVolume10_3); BoxReflectionCapture in FR-8-Ball-v02, Cheops,
+  Cheops-v01, Chill_V2, District-CUP, District-v5, Downtown-v01, FaceClassic-v04, Fallen-v13, Fallen-v14, andAction, citadel;
+  AmbientSound in FR-Aquarium, City, EternalCave-V5; BP_TeamDeco_LightDetail in FR-Aycombohon, Ceres, Cliffhanger;
+  BP_FloorLight_BT in FR-CanyonWIP4, Canyon_MMT, Diofra; LightningAmmoPickup2_428 in FR-ChocolateFactory; Actor2_5 in
+  FR-AlphainSpain. **Proposed one-line fix (UNTESTED):** `"Begin Map Name=MapportFaithfulT3D\n   Begin Level\n"` in
+  `faithful_restore.py`; a later faithful run (rebake step `lights`) then re-spawns the missing actor.
+  **Queued in node3's rerun slot (behind other agents' rebakes); logs in `work-mapport/takeover/bv/`, one line per step in
+  `timing.txt`:**
+  `job_chill2.sh` (FR-Chill_V2, private copies of the legs in `takeover/bv/`): `faithful2` (named T3D map: expect `blocking
+  volumes cooked(with hulls)=913 live=913` in `FR-Chill_V2_faithful2.txt` = defect 2 fix proven; and `volume collision bodies
+  rebuilt`), `rebuildvols` (`BSBC=<n>` = volumes rebuilt, from the log), `bvh2` (expect `left out: 7 volumes ...` and `actor
+  COLLISION_BlockingVolumes was missing: spawned`), `navbounds` (`NAV-BOUNDS source volumes=5`), `naved` (`quit=1` = nav
+  complete; `FR-Chill_V2_naved.txt` has `t=` seconds and `path_nodes=` to compare with the source's 471), `cqa` (before:
+  `QA-COLLISION: FAIL ... stairs_fail=3 ... reach_fail=4/548`: must not get worse), `probe`. A `CHECK FAILED` line names a
+  failed expectation; the job continues.
+  `job_canyon2.sh` (FR-CanyonWIP4): `rebuild_volumes.py`, then `finish_map2.sh FR-CanyonWIP4 nav,closure,cook,pak`
+  (`FINISH_NAV=1`), mesh actor NOT put back: the client drop test on the new pak (`bvdrop.sh`, volume tops from the dump) and
+  `getall BrushComponent BrushBodySetup` tell whether real volumes block on their own (= defect 1 fix proven).
+  **Staged, not installed, not committed:** this Mac
+  `/private/tmp/claude-501/-Users-lucaspick-workspace-itpick/c9a343d4-3b7d-4005-98d5-b6f65c345678/scratchpad/final/`
+  (`faithful_restore.py` = HEAD + named T3D map + REBUILDVOLUMES; `rebuild_bv_from_hulls.py`; `build_navmesh.py`
+  (`MAPPORT_NAV_BOUNDS=auto|arena`: source volumes, else fit to game actors, else arena); `nav_editor_build.py` (`t=` and
+  path-node lines); `rebuild_volumes.py`; `rebake.sh` (nav bounds before the nav build; one-time repair with `prep` or step
+  `volumes`: rebuild_volumes + mesh put back, markers `<Map>_rebuildvols.txt` / `<Map>_bvheal.txt`)), `scratchpad/mine/
+  bv_respawn.py` (deletes restored BlockingVolumes so faithful re-imports them); the same legs as run on node3 are in
+  `work-mapport/takeover/bv/`. The scratchpad can vanish: node3 `takeover/bv/*.py` are the durable copies of the legs
+  (old-HEAD based: re-apply onto the current files; `rebake.sh` is only in the scratchpad: its two additions are described here).
+  **Backups:** node3 `work-mapport/takeover/bv/backup/FR-Chill_V2/` and `.../FR-CanyonWIP4/` (umap, built data, pak, record,
+  rebake status, nav status; Chill also the old 1.8 M mesh asset and `-faithful.json`). FR-Chill_V2's map currently has 912
+  BlockingVolumes with the new 133-face brushes and no mesh actor; FR-CanyonWIP4's has the source nav bounds and a built nav
+  (umap saved, pak not yet rebuilt).
+  **Remaining steps, in order:** (1) read `timing.txt` after both jobs; (2) node2: `bash verify59/bv/bvdrop.sh <run>
+  FR-CanyonWIP4 <new pak> "x y z"...` + the `getall` check; (3) when each piece is proven, TELL THE COORDINATOR BEFORE
+  installing under live names (other queued rebakes and node2 workers pick them up); install by rename with `python3 -m
+  py_compile` first, module before importer, both hosts consistently; flip the two defaults; (4) queue `FINISH_ID=3
+  FINISH_NAV=1 bash work-mapport/oracle/cal/finish_map2.sh FR-Chill_V2 prep,bake,nav,closure,cook,pak`; record leg seconds
+  (bvh 7,805 -> 95), nav result, Lightmass seconds (before 3,103), collision QA, pak size (before 281 M), check verdict, drop
+  test on the new pak (must rest at top + 110; IgnoreOnlyPawn volume BlockingVolume646 at 875 1175 top 2370 must NOT hold);
+  (5) commit the staged files + tools (`bvdrop.sh`, `firstlost.py`, `bv_respawn.py`), write the final entry; (6) do not
+  release the seven held maps, do not touch FR-Fallen-v13/-v14; report. Open decisions (coordinator): hold or keep published
+  maps with bodiless volumes; order of the repair across built maps; re-run list for defect 2 (rebake with `lights`).
+  **Incidents:** FR-Farage failed 02:09Z (`No module named hull_geom`: an uncommitted hunk of this work in the shared checkout
+  went into commit 4701605 and was installed without the module; module installed 02:21Z, map requeued); FR-D-Day-v3's
+  faithful leg 02:18Z hit the same (its owner must rerun it); node3's `faithful_restore.py` was the older version for ~1 min
+  around 02:21Z and syntax-broken on both hosts 02:32:11-19Z (no leg log shows it).
+  **SUCCESSOR STATE (worktree `ut4-mc-wt/bv`, branch `agent/bv`; updated 03:27Z 12-25; supersedes "Proposed fix" and
+  "Remaining steps" above).** Unproven legs and jobs: node3 `work-mapport/takeover/bv2/` (`timing.txt` = one line per step,
+  backups `bv2/backup/<Map>/`); client tests: node2 `/mnt/nvme/ut4/mapport/verify59/bv2/` (`drop.sh <run> <Map> <pak> [vp]`
+  = drop test behind a lock + idle gate, `results.txt`, `out_<run>.detail`; `gvrun.sh` = the gameplay-volume probe of
+  `verify59/gamevol/tools/gv.sh` behind the same gate). The old queue lines `job_chill2.sh` / `job_canyon2.sh` were replaced
+  (saved in `bv2/rerun.queue.replaced`): do not run them, and never `job_chill.sh`.
+  *Defect 2 (first actor): PROVEN, installed.* Cause (EditorFactories.cpp ~839, `ULevelFactory::FactoryCreateText`): after
+  an unnamed `Begin Map` the factory reads the first `Name=` (the first actor's), renames the map package to it and skips
+  `5 + len(name)` characters, which cuts the first `Begin Actor` line exactly when that name has >= 18 characters (every
+  kept first actor in the census has <= 17: LightSource, DirectionalLight2, AmbientSound2_8). Fix = `Begin Map
+  Name=MapportFaithfulT3D` (commit 6c5279f). Proof: FR-CaveAssault lights run twice (`bv2/job_cave.sh`): sun
+  DirectionalLight_0 back, record 293 -> 294 actors, `ACTOR-CHECK OK source=295 true_class=294 by_rule=1 missing=0`; check
+  verdict before WARN dark max/mean 0.53/0.27, after WARN 0.46/0.23 (02:58Z and 03:08Z, pak rebuilt both times; still
+  pending, the remaining dark share is not the sun). FR-Chill_V2: `blocking volumes cooked(with hulls)=913 live=913`.
+  New status lines of the leg: `T3D-IMPORT OK|FAIL written=N missing=K save=..[: names]` (every actor written into the T3D
+  is in the map as its class) and `ACTOR-CHECK OK|INFO|FAIL source=N true_class=N stand_in=N by_rule=N missing=K
+  lost_in_import=K[: names]` (FAIL = the import lost an actor; INFO = actors the leg could not write, e.g. FR-Chill_V2's 20
+  blueprint actors of unresolved classes). `rebake.sh` prints both into the rebake status (commit ca10dc5, NOT installed).
+  Not wired into the `PREP-CHECK FAIL|BAKE-CHECK FAIL` grep of the workers / finish scripts yet.
+  `imported: ... (save=False)` on an ALREADY BAKED map is not this fix and not a lost save (full log
+  `bv2/FR-Chill_V2_faithful3_full.log`): the .umap is written, then `<Map>_BuiltData` refuses to save ("does not have any of
+  the provided object flags ... would cause data loss", RF_Standalone gone after the import's package rename); the old
+  BuiltData stays on disk until the next bake. Seen on every faithful run over a baked map (Chill 02:10Z with the unnamed
+  T3D too). Open: nobody has checked whether a lights rerun WITHOUT a following bake ships stale built data.
+  *Maps that lost an actor (census `tools/batch59/t3d_lost_census.py <work dir>`; each needs a rebake from step `lights`
+  with the installed leg, then a bake):* node3-built: FR-8-Ball-v02 (BoxReflectionCapture_2), FR-AlphainSpain (Actor2_5,
+  Actor_1: class Actor, shortfall 2, check separately), FR-Aquarium (AmbientSound A_Water_Shallow02_16), FR-Ashes01
+  (BlockingVolume10_7), FR-Aycombohon (BP_TeamDeco_LightDetail10), FR-CanyonWIP4 (BP_FloorLight_BT_02_2026), FR-Canyon_MMT
+  (BP_FloorLight_BT_4), FR-CelticCavesV14 (BlockingVolume10_3), FR-Ceres (BP_TeamDeco_LightDetail23_1088), FR-Cheops
+  (BoxReflectionCapture_0), FR-ChocolateFactory (LightningAmmoPickup2_428), FR-D-Day-v3 (sun DirectionalLight2_0),
+  FR-District-CUP (BoxReflectionCapture_2), FR-FaceClassic-v04 (BoxReflectionCapture_2), FR-andAction
+  (BoxReflectionCapture2); done: FR-CaveAssault, FR-Chill_V2 (its BoxReflectionCapture3 too, bake queued). node2-built:
+  FR-Cheops-v01 (BoxReflectionCapture_0), FR-City (AmbientSound A_Elevator_Stone_Loop02_Cue_2), FR-Cliffhanger
+  (BP_TeamDeco_LightDetail_310), FR-Crescendo (sun DirectionalLight_0), FR-Decimatus-Beta005W (sun DirectionalLight_1),
+  FR-Diofra (BP_FloorLight_BT_10), FR-District-v5 (BoxReflectionCapture_2), FR-Downtown-v01 (BoxReflectionCapture_2),
+  FR-Emberstorm (sun DirectionalLight2_9), FR-EternalCave-V5 (AmbientSound0_AmbientSound), FR-Fallen-v13 / -v14
+  (BoxReflectionCapture2_5), FR-citadel (BoxReflectionCapture3). No loss (first name <= 17 chars): node3 Avast,
+  Basilica-v2, Blackstone-UC, Blackstone-stock, BrokenStreet, CastleRush, CastleTest03, ChurchAttackA3, Coastal; node2
+  CWLv9d, CYA, Chopse, Diesel, DormantCoast, Double_Loh_Heaven, FFwip7, Forever-Beta003. Maps built after 03:26Z use the fix.
+  *Defect 1 (bodiless volumes): PROVEN for BlockingVolume, legs installed, not yet applied to the built maps.* Cause
+  (EditorObject.cpp ~903): the T3D object import prepares brushes but excludes volumes (`IsChildOf<ABrush>() &&
+  !IsChildOf<AVolume>()` before `csgPrepMovingBrush`), so no imported volume of ANY class gets a body. `rebuild_volumes.py`
+  (+ `bv_tops.py`, commit 4b80288) runs `REBUILDVOLUMES` and MEASURES: overlap probe under sampled flat top faces of the
+  dump's pawn-blocking BlockingVolumes, before / after / after save + reload: `VOLUME-BODIES OK|FAIL mode=.. samples=N
+  before=a after_rebuildvolumes=b after_reload=c`. FR-Chill_V2 03:20Z: before=0 of 60, after REBUILDVOLUMES 60 of 60, after
+  reload 60 of 60 (the command alone is enough; `MAP REBUILD` is only the leg's fallback and was not needed; my reading of
+  the source that the brush models have no BSP nodes was wrong). FR-CanyonWIP4 (both commands ran at 02:55Z because of a
+  probe bug, then nav,closure,cook,pak; NO merged mesh): client drop test old pak de588842 `BV-DROP FAIL held=0 fell=4`,
+  rebuilt pak 5c1367de `BV-DROP OK held=4 fell=0` (rest at top + 110), nav `nav_complete` (was nav_incomplete); queued for
+  the normal check 03:23Z. `REBUILDVOLUMES` covers every AVolume class (UTGameVolume, pain, water, kill, audio,
+  post-process); the gameplay-volume agent found UTGameVolume / TriggerVolume bodiless the same way: probe of a UTGameVolume
+  on the Canyon paks = `verify59/gamevol/digest_bv-canyon-old.txt` / `-new.txt` (`lastGameVol` must be set on the new pak).
+  How a built map gets repaired: `rebake.sh` step `volumes` (explicit only, commit ca10dc5, NOT installed, not yet run in
+  place), or directly `MAPPORT_STATUS=.. run_editor.sh work-mapport/rebuild_volumes.py` then `closure,cook,pak`. New
+  conversions: `faithful_restore.py` has the same command behind `MAPPORT_FAITHFUL_REBUILDVOLUMES=1` (commit d16a167, gated
+  OFF: one run of the leg with it + a probe is still owed, then flip the default in its own commit). The merged mesh
+  (`MAPPORT_FAITHFUL_KEEP_BVMESH`, `rebuild_bv_from_hulls.py` respawn) is not needed and was not touched; the
+  predecessor's staged `rebuild_bv_from_hulls.py` changes (pawn_passes, respawn) are NOT committed.
+  *Client check:* `batch59_bvdrop.sh` + the hunk in `batch59_check.sh` (commit 5282295; NOT installed: the check loop's dir
+  node2 `/mnt/nvme/ut4/mapport/batch59check/` is outside `install_legs.sh`; it needs `batch59_check.sh`,
+  `batch59_bvdrop.sh`, `bv_tops.py` there and a loop restart). One line `BV-DROP OK|FAIL|UNKNOWN samples=n held=a fell=b
+  unknown=c`; FAIL becomes a build finding (record pending) unless `claims/<Map>/acceptbvdrop`. Validated by hand: FR-Ceres
+  published pak FAIL (2 of 4 fell; the other 2 rest on geometry at the same height), FR-Ashes01 OK 4 of 4, Canyon as above.
+  Limit: a volume top that coincides with a floor mesh passes either way. It does not sample a game volume yet.
+  *Installed (install.log, both hosts, 03:26Z, commit 5282295):* `bv_tops.py`, `rebuild_volumes.py`, `faithful_restore.py`.
+  *Running / queued (node3 slot 1):* `bv2/job_chill4.sh` (FR-Chill_V2: nav bounds from the 5 source volumes, nav build,
+  collision QA, then prep,bake,closure,cook,pak; record pending with a hold note, NOT in the check queue). When it ends:
+  read `timing.txt` (navbounds / naved quit=1 / cqa vs before `stairs_fail=3 reach_fail=4/548` / finish), run on node2
+  `bash drop.sh chill_new FR-Chill_V2 <new pak> <viewpoints>` (samples `FR-Chill_V2-bvtops.json`; expect held 4 of 4;
+  the IgnoreOnlyPawn volume BlockingVolume646 at 875 1175 top 2370 must NOT hold), then `: > batch59/checkq/FR-Chill_V2` on
+  node3. If it fails: restore from `takeover/bv/backup/FR-Chill_V2/`.
+  *03:40Z additions.* UTGameVolume proof on the Canyon paks (gv.sh at BoxBrush281, 2695 17475 954): old pak
+  `capsulePhysVol=DefaultPhysicsVolume lastGameVol=None`, rebuilt pak `capsulePhysVol=BoxBrush281_0 lastGameVol=BoxBrush281_0`
+  (`verify59/gamevol/digest_bv-canyon-old.txt` / `-new.txt`). FR-CanyonWIP4 check 03:25Z: PASS, 0 missing, 0 unbuilt (the
+  body rebuild did not invalidate lighting), pending only for the audit HARD MatineeActor finding. FR-Chill_V2: `NAV-BOUNDS
+  source volumes=5` (player starts inside 18/20), nav build `quit=1` in 178 s (was nav_incomplete after 1800 s), collision
+  QA unchanged (`stairs_fail=3 reach_fail=4/548`), bake running since 03:30Z. Nav legs committed (e6dd59b) and INSTALLED on
+  both hosts 03:29Z (`build_navmesh.py`, `nav_editor_build.py`; default `MAPPORT_NAV_BOUNDS=auto`).
+  Stale built data question: no job script in the repo or in node3 `takeover/` / `oracle/cal/` runs step `lights` without
+  `bake` (only `oracle/cal/go_reloc.sh` names `lights`, with the full step list; `bv2/job_cave.sh` and the Chill jobs run a
+  bake after their faithful run). The risk exists only for a hand-typed `lights,...,cook,pak` without `bake`.
+  **Coordinator's order 03:45Z, FIRST for the next agent (A-C below come before (a)-(e); not started by me except the
+  survey):** A. rule "every rebuild ends with a real bake after any level change": make `rebake.sh` refuse (FAIL line,
+  non-zero) a step list with a level-changing step (`lights`, `volumes`, `prep`, relocation, matfix) and no `bake` before
+  cook/pak unless an override env is set. Survey done 03:47Z from the status files (`=== [n/7]` headers of every
+  `<Map>_rebake.status` ending `REBAKE OK`): 0 of 53 on node3 and 0 of 21 on node2 have a lights/prep header without
+  `[3/7] LIGHTING` in their last successful run. NOT covered by that survey: legs run outside `rebake.sh` before a
+  `nav/closure,cook,pak` finish: my FR-CanyonWIP4 proof (rebuild_volumes, then `nav,closure,cook,pak`, no bake; its check
+  says unbuilt=0), `mat_upgrade*.sh` + finish jobs, `go_ppv.sh` (cook,pak after a PPV edit): read those scripts.
+  B. `rebake.sh` = ca10dc5 + A, with the volume-body step running whenever the faithful restore ran (i.e. inside `lights`)
+  and never for a plain `prep,...` list; hold path: `T3D-IMPORT FAIL|ACTOR-CHECK FAIL|VOLUME-BODIES FAIL` into
+  `claims/<Map>/buildwarn` through ONE shared pattern in the 5 places (batch59_worker.sh, batch59_remote_lib.sh,
+  tools/batch59/finish_map2.sh, finish_map_remote.sh, reconvert_map.sh; node3's live finish script is
+  `oracle/cal/finish_map3.sh`), ALL matching lines, not `tail -1`; say which loops need a restart. C. announce commit +
+  tests to the coordinator, wait for "go", then give two exact one-line queue commands per host (rebake from `lights`;
+  re-convert) with the pak/record backup as in `rerun.queue.deferred-treerepair`. Do not queue maps yourself.
+  **Then (coordinator's earlier list, NOT started by me):** (a) PainCausingVolume, plain PhysicsVolume, UTKillZVolume
+  are created by no leg (`PHYS` skip set in `faithful_restore.py`, absent from `reconstruct_volumes.py`'s class list): add
+  them where the working classes are made, own commit, proof on FR-Cheops (2 PainCausingVolumes, dps 5; boxes + probe in
+  node2 `verify59/gamevol/`); source counts Aycombohon 22, CWLv9d 25, Decimatus-Beta005W 5, Cheops 2, Cheops-v01 2, Chopse
+  2, City 2, Canyon_MMT 1. (b) client check: one UTGameVolume sample when the map has any (`getall UTCharacter
+  LastGameVolume` after a BugItGo into the box, as gv.sh does) next to the drop samples in `batch59_bvdrop.sh`. (c) hold
+  path: the checker holds a map on anything in `claims/<Map>/buildwarn`, which the workers / finish scripts fill from
+  `PREP-CHECK FAIL|BAKE-CHECK FAIL` lines of the rebake status: extend that grep (the 5 places: `grep -rn "PREP-CHECK
+  FAIL" tools/batch59 *.sh`) to `T3D-IMPORT FAIL|ACTOR-CHECK FAIL|VOLUME-BODIES FAIL`; the lights step's two lines are
+  already printed into the status by ca10dc5 (`rebake.sh`, not installed), the convert path (`convert_map.sh` step 12.8,
+  status `<Map>_faithful.txt`) prints nothing into a status the grep reads. (d) `rebake.sh` ca10dc5 is NOT installed: its
+  additions are one `say` line after the lights step and the step `volumes`, which runs ONLY when `volumes` is named in
+  `MAPPORT_REBAKE_STEPS` (never with `prep`, never by default); tell the coordinator before installing, after one run in
+  place. (e) checker files for node2 `batch59check/` (see Client check above). Installs: message the coordinator BEFORE
+  each one (commit + proof line). Do not apply the fixes to other built maps: the coordinator defines one merged rebuild.
+  *Still open after that:* (1) done (e6dd59b); (2) flip `MAPPORT_HULL_FACES` to fast in its own
+  commit once Chill passes (its faithful run with `fast` took 388 s, bvh leg not needed any more); (3) prove + flip
+  `MAPPORT_FAITHFUL_REBUILDVOLUMES`; (4) coordinator: order of the `volumes` repair over the built maps (every map with a
+  T3D-imported volume, i.e. all faithful maps, not only the "mesh removed" list) and of the `lights` reruns above;
+  (5) asked by the gameplay-volume agent, not started: PainCausingVolume / plain PhysicsVolume / UTKillZVolume are created
+  by no leg (FR-Cheops: 2 PainCausingVolumes in the source, none in the client).
+- **Override guard / existence-check set: installed on node2, node3 all-maps run still queued (04:00Z, hand-over).**
+  node2 `work-mapport/` got, through `install_legs.sh node2 74a898a ...` at 03:58Z (lines in node2 `install.log`, who
+  `override-agent`): apply_heal_plan, bsp_collision, door_panel_collfix, fix_liquid_material, fix_out_of_world,
+  import_baked_collision, import_gameplay, import_landscape, import_map, import_map2, import_recovered, import_textures,
+  matfix_apply, rebuild_bsp_textured, reconstruct_bp_gadgets, reconstruct_bp_static, verify_visible, relocate_maplocal
+  (each was the pre-change copy, hash-checked first; ue_compat, faithful_restore, matfix_usage, mesh_normals_inplace,
+  rebake_prep were already at the branch head). `override_check.py` f8cc644 is in both hosts' work dirs.
+  NOT installed on node2: `collision_localize.py` (branch head has another agent's newer changes; node2 runs the pre-change
+  copy with one bare `does_asset_exist`) and `rebuild_bv_from_hulls.py` (c1c22c8). New node2 builds now bind overrides on
+  `/Game/maps` materials and save relocated copies; maps node2 built before 03:58Z need the guard.
+  **Still queued, mine: node3 `takeover/rerun2.queue`:** `takeover/realparent/override_all.sh ... <31 node3-built maps>`
+  (report-only, worker id 4, 6 maps per editor session, uses `takeover/realparent/override_check.py` = f8cc644). Output:
+  `takeover/realparent/ovr_all.out` (ends with `OVERRIDE-ALL done: N maps`), table
+  `takeover/realparent/ovr_all/override_check.tsv`, per-map detail `ovr_all/<Map>.txt`, editor logs `ovr_all/session*.log`.
+  TSV columns as written by 9b49e3e (check the header comment of the installed file, f8cc644 may have added columns): map,
+  slots, ok, dropped, dropped under /Game/[Mm]aps, dropped other, replaced by our legs, which legs, unknown, unrecovered,
+  no_actor, no_slot, top names. **Reading it:** `dropped under /Game/[Mm]aps > 0` = overrides lost at import or by the
+  unsaved relocated copies -> the map goes on the RE-CONVERT list (rule in the next entry); `dropped other > 0` or
+  `unknown > 0` = not explained yet, look at the `  dropped N x <path> [other] (e.g. <actor>)` lines in `<Map>.txt`;
+  `no_actor` large = the matching did not find the component (f8cc644 reworked that; compare with node2's older table).
+  **FR-Ceres class (open):** the first run showed 5 drops on stock in-tree materials (G_Invisible x4,
+  M_Shell_PaintedMetal_LongCrate x1). Take `ovr_all/FR-Ceres.txt` from this run: if those lines are gone, they were stacked
+  copies of one mesh at one spot (fixed in f9d8134 / f8cc644) and the class is closed; if they remain, grep the named
+  example actors in `work-mapport/FR-Ceres_*.txt` (vismesh, liquid, matfixusage, reloc) for the leg that touched the slot;
+  an override now at `/Game/RecoveredMaps/MatFix/FR-Ceres/<same name>` is matfix_usage and already counts as ok. Until that
+  is answered the guard stays report-only.
+  **To do after that (not started):** wire the guard as a build finding: run `override_check.py` after the import and after
+  the rebake, write its `OVERRIDE-CHECK ...` line into `<Map>_rebake.status`, set `MAPPORT_OVERRIDE_CHECK_FAIL=1`, and extend
+  the `PREP-CHECK FAIL|BAKE-CHECK FAIL` grep with `OVERRIDE-CHECK FAIL` in `batch59_worker.sh`, `batch59_remote_lib.sh`,
+  `tools/batch59/finish_map2.sh` (+ node3's `oracle/cal/finish_map2.sh`) and `finish_map_remote.sh`; then run the guard
+  over the maps node2 built before 03:58Z and node3 built before 01:52Z that are not in a table yet.
+- **Rebuild prep: bake guard, volume step, hold path (worktree `ut4-mc-wt/rebuildprep`, branch `agent/rebuildprep`; 03:55Z
+  12-25; successor of the blocking-volume entry above, items A-C of the coordinator's order).** Commits 5ea6e37 (A),
+  1bb3d67 (B), ed6848e (hold path); `rebake.sh` now also carries cd3eb9f (UV-regression check) and d2d8cda (bp actors in
+  the lights step, active only once `restore_bp_actors.py` is in the work dir).
+  *A, no stale built data:* `rebake.sh` refuses, before anything runs, a step list with `lights` / `volumes` / `prep`
+  and `cook` or `pak` but no `bake`: `BAKE-CHECK FAIL stale built data: steps <list> change the level without a bake`,
+  `REBAKE INCOMPLETE rc=14`, exit 14 (the status is truncated first, so a worker that only reads the status sees no
+  LIGHTING/COOK/PAK OK). Across runs: `<work>/<Map>_needsbake` is written when one of those steps starts and removed at
+  `LIGHTING OK`; a later `cook`/`pak` without `bake` is refused while it exists. `MAPPORT_ALLOW_NOBAKE=1` overrides both.
+  `nav` is NOT counted as level-changing (it runs after the bake by design and adds no lights or actors). NOT covered:
+  editor legs run outside `rebake.sh` before a `nav,closure,cook,pak` / `cook,pak` finish (node3 `oracle/cal/go_ppv.sh`,
+  `go_bsp.sh`, `go_ashes.sh`, `go8.sh`, `takeover/bv*/job_canyon*.sh`). Audit 03:45Z (status file = last run, it is
+  truncated at every start): node3 57 files, 52 end `REBAKE OK`, 0 with a level step and cook/pak without `LIGHTING OK`;
+  node2 23 files, 22 OK, 0 stale. Not OK at that time: Chill_V2 / Coastal / Foundry-WIP6 / Fortress-V5 (running), and
+  CTF-EyeofRa58 / FR-Fort5 (hand-written statuses "author built data kept", steps 5-7 only). Step lists named in job
+  scripts and queues on both hosts: only `prep,bake[,nav],closure,cook,pak`, `lights,prep,bake,nav,closure,cook,pak`,
+  `bake,cook,pak`, `nav,closure,cook,pak`, `closure,cook,pak`, `cook,pak`: none changes the level without a bake.
+  *B, volume step:* `faithful_restore.py` does NOT rebuild bodies by default (`MAPPORT_FAITHFUL_REBUILDVOLUMES` gate still
+  off), so `rebake.sh` runs `rebuild_volumes.py` after every lights step (and for the explicit step `volumes`); a plain
+  `prep,...` list gets no extra leg. `VOLUME-BODIES OK|INFO|FAIL` goes into the status; FAIL (also "the leg did not
+  finish") is a finding, not an rc (the old rc 9 made finish scripts drop the record while the pak was already rebuilt).
+  A fresh build runs the default steps (`lights,...`), so it gets the volume step too. T3D-IMPORT / ACTOR-CHECK are one
+  status line each.
+  *Hold path:* `buildwarn_lines.sh <status>...` (lives in the WORK DIR, called as `$MAPPORT_WORK/buildwarn_lines.sh`) is
+  the one pattern: regex `[A-Z0-9-]+-CHECK FAIL|T3D-IMPORT FAIL|VOLUME-BODIES FAIL` (unanchored, `grep -aE`), all
+  matching lines of the last run (what follows the previous `REBAKE OK|INCOMPLETE` line if a file holds several),
+  leading blanks stripped, duplicates dropped, joined with `; `, cut at 600 (`BUILDWARN_MAX`). A leg that wants to hold a
+  map prints `<NAME>-CHECK FAIL ...` into the rebake status. Callers: `batch59_worker.sh`, `batch59_remote_lib.sh`
+  (`finish_map_remote.sh` and `batch59_worker_remote.sh` go through it), `finish_map2.sh`, `reconvert_map.sh`; a helper
+  that cannot run writes `BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run` (holds the map). `rebake.sh` without the
+  lights step repeats the convert's `<Map>_faithful.txt` T3D-IMPORT / ACTOR-CHECK lines in its status when that file is
+  newer than `<Map>_faithful_lights.txt` (a fresh convert whose rebake skips `lights`). NOT changed: `batch59_check.sh`
+  cuts buildwarn at 300 characters (line 74); private copies with the old grep: node3
+  `takeover/realparent/job_rebuild*.sh`, `takeover/fcoll/reconvert_map.sh`, `oracle/cal/finish_map3.sh` / `finish_map.sh`.
+  Unit test: 57 + 23 real status files give no finding (same as the old grep); a real status with 4 synthetic FAIL
+  lines appended gives all 4 joined; a file with an earlier run's FAIL before a `REBAKE OK` line does not report it.
+- **Lost material overrides: re-convert, not rebake (03:10Z).** Proof map FR-D-Day-v3, rebuilt in full with the new legs
+  (node3 slot 2, 02:57Z): import-time relocation `repointed override=26` and `relocated=5 created=4 not_saved=0` (the old
+  build: `override=0`, because `import_map2.apply_overrides` skipped every override whose material `does_asset_exist`
+  called absent, without a line), guard `OVERRIDE-CHECK OK dropped=0 unknown=0 ok=314 replaced_by=fix_liquid_material:glass:3`
+  (before: dropped=26), both `bk*_Emissive_Blue_Inst5` cooked as `/Game/RecoveredMaps/MatFix/...`, client PASS 0 missing,
+  0 unbuilt, dark 0.00/0.00, 0 default-material lines, UV 2/6 unchanged; the fortress towers have their lights. (That run's
+  convert-phase faithful restore failed on a missing `hull_geom` module, an install accident; the rebake's restore ran. The
+  map is re-converted again anyway for its missing sun, the T3D first-actor finding.)
+  **Rule:** the rebake's relocation (after `lights`) only sees the actors faithful_restore re-creates (12 of 26 on D-Day).
+  A map that lost overrides on `/Game/[Mm]aps` materials at import needs a RE-CONVERT with the new legs.
+  **Re-convert list (guard numbers; the coordinator schedules, nothing is queued):** node3: FR-8-Ball-v02 (19 of 58,
+  ready), FR-District-CUP (2 + 2 shown as glass, ready), FR-CanyonWIP4 and FR-Downtown-v02 (from the static audit; guard
+  numbers come with the node3 all-maps run, `takeover/realparent/ovr_all/override_check.tsv`); node2: FR-District-v5 (38 of
+  229, ready), FR-Downtown-v01 (1, ready), FR-Decimatus-Beta005W (1, pending). node2 still runs the OLD legs until the
+  install below, so every map it builds meanwhile can lose such overrides: run the guard on them.
+  **node2 install (to do, through `tools/batch59/install_legs.sh node2 <commit> ...`):** at 03:10Z node2's work dir has
+  the branch-head ue_compat, faithful_restore, matfix_usage, mesh_normals_inplace, rebake_prep (already with
+  `ue.asset_exists`), and the PRE-change copies of the other 19: apply_heal_plan, bsp_collision, collision_localize,
+  door_panel_collfix, fix_liquid_material, fix_out_of_world, import_baked_collision, import_gameplay, import_landscape,
+  import_map, import_map2, import_recovered, import_textures, matfix_apply, rebuild_bsp_textured, reconstruct_bp_gadgets,
+  reconstruct_bp_static, verify_visible, relocate_maplocal. For all but collision_localize the branch head equals my commit
+  (74a898a); collision_localize has newer changes by another agent on top (ask before installing that one).
+  `rebuild_bv_from_hulls.py` got its one line in c1c22c8 (not installed anywhere; the blocking-volume owner installs it).
+- **Existence checks, relocation save gap, override guard (02:10Z; work in progress, state for whoever continues).**
+  **Rule: never call `does_asset_exist` in a leg; use `ue.asset_exists(path)`** (`ue_compat.py`). Probe on both hosts
+  (`takeover/realparent/probe3.txt`; node2 `work-mapport/realparent/probe3.txt`): for an on-disk asset under `/Game/maps/...`
+  (the tree has `Content/Maps` AND `Content/maps`) `does_asset_exist` is False, and stays False after
+  `scan_paths_synchronous(force)` of those folders; it turns True only once the asset is loaded. `asset_exists` = registry,
+  then (once per session) `ue.scan_map_folders()` (the case-colliding top folders + the map-local folders from
+  `MAPPORT_JSON` / `MAPPORT_OUTPKG`), a registry lookup by package, then the file on disk (every folder spelling) plus a load.
+  42 calls replaced in 24 files (commits 6abf3bc, 4701605, 74a898a). **One line still to commit by the blocking-volume
+  agent:** `rebuild_bv_from_hulls.py` line ~175 `if ue.assets.does_asset_exist(FULL):` -> `if ue.asset_exists(FULL):` (it is
+  in the shared working tree mixed with that agent's edits). One-off scripts (probe*, save_*, test_*, horus_meshfix,
+  *masterchief*, fix_summary_shot2, revert_and_fix_doors) were left alone.
+  **Relocation save gap (fixed, 74a898a):** `duplicate_asset` does not write the file (probe: `file_on_disk=False` until
+  `save_asset`), and `relocate_maplocal.matfix_copy` saved a copy only when it repointed something inside it. The map was
+  saved pointing at packages that were never on disk and lost those overrides at its next load, silently ("0 missing").
+  Now every copy is saved and checked on disk: `FAIL not saved <pkg>`, summary `relocated=N created=N not_saved=N`.
+  **`WARN-MAT-NOTSHIPPED` (verify_visible) is NOT a defect line:** it means "the material on this component is not in the pak
+  listing yet" (2562 such lines on 30 maps, almost all for recovered materials that do ship). Do not read it as a lost override.
+  **Override guard `override_check.py` (read-only leg, report-only so far):** compares the dump's `OverrideMaterials` per
+  StaticMeshActor with the final map; classes ok / `replaced_by=<leg>:N` (fix_liquid_material:glass, :liquid,
+  verify_visible:rebuilt, :tan) / dropped (with `maps=` sub-count; stock glass on a non-glass material counts as dropped)
+  / unknown / unrecovered / no_actor / no_slot. Line: `OVERRIDE-CHECK OK|INFO|FAIL dropped=N (K materials, maps=M)
+  unknown=U ok=.. replaced_by=.. unrecovered=.. no_actor=.. no_slot=.. : names`. One map: `MAPPORT_OUTPKG` + `MAPPORT_JSON`;
+  many: `MAPPORT_OVERRIDE_MAPS=A,B MAPPORT_OVERRIDE_OUT=<dir>` (runner `takeover/realparent/override_all.sh <base> <id>
+  <out dir> <script> <maps...>`, 6 maps per editor session). `MAPPORT_OVERRIDE_CHECK_FAIL=1` makes dropped+unknown a FAIL.
+  NOT wired into the build yet: to do = run it after import and after rebake, print its line into `<Map>_rebake.status`,
+  and extend the `PREP-CHECK FAIL|BAKE-CHECK FAIL` grep to `OVERRIDE-CHECK FAIL` in `batch59_worker.sh`,
+  `batch59_remote_lib.sh`, `tools/batch59/finish_map2.sh` (and node3's `oracle/cal/finish_map2.sh` copy),
+  `finish_map_remote.sh`. Keep it INFO until (a) the `no_actor` class is classified (another agent owns the MATCHING code in
+  that file: FR-Cliffhanger 47 of 72, FR-DormantCoast 202 of 1178) and (b) FR-Ceres' 5 drops on stock in-tree materials
+  (G_Invisible x4, M_Shell_PaintedMetal_LongCrate x1) are explained; the stacked-copies rule (any same-mesh component at the
+  spot carrying the material = ok) was added for that and its rerun is part of the node3 all-maps run.
+  **Results so far (report-only).** node2, all 17 maps (TSV node2 `work-mapport/realparent/ovr_all/override_check.tsv`):
+  FR-District-v5 dropped 38 of 229 (posters under /Game/maps, most now stock glass), FR-Downtown-v01 1, FR-Decimatus-Beta005W 1,
+  the other 14 dropped 0, unknown 0 everywhere. node3 first pass (older rule set): FR-D-Day-v3 26 of 317 (the fortress
+  lights `bk*_Emissive_Blue_Inst5`), FR-8-Ball-v02 19 of 58 (pool balls, skybox), FR-District-CUP 2 (+2 posters as glass),
+  FR-Ceres 5 (the unexplained class).
+  **Installed:** node3 `work-mapport/`: ue_compat + 23 legs incl. the relocation fix since 01:52Z (previous copies in
+  `takeover/realparent/legs_before/`: restore from there if a leg fails on `ue.asset_exists`). node2: only the additive
+  ue_compat cbd2678; the legs + relocation fix go there after FR-D-Day-v3 passes (py_compile the host copies).
+  **Running / queued (mine):** node3 slot 2 (`takeover/rerun2.queue`, worker id 4): `takeover/realparent/job_rebuild.sh
+  FR-D-Day-v3` = the worker's full build + post steps + override check, output `takeover/realparent/rebuild_FR-D-Day-v3.out`,
+  started 01:56Z (its relocation already logged `repointed override=26`, `not_saved=0`); then `override_all.sh` over the 31
+  node3-built maps -> `takeover/realparent/ovr_all/`. Backups of D-Day before the rebuild:
+  `takeover/realparent/backup/FR-D-Day-v3/before_rebuild/`. Expected proof: PASS, 0 missing, `OVERRIDE-CHECK` dropped 0 for
+  the three /Game/maps materials, the emissive instances in the pak. No other map is queued: the coordinator merges the
+  rebuild lists. Open question the D-Day result answers: on the first build the rebake's relocation repointed only 12 of 25
+  emissive overrides (the actors faithful_restore re-creates), so a rebake from `lights` probably does not rebind what was
+  lost at import, and affected maps need a re-convert.
+  **Dumper improvement (open list, not now):** emit static switch / component mask values for MaterialInstanceConstants
+  (0 of 1394 instances carry them, 388 have a static permutation).
+- **Recovered material instances sit on their REAL parent (01:10Z, `import_recovered.py`, on by default; installed on
+  node3 and node2 at c3ea2d0).** A map-own MaterialInstanceConstant that is missing from the tree was rebuilt as a generic
+  stand-in even when its parent is a stock material in the tree (FR-City: background buildings = instances of the stock
+  `Building_01_Mat`, rebuilt as M_RecoveredPBR with the mask texture as colour). Now `make_instance` creates the instance on
+  the recorded parent (`Properties.Parent.ObjectPath`; `UnrealTournament/Content/X.0` and `/Game/X` forms) and applies
+  `ScalarParameterValues`, `VectorParameterValues`, `TextureParameterValues` by name (only names the parent exposes; a
+  texture recorded as null or not in the tree leaves the parent's default), flagged `BasePropertyOverrides` (blend mode,
+  two sided, clip value, shading model, dithered LOD) and the physical material. A parent that is itself in the manifest is
+  built first (recursion with a guard). Parent = one of OUR stand-ins (a recovered full Material): the instance is still
+  parented onto that rebuilt asset (coordinator's rule: keep the chain), name-matched parameters only, its own colour
+  texture by role into `BaseColor` (`typed_texture`) and normal into `Normal` when the stand-in has them, the rest counted
+  as `unmapped=N`; exception: a stand-in parent without `BaseColor` (sandstone substitute) under an instance that has its
+  own colour texture falls back to the independent stand-in. Parent not in the tree or no parent: as before.
+  Every instance made here carries the metadata tag `MapportRealParent` (= parent path); `is_our_substitute` accepts a
+  stand-in parent OR that tag, so `MAPPORT_MAT_UPGRADE=1` replaces old stand-ins and reruns idempotently, and a genuine
+  stock asset (no tag, real parent) still logs `mat exists (kept)`. Switches: `MAPPORT_MAT_REALPARENT=0` (whole path off),
+  `MAPPORT_MAT_CHAIN_STANDIN=0` (instances of our stand-ins stay independent stand-ins).
+  Status lines (`<Map>_recovered.txt`): `real-parent instances=True (static switch setter in this editor: True)`,
+  `mat INSTANCE <target> parent=<path> scalars=a/A vectors=b/B textures=c/C overrides=N static_set=N static_skipped=N
+  [static_values_not_in_dump=1] [fonts_skipped=N]`, `mat INSTANCE-ON-STANDIN ... unmapped=N by_role: BaseColor=<tex>`,
+  `mat INSTANCE-FALLBACK <target> parent=<path> <reason> -> stand-in` (followed by the usual `mat PBR/SUBSTITUTE` line).
+  **Counts (census of 124 mapsrc, target not a genuine stock file):** 250 instances reach a stock material (52 maps), 386
+  sit on a recovered full Material (stand-in chain), 2 unresolved, 21 without a parent. The earlier "977 with a stock parent"
+  included 735 that ARE genuine stock assets in the tree (kept, never rebuilt).
+  **Static parameters:** the editor has `MaterialEditingLibrary.set_material_instance_static_switch_parameter_value` and
+  the leg uses it, but NO dump carries `StaticParameters` (0 of 1394; 388 say `bHasStaticPermutationResource`): static
+  switch and component-mask values are not in the cooked property list the dumper reads, so those instances take the
+  parent's defaults (logged `static_values_not_in_dump=1`). Component masks have no Python setter (`static_skipped`). Font
+  parameters (7 in the census) are skipped. Fixing this needs the dumper to emit the static parameter set.
+  **Proof.** FR-ChurchAttackA3 (node3; the only already-built node3 map with such instances: 7 on stock
+  `M_Tut_Environment_Master`, were sandstone substitutes): `INSTANCE 7, kept 9`, second upgrade run rebuilds the same 7 (tag
+  works) and keeps the same 9 stock assets; check unchanged (WARN as before, 0 missing, 0 unbuilt, dark 0.03/0.01,
+  UV wrapping=0 overlapping=24, same single stock M_City_Statue_Master line) but NO visible change: the built map does not
+  reference those 7 (they are not in its cook closure). FR-D-Day-v3 (node3, built by worker 2 with stand-ins, then upgraded):
+  3 instances rebuilt (`bk-ballistic-metal` on stock `MI_Liandri_Floor_Tiling_02_Blue` scalars=13/14, three textures
+  recorded null; two `bk*_Emissive_Blue_Inst5` on stock `M_Emissive_Blue` scalars=1/2 vectors=1/1); check before
+  PASS 0/0 dark 0.00/0.00, 0 default-material lines, UV wrapping=2 overlapping=6; after: identical numbers, `MATFIX-USAGE
+  copied=0`, record ready again with the same automatic note. Visible: the red start room (shots `00-start_red`,
+  `03-UTBlitzFlagSpawner`): walls, steps and floor went from beige sandstone to the Liandri metal tiling the author used.
+  Backups: node3 `work-mapport/takeover/realparent/backup/<Map>/` (pak, record, umap, built data, old stand-in uassets).
+  **Found on the way (open, not mine):** the content tree has both `Content/Maps` and `Content/maps`; for an asset under
+  `/Game/maps/...` `does_asset_exist` is False until the asset is loaded (probe: `takeover/realparent/probe2.txt`). The
+  material leg now checks the file and loads (`in_tree`), but the conversion still logs such materials as `unresolved` and
+  drops the actors' overrides (`WARN-MAT-NOTSHIPPED`, FR-D-Day-v3: the fortress lights with `bk-M_Emissive_Blue_Inst5`, 69
+  references in the source, are not bound in the built map, so the rebuilt emissive instances are not in its pak). Every map
+  with assets under lowercase `/Game/maps/` is affected; fix belongs in the map-import leg's existence check.
+  **Apply to a built map (node3 rerun slot, one line):** `bash work-mapport/takeover/mat_upgrade2.sh <Map> >
+  work-mapport/takeover/mat/<Map>.out 2>&1; grep -q "INSTANCE [1-9]" work-mapport/takeover/mat/<Map>.out && FINISH_ID=3
+  FINISH_NAV=0 bash work-mapport/oracle/cal/finish_map2.sh <Map> prep,bake,closure,cook,pak` (`mat_upgrade2.sh` = repo
+  `tools/batch59/mat_upgrade2.sh`: mat_upgrade.sh plus every MaterialInstanceConstant entry; save pak and record first).
+  node2-built maps: the same two jobs through node2's rerun slot (`work-mapport/rerun/mat_upgrade2.sh`, then
+  `finish_map_remote.sh`). A map whose first `_recovered.txt` already shows `mat INSTANCE` lines needs nothing.
+  **Re-run list, built before the default (real + on-stand-in instances):** node3: FR-District-CUP 2+0 (DONE 01:34Z: two
+  `M_Hologram_2D_BT` instances, PASS 0/0, dark 0.00/0.00, 0 default-material lines, UV 0/0 as before; a hologram sign appears
+  in `04-lineup_Intermission`), FR-Downtown-v02 4+0 (worker 2 was on it at the switch: check its `_recovered.txt`);
+  FR-ChurchAttackA3 and FR-D-Day-v3 are done. node2 (NOT done, needs node2's slot): FR-City 4+14 (the visual reference:
+  Building_Gemini_03 etc.), FR-CWLv9d 1+0, FR-CYA 1+0, FR-Cliffhanger 1+0, FR-Crescendo 1+0, FR-Diofra 1+0,
+  FR-District-v5 2+0, FR-DormantCoast 2+5, FR-Downtown-v01 4+0, and whatever node2 claimed before 01:10Z
+  (FR-Emberstorm 10+0, FR-EternalCave-V5 0+2). All other maps built so far have none.
+  **Not proven in a live map:** the `INSTANCE-ON-STANDIN` branch (no node3-built map has one; first cases: FR-City,
+  FR-DormantCoast on node2, FR-Flux_UT4 7+20, FR-Lucalis 30+130): look at the first such map's sheet, and use
+  `MAPPORT_MAT_CHAIN_STANDIN=0` if a chained instance looks worse than the old independent stand-in.
+  Per map, all 124 sources (real+on-stand-in; unlisted = 0): FR-CWLv9d 1+0, FR-CYA 1+0, FR-ChurchAttackA3 7+0, FR-City 4+14, FR-Cliffhanger 1+0, FR-Crescendo 1+0, FR-D-Day-v3 3+0, FR-Diofra 1+0, FR-District-CUP 2+0, FR-District-v5 2+0, FR-DormantCoast 2+5, FR-Downtown-v01 4+0, FR-Downtown-v02 4+0, FR-Emberstorm 10+0, FR-EternalCave-V5 0+2, FR-Fallen-v13 4+0, FR-Fallen-v14 4+0, FR-Flux_UT4 7+20, FR-Fortress-V5 14+3, FR-Foundry-WIP6 3+0, FR-Garden 2+3, FR-Gardens01 3+4, FR-Gardens02 3+4, FR-Gardens03 3+4, FR-H21-Alpha0007W 2+0, FR-Hill 3+0, FR-HornWood04 5+25, FR-HornWood05 5+25, FR-Invictus-Beta009W 1+0, FR-Kingscoast01 11+10, FR-Lifted01 10+15, FR-LostMemories 8+2, FR-Lucalis 30+130, FR-Mall 2+0, FR-Mars 0+3, FR-MeltDown2025a 15+2, FR-MeltDownpdv2019mai24 23+0, FR-MoonPatrol 0+21, FR-Morbias_Gothic 6+5, FR-Nemphis-V5 4+15, FR-NightCity 4+0, FR-Nova_CUP 3+2, FR-Nova_WIP2 3+4, FR-Oudegracht 2+0, FR-Ozone 5+1, FR-Pits 1+0, FR-Platforms 2+0, FR-Poundhouse01 1+13, FR-Quarry 1+1, FR-RicSim_Bathroom-v01 1+0, FR-Scrapyard 0+11, FR-Serenity_UT4 8+26, FR-Spacecadet_01 1+4, FR-SteakIsland 2+0, FR-TheObservatory 1+5, FR-U-Party 0+7, FR-Villa 4+0.
+- **Stock materials without the usage flag (21:50Z): `matfix_usage.py`, in the prep step of `rebake.sh`** (after
+  `rebake_prep.py`; `MAPPORT_MATFIX_USAGE=0` turns it off; a failure of the leg does not stop the rebake). For every
+  StaticMeshComponent that is lightmapped (mobility Static or lightmap type ForceSurface) or instanced, a used material
+  whose BASE material is not under `/Game/RecoveredMaps/` and lacks `bUsedWithStaticLighting` (instanced:
+  `bUsedWithInstancedStaticMeshes`) is duplicated to `/Game/RecoveredMaps/MatFix/<Map>/<name>` with the flag set (a
+  MaterialInstance chain on top is duplicated and reparented copy to copy) and set as an OVERRIDE on that component; the
+  stock mesh and material are not edited. Copies carry their source in the metadata tag `MatFixUsageSrc` and are reused.
+  Status lines in `<Map>_rebake.status`: `MATFIX-USAGE-MAT <material> lacks <flags>: N component slots -> <copy>` and
+  `MATFIX-USAGE copied=N repointed=M already=A bsp_unfixed=B`; a second run prints `copied=0 repointed=0 already=M`.
+  Proof, DM-GD57_Korbin: 8 Static actors of `SM_Rock_Chunk_rk_6` with `M_Rock_Chunk_RK`; first run `copied=1 repointed=8`,
+  rerun inside the rebake `already=8`; the copy is in the closure, the kept cook and the pak (76 entries, was 74) and in the
+  re-staged hand-off; client `usage1`: 0 default-material lines (was 1), PASS, 0 missing, 0 unbuilt, rock texture on the
+  rocks; record ready again (Linux; its Mac pak is `.stale` until the Mac loop recooks). Previous pak, record, umap and
+  built data: node3 `work-mapport/takeover/usage_backup/DM-GD57_Korbin/`.
+  **Apply to an already built map:** queue `finish_map2.sh <Map> prep,bake,closure,cook,pak` in the rerun slot (plain-stem
+  maps: `FINISH_PLAIN=1 ... finish_map3.sh`); look only: `MAPPORT_MATFIX_USAGE_DRY=1 MAPPORT_OUTPKG=/Game/RecoveredMaps/<Map>
+  MAPPORT_STATUS=<abs txt> bash work-mapport/run_editor.sh $MAPPORT_WORK/matfix_usage.py <abs log>` (writes nothing).
+  **Limits:** BSP surfaces take the same fallback (`ModelRender.cpp`: static lighting + no flag = default material), and
+  the leg can read a ModelComponent's materials but Python has no setter for them: such materials are only reported
+  (`MATFIX-USAGE-BSP ...`, counted in `bsp_unfixed`); none seen so far. A fix would have to rewrite the brush polygons'
+  material and rebuild the BSP. The engine default materials (`/Engine/EngineMaterials/WorldGridMaterial`, `Default*`) are
+  skipped; FR-ChurchAttackA3 was built by a worker minutes before that rule and carries a harmless flagged copy of
+  WorldGridMaterial (9 copies, 190 slots repointed there, including one instance chain). Components made by a
+  Blueprint construction script lose an override when the script reruns (see the next entry).
+- **Ownership rule for in-place mesh edits (02:40Z, commit 429073b; installed on node3 and node2).** Our legs no longer take
+  "not in the base pak list" for "the map's own mesh". `matfix_usage.py` repoints a mesh SLOT only on a mesh this map's
+  convert created (`<Map>-recovered-created.txt`, `<Map>-collfix-created.txt`, its `SM_<Map>_*` BSP / landscape meshes,
+  the `_N` clone of one) that has no import source file; on every other mesh the flagged material copy is a component
+  override (lives in the map, reaches the Windows / Mac cooks through the closure), and a construction-script component
+  on such a mesh is reported (`NOT FIXED ...`, `unfixed=N`): a mesh copy cannot be put into a Blueprint from Python, and
+  the tree mesh is not edited. `mesh_normals_inplace.py` replaces only converter-built meshes: under
+  `/Game/RecoveredMaps/`, or without an import source file (measured: every original of the editor tree checked has an
+  FBX path in its import data, every converter-built mesh of any date has none); an original is skipped and reported.
+  The three node2 meshes edited in place before this (`SM_FlamingTorch`, `SM_VentGenerator`, `linkprimary`) are plain
+  StaticMeshActor users: after the restore they get overrides. 
+  Since 0373432 both legs take the test from `ue_compat.converter_built` (stock package list + import source; d1416c0)
+  instead of their own; `matfix_usage.py` still also requires the mesh to be in THIS map's created lists.
+  **Proven on FR-Crescendo (node2 rerun slot, 02:42Z-03:04Z)** after the tree restore: `MATFIX-USAGE copied=0
+  repointed=12 mesh_slots=0 already=0` (4 torch actors x 3 slots as component overrides; before: `mesh_slots=3` on the
+  tree mesh); the pak (221 entries) carries `MatFix/FR-Crescendo/M_TorchFlame_01`, `M_TorchFlame_01_Inst`,
+  `M_TorchSkin_01`; node2's `Content/RestrictedAssets/Meshes/SM_FlamingTorch.uasset` has sha1 ed3ae6271635 before and
+  after, the snapshot's; client re-check PASS, 0 "missing usage flag" lines, 0 unbuilt, record ready (the one
+  default-material line left is the allowlisted M_City_Statue_Master). Same rebake, author-UV leg with the tree guard:
+  `MESH-UV restored=0 already_ok=3 skipped_tree=5`, `UV-WARNINGS overlapping=6` (was 40). FR-Decimatus-Beta005W and
+  FR-Downtown-v01 were not rebaked (held for a re-convert). Backup of FR-Crescendo's previous pak and record: node3
+  `work-mapport/takeover/usage_backup/own-FR-Crescendo/`.
+  State of this line of work at 03:10Z: nothing queued, nothing running, nothing uncommitted. Not done: the
+  `MATFIX-USAGE-BSP` case (BSP surfaces, report only); a construction-script component on a mesh that is not the
+  map's own (`NOT FIXED`, none seen since the rule); SM_LightStand_01 of FR-City read back with 4 channels / index 3
+  against an authored 5 / 4 after a restore (not explained, see the audit entry).
+- **RESTORE JOB for the next agent (GO from the coordinator, 02:10Z): 89 tree meshes back from the snapshot, then rebakes.**
+  **restore verified 2026-12-25T01:37Z, 48 files node3, 41 files node2** (89 of 89; rebakes follow, see the table below
+  this entry's list when they are done). Every tree file now has the snapshot's sha256; no file was missing or already
+  equal. The three slot-edited node2 meshes (sha256 of the tree file now = snapshot; sha1-12 = column 4):
+  `RestrictedAssets/Meshes/SM_FlamingTorch` 909ffc91e0f69b6088f3078fda84a7073a1b317cd467928b07a0ced816eaeb0d,
+  `RestrictedAssets/Environments/ShellResources/Meshes/Misc/SM_VentGenerator`
+  743bec3bb753bd95b0a9c0b11e55c46e1a6801422bb728354eac09a5c9278eb2,
+  `RestrictedAssets/Weapons/LinkGun/Assets/linkprimary` 9e998eed8a739bb6b3b6082fd0045a7510c73192f5a588296f03b8109d3e0eb5.
+  Evidence: node3 `work-mapport/takeover/usage/restore_hashes.tsv` (host, path, sha256 damaged / snapshot / tree after,
+  snapshot and damaged mtimes; snapshot mtimes are 2026-07-19 to 2026-08-08, damaged ones 2026-12-24 18:16Z to
+  2026-12-25 01:17Z), `survey_n{3,2}_{pre,post}.tsv`, replace logs `restore_n3.log` (node3) and node2
+  `work-mapport/restore/restore_n2.log`. Editor probe after the restore (`uv_audit.py` through both rerun slots,
+  `usage/uv_audit_restored.txt`, node2 `work-mapport/restore/uv_audit_restored.txt`): all 48 node3 meshes and 40 node2
+  meshes went from the authored channel count (written by the leg) back to fewer source channels than authored
+  (`CHANNELS` / `INDEX>=channels`, the normal look of an untouched original); node2's values equal node3's untouched
+  copies. `linkprimary` is not a bundle mesh of the probe: hash only.
+  **Undo:** the damaged files are kept, same relative paths, in node3
+  `work-mapport/takeover/usage/damaged-backup/node3/` (48) and node2
+  `/mnt/nvme/ut4/mapport-w/work-mapport/damaged-backup/node2/` (41); put one back with `cp` to `<file>.restore-tmp`
+  beside the target and `mv`. Scripts used: `usage/restore_survey.sh`, `restore_replace.sh` (node2:
+  `work-mapport/restore/replace_remote.sh`, scp from node3's snapshot to `<name>.uasset.restore-tmp`, hash check, `mv`).
+  What was needed:
+  - **Snapshot (the good state):** node3 `/mnt/nvme/ut4/mapport/stock-content/<path under Content>.uasset`, taken
+    2026-12-24 08:50 local, before the author-UV leg existed; hard-linked to node3's tree, so a tree file with link count 2
+    is untouched. node2 has no snapshot: copy from node3.
+  - **Lists** (repo `tools/batch59/audit/restore_n3.tsv` = 48 files of node3's tree
+    `/mnt/nvme/ut4/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content`, `restore_n2.tsv` = 41 files of
+    node2's tree `/mnt/nvme/ut4/mapport-w/Content`; copies on node3 `work-mapport/takeover/usage/`). Tab-separated columns:
+    1 package (`/Game/X/Y` = `Content/X/Y.uasset`), 2 the map(s) whose UV-leg log wrote it by position, 3 sha1 (first 12
+    hex) of the damaged tree file at audit time, 4 sha1 (12 hex) of the snapshot file, 5 whether a `<name>_N` clone asset
+    exists beside it (leave clones alone: prep re-makes or drops them). The last row of `restore_n2.tsv` is
+    `RestrictedAssets/Weapons/LinkGun/Assets/linkprimary` (FR-Downtown-v01), edited by `matfix_usage.py`, not by the UV
+    leg. The two other slot-edited meshes, `RestrictedAssets/Meshes/SM_FlamingTorch` (FR-Crescendo) and
+    `RestrictedAssets/Environments/ShellResources/Meshes/Misc/SM_VentGenerator` (FR-Decimatus-Beta005W), are already in
+    that list as UV-leg damage. (`dmg_n3.tsv` / `dmg_n2.tsv` there are the raw first versions: `dmg_n3` has 9
+    FR-Emberstorm rows that do not apply to node3 and `dmg_n2` has no snapshot hash; use the `restore_*` files.)
+  - **Replace by rename** on the owning host, while no job is on a map that uses the file: back the damaged file up,
+    `cp <snapshot> <tree file>.new && mv <tree file>.new <tree file>`; after it, sha1 of the tree file = column 4.
+  - **Rebake afterwards** (`prep,bake,closure,cook,pak`): node3 (`finish_map2.sh`, queue `takeover/rerun.queue`)
+    FR-Aquarium, FR-CanyonWIP4, FR-CaveAssault, FR-CelticCavesV14, FR-Ceres, FR-Coastal; node2 (`finish_map_remote.sh`,
+    queue `/mnt/nvme/ut4/mapport-w/work-mapport/rerun.queue`) FR-City, FR-Crescendo, FR-CWLv9d, FR-Decimatus-Beta005W,
+    FR-Diesel, FR-Diofra, FR-DormantCoast, FR-Emberstorm, FR-Downtown-v01. Also for the authored-index defect (no asset
+    to restore, the rebake does it): node3 FR-Canyon_MMT, FR-AlphainSpain. FR-Crescendo, FR-Decimatus-Beta005W and
+    FR-Downtown-v01 need commit 429073b of `matfix_usage.py`, which is installed on node2; write "restore verified" with the three file hashes into this entry when
+    those three originals are back, the owner of that commit waits for it. Other maps built since that merely USE one of
+    the 89 meshes are not listed: grep `work-mapport/*-closure.txt` on each host for the package paths.
+    Expect after a rebake: `MESH-UV ... skipped_uv0_differs=N` (the leg now refuses these meshes) and far fewer
+    `UV-WARNINGS overlapping=`; records go pending and are re-checked, hand-written notes are lost as usual.
+  - **Audit probes** (repo `tools/batch59/audit/`):
+    `uv_posonly.py <work-mapport dir>` (plain python3, no editor): per map, meshes the last UV-leg run restored, how many
+    by position (> 2 % of corners), Lightmass UV warnings in total / on those meshes / on cleanly restored ones.
+    `uv_damage.py <dir with *_meshuv.txt> <mapsrc roots, colon list> <Content dir> <snapshot dir or ->` (plain python3):
+    made the lists.
+    `uv_audit.py` (editor, read-only, loads no map; through the rerun queue): env `MAPPORT_AUDIT_MAPS=a,b,c`,
+    `MAPPORT_AUDIT_ROOTS=<mapsrc-out>[:<mapsrc-src>]`, `MAPPORT_STATUS=<abs txt>`; node3
+    `MAPPORT_WORKER_ID=3 ... bash work-mapport/run_editor.sh <abs uv_audit.py> <abs log>` after the two env files,
+    node2 the same in `/mnt/nvme/ut4/mapport-w` with `export MAPPORT_MEM=16g` and `MAPPORT_WORKER_ID=25` (a node2-built
+    map must be probed on node2: node3's tree does not hold its assets). Output: one `MESH <map> <package>
+    authored(ch idx res) asset(ch idx res) [clone(ch idx res)] ok|FLAGS ...` line per bundle mesh with 2 or more UV
+    channels (ch = UV channels, idx = lightmap coordinate index, res = lightmap resolution; `clone` = the `_N` asset the
+    level's static components use) and one `MAP <map> meshes= ... <FLAG>=n[names]` line. Flags: `INDEX a!=authored b`
+    (the authored-index defect), `INDEX0` (lightmap on UV0: fine when authored is 0 too), `RES`, and `CHANNELS` /
+    `INDEX>=channels`, which are FALSE ALARMS on source assets with an engine-generated lightmap (the count is of source
+    channels) and so also the normal look of a restored original.
+- **Author-UV leg audit (01:50Z, commits 8e22684, aba2409): findings behind the restore job above.**
+  *Idempotence (done).* `mesh_uv_restore.py` was the leg that re-zeroed FR-ChurchAttackA3's meshes at every rebake:
+  measured across that one leg, Elevator / SplineCylForLights / Box_Brush345_StaticMesh / LampStand went from lightmap
+  index 1 to 0 and the first three from 0 % to 100 % zero normals. The source names index 0 for them, prep then
+  unwraps and sets 1, and the leg did not recognise that state (17 meshes went round each time). It now counts such a
+  mesh as done. Two consecutive full rebakes: run 1 `MESH-UV restored=0 already_ok=31`, `ZN-INPLACE meshes=3
+  replaced=3` (repairing what the measurement run had undone), `PREP-CHECK OK`; run 2 `restored=0`, `lightmap UVs
+  generated=0 kept_authored=31`, no ZN-INPLACE leg at all, `PREP-CHECK OK`. Re-check 01:23Z PASS, record ready.
+  *Index 0 is not a bake defect:* it is the state between the two legs; prep sets 1 before Lightmass. Final assets
+  with index 0 exist only where the author's index is 0 and prep never touched the mesh (FR-Aycombohon 15, FR-CYA 6,
+  FR-Ceres 2, FR-BrokenStreet 1).
+  *Defect 1, large: lightmap channels written by position only.* The leg matches corners to the source by position + UV0.
+  Where the tree's asset has another UV0 than the version the map shipped, only the position matched and seam corners got
+  arbitrary UVs: an overlapping lightmap. 79 meshes on 13 maps were written that way and carry 914 of the 1999 Lightmass
+  UV warnings of the 32 maps checked (FR-DormantCoast 515 of 544, FR-CanyonWIP4 115 of 172, FR-Aquarium 90 of 166,
+  FR-City 65, FR-Ceres 37, FR-Coastal 31, FR-Diesel 28, FR-Crescendo 25). Fixed for new work: the leg counts first and
+  leaves such a mesh untouched (`uv-restore SKIPPED <mesh>: n of m corners match the source by position only`,
+  `skipped_uv0_differs=N` in the `MESH-UV` line). NOT repaired: the assets already written stay as they are ("already
+  ok" for the leg). They are shared by every later map on that host. Lists with the maps that wrote them: node3
+  `work-mapport/takeover/usage/dmg_n3.tsv` (48 assets in node3's tree; ignore its FR-Emberstorm rows, that map is
+  node2's) and `dmg_n2.tsv` (40 in node2's tree). All 88 exist, in their state from before the leg, in node3
+  `/mnt/nvme/ut4/mapport/stock-content/` (snapshot of 2026-12-24 08:50 local, hard-linked; node2 has no snapshot, its
+  tree was copied from node3 after the leg was live). Proposed repair, not started (it changes shared tree files under
+  running workers: coordinator to say when): copy each listed `.uasset` from the snapshot over the tree file by rename
+  on the host that owns it, then rebake the maps that use them: node3 FR-Aquarium, FR-CanyonWIP4, FR-CaveAssault,
+  FR-CelticCavesV14, FR-Ceres, FR-Coastal; node2 FR-City, FR-Crescendo, FR-CWLv9d, FR-Decimatus-Beta005W, FR-Diesel,
+  FR-Diofra, FR-DormantCoast, FR-Emberstorm. Other maps built since that use one of these meshes without having written
+  it are not listed: grep their `-closure.txt` for the asset paths.
+  *Defect 2, small: authored lightmap index 2 or more.* Prep's "authored channel kept" test also required the
+  generate-lightmap build flag to be off, which it never is on converter-built meshes; such a mesh fell through to the
+  unwrap, which writes channel 1 (an authored texture channel) and moves the index to 1. 12 meshes: FR-Aquarium 2
+  (SM_ParkFence02_1/_3), FR-Ceres 2, FR-CWLv9d 2, FR-DormantCoast 2, FR-City 2, FR-Canyon_MMT 1 (Cactus_c),
+  FR-AlphainSpain 1. Lighting on them is valid (a generated unwrap); the authored lightmap and UV1 are lost until the
+  next rebake: prep now keeps any index of 1 or more inside the channel count, and the UV leg restores the channels again
+  because the index differs from the source. Neither fix has been run on an affected map yet.
+  *Not a defect:* none of the bundle mesh targets is in the client base pak. But "not in the base pak list" is NOT
+  "the map's own": the list lacks many meshes of the editor tree (SM_Rock_Chunk_rk_6, SM_Fence_01_Post). `matfix_usage.py`
+  (since 1c80fb5) and `mesh_normals_inplace.py` (fb23422) use that test to decide that a mesh asset may be edited. On
+  node2 `matfix_usage.py` has repointed material slots of three editor-tree meshes IN PLACE (see the restore job below);
+  the Linux paks of those maps are fine, the Windows / Mac hand-off does not stage `/Game/RestrictedAssets` packages, so
+  the fix does not reach those cooks. Replaced by the ownership rule (commit 429073b, entry above).
+  Probes (read-only, kept on node3 `work-mapport/takeover/usage/`): `uv_audit.py` (final asset and clone against the
+  bundle JSON; env `MAPPORT_AUDIT_MAPS`, `MAPPORT_AUDIT_ROOTS`; its `CHANNELS` / `INDEX>=channels` flags are false alarms
+  on source assets with an engine-generated lightmap: the count is of source channels), `zn_census.py`, `zn_state.py`.
+- **Zero-normal meshes a component repoint cannot reach (00:40Z, commits fb23422, 91a5341): `mesh_normals_inplace.py`.**
+  `PREP-CHECK FAIL zero_normal_meshes=N` stayed on FR-ChurchAttackA3 (3) and FR-Canyon_MMT (1) although prep had rebuilt
+  each mesh as `<name>_N`. Census (every user of a zero-normal mesh): ChurchAttackA3 `/Game/SplineCylForLights` 152 Static
+  SplineMeshComponents made by `BP_SplineMesh_C`'s construction script, `/Game/Elevator` and `/Game/Box_Brush345_StaticMesh`
+  one `Generic_Lift_C` each (component `Mesh`, Movable, plus a hidden `Top Preview`); Canyon_MMT
+  `/Game/madandy/Meshes/MA_lift_stairs_Mesh` on 2 `Generic_Lift_C`. The Blueprint rebuilds these components with the
+  original mesh on every load, so prep's repoint to `_N` is lost. All four meshes are the map's own. No rebuild of an
+  existing asset gives it normals (measured on scratch copies: build settings, rebuild from its own description,
+  `set_lod_from_static_mesh` into it: all stay 100 % zero, also after save and reload); only a fresh asset does.
+  Fix: prep writes `ZN-LEFT <package>` per mesh still in use; `rebake.sh` then runs `mesh_normals_inplace.py` BEFORE any
+  map is loaded: for a map-own mesh (under `/Game/RecoveredMaps/` or not in `MAPPORT_BASEPAK_LIST`) with a good clone and
+  no simple collision, the original asset is deleted and a duplicate of the clone saved at the original path (the
+  original's material slots and lightmap index / resolution are put back; UV channels come with the clone). It then loads
+  the map, repeats prep's check, and ITS `PREP-CHECK` line is the one in `<Map>_rebake.status` (`ZN-INPLACE <mesh>:
+  replaced ..., zero normals 100% -> 0%`, `ZN-INPLACE meshes=N replaced=M`). Stock meshes are never changed (`ZN-INPLACE
+  skipped ...`, check stays FAIL). `MAPPORT_ZN_INPLACE=0` turns it off. The `_N` clones stay on disk.
+  Proof: FR-Canyon_MMT `PREP-CHECK OK zero_normal_meshes=0` (prep alone on the rerun: the replaced mesh survived save and
+  reload); FR-ChurchAttackA3 `ZN-INPLACE meshes=3 replaced=3`, `PREP-CHECK OK`. Both records lost the build finding:
+  Canyon_MMT pending for darkness only, ChurchAttackA3 pending for the dim-shot WARN only (0 unbuilt, 0 missing).
+  On ChurchAttackA3 the three meshes come back with zero normals at every rebake (a leg before the check rebuilds them
+  from their description, as it does for the meshes prep re-clones every time) and are replaced again: same end state,
+  about one extra minute.
+  **Usage flag for spline meshes:** once the spline meshes really drew the map-local M_BeretGold, the client logged
+  `.../MatFix/FR-ChurchAttackA3/M_BeretGold missing usage flag SplineMeshes`. `matfix_usage.py` now also requires
+  `bUsedWithSplineMeshes` for SplineMeshComponents and adds a missing flag to an existing copy (`copy <path>: usage
+  SplineMeshes added`, `reflagged=N` in the status line). Re-check 00:38Z: 0 "missing usage flag" lines.
+  Shared meshes: a map-own mesh used by two converted maps is replaced once, at its own path, for both; the other map's
+  baked lighting on that mesh is from the old asset until its next rebake. Backups of both maps before this work: node3
+  `work-mapport/takeover/usage_backup/zn-<Map>/` (record, paks, umap, built data, the mesh assets).
+- **`matfix_usage.py` follow-up (22:30Z, commit 1c80fb5): mesh slots of map-owned meshes.** FR-ChurchAttackA3 still logged
+  the stock M_BeretGold after its first build. Dry-run census: 152 Static SplineMeshComponents (`NODE_AddSplineMeshComponent-0`
+  on `BP_SplineMesh_C` actors, mesh `/Game/SplineCylForLights`, material from the mesh slot). The construction script rebuilds
+  them on every load, so the override set in prep was gone in the cook. Rule now: when the mesh is the map's own (under
+  `/Game/RecoveredMaps/`, or a `/Game` mesh that is not in `MAPPORT_BASEPAK_LIST`) and the material comes from its slot, the
+  SLOT is repointed on the mesh asset (`mesh slot <mesh>[i] -> <copy>`, counted as `mesh_slots=`); stock meshes still get
+  component overrides. Status line is now `MATFIX-USAGE copied=N repointed=M mesh_slots=S already=A bsp_unfixed=B [unfixed=U]`.
+  Proof: rebake `copied=0 repointed=0 mesh_slots=1 already=189`; client re-check 22:26Z: 0 "missing usage flag" lines
+  (was 1), 0 unbuilt; what remains is the allowlisted M_City_Statue_Master compile failure and the dim-shot WARN.
+  Still open: a construction-script component on a STOCK mesh cannot be fixed (`NOT FIXED ...`, `unfixed=N`; not seen yet).
+  "Own mesh" is judged against the Linux base list: a mesh the Mac or Windows base ships but Linux does not would keep its
+  stock slot there. A mesh shared by two converted maps ends up pointing at the first map's copy (the second map's closure
+  then ships that copy too). The dry run also prints `CENSUS n x actor class | component class | mobility | ... ` for every
+  user of a flagless stock material, lit or not. Default-material rule (c838fd8): DM-EKPlayground, built 21:50Z with it,
+  shows `copied=1` (M_Metal only); whether that map uses WorldGridMaterial on a mesh at all was not checked.
+- **Ready (13):** CTF-EyeofRa58, DM-GD57_Korbin, FR-Fort5, CTF-Castle (rebuilt from CTF-181353-Version2.umap: probe 8/8 starts,
+  2/2 flag bases, client PASS), FR-Aquarium, FR-Avast, FR-Aycombohon, FR-Blackstone-UC, FR-CastleTest03, FR-Ashes01 (note: sky
+  stand-in), FR-CelticCavesV14 (accept-dark, reviewed), FR-BrokenStreet (note + `acceptwarn`), FR-Basilica-v2 (0 missing:
+  screenshot fix proven).
+- **node3 rule now: 2 build workers + ONE rerun slot.** Every manual job goes through `work-mapport/takeover/rerunq.sh` (running):
+  append one shell command per line to `takeover/rerun.queue`; log `takeover/rerunq.log`; stop with `touch takeover/RERUNQ_STOP`.
+  Draining from before: `go_mass2` (FR-CanyonWIP4), `go_orbital` (DM-OrbitalDebris rebuild, cooking). Worker 8 ends after
+  FR-8-Ball-v02 and FR-andAction.
+- **Queued in the rerun slot:** `fix_usage_matfix.py` (usage flags on /Game/RecoveredMaps/MatFix materials), then
+  `mat_upgrade.sh <Map>` + `finish_map2.sh <Map> prep,bake,closure,cook,pak` for FR-Aquarium, FR-Canyon_MMT, FR-Aycombohon,
+  FR-BrokenStreet, FR-Blackstone-UC, FR-CastleRush, FR-CastleTest03. Each lands in the check queue; expect the default-material
+  count to drop to 0 (FR-CastleTest03 / FR-CastleRush keep M_City_Statue_Master, a compile failure, cause open).
+- **node2 worker:** a sub-agent is setting one up (own base dir `/mnt/nvme/ut4/mapport-w`, own content-tree copy, claims /
+  results / records / check queue on node3 over ssh, `batch59_worker_remote.sh`, 20 GB no swap, 8 cpus, nice). At 19:35Z it
+  was still copying the content tree and had not started a map. It adds its own section to this file when done; if there is
+  none, check node2 for a half-finished `/mnt/nvme/ut4/mapport-w` and running rsync before starting over.
+- **Default-material fallback (new defect class).** Client log "Material X missing usage flag StaticLighting! Default Material
+  will be used in game": the surface draws as the grey grid. `M_RecoveredPBR` (parent of every opaque stand-in) had no usage
+  flag; fixed on it and on the typed masters (`import_recovered.master_usage`), a recook fixes all instances. FR-Ashes01's
+  "speckled" sky was this grid; with the flag its sky is the map's own cloud texture (0 fallbacks). Counts before the fix:
+  Aquarium 8, Canyon_MMT 13, Blackstone-UC 3, and 1 each on Ashes01, Aycombohon, BrokenStreet, CanyonWIP4, CastleTest03,
+  CastleRush, Korbin, Fort5. Not fixed: stock materials an author used on lightmapped meshes (Korbin: M_Rock_Chunk_RK; would
+  need a flagged copy in the map pak; coordinator to decide) and "Failed to compile Material for platform SF_VULKAN_SM5"
+  (M_City_Statue_Master in two map paks; MiddleTerrain in the client base pak).
+- **Checker changes (loop restarted 19:33Z, results kept):** a default-material line makes a map pending with the material
+  names (allowlist `MATERIAL_FALLBACK_OK`: stock sunglasses, materials inside the client's base pak);
+  `claims/<Map>/acceptwarn` accepts a WARN made only of camera-pose warnings (FR-BrokenStreet). The loop only fetches
+  `-Recovered-` paks: plain-stem maps (found sources) are still checked by hand with `STEMX= viewone.sh`.
+- **Hand-written notes are lost on a re-check** (the checker rewrites the record). After the queued rebakes re-check
+  FR-Ashes01 or FR-BrokenStreet, re-add: Ashes01 `--note "known issue: sky is a stand-in (...)"` (text in
+  `claims/FR-Ashes01/note`); BrokenStreet's comes back by itself through `acceptwarn`.
+- **Stale Mac/Windows paks (012ebe7):** `ready_record.py` renames a non-Linux pak older than the current Linux pak to
+  `<pak>.stale` and leaves it out of the record, so `batch59_mac.sh` cooks again; Windows recooks because every rebuild
+  re-stages the hand-off (new STAGED time). Applied to FR-Ashes01; the queued rebakes get it through their record writes.
+- **5.9.1 list: M_City_Statue_Master** (in the paks of FR-CastleTest03, FR-CastleRush): stock material
+  `/Game/RestrictedAssets/Epic/Infiltrator/Env/Infil1_City_Decos/Material/M_City_Statue_Master`, fails to compile at cook for
+  SF_VULKAN_SM5 and SM6: "(Node TextureSample) Texture Sample> Missing input texture" and "(Function
+  ML_Infil1_City_Statue_Bronze) (Node MakeMaterialAttributes) Error on property BaseColor". Every package the material and
+  that function name is on disk in the editor content tree (the function's textures:
+  `.../Env/Infrastructure/Metals/Texture/T_Infil1_City_Statue_Bronze` and `T_Infil1_Metal_Copper_Shiny_N`; the master's:
+  `T_Female_Statue_Naked_AO`, `T_Female_Statue_Naked_N`, `T_Infil1_City_Deco_Planter_Top_M`, engine functions
+  WorldAlignedTexture, CheapContrast, MatLayerBlend_*), so it is not a missing file: a TextureSample gets no texture on 5.9,
+  most likely through a texture-object function input (WorldAlignedTexture). The checker allowlists it and adds a note to the
+  record (coordinator's decision: cosmetic).
+- **5.9.1 list: other stock materials that fail to compile on 5.9** (rule approved by the coordinator: a stock material
+  under RestrictedAssets, not a map folder, that logs "Failed to compile Material ... Default Material will be used" is a
+  NOTE on the record, not a finding; the checker does this by itself (`STOCK_NOCOMPILE` in `batch59_check.sh`); keep this
+  list current): `Epic/Infiltrator/Env/Underground/Infrastructure/Materials/M_Underground_Monitor_Status_Screen`
+  (FR-CanyonWIP4), `Environments/Tuba/Materials/M_TubaWater` (seen in FR-CanyonWIP4's client log),
+  `Environments/Outside/Materials/Ground/MiddleTerrain` (in the client's own base pak, seen on FR-Fort5).
+- **20:35Z:** ready 17 (added FR-Ceres, FR-Cheops, FR-8-Ball-v02 with 0 missing; DM-OrbitalDebris rebuilt in level order and
+  ready again). Typed stand-ins validated: FR-Ashes01 (sky), FR-Aquarium (glass/water; fallbacks 8 -> 0, dark share
+  unchanged), FR-Canyon_MMT (fallbacks 13 -> 0; still pending: dark 0.98/0.57 for its missing sky cubemap, and its rebake's
+  prep reports a zero-normal mesh MA_lift_stairs_Mesh, PREP-CHECK FAIL, new, not looked at). Coordinator: stand-ins are
+  proven, apply everywhere. Remaining in the rerun queue: Aycombohon (running), BrokenStreet, Blackstone-UC, CastleRush,
+  CastleTest03, Korbin probe. FR-CanyonWIP4 re-queued for its check (should be ready with the stock-material note).
+- **Stock materials on BSP surfaces without the usage flag (`bsp_unfixed` in the `MATFIX-USAGE` status line): deferred
+  design from the coordinator, implement at the first real case (count > 0).** Python cannot set ModelComponent materials,
+  but for uncooked-source maps we write the T3D before the BSP is imported: make the flagged map-local copy first, then
+  rewrite the `Texture=` material path of those brush polygons in `<Map>-source.t3d` (dump_to_t3d.py output) to the copy,
+  import, rebuild BSP. Cooked-pak maps have no ModelComponents (their BSP is a mesh shell), so the component rule covers
+  them. Watch each new `MATFIX-USAGE` line: there must be no `WorldGridMaterial` copy any more (path check c838fd8; the
+  one made on FR-ChurchAttackA3 predates it), and check FR-ChurchAttackA3's client result (9 copies, 190 repoints, 156 of
+  them M_BeretGold on bell meshes) when worker 2 finishes it.
+- **01:55Z (12-25) node3 runs ONE batch worker (worker 1) and TWO rerun slots** (coordinator: node3's CPU goes to proofs
+  while fixes are in flight; node2 keeps three workers). Worker 2's loop was ended by PID (613490) mid-map; its build of
+  FR-Downtown-v02 continues and `takeover/post_build.sh FR-Downtown-v02 w2 <build pid> <t0>` (waiter, output
+  `takeover/post_build_FR-Downtown-v02.out`) does the worker's post-build steps when it ends. Slot 1: `takeover/rerun.queue`
+  / `rerunq.sh`, jobs use worker id 3 (tree repair's prep + UV-leg verification on FR-Aquarium, blocking volumes). Slot 2:
+  `takeover/rerun2.queue` / `rerunq2.sh` (pid in `takeover/rerunq2.pid`, log `rerunq2.log`, stop `touch
+  takeover/RERUNQ2_STOP`), jobs use worker id 4 (force_collision CollFix proof first, then the relocation-save probe and
+  FR-D-Day-v3). Proof priority: force_collision, prep/UV on Aquarium, relocation save, blocking volumes. When the proofs
+  are drained, go back to two workers: start worker 2 with the command in "Batch on node3" (it takes the next unclaimed map).
+- **force_collision.py edits tree originals in place** (sets complex-as-simple on stock meshes without simple collision:
+  10 tree packages on node3, 72 on node2). It stays LIVE (walk-through geometry would be worse). A dedicated agent is
+  changing it to set the flag on a `/Game/RecoveredMaps/CollFix/` copy with repointing, proof = one full re-convert of a
+  small ready node3 map; then the tree-repair agent restores those tree files ("category (d)") and re-baselines the guard.
+  The same agent writes `tools/batch59/pak_path_conflicts.py` (package paths present in several map paks with different
+  content: FR-City 40, CanyonWIP4 37, Emberstorm 16, Coastal 11, Aquarium 10 at the audit). No ready map was found with
+  lightmaps baked against an edited mesh that the client serves unedited (edited stock meshes ship inside the map paks;
+  only 2 / 18 of the edited packages are in the base-pak list, both hosts, and those are weapon meshes).
+- **01:46Z (12-25) THE AUTHOR-UV LEG IS DISABLED ON BOTH HOSTS** (`work-mapport/mesh_uv_restore.py` renamed to
+  `mesh_uv_restore.py.disabled-tree-writes`; rebake.sh skips the leg when the file is absent). Reason: it writes lightmap
+  channels into SHARED editor-tree meshes in place, also after fix aba2409 (when UV0 matches). The tree guard caught it on
+  node2 (SM_LightStand_01, FR-City's rebake). After the 89 restored files, node3 still has about 45 and node2 about 113
+  stock-dir meshes that differ from the snapshot `/mnt/nvme/ut4/mapport/stock-content/`. Re-enable ONLY with the ownership
+  test (write converter-built meshes only: no import source file / created by this map's convert; skip and count tree
+  originals), installed under the original name by rename. Standing rule from the coordinator: a change our legs need on
+  a tree asset becomes a map-local copy under /Game/RecoveredMaps/<fix dir>/<Map>/ with repointing, never an in-place
+  edit; the trees stay pristine. The tree-repair agent owns: the stop-gap, the same review of bake prep and of the
+  collision leg behind `<Map>-collision-modified.txt`, restoring the remaining leg-modified stock files, the guard (to run
+  every few minutes until the trees stay clean), re-queueing the HELD rebakes (removed from both rerun queues, saved next
+  to them), and the open question whether ready maps carry lightmaps baked against edited stock meshes that the client's
+  base pak serves unedited.
+- **02:05Z RELOCATION SAVE GAP CONFIRMED; ready maps have silently dropped material overrides.** Probe on both hosts:
+  `duplicate_asset` does not write the file until `save_asset`; `does_asset_exist` is False for on-disk `/Game/maps/...`
+  assets even after a forced registry scan (so the import leg also skips such overrides silently). "0 missing packages"
+  cannot see this. Fixes: `relocate_maplocal.py` saves + verifies every copy, counts `not_saved` (74a898a);
+  `ue.asset_exists()` replaces bare existence checks in 22 legs (4701605); installed on node3 01:52Z (old copies in
+  `takeover/realparent/legs_before/` for rollback), NOT yet on node2. Proof running: FR-D-Day-v3 full rebuild in node3
+  slot 2 (`takeover/realparent/job_rebuild.sh`), expecting `not_saved=0`, the 26 drops gone, PASS, 0 missing.
+  `override_check.py` (report-only, commits ca09b29/03bfb0c; source OverrideMaterials vs final map by mesh + position)
+  found drops on 6 of 6 maps: FR-8-Ball-v02 19 of 58 slots (pool balls, skybox), FR-D-Day-v3 26, FR-District-CUP 2+2,
+  FR-District-v5 2 + ~39 posters showing stock glass, FR-Downtown-v01 4, FR-Ceres 5 on stock materials (G_Invisible x4, a
+  crate: different cause, unexplained; the guard stays INFO until an allowlist "replaced by our leg X" explains it).
+  Coordinator: affected maps STAY published and go to the FRONT of one merged rebuild queue (FR-8-Ball-v02 first); run the
+  guard over every built map on both hosts and send the per-map counts; after D-Day passes install on node2 and make the
+  guard a build finding for new builds. A re-convert supersedes the tree-repair rebake and the material upgrade of the
+  same map: ONE rebuild per map (merge the lists: tree-repair held queues `rerun.queue.held-restore` on both hosts, the
+  material-upgrade list in the real-parent entry, the guard's table). The owning agent has a very long context; if it
+  is gone, its state is in the commits above and in node3 `work-mapport/takeover/realparent/`.
+- **Relocation save gap (earlier note, superseded by the entry above):** `relocate_maplocal.matfix_copy` seems to save a copy only when it
+  repointed something inside it; other copies are reported as relocated but are not on disk, and the map silently drops
+  those overrides (FR-D-Day-v3's fortress lights). `WARN-MAT-NOTSHIPPED` is NOT evidence of anything (it only means "not
+  in the pak listing yet" at that leg). The material-instance agent owns: probe, save fix, per-host audit (reported vs on
+  disk vs referenced), a permanent dropped-override guard (report-only first), and the `ue.asset_exists()` helper
+  replacing bare `does_asset_exist` in 24 legs (done locally, pushed only after the probe).
+- **Blocking volumes:** dedicated agent, proof on FR-Chill_V2; seven maps with >= 200 volumes are held by pre-claims
+  (`claims/<Map>/owner` says "held"); FR-Fallen-v13/-v14 were already building on node2. Incomplete nav now holds a map
+  in the checker (`claims/<Map>/acceptnav` to accept); FR-Chill_V2 and FR-CanyonWIP4 are pending for it.
+- **01:50Z (12-25): ready 42, pending 7 (Canyon_MMT, CaveAssault, Cliffhanger, CYA, Decimatus-Beta005W, DormantCoast,
+  Blackstone test), failed 1 (Blackstone-stock test).** Agents at work (all report to the operator; if they are gone,
+  their HANDOFF entries below/above say where each stood):
+  - **Tree repair** (fresh agent): the author-UV leg damaged 88 shared tree meshes (48 node3, 40 node2); it backs them
+    up, restores them from node3's snapshot `/mnt/nvme/ut4/mapport/stock-content/` by rename, re-probes, writes "restore
+    verified" here, rebakes 15 maps on their build hosts' rerun slots (ready first), and installs a tree-hash guard.
+  - **Ownership fix** (audit agent): its legs must copy a tree asset to `/Game/RecoveredMaps/MatFix/<Map>/` and repoint
+    instead of editing the tree in place; three node2 tree meshes were slot-edited in place (SM_FlamingTorch,
+    SM_VentGenerator, linkprimary) and are restored with the 88.
+  - **Real-parent material instances** (third agent): reported proven on FR-D-Day-v3, default on, installed on both hosts;
+    final report pending. Then: material upgrade + rebake of built maps (after the tree repair's rebakes, to avoid double work).
+- **FR-Chill_V2 (ready; 5 h 16 min build): the blocking-volume leg is the cost.** `rebuild_bv_from_hulls.py` took 7805 s
+  and produced a collision mesh of 1,792,242 triangles from 913 volumes / 1129 hulls / 68556 faces (FR-Ceres: 84 volumes,
+  13,718 triangles); about 100 min passed before its first status line (reading the hulls). Lightmass 3102 s, snap 1865 s,
+  nav 1800 s = timeout (NAV INCOMPLETE on this map), faithful 1568 s all carry that mesh. To do: profile the hull-reading
+  phase; question whether many-sided hull faces need fan triangulation into one giant mesh (coordinator: consider merging
+  hulls or skipping volumes that duplicate BSP/mesh collision; measure first). One map so far.
+- **acceptwarn `dimshots:`** line accepts "mostly black" on named viewpoints only (FR-ChurchAttackA3: start_blue; ready).
+- **22:40Z, next in order (coordinator):** (1) the real-parent instance test finishes on FR-ChurchAttackA3 (sub-agent,
+  rerun slot); (2) then trace the ZERO-NORMAL meshes: FR-ChurchAttackA3 `PREP-CHECK FAIL zero_normal_meshes=3` (since its
+  first build; holds the map, a lighting-class finding; the dim blue-start WARN is accepted) and FR-Canyon_MMT's
+  `MA_lift_stairs_Mesh`. Theory to test first: the components are rebuilt per load by a map-own blueprint construction
+  script (as the 152 spline meshes on FR-ChurchAttackA3 were: `matfix_usage.py` now repoints the MESH SLOT for map-own
+  meshes, commit 1c80fb5), so prep's component repoint to the `_N` rebuilt mesh does not persist. If so, fix at the asset
+  level (replace the mesh asset's data / the blueprint's default mesh), not per component. Evidence first: a dry census of
+  which components use the zero-normal meshes, their class and creation method. (3) FR-Cliffhanger pending WARN 0.64/0.12
+  (node2-built, not looked at). (4) After the real-parent path is proven: default on, install on node2, material upgrade +
+  rebake for built maps (node2-built ones on node2).
+- **22:20Z:** ready 28 (added FR-citadel, DM-EKPlayground with 0 fallbacks after the M_Metal copy, FR-City accept-dark:
+  night map, matches its preview). node2 runs workers 22, 23, 24. Pending: FR-ChurchAttackA3 (one M_BeretGold fallback
+  left despite 156 repoints, with the matfix sub-agent; its dim blue-start WARN is accepted by the coordinator: add
+  `claims/FR-ChurchAttackA3/acceptwarn` with a reviewed reason once the material is fixed, but note acceptwarn only covers
+  pose and checkerboard problems, so that "mostly black (mean luma 15.5, 3% near-black)" shot needs either a hand-written
+  ready record or a small checker extension), FR-Canyon_MMT, FR-CaveAssault, FR-Blackstone (test).
+- **Process rule (coordinator): no `pkill -f` or any pattern kill on these hosts.** Stop only a PID you started and
+  recorded, or an exact container name; workers end through their stop files.
+- **Recovered material INSTANCES lose their real parent (in progress, sub-agent).** `import_recovered.make_material` turns
+  every recovered material into a generic stand-in, also a MaterialInstanceConstant whose stock parent is in the tree and
+  whose parameters are in the mapsrc JSON. 977 of 1394 recovered instances have their parent in the tree (396 sit on a
+  recovered parent, 21 record none). Visible case: FR-City's background buildings (Building_Gemini_03, instance of stock
+  Building_01_Mat) render their colour-mask texture as flat red/green/blue. Fix being built: real parent + recorded
+  scalar/vector/texture parameters + property overrides, switch `MAPPORT_MAT_REALPARENT` (default off until proven on a
+  node3-built map, then on, then installed on node2). FR-City and the other node2-built maps need the upgrade run on node2.
+- **21:50Z:** ready 25 (added FR-andAction 0 missing, FR-ChocolateFactory, FR-Chopse; material rebakes of Blackstone-UC,
+  CastleRush, CastleTest03, AlphainSpain re-checked ready). node2 runs workers 22 and 23 (22 to 26 min per map; third
+  worker allowed by the coordinator once FR-City passes; the node2 sub-agent decides). Worker 8 is finished: node3 = workers
+  1 and 2 + the rerun slot. node3 is slower because it is CPU-bound (6 physical cores; a no-op editor leg is 45 s on both
+  hosts unloaded, 95 s on node3 under three workers; DDC and I/O measured fine).
+- **Orphaned containers:** `run_editor_mainloop.sh` now removes a timed-out container under its per-worker name.
+  `tools/batch59/sweep_stale_containers.sh [--rm] [hours]` lists/removes `ut4-(mapport|rebake|takeover|t3dexp)*` containers
+  older than N hours whose `docker run` client is gone or re-parented to init; `takeover/sweep_loop.sh` runs it hourly with
+  3 h (log `takeover/sweep.log`, stop `touch takeover/SWEEP_STOP`). Removed so far: ut4-rebake-loop-w9 (with the
+  coordinator's permission).
+- **FR-Chill_V2 (worker 1, claimed 19:46Z):** not hung, very slow in the blocking-volume rebuild leg
+  (`rebuild_bv_from_hulls.py`: 913 volumes, 1129 hulls, 68556 faces; other maps 6 to 84 volumes). The leg took 100 min to
+  its first status line (log shows it waiting for static meshes), then the polygon loop. If it is still there after 22:15Z,
+  measure where the time goes before changing anything (coordinator's ideas: merge hulls, skip volumes that duplicate
+  BSP/mesh collision).
+- **21:00Z:** ready 22: added FR-CastleRush and DM-Mik14b (skylight hotfix confirmed: CastleRush 0.63/0.36 -> 0.00, Mik14b
+  0.45/0.17 -> 0.26/0.07, no manual recapture), FR-AlphainSpain (accept-dark, reviewed; its typed-material rebake is queued
+  last in the rerun slot, after which the note may add "stand-ins"), FR-CanyonWIP4, FR-Cheops, FR-Cheops-v01 (node2's first
+  map, 23 min). The hotfix build is exe 56d6281c89f9 (contains RecaptureSky; staged on node2 at 18:39Z, so checks before
+  that time ran without it). FR-CaveAssault 0.53/0.27 and FR-Canyon_MMT 0.98/0.57 are unchanged by the hotfix: pending.
+  `acceptwarn` now also covers "looks like engine checkerboard" (author graybox; FR-CastleRush).
+- **node2 worker is live** (see its own section "Worker on node2"). Coordinator follow-ups given to the sub-agent: mounts
+  re-created idempotently at worker start and before each claim (reboot safety), and a second worker (id 23) after three
+  maps if the check loop's pace holds. Low priority, not done: scratch mounts on NODE3 for the two paths its editor writes
+  into the engine tree (`UnrealTournament/DerivedDataCache/VT` and a `.pyc` under `Engine/Binaries/ThirdParty/Python3`).
+- **DM-EKPlayground:** pending ONLY for the stock Liandri M_Metal usage-flag fallback (map-local copy rule, see the Korbin
+  entry). Lighting is decided: the source has 3 light actors (sun 3.14, sky light 0.1, one static point light 39764 /
+  radius 1719 at (0,350,450)), all in the baked map with the same values; the two start shots (0.56 / 0.79 near-black) are
+  outside that light's radius, and two added viewpoints at the light (`pointlight_1/2`, kind `interior_light`, in
+  `recovered/DM-EKPlayground/viewpoints.json`) render lit (0.12, mean luma 35). Dark as authored; `acceptdark` is in its
+  claim. After the M_Metal fix: `STEMX= viewone.sh ek DM-EKPlayground`, expect 0 "Default Material" lines, then
+  `ready_record.py DM-EKPlayground --mapsrc $PWD/mapsrc-src/DM-EKPlayground --origin uncooked-source --host pick@192.168.69.3
+  --checked linux --accept-dark "<text of claims/DM-EKPlayground/acceptdark>"`. `viewpoints.py` now MERGES: an existing
+  viewpoint whose kind it does not generate (player_start, objective, intro_camera, map_camera, overview are generated;
+  e.g. "interior_light", "manual" are kept) survives a regeneration, placed before the overview. Limit: a map built on
+  node2 has its viewpoints.json generated there and copied over node3's, so hand-add viewpoints on the host that builds it.
+- **The check loop judges with the PUBLISHED client (20:45Z).** Installed with the live installer into
+  `/mnt/nvme/ut4/checker-client` on node2 (`curl -fsSL https://ut4-hub.github.io/ut4-install/install.sh | bash -s -- --line 5.9
+  --nightly --no-maps --dir /mnt/nvme/ut4/checker-client`; the staged client root is its `Linux/` subfolder). Start the loop
+  with `batch59check/start_check.sh` (NOT the old command line): it sets `CLIENT_SYNC_CMD` to that installer line, and the
+  loop reruns it between checks when the last sync is older than `CLIENT_SYNC_S` (3600 s), logging to `client_sync.log` and
+  build changes to `client_sync.history`. Every results.tsv line has a 10th column and every record note names the client
+  (`exe:<12 hex>/manifest:<12 hex>`, sha256 of the executable and of `.installed-manifest.tsv`). At install the nightly exe
+  hash (56d6281c89f9) equalled the one in node2's StagedBuilds, so earlier verdicts were made with the same executable.
+  The installer printed "client-linux-59-nightly has no signed release index - continuing WITHOUT signature verification".
+  `verify59/viewone.sh`, `viewx.sh`, `standone.sh` use the same client (`UT4_CLIENT=` overrides; originals saved as
+  `*.staged-client`). When the coordinator says the skylight hotfix is on nightly: `touch $B/checkq/FR-CastleRush`, and view
+  DM-Mik14b by hand (`STEMX= viewone.sh mik DM-Mik14b`), after confirming in `client_sync.history` that the build changed.
+- **FR-Canyon_MMT zero-normal mesh (open, evidence only):** prep logs `normals MA_lift_stairs_Mesh: all vertex normals were
+  zero -> rebuilt as MA_lift_stairs_Mesh_N` and then `PREP-CHECK FAIL zero_normal_meshes=1 MA_lift_stairs_Mesh(100%)`: the
+  rebuilt copy exists but some component still points at the original. By its name it sits on a lift (Generic_Lift blueprint
+  component or mesh property), i.e. a component the repoint does not reach or cannot persist; compare commit 3fbd7a3 (a mesh
+  first seen on a movable component). Find the component with a read-only probe before changing prep.
+- **node2 worker at 20:35Z:** first map FR-Cheops-v01 failed its bake twice for pieces missing in node2's engine tree
+  (libembree4.so.4, then the Lightmass UdpMessaging plugin module), both supplied through the sub-agent's overlay; third
+  attempt claimed 20:30Z. It was told to diff node2's tree against node3's for everything bake, cook and client check touch
+  and overlay the whole difference. The failed attempts left lines in results.tsv (worker `n2`) but no record file.
+- **5.9.1 list: stock materials without usage flags** used by authors on lightmapped meshes (flag them at the release cook);
+  until then the map-local copy rule below.
+- **Stock material without the StaticLighting usage flag (DM-GD57_Korbin: M_Rock_Chunk_RK):** coordinator's rule = map-local
+  flagged copy under `/Game/RecoveredMaps/MatFix/<Map>/`, repointed as a component override. A sub-agent is building it in
+  bake prep with Korbin as the proof (through the rerun queue; Korbin's pak and record are saved first). If no entry about it
+  follows below, it did not finish: check `takeover/rerunq.log` and Korbin's record state.
+- **Brush order:** DM-EKPlayground 0 rays differ (no rebuild). Real-source FR-Blackstone: the stock map file was resaved by a
+  5.x editor (package legacy version -9), so its order cannot be read from the file; re-export it through the fixed export
+  leg (`export_uncooked.sh FR-Blackstone /Game/RestrictedAssets/Maps/WIP/FR-Blackstone`), then rebuild. Test map, low priority.
+- **After `go_orbital`:** node2 `cd verify59 && STEMX= RUNID=v4 bash viewone.sh orbital DM-OrbitalDebris`, then on node3
+  `ready_record.py DM-OrbitalDebris --mapsrc $PWD/mapsrc-src/DM-OrbitalDebris --origin uncooked-source --host pick@192.168.69.3
+  --checked linux --accept-dark "space map, dark as authored; no reference image; reviewed sheet (...)" --note "no reference
+  image; reviewed sheet; author proto materials"` if it loads with 0 missing / 0 unbuilt and the pawn stands (`standone.sh`).
+- **Open, not started:** FR-Canyon_MMT / FR-Flux_UT4 sky cubemap pixels; FR-CaveAssault darkness; second sky map and a
+  glow-heavy map for the stand-in validation (Aquarium = glass/water, Canyon_MMT = emissive master are queued);
+  remove `/Game/RecoveredMaps/_Order/` scratch maps from node3's content tree; skylight hotfix re-checks (FR-CastleRush,
+  DM-Mik14b) when the coordinator says the client is on nightly.
+
+## State at 2026-12-24 19:10Z
+
+Second operator shift. The queue table in the next section still applies (batch workers 1, 2, 8; `go_mass`; check loop).
+
+**Running / queued (node3 unless noted)**
+- `go_mass`: FR-BrokenStreet (bake), then FR-Aycombohon; `go_mass2` (FR-CanyonWIP4) waits for it.
+- **Mine:** `go_castle3.sh` (id 6): CTF-Castle rebuild from the new source, `$O/src_CTF-Castle.log` then `$O/finish_CTF-Castle.log`
+  (stop: kill its `build_from_mapsrc.sh` / `finish_map3.sh` PID). `takeover/order_check.sh` loop (id 4): DM-OrbitalDebris, then
+  DM-EKPlayground, output `work-mapport/takeover/order_check.out`.
+- **w8 list:** FR-Basilica-v2 (running, first build with the screenshot fix), FR-8-Ball-v02, FR-andAction (both re-converts for
+  the same fix).
+- Ad-hoc editor runs use worker id 4 (3 for the Castle export) and write to `work-mapport/takeover/`: `liv_probe.py`,
+  `spawn_probe.py` (ticking editor), `ppv_probe.py`, `bsp_sig.py` + `sig_cmp.py`, `order_check.sh`, a `cal_lights.py` copy that
+  also prints the sky light's cubemap. Only `MAPPORT_*` variables reach the editor container.
+- **node2 helpers** (`verify59/`): `standone.sh <dir> <Map>` logs the pawn pose 8 times before ut4view turns gravity off (its
+  verdict is not valid: the extra BugIt lines shift the analyzer's pairing; use the pose lines only); `viewx.sh <dir> <Map>` is
+  viewone with `X="frame:cmd,..."` and prints per-shot dark share. Do not wait with `pgrep -f "viewx.s[h]"` inside a `bash -c`
+  whose text also names `viewx.sh`: it matches itself. Someone else runs `ut4view-new-*` containers there (client hotfix tests).
+- A stale container `ut4-rebake-loop-w2` (FR-CanyonWIP4's nav leg, hung in editor exit since 16:27Z) is still up; worker 2's
+  next rebake nav leg removes it. `run_editor_mainloop.sh` removes a timed-out container under the name without the worker suffix.
+
+**Decisions from the coordinator this shift**
+- Skylight: client hotfix (post-load recapture), no cubemap baking in the converter. Re-check FR-CastleRush and DM-Mik14b when
+  the coordinator says the new client is on nightly.
+- FR-AlphainSpain: pending under the normal rule, no accept-dark. Author-UV restore stays in.
+- CTF-Castle: use the most complete version without DESTROY brushes (done, below). Start lift on FR-BrokenStreet is fine.
+- CSG order fix: go; changed mapsrc text is published by the coordinator's loop.
+
+**Proven this shift**
+- **Collision cvar:** DM-Mik14b and DM-OrbitalDebris: the pawn stands at a start under gravity (same pose in 4 samples over 10 s).
+- **Relocation:** FR-8-Ball-v02 15 -> 1 missing; the last one is the level summary screenshot (`import_gameplay.py` compared
+  `/Game/Maps/` case-sensitively, eb99472). FR-Basilica-v2's rebuild logs `screenshot restored: /Game/RecoveredMaps/SS_...`;
+  the client check is the final proof.
+- **"Importance bounds radius 0.0" is not a defect.** `FStaticLightingSystem::GetImportanceBounds` zeroes the reported radius
+  when the volume's sphere is larger than the scene's or centred outside it. Prep logs `LIV-BOUNDS radius=`, rebake fails the
+  bake check only when the volume is not larger than the scene (be421a2; CTF-Castle rerun clean). `MAPPORT_LIV_REPLACE` is not needed.
+- **FR-Blackstone `FINISH FAILED rc=0`:** `viewpoints.json` was missing (only `build_from_mapsrc.sh` writes it); generated.
+- **Author-source pak stem:** the four found sources were packed as `-Recovered-`; now plain (`MAPPORT_PAK_PLAIN=1
+  MAPPORT_REBAKE_STEPS=pak bash rebake.sh <Map> Linux`; view with `STEMX= viewone.sh`). `finish_map3.sh` on node3 =
+  `tools/batch59/finish_map2.sh` with `FINISH_PLAIN=1`.
+- **Checker pattern on the found sources is the authors' own** (brush polys name WorldGridMaterial; no fallback in the logs).
+- **FR-Ashes01 is lit** after the mesh rebake: 0.55/0.17 -> 0.03/0.01 (author-UV restore 6 meshes + prep fixes). Held as
+  pending for its sky (below).
+- **FR-BrokenStreet:** the source has the 5 blue starts 60 uu above the BSP floor (92 elsewhere), the 5.9 client refuses the
+  spawn. `snap_gameplay_actors.py` lifts a start whose capsule is more than 12 uu in the floor (22 when the floor comes from the
+  navmesh; cab6e09), run on the map (backup `takeover/FR-BrokenStreet.umap.before-lift`). Proof = no `SpawnActor failed because
+  of collision` in its next check (`go_mass`).
+
+**CSG order of found sources (c01e81a).** The 5.9 T3D exporter walks the level's inner objects, not `Level->Actors`, so brushes
+reached mapsrc grouped by class and name; a BSP rebuilt from that differs wherever a subtract brush overlaps another brush.
+- Fixed: `editor_export_t3d.py` writes `<t3d>.order.json`, `t3d_to_dump.py` restores the block order, `mapsrc.py restore` keeps
+  map.json's actor order over the export-order hint (no change for the 132 existing mapsrc), `tools/umap_actor_order.py <umap>
+  --apply <mapsrc dir>` reorders an existing mapsrc from the original file (originals: Mac `~/workspace/ut4-map-sources`, copies
+  in node3 `work-mapport/takeover/*.umap`; backups `takeover/order/<Map>.map.json.before`).
+- `takeover/order_check.sh <Map>` builds the BSP in the old and the new order in `/Game/RecoveredMaps/_Order/` and compares
+  both with the current map by 24576 rays. Results: DM-GD57_Korbin 0 rays differ, DM-Mik14b 4 rays by <= 2 uu: no rebuild
+  needed, mapsrc text only. Reordered without a check (they ship the authors' built data): CTF-EyeofRa58, FR-Fort5.
+  DM-OrbitalDebris: 19 rays differ (hit/miss): rebuild queued (`go_orbital.sh`, id 6, after `go_castle3`), then
+  `STEMX= viewone.sh orbital DM-OrbitalDebris` and the record (ready with accept-dark + note as before if it passes).
+  Pending: DM-EKPlayground (running), real-source FR-Blackstone (its original is the stock map in the content
+  tree; not done; this may be its "brush rebuilt solid").
+- A map whose comparison differs is rebuilt (`build_from_mapsrc.sh mapsrc-src/<Map>`, plain stem) and re-checked.
+  DM-OrbitalDebris's record is pending until its result; if equal, set it ready again (command in its record history:
+  `--accept-dark ... --note "no reference image; reviewed sheet; author proto materials"`).
+- Delete `/Game/RecoveredMaps/_Order/` from the content tree when the checks are done.
+
+**CTF-Castle.** `CTF-Castle.umap` in the found folder slices itself: subtract brushes DESTROYBRUSH / DESTROYBRUSH2 remove
+everything but Z 450..550 (heatmap working copy). New source: `CTF-181353-Version2.umap` (same 363 actors in the same order,
+no DESTROY brushes, plus doors/banners/4 brushes); reasons in `mapsrc-src/CTF-Castle/mapsrc/provenance.json`
+(`source_selection`). Old mapsrc: `takeover/CTF-Castle.mapsrc-src.before`. Exported with `export_found.sh CTF-Castle
+takeover/castle-src CTF-181353-Version2.umap -- --gametype CTF --author ... --utcc <repo url>` (needs `sudo -n mount`, works),
+then `mapsrc.py pack`. After `go_castle3`: `STEMX= viewone.sh castle CTF-Castle` on node2, compare with
+`docs/previews/CTF-Castle.jpg`, write the record. The BSP probe now fails on any flag base, or more than 25% of the starts,
+without ground within 256 uu.
+
+**Dark maps**
+- **FR-CastleRush = client defect** (hotfix in progress): a Stationary captured-scene SkyLight is black after level load. Same
+  pak: dark 0.63/0.36 -> 0.00 after `r.SkylightRecapture` at frame 150 or 600; no effect at frame 10. 45 of 124 FR maps have a
+  captured-scene sky light. DM-Mik14b improves the same way (0.45/0.17 -> 0.26/0.07). Records: pending "awaiting client
+  skylight-recapture hotfix".
+- **Not that case** (recapture changes nothing): FR-AlphainSpain 0.52/0.14 (one dark spawn room), FR-Canyon_MMT, CTF-Castle.
+- **FR-Canyon_MMT:** the author's sky cubemap `/Game/madandy/Textures/MorbiasRenderTargetCube_Tex` is in the bundle only as
+  metadata (`bundle/other/*.json`: TextureCube, PF_FloatRGBA 256x1536, inline bulk, pixels not extracted), so `lights_fix` falls
+  back and the baked sky light is captured-scene without a cubemap. Same on FR-Flux_UT4 (2 of 124). To do: carry the pixels
+  through extraction (needs the original pak) and import them (raw RGBA16F faces -> DDS cube -> TextureCube). Its two
+  PostProcessVolumes are bound volumes as authored and cover the play area; not the cause.
+- **FR-Ashes01 sky:** dark cloud layer on black instead of the preview's orange dusk. The map's own sky material
+  `/Game/tidu/volcano/M_SkyCloud_02` is a full Material that ships as an empty stub; AtmosphericFog has no equivalent in the
+  build. Pending for the coordinator's decision.
+- **FR-CaveAssault** (w1): pending 0.53/0.27, darker than its preview; cause open. Its ambient light is a post-process
+  AmbientCubemap (unbound PPV, T_Liandri_Dusk_HDR at 0.9), restored by `lights_fix` and cooked in. The 5.9 client DOES render
+  that pass (`ShowFlag.AmbientCubemap 0` darkens it further: 0.36 -> 0.99 in the lineup shot), so that is not the cause and no
+  sky-light substitute is needed (coordinator: only if the pass were dead). 45 of 124 maps have such a PPV. Not checked yet:
+  the level's Lightmass settings in the built map (source: 10 bounces, quality 2), the 25 static point lights at 100000.
+
+**Typed material stand-ins (new, being validated).** A map's own full Material has no graph in the cooked source; the build
+made every one an opaque PBR instance. `import_recovered.py` now picks a master by the dumped BlendMode / ShadingModel
+(`/Game/RecoveredMaps/M_RecoveredMasked|Translucent|Additive|Unlit|UnlitTranslucent`, TwoSided as instance override;
+opaque lit materials are unchanged; `MAPPORT_MAT_TYPED=0` turns it off). It is INSTALLED in the work dir, so new converts use
+it. Limits: texture roles are name-based (the mapsrc keeps the Material's properties and texture list, not its expression
+objects), preferring the map's own textures over stock noise/mask helpers; a lit translucent rock/fade material becomes a
+half-transparent surface (FR-Ashes01 M_Volcano_Rock_fade: check the sheet).
+- Census: 109 of 124 maps have own base Materials (2073), 80 maps have translucent/additive/unlit ones (479), about 15 have
+  one on a sky dome or backdrop (8-Ball-v02, AlphainSpain, Aquarium, Ashes01, CaveAssault, DormantCoast, EternalCave-V5,
+  HornWood04/05, Lifted01, MoonPatrol, Nova_CUP, RiverCity, Spacecadet_01, TheObservatory).
+- Built maps: `takeover/mat_upgrade.sh <Map>` (id 3) rebuilds only our stand-ins (`MAPPORT_MAT_UPGRADE=1` over the map's full
+  material list), then `finish_map2.sh <Map> prep,bake,closure,cook,pak`. First run: FR-Ashes01 (`go_mat1.sh`; pak before:
+  `takeover/FR-Ashes01-before-typed.pak`). To validate per the coordinator: Ashes01 (sky), one glass/water map, one glow-heavy
+  map (dark share, UV warnings, sheet against preview; opaque surfaces must not change), a second sky map before/after; then
+  queue every built map, ready ones too. After a re-check the checker drops hand-written notes: rewrite FR-Ashes01's
+  known-issue note (or remove it if the sky is right).
+- Rule from the coordinator: lighting, geometry, collision and packages pass + a documented cosmetic recovery gap = ready with
+  `--note`; a geometry, collision, lighting or spawn defect holds the map.
+
+## State at hand-off 2026-12-24 18:00Z (previous operator)
+
+Ready: FR-Blackstone-UC, FR-Avast, FR-Aquarium, FR-Aycombohon, FR-AlphainSpain (ready record from before its mesh
+rebake; it is being re-judged without accept-dark). Publishing is the coordinator's loop.
+
+Running at hand-off (leave them running; all on node3 unless noted, base dir `/mnt/nvme/ut4/mapport`, `B=work-mapport/batch59`,
+`O=work-mapport/oracle/cal`):
+
+| Queue | What | See progress | Stop |
+|---|---|---|---|
+| batch workers 1, 2 | `batch59_worker.sh 1|2` over `$B/list.txt` | `tail $B/results.tsv`; per map `$B/logs/<Map>.log`; `ls $B/claims` | `touch BATCH_STOP` (each finishes its map) |
+| worker 8 | `batch59_worker.sh 8` over `$B/list_w8.txt` (FR-andAction, FR-Basilica-v2 rebuilds) | same files; `$B/worker8.out` | same `BATCH_STOP` |
+| `go_mass.sh` (worker id 9) | mesh rebakes, in order: FR-Canyon_MMT (done), FR-AlphainSpain (running), FR-Blackstone-UC, FR-Ashes01, FR-BrokenStreet, FR-Aycombohon | `$O/finish_<Map>.log` (ends `FINISH OK|FAILED`); `$O/go_mass.status` appears at the end | `kill $(pgrep -f "go_mas[s].sh")`; the map in progress finishes unless you also kill its `finish_map2.sh` PID |
+| `go_mass2.sh` (id 9) | waits for `go_mass.sh`, then FR-CanyonWIP4 mesh rebake | `$O/finish_FR-CanyonWIP4.log` | `kill $(pgrep -f "go_mass[2].sh")` |
+| `go_reloc.sh` (id 5) | FR-8-Ball-v02 from the lights step (relocation proof) | `$O/finish_FR-8-Ball-v02.log`; `work-mapport/FR-8-Ball-v02_reloc2.txt` should show `repointed: ... override=N` with N > 0; then the check result | kill its `finish_map2.sh` PID |
+| check loop (node2) | `batch59_check.sh` in `/mnt/nvme/ut4/mapport/batch59check` | `tail results.tsv`, `check.out` | `touch CHECK_STOP` |
+
+Finished manual queues: `go_liv`, `go_liv2` (found sources, importance volume), `go_bsp` (collision recooks of DM-Mik14b,
+DM-OrbitalDebris; real-source FR-Blackstone ended `FINISH FAILED rc=0`, not looked at), `go_castle` (CTF-Castle with
+`MAPPORT_LIV_REPLACE=1`: STILL `Importance bounds radius 0.0` and `BAKE-CHECK FAIL`; the
+replacement did run (prep: "replaced by a spawned box center=[960, -20, 80] half=[13000, 4000, 4000]"), so on this
+real-BSP map even a spawned volume reaches Lightmass without bounds, unlike on the reconstructed maps (FR-Avast);
+cause open, check DM-Mik14b's second pass for the same; Castle's BSP probe is OK).  Each `finish_map2.sh` run takes the
+shared bake lock only for Lightmass; a stopped run leaves the map's record as it was before (pending "built; awaiting the
+client check" is written only on success).  Killing by pattern over ssh: use bracket patterns as above, or PIDs.
+Found sources (CTF-Castle, DM-Mik14b, DM-EKPlayground, DM-OrbitalDebris) are NOT in the check loop: view them by hand
+(`verify59/viewone.sh`) and write their records with `--origin uncooked-source --mapsrc mapsrc-src/<Map>`.
+
+Not proven yet:
+- **Author-UV restore** (`mesh_uv_restore.py`): runs and restores (Canyon_MMT 27 of 28 meshes, prep kept 29 authored
+  channels, wrapping warnings 40 -> 0), but no map has yet gone from dark to lit WITH it; FR-Aquarium's proof used the
+  generated unwrap. Watch the next mesh rebakes (AlphainSpain, Ashes01, BrokenStreet). If a map comes out worse than
+  with the generated unwrap, remove `work-mapport/mesh_uv_restore.py` (rebake.sh skips the leg when the file is absent).
+- **Relocation**: three fixes in (disk listing, registry scan, rerun after the faithful restore); FR-8-Ball-v02 still
+  had 15 missing before the third. Its `go_reloc` run is the proof.
+- **Collision cvar + probe**: installed, first real-BSP maps through it are the `go_bsp` recooks; none client-checked.
+- **Known-gap allowlist** in the checker: no map has been through it yet (FR-CanyonWIP4 will be).
+
+Pending with an unknown cause:
+- **FR-Canyon_MMT** 0.99 / 0.59 after the mesh repair (unchanged look: dusk canyon, black cave rooms). Source: sun 3.0,
+  one sky light, PPV with fixed exposure min=max=1.2. One mesh (S_Keyhole_Deco_Sign_NoCross) still has zero normals
+  from that run (fixed in prep since). Not investigated further.
+- **FR-CastleRush** 0.63 / 0.36: no own-path meshes, no source PPV (pin cleared), no source importance volume (fitted).
+  Not looked at.
+
+## Open items
+
+- **BSP collision engine fix (for 5.9.1).** Every BSP body setup that `UModelComponent::InvalidateCollisionData()`
+  touches (a lighting build rebuilds BSP) gets the same `BodySetupGuid`, and `UModelComponent` has no mesh id, so a
+  level's BSP components share one physics DDC key; at 16384+ BSP vertices they all load the first component's
+  collision (players fall through: DM-DeckTest, DM-Mik14b, DM-OrbitalDebris, real-source FR-Blackstone). Workaround
+  in place: `mapport_env.sh` adds `-ini:Engine:[ConsoleVariables]:p.BodySetupSkipDDCThreshold=2000000000` to every
+  editor/bake/cook leg, and `bsp_collision_probe.py` runs after each bake (`BSP-PROBE OK|FAIL|NA ...`; FAIL writes
+  `BAKE-CHECK FAIL` -> pending). The patch is `tools/batch59/bsp-bodysetup-guid.patch` (-p1 against the 5.9 tree,
+  only `ModelComponent.cpp`, dry-run applies, NOT compiled, NOT tested). Test plan after an editor rebuild: bake
+  DM-DeckTest against the shared DDC WITHOUT the cvar, run the probe, expect `OK starts=13/13 grid=576/576 dup=0`.
+  Maps already carrying the shared GUID keep it until their BSP is rebuilt, so keep the cvar until they are rebaked.
+  Purging the shared DDC does not help.
+- **Other constant mesh ids (not checked).** `USkeletalMesh` returns a constant mesh id; whether any other collision
+  provider shares a physics DDC key the same way was not looked at.
+- **Own-path meshes, importer.** `import_recovered.build_mesh` still writes one UV channel and no lightmap settings;
+  `mesh_uv_restore.py` (rebake prep step) repairs the assets afterwards from the bundle's mesh JSON, and prep rebuilds
+  their normals. Moving that into the importer would save the second pass.
+- **FR-BrokenStreet**: pending, players cannot spawn at the team starts (client log: `SpawnActor failed because of
+  collision at the spawn location` for UTTeamPlayerStart8; the starts are at the dumped positions, so something
+  solid fills the spawn rooms). Symptom in a check: the first shots stay on the spectator camera ("camera ended N uu
+  from the requested pose") even on the longer-warm-up retry. Only this map so far; `grep -c "SpawnActor failed
+  because of collision" <Map>/view/v1/<Map>/stdout.log` on node2 finds others.
+- **FR-Ashes01**: pending. Sky renders black (its preview shows an orange dusk sky) and it is still too dark after
+  the exposure pin was cleared (0.55 / 0.17). Not investigated.
+- **Published before the exposure-pin fix:** FR-Avast (repacked 12-24); any other no-PPV map built before commit
+  "bake prep: a map whose source has no PostProcessVolume..." needs `go_ppv.sh`.
+- **Dark maps.** Not a Lightmass fault (above). The dark-share rule now counts only in-map viewpoints. Pending on
+  it: FR-Aquarium, FR-Ashes01, FR-AlphainSpain, FR-Aycombohon (0.42 in one spawn room); the coordinator decides
+  whether such maps publish, wait for a human look, or get exposure help.
+- **Relocation fix.** `relocate_maplocal.py` reads a map-local folder from disk; FR-8-Ball-v02's rebuild relocates
+  30 assets (was 0). FR-8-Ball-v02, FR-andAction and FR-Basilica-v2 (its relocation leg ran 40 s before the fix was
+  installed) are rebuilt by a third worker (`batch59_worker.sh 8` on `$B/list_w8.txt`). 36 FR maps reference a
+  `/Game/Maps/<folder>`.
+- **FR-Avast**: client crash, not a converter fault. `AUTRecastNavMesh::UTFindNearestPoly` (UTRecastNavMesh.cpp
+  ~1738, water-volume branch) queries `SharedNavQuery` without `init()`; a pickup off the navmesh inside a water
+  volume crashes the client at BeginPlay. Held as pending; re-check (`touch $B/checkq/FR-Avast`) when the client
+  hotfix lands.
+- **Zero-normal check path untested.** No map has produced `PREP-CHECK FAIL`, so worker -> `buildwarn` ->
+  checker -> pending has never fired.
+- **No build-time check for black lightmaps** (not readable from script); the dark-share rule is the only guard.
+- **Two workers share one content tree.** They can write the same `CollFix/` / `MatFix/` clone at once. A map
+  that fails oddly should be rebuilt alone.
+- **Found sources** (CTF-Castle, DM-OrbitalDebris, DM-Mik14b, DM-EKPlayground): built, lit, pending; no
+  reference images. DM-Mik14b's shadow-side walls bake black on real BSP (probably the same ambient problem).
+- **Real-source FR-Blackstone** (mapsrc -> T3D): a brush is rebuilt solid that should not be. Converter test map.
+- **Shell lightmap resolution** is low on big shells (~62 units/texel at 1024); shadows are soft.
+- **FR-Blackstone-stock** is a converter test (the stock map ships from the release); its record stays failed.
+- **Mac paks** of the three published maps were never run in a Mac client.
+- **Bake leg is not network-isolated** (bridge network); a loopback-only Swarm transport would fix that.
+- `tools/render_uncooked.sh` (editor `-game` screenshots) and `stage_handoff.sh`/`batch59_mac.sh` end-to-end:
+  written, not exercised (`stage_handoff.sh` has run for seven maps).

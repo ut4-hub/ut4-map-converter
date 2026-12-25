@@ -9,6 +9,11 @@ Loads MAPPORT_OUTPKG, mutates lights in place, re-saves the same uncooked umap.
 Verify: reload -> every light component mobility == Movable.
 """
 import unreal, os
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/dynlights_status.txt")
 open(SF, "w").close()
@@ -18,8 +23,8 @@ def m(s):
     unreal.log("DYNLIGHT: " + str(s))
 
 MOV = unreal.ComponentMobility.MOVABLE
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+world = ue.load_map(PKG)
+eas = ue.actors()
 actors = eas.get_all_level_actors()
 m("loaded %s actors=%d" % (PKG, len(actors)))
 
@@ -80,6 +85,6 @@ if not has_sky:
 else:
     m("SkyLight already present; left in place (set movable)")
 
-ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+ok = ue.save_map(world, PKG)
 m("save_map ok=%s" % ok)
 m("done")

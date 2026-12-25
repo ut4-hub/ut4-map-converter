@@ -14,7 +14,12 @@
     "               gameplay-severity gaps FLAG the map report (soft), cosmetic",
     "               ones are recorded. Adding a leg later moves the class up.",
     "  special      resolved per-actor, not per-class (BP instances -> gameplay",
-    "               leg spawned/skipped record; level script by name match)"
+    "               leg spawned/skipped record; level script by name match)",
+    "",
+    "faithful_restore (leg 12.8) restores ANY class generically; audit_census",
+    "counts an actor as handled when <MAP>-faithful.json shows it exists as its",
+    "true class, so the known_gap entries below only bite when that leg could",
+    "not place the actor (class missing from the 5.8 tree, no recoverable hull)."
   ],
   "handled": {
     "StaticMeshActor": "import_map2",
@@ -43,6 +48,14 @@
     "KillZVolume": {
       "leg": "fix_out_of_world",
       "note": "reconstructed as a dynamic WorldSettings.KillZ below the lowest walkable geometry, not as the authored volume; a mid-map authored kill volume (lava pit) is only approximated"
+    },
+    "UTWaterVolume": {
+      "leg": "reconstruct_volumes",
+      "note": "reconstructed by reconstruct_volumes (+ volume_contain) as a box physics volume fitted to the baked hull bounds with the authored gameplay properties; exact brush silhouette approximated"
+    },
+    "UTPainVolume": {
+      "leg": "reconstruct_volumes",
+      "note": "reconstructed by reconstruct_volumes (+ volume_contain) as a box physics volume fitted to the baked hull bounds with the authored gameplay properties; exact brush silhouette approximated"
     }
   },
   "editor_only": [
@@ -53,25 +66,74 @@
     "PrecomputedVisibilityVolume",
     "CullDistanceVolume",
     "HierarchicalLODVolume",
-    "DefaultPhysicsVolume"
+    "DefaultPhysicsVolume",
+    "BrushShape"
   ],
   "known_gap": {
-    "Emitter": {"severity": "cosmetic", "note": "particle effects not reconstructed (ParticleSystem graphs live outside the map pak / are compiled)"},
-    "ParticleSystemActor": {"severity": "cosmetic", "note": "particle effects not reconstructed"},
-    "SphereReflectionCapture": {"severity": "cosmetic", "note": "reflection captures not reconstructed (dynamic lighting rig has no baked captures)"},
-    "BoxReflectionCapture": {"severity": "cosmetic", "note": "reflection captures not reconstructed"},
-    "PlaneReflectionCapture": {"severity": "cosmetic", "note": "reflection captures not reconstructed"},
-    "AmbientSound": {"severity": "cosmetic", "note": "ambient map sounds not reconstructed (SoundCue/SoundWave import leg does not exist yet)"},
-    "DecalActor": {"severity": "cosmetic", "note": "decals not reconstructed"},
-    "TextRenderActor": {"severity": "cosmetic", "note": "3D text actors not reconstructed"},
-    "SplineMeshActor": {"severity": "cosmetic", "note": "spline-deformed meshes not reconstructed"},
-    "InstancedFoliageActor": {"severity": "cosmetic", "note": "foliage instances not reconstructed"},
-    "PainCausingVolume": {"severity": "gameplay", "note": "damage volumes (lava/slime) not reconstructed - players will NOT take damage where the original hurt them"},
-    "UTGameVolume": {"severity": "gameplay", "note": "named game zones (announcer names, no-rally/weapon-drop flags, gravity) not reconstructed"},
-    "UTDefensePoint": {"severity": "gameplay", "note": "bot defense positions not reconstructed - defending-bot AI degraded"},
-    "UTLiftExit": {"severity": "gameplay", "note": "lift-exit pathing hints not reconstructed - bots may not ride lifts correctly"},
-    "TriggerVolume": {"severity": "gameplay", "note": "trigger volumes not reconstructed (level-script logic is unrecoverable anyway)"},
-    "AudioVolume": {"severity": "cosmetic", "note": "audio/reverb volumes not reconstructed"}
+    "Emitter": {
+      "severity": "cosmetic",
+      "note": "particle effects not reconstructed (ParticleSystem graphs live outside the map pak / are compiled)"
+    },
+    "ParticleSystemActor": {
+      "severity": "cosmetic",
+      "note": "particle effects not reconstructed"
+    },
+    "SphereReflectionCapture": {
+      "severity": "cosmetic",
+      "note": "reflection captures not reconstructed (dynamic lighting rig has no baked captures)"
+    },
+    "BoxReflectionCapture": {
+      "severity": "cosmetic",
+      "note": "reflection captures not reconstructed"
+    },
+    "PlaneReflectionCapture": {
+      "severity": "cosmetic",
+      "note": "reflection captures not reconstructed"
+    },
+    "AmbientSound": {
+      "severity": "cosmetic",
+      "note": "ambient map sounds not reconstructed (SoundCue/SoundWave import leg does not exist yet)"
+    },
+    "DecalActor": {
+      "severity": "cosmetic",
+      "note": "decals not reconstructed"
+    },
+    "TextRenderActor": {
+      "severity": "cosmetic",
+      "note": "3D text actors not reconstructed"
+    },
+    "SplineMeshActor": {
+      "severity": "cosmetic",
+      "note": "spline-deformed meshes not reconstructed"
+    },
+    "InstancedFoliageActor": {
+      "severity": "cosmetic",
+      "note": "foliage instances not reconstructed"
+    },
+    "PainCausingVolume": {
+      "severity": "gameplay",
+      "note": "damage volumes (lava/slime) not reconstructed - players will NOT take damage where the original hurt them"
+    },
+    "UTGameVolume": {
+      "severity": "gameplay",
+      "note": "named game zones (announcer names, no-rally/weapon-drop flags, gravity) not reconstructed"
+    },
+    "UTDefensePoint": {
+      "severity": "gameplay",
+      "note": "bot defense positions not reconstructed - defending-bot AI degraded"
+    },
+    "UTLiftExit": {
+      "severity": "gameplay",
+      "note": "lift-exit pathing hints not reconstructed - bots may not ride lifts correctly"
+    },
+    "TriggerVolume": {
+      "severity": "gameplay",
+      "note": "trigger volumes not reconstructed (level-script logic is unrecoverable anyway)"
+    },
+    "AudioVolume": {
+      "severity": "cosmetic",
+      "note": "audio/reverb volumes not reconstructed"
+    }
   },
   "special": {
     "UObject": "gameplay-leg-per-actor",

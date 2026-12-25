@@ -13,6 +13,11 @@ env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_BASEPAK_LIST, MAPPORT_WORLD_MIN_Z,
      MAPPORT_MATERIAL_DIRS (colon-separated /Game dirs), MAPPORT_STATUS
 """
 import unreal, os, json, re, math
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
 
 def _finite_pos(p):
     # reject NaN/inf AND extreme-but-finite coords: a vertex at |coord| > 1e6 is
@@ -57,7 +62,7 @@ for line in open(BASEPAK, encoding="utf-8", errors="replace"):
         name_index.setdefault(base, "/Engine/" + line[len("Engine/Content/"):-len(".uasset")])
 for d in MAT_DIRS:
     try:
-        for ap in unreal.EditorAssetLibrary.list_assets(d, recursive=True, include_folder=False):
+        for ap in ue.assets.list_assets(d, recursive=True, include_folder=False):
             pkg_path = str(ap).split(".")[0]
             name_index.setdefault(pkg_path.rsplit("/", 1)[1], pkg_path)
     except Exception as ex:
@@ -88,6 +93,14 @@ if MIN_Z is None:
     MIN_Z = _bmz - 100.0
 surfs = wm["Surfs"]
 by_mat = {}     # material path -> list of polys [(pos, uv), ...]
+PLANE_N = {}    # id(poly) -> the node plane normal = the vertex normal every corner of the face gets
+FACING = {}     # id(poly) -> Newell normal . plane normal (>0: stored order is counter-clockwise seen from the front)
+# MAPPORT_BSP_TWOSIDED=1 restores the old behaviour (every face emitted with both
+# windings).  That was a workaround for "inconsistent winding", but measured on
+# the dumps the node order ALWAYS agrees with the plane normal; and coincident
+# reversed twins make Lightmass shadow every shell texel with its own back face
+# (the whole shell bakes black), so the default is one-sided with real facing.
+TWOSIDED = os.environ.get("MAPPORT_BSP_TWOSIDED", "0") == "1"
 off = 0
 dropped = 0
 for nd in wm["Nodes"]:
@@ -99,6 +112,17 @@ for nd in wm["Nodes"]:
             p = v["Position"]
             uv = v.get("TexCoord") or {}
             poly.append(((p["X"], p["Y"], p["Z"]), (uv.get("X", 0.0), uv.get("Y", 0.0))))
+        # facing: the node's plane normal is the side the surface is seen from.
+        # Record whether the stored vertex order agrees with it (Newell normal),
+        # so the mesh can be emitted ONE-sided with the right winding.
+        pl = nd.get("Plane") or {}
+        nx = ny = nz = 0.0
+        for i in range(n):
+            a = poly[i][0]; b = poly[(i + 1) % n][0]
+            nx += (a[1] - b[1]) * (a[2] + b[2]); ny += (a[2] - b[2]) * (a[0] + b[0]); nz += (a[0] - b[0]) * (a[1] + b[1])
+        facing = nx * pl.get("X", 0.0) + ny * pl.get("Y", 0.0) + nz * pl.get("Z", 0.0)
+        FACING[id(poly)] = facing
+        PLANE_N[id(poly)] = (pl.get("X", 0.0), pl.get("Y", 0.0), pl.get("Z", 0.0))
         if max(p[0][2] for p in poly) < MIN_Z:
             dropped += 1
         else:
@@ -113,9 +137,9 @@ for mp, pl in sorted(by_mat.items(), key=lambda kv: -len(kv[1])):
 # --- rebuild as ONE MESH PER MATERIAL + per-actor override materials ---
 # (post-build material-slot arrays do NOT survive the cook -> invisible shell;
 #  component override materials are the path proven to ship correctly)
-world = unreal.EditorLoadingAndSavingUtils.load_map(PKG)
+world = ue.load_map(PKG)
 at = unreal.AssetToolsHelpers.get_asset_tools()
-eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+eas = ue.actors()
 
 # --- STAIR-DECONFLICT: the original BSP contains interior/back-facing core
 # faces UNDER the placed stair meshes (CSG ramp cores).  Double-siding the
@@ -165,8 +189,8 @@ def _poly_in_stair_slice(poly):
 
 def build_bucket_mesh(name, polys):
     full = COLL_DIR + "/" + name
-    if unreal.EditorAssetLibrary.does_asset_exist(full):
-        unreal.EditorAssetLibrary.delete_asset(full)
+    if ue.asset_exists(full):
+        ue.assets.delete_asset(full)
     sm = at.create_asset(name, COLL_DIR, unreal.StaticMesh, None)
     desc = sm.create_static_mesh_description()
     grp = desc.create_polygon_group()
@@ -191,10 +215,27 @@ def build_bucket_mesh(name, polys):
             # source BSP faces have inconsistent winding (whole room floors were
             # backface-culled -> starfield void); emit BOTH windings. Coplanar
             # reversed copies cannot z-fight: culling picks exactly one per side.
-            for order in ((vids[0], vids[k], vids[k + 1]), (vids[0], vids[k + 1], vids[k])):
+            f = FACING.get(id(poly), 0.0)
+            if TWOSIDED or f == 0.0:
+                orders = ((vids[0], vids[k], vids[k + 1]), (vids[0], vids[k + 1], vids[k]))
+            elif f > 0.0:      # engine front face is the reverse of the right-handed order (UModel indexes 0,i,i-1)
+                orders = ((vids[0], vids[k + 1], vids[k]),)
+            else:
+                orders = ((vids[0], vids[k], vids[k + 1]),)
+            for order in orders:
                 tri = []
                 for (vid, uv) in order:
                     vi = desc.create_vertex_instance(vid)
+                    # Explicit vertex normal.  Without it the built mesh has ZERO-LENGTH
+                    # normals (measured: 10659 of 10659 triangles): Lightmass then computes
+                    # N.L = 0 for every light and the whole shell bakes black.
+                    pn = PLANE_N.get(id(poly))
+                    if pn and (pn[0] or pn[1] or pn[2]):
+                        sgn = -1.0 if (TWOSIDED and order is orders[0] and len(orders) == 2) else 1.0
+                        try:
+                            desc.set_vertex_instance_normal(vi, unreal.Vector(sgn * pn[0], sgn * pn[1], sgn * pn[2]))
+                        except Exception:
+                            pass
                     try:
                         desc.set_vertex_instance_uv(vi, unreal.Vector2D(uv[0], uv[1]), 0)
                     except Exception:
@@ -207,7 +248,7 @@ def build_bucket_mesh(name, polys):
         # EMPTY mesh whose serialized bounds are NaN and which renders nothing.
         # Don't ship it: delete the asset + signal the caller to skip its actor.
         try:
-            unreal.EditorAssetLibrary.delete_asset(full)
+            ue.assets.delete_asset(full)
         except Exception:
             pass
         m("skip empty bucket %s (0 tris -> would ship NaN bounds)" % full)
@@ -224,7 +265,13 @@ def build_bucket_mesh(name, polys):
         sm.set_editor_property("body_setup", unreal.BodySetup())
         bs = sm.get_editor_property("body_setup")
     bs.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
-    unreal.EditorAssetLibrary.save_asset(full)
+    try:
+        # the render mesh is one-sided now; keep the collision behaviour the
+        # two-winding mesh had (blocks from both sides)
+        bs.set_editor_property("double_sided_geometry", True)
+    except Exception as ex:
+        m("double_sided_geometry not set: %r" % ex)
+    ue.assets.save_asset(full)
     return sm, ntris
 
 # remove the old single shell actor + old split actors (idempotent reruns)
@@ -252,16 +299,29 @@ for i, (mpath, polys) in enumerate(sorted(by_mat.items(), key=lambda kv: -len(kv
         mat = unreal.load_asset(FALLBACK)
         m("bucket %d: '%s' failed to load -> FALLBACK %s" % (i, mpath, FALLBACK))
     if mat:
+        # The built mesh has a section but NO material slot.  A component
+        # override alone does not survive: overrides beyond the mesh's slot
+        # count are dropped on load, and the cooked client then draws the
+        # section with the default material.  Bind a real slot on the mesh.
+        try:
+            sm.set_editor_property("static_materials", [unreal.StaticMaterial(material_interface=mat, material_slot_name="Slot0")])
+            ue.assets.save_asset(sm.get_path_name().split(".")[0])
+        except Exception as ex:
+            m("bucket %d: could not bind material slot: %r" % (i, ex))
         c.set_material(0, mat)
+        if len(sm.get_editor_property("static_materials")) != 1:
+            m("bucket %d: WARNING mesh has %d material slots" % (i, len(sm.get_editor_property("static_materials"))))
     m("bucket %d: %s tris=%d mat=%s (loaded=%s)" % (i, name, ntris, mpath, mat is not None))
 m("total tris=%d buckets=%d" % (total, len(by_mat)))
+_f = list(FACING.values())
+m("facing: front=%d reversed=%d degenerate=%d twosided=%s" % (sum(1 for v in _f if v > 0), sum(1 for v in _f if v < 0), sum(1 for v in _f if v == 0), TWOSIDED))
 
 # retire the old single collision mesh asset (superseded by the buckets)
 old = COLL_DIR + "/" + MESH_NAME
-if unreal.EditorAssetLibrary.does_asset_exist(old):
-    unreal.EditorAssetLibrary.delete_asset(old)
+if ue.asset_exists(old):
+    ue.assets.delete_asset(old)
     m("deleted superseded %s" % MESH_NAME)
 
-ok = unreal.EditorLoadingAndSavingUtils.save_map(world, PKG)
+ok = ue.save_map(world, PKG)
 m("save_map ok=%s" % ok)
 m("done")
