@@ -356,6 +356,32 @@ there are alerts; the current alert lines),
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
+- **FR-Chopse client memory growth (worktree `chopsemem`; opened 06:15Z 2026-12-25; IN PROGRESS - updated after each finding).**
+  CHOPSEMEM-BEGIN
+  Defect as reported: bot-match client on FR-Chopse grows to the 12 GB container cap (scoring bullet, "OPEN FINDING").
+  Harness: node3 `/mnt/nvme/ut4/mapport/verify59-n3/chopsemem/` (`mem.sh` / `mem2.sh` = the score-gate client line + cap 12g / no
+  swap / cpu-shares 256 / `--network none`, gate on other `ut4view-`/`ut4ct-` containers, cgroup `memory.current` + `memory.stat`
+  every 5 s in `runs/<run>/mem.log`, a frame marker every 150 frames; `dig2.py` = one table row; `pace.py` = wall fps per 5 game
+  s). Paks (md5 checked): PUBLISHED 960e7a8efbb0 (sha256 aa51bf03... = the ready record), PROOF d84bb7c095b9 (nav-last).
+  **Step-1 table so far (OBSERVED; MB = cgroup memory.current at game s 10/60/120/180/235; all with `-benchmark -fps=30
+  -csvCaptureFrames`):**
+  | run | pak | setup | 10 | 60 | 120 | 180 | 235 | result |
+  |---|---|---|---|---|---|---|---|---|
+  | P-d 06:21Z | proof | 6 bots, spectator, alone on the GPU | 2454 | 2682 | 4034 | 10786 | 11822 | flat to game s ~105, then up to 250 MB/s wall; rc=0, peak 11854 of 12288 |
+  | P-a 06:25Z | proof | human pawn, no bots, 3 teleports, no capture (71 overlap lines) | 2382 | 2697 | 3366 | 3471 | 3479 | flat (+650 MB step at the first teleport) |
+  | U-cap 06:33Z | published | human pawn, no bots, flag carried to the delivery point at game s 50 | 2068 | 2610 | 2744 | 2821 | 6775 | flat through capture, intermission and 135 s of round 2; +3.9 GB in 20 s wall at game s ~205-225, then flat |
+  | U-d 06:25Z | published | 6 bots | - | - | - | - | - | client crashed at startup (rc 139 after 12 s); repeated below |
+  So the growth is NOT bot-only and NOT proof-pak-only: it happened with a human alone on the published pak. It is not a log
+  flood (stdout 330 KB for the whole match) and not a UObject/actor leak (`obj list` at game s 50 and 200 in P-d: 70,458 ->
+  70,626 objects, 41.1 MB both times; no class grows). What grows is anon memory plus shmem (GPU buffers of the integrated
+  GPU) in bursts, ~3:1. In both growing runs the burst starts when the client's wall frame rate reaches its highest values
+  (P-d: 15-33 fps before, 46-54 fps during; U-cap: 36-56 fps flat, 59-77 fps during; P-a never above 31 fps, flat) - no game
+  event at the U-cap burst (pawn standing in round 2). HYPOTHESIS under test (not shown yet): with `-RenderOffscreen
+  -benchmark` nothing paces the game to the GPU (no present, no frame cap in fixed-timestep mode), so when the game outruns
+  the integrated GPU the submitted frames and their resources pile up; that would make it a harness effect (any map, worse
+  with a second client on the GPU), not a map defect and not a player risk. Test queued: same match with
+  `r.Vulkan.WaitForIdleOnSubmit 1`; plain sessions without benchmark/csv flags; stock FR-Fort; FR-andAction.
+  CHOPSEMEM-END
 - **FR-BrokenStreet: the attackers die in a KillZVolume, the floor is fine (06:20Z 12-25, agent `coll`; client-proven,
   pak 5b6bf67c, node2 `verify59/gamevol` runs `coll-bs1`, `coll-bs2`, `coll-bs3`: `digest_<run>.txt`).**
   The three floor actors (Floor25, Floor26, Floor30) use `/Engine/MapTemplates/SM_Template_Map_Floor`, the 5.9 engine
