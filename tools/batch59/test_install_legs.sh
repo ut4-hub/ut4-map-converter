@@ -7,7 +7,7 @@ ok() { if [ "$1" = 0 ]; then echo "ok   $2"; else echo "FAIL $2"; fail=$((fail+1
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/work" "$T/hostclone"
 printf '#!/bin/sh\nshift\nexec "$@"\n' > "$T/bin/ssh"; chmod +x "$T/bin/ssh"
-export PATH="$T/bin:$PATH"
+export PATH="$T/bin:$PATH" REGRESS_INNER=1     # the gate is tested below with env -u
 git init -q --bare "$T/origin.git"; git clone -q "$T/origin.git" "$T/L" 2>/dev/null; cd "$T/L"
 git config user.email t@t; git config user.name t; git checkout -q -b fidelity-v4
 mkdir -p gates; echo 'x=1' > leg.py; echo 'echo one' > ready_record.py; echo '#!/bin/bash' > batch59_worker.sh; echo 'echo $W/gone.py' > convert_map.sh; echo 'y=1' > gone.py
@@ -30,4 +30,13 @@ grep -q 'clone:ready_record.py' "$T/work/install.log"; ok $? "... and logged as 
 out=$(bash "$H/install_legs.sh" node3 "$C2" leg.py 2>&1); [ "$(cat "$T/work/leg.py")" = 'x=2' ]; ok $? "a work-dir leg is installed into the work dir"
 S=$(bash "$H/install_legs.sh" node3 --status 2>&1); echo "$S" | grep -q 'BEHIND  leg.py\|BEHIND  ready_record.py'; [ $? != 0 ]; ok $? "--status after the installs: those two are no longer listed"
 unset INSTALL_CLONE_DEST; out=$(bash "$H/install_legs.sh" nixtop "$C2" ready_record.py 2>&1); echo "$out" | grep -q 'REFUSED: ready_record.py runs from the clone'; ok $? "nixtop without INSTALL_CLONE_DEST: a clone-run file is refused"
+# the regression gate: no stamp and no run_regress.py in the commit -> refused; a stamp -> installed; an override -> installed and logged
+export REGRESS_STAMPS="$T/stamps"; echo 'x=3' > "$T/L/leg.py"; git -C "$T/L" commit -qam c3; git -C "$T/L" push -q origin fidelity-v4 2>/dev/null; C3=$(git -C "$T/L" rev-parse HEAD)
+out=$(env -u REGRESS_INNER bash "$H/install_legs.sh" node3 "$C3" leg.py 2>&1); rc=$?
+[ $rc = 8 ] && echo "$out" | grep -q 'REFUSED: regression level A did not pass' && [ "$(cat "$T/work/leg.py")" = 'x=2' ]; ok $? "gate: a commit without a passed level A is refused, nothing installed ($rc)"
+mkdir -p "$T/stamps"; date > "$T/stamps/$C3.A"
+out=$(env -u REGRESS_INNER bash "$H/install_legs.sh" node3 "$C3" leg.py 2>&1); [ "$(cat "$T/work/leg.py")" = 'x=3' ]; ok $? "gate: with a stamp the install goes through"
+rm -f "$T/stamps/$C3.A"; echo 'x=4' > "$T/L/leg.py"; git -C "$T/L" commit -qam c4; git -C "$T/L" push -q origin fidelity-v4 2>/dev/null; C4=$(git -C "$T/L" rev-parse HEAD)
+out=$(env -u REGRESS_INNER REGRESS_OVERRIDE="test override" bash "$H/install_legs.sh" node3 "$C4" leg.py 2>&1); [ "$(cat "$T/work/leg.py")" = 'x=4' ]; ok $? "gate: REGRESS_OVERRIDE installs"
+grep -q 'test override' "$T/stamps/override.log" && tail -1 "$T/work/install.log" | grep -q 'REGRESS-OVERRIDE: test override'; ok $? "gate: the override is logged (override.log and install.log)"
 echo "$fail failed"; exit $((fail>0))
