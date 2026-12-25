@@ -27,7 +27,14 @@ case "$PKG" in /Game/RecoveredMaps/_Regress/*) :;; *) echo "REFUSED: package not
 case "$DEST" in */RecoveredMaps/_Regress/*_rg.umap) :;; *) echo "REFUSED: destination not a scratch copy"; exit 2;; esac
 [ -f "$SRC" ] || { echo "no built level $SRC"; exit 2; }
 [ -s "$W/$M-actors.json" ] || { echo "no dump $W/$M-actors.json"; exit 2; }
-rc=0; res() { echo "LEVEL-B $1 $2 $3"; [ "$2" = PASS ] || rc=1; }
+# THE LIVE LIGHTING FILE: the scratch level still refers to <Map>_BuiltData, so saving the copy also re-saves that LIVE package (2026-12-25:
+# FR-Ruination-Beta002, FR-Canyon_MMT, FR-AlphainSpain).  Both live files are kept aside and put back after every case and on every exit.
+docker ps --format '{{.Names}}' 2>/dev/null | grep -qE "^ut4-.*-$M(-|\$)" && { echo "REFUSED: a build of $M is running"; exit 2; }
+LBD="${SRC%.umap}_BuiltData.uasset"; KEEPD="$OUT/live-before"; mkdir -p "$KEEPD"; cp -p "$SRC" "$KEEPD/"; [ -f "$LBD" ] && cp -p "$LBD" "$KEEPD/"
+live_back() { local f k; for f in "$SRC" "$LBD"; do k="$KEEPD/$(basename "$f")"; [ -f "$k" ] || continue
+    cmp -s "$k" "$f" || { cp -p "$k" "$f.lbtmp" && mv "$f.lbtmp" "$f" && echo "LIVE-FILE RESTORED $(basename "$f") (the case had changed it)"; }; done; }
+trap live_back EXIT; trap 'exit 130' INT TERM
+rc=0; res() { live_back; echo "LEVEL-B $1 $2 $3"; [ "$2" = PASS ] || rc=1; }
 fresh() { cp "$SRC" "$DEST"; }
 ed() { MAPPORT_DOCKER_NAME=ut4-regress-b MAPPORT_OUTPKG="$PKG" MAPPORT_JSON="$W/$M-actors.json" "$@"; }
 sha() { sha256sum "$1" | cut -d' ' -f1; }

@@ -142,11 +142,27 @@ def level_b_never_writes_live():
     b = read("tools/batch59/regress/level_b.sh")
     assert "_Regress" in b and "REFUSED: package not under _Regress" in b and "REFUSED: destination not a scratch copy" in b
     code = "\n".join(l for l in b.splitlines() if not l.lstrip().startswith("#"))
+    assert code.count('mv "$f.lbtmp" "$f"') == 1, "the restore of the live files (live_back) is gone"
+    code = code.replace('mv "$f.lbtmp" "$f"', "")
     for bad in ("/ready/", "claims/", "paks/", "handoff", "ready_record", "> \"$SRC\"", "mv ", "rm -rf \"$W"):
         assert bad not in code, "level_b.sh must not touch %r" % bad
     assert code.count('cp "$SRC" "$DEST"') == 1 and "rm -f \"$DEST\"" in code, "the only copy is live -> scratch, the only removal is the scratch copy"
 
-CASES = [("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def level_b_restores_live_lighting():
+    """an editor that re-saves the live <Map>_BuiltData (and level) while saving the scratch copy: level_b.sh puts both back (FR-Ruination-Beta002, 2026-12-25)."""
+    import tempfile, subprocess
+    with tempfile.TemporaryDirectory() as t:
+        w, c = os.path.join(t, "w"), os.path.join(t, "c"); rm = os.path.join(c, "RecoveredMaps"); os.makedirs(w); os.makedirs(rm)
+        def put(f, x):
+            with open(f, "w") as h: h.write(x)
+        put(os.path.join(w, "mapport_env.sh"), 'MAPPORT_CONTENT="%s"\n' % c); put(os.path.join(w, "FR-T-actors.json"), "[]")
+        live = os.path.join(rm, "FR-T_BuiltData.uasset"); lvl = os.path.join(rm, "FR-T.umap"); put(live, "LIGHT"); put(lvl, "LEVEL")
+        put(os.path.join(w, "run_editor.sh"), 'echo changed > "%s"; echo changed > "%s"; echo "save_map ok=True" >> "$MAPPORT_STATUS"\n' % (live, lvl))
+        r = subprocess.run(["bash", os.path.join(ROOT, "tools/batch59/regress/level_b.sh"), w, "FR-T", "nosave"], capture_output=True, text=True)
+        assert open(live).read() == "LIGHT" and open(lvl).read() == "LEVEL", "a live file stayed changed: " + r.stdout + r.stderr
+        assert "LIVE-FILE RESTORED FR-T_BuiltData.uasset" in r.stdout, r.stdout + r.stderr
+
+CASES = [("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
