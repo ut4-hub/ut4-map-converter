@@ -132,7 +132,10 @@ export MAPPORT_CONTENT=$C
 export MAPPORT_UEHOME=$RL_BASE/uehome
 export MAPPORT_DATA=$RL_BASE
 export MAPPORT_EDITOR_IMAGE=$RL_IMAGE
-export MAPPORT_MEM=${RL_MEM:-12g} MAPPORT_CPUS=${RL_CPUS:-8} MAPPORT_MIN_AVAIL_MB=${RL_MIN_AVAIL_MB:-5000}
+# memory caps: FINISH_STEP_MEM (the lane's cap for every step) and FINISH_BAKE_MEM (the light bake only) win when the job sets them
+export MAPPORT_MEM=\${FINISH_STEP_MEM:-${RL_MEM:-12g}} MAPPORT_CPUS=${RL_CPUS:-8} MAPPORT_MIN_AVAIL_MB=${RL_MIN_AVAIL_MB:-5000}
+[ -z "\${FINISH_BAKE_MEM:-}" ] || export MAPPORT_BAKE_MEM=\$FINISH_BAKE_MEM
+[ -z "\${RL_BAKE_MIN_AVAIL_MB:-}" ] || export MAPPORT_BAKE_MIN_AVAIL_MB=\$RL_BAKE_MIN_AVAIL_MB
 export MAPPORT_WORKER_ID=$RL_WORKER_ID
 export MAPPORT_REBAKE_GPU=${RL_REBAKE_GPU:-none} MAPPORT_COOK_GPU=none   # render node: bake container only
 ${RL_REBAKE_NODE:+export MAPPORT_REBAKE_NODE=$RL_REBAKE_NODE   # exactly this one render node (rebake.sh), never all of /dev/dri}
