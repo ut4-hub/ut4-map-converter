@@ -175,7 +175,7 @@ def build_mesh(MESH, xf, mine, slot_of=lambda c: "SAND"):
 
 # ---- materials -------------------------------------------------------------------------------------------------------
 mel = unreal.MaterialEditingLibrary
-PBR = DIR + "/M_RecoveredPBR"
+PBR = "/Game/RecoveredMaps/M_RecoveredPBR"       # the generic parent lives there whatever package the leg writes to (a scratch copy too)
 EAL = unreal.EditorAssetLibrary
 
 def sand_material():
@@ -223,6 +223,43 @@ def layer_material(layer, tex, nrm):
     m("layer MI %s base=%s normal=%s" % (MAT, tex, nrm))
     return unreal.load_asset(MAT)
 
+def has_static_lighting(mt):
+    """a material used on a static mesh needs bUsedWithStaticLighting, else the cook falls back to the grey default"""
+    try:
+        base = mt.get_base_material() if hasattr(mt, "get_base_material") else mt
+        return bool(base.get_editor_property("used_with_static_lighting"))
+    except Exception:
+        return False
+
+def with_static_lighting(mt, gname):
+    """-> mt when it has the flag, else a map-local copy that has it (the stock asset is never edited); None when that fails"""
+    if has_static_lighting(mt): return mt
+    base = mt.get_base_material() if hasattr(mt, "get_base_material") else mt
+    tag = "".join(ch if ch.isalnum() else "_" for ch in gname)
+    bpath = DIR + "/ML_%s_%s_Base" % (MAP_BASE, tag)
+    try:
+        if ue.asset_exists(bpath): ue.assets.delete_asset(bpath)
+        if not EAL.duplicate_asset(base.get_path_name().split(".")[0], bpath): raise RuntimeError("duplicate_asset")
+        nb = unreal.load_asset(bpath)
+        nb.set_editor_property("used_with_static_lighting", True)
+        try: unreal.MaterialEditingLibrary.recompile_material(nb)
+        except Exception: pass
+        ue.assets.save_asset(bpath)
+        if mt is base:
+            m("LAND-MAT copy %s with used_with_static_lighting (the stock material has none)" % bpath); return nb
+        ipath = DIR + "/MI_%s_%s_Mat" % (MAP_BASE, tag)
+        if ue.asset_exists(ipath): ue.assets.delete_asset(ipath)
+        mic = at.create_asset(ipath.rsplit("/", 1)[1], DIR, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        mel.set_material_instance_parent(mic, nb)
+        for n in mel.get_scalar_parameter_names(mt): mel.set_material_instance_scalar_parameter_value(mic, n, mel.get_material_instance_scalar_parameter_value(mt, n))
+        for n in mel.get_vector_parameter_names(mt): mel.set_material_instance_vector_parameter_value(mic, n, mel.get_material_instance_vector_parameter_value(mt, n))
+        for n in mel.get_texture_parameter_names(mt): mel.set_material_instance_texture_parameter_value(mic, n, mel.get_material_instance_texture_parameter_value(mt, n))
+        ue.assets.save_asset(ipath)
+        m("LAND-MAT instance %s of the flagged copy %s (the stock material has no used_with_static_lighting)" % (ipath, bpath))
+        return unreal.load_asset(ipath)
+    except Exception as ex:
+        m("LAND-WARN static-lighting copy of %s failed: %r" % (mt.get_path_name(), ex)); return None
+
 def actor_materials(gname, mine):
     """-> (plan, {slot key: material}, slot_of(c)); a failed plan or material falls back to the sand stand-in"""
     plan = None
@@ -237,6 +274,8 @@ def actor_materials(gname, mine):
         return plan or {"kind": "SAND"}, {"SAND": sand_material()}, (lambda c: "SAND")
     if plan["kind"] in ("PLAIN-TREE", "PLAIN-AUTHOR"):
         mt = unreal.load_asset(plan["material"])
+        if mt is not None:
+            mt = with_static_lighting(mt, gname)
         if mt is not None:
             m("LANDSCAPE-MATERIAL %s kind=%s material=%s" % (gname, plan["kind"], plan["material"]))
             return plan, {"M": mt}, (lambda c: "M")

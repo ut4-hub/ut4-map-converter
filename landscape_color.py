@@ -7,8 +7,8 @@ a recovered layered material, and for every component the layers it allocates (L
 Plan, per Landscape actor:
   PLAIN-TREE    the material is in the content tree and is not layered (a stock plain material): use it as it is
   PLAIN-AUTHOR  the author's own plain material (rebuilt by the stand-in leg at its path): use it
-  LAYERS        a layered material: one material slot per layer that has a colour texture (matched by the layer's name), each
-                component gets the layer it allocates most commonly across the map (weights unknown: a prior, not the paint)
+  LAYERS        a layered material: the layer allocated by the most components that has a colour texture (matched by the layer's
+                name) covers the whole terrain, ONE slot (weights unknown: per-component layers would be a patchwork of guesses)
   SAND          nothing usable: the old Tuba sand stand-in (reported by MATERIAL-COLOR-CHECK)
 """
 import re
@@ -71,11 +71,11 @@ def plan(mat_pkg, comp_layers, recovered, in_tree, layered_stock, tcs=None):
             for l in ls:
                 if l in lt: freq[l] = freq.get(l, 0) + 1
         glob = max(lt, key=lambda l: (freq.get(l, 0), -sorted(lt).index(l))) if lt else None
-        cl = {}
-        for c, ls in comp_layers.items():
-            cand = [l for l in ls if l in lt]
-            cl[c] = max(cand, key=lambda l: (freq.get(l, 0), -ls.index(l))) if cand else glob
-        out.update(kind="LAYERS", layer_tex=lt, comp_layer=cl, why="layered material %s: %d layers matched, weights not in the source" % (matcolor.stem(mat_pkg), len(lt)))
+        # the weights are not in the source, so a per-component layer is a guess and a patchwork of guesses looks worse than one
+        # plain ground: ONE texture for the whole terrain, the layer allocated by the most components
+        lt = {glob: lt[glob]}
+        cl = {c: glob for c in comp_layers}
+        out.update(kind="LAYERS", layer_tex=lt, comp_layer=cl, why="layered material %s: one texture for the whole terrain (%s, the most allocated layer), weights not in the source" % (matcolor.stem(mat_pkg), glob))
         return out
     if in_tree(mat_pkg):
         out.update(kind="PLAIN-TREE", material=mat_pkg, why="plain material of the tree"); return out
