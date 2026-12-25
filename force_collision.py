@@ -10,7 +10,21 @@ straight through = repeated KillZ deaths walking normally.
 Fix (deterministic, generic): every placed StaticMeshActor's mesh is switched to
 CTF_USE_COMPLEX_AS_SIMPLE so its RENDER geometry IS its collision -> if you can
 see a surface you can stand on it.  Component collision is forced to a blocking
-profile.  Modified mesh packages are recorded so the Mac pak ships them.
+profile.
+
+WHOSE MESH (2026-12-25): the flag is written in place only on a mesh the converter
+built (ue_compat.converter_built: under /Game/RecoveredMaps, or no stock package
+and no import source file).  An original of the shared editor tree is NOT edited:
+the map gets (or reuses) the copy /Game/RecoveredMaps/CollFix/<Name> (collfix.py,
+shared with collision_localize.py, which then finds the components already on the
+copy and makes no second one), the flag goes on the COPY and the map's components
+are repointed.  A construction-script component cannot be repointed persistently:
+"NOT FIXED <actor> <mesh>", counted.  MAPPORT_FCOLL_INPLACE=1 (or a file
+$MAPPORT_WORK/FCOLL_INPLACE while the variable is unset) = the old in-place edit of
+every mesh, for an emergency only: it dirties the tree.
+The list MAPPORT_COLLISION_MODIFIED names what was written or is used: the copies
+and the converter-built meshes edited in place.
+Status: FORCE-COLLISION copies=N reused=M inplace_converter_built=K not_fixed=U
 
 Then VERIFY: cast a downward ray under every nav PathNode + PlayerStart (the
 positions a player actually walks) and report any that have no floor within
@@ -24,6 +38,26 @@ _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+import collfix
+
+def _converter_built(pkg, mesh):
+    """ue_compat.converter_built when the work dir's ue_compat has it; else the same test without the stock list."""
+    f = getattr(ue, "converter_built", None)
+    if f is not None:
+        return f(pkg, mesh)
+    if pkg.startswith("/Game/RecoveredMaps/"): return True
+    if not pkg.startswith("/Game/"): return False
+    try:
+        d = mesh.get_editor_property("asset_import_data")
+        return not (d is not None and d.get_first_filename())
+    except Exception:
+        return False
+
+_inpl = os.environ.get("MAPPORT_FCOLL_INPLACE")
+if _inpl is None or _inpl == "":
+    INPLACE = os.path.exists(os.path.join(os.environ.get("MAPPORT_WORK", ""), "FCOLL_INPLACE")) if os.environ.get("MAPPORT_WORK") else False
+else:
+    INPLACE = _inpl == "1"
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/force_collision.txt")
@@ -126,7 +160,11 @@ def is_liquid_surface(c, sm):
                 return kw
     return None
 
-modified = set()
+modified = set()      # converter-built meshes edited in place
+copied = {}           # stock mesh -> its CollFix copy (this run)
+used_copies = set()   # CollFix copies this map's StaticMeshActors use
+owned = {}
+copies_made = copies_reused = not_fixed = repointed = 0
 comps = 0
 kept_simple = 0
 liquids = 0
@@ -177,29 +215,60 @@ for a in actors:
         except Exception as ex:
             m("  WARN block-set failed on %s: %r" % (sm.get_name(), ex))
         bs = sm.get_editor_property("body_setup")
-        if bs is None:
-            sm.set_editor_property("body_setup", unreal.BodySetup())
-            bs = sm.get_editor_property("body_setup")
-        if bs is None:
-            continue
-        if has_simple_collision(bs):
+        if bs is not None and has_simple_collision(bs):
             kept_simple += 1     # keep its smooth authored collision (stairs/ramps)
+            continue
+        if bs is not None and str(bs.get_editor_property("collision_trace_flag")) == str(CAS):
+            _p = sm.get_path_name().split(".")[0]
+            if collfix.is_copy(_p):
+                used_copies.add(_p)          # a copy an earlier run / leg put here
             continue
         # no simple collision -> the render surface is the ONLY thing to stand on,
         # so make it collide (fixes fall-through floors) without touching stairs
-        if str(bs.get_editor_property("collision_trace_flag")) != str(CAS):
+        path = sm.get_path_name().split(".")[0]
+        if path not in owned:
+            owned[path] = True if INPLACE else _converter_built(path, sm)
+        if owned[path]:
+            # ours (or the emergency switch): the flag goes on the asset itself
+            if bs is None:
+                sm.set_editor_property("body_setup", unreal.BodySetup())
+                bs = sm.get_editor_property("body_setup")
+            if bs is None:
+                continue
             bs.set_editor_property("collision_trace_flag", CAS)
-            path = sm.get_path_name().split(".")[0]
             if path not in modified:
                 modified.add(path)
                 ue.assets.save_asset(path)
+            continue
+        # an original of the shared tree: never written.  Copy + repoint.
+        if collfix.scripted(c):
+            not_fixed += 1
+            if not_fixed <= 40:
+                m("NOT FIXED %s %s (construction-script component: a repoint would not survive a load; the tree mesh is not edited)" % (a.get_actor_label(), path))
+            continue
+        cp, cl, made = collfix.copy_for(path, sm, m)
+        if cp is None:
+            not_fixed += 1
+            m("NOT FIXED %s %s (no copy)" % (a.get_actor_label(), path))
+            continue
+        if path not in copied:
+            copied[path] = cp
+            if made: copies_made += 1
+            else: copies_reused += 1
+            m("FCOLL-COPY %s -> %s (%s)" % (path, cp, "made" if made else "reused"))
+        c.set_editor_property("static_mesh", cl)
+        repointed += 1
+        used_copies.add(cp)
 m("static-mesh comps=%d  switched-to-CAS=%d  kept-authored-simple(stairs/ramps)=%d  liquid-passable=%d"
-  % (comps, len(modified), kept_simple, liquids))
+  % (comps, len(modified) + len(copied), kept_simple, liquids))
+m("FORCE-COLLISION copies=%d reused=%d inplace_converter_built=%d not_fixed=%d repointed_components=%d mode=%s"
+  % (copies_made, copies_reused, len(modified), not_fixed, repointed, "INPLACE(emergency: tree meshes are edited)" if INPLACE else "copy"))
+written = set(modified) | set(copied.values()) | used_copies
 ue.save_map(world, PKG)
 
 if MODOUT:
-    open(MODOUT, "w").write("\n".join(sorted(modified)) + ("\n" if modified else ""))
-    m("wrote modified-mesh list (%d) -> %s" % (len(modified), MODOUT))
+    open(MODOUT, "w").write("\n".join(sorted(written)) + ("\n" if written else ""))
+    m("wrote modified-mesh list (%d) -> %s" % (len(written), MODOUT))
 
 # ---- 2. downward-raycast verification under every walkable node --------------
 # reload so saved collision is live
