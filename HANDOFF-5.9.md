@@ -417,7 +417,11 @@ there are alerts; the current alert lines),
   | Fort-wait 07:17 | STOCK FR-Fort | same + `r.Vulkan.WaitForIdleOnSubmit 1` (frame 20) | 3313 | 4471 | - | - | - | 12287 | 149 | 0 | YES at game s 75 |
   | Fort-normal 07:20 | STOCK FR-Fort | PLAIN session, spectator, no bots | 1561 | 3286 | 3444 | - | - | 12244 | 170 | 0 | YES at wall 170 s |
   | U-b-normal 07:23 | Chopse published | PLAIN session, spectator, no bots | 1210 | 2108 | 2351 | 4974 | 10359 | 12287 | 251 | 2 | YES at wall 251 s |
-  (U-d 06:25, published 6 bots: client crashed at startup, rc 139 after 12 s, not repeated yet. Fort-heavy / Fort-heavy-wait:
+  | U-b 07:27 | Chopse published | spectator, no bots, harness | 1895 | 2178 | 2274 | 2341 | 2431 | 2432 | 529 | 102 | no (PSOPrec threads still busy at the end) |
+  | Fort-noprecache 07:36 | STOCK FR-Fort | PLAIN session + `-dpcvars=r.PSOPrecaching=0` | 1133 | 2555 | 2564 | 2599 | 2619 | 2624 | 267 | 2 | no (stopped by me at 267 s) |
+  | P-d-noprecache 07:51 | Chopse proof | 6 bots, harness + `-dpcvars=r.PSOPrecaching=0` | 2944 | 6264 | 9784 | 9883 | 9555 | 9974 | 199 | 0 | no; grows from the first seconds, plateau ~9.9 GB |
+  | U-d2 07:54 | Chopse published | 6 bots, spectator, harness | 2044 | 2733 | 4470 | 6010 | 6018 | 6450 | 380 | 47 | no; +3.3 GB at game s 100-170, then flat |
+  (U-d 06:25, published 6 bots: client crashed at startup, rc 139 after 12 s; the repeat U-d2 ran. Fort-heavy / Fort-heavy-wait:
   their frame-1/2 console commands were never executed - first executed frame is 20 - so both are plain stock harness runs.)
   **What grows (OBSERVED).** Not the log (stdout 330 KB per match). Not UObjects (`obj list` at game s 50 / 200 in P-d: 70,458
   -> 70,626 objects, 41.1 MB). Not UE's heap and not UE-tracked GPU memory: P-d-mr `memreport -full` before / during a burst
@@ -432,9 +436,15 @@ there are alerts; the current alert lines),
   Runs slowed by other clients reach that point later or not at all within the match (P-d-llm, P-d-mr) - that, not bots and
   not the map, is why some runs stayed flat. REFUTED: "frames pile up behind a slow GPU" (`r.Vulkan.WaitForIdleOnSubmit 1` =
   vkDeviceWaitIdle after every submit: Fort-wait still killed); "harness/CSV profiler" (plain sessions killed); "bots" (no
-  bots in 5 of the killed/growing runs). INFERRED, not shown: what the Foreground Workers do after precaching ends
-  (run-time pipeline creation / pipeline-library linking in the driver are the candidates); no debugger or perf on the host
-  (no sudo, image has no gdb), client has no symbols. Test queued: plain stock session with `-dpcvars=r.PSOPrecaching=0`.
+  bots in 5 of the killed/growing runs); "PSO precaching itself is the leak" (precaching OFF: the static stock spectator
+  session stays flat at 2.6 GB, but the 6-bot Chopse match then grows from the first seconds to 9.9 GB - the same Foreground
+  Worker threads fault the memory in while pipelines are created at draw time: 300+ creation hitches instead of 150).
+  **Reading (INFERRED from the above; no stack traces possible here - no sudo for perf, no gdb in the image, client has no
+  symbols):** the memory is taken inside the Vulkan driver while pipelines are created on the task-graph Foreground Worker
+  threads (run-time pipeline creation; with precaching on, that phase starts when the precache pool has finished, which is
+  why the burst comes 2-3 wall minutes in, later when the host is busy). It stops at a plateau when the creations are done
+  (6.0 / 6.8 / 9.9 GB seen) unless the 12 GB cap is hit first (stock FR-Fort: 4 of 4). Map content only decides how many
+  pipelines are needed (bots, weapons, effects on screen), so every map is exposed; FR-Chopse was just the first one seen.
   CHOPSEMEM-END
 - **FR-BrokenStreet: the attackers die in a KillZVolume, the floor is fine (06:20Z 12-25, agent `coll`; client-proven,
   pak 5b6bf67c, node2 `verify59/gamevol` runs `coll-bs1`, `coll-bs2`, `coll-bs3`: `digest_<run>.txt`).**
