@@ -73,7 +73,7 @@ test_slots() {
   avail=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 99)
   [ "$avail" -ge $(( res + 1 + n )) ] || return 0
   say "a test waits: starting test slot $free_slot ($n running, cpu ${cpu}%, ${avail} GB available)"
-  AUTO_S="$S" BQ="$BQ" BASE="$BASE" bash "$HERE/tlane.sh" "$HOSTN" "$free_slot" start >> "$LOG" 2>&1
+  AUTO_S="$S" BQ="$BQ" BASE="$BASE" bash "$HERE/tlane.sh" "$HOSTN" "$free_slot" start >> "$LOG" 2>&1 8>&-
 }
 # phase 3 preparation (hosts.conf columns 4-6): when no build job and no test waits for this host, p3lane.sh slots run client jobs back to back (p3.conf has the commands)
 hcol() { grep -v '^#' "${AUTO_HOSTS_CONF:-$HERE/hosts.conf}" 2>/dev/null | awk -F'\t' -v h="$HOSTN" -v c="$1" '$1==h{print $c; exit}'; }
@@ -90,7 +90,7 @@ p3_slots() {
   bq wants-p3 "$kinds" >/dev/null 2>&1 || return 0
   cpu=$(cat "$LD/cpu.last" 2>/dev/null || echo 0); [ "${cpu%.*}" -lt "$cmax" ] || return 0
   say "phase 3 preparation waits: starting client slot $free_slot ($n running, cpu ${cpu}%, kinds $kinds)"
-  AUTO_S="$S" BQ="$BQ" BASE="$BASE" bash "$HERE/p3lane.sh" "$HOSTN" "$free_slot" start >> "$LOG" 2>&1
+  AUTO_S="$S" BQ="$BQ" BASE="$BASE" bash "$HERE/p3lane.sh" "$HOSTN" "$free_slot" start >> "$LOG" 2>&1 8>&-
 }
 last_status=0
 while :; do
@@ -125,7 +125,7 @@ while :; do
   if [ "${WATCH_STATUS:-0}" != 1 ] && [ "$BQ" = local ]; then :; fi
   if st=$(python3 "$HERE/status.py" --state "$S" --check 2>&1); then rm -f "$S/alerts/status-stale" 2>/dev/null; else mkdir -p "$S/alerts" 2>/dev/null; echo "$st" > "$S/alerts/status-stale" 2>/dev/null; fi
   # this host's load: 20 s of /proc/stat, free RAM, lanes, tests -> S/hosts/<host>.json (status.py: the 10-minute rules)
-  hi=$(python3 "$HERE/hostinfo.py" --seconds "${WATCH_CPU_SECS:-20}" "$HOSTN" 2>/dev/null) && [ -n "$hi" ] && { bq host-report $hi >/dev/null 2>&1; read -r _h cpu _ <<< "$hi"; echo "$cpu" > "$LD/cpu.last"; }
+  hi=$(python3 "$HERE/hostinfo.py" --seconds "${WATCH_CPU_SECS:-20}" "$HOSTN" 2>/dev/null 8>&-) && [ -n "$hi" ] && { bq host-report $hi >/dev/null 2>&1; read -r _h cpu _ <<< "$hi"; echo "$cpu" > "$LD/cpu.last"; }
   date +%s > "$LD/watch.beat"
   [ "$MODE" = once ] && break
   sleep "${WATCH_SLEEP:-60}"

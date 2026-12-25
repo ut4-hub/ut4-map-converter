@@ -329,8 +329,9 @@ def quick_failures_stop_the_lane_not_the_queue():
 def watch_children_do_not_keep_its_lock():
     t = open(os.path.join(HERE, "watch.sh")).read()
     for l in t.splitlines():
-        if ('"$lane" start' in l or "sync_tests.py" in l and "nohup" in l or 'bash -c "$HL_START_CMD"' in l) and not l.lstrip().startswith("#"): assert "8>&-" in l, l
+        if ('"$lane" start' in l or '"$first" start' in l or "tlane.sh" in l or "p3lane.sh" in l or "hostinfo.py" in l and "hi=$(" in l or "sync_tests.py" in l and "nohup" in l or 'bash -c "$HL_START_CMD"' in l) and not l.lstrip().startswith("#"): assert "8>&-" in l, l
 
+@case
 def host_report_and_cpu_alerts():
     import status, time as _t
     S = S_(); now = int(_t.time())
