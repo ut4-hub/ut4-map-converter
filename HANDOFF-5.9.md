@@ -327,6 +327,106 @@ there are alerts; the current alert lines),
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
+- **Blocking volumes, nav bounds, T3D import (02:40Z 2026-12-25; IN PROGRESS, proof not finished; a successor can finish from
+  this entry).** Task: maps with hundreds of blocking volumes take hours and end `nav_incomplete` (FR-Chill_V2, FR-CanyonWIP4).
+  **Corrected premise.** The 1.79 M-triangle merged mesh `SM_FR_Chill_V2_BlockingVols` is NOT in the final map and is not what
+  nav chokes on: `faithful_restore.py` (convert step 12.8) spawns the 913 real BlockingVolume actors from the dump and deletes
+  the mesh actor `COLLISION_BlockingVolumes` (`removed={'merged-bv-mesh': 1}` in `<Map>_faithful.txt`) before nav and Lightmass.
+  **Hull statistics (FR-Chill_V2 dump):** 913 volumes, 1,129 hulls, 11,308 vertices; 670 hulls have 8 vertices (306 plain
+  boxes); two round hulls have 559 and 564 vertices (BlockingVolume_17, _25). Per-volume collision is in the dump
+  (`BodyInstance.CollisionResponses.ResponseArray`): 852 default, 54 BlockAll, 6 IgnoreOnlyPawn, 1 CharacterMesh; the merged
+  mesh ignored it (those 7 blocked pawns in it).
+  **Where the time went.** `hull_faces()` in `rebuild_bv_from_hulls.py` and in `faithful_restore.py` tested every point triple
+  against every point: O(n^4) in pure Python. The two round hulls = 100 of the bvh leg's 130 min and nearly all of its 68,556
+  (overlapping) faces; the same code = 23 of the faithful leg's 26 min. Cost follows hull VERTEX count, not volume count:
+  FR-SteakIsland (21 volumes, one 789-vertex hull, list position 117, not held) would take ~8 h; next FR-Thatcher_003,
+  FR-City, FR-Flux_UT4, FR-Canyon_MMT (minutes). The "1,865 s snap leg" was the nav timeout + a 1 min snap leg.
+  **`hull_geom.py` (committed 3b2e8d4; live on both hosts next to `faithful_restore.py`):** exact integer incremental hull +
+  coplanar merge, old code kept as `hull_faces_brute` (fallback / oracle); `python3 test_hull_geom.py [corpus.json.gz]`. On 2,880
+  hulls of 34 dumps every new face is an old face (the old code only adds overlapping slivers). In the editor on FR-Chill_V2
+  the bvh leg took 95 s (was 7,805 s): 7,075 faces, 41,032 triangles (was 68,556 / 1,792,242).
+  **Switches, both OFF by default (commit ba0fdde, `faithful_restore.py` md5 0800269608ed on node3 AND node2):**
+  `MAPPORT_HULL_FACES=fast` (new extraction; default = old brute force), `MAPPORT_FAITHFUL_KEEP_BVMESH=1` (the merged mesh
+  actor stays; default 0 = removed as before). Nothing else of this work is live under a live name.
+  **Nav finding.** In both maps the Recast build COMPLETES (Chill 464 s, Canyon 178 s; healthy maps 4-14 s), then the editor
+  never reaches tick 30 before the 1800 s timeout: UT builds its path nodes in the first tick after an in-editor build
+  (`AUTRecastNavMesh::Tick -> BuildNodeNetwork + BuildSpecialLinks(MAX)`). The nav volume `NavMeshBounds_Arena`
+  (`build_navmesh.py`) was the union of all StaticMeshActors: ~300,000 uu around a 25,000 uu play area (backdrop rocks with
+  collision). With the AUTHOR's NavMeshBoundsVolume from the dump (cooked brush hull -> box; 123 of 124 sources have one, only
+  FR-Meltup has none) FR-CanyonWIP4: Recast 3.9 s, whole nav leg 129 s, `done - quitting` (node3
+  `takeover/bv/FR-CanyonWIP4_naved.txt`, `_navbounds.txt`). FR-Chill_V2 nav not yet rerun (in `job_chill2.sh`).
+  FR-CanyonWIP4's far objects (Lightmass scene radius 2.3 M) are the author's sky backdrop: `BP_Planet_264` at ~1.9 M uu,
+  `S_EV_FogSheet_012_10` scale 2000, clouds, planet ring, mountains: visual role, nothing deleted.
+  **DEFECT 1: T3D-imported volumes have no collision body in the cooked client.** Evidence (node2 `verify59/bv/`):
+  `bvdrop.sh <run> <Map> <pak> "x y z" ...` teleports the pawn 250 uu above a volume's top face and logs z: FR-Chill_V2
+  (published pak md5 ead0b9a1) falls through 3 of 3 volumes (e.g. top 4600: z 4845 -> 541), FR-Ceres falls through (top 7100
+  -> rests 2210); FR-Ashes01 rests at top + 110 on 3 of 3 (its merged mesh survived only because one volume was missing:
+  `live=58 < cooked=59`). Client console `getall BrushComponent BrushBodySetup` on FR-Ceres: 92 of 99 `= None` (the 7 with a
+  body are volumes other legs spawn from their class). Cause (engine source): nothing on the `MAP IMPORTADD` path calls
+  `UBrushComponent::BuildSimpleBrushCollision`. So every T3D-imported volume (BlockingVolume, UTGameVolume, PostProcessVolume,
+  AudioVolume ...) is bodiless, and where the mesh actor was removed nothing blocks. Mesh removed (`grep -l merged-bv-mesh
+  *_faithful.txt`): node3-built FR-8-Ball-v02, AlphainSpain, Aquarium, Avast, Basilica-v2, Blackstone-UC, Blackstone-stock,
+  CanyonWIP4, Canyon_MMT, CastleTest03, CaveAssault, Ceres, Cheops, Chill_V2, ChocolateFactory, ChurchAttackA3, Coastal,
+  D-Day-v3, District-CUP, andAction; node2-built FR-CWLv9d, CYA, Cheops-v01, Chopse, City, Crescendo, Decimatus-Beta005W,
+  Diesel, Diofra, District-v5, DormantCoast, Double_Loh_Heaven, Downtown-v01, Emberstorm, FFwip7, Fallen-v13, Fallen-v14,
+  citadel (+ anything built since). Mesh kept: FR-Ashes01, Aycombohon, BrokenStreet, CastleRush, CelticCavesV14, Cliffhanger,
+  EternalCave-V5, FaceClassic-v04.
+  **Proposed fix (UNTESTED):** editor console command `REBUILDVOLUMES` (`HandleRebuildVolumesCommand`: BuildSimpleBrushCollision
+  on every AVolume) (a) inside `faithful_restore.py` before its final save, (b) as leg `rebuild_volumes.py` for built maps; keep
+  the merged mesh too (`KEEP_BVMESH=1`) until real volumes are proven to block alone; `rebuild_bv_from_hulls.py` leaves out
+  volumes whose recorded response lets pawns through and re-spawns the mesh actor when it is missing.
+  **DEFECT 2: the first actor of every faithful T3D import is dropped.** The T3D starts `Begin Map` without a name;
+  `ULevelFactory::FactoryCreateText` takes the first `Name=` in the text (the first ACTOR's), renames the map package to it
+  and skips that many characters, cutting into the first `Begin Actor` line. Seen live: FR-Chill_V2 respawn of 913 volumes
+  came back `live=912`, missing the first one (BlockingVolDefBridge1). Census (`takeover/bv` / scratch `firstlost.py`: first
+  actor of `<Map>-faithful-lights.t3d` absent from `<Map>-faithful.json`): node3 17 of 26, node2 13 of 19. Dropped actor per
+  map: DirectionalLight in FR-CaveAssault (DirectionalLight_0), FR-D-Day-v3 (DirectionalLight2_0), FR-Crescendo
+  (DirectionalLight_0), FR-Decimatus-Beta005W (DirectionalLight_1), FR-Emberstorm (DirectionalLight2_9); BlockingVolume in
+  FR-Ashes01 (BlockingVolume10_7), FR-CelticCavesV14 (BlockingVolume10_3); BoxReflectionCapture in FR-8-Ball-v02, Cheops,
+  Cheops-v01, Chill_V2, District-CUP, District-v5, Downtown-v01, FaceClassic-v04, Fallen-v13, Fallen-v14, andAction, citadel;
+  AmbientSound in FR-Aquarium, City, EternalCave-V5; BP_TeamDeco_LightDetail in FR-Aycombohon, Ceres, Cliffhanger;
+  BP_FloorLight_BT in FR-CanyonWIP4, Canyon_MMT, Diofra; LightningAmmoPickup2_428 in FR-ChocolateFactory; Actor2_5 in
+  FR-AlphainSpain. **Proposed one-line fix (UNTESTED):** `"Begin Map Name=MapportFaithfulT3D\n   Begin Level\n"` in
+  `faithful_restore.py`; a later faithful run (rebake step `lights`) then re-spawns the missing actor.
+  **Queued in node3's rerun slot (behind other agents' rebakes); logs in `work-mapport/takeover/bv/`, one line per step in
+  `timing.txt`:**
+  `job_chill2.sh` (FR-Chill_V2, private copies of the legs in `takeover/bv/`): `faithful2` (named T3D map: expect `blocking
+  volumes cooked(with hulls)=913 live=913` in `FR-Chill_V2_faithful2.txt` = defect 2 fix proven; and `volume collision bodies
+  rebuilt`), `rebuildvols` (`BSBC=<n>` = volumes rebuilt, from the log), `bvh2` (expect `left out: 7 volumes ...` and `actor
+  COLLISION_BlockingVolumes was missing: spawned`), `navbounds` (`NAV-BOUNDS source volumes=5`), `naved` (`quit=1` = nav
+  complete; `FR-Chill_V2_naved.txt` has `t=` seconds and `path_nodes=` to compare with the source's 471), `cqa` (before:
+  `QA-COLLISION: FAIL ... stairs_fail=3 ... reach_fail=4/548`: must not get worse), `probe`. A `CHECK FAILED` line names a
+  failed expectation; the job continues.
+  `job_canyon2.sh` (FR-CanyonWIP4): `rebuild_volumes.py`, then `finish_map2.sh FR-CanyonWIP4 nav,closure,cook,pak`
+  (`FINISH_NAV=1`), mesh actor NOT put back: the client drop test on the new pak (`bvdrop.sh`, volume tops from the dump) and
+  `getall BrushComponent BrushBodySetup` tell whether real volumes block on their own (= defect 1 fix proven).
+  **Staged, not installed, not committed:** this Mac
+  `/private/tmp/claude-501/-Users-lucaspick-workspace-itpick/c9a343d4-3b7d-4005-98d5-b6f65c345678/scratchpad/final/`
+  (`faithful_restore.py` = HEAD + named T3D map + REBUILDVOLUMES; `rebuild_bv_from_hulls.py`; `build_navmesh.py`
+  (`MAPPORT_NAV_BOUNDS=auto|arena`: source volumes, else fit to game actors, else arena); `nav_editor_build.py` (`t=` and
+  path-node lines); `rebuild_volumes.py`; `rebake.sh` (nav bounds before the nav build; one-time repair with `prep` or step
+  `volumes`: rebuild_volumes + mesh put back, markers `<Map>_rebuildvols.txt` / `<Map>_bvheal.txt`)), `scratchpad/mine/
+  bv_respawn.py` (deletes restored BlockingVolumes so faithful re-imports them); the same legs as run on node3 are in
+  `work-mapport/takeover/bv/`. The scratchpad can vanish: node3 `takeover/bv/*.py` are the durable copies of the legs
+  (old-HEAD based: re-apply onto the current files; `rebake.sh` is only in the scratchpad: its two additions are described here).
+  **Backups:** node3 `work-mapport/takeover/bv/backup/FR-Chill_V2/` and `.../FR-CanyonWIP4/` (umap, built data, pak, record,
+  rebake status, nav status; Chill also the old 1.8 M mesh asset and `-faithful.json`). FR-Chill_V2's map currently has 912
+  BlockingVolumes with the new 133-face brushes and no mesh actor; FR-CanyonWIP4's has the source nav bounds and a built nav
+  (umap saved, pak not yet rebuilt).
+  **Remaining steps, in order:** (1) read `timing.txt` after both jobs; (2) node2: `bash verify59/bv/bvdrop.sh <run>
+  FR-CanyonWIP4 <new pak> "x y z"...` + the `getall` check; (3) when each piece is proven, TELL THE COORDINATOR BEFORE
+  installing under live names (other queued rebakes and node2 workers pick them up); install by rename with `python3 -m
+  py_compile` first, module before importer, both hosts consistently; flip the two defaults; (4) queue `FINISH_ID=3
+  FINISH_NAV=1 bash work-mapport/oracle/cal/finish_map2.sh FR-Chill_V2 prep,bake,nav,closure,cook,pak`; record leg seconds
+  (bvh 7,805 -> 95), nav result, Lightmass seconds (before 3,103), collision QA, pak size (before 281 M), check verdict, drop
+  test on the new pak (must rest at top + 110; IgnoreOnlyPawn volume BlockingVolume646 at 875 1175 top 2370 must NOT hold);
+  (5) commit the staged files + tools (`bvdrop.sh`, `firstlost.py`, `bv_respawn.py`), write the final entry; (6) do not
+  release the seven held maps, do not touch FR-Fallen-v13/-v14; report. Open decisions (coordinator): hold or keep published
+  maps with bodiless volumes; order of the repair across built maps; re-run list for defect 2 (rebake with `lights`).
+  **Incidents:** FR-Farage failed 02:09Z (`No module named hull_geom`: an uncommitted hunk of this work in the shared checkout
+  went into commit 4701605 and was installed without the module; module installed 02:21Z, map requeued); FR-D-Day-v3's
+  faithful leg 02:18Z hit the same (its owner must rerun it); node3's `faithful_restore.py` was the older version for ~1 min
+  around 02:21Z and syntax-broken on both hosts 02:32:11-19Z (no leg log shows it).
 - **Existence checks, relocation save gap, override guard (02:10Z; work in progress, state for whoever continues).**
   **Rule: never call `does_asset_exist` in a leg; use `ue.asset_exists(path)`** (`ue_compat.py`). Probe on both hosts
   (`takeover/realparent/probe3.txt`; node2 `work-mapport/realparent/probe3.txt`): for an on-disk asset under `/Game/maps/...`
