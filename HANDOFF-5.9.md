@@ -514,7 +514,23 @@ there are alerts; the current alert lines),
   Ceres, Chill_V2, ChocolateFactory, Chopse, ChurchAttackA3, Cliffhanger, Coastal, Decimatus-Beta005W, Diofra, DormantCoast,
   Double_Loh_Heaven, Emberstorm, FFwip7, Farage, Forever-Beta003, citadel. So FR-Chopse and FR-BrokenStreet do NOT have the
   fallback/duplicate (the tester's note was wrong for those two); their causes are separate (below, open).
-  Open: which pair the game uses (game source), client proof on FR-andAction, BrokenStreet spawn, Chopse contact, fix, gate.
+  **Finding 2 (04:00Z; OBSERVED in the client; this CORRECTS the working assumption): the duplicate objectives are NOT why
+  bots do not capture on FR-andAction.** Game source (`UTFlagRunGameState::CacheGameObjective`, `UTFlagRunGame::
+  GameObjectiveInitialized`, `UTAsymCTFSquadAI::Initialize`): the game state keeps ONE `DeliveryPoint` and ONE `FlagSpawner`
+  (the last objective of each class that initialises); squads take `Objective = GS->DeliveryPoint`, `Flag =
+  GS->FlagSpawner->GetCarriedObject()`. A capture is the delivery point's own capsule overlap (`UTCTFFlagBase::OnOverlapBegin`:
+  carrier's flag team != base team, base's own flag home/none, no ECC_Pawn line-trace hit between pawn and capsule), so EITHER
+  delivery point would score. Client run `verify59/scoring/fr/aa-ev1` (03:46Z, no overlap): `UTFlagRunGameState.DeliveryPoint =
+  UTBlueFlagBase_0` (class UTBlitzDeliveryPoint_C, the T3D-imported REAL one at (0,-1750,300)), `.FlagSpawner = UTRedFlagBase_0`
+  (real, (-7,7513,250)); all 4 `UTAsymCTFSquadAI.Objective = UTBlueFlagBase_0`, `.Flag` = the real spawner's flag; team 0 / 1.
+  The misplaced pair (`UTBlitzFlagSpawner_C_1`, `UTBlitzDeliveryPoint_C_1`) is ignored by the game on this map (its flag sits
+  Home for ever). The client's "two sets" are both Blitz classes: the T3D import keeps the author's NAMES (UTRedFlagBase_N).
+  Which pair wins on another map depends on actor order: not checked per map, so the duplicate is still a defect to remove.
+  Run `aa-car1` (03:50Z, 270 s, no overlap; carrier tracked every 10 s): the carrier bot's `GoalString` is
+  "Lost, wander randomly..." (7 of 14 carrier samples) or an enemy goal (Hunt / Charge / RangedAttack); it only leaves the flag
+  base when chasing an enemy (closest 1014 uu from the delivery point, then killed). I.e. the bot has NO ROUTE to the
+  objective. Next: same sampling on stock FR-Fort, then why pathing to the delivery point fails (path nodes / nav / doors).
+  Open: why andAction bots have no route to the delivery point, BrokenStreet spawn, Chopse contact, fix, gate.
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
   whose class name contains PlayerStart/Pickup/Weapon/Ammo/Health/Armor/Powerup/FlagBase/FlagSpawner, minus 120
