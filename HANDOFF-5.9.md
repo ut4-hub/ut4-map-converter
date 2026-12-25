@@ -609,7 +609,29 @@ there are alerts; the current alert lines),
   (lookup by class from `ClassPath`/`Type`; match live actors to the source within 1.5 uu) + `fix_blitz_bases.py` (keep
   restored actors at the source transform, spawn missing ones there, remove objective actors at no source position, no
   fallback coordinates; `OBJECTIVE-CHECK OK spawner=1 delivery=1 from=source` / `OBJECTIVE-CHECK FAIL <why>` and no `done`).
-  Open: result of the nav-last experiment, BrokenStreet spawn, Chopse, objective-leg proof, gate.
+  **Finding 4 = CAUSE SHOWN on FR-andAction (04:40Z; OBSERVED): the pak's navigation data is unusable because the nav
+  build is not the last thing that saves the map.** One change (node3 slot 2, 04:27-04:32Z, `takeover/scoring/jobs.log`):
+  `FINISH_NAV=1 finish_map2.sh FR-andAction nav,closure,cook,pak` - nav build re-run as the last editor step, nothing else
+  (the duplicate objectives are still in). Pak 3f17563a0b86 -> 2d0c8b266dd8. Bot match `verify59/scoring/fr/aa-navlast1`
+  (270 game s, 6 bots; 24 overlap lines from other clients, which cannot produce captures): **3 captures, rounds 1 -> 4,
+  score 3-0, 3-3, 6-3**; goals: 101 of 156 samples path-driven ("Head to enemy base with flag", "Get inventory ...",
+  "Go to defense point", "Attack enemy base"), "Lost, wander randomly..." 7 (before: 48 Lost, 0 path-driven, 0 captures in
+  3 matches). All 14 pickups are now path-node POIs (before: none).
+  Mechanism (partly inferred): the `.umap` grew 828,215 -> 1,076,845 bytes from the nav build alone (+248,630 = ~1 KB for
+  each of the 249 nav tiles), while the path nodes' poly references are nearly the same before and after (679 of 701
+  identical). So the OLD map still carried UT's path nodes (UObjects) but NOT the Recast tile data they point into: at run
+  time no position resolves to a nav poly, so no pickup registers and no FindBestPath starts. Which later save drops the
+  tiles: `job_savetest.sh` (one unchanged load+save in the commandlet editor, size before/after, map restored) is queued.
+  Order in the build: convert = nav build (step 13) then snap, qa, cqa, liqmat2, blitzgates, faithful_lights, reloc2; then
+  rebake.sh = prep, bake (all commandlet saves) and its nav step SKIPS when the convert said `nav_complete`
+  ("already built by the convert -- kept"). Every map built that way is expected to have the defect (FR, CTF and DM alike);
+  the tester's FR-Chopse "teams never meet, kills 0" fits. A built map needs NO re-convert and NO lighting bake for this:
+  `FINISH_NAV=1 FINISH_ID=<slot id> bash work-mapport/oracle/cal/finish_map2.sh <Map> nav,closure,cook,pak` (FR-andAction:
+  4 min 40 s; nav 7 s, cook 172 s), with the usual backups first (form: `takeover/scoring/job_navlast.sh`).
+  FR-andAction state now: pak 2d0c8b266dd8 in `recovered/`, ready record rewritten by finish_map2 with hold text
+  "scoring experiment build (nav rebuilt last); not for publish", `claims/FR-andAction/hold` untouched, no check-queue
+  entry; backups of the previous pak/record/status/umap/BuiltData in `takeover/scoring/backup/FR-andAction/`.
+  Open: save test result, rebake.sh fix (nav always after the last save), Chopse, BrokenStreet spawn, objective-leg proof, gate.
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
   whose class name contains PlayerStart/Pickup/Weapon/Ammo/Health/Armor/Powerup/FlagBase/FlagSpawner, minus 120
