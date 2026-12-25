@@ -91,6 +91,9 @@ mapport_wait_mem() {
 mapport_docker() {
   local name="$1${MAPPORT_WORKER_ID:+-w$MAPPORT_WORKER_ID}"; shift      # several workers on one host must not share (and kill) each other's containers
   docker rm -f "$name" >/dev/null 2>&1
+  # every editor its own shader worker directory (inside its container): the default one, Intermediate/Shaders/tmp, is shared by all editors of a host, and
+  # one editor's end deleted another one's files in the middle of a light bake (FR-Rooftops: ShaderCompilerThreadRunnable bDeletedOutput)
+  case "${1:-}" in *UnrealTournamentEditor*) set -- "$@" -ShaderWorkingDir=/tmp/ut4shaders/;; esac
   # No network by default: nothing in the pipeline needs one (Lightmass/Swarm
   # talk over the container's own loopback), and with a network the engine's
   # CrashReportClient uploads crash reports of this project to Epic.
