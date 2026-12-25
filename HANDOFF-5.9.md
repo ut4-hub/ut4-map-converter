@@ -320,7 +320,52 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
   skipped; FR-ChurchAttackA3 was built by a worker minutes before that rule and carries a harmless flagged copy of
   WorldGridMaterial (9 copies, 190 slots repointed there, including one instance chain). Components made by a
   Blueprint construction script lose an override when the script reruns (see the next entry).
-- **Author-UV leg audit (01:50Z, commits 8e22684, aba2409). OPEN: 88 damaged mesh assets to restore, then ~14 rebakes.**
+- **RESTORE JOB for the next agent (GO from the coordinator, 02:10Z): 89 tree meshes back from the snapshot, then rebakes.**
+  Not started. Everything needed:
+  - **Snapshot (the good state):** node3 `/mnt/nvme/ut4/mapport/stock-content/<path under Content>.uasset`, taken
+    2026-12-24 08:50 local, before the author-UV leg existed; hard-linked to node3's tree, so a tree file with link count 2
+    is untouched. node2 has no snapshot: copy from node3.
+  - **Lists** (repo `tools/batch59/audit/restore_n3.tsv` = 48 files of node3's tree
+    `/mnt/nvme/ut4/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content`, `restore_n2.tsv` = 41 files of
+    node2's tree `/mnt/nvme/ut4/mapport-w/Content`; copies on node3 `work-mapport/takeover/usage/`). Tab-separated columns:
+    1 package (`/Game/X/Y` = `Content/X/Y.uasset`), 2 the map(s) whose UV-leg log wrote it by position, 3 sha1 (first 12
+    hex) of the damaged tree file at audit time, 4 sha1 (12 hex) of the snapshot file, 5 whether a `<name>_N` clone asset
+    exists beside it (leave clones alone: prep re-makes or drops them). The last row of `restore_n2.tsv` is
+    `RestrictedAssets/Weapons/LinkGun/Assets/linkprimary` (FR-Downtown-v01), edited by `matfix_usage.py`, not by the UV
+    leg. The two other slot-edited meshes, `RestrictedAssets/Meshes/SM_FlamingTorch` (FR-Crescendo) and
+    `RestrictedAssets/Environments/ShellResources/Meshes/Misc/SM_VentGenerator` (FR-Decimatus-Beta005W), are already in
+    that list as UV-leg damage. (`dmg_n3.tsv` / `dmg_n2.tsv` there are the raw first versions: `dmg_n3` has 9
+    FR-Emberstorm rows that do not apply to node3 and `dmg_n2` has no snapshot hash; use the `restore_*` files.)
+  - **Replace by rename** on the owning host, while no job is on a map that uses the file: back the damaged file up,
+    `cp <snapshot> <tree file>.new && mv <tree file>.new <tree file>`; after it, sha1 of the tree file = column 4.
+  - **Rebake afterwards** (`prep,bake,closure,cook,pak`): node3 (`finish_map2.sh`, queue `takeover/rerun.queue`)
+    FR-Aquarium, FR-CanyonWIP4, FR-CaveAssault, FR-CelticCavesV14, FR-Ceres, FR-Coastal; node2 (`finish_map_remote.sh`,
+    queue `/mnt/nvme/ut4/mapport-w/work-mapport/rerun.queue`) FR-City, FR-Crescendo, FR-CWLv9d, FR-Decimatus-Beta005W,
+    FR-Diesel, FR-Diofra, FR-DormantCoast, FR-Emberstorm, FR-Downtown-v01. Also for the authored-index defect (no asset
+    to restore, the rebake does it): node3 FR-Canyon_MMT, FR-AlphainSpain. FR-Crescendo, FR-Decimatus-Beta005W and
+    FR-Downtown-v01 must wait for the map-local-copy commit of `matfix_usage.py` (named in the entry above this one
+    when it exists) to be installed on node2; write "restore verified" with the three file hashes into this entry when
+    those three originals are back, the owner of that commit waits for it. Other maps built since that merely USE one of
+    the 89 meshes are not listed: grep `work-mapport/*-closure.txt` on each host for the package paths.
+    Expect after a rebake: `MESH-UV ... skipped_uv0_differs=N` (the leg now refuses these meshes) and far fewer
+    `UV-WARNINGS overlapping=`; records go pending and are re-checked, hand-written notes are lost as usual.
+  - **Audit probes** (repo `tools/batch59/audit/`):
+    `uv_posonly.py <work-mapport dir>` (plain python3, no editor): per map, meshes the last UV-leg run restored, how many
+    by position (> 2 % of corners), Lightmass UV warnings in total / on those meshes / on cleanly restored ones.
+    `uv_damage.py <dir with *_meshuv.txt> <mapsrc roots, colon list> <Content dir> <snapshot dir or ->` (plain python3):
+    made the lists.
+    `uv_audit.py` (editor, read-only, loads no map; through the rerun queue): env `MAPPORT_AUDIT_MAPS=a,b,c`,
+    `MAPPORT_AUDIT_ROOTS=<mapsrc-out>[:<mapsrc-src>]`, `MAPPORT_STATUS=<abs txt>`; node3
+    `MAPPORT_WORKER_ID=3 ... bash work-mapport/run_editor.sh <abs uv_audit.py> <abs log>` after the two env files,
+    node2 the same in `/mnt/nvme/ut4/mapport-w` with `export MAPPORT_MEM=16g` and `MAPPORT_WORKER_ID=25` (a node2-built
+    map must be probed on node2: node3's tree does not hold its assets). Output: one `MESH <map> <package>
+    authored(ch idx res) asset(ch idx res) [clone(ch idx res)] ok|FLAGS ...` line per bundle mesh with 2 or more UV
+    channels (ch = UV channels, idx = lightmap coordinate index, res = lightmap resolution; `clone` = the `_N` asset the
+    level's static components use) and one `MAP <map> meshes= ... <FLAG>=n[names]` line. Flags: `INDEX a!=authored b`
+    (the authored-index defect), `INDEX0` (lightmap on UV0: fine when authored is 0 too), `RES`, and `CHANNELS` /
+    `INDEX>=channels`, which are FALSE ALARMS on source assets with an engine-generated lightmap (the count is of source
+    channels) and so also the normal look of a restored original.
+- **Author-UV leg audit (01:50Z, commits 8e22684, aba2409): findings behind the restore job above.**
   *Idempotence (done).* `mesh_uv_restore.py` was the leg that re-zeroed FR-ChurchAttackA3's meshes at every rebake:
   measured across that one leg, Elevator / SplineCylForLights / Box_Brush345_StaticMesh / LampStand went from lightmap
   index 1 to 0 and the first three from 0 % to 100 % zero normals. The source names index 0 for them, prep then
@@ -357,10 +402,11 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
   because the index differs from the source. Neither fix has been run on an affected map yet.
   *Not a defect:* none of the bundle mesh targets is in the client base pak. But "not in the base pak list" is NOT
   "the map's own": the list lacks many meshes of the editor tree (SM_Rock_Chunk_rk_6, SM_Fence_01_Post). `matfix_usage.py`
-  and `mesh_normals_inplace.py` use that test to decide that a mesh asset may be edited, so they can edit a shared
-  tree mesh (slot repoint; replacement by its clone); the Windows / Mac hand-off does not stage `/Game/RestrictedAssets`
-  packages, so such an edit would not reach those cooks. So far only FR-ChurchAttackA3's three root-level meshes went
-  that way. To tighten: take ownership from the map's `-recovered-created.txt` / bundle mesh list instead.
+  (since 1c80fb5) and `mesh_normals_inplace.py` (fb23422) use that test to decide that a mesh asset may be edited. On
+  node2 `matfix_usage.py` has repointed material slots of three editor-tree meshes IN PLACE (see the restore job below);
+  the Linux paks of those maps are fine, the Windows / Mac hand-off does not stage `/Game/RestrictedAssets` packages, so
+  the fix does not reach those cooks. Being replaced by a map-local-copy rule (coordinator's decision): the entry for
+  that commit will be added above this one.
   Probes (read-only, kept on node3 `work-mapport/takeover/usage/`): `uv_audit.py` (final asset and clone against the
   bundle JSON; env `MAPPORT_AUDIT_MAPS`, `MAPPORT_AUDIT_ROOTS`; its `CHANNELS` / `INDEX>=channels` flags are false alarms
   on source assets with an engine-generated lightmap: the count is of source channels), `zn_census.py`, `zn_state.py`.
