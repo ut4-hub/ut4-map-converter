@@ -526,7 +526,7 @@ def c_scale(S, args, out):
         out("hold fewer than 10 minutes of samples since the last change")
     else:
         m = sum(x[1] for x in w) / len(w)
-        if run > 1 and m > down_above:
+        if run > max(1, mx // 2) and m > down_above:          # a full host is what we want: never below half of its lanes
             out("down host %.0f %% busy for 10 minutes (> %g)" % (m, down_above))
         elif not waits:
             out("hold nothing waits")

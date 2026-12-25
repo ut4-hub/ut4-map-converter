@@ -85,7 +85,8 @@ p3_slots() {
   for i in $(seq 1 "$P3SL"); do if alive "$LD/p$i.pid"; then n=$((n+1)); elif [ -z "$free_slot" ] && [ ! -f "$LD/p$i.stop" ]; then free_slot=$i; fi; done
   [ -n "$free_slot" ] || return 0
   [ -e "$BASE/GUARD_TRIPPED" ] && return 0
-  bq wants "$HOSTN" >/dev/null 2>&1 && return 0                                       # builds first
+  # p3_cpu_max 100 = the host's GPU slots belong to phase 3 (node2): they do not wait for an empty build queue; elsewhere builds first
+  [ "${cmax%.*}" -ge 100 ] || { bq wants "$HOSTN" >/dev/null 2>&1 && return 0; }
   [ "$TESTSL" -gt 0 ] && bq wants-test >/dev/null 2>&1 && return 0                    # then tests
   bq wants-p3 "$kinds" >/dev/null 2>&1 || return 0
   cpu=$(cat "$LD/cpu.last" 2>/dev/null || echo 0); [ "${cpu%.*}" -lt "$cmax" ] || return 0
