@@ -13,6 +13,7 @@
 # Env: FINISH_ID (worker id, default 4, remote 25; never an id another running job uses), FINISH_NOQ=1 (no check queue),
 # FINISH_KEEP_VIEWPOINTS=1 (default: put the map's previous viewpoints.json back after the build, so the client
 # check takes the same shots; 0 = keep the regenerated one), FINISH_MEM (container cap; default the host's, remote 16g),
+# FINISH_BACKUP (backup root, default $MAPPORT_WORK/reconvert-backup; the run's files go to <root>/<Map>/<UTC stamp>/),
 # FINISH_BH / FINISH_BD (batch host and its mapport dir, default pick@192.168.69.3 /mnt/nvme/ut4/mapport),
 # FINISH_ROOT (local mapsrc root, default <base>/mapsrc-out), FINISH_MAPSRC (remote only: the map's mapsrc dir ON THE
 # BATCH HOST, default <FINISH_BD>/mapsrc-out/<Map>).  Any MAPPORT_* variable set by the caller reaches the legs.
@@ -43,13 +44,21 @@ fi
 [ -d "$ROOT/$M/mapsrc" ] || { say "FAILED $M: no mapsrc under $ROOT"; exit 2; }
 [ -s $VP ] && cp -p $VP $VPB
 say "START $M id=$MAPPORT_WORKER_ID $(env | grep '^MAPPORT_FCOLL' | tr '\n' ' ')"
-t0=$(date +%s); ST=$MAPPORT_WORK/${M}_rebake.status
+t0=$(date +%s); ST=$MAPPORT_WORK/${M}_rebake.status; P=$MAPPORT_RECOVERED/$M/paks/$M-Recovered-LinuxNoEditor.pak
+# backup of what the build replaces, before anything is replaced: Linux pak, rebake status, built map + its BuiltData,
+# the record (a remote host fetches it from the batch host).  A file that does not exist is skipped; a copy that fails stops the run.
+BK=${FINISH_BACKUP:-$MAPPORT_WORK/reconvert-backup}/$M/$(date -u +%Y%m%dT%H%M%SZ); mkdir -p $BK || { say "FAILED $M: cannot create the backup dir $BK (nothing replaced)"; exit 5; }
+for f in $P $ST $MAPPORT_CONTENT/RecoveredMaps/$M.umap $MAPPORT_CONTENT/RecoveredMaps/${M}_BuiltData.uasset $MAPPORT_WORK/ready/$M.json; do
+  [ -e "$f" ] || continue; cp -p "$f" $BK/ || { say "FAILED $M: backup of $f failed (nothing replaced)"; exit 5; }
+done
+if [ $REMOTE = 1 ] && rsh "[ -f $BD/work-mapport/ready/'$M'.json ]"; then rcopy -t "$BH:$BD/work-mapport/ready/$M.json" $BK/ || { say "FAILED $M: backup of the record from $BH failed (nothing replaced)"; exit 5; }; fi
+say "backup in $BK: $(ls $BK | tr '\n' ' ')"
 rm -f $ST          # a convert that fails must not be judged by the previous build's status (rebake.sh only truncates it when it starts)
 if [ $REMOTE = 1 ]; then nice -n 10 bash ut4-map-converter/build_from_mapsrc.sh "$ROOT/$M" --engine "$MAPPORT_UE" --platform Linux > $B/logs/$M.log 2>&1; rc=$?
 else bash ut4-map-converter/build_from_mapsrc.sh "$ROOT/$M" --engine "$MAPPORT_UE" --platform Linux > $B/logs/$M.log 2>&1; rc=$?; fi
 g() { grep -aoE "$1" "$ST" 2>/dev/null | tail -1 | awk '{print $NF}'; }
 lit=$(g 'LIGHTING (OK|FAILED)'); cook=$(g 'COOK Linux (OK|FAILED)'); pak=$(g 'PAK Linux (OK|FAILED)')
-P=$MAPPORT_RECOVERED/$M/paks/$M-Recovered-LinuxNoEditor.pak; mb=""; [ -s $P ] && mb=$(( $(stat -c %s $P) / 1048576 ))
+mb=""; [ -s $P ] && mb=$(( $(stat -c %s $P) / 1048576 ))
 line=$(printf '%s\tr%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s' "$M" "$MAPPORT_WORKER_ID" "$rc" "${lit:--}" "${cook:--}" "${pak:--}" "$mb" "$(( $(date +%s)-t0 ))" "$(date -u +%FT%TZ)")
 ok=0; [ "$lit" = OK ] && [ "$cook" = OK ] && [ "$pak" = OK ] && [ -s $P ] && [ -s $VP ] && ok=1
 [ $REMOTE = 1 ] || printf '%s\n' "$line" >> $B/results.tsv

@@ -7,7 +7,8 @@
 #   batch-host mode   good build, failed convert
 #   remote mode       good build (map with a hold file, owner naming another host), failed convert, batch host unreachable
 # With an older script as argument, the batch-host cases are also run with it (its hard-wired /mnt/nvme/ut4/mapport
-# rewritten to the sandbox) and the stub trace + every resulting file are compared: prints SAME or the diff.
+# rewritten to the sandbox) and the stub trace + every resulting file are compared: prints SAME or the diff (the backup
+# dir and its log line are left out of the comparison; assertions cover them).
 # Exit 0 = every assertion held (and no difference to the older script, unless TEST_EXPECT_DIFF names the cases
 # that are meant to differ, e.g. TEST_EXPECT_DIFF=local-fail).
 set -uo pipefail
@@ -61,8 +62,8 @@ EOF
   fi
 }
 # snap <dir>: every file with its content hash, times and the sandbox path normalised (two runs can be compared)
-norm() { sed -E "s#$1#@SBX@#g; s#[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z#@T@#g; s#[0-9]{8}T[0-9]{6}Z#@T@#g; s#secs=[0-9]+#secs=N#g; s#\t[0-9]+\t@T@#\tN\t@T@#g; s#\"built_utc\": \"[^\"]*\"#\"built_utc\": @T@#"; }
-snap() { ( cd "$1" && find . -type f ! -name TRACE ! -path './ut4-map-converter/*' | sort | while read -r f; do printf '%s %s\n' "$f" "$(norm "$1" < "$f" | md5sum | cut -c1-12)"; done ); echo "--- trace"; norm "$1" < "$1/TRACE"; }
+norm() { sed -E "s#$1#@SBX@#g; s#[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z#@T@#g; s#[0-9]{8}T[0-9]{6}Z#@T@#g; s#secs=[0-9]+#secs=N#g; s#\t[0-9]+\t@T@#\tN\t@T@#g; s#\"built_utc\": \"[^\"]*\"#\"built_utc\": @T@#; /^@T@ backup in /d"; }
+snap() { ( cd "$1" && find . -type f ! -name TRACE ! -path './ut4-map-converter/*' ! -path './work-mapport/reconvert-backup/*' | sort | while read -r f; do printf '%s %s\n' "$f" "$(norm "$1" < "$f" | md5sum | cut -c1-12)"; done ); echo "--- trace"; norm "$1" < "$1/TRACE"; }
 runlocal() {   # <script> <dir> <env...>: batch-host mode in <dir>
   local s=$1 d=$2; shift 2; ( cd /; env -i PATH="$T/bin:$PATH" HOME="$HOME" TRACE="$d/TRACE" SBXROOT="$d" MAPPORT_DATA="$d" FINISH_BD="$d" FINISH_ID=4 MAPPORT_REBAKE_NAV=1 "$@" bash "$s" $M ); echo "exit=$?" >> "$d/TRACE"
 }
@@ -79,6 +80,7 @@ for case_ in local-ok local-fail; do
     ck "check queue entry" "[ -f '$B/checkq/$M' ]"
     ck "hand-off staged" "grep -q \"^stage_handoff.sh $M /mnt/ut4-ddc/handoff\" '$d/TRACE'"
     ck "previous viewpoints.json put back, regenerated one kept aside" "grep -q old '$d/recovered/$M/viewpoints.json' && grep -q new '$B/logs/$M.viewpoints.regenerated.json'"
+    ck "backup holds the previous pak, status, map, BuiltData and record" "bk=\$(echo '$W'/reconvert-backup/$M/*/) && grep -q 'old pak' \$bk/$M-Recovered-LinuxNoEditor.pak && grep -q 'REBAKE OK' \$bk/${M}_rebake.status && grep -q 'old umap' \$bk/$M.umap && grep -q 'old builtdata' \$bk/${M}_BuiltData.uasset && grep -q '\"status\": \"ready\"' \$bk/$M.json"
     ck "no ssh / rsync in batch-host mode" "! grep -qE '^(ssh|rsync) ' '$d/TRACE'"
   else
     ck "exit 1" "grep -qx 'exit=1' '$d/TRACE'"
@@ -117,6 +119,7 @@ for case_ in remote-ok remote-fail remote-unreachable; do
     ck "check queue entry on the batch host" "[ -f '$B/checkq/$M' ]"
     ck "hand-off staged HERE" "grep -q \"^stage_handoff.sh $M $d/handoff | cwd=$d\" '$d/TRACE' && [ -f '$d/handoff/$M/STAGED' ]"
     ck "owner line now names this host and dir" "grep -q \"^r25 .* built on \$(hostname) in $d\$\" '$B/claims/$M/owner'"
+    ck "backup HERE holds this host's previous pak, status, map, BuiltData and the batch host's record" "bk=\$(echo '$d'/work-mapport/reconvert-backup/$M/*/) && grep -q 'old pak' \$bk/$M-Recovered-LinuxNoEditor.pak && grep -q 'REBAKE OK' \$bk/${M}_rebake.status && grep -q 'old umap' \$bk/$M.umap && grep -q 'old builtdata' \$bk/${M}_BuiltData.uasset && cmp -s \$bk/$M.json '$T/$case_/record.before'"
     ck "build log and reconvert log on the batch host" "[ -s '$B/logs/$M.log' ] && grep -q 'RECONVERT OK $M' '$B/logs/$M.reconvert.log'";;
   remote-fail)
     ck "exit 1" "grep -qx 'exit=1' '$d/TRACE'"
