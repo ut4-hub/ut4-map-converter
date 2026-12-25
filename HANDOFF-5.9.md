@@ -127,13 +127,26 @@ share (`/mnt/ut4-ddc` on node2 is a bind mount of the exported directory) and cr
   `ue59-scratch/BinUpper/` and `ue59-scratch/UdpUpper/` and must stay there. Nothing else differs between the two trees'
   `Binaries` dirs for the editor legs (compared by name and size, 2026-12-24).
 - **A map built on node2 can only be re-baked on node2**: its editor assets (`Content/RecoveredMaps/<Map>*`) and leg inputs
-  (`work-mapport/<Map>-*`) are there, node3 has only the outputs. Manual rerun on node2: `MAPPORT_WORKER_ID=21` (or 23),
-  `MAPPORT_REBAKE_STEPS=... bash work-mapport/rebake.sh <Map> Linux`, then `rsync -a recovered/<Map>/
-  pick@192.168.69.3:/mnt/nvme/ut4/mapport/recovered/<Map>/`, copy `work-mapport/<Map>_rebake.status` to node3
-  `work-mapport/`, rerun `ready_record.py` on node3, `stage_handoff.sh <Map> /mnt/ut4-ddc/handoff` on node2, touch the
-  checkq file. `finish_map2.sh` on node3 does not work for these maps. To move a map's editor state to node3 instead:
-  rsync node2 `Content/RecoveredMaps/` entries of its `work-mapport/<Map>-closure.txt` (the list `stage_handoff.sh` copies)
-  plus `work-mapport/<Map>[-_]*` to the same paths on node3, while no node3 job is on that map.
+  (`work-mapport/<Map>-*`) are there, node3 has only the outputs (`owner` in the claim names the host). `finish_map2.sh`
+  on node3 does not work for these maps. To move a map's editor state to node3 instead: rsync node2
+  `Content/RecoveredMaps/` entries of its `work-mapport/<Map>-closure.txt` (the list `stage_handoff.sh` copies) plus
+  `work-mapport/<Map>[-_]*` to the same paths on node3, while no node3 job is on that map.
+- **Rerun slot on node2** (one job at a time, like node3's `takeover/rerunq.sh`): append ONE shell command per line to
+  `/mnt/nvme/ut4/mapport-w/work-mapport/rerun.queue`; it runs in the base dir. Log `work-mapport/rerunq.log`
+  (`START` / `END rc=`), pid `work-mapport/rerunq.pid`, stop `touch work-mapport/RERUNQ_STOP` (the running job finishes).
+  It runs the mount preflight before each job and leaves the job queued while that fails. Start:
+  `cd /mnt/nvme/ut4/mapport-w && rm -f work-mapport/RERUNQ_STOP && (nohup nice -n 10 bash rerunq.sh >/dev/null 2>&1 </dev/null &)`
+  (`rerunq.sh` = repo `tools/batch59/node2_rerunq.sh`). Jobs:
+  - `bash ut4-map-converter/tools/batch59/finish_map_remote.sh <Map> prep,bake,closure,cook,pak` = `finish_map2.sh` for
+    a node2-built map: `rebake.sh` locally (worker id 25, 16g no swap, 8 cpus, the workers' bake lock), then outputs,
+    status and leg logs to node3, pending record there, hand-off re-staged, `buildwarn`, check queue. Same `FINISH_*`
+    variables (`FINISH_MAPSRC` is a path ON node3). Log `work-mapport/rerun/finish_<Map>.log`, copied to node3
+    `$B/logs/finish_<Map>.log`. It never pushes node2's `viewpoints.json` (node3's copy is the edited one) and refuses a
+    map that has no `Content/RecoveredMaps/<Map>.umap` on node2.
+  - `bash work-mapport/rerun/mat_upgrade.sh <Map>` / `mat_upgrade2.sh <Map>`: node3's scripts with node2's base dir,
+    id 25 and 16g (regenerate them from node3 `takeover/mat_upgrade.sh` / repo `tools/batch59/mat_upgrade2.sh` when
+    those change: only the `cd` line differs). Output `work-mapport/takeover/mat/<Map>/recovered.txt`; follow with the
+    finish job.
 - **Never built on node2:** names in `/mnt/nvme/ut4/mapport-w/batch59_skip.txt` (maps that a node3 queue owns although
   they have no claim, e.g. worker 8's re-converts).
 - Requeue of a node2 map works as on node3 (`rm -rf $B/claims/<Map>`, append to `list.txt`); whichever host takes it
