@@ -67,7 +67,7 @@ for a in eas.get_all_level_actors():
         cp=clones.get(path)
         if cp is None:
             cp=CLONE_ROOT+"/"+name
-            if not ue.assets.does_asset_exist(cp):
+            if not ue.asset_exists(cp):
                 cl=ue.assets.duplicate_asset(path,cp)
                 bs=cl.get_editor_property("body_setup")
                 if bs is None:

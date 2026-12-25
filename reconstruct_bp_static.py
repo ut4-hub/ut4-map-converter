@@ -128,7 +128,7 @@ for (iname, icls, iloc, irot, iscale) in instances:
         mesh_path = tpl["mesh"]
         if mesh_path.startswith("/Game/Maps/"):
             dst = "/Game/RecoveredMaps/MatFix/" + mesh_path.rsplit("/", 1)[-1]
-            if not ue.assets.does_asset_exist(dst):
+            if not ue.asset_exists(dst):
                 ue.assets.duplicate_asset(mesh_path, dst)
                 dup = unreal.load_asset(dst)
                 if dup is not None:
@@ -144,7 +144,7 @@ for (iname, icls, iloc, irot, iscale) in instances:
                             for cand in ("/Game/RecoveredMaps/MatFix/" + nm2,
                                          "/Game/RecoveredMaps/MatFix/M_" + nm2 + "_Rebuilt",
                                          "/Game/RecoveredMaps/MatFix/" + nm2 + "_Rebuilt"):
-                                if ue.assets.does_asset_exist(cand):
+                                if ue.asset_exists(cand):
                                     smat.set_editor_property("material_interface", unreal.load_asset(cand))
                                     changedm = True
                                     m("  repointed slot material %s -> %s" % (nm2, cand))

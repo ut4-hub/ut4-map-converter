@@ -189,7 +189,7 @@ def _poly_in_stair_slice(poly):
 
 def build_bucket_mesh(name, polys):
     full = COLL_DIR + "/" + name
-    if ue.assets.does_asset_exist(full):
+    if ue.asset_exists(full):
         ue.assets.delete_asset(full)
     sm = at.create_asset(name, COLL_DIR, unreal.StaticMesh, None)
     desc = sm.create_static_mesh_description()
@@ -318,7 +318,7 @@ m("facing: front=%d reversed=%d degenerate=%d twosided=%s" % (sum(1 for v in _f 
 
 # retire the old single collision mesh asset (superseded by the buckets)
 old = COLL_DIR + "/" + MESH_NAME
-if ue.assets.does_asset_exist(old):
+if ue.asset_exists(old):
     ue.assets.delete_asset(old)
     m("deleted superseded %s" % MESH_NAME)
 

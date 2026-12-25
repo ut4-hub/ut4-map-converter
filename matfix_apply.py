@@ -46,7 +46,7 @@ mel = unreal.MaterialEditingLibrary
 created = []
 
 def exists(p):
-    return ue.assets.does_asset_exist(p)
+    return ue.asset_exists(p)
 
 def ensure_pbr_parent():
     if exists(PBR_PARENT):

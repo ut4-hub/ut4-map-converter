@@ -111,7 +111,7 @@ def apply_overrides(comp, props):
         if not g:
             continue
         mp = g[0]
-        if not ue.assets.does_asset_exist(mp):
+        if not ue.asset_exists(mp):
             continue
         mat = ue.assets.load_asset(mp)
         if mat:
@@ -153,7 +153,7 @@ for e in exports:
                 stats["sma_skipped_custom"] += 1; continue
             game_pkg, objpath = g
             if game_pkg not in mesh_cache:
-                mesh_cache[game_pkg] = ue.assets.does_asset_exist(game_pkg)
+                mesh_cache[game_pkg] = ue.asset_exists(game_pkg)
             if not mesh_cache[game_pkg]:
                 stats["sma_skipped_custom"] += 1; continue
             x, y, z = vec(p, "RelativeLocation")
@@ -213,7 +213,7 @@ def build_sm_from_tris(tri_polys, asset_name):
     """tri_polys: list of convex polygons (list of (x,y,z)); fan-triangulated. Returns (sm, ntris)."""
     at = unreal.AssetToolsHelpers.get_asset_tools()
     full = COLL_DIR + "/" + asset_name
-    if ue.assets.does_asset_exist(full):
+    if ue.asset_exists(full):
         ue.assets.delete_asset(full)
     sm = at.create_asset(asset_name, COLL_DIR, unreal.StaticMesh, None)
     desc = sm.create_static_mesh_description()
@@ -380,5 +380,5 @@ except Exception as ex:
 mark("stats=%s" % json.dumps(stats))
 mark("saving to %s" % OUT_PKG)
 ok = ue.save_map(world, OUT_PKG)
-mark("save_map ok=%s exists=%s" % (ok, ue.assets.does_asset_exist(OUT_PKG)))
+mark("save_map ok=%s exists=%s" % (ok, ue.asset_exists(OUT_PKG)))
 mark("done")

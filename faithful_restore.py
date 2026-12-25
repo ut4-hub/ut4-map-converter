@@ -173,55 +173,32 @@ def ue_text(v, asset_ok=None, depth=0):
 # --------------------------------------------------------------------------
 # convex hull -> outward-wound face polygons (brush PolyList)
 # --------------------------------------------------------------------------
+# hull_geom.hull_faces: incremental hull, O(n * faces).  The brute-force triple test that lived here is
+# O(n^4) (FR-Chill_V2: 23 minutes of this leg for two 560-vertex hulls, and 5,389 / 5,114 overlapping
+# polygons in their brushes).  MAPPORT_HULL_FACES=brute brings it back.
+import hull_geom
+_HULL_BRUTE = os.environ.get("MAPPORT_HULL_FACES", "fast").lower() == "brute"
+HULL_STATS = {}
+
 def hull_faces(pts):
-    n = len(pts)
-    faces, seen = [], set()
-    EPS = 0.5
-    for i in range(n):
-        for j in range(i + 1, n):
-            for k in range(j + 1, n):
-                ax, ay, az = pts[i]; bx, by, bz = pts[j]; cx, cy, cz = pts[k]
-                ux, uy, uz = bx - ax, by - ay, bz - az
-                vx, vy, vz = cx - ax, cy - ay, cz - az
-                nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
-                ln = math.sqrt(nx * nx + ny * ny + nz * nz)
-                if ln < 1e-4:
-                    continue
-                nx, ny, nz = nx / ln, ny / ln, nz / ln
-                w = nx * ax + ny * ay + nz * az
-                ds = [nx * p[0] + ny * p[1] + nz * p[2] - w for p in pts]
-                mx, mn = max(ds), min(ds)
-                if mx > EPS and mn < -EPS:
-                    continue
-                if mx > EPS:
-                    nx, ny, nz, w = -nx, -ny, -nz, -w
-                key = (round(nx, 3), round(ny, 3), round(nz, 3), round(w, 1))
-                if key in seen:
-                    continue
-                seen.add(key)
-                onpl = [p for p in pts if abs(nx * p[0] + ny * p[1] + nz * p[2] - w) <= EPS]
-                if len(onpl) < 3:
-                    continue
-                gx = sum(p[0] for p in onpl) / len(onpl)
-                gy = sum(p[1] for p in onpl) / len(onpl)
-                gz = sum(p[2] for p in onpl) / len(onpl)
-                ux, uy, uz = onpl[0][0] - gx, onpl[0][1] - gy, onpl[0][2] - gz
-                ul = math.sqrt(ux * ux + uy * uy + uz * uz) or 1.0
-                ux, uy, uz = ux / ul, uy / ul, uz / ul
-                wx, wy, wz = ny * uz - nz * uy, nz * ux - nx * uz, nx * uy - ny * ux
-                def ang(p):
-                    dx, dy, dz = p[0] - gx, p[1] - gy, p[2] - gz
-                    return math.atan2(dx * wx + dy * wy + dz * wz, dx * ux + dy * uy + dz * uz)
-                poly = sorted(set(onpl), key=ang)
-                # drop near-duplicate verts (cooked hulls carry welded doubles)
-                ded = []
-                for p in poly:
-                    if not ded or max(abs(p[q] - ded[-1][q]) for q in range(3)) > 0.05:
-                        ded.append(p)
-                if len(ded) >= 2 and max(abs(ded[0][q] - ded[-1][q]) for q in range(3)) <= 0.05:
-                    ded.pop()
-                if len(ded) >= 3:
-                    faces.append(((nx, ny, nz), ded))
+    if _HULL_BRUTE:
+        HULL_STATS["brute"] = HULL_STATS.get("brute", 0) + 1
+        raw = hull_geom.hull_faces_brute(pts)
+    else:
+        raw = hull_geom.hull_faces(pts, stats=HULL_STATS)
+    faces = []
+    for nrm, poly in raw:
+        # drop near-duplicate verts (cooked hulls carry welded doubles)
+        ded = []
+        for p in poly:
+            if p in ded:
+                continue
+            if not ded or max(abs(p[q] - ded[-1][q]) for q in range(3)) > 0.05:
+                ded.append(p)
+        if len(ded) >= 2 and max(abs(ded[0][q] - ded[-1][q]) for q in range(3)) <= 0.05:
+            ded.pop()
+        if len(ded) >= 3:
+            faces.append((nrm, ded))
     return faces
 
 def dedupe_pts(pts, tol=0.25):
@@ -519,7 +496,7 @@ def main():
         r = _exists.get(pkg)
         if r is None:
             try:
-                r = bool(eal.does_asset_exist(pkg))
+                r = bool(ue.asset_exists(pkg))
             except Exception:
                 r = False
             if not r and not pkg.startswith("/Game/"):
@@ -702,7 +679,7 @@ def main():
     m("t3d actors=%d by_class=%s" % (len(blocks), spawned_cls))
     if unresolved:
         m("unresolved classes (not in the 5.8 tree; left to bp-static/known-gap): %s" % unresolved)
-    m("t3d stats=%s" % stats)
+    m("t3d stats=%s hull_faces=%s" % (stats, HULL_STATS))
     if blocks:
         t3d_text, moved = ue.fix_t3d_classes("Begin Map\n   Begin Level\n" + "\n".join(blocks) + "\n   End Level\nBegin Surface\nEnd Surface\nEnd Map\n")
         if moved:

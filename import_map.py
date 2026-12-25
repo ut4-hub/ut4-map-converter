@@ -125,7 +125,7 @@ for e in exports:
                 stats["sma_skipped_custom"] += 1; continue
             game_pkg, objpath = g
             if game_pkg not in mesh_cache:
-                mesh_cache[game_pkg] = ue.assets.does_asset_exist(game_pkg)
+                mesh_cache[game_pkg] = ue.asset_exists(game_pkg)
             if not mesh_cache[game_pkg]:
                 stats["sma_skipped_custom"] += 1; continue
             x,y,z = vec(p, "RelativeLocation")
@@ -175,5 +175,5 @@ for e in exports:
 mark("stats=%s" % json.dumps(stats))
 mark("saving to %s" % OUT_PKG)
 ok = ue.save_map(world, OUT_PKG)
-mark("save_map ok=%s exists=%s" % (ok, ue.assets.does_asset_exist(OUT_PKG)))
+mark("save_map ok=%s exists=%s" % (ok, ue.asset_exists(OUT_PKG)))
 mark("done")

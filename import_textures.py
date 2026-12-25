@@ -22,7 +22,7 @@ for e in entries:
         continue
     target = e["path"]                      # /Game/maps/BloodK1nG/Screenshot_...
     pkg_dir, asset_name = target.rsplit("/", 1)
-    if ue.assets.does_asset_exist(target):
+    if ue.asset_exists(target):
         m("exists %s" % target)
         continue
     task = unreal.AssetImportTask()
@@ -33,7 +33,7 @@ for e in entries:
     task.save = True
     task.replace_existing = True
     tools.import_asset_tasks([task])
-    ok = ue.assets.does_asset_exist(target)
+    ok = ue.asset_exists(target)
     m("import %s -> %s" % (target, ok))
     if ok:
         meta = json.load(open(os.path.join(root, e["file"]) + ".meta.json"))

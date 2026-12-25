@@ -59,7 +59,7 @@ at = unreal.AssetToolsHelpers.get_asset_tools()
 created = []
 
 def exists(pkg):
-    return ue.assets.does_asset_exist(pkg)
+    return ue.asset_exists(pkg)
 
 def split(target):
     d, n = target.rsplit("/", 1)
@@ -423,17 +423,8 @@ MAT_FILES = {}                       # manifest material target -> its JSON (fil
 _mat_done = set(); _mat_stack = []
 
 def in_tree(pkg):
-    """does_asset_exist, plus the case the asset registry misses: the content tree has both /Game/Maps and /Game/maps, the
-    registry's names are case-blind, and an asset under /Game/maps/... reads as absent although its file is there (FR-D-Day-v3:
-    the upgrade then could not replace two stand-ins, "already exists in package").  The file check keeps this quiet for
-    assets that really are absent."""
-    if exists(pkg): return True
-    try:
-        if pkg.startswith("/Game/") and os.path.exists(os.path.join(unreal.Paths.project_content_dir(), pkg[6:] + ".uasset")):
-            return unreal.load_asset(pkg) is not None
-    except Exception:
-        pass
-    return False
+    """kept name; the registry-miss handling (/Game/maps beside /Game/Maps) now lives in ue.asset_exists, which exists() calls"""
+    return exists(pkg)
 
 def game_path(op):
     """dump object path -> package path ('UnrealTournament/Content/A/B.0' and '/Game/A/B.B' -> '/Game/A/B')"""

@@ -148,7 +148,7 @@ def clone_for(orig_pkg, sm):
         return clones[orig_pkg]
     name = orig_pkg.rsplit("/", 1)[-1]
     clone_pkg = CLONE_ROOT + "/" + name
-    if ue.assets.does_asset_exist(clone_pkg):
+    if ue.asset_exists(clone_pkg):
         cl = ue.assets.load_asset(clone_pkg)
     else:
         cl = ue.assets.duplicate_asset(orig_pkg, clone_pkg)

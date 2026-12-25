@@ -201,7 +201,7 @@ if TRUTH and os.path.isdir(TRUTH):
             trials.append("/Game/RestrictedAssets/Sand/Meshes/" + rel[len("RestrictedAssets_Sand_Meshes_"):])
         tgt = None
         for t in trials:
-            if ue.assets.does_asset_exist(t):
+            if ue.asset_exists(t):
                 a = ue.assets.load_asset(t)
                 if isinstance(a, unreal.StaticMesh):
                     tgt = t

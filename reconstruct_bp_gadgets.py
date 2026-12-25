@@ -110,7 +110,7 @@ def find_stock_bp(base_name, hint_dirs=()):
     hit = None
     for d in hint_dirs:
         cand = d.rstrip("/") + "/" + base_name
-        if ue.assets.does_asset_exist(cand) and is_bp(cand):
+        if ue.asset_exists(cand) and is_bp(cand):
             hit = cand; break
     if hit is None:
         try:

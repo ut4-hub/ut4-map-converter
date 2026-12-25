@@ -81,7 +81,7 @@ at = unreal.AssetToolsHelpers.get_asset_tools()
 full = COLL_DIR + "/" + MESH_NAME
 
 def build_sm_from_tris(tri_polys, asset_name):
-    if ue.assets.does_asset_exist(COLL_DIR + "/" + asset_name):
+    if ue.asset_exists(COLL_DIR + "/" + asset_name):
         ue.assets.delete_asset(COLL_DIR + "/" + asset_name)
     sm = at.create_asset(asset_name, COLL_DIR, unreal.StaticMesh, None)
     desc = sm.create_static_mesh_description()

@@ -159,7 +159,7 @@ for e in exports:
         cb = cp.rsplit(".", 1)[-1]
         b = cb[:-2] if cb.endswith("_C") else cb
         try:
-            if cp.startswith("/Script/") or ue.assets.does_asset_exist(cp.split(".", 1)[0]):
+            if cp.startswith("/Script/") or ue.asset_exists(cp.split(".", 1)[0]):
                 true_cls = ue.load_class(cp) if cp.startswith("/Script/") else unreal.load_class(None, cp)
         except Exception:
             true_cls = None
@@ -303,7 +303,7 @@ if summary_dump:
                 # 'Unable to find package') - relocate the screenshot into the
                 # map-pak namespace which provably cooks
                 dst = "/Game/RecoveredMaps/SS_%s" % PKG.rsplit("/", 1)[1].replace("-", "_")
-                if not ue.assets.does_asset_exist(dst):
+                if not ue.asset_exists(dst):
                     ue.assets.duplicate_asset(ss_pkg, dst)
                     ue.assets.save_asset(dst)
                 tex = unreal.load_asset(dst)

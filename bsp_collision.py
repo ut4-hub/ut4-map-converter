@@ -21,7 +21,7 @@ def build_static_mesh_from_polys(polys, out_pkg, asset_name):
     """polys: list of list[(x,y,z)] convex polygons (world space). Returns (sm, ntris)."""
     at = unreal.AssetToolsHelpers.get_asset_tools()
     # fresh asset
-    if ue.assets.does_asset_exist(out_pkg + "/" + asset_name):
+    if ue.asset_exists(out_pkg + "/" + asset_name):
         ue.assets.delete_asset(out_pkg + "/" + asset_name)
     sm = at.create_asset(asset_name, out_pkg, unreal.StaticMesh, None)
     desc = sm.create_static_mesh_description()

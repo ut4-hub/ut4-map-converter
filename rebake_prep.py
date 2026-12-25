@@ -51,7 +51,7 @@ for a in actors:
         if not mesh or not mesh.get_name().endswith("_N"): continue
         op = mesh.get_path_name().split(".")[0][:-2]
         try:
-            o = unreal.load_asset(op) if ue.assets.does_asset_exist(op) else None
+            o = unreal.load_asset(op) if ue.asset_exists(op) else None
             if o is not None and isinstance(o, unreal.StaticMesh):
                 c.set_editor_property("static_mesh", o); unclone += 1
         except Exception:

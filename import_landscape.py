@@ -69,7 +69,7 @@ world = ue.load_map(PKG)
 at = unreal.AssetToolsHelpers.get_asset_tools()
 eas = ue.actors()
 
-if ue.assets.does_asset_exist(FULL):
+if ue.asset_exists(FULL):
     ue.assets.delete_asset(FULL)
 sm = at.create_asset(MESH, DIR, unreal.StaticMesh, None)
 desc = sm.create_static_mesh_description()
@@ -129,10 +129,10 @@ m("mesh %s tris=%d verts=%d" % (FULL, ntris, len(vid_of)))
 # ---- sand material (map-pak-shipping MI of the PBR parent) ------------------
 MAT = DIR + "/MI_%s_Sand" % MAP_BASE
 mel = unreal.MaterialEditingLibrary
-if not ue.assets.does_asset_exist(MAT):
+if not ue.asset_exists(MAT):
     parent = None
     PBR = DIR + "/M_RecoveredPBR"
-    if ue.assets.does_asset_exist(PBR):
+    if ue.asset_exists(PBR):
         parent = unreal.load_asset(PBR)
     mic = at.create_asset(MAT.rsplit("/", 1)[1], DIR, unreal.MaterialInstanceConstant,
                           unreal.MaterialInstanceConstantFactoryNew())

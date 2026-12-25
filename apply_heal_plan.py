@@ -46,7 +46,7 @@ FALLBACKS = ["/Game/RecoveredMaps/M_RecoveredPBR",
              "/Game/StarterContent/Materials/M_Rock_Sandstone"]
 def visible_fallback():
     for p in FALLBACKS:
-        if ue.assets.does_asset_exist(p):
+        if ue.asset_exists(p):
             return ue.assets.load_asset(p)
     return unreal.load_asset("/Engine/BasicShapes/BasicShapeMaterial")
 
@@ -60,7 +60,7 @@ for e in plan:
     act = e.get("action")
     if act == "rebind-mesh-materials":
         tgt = e.get("mesh")
-        if not tgt or not ue.assets.does_asset_exist(tgt):
+        if not tgt or not ue.asset_exists(tgt):
             remaining.append(e); continue
         mesh = ue.assets.load_asset(tgt)
         if not isinstance(mesh, unreal.StaticMesh):
@@ -92,7 +92,7 @@ for e in plan:
             for c in a.get_components_by_class(unreal.StaticMeshComponent):
                 mat = None
                 mp = e.get("material")
-                if mp and ue.assets.does_asset_exist(mp):
+                if mp and ue.asset_exists(mp):
                     mat = ue.assets.load_asset(mp)
                 c.set_material(int(e.get("slot", 0)), mat or visible_fallback())
                 found = True

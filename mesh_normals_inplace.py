@@ -56,7 +56,7 @@ except Exception as ex:
 done_n = 0
 for p in left:
     try:
-        o = unreal.load_asset(p); n = unreal.load_asset(p + "_N") if EAL.does_asset_exist(p + "_N") else None
+        o = unreal.load_asset(p); n = unreal.load_asset(p + "_N") if ue.asset_exists(p + "_N") else None
         if o is not None and not owned(p, o):
             m("ZN-INPLACE skipped %s: an original of the editor tree (it has an import source file) is not modified; its Blueprint-made users keep zero normals" % p); continue
         if o is None or not isinstance(o, unreal.StaticMesh) or n is None:

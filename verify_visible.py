@@ -75,7 +75,7 @@ EAL = ue.assets
 MEL = unreal.MaterialEditingLibrary
 
 def exists(pkg):
-    return EAL.does_asset_exist(pkg)
+    return ue.asset_exists(pkg)
 
 def finite(*vals):
     for v in vals:

@@ -68,7 +68,7 @@ def copy_of(src_obj):
     name = src.rsplit("/", 1)[-1]; dst = None
     for cand in [name] + ["%s_%d" % (name, i) for i in range(2, 20)]:      # same asset name from two stock folders
         p = DST + "/" + cand
-        if not EAL.does_asset_exist(p): dst = p; break
+        if not ue.asset_exists(p): dst = p; break
         if str(EAL.get_metadata_tag(unreal.load_asset(p), TAG)) == src:
             _copy[src] = unreal.load_asset(p); break
     if src not in _copy:

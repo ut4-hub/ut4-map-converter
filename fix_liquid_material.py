@@ -42,7 +42,7 @@ created = []
 
 def build_mat(name, flow):
     dst = MATFIX + "/" + name
-    if EAL.does_asset_exist(dst):
+    if ue.asset_exists(dst):
         return unreal.load_asset(dst)
     EAL.make_directory(MATFIX)
     mat = AT.create_asset(name, MATFIX, unreal.Material, unreal.MaterialFactoryNew())
@@ -126,7 +126,7 @@ def build_glass():
     # prefer the stock, proven-translucent glass; verify its blend mode instead
     # of trusting the name ("assigned a material that isn't actually translucent"
     # is the exact failure mode this leg exists to kill).
-    if EAL.does_asset_exist(GLASS_STOCK):
+    if ue.asset_exists(GLASS_STOCK):
         gm = unreal.load_asset(GLASS_STOCK)
         try:
             base = gm if isinstance(gm, unreal.Material) else gm.get_base_material()
@@ -139,7 +139,7 @@ def build_glass():
             return gm
         m("stock glass %s blend=%s NOT translucent -> custom fallback" % (GLASS_STOCK, bm))
     dst = MATFIX + "/M_GlassClear"
-    if EAL.does_asset_exist(dst):
+    if ue.asset_exists(dst):
         return unreal.load_asset(dst)
     EAL.make_directory(MATFIX)
     mat = AT.create_asset("M_GlassClear", MATFIX, unreal.Material, unreal.MaterialFactoryNew())
