@@ -266,8 +266,9 @@ nav_build() {
   NAV_BUILT=1
 }
 nav_probe() {
-  [ -f "$W/nav_probe.py" ] || { NAVP="NAV-CHECK NA nav_probe.py not installed"; return; }
-  MAPPORT_STATUS=$W/${MAP}_navprobe.txt ed "$W/nav_probe.py" "$W/${MAP}_navprobe.log"
+  local py="${MAPPORT_NAV_PROBE_PY:-$W/nav_probe.py}"
+  [ -f "$py" ] || { NAVP="NAV-CHECK NA nav_probe.py not installed"; return; }
+  : > "$W/${MAP}_navprobe.txt"; MAPPORT_STATUS=$W/${MAP}_navprobe.txt ed "$py" "$W/${MAP}_navprobe.log"
   NAVP=$(grep -a '^NAV-CHECK' "$W/${MAP}_navprobe.txt" 2>/dev/null | tail -1); NAVP=${NAVP:-NAV-CHECK NA the probe wrote no verdict}
 }
 NAV_BUILT=0; NAV_WHY=""
