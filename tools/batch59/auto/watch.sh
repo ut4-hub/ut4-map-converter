@@ -21,6 +21,7 @@ LD="$BASE/work-mapport/batch59/auto-lanes"; mkdir -p "$LD"; LOG="$LD/watch.log"
 say() { echo "$(date -u +%FT%TZ) watch $HOSTN $*" >> "$LOG"; }
 if command -v flock >/dev/null 2>&1; then exec 8> "$LD/watch.lock"; flock -n 8 || { echo "watch for $HOSTN runs already"; exit 0; }
 else mkdir "$LD/watch.lockdir" 2>/dev/null || { echo "watch for $HOSTN runs already (lock dir)"; exit 0; }; trap 'rmdir "$LD/watch.lockdir" 2>/dev/null' EXIT; fi      # no flock (a Mac in the tests)
+# whatever is started here must not inherit fd 8 (8>&-): a lane kept the lock, and a stopped watch could not be started again while that lane built (2026-12-25)
 echo $$ > "$LD/watch.pid"
 bq() {
   if [ "$BQ" = local ]; then python3 "$HERE/bq.py" --state "$S" "$@"; return $?; fi
@@ -36,7 +37,7 @@ while :; do
     while IFS=$'\t' read -r lane h _; do
       [ "$h" = "$HOSTN" ] || continue
       if alive "$LD/$lane.pid" || [ -f "$LD/$lane.stop" ]; then continue; fi
-      if bq wants "$HOSTN" >/dev/null 2>&1; then say "lane $lane is not running and a job waits: starting it"; AUTO_S="$S" bash "$HERE/lane.sh" "$lane" start >> "$LOG" 2>&1; fi
+      if bq wants "$HOSTN" >/dev/null 2>&1; then say "lane $lane is not running and a job waits: starting it"; AUTO_S="$S" bash "$HERE/lane.sh" "$lane" start >> "$LOG" 2>&1 8>&-; fi
     done < <(grep -v '^#' "$CONF")
   fi
   # a rootless host (nixtop) runs a second builder only while its health guard has not tripped and RAM is not short: a trip, or less than the host's
@@ -52,14 +53,14 @@ while :; do
   fi
   out=$(bq release-stale 2>&1) && [ -n "$out" ] && say "release-stale: $(echo "$out" | tr '\n' ' ')"
   if [ "${WATCH_SYNC:-0}" = 1 ] && ! alive "$LD/sync.pid"; then
-    say "starting sync_tests.py"; ( SID=""; command -v setsid >/dev/null 2>&1 && SID=setsid; nohup $SID python3 "$HERE/sync_tests.py" --state "$S" >> "$LD/sync.log" 2>&1 < /dev/null & echo $! > "$LD/sync.pid" )
+    say "starting sync_tests.py"; ( SID=""; command -v setsid >/dev/null 2>&1 && SID=setsid; nohup $SID python3 "$HERE/sync_tests.py" --state "$S" >> "$LD/sync.log" 2>&1 < /dev/null 8>&- & echo $! > "$LD/sync.pid" )
   fi
   now=$(date +%s)
   # the test runner on node1 does not come back after a reboot by itself: when its pulled heartbeat is older than 5 minutes, start it over ssh (its own lock
   # keeps it single).  HL_START_CMD = the full ssh command line, e.g. ssh -o BatchMode=yes pick@node1 'bash <clone>/tools/gametest/headless_daemon.sh start /mnt/nvme/ut4/gametest-srv/hl/daemon'
   if [ "${WATCH_SYNC:-0}" = 1 ] && [ -n "${HL_START_CMD:-}" ]; then
     hbf="$S/pull/heartbeat.json"; hage=$(( now - $(stat -c %Y "$hbf" 2>/dev/null || echo 0) )); lastst=$(cat "$LD/hl.start" 2>/dev/null || echo 0)
-    if [ "$hage" -gt 300 ] && [ $((now-lastst)) -gt 600 ]; then say "test runner heartbeat is ${hage}s old: starting it ($HL_START_CMD)"; echo "$now" > "$LD/hl.start"; bash -c "$HL_START_CMD" >> "$LOG" 2>&1; fi
+    if [ "$hage" -gt 300 ] && [ $((now-lastst)) -gt 600 ]; then say "test runner heartbeat is ${hage}s old: starting it ($HL_START_CMD)"; echo "$now" > "$LD/hl.start"; bash -c "$HL_START_CMD" >> "$LOG" 2>&1 8>&-; fi
   fi
   if [ "${WATCH_STATUS:-0}" = 1 ] && [ $((now-last_status)) -ge 600 ]; then python3 "$HERE/status.py" --state "$S" >> "$LOG" 2>&1; last_status=$now; fi
   if [ "${WATCH_STATUS:-0}" != 1 ] && [ "$BQ" = local ]; then :; fi
