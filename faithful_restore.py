@@ -177,7 +177,8 @@ def ue_text(v, asset_ok=None, depth=0):
 # O(n^4) (FR-Chill_V2: 23 minutes of this leg for two 560-vertex hulls, and 5,389 / 5,114 overlapping
 # polygons in their brushes).  MAPPORT_HULL_FACES=brute brings it back.
 import hull_geom
-_HULL_BRUTE = os.environ.get("MAPPORT_HULL_FACES", "fast").lower() == "brute"
+# gated until the FR-Chill_V2 proof passes: the default is the old extraction (MAPPORT_HULL_FACES=fast turns the new one on)
+_HULL_BRUTE = os.environ.get("MAPPORT_HULL_FACES", "brute").lower() != "fast"
 HULL_STATS = {}
 
 def hull_faces(pts):
@@ -1052,7 +1053,7 @@ def main():
     n_bv_live = sum(1 for ai in ck.actors if ck.cls_name(ai) == "BlockingVolume" and ai in live_of
                     and live_of[ai].get_class().get_name() == "BlockingVolume")
     m("blocking volumes cooked(with hulls)=%d live=%d" % (n_bv_cooked, n_bv_live))
-    if n_bv_cooked and n_bv_live >= n_bv_cooked and os.environ.get("MAPPORT_FAITHFUL_KEEP_BVMESH", "1") != "1":
+    if n_bv_cooked and n_bv_live >= n_bv_cooked and os.environ.get("MAPPORT_FAITHFUL_KEEP_BVMESH", "0") != "1":   # gated: default = old behaviour until proven
         for a in by_label.get("COLLISION_BlockingVolumes", []):
             kill(a, "merged-bv-mesh")
     # (b) rebake path: the unbaked-lighting stand-ins are replaced by the source lights
