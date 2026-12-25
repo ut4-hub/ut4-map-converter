@@ -53,11 +53,14 @@ OBJ_HIGH = 320.0   # objective actor more than 300 uu above the ground a pawn la
 STEP = float(os.environ.get("MAPPORT_FLOOR_STEP", "200"))
 NAVMAX = int(os.environ.get("MAPPORT_FLOOR_NAVMAX", "4000"))
 DO_NAV = os.environ.get("MAPPORT_FLOOR_NAV", "1") != "0"
-# pickups: "1" = any pickup over nothing fails, "0" = none does, default "restored" = a pickup base the faithful restore
-# placed (label RESTORED_*: a converted map) with NOTHING under it above KillZ fails (FR-D-Day-v3 ArmorBase3: the room's
-# floor is missing, FR-City ShockAmmoPickup5: landscape missing); a real-source map's own pickups (CTF-Castle, DM-Mik14b
-# powerups hang 1645-1840 uu up) and a pickup that lands deep are reported only (pickup_over_nothing=n).
-PICKUP_MODE = os.environ.get("MAPPORT_FLOOR_PICKUP_FAIL", "restored")
+# pickups over nothing are REPORTED (pickup_over_nothing=n), not failing, by default ("0").  "1" = every one fails;
+# "restored" = a pickup base the faithful restore placed (label RESTORED_*) with nothing under it above KillZ fails.
+# Why not failing: client drops 2026-12-25 (node3 verify59-n3/floor2).  True: FR-D-Day-v3 ArmorBase3 (pawn dies), FR-City
+# ShockAmmoPickup5 (landscape was missing), FR-citadel PowerupBase_9 / WeaponBase_29 and FR-Coastal's two cable rally
+# points (pawn dies).  False: FR-Crescendo (pawn STANDS at 3 of 4 flagged pickups: a floor this commandlet does not
+# see), jump pads (the pawn is launched: FR-citadel, FR-Grim, FR-Fortress-V5); real-source maps hang powerups in the
+# air (CTF-Castle, DM-Mik14b).
+PICKUP_MODE = os.environ.get("MAPPORT_FLOOR_PICKUP_FAIL", "0")
 PICKUP_FAIL = PICKUP_MODE == "1"
 T0 = time.time()
 open(SF, "w").close()
