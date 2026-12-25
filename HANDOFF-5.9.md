@@ -686,7 +686,11 @@ there are alerts; the current alert lines),
   `git push origin HEAD:fidelity-v4`. A leg reaches a live work dir ONLY through
   `tools/batch59/install_legs.sh <node3|node2> <commit> <file>...` (commit must be on origin; compile + import checks on the
   host; rename; one line per file in `<work dir>/install.log`). Unproven code runs from the agent's own `takeover/<dir>/`, not
-  under a live name. Worktrees: `operator`, `bv`, `coll`, `override`, `treerestore`.
+  under a live name. **Push rule (user, 04:25Z 12-25): every agent pushes at least hourly and before it stops; nothing stays
+  only in a worktree.** Coherent work goes to `fidelity-v4` (the main line: every agent/* branch head was an ancestor of
+  origin/fidelity-v4 at 04:25Z, so no separate merges are pending); unfinished work goes to the agent's own remote branch as
+  "WIP:" (`git push origin HEAD:refs/heads/agent/<name>`). Unproven code may be on the branch; it must not be installed.
+  Worktrees: `operator`, `bv`, `coll`, `override`, `treerestore`.
   **Queue order (coordinator):** proofs of the new fixes go before routine rebakes; a map is rebuilt ONCE with all fixes
   (first-actor, volume bodies, saved relocations, ownership-tested legs). The tree-repair rebakes that had not started were
   moved unchanged to `rerun.queue.deferred-treerepair` (node3 `takeover/`: Ceres, AlphainSpain, CaveAssault, Canyon_MMT; node2
