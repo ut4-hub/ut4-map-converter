@@ -320,6 +320,18 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
   skipped; FR-ChurchAttackA3 was built by a worker minutes before that rule and carries a harmless flagged copy of
   WorldGridMaterial (9 copies, 190 slots repointed there, including one instance chain). Components made by a
   Blueprint construction script lose an override when the script reruns (see the next entry).
+- **Ownership rule for in-place mesh edits (02:40Z, commit 429073b; installed on node3 and node2).** Our legs no longer take
+  "not in the base pak list" for "the map's own mesh". `matfix_usage.py` repoints a mesh SLOT only on a mesh this map's
+  convert created (`<Map>-recovered-created.txt`, `<Map>-collfix-created.txt`, its `SM_<Map>_*` BSP / landscape meshes,
+  the `_N` clone of one) that has no import source file; on every other mesh the flagged material copy is a component
+  override (lives in the map, reaches the Windows / Mac cooks through the closure), and a construction-script component
+  on such a mesh is reported (`NOT FIXED ...`, `unfixed=N`): a mesh copy cannot be put into a Blueprint from Python, and
+  the tree mesh is not edited. `mesh_normals_inplace.py` replaces only converter-built meshes: under
+  `/Game/RecoveredMaps/`, or without an import source file (measured: every original of the editor tree checked has an
+  FBX path in its import data, every converter-built mesh of any date has none); an original is skipped and reported.
+  The three node2 meshes edited in place before this (`SM_FlamingTorch`, `SM_VentGenerator`, `linkprimary`) are plain
+  StaticMeshActor users: after the restore they get overrides. Proof pending on the restore job below: one of
+  FR-Crescendo / FR-Decimatus-Beta005W / FR-Downtown-v01 rebaked on node2 once that entry says "restore verified".
 - **RESTORE JOB for the next agent (GO from the coordinator, 02:10Z): 89 tree meshes back from the snapshot, then rebakes.**
   Not started. Everything needed:
   - **Snapshot (the good state):** node3 `/mnt/nvme/ut4/mapport/stock-content/<path under Content>.uasset`, taken
@@ -343,8 +355,7 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
     queue `/mnt/nvme/ut4/mapport-w/work-mapport/rerun.queue`) FR-City, FR-Crescendo, FR-CWLv9d, FR-Decimatus-Beta005W,
     FR-Diesel, FR-Diofra, FR-DormantCoast, FR-Emberstorm, FR-Downtown-v01. Also for the authored-index defect (no asset
     to restore, the rebake does it): node3 FR-Canyon_MMT, FR-AlphainSpain. FR-Crescendo, FR-Decimatus-Beta005W and
-    FR-Downtown-v01 must wait for the map-local-copy commit of `matfix_usage.py` (named in the entry above this one
-    when it exists) to be installed on node2; write "restore verified" with the three file hashes into this entry when
+    FR-Downtown-v01 need commit 429073b of `matfix_usage.py`, which is installed on node2; write "restore verified" with the three file hashes into this entry when
     those three originals are back, the owner of that commit waits for it. Other maps built since that merely USE one of
     the 89 meshes are not listed: grep `work-mapport/*-closure.txt` on each host for the package paths.
     Expect after a rebake: `MESH-UV ... skipped_uv0_differs=N` (the leg now refuses these meshes) and far fewer
@@ -405,8 +416,7 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
   (since 1c80fb5) and `mesh_normals_inplace.py` (fb23422) use that test to decide that a mesh asset may be edited. On
   node2 `matfix_usage.py` has repointed material slots of three editor-tree meshes IN PLACE (see the restore job below);
   the Linux paks of those maps are fine, the Windows / Mac hand-off does not stage `/Game/RestrictedAssets` packages, so
-  the fix does not reach those cooks. Being replaced by a map-local-copy rule (coordinator's decision): the entry for
-  that commit will be added above this one.
+  the fix does not reach those cooks. Replaced by the ownership rule (commit 429073b, entry above).
   Probes (read-only, kept on node3 `work-mapport/takeover/usage/`): `uv_audit.py` (final asset and clone against the
   bundle JSON; env `MAPPORT_AUDIT_MAPS`, `MAPPORT_AUDIT_ROOTS`; its `CHANNELS` / `INDEX>=channels` flags are false alarms
   on source assets with an engine-generated lightmap: the count is of source channels), `zn_census.py`, `zn_state.py`.
