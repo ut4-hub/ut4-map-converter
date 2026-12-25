@@ -83,6 +83,10 @@ PY
   hd=$(ssh -n "$BH" "python3 $BD/work-mapport/audit_hard.py $BD/recovered/$M/$M-selfaudit.json $BD/work-mapport/batch59/claims/$M/accepthard 2>/dev/null" | tr -d "'")
   hardhold=$(printf '%s\n' "$hd" | sed -n 1p | cut -c1-400); hardnote=$(printf '%s\n' "$hd" | sed -n 2p | cut -c1-300)
   [ -n "$hardhold" ] && bw="${bw:+$bw; }audit HARD: $hardhold"
+  # an explicit hold (claims/<Map>/hold = reason): the map stays pending whatever this check finds, until somebody removes
+  # the file (e.g. the 16 maps with objectives at fallback coordinates, 2026-12-25: fixed only when a bot match captures)
+  hf=$(ssh -n "$BH" "head -1 $BD/work-mapport/batch59/claims/$M/hold 2>/dev/null" | tr -d "'" | cut -c1-300)
+  [ -n "$hf" ] && bw="${bw:+$bw; }HOLD: $hf"
   # blocking volumes that do not block (T3D-imported volumes without a collision body: the pawn falls through invisible
   # floors and walls the author placed): second, short client run that drops the pawn onto up to BVDROP_N sampled top
   # faces of the dump's pawn-blocking BlockingVolumes (bv_tops.py reads <Map>-actors.json on the host that built the
