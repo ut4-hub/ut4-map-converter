@@ -30,7 +30,8 @@
 #
 # Everything host-specific comes from mapport_env.sh (env-overridable).
 #   MAPPORT_LM_QUALITY   Preview|Medium|High|Production   (default Medium)
-#   MAPPORT_REBAKE_STEPS subset of "lights,prep,bake,nav,closure,cook,pak"
+#   MAPPORT_REBAKE_STEPS subset of "lights,prep,bake,nav,closure,cook,pak" (+ "volumes": volume bodies without the
+#                        lights step; with lights they are always rebuilt)
 #   MAPPORT_ALLOW_NOBAKE 1 = allow lights/volumes/prep followed by cook/pak without a bake (default: refused, rc 14)
 #   MAPPORT_NETVERSION   network version for the pak version file (default: the engine tree's compatible changelist)
 #   MAPPORT_REBAKE_OUT   pak output dir (default $MAPPORT_RECOVERED/<Map>/paks)
@@ -94,7 +95,9 @@ if has lights; then
     ed "$W/faithful_restore.py" "$W/${MAP}_faithful_lights.log"
   grep -q "^done" "$W/${MAP}_faithful_lights.txt" || { say "FATAL: faithful_restore failed"; tail -5 "$W/${MAP}_faithful_lights.txt"; exit 4; }
   say "  $(grep '^summary' $W/${MAP}_faithful_lights.txt)"
-  say "  $(grep -a '^T3D-IMPORT\|^ACTOR-CHECK' $W/${MAP}_faithful_lights.txt 2>/dev/null | cut -c1-400 | tr '\n' ' ')"
+  # one status line per guard line (a FAIL is copied into claims/<Map>/buildwarn line by line)
+  grep -a '^T3D-IMPORT\|^ACTOR-CHECK' "$W/${MAP}_faithful_lights.txt" 2>/dev/null | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"
+  FAITHFUL_RAN=1
   # actors of map-local Blueprint classes (the faithful leg's "unresolved classes"): built here for a map that was
   # converted before restore_bp_actors existed; a map that has them already is left alone (the leg skips an actor
   # whose label is in the map).  Before the relocation pass below, which repoints their /Game/Maps meshes too.
@@ -113,14 +116,18 @@ if has lights; then
   fi
 fi
 
-# Explicit step "volumes" (never part of the default steps): repair of a map converted before the volume-body fix.
-# Its T3D-imported volumes were saved without a collision body (a BlockingVolume did not block in the client, a game
-# volume never registered a pawn): rebuild_volumes.py builds the bodies and probes them (VOLUME-BODIES OK|FAIL).
-if has volumes; then
+# Volume collision bodies.  The T3D import gives a volume its brush polygons and no body (a BlockingVolume does not
+# block in the client, a game volume never registers a pawn), so every run of the faithful restore above is followed
+# by rebuild_volumes.py, which builds the bodies and probes them (VOLUME-BODIES OK|INFO|FAIL).  Without the lights
+# step the leg runs only when "volumes" is named (repair of a map converted before the fix; never in the default
+# steps, never added to a plain prep,... list).  A FAIL does not stop the run: it is a finding that holds the map
+# (claims/<Map>/buildwarn), like PREP-CHECK FAIL.
+if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
   say "=== [1b/7] volume collision bodies (rebuild_volumes.py)"
-  MAPPORT_STATUS=$W/${MAP}_rebuildvols.txt ed "$W/rebuild_volumes.py" "$W/${MAP}_rebuildvols.log"
-  say "  $(grep -a '^VOLUME-BODIES' "$W/${MAP}_rebuildvols.txt" 2>/dev/null | tail -1 | cut -c1-300)"
-  grep -aq '^VOLUME-BODIES FAIL' "$W/${MAP}_rebuildvols.txt" 2>/dev/null && rc_all=9
+  rm -f "$W/${MAP}_rebuildvols.txt"
+  [ -f "$W/rebuild_volumes.py" ] && MAPPORT_STATUS=$W/${MAP}_rebuildvols.txt ed "$W/rebuild_volumes.py" "$W/${MAP}_rebuildvols.log"
+  VB="$(grep -a '^VOLUME-BODIES' "$W/${MAP}_rebuildvols.txt" 2>/dev/null | tail -1 | cut -c1-300)"
+  say "  ${VB:-VOLUME-BODIES FAIL the leg did not finish (see $W/${MAP}_rebuildvols.log)}"
 fi
 
 if has prep; then
