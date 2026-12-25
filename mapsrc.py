@@ -656,6 +656,47 @@ def load_buckets(S, B):
             m["$order"] = json.loads(f.read().decode())["ids"]
     return m, bk
 
+def load_all_buckets(mapdir):
+    """(map.json dict, {'map','bsp','nav': [objects]}) of an export directory (<Map>/ holding mapsrc/ and bundle/ or the bundle tarball;
+    a bare mapsrc/ dir is accepted, its bundle sits next to it).  map.json ALONE is not the level: a level actor over HEAVY_BYTES
+    (a landscape, foliage, a huge Blueprint) is written to bundle/level/bsp.json.gz.  Raises FileNotFoundError without a bundle."""
+    mapdir = mapdir.rstrip("/")
+    S = os.path.join(mapdir, "mapsrc") if os.path.isdir(os.path.join(mapdir, "mapsrc")) else mapdir
+    base = os.path.dirname(S) if os.path.basename(S) == "mapsrc" else S
+    B = os.path.join(base, "bundle"); tmp = None
+    if not os.path.isfile(os.path.join(B, "level", "bsp.json.gz")):
+        tars = [f for f in os.listdir(base) if f.endswith(".mapsrc-bundle.tar.gz")]
+        if not tars:
+            raise FileNotFoundError("no bundle/level and no bundle tarball next to %s" % S)
+        import tempfile
+        tmp = B = tempfile.mkdtemp(prefix="_level_", dir=base)
+        with tarfile.open(os.path.join(base, tars[0])) as tf:
+            for ti in tf:
+                if ti.isfile() and ti.name.lstrip("./").startswith("level/") and ".." not in ti.name:
+                    dst = os.path.join(B, ti.name.lstrip("./")); os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    with tf.extractfile(ti) as src, open(dst, "wb") as out:
+                        shutil.copyfileobj(src, out)
+    try:
+        return load_buckets(S, B)
+    finally:
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+def level_actors(mapdir, warn=True):
+    """every level-root actor of an export, from ALL THREE buckets (map.json actors, then the bsp and nav buckets' level roots).
+    Without a bundle only map.json's actors can be returned (a warning says that heavy actors are then invisible)."""
+    try:
+        m, bk = load_all_buckets(mapdir)
+    except FileNotFoundError as e:
+        S = mapdir.rstrip("/"); S = os.path.join(S, "mapsrc") if os.path.isdir(os.path.join(S, "mapsrc")) else S
+        m = load_src(os.path.join(S, "map.json")); bk = {"map": m["actors"]}
+        if warn:
+            print("warning: %s; only map.json's actors are visible (heavy actors live in bundle/level/bsp.json.gz)" % e, file=sys.stderr)
+    out = list(bk.get("map", [])[:len(m["actors"])])
+    for k in ("bsp", "nav"):
+        out += [o for o in bk.get(k, []) if "$owner" not in o and o.get("$root", "level") == "level"]
+    return m, out
+
 def cmd_restore(a):
     """mapsrc + bundle -> the inputs the import legs read:
        <work>/<Map>-actors.json, <Map>-landheights.json, recovered-assets/<Map>/"""

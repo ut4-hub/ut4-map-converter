@@ -13,27 +13,14 @@ JSON: a landscape with hundreds of components, foliage, a huge Blueprint) is wri
 map.json (FR-Mars' "Terrain").  Exports made before that commit keep such actors in map.json.  Compare exports by the id list of
 the three buckets, never by map.json alone.
 Exit 0 = OK, 1 = a difference (printed), 2 = unusable input."""
-import os, sys, json, gzip, hashlib, re, collections, tarfile, tempfile, shutil
+import os, sys, json, hashlib, re, collections
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 import mapsrc
 
 def leaf(c): return (c or "").rsplit(".", 1)[-1].rsplit("'", 1)[0]
 
 def buckets(outdir):
-    """-> (map.json dict, {'map','bsp','nav': [objects]}); bundle/ directory or, without it, the tarball's level/"""
-    S = os.path.join(outdir, "mapsrc"); B = os.path.join(outdir, "bundle"); tmp = None
-    if not os.path.isdir(os.path.join(B, "level")):
-        tars = [f for f in os.listdir(outdir) if f.endswith(".mapsrc-bundle.tar.gz")]
-        if not tars: raise SystemExit("no bundle/level and no bundle tarball in %s" % outdir)
-        tmp = B = tempfile.mkdtemp(prefix="_check_actors_", dir=outdir)
-        with tarfile.open(os.path.join(outdir, tars[0])) as tf:
-            for ti in tf:
-                if ti.isfile() and ti.name.lstrip("./").startswith("level/") and ".." not in ti.name:
-                    dst = os.path.join(B, ti.name.lstrip("./")); os.makedirs(os.path.dirname(dst), exist_ok=True)
-                    with tf.extractfile(ti) as s, open(dst, "wb") as o: shutil.copyfileobj(s, o)
-    try: return mapsrc.load_buckets(S, B)
-    finally:
-        if tmp: shutil.rmtree(tmp, ignore_errors=True)
+    return mapsrc.load_all_buckets(outdir)
 
 def check(actors_json, outdir, extract_log=None):
     """-> (problems [str], info {})"""
