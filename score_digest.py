@@ -11,6 +11,9 @@ Reads the `getall` samples the match logged (team scores, flag state, holding pa
   SCORE-CHECK FAIL <why> ...               no pickup / bots have no route (their goals are "Lost, wander randomly..."
                                            and never a path-driven one) / the match never ran
 
+  SCORE-CHECK NOTJUDGED flag-late: ...     Flag Run: the flag appeared after the match start and only round 1 was seen
+                                           (exit 4; see the comment in digest())
+
 Calibration (stock FR-Fort, 6 bots, published client, 2026-12-25): first capture after 60 game seconds, 2-3 in 240 s;
 path-driven goals are > 50 % of the goal samples and "Lost" never appears.  FR-andAction with unusable nav data:
 "Lost" 32 % of the samples, path-driven 0.  Exit code 0 = OK, 3 = FAIL.  Pure Python; `python3 test_score_digest.py`.
@@ -31,6 +34,7 @@ def digest(lines, min_path_share=0.05, typ="FR", min_kills=3):
     bot_pawns = set(); goals = 0; lost = 0; pathg = 0; carry_route = 0; samples = 0; inprog = 0; hp = None; bot_pawn = {}; rounds = set()
     objs = {"spawner": set(), "delivery": set(), "base": set()}; flags = set(); lastframe = 0; gs = {}
     flags_now = set(); flags_max = 0     # flag objects alive in ONE sample (Flag Run: 1; a second spawner's flag would make 2)
+    flag_first = None                    # (sample number, game second) of the first sample that had a flag object
     pos = {}                             # bot pawn -> its capsule position in every sample it was alive in
     lost_bots = set(); lost_at = []      # where the "Lost" bots stand (the sample's capsule positions come after its GoalStrings)
     for line in lines:
@@ -69,6 +73,7 @@ def digest(lines, min_path_share=0.05, typ="FR", min_kills=3):
             gs[prop] = ref
         elif prop == "ObjectState":
             flags.add(obj); flags_now.add(obj); flags_max = max(flags_max, len(flags_now))
+            if flag_first is None: flag_first = (samples, lastframe // 30)
             if val == "Held":
                 held += 1
         elif prop == "HoldingPawn":
@@ -109,6 +114,8 @@ def digest(lines, min_path_share=0.05, typ="FR", min_kills=3):
     need = max(6, samples // 2); longlived = [p for p in pos.values() if len(p) >= need]
     still = sum(1 for p in longlived if max(sum((a - b) ** 2 for a, b in zip(q, p[0])) ** 0.5 for q in p) < STILL_UU)
     info += " still=%d/%d" % (still, len(longlived))
+    if flag_first and flag_first[0] > 1:
+        info += " flag_from_s=%d" % flag_first[1]
     info += " last_game_s=%d" % (lastframe // 30)
     if inprog == 0 or samples == 0:
         return False, "SCORE-CHECK FAIL match never in progress (no samples) " + info
@@ -116,6 +123,14 @@ def digest(lines, min_path_share=0.05, typ="FR", min_kills=3):
         return True, "SCORE-CHECK OK " + info
     if goals and pathg < min_path_share * goals:
         return False, "SCORE-CHECK FAIL bots have no route (path-driven goals %d of %d, Lost %d): navigation data unusable " % (pathg, goals, lost) + info
+    # Flag Run, the flag did not exist yet when the match started (the author's InitialSpawnDelay on the flag spawner:
+    # FR-CastleRush 13 s, FR-Avast 20 s; the gate's match starts < 10 s after the map load).  A squad takes its flag once,
+    # when it is initialised (UTAsymCTFSquadAI::Initialize, again at every round start): in round 1 all squads have
+    # Flag = None and run the base squad logic - no squad goal, a carrier is never routed.  From round 2 on they play
+    # (FR-CastleRush, 540 s: round 1 as described, capture in round 2).  So round 1 alone is no verdict: exit 4,
+    # the checker repeats the match over two rounds (batch59_score_decide.sh score_env).
+    if typ == "FR" and flag_first and flag_first[0] > 1 and carry_route == 0 and len(rounds) <= 1:
+        return None, "SCORE-CHECK NOTJUDGED flag-late: no flag until game second %d (flag spawner InitialSpawnDelay), squads have no flag in round 1 " % flag_first[1] + info
     # nobody fights and bots stand where they started: not a verdict on the map's data until it repeats (the checker
     # runs the match once more; batch59_score_decide.sh score_again / score_final)
     if nk == 0 and typ == "DM" and len(longlived) >= 2 and still == len(longlived):
@@ -137,4 +152,4 @@ if __name__ == "__main__":
     mps = float(sys.argv[sys.argv.index("--min-path-share") + 1]) if "--min-path-share" in sys.argv else 0.05
     typ = sys.argv[sys.argv.index("--type") + 1] if "--type" in sys.argv else "FR"
     ok, line = digest(open(sys.argv[1], errors="replace"), mps, typ)
-    print(line); sys.exit(0 if ok else 3)
+    print(line); sys.exit(4 if ok is None else 0 if ok else 3)

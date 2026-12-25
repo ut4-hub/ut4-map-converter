@@ -100,14 +100,16 @@ EOF
 if [ "${BH_LOCAL:-0}" = 1 ]; then bhin() { bash -c "$1"; }; else bhin() { ssh "$BH" "$1"; }; fi
 # score_run: the bot match of $M (pak $PWD/$PAKF) with its re-run rules (batch59_score_decide.sh score_again: a run
 # without a verdict or a FAIL under GPU overlap once more; "attackers never leave their start" / "nobody moves" once
-# more, and when it REPEATS the verdict says so and a line goes to batch59/score_alerts.tsv on the build host:
+# more; a Flag Run match that started before the flag existed ("NOTJUDGED flag-late") once more over two rounds;
+# and when a stuck match REPEATS the verdict says so and a line goes to batch59/score_alerts.tsv on the build host:
 # utc, map, loop, pak sha256 (12), verdict, run dir).  Sets scline = the gate line the decision is taken on.
 score_run() {
-  local t=0 l stuckn=0; scline=""
+  local t=0 l stuckn=0 xenv=""; scline=""
   while :; do
     t=$((t+1))
-    l=$(SCORE_GATE_WAIT_S="${SCORE_GATE_WAIT_S:-300}" SCORE_DOCKER_ARGS="${SCORE_DOCKER_ARGS:-${UT4VIEW_DOCKER_ARGS:-}}" bash "$HERE/batch59_score_check.sh" "$M" "$PWD/$PAKF" "$C" "$PWD/score" 2>> score.detail | tail -1 | tr -d "'" | cut -c1-1200)
-    echo "$l" >> score.line; scline="$l"; score_stuck "$l" && stuckn=$((stuckn+1))
+    # shellcheck disable=SC2086  # xenv = "NAME=value ..." of score_env (a two-round match after a flag-late run)
+    l=$(SCORE_GATE_WAIT_S="${SCORE_GATE_WAIT_S:-300}" SCORE_DOCKER_ARGS="${SCORE_DOCKER_ARGS:-${UT4VIEW_DOCKER_ARGS:-}}" env $xenv bash "$HERE/batch59_score_check.sh" "$M" "$PWD/$PAKF" "$C" "$PWD/score" 2>> score.detail | tail -1 | tr -d "'" | cut -c1-1200)
+    echo "$l" >> score.line; scline="$l"; score_stuck "$l" && stuckn=$((stuckn+1)); xenv=$(score_env "$l")
     score_again "$t" "$stuckn" "$l" || break
   done
   scline=$(score_final "$scline" "$stuckn"); rm -rf score/*/saved 2>/dev/null

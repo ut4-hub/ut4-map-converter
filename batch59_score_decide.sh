@@ -33,6 +33,13 @@ score_retry() {
   esac
 }
 score_stuck() { case "$1" in "SCORE-CHECK FAIL attackers never leave their start"*|"SCORE-CHECK FAIL nobody moves"*) return 0;; *) return 1;; esac; }
+# score_lateflag <gate line>    exit 0 for "SCORE-CHECK NOTJUDGED flag-late ..." (Flag Run: the flag spawner's
+#                               InitialSpawnDelay let the match start without a flag; squads get it from round 2 on)
+# score_env <gate line>         prints the environment of the NEXT run: after a flag-late line the match is played over
+#                               two rounds ("SCORE_SECS=540 SCORE_STEP=600": same command-string length as 240 / 300);
+#                               nothing otherwise.  A flag-late line of such a long run is final (no third round).
+score_lateflag() { case "$1" in "SCORE-CHECK NOTJUDGED flag-late"*) return 0;; *) return 1;; esac; }
+score_env() { score_lateflag "$1" && echo "SCORE_SECS=540 SCORE_STEP=600"; return 0; }
 # score_again <try number> <stuck runs so far, this one included> <gate line>
 #                               exit 0 when the match is run once more.  A "stuck" run (attackers never leave their
 #                               start / nobody moves: FR-Aquarium did that in 2 of 7 matches, old and new pak alike) is
@@ -42,6 +49,7 @@ score_stuck() { case "$1" in "SCORE-CHECK FAIL attackers never leave their start
 score_again() {
   local try="$1" stuckn="$2" l="$3"
   [ "$try" -lt 3 ] || return 1
+  if score_lateflag "$l"; then [ "$(_score_kv "$l" secs)" -lt 500 ] 2>/dev/null; return; fi
   if score_stuck "$l"; then [ "$stuckn" -lt 2 ]; return; fi
   score_retry "$l" && { [ "$try" -lt 2 ] || [ "$stuckn" -gt 0 ]; }
 }
@@ -64,7 +72,7 @@ score_short() {
     "SCORE-CHECK OK route=yes"*) echo "OK route=yes";;
     "SCORE-CHECK OK"*) case "$(_score_kv "$l" type)" in DM) echo "OK kills=$(_score_kv "$l" kills)";; *) echo "OK captures=$(_score_kv "$l" captures)";; esac;;
     "SCORE-CHECK FAIL"*) printf 'FAIL %s\n' "$(printf '%s\n' "${l#SCORE-CHECK FAIL }" | sed -E 's/ captures=.*//; s/ map=.*//; s/^((attackers never leave their start|nobody moves)( \(repeated\))?) \(.*/\1/' | cut -c1-160)";;
-    *) why=${l#SCORE-CHECK NA }; why=${why#SCORE-CHECK NOTJUDGED }; why=$(printf '%s\n' "$why" | sed 's/; cut-short match said:.*//; s/ map=.*//' | cut -c1-120); printf 'NOTJUDGED %s\n' "${why:-the gate printed no line}";;
+    *) why=${l#SCORE-CHECK NA }; why=${why#SCORE-CHECK NOTJUDGED }; why=$(printf '%s\n' "$why" | sed 's/; cut-short match said:.*//; s/ captures=.*//; s/ map=.*//' | cut -c1-160); printf 'NOTJUDGED %s\n' "${why:-the gate printed no line}";;
   esac
 }
 # score_decide <gate line> <accept reason>      prints "<hold|note>\t<text>"

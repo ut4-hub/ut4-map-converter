@@ -47,4 +47,16 @@ t("carrier", sd.digest(log(23, {0: walk((1, 2, 3)), 1: walk((50, 2, 3))}, kills=
 t("dm-nomove", sd.digest(log(23, {0: stand((1, 2, 3)), 1: stand((900, 2, 3))}), typ="DM"), "SCORE-CHECK FAIL nobody moves (2 of 2 bots within 400 uu of their first position, kills 0)")
 t("dm-some-move", sd.digest(log(23, {0: stand((1, 2, 3)), 1: walk((900, 2, 3))}), typ="DM"), "SCORE-CHECK FAIL bots path but only 0 kills")
 t("dm-ok", sd.digest(log(23, {0: walk((1, 2, 3)), 1: walk((900, 2, 3))}, kills=9), typ="DM"), "SCORE-CHECK OK")
+# Flag Run with a delayed flag: no flag object in the first sample, single round, no routed carrier = not judged (exit 4)
+def late(lines, n_without):
+    out = []; seen = 0
+    for l in lines:
+        if "getall UTCarriedObject ObjectState" in l: seen += 1
+        if seen <= n_without and ("Flag_1.ObjectState" in l or "Flag_1.HoldingPawn" in l): continue
+        out.append(l)
+    return out
+r = sd.digest(late(log(23, {0: walk((1, 2, 3)), 1: walk((50, 2, 3))}, kills=2, held_from=5), 1))
+t("late-flag", (False, r[1]), "SCORE-CHECK NOTJUDGED flag-late: no flag until game second 20"); n += 1; bad += r[0] is not None
+t("late-flag-routed", sd.digest(late(log(23, {0: walk((1, 2, 3)), 1: walk((50, 2, 3))}, kills=2, held_from=5, carry_goal="Head to enemy base with flag"), 1)), "SCORE-CHECK OK route=yes")
+t("late-flag-ctf", sd.digest(late(log(23, {0: walk((1, 2, 3)), 1: walk((50, 2, 3))}, kills=2, held_from=5), 1), typ="CTF"), "SCORE-CHECK FAIL flag picked up but its carrier was never routed")
 print("test_score_digest: %d of %d ok" % (n - bad, n)); raise SystemExit(1 if bad else 0)

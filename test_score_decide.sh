@@ -69,6 +69,14 @@ t q-na-na       "$(seq "$NA" "$NA" "$OK")"            "2 - NOTJUDGED client kill
 t q-na-ok       "$(seq "$NA" "$OK" "$STUCK")"         "2 - OK captures=2"
 t q-dead-ovl    "$(seq "$DEAD" "$DEAD0" "$OK")"       "2 - FAIL bots have no route (path-driven goals 0 of 138, Lost 136): navigation data unusable"
 t q-dead-clean  "$(seq "$DEAD0" "$OK")"               "1 - FAIL bots have no route (path-driven goals 0 of 138, Lost 136): navigation data unusable"
+LATE='SCORE-CHECK NOTJUDGED flag-late: no flag until game second 20 (flag spawner InitialSpawnDelay), squads have no flag in round 1 captures=0 team_score=0 kills=9 pickups=3 held_samples=11/23 goals=138 lost=4 path_goals=70 carrier_route=0 rounds=1 flag_from_s=20 last_game_s=240 map=FR-Avast type=FR secs=240 overlaps=0 run=/x'
+LATE2=${LATE/secs=240/secs=540}; OKLONG=${OK/secs=240/secs=540}
+t q-late-ok     "$(seq "$LATE" "$OKLONG" "$OK")"      "2 - OK captures=2"
+t q-late-late   "$(seq "$LATE" "$LATE2" "$OK")"       "2 - NOTJUDGED flag-late: no flag until game second 20 (flag spawner InitialSpawnDelay), squads have no flag in round 1"
+t q-na-late-ok  "$(seq "$NA" "$LATE" "$OKLONG")"      "3 - OK captures=2"
+t q-late-fail   "$(seq "$LATE" "${CARRIER/secs=240/secs=540}" "$OK")" "2 - FAIL flag picked up but its carrier was never routed to the enemy base"
+t env-late      "$(score_env "$LATE")"  "SCORE_SECS=540 SCORE_STEP=600"
+t env-ok        "$(score_env "$OK")$(score_env "$STUCK")$(score_env "$NA")$(score_env "")" ""
 t rep-note      "$(score_decide "$(score_final "$STUCK" 2)" "")" "note${T}bot match: FAIL attackers never leave their start (repeated) (kills=0 path=138/138)"
 t rep-hold      "$(SCORECHECK_HOLD=1 score_decide "$(score_final "$STUCK" 2)" "" | cut -f1)" "hold"
 t one-stuck     "$(score_final "$STUCK" 1)" "$STUCK"
