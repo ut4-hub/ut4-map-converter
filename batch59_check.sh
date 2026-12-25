@@ -83,6 +83,23 @@ PY
   hd=$(ssh -n "$BH" "python3 $BD/work-mapport/audit_hard.py $BD/recovered/$M/$M-selfaudit.json $BD/work-mapport/batch59/claims/$M/accepthard 2>/dev/null" | tr -d "'")
   hardhold=$(printf '%s\n' "$hd" | sed -n 1p | cut -c1-400); hardnote=$(printf '%s\n' "$hd" | sed -n 2p | cut -c1-300)
   [ -n "$hardhold" ] && bw="${bw:+$bw; }audit HARD: $hardhold"
+  # blocking volumes that do not block (T3D-imported volumes without a collision body: the pawn falls through invisible
+  # floors and walls the author placed): second, short client run that drops the pawn onto up to BVDROP_N sampled top
+  # faces of the dump's pawn-blocking BlockingVolumes (bv_tops.py reads <Map>-actors.json on the host that built the
+  # map: the owner line of a node2-built map names its dir on this host).  A map without such volumes is not run.
+  # A fall is a finding unless accepted with a reason in claims/<Map>/acceptbvdrop.  BVDROP=0 switches the test off.
+  bvline=""
+  if [ "${BVDROP:-1}" = 1 ] && [ "$loaded" = 1 ] && [ -f "$HERE/batch59_bvdrop.sh" ] && [ -f "$HERE/bv_tops.py" ]; then
+    od=$(ssh -n "$BH" "sed -n 's/.*built on [^ ]* in \([^ ]*\).*/\1/p' $BD/work-mapport/batch59/claims/$M/owner 2>/dev/null" | head -1)
+    if [ -n "$od" ] && [ -f "$od/work-mapport/$M-actors.json" ]; then python3 -I "$HERE/bv_tops.py" "$od/work-mapport/$M-actors.json" "${BVDROP_N:-4}" > bvtops.json 2>/dev/null
+    else ssh "$BH" "python3 - $BD/work-mapport/$M-actors.json ${BVDROP_N:-4}" < "$HERE/bv_tops.py" > bvtops.json 2>/dev/null; fi
+    if grep -q '"name"' bvtops.json 2>/dev/null; then
+      bvline=$(bash "$HERE/batch59_bvdrop.sh" "$C" "$M" "$PWD/$M-Recovered-LinuxNoEditor.pak" "$PWD/viewpoints.json" "$PWD/bvtops.json" "$PWD/bvdrop" v1 2> bvdrop.detail | tail -1 | tr -d "'" | cut -c1-240)
+      echo "$bvline" > bvdrop.line; rm -rf bvdrop/view/v1/$M/paks bvdrop/view/v1/$M/saved bvdrop/view/v1/$M/esaved bvdrop/view/v1/$M/home 2>/dev/null
+      abv=$(ssh -n "$BH" "head -1 $BD/work-mapport/batch59/claims/$M/acceptbvdrop 2>/dev/null" | tr -d "'" | cut -c1-160)
+      case "$bvline" in "BV-DROP FAIL"*) [ -n "$abv" ] || bw="${bw:+$bw; }blocking volumes do not block (${bvline#BV-DROP FAIL })";; esac
+    fi
+  fi
   # a material the game replaced by the default material (e.g. "missing usage flag StaticLighting! Default Material will
   # be used in game", or "Failed to compile Material for platform ..."): the surface renders as the grey grid.  A finding
   # unless allowlisted (a stock accessory material; materials of the client's own base pak are the client's to fix).
@@ -118,7 +135,7 @@ sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.star
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = WARN ]; then st=pending; flag="--checked linux --hold '$note'"
   else st=failed; flag="--fail 'client check: $note'"; fi
   ssh -n "$BH" "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc \$PWD/mapsrc-out/$M --host $BH $flag >/dev/null && rm -f $Q/$M"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unb" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" "$CH" >> "$RES"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unb" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" "$CH" "${bvline:--}" >> "$RES"
   rm -f "$M-Recovered-LinuxNoEditor.pak"; rm -rf view/v1/$M/paks view/v1/$M/saved view/v1/$M/esaved view/v1/$M/home 2>/dev/null
   cd "$OUT"
 done
