@@ -334,6 +334,9 @@ else:
             misses.append((cn, x, y, z))
     m("RAYCAST floor coverage: hits=%d misses=%d of %d" % (hits, len(misses), len(walk_pts)))
     for cn, x, y, z in misses[:40]:
-        m("  MISS %s (%.0f, %.0f, %.0f) -> NO FLOOR within %.0f below" % (cn, x, y, z, DROP))
+        # INFO only: a convert-time line trace before the landscape leg, 250 uu deep (FR-ChurchAttackA3's floor is 260
+        # under its starts; FR-BrokenStreet's five lines were a kill volume, not a missing floor).  The verdict on the
+        # floor is FLOOR-CHECK (floor_check.py) on the final saved map.
+        m("  INFO %s (%.0f, %.0f, %.0f): no line-trace hit within %.0f below at convert time (not a verdict; see FLOOR-CHECK)" % (cn, x, y, z, DROP))
     m("COVERAGE=%.1f%%" % (100.0 * hits / max(1, len(walk_pts))))
     m("done")
