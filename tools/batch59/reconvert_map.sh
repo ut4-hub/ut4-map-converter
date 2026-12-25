@@ -80,6 +80,10 @@ repair() {          # RECONVERT_MODE=repair, see the head
     MAPPORT_HOLEPATCH=remove MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_STATUS="$hr" bash "$w/run_editor.sh" "$w/patch_nofloor.py" "$w/${M}_holepatch_rm.log" > /dev/null
     grep -a "^HOLEPATCH removed" "$hr"
     grep -aqE "^HOLEPATCH removed=([1-9][0-9]* saved=True|0 saved=False)" "$hr" || { echo "REPAIR FAILED: hole patch removal"; return 26; }
+    # the volume bodies first: author nodes stand on BlockingVolumes too (FR-Crescendo, 3 nodes on top of BlockingVolume36), and those
+    # are still dead here.  The rebake below runs the same leg again; it changes nothing the second time and writes the verdict lines.
+    MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_STATUS="$w/${M}_rebuildvols_pre.txt" bash "$w/run_editor.sh" "$w/rebuild_volumes.py" "$w/${M}_rebuildvols_pre.log" > /dev/null
+    grep -a "^VOLUME-BODIES" "$w/${M}_rebuildvols_pre.txt" | tail -1
     sleep 1; rm -f "$cq.new"
     MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_BASEPAK_LIST="$w/basepak-mac.list" MAPPORT_TRUTH_DIR="$w/truth415/$M" MAPPORT_MAINLOOP=1 MAPPORT_STATUS="$cq.new" bash "$w/run_editor_mainloop.sh" "$w/collision_qa.py" "$w/${M}_cqa.log" "$cq.new" > /dev/null
     grep -a "^QA-COLLISION:" "$cq.new" && mv "$cq.new" "$cq" || { echo "REPAIR FAILED: floor QA after the hole patch removal gave no verdict"; return 27; }
