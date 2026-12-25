@@ -83,6 +83,13 @@ def apply(order, mapsrc):
     after = [a["name"] for a in acts]
     br = lambda names: [n for n in names if any(a["name"] == n and a.get("class", "").endswith(".Brush") for a in acts)]
     ms.dump_json(m, mp, per_line_key=("actors", "level_objects"))
+    # level actors over HEAVY_BYTES are NOT in map.json (bundle/level/bsp.json.gz); the CSG order rebuild_exports keeps is map.json's
+    # sequence, so they cannot be reordered here - but they are counted, not silently ignored
+    try:
+        outside = [o["name"] for o in ms.level_actors(os.path.dirname(mp), warn=False)[1][len(acts):]]
+    except Exception:
+        outside = None
+    print("level actors in the bundle's bsp/nav bucket (not reordered here): %s" % ("unknown (no bundle)" if outside is None else "%d, %d of them listed by the level" % (len(outside), sum(1 for n in outside if n in rank))))
     print("reordered %s: %d actors, %d listed by the level, %d moved; brush order changed: %s" % (
         mp, len(acts), sum(1 for n in after if n in rank), sum(1 for x, y in zip(before, after) if x != y), br(before) != br(after)))
 

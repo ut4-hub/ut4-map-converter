@@ -43,12 +43,15 @@ def main():
     a = ap.parse_args()
     S = os.path.join(a.mapdir, "mapsrc") if os.path.isdir(os.path.join(a.mapdir, "mapsrc")) else a.mapdir
     m = json.load(open(os.path.join(S, "map.json"), encoding="utf-8"))
+    # ALL level actors: a heavy one (landscape, foliage, a big Blueprint) is in bundle/level/bsp.json.gz, not in map.json
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import mapsrc
+    ACTORS = mapsrc.level_actors(a.mapdir)[1]
     prov = json.load(open(os.path.join(S, "provenance.json")))
     by_id = {}
     def idx(o):
         by_id[o["id"]] = o
         for s in o.get("sub", []): idx(s)
-    for o in m["actors"]: idx(o)
+    for o in ACTORS: idx(o)
     def root_of(o):
         r = (o.get("props") or {}).get("RootComponent")
         return by_id.get(r["$ref"]) if isinstance(r, dict) and "$ref" in r else None
@@ -68,7 +71,7 @@ def main():
         _w[o["id"]] = (loc, rot); return _w[o["id"]]
     out, pts = [], []
     starts, objectives, cams, lineups = {}, [], [], []
-    for o in m["actors"]:
+    for o in ACTORS:
         c = leaf(o["class"]); props = o.get("props") or {}
         if root_of(o) is None: continue
         loc, rot = world(o)

@@ -1,4 +1,6 @@
 import json,glob,os,sys,re,collections
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
+import mapsrc
 roots=sys.argv[1:]
 seen={}
 for r in roots:
@@ -8,9 +10,9 @@ for r in roots:
 print("MAPS",len(seen))
 tot=collections.Counter()
 for m,f in sorted(seen.items()):
-    try: j=json.load(open(f))
+    try: j, acts = mapsrc.level_actors(os.path.dirname(f), warn=False)     # all three buckets: a heavy MatineeActor is in bsp.json.gz
     except Exception as e: print(m,"ERR"); continue
-    acts=j.get("actors") or []; byid={a.get("id"):a for a in acts}
+    acts=acts or []; byid={a.get("id"):a for a in acts}
     rows=[]
     for a in acts:
         if not str(a.get("class","")).endswith("MatineeActor"): continue
