@@ -499,7 +499,7 @@ there are alerts; the current alert lines),
   why the burst comes 2-3 wall minutes in, later when the host is busy). It stops at a plateau when the creations are done
   (6.0 / 6.8 / 9.9 GB seen) unless the 12 GB cap is hit first (stock FR-Fort: 4 of 4). Map content only decides how many
   pipelines are needed (bots, weapons, effects on screen), so every map is exposed; FR-Chopse was just the first one seen.
-  **State 08:23Z: nothing of mine runs on node3 (chains and watchers stopped by PID; no hold, pull, record or map touched).**
+  **State 08:23Z (superseded by the 09:01Z state below): chains and watchers stopped by PID; no hold, pull, record or map touched.**
   NOT RUN (the gate never opened in 27 min - other clients held node3's GPU back to back): (1) the FR-andAction 6-bot
   control in this harness (scoring2's numbers stand: alone and slow 1.8 -> 2.9 GB, overlapped killed at 8.7 GB); (2) 1-2 bots;
   (3) `NORMAL=1 DOCKER_ENV="-e MALLOC_ARENA_MAX=1" bash mem3.sh Fort-arena1 FR-Fort - 240
@@ -508,6 +508,29 @@ there are alerts; the current alert lines),
   FOR THE CLIENT OWNER, not the converter: a real windowed client on Intel/Mesa has to be watched for the same 2-3 minute
   jump (resident memory of the game process) before this is called harness-only; the bot-match gate and the check clients on
   an integrated GPU need headroom or a cap-aware verdict (they already report `killed`), since any map can reach 12 GB.
+  **Malloc environment tests (coordinator's request; 08:25-09:00Z; OBSERVED). RESULT: no glibc malloc setting keeps the plain
+  stock session flat on node3; and node2 does not reproduce the kill at all.** All rows: PLAIN stock FR-Fort session (no
+  benchmark/profiler flags, no console commands), spectator and no bots unless said, MB at wall s 10/60/120/180/240:
+  | run (start Z) | host | setting | 10 | 60 | 120 | 180 | 240 | peak | wall s | ovl | killed at the cap |
+  |---|---|---|---|---|---|---|---|---|---|---|---|
+  | Fort-normal-n2 08:25 | node2 | none (baseline) | 2811 | 3557 | 3600 | 3786 | 3773 | 4075 | 326 | 22 | NO (stopped by me); PSOPrec threads idle from ~150 s, no burst |
+  | Fort-arena1 08:42 | node3 | `MALLOC_ARENA_MAX=1` | 1103 | - | - | - | - | 1103 | 10 | 0 | no result: startup SIGSEGV rc 139 (same stack as U-d 06:25, which had no env) |
+  | Fort-trim 08:42 | node3 | `MALLOC_TRIM_THRESHOLD_=134217728` | 1494 | 3282 | 3427 | - | - | 12287 | 159 | 0 | YES 159 s |
+  | Fort-bots-np-arena1 08:45 | node3 | 6 bots + `r.PSOPrecaching=0` + `MALLOC_ARENA_MAX=1` | 1591 | 4284 | 10462 | 12108 | 12287 | 12288 | 240 | 47 | YES 240 s |
+  | Fort-arena1b 08:50 | node3 | `MALLOC_ARENA_MAX=1` | 1705 | 3484 | 3708 | 4618 | 4531 | 11922 | 277 | 0 | YES 277 s (burst at ~270 s: 4.5 -> 11.9 GB in 30 s) |
+  | Fort-arena1-trim 08:54 | node3 | both | 1335 | 2149 | 2627 | 2925 | 3008 | 4902 | 331 | 48 | not within 331 s (stopped by me; slowed by overlap, 3.0 -> 4.9 GB in the last 30 s) - NOT a pass |
+  With one arena the burst only comes later (single malloc lock) and the memory sits in ONE anon region (7.7 GB of 7.8 GB
+  anon at the last sample of Fort-arena1b): it is held by the driver side, not scattered free space in per-thread arenas, so
+  arena/trim settings cannot return it. The variable reached the game process in every run (`runs/<run>/environ.txt`, read
+  from `/proc/<pid>/environ`); passed as `docker run -e` (`mem3.sh`, `DOCKER_ENV`). The published launcher `ut4-play` sets no
+  environment; the Linux game is exec'd at its line 291 (`cd "$(dirname "$GAME")" && exec "$GAME" ...`). Frame times: a plain
+  session logs none; not measured. NOT RUN: `MALLOC_ARENA_MAX=2`, the Chopse-proof bots run (pointless after the rows above).
+  **node2 vs node3 (one baseline against 4 kills of 4):** same image, same client build, same Mesa 25.2.8; node2 Iris Xe
+  (RPL-P, i7-1360P), node3 UHD 630 (CML GT2). The growth looks specific to node3's GPU generation/driver path. node2 files:
+  `/mnt/nvme/ut4/mapport/verify59/chopsemem/` (the "do not use node2's GPU" rule was lifted for this by the coordinator's
+  message at ~08:24Z). The only setting that kept a node3 session flat is `r.PSOPrecaching=0` on a static stock spectator
+  view (2.6 GB, 267 s); with 6 bots it does not (9.9 GB plateau on Chopse, cap on FR-Fort).
+  **State 09:01Z: nothing of mine runs on node3 or node2.**
   CHOPSEMEM-END
 - **FR-BrokenStreet: the attackers die in a KillZVolume, the floor is fine (06:20Z 12-25, agent `coll`; client-proven,
   pak 5b6bf67c, node2 `verify59/gamevol` runs `coll-bs1`, `coll-bs2`, `coll-bs3`: `digest_<run>.txt`).**
