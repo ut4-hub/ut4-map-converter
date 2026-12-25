@@ -57,7 +57,7 @@ for f in $P $ST $MAPPORT_CONTENT/RecoveredMaps/$M.umap $MAPPORT_CONTENT/Recovere
 done
 if [ $REMOTE = 1 ] && rsh "[ -f $BD/work-mapport/ready/'$M'.json ]"; then rcopy -t "$BH:$BD/work-mapport/ready/$M.json" $BK/ || { say "FAILED $M: backup of the record from $BH failed (nothing replaced)"; exit 5; }; fi
 say "backup in $BK: $(ls $BK | tr '\n' ' ')"
-rm -f $ST          # a convert that fails must not be judged by the previous build's status (rebake.sh only truncates it when it starts)
+[ "${RECONVERT_MODE:-full}" = finish ] || rm -f $ST          # a convert that fails must not be judged by the previous build's status (rebake.sh only truncates it when it starts)
 repair() {          # RECONVERT_MODE=repair, see the head
   local w=$MAPPORT_WORK u=$MAPPORT_CONTENT/RecoveredMaps/$M.umap bd=$MAPPORT_CONTENT/RecoveredMaps/${M}_BuiltData.uasset h1
   [ -s "$u" ] && [ -s "$bd" ] && [ -s "$w/$M-actors.json" ] || { echo "REPAIR FAILED: level, built lighting or actor dump missing on this host"; return 21; }
@@ -73,13 +73,15 @@ repair() {          # RECONVERT_MODE=repair, see the head
   return 0          # the last grep finds nothing on a clean build: that is not a failure (FR-Loh-IV, 2026-12-25)
 }
 if [ "${RECONVERT_MODE:-full}" = repair ]; then repair > $B/logs/$M.log 2>&1; rc=$?
+elif [ "${RECONVERT_MODE:-full}" = finish ]; then    # only the steps after a repair that built its pak (record, hand-off, check queue)
+  rc=1; grep -aq "LIGHTING KEPT OK" $ST && grep -aq "^REBAKE OK" $ST && [ $P -nt $MAPPORT_CONTENT/RecoveredMaps/$M.umap ] && rc=0
 elif [ $REMOTE = 1 ]; then nice -n 10 bash ut4-map-converter/build_from_mapsrc.sh "$ROOT/$M" --engine "$MAPPORT_UE" --platform Linux > $B/logs/$M.log 2>&1; rc=$?
 else bash ut4-map-converter/build_from_mapsrc.sh "$ROOT/$M" --engine "$MAPPORT_UE" --platform Linux > $B/logs/$M.log 2>&1; rc=$?; fi
 g() { grep -aoE "$1" "$ST" 2>/dev/null | tail -1 | awk '{print $NF}'; }
 lit=$(g 'LIGHTING (KEPT )?(OK|FAILED)'); cook=$(g 'COOK Linux (OK|FAILED)'); pak=$(g 'PAK Linux (OK|FAILED)')
 mb=""; [ -s $P ] && mb=$(( $(stat -c %s $P) / 1048576 ))
 line=$(printf '%s\tr%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s' "$M" "$MAPPORT_WORKER_ID" "$rc" "${lit:--}" "${cook:--}" "${pak:--}" "$mb" "$(( $(date +%s)-t0 ))" "$(date -u +%FT%TZ)")
-ok=0; [ "${RECONVERT_MODE:-full}" = repair ] && [ $rc != 0 ] && lit=FAILED
+ok=0; case "${RECONVERT_MODE:-full}" in repair|finish) [ $rc = 0 ] || lit=FAILED;; esac
 [ "$lit" = OK ] && [ "$cook" = OK ] && [ "$pak" = OK ] && [ -s $P ] && [ -s $VP ] && ok=1
 [ $REMOTE = 1 ] || printf '%s\n' "$line" >> $B/results.tsv
 if [ $ok = 1 ] && [ "${FINISH_KEEP_VIEWPOINTS:-1}" = 1 ] && [ -s $VPB ] && ! cmp -s $VP $VPB; then
