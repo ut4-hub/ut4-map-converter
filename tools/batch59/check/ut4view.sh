@@ -74,6 +74,10 @@ ARGS=("${UT4VIEW_MAPURL:-$MAP}?Game=${MODE}?BotFill=0?ForceNoBots=1?ForceRespawn
       -nocrashreports -NoCrashReportClient -RenderOffscreen -benchmark -fps=$FPS -benchmarkseconds=$((FRAMES/FPS+2))
       -csvCaptureFrames=$FRAMES "-csvExecCmds=$CMDS" -ExecCmds="r.HighResScreenshotDelay 8")
 echo "[ut4view] $MAP mode=$MODE viewpoints=$NVP res=$RES frames=$FRAMES"
+# one client at a time on a host: the "wait until no client runs" gates let several waiters start in the same moment
+# (2026-12-25: four at once on node3, one died in the GPU driver).  The lock is held until this script ends; a caller
+# that switched the gate off (UT4VIEW_GATE=0) does not take it.
+if [ "${UT4VIEW_GATE:-1}" = 1 ]; then exec 9>"${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}"; flock 9 || echo "client lock: still busy, starting anyway" >&2; fi
 START=$(date +%s)
 docker rm -f "ut4view-$RUN-$MAP" >/dev/null 2>&1
 ENVA=(); for kv in ${UT4VIEW_ENV:-}; do ENVA+=(-e "$kv"); done

@@ -38,9 +38,13 @@ while [ $f -lt $FR ]; do
   f=$((f+STEP)); done
 [ -n "${SCORE_XCMDS:-}" ] && X="$X,$SCORE_XCMDS"
 others() { docker ps --format "{{.Names}}" | grep -E "^ut4(view|ct)-" | grep -v "^ut4view-$R\$"; }
+# one client at a time on a host: the "wait until no client runs" gates let several waiters start in the same moment
+# (2026-12-25: four at once on node3, one died in the GPU driver).  The lock is held until this script ends; a caller
+# that switched the gate off (SCORE_GATE=0) does not take it.  SCORE_GATE_WAIT_S limits the wait here too.
+if [ "${SCORE_GATE:-1}" = 1 ]; then exec 9>"${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}"; flock ${SCORE_GATE_WAIT_S:+-w "$SCORE_GATE_WAIT_S"} 9 || echo "client lock: still busy, starting anyway" >&2; fi
 # wait for a free GPU, at most SCORE_GATE_WAIT_S seconds when that is set (a check loop must not stall behind testers' runs)
 if [ "${SCORE_GATE:-1}" = 1 ]; then g0=$(date +%s); while [ -n "$(others)" ]; do [ -n "${SCORE_GATE_WAIT_S:-}" ] && [ $(( $(date +%s) - g0 )) -ge "$SCORE_GATE_WAIT_S" ] && break; sleep 0.7; done; fi
-( while sleep 5; do o=$(others | tr "\n" " "); [ -n "$o" ] && echo "$(date -u +%FT%TZ) OVERLAP $o"; done ) > "$MD/overlap.log" 2>&1 & WP=$!
+( while sleep 5; do o=$(others | tr "\n" " "); [ -n "$o" ] && echo "$(date -u +%FT%TZ) OVERLAP $o"; done ) > "$MD/overlap.log" 2>&1 9>&- & WP=$!
 MNT=(); for d in "$C"/Engine/*; do b=$(basename "$d"); [ "$b" = Saved ] || MNT+=(-v "$d:/client/Engine/$b:ro"); done
 for d in "$C"/UnrealTournament/*; do b=$(basename "$d"); [ "$b" = Saved ] || [ "$b" = Content ] || MNT+=(-v "$d:/client/UnrealTournament/$b:ro"); done
 for d in "$C"/UnrealTournament/Content/*; do b=$(basename "$d"); [ "$b" = Paks ] || MNT+=(-v "$d:/client/UnrealTournament/Content/$b:ro"); done
