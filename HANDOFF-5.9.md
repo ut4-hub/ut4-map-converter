@@ -642,6 +642,17 @@ there are alerts; the current alert lines),
   FR-Canyon_MMT -> source -5000, FR-DormantCoast -8 -> -2497); editor dry run of FR-Ceres queued at the end of node3
   `takeover/rerun2.queue` (`takeover/killz/job_killz_dry.sh`, no save): result in `takeover/killz/FR-Ceres_killz_dry.txt`
   and `timing.txt` (expect `KillZ: -2820.0 -> -5020.0`, `rule=liquid:UTWaterVolume:UTWaterVolume13`, `DRYRUN`).
+- **Converter scope added to the merged rebuild's material work (coordinator, 04:40Z 2026-12-25; NOT started, no owner
+  yet): consume the new dumper data.** Dumper 0a8a66e writes (a) sky/reflection cube pixels: bundle `cubemaps/<Name>.raw`
+  (first mip as cooked, e.g. PF_FloatRGBA half floats, 6 faces) + `.png` preview + `.json`; (b) `staticParameters`
+  {switches:[{name,value,overridden,guid}], componentMasks} on a material instance's `materials/*.json`. To write: import a
+  TextureCube from the raw faces (map-local, under /Game/RecoveredMaps) and bind it where the source material/SkyLight
+  referenced it (FR-Canyon_MMT and FR-Flux_UT4 skies are the known cases: 23 of 124 FR maps have a cubemap); set static
+  switch values when rebuilding an instance on its real parent (`import_recovered.py`, the MAPPORT_MAT_REALPARENT path; 89
+  FR maps have instances with a static permutation) - under -nullrhi a static-switch change needs the instance's
+  static-parameter update API, check it does not need a shader compile to save. The re-dumped FR mapsrc will be on node1
+  `utcc-stage/fr-redump/` (separate dir + TSV; a build host adopts a map by replacing its mapsrc bundle files - see the
+  "UTCC engine-free extraction" bullet). Prove on Canyon_MMT (sky visible in the client) and one instance with a switch.
 - **More hosts (04:20Z 2026-12-25).** (a) nixtop editor-worker test with ONE map: agent worktree `ut4-mc-wt/nixtop`, its own
   HANDOFF bullet "nixtop editor-worker test"; rootless (no host sudo), 5.9 tree read-only over a Docker NFS volume from
   node2/node3, one container at 12 GB / no swap / low cpu-shares, health guard on `~/ut4-health/health-YYYYMMDD.log` (abort
