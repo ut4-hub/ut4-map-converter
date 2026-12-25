@@ -107,6 +107,11 @@ if rec["status"] == "ready" and not a.from_checker and not a.release:
         rec["status"] = _old["status"]; rec["reason"] = _old.get("reason")
         for _k in ("notes", "accepted_dark"):
             if _old.get(_k) and not rec.get(_k): rec[_k] = _old[_k]
+    elif _old and _old.get("status") == "ready" and not a.note and not a.accept_dark and not a.hold and not a.fail:
+        # a plain write over a ready record (a pak leg adding its platform) keeps the checker's reason and notes: the
+        # catalogue shows them and they carry the review decisions
+        for _k in ("reason", "notes", "accepted_dark"):
+            if _old.get(_k) and not rec.get(_k): rec[_k] = _old[_k]
 if a.release and rec["status"] == "ready": a.note = ((a.note + "; ") if a.note else "") + "released: " + a.release
 # a reviewed "dark as authored" acceptance stays with the record across reruns (Mac/Windows paks are added later by other hosts)
 _out = os.path.join(W, "ready", "%s%s.json" % (M, a.suffix))
