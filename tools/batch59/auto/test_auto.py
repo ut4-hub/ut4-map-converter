@@ -519,6 +519,18 @@ def phase3_prep_queue_and_lane():
     finally:
         os.environ.pop("AUTO_PUBLISHED_DIR", None)
 
+@case
+def tlane_without_tools_claims_nothing():
+    import hashlib
+    S = S_(); base = tempfile.mkdtemp(); d = tempfile.mkdtemp()
+    p = os.path.join(d, "FR-T.pak"); open(p, "wb").write(b"tt"); sha = hashlib.sha256(b"tt").hexdigest()
+    A.append_line(os.path.join(S, "test.queue"), ["FR-T", p, sha, "c0ffee", "2026-12-25T10:00:00Z"])
+    conf = os.path.join(base, "lanes.conf"); put(conf, "#h\nn1\tnixtop\trootless\t78\t%s\tlocal\t1\t/\t0\t-\tRESERVE_GB=1\n" % base)
+    env = dict(os.environ, AUTO_S=S, AUTO_LANES_CONF=conf, BASE=base, BQ="local"); env.pop("TLANE_CMD", None)
+    subprocess.run(["bash", os.path.join(HERE, "tlane.sh"), "nixtop", "1", "run"], env=env, capture_output=True, text=True, timeout=60)
+    assert not os.path.isdir(os.path.join(S, "tclaims")) or not os.listdir(os.path.join(S, "tclaims"))                      # nothing claimed, so no failed test
+    assert "gametest" in open(os.path.join(S, "alerts", "tests-tools-nixtop")).read()
+
 def main():
     bad = 0
     for f in CASES:

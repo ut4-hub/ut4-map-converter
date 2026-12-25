@@ -34,6 +34,11 @@ echo $$ > "$PIDF"; trap 'rm -f "$PIDF"' EXIT
 paused() { local t; t=$(cat "$BASE/TESTS_PAUSED" 2>/dev/null || echo 0); [ $(( $(date +%s) - t )) -lt 600 ] || [ -e "$BASE/GUARD_TRIPPED" ] || [ -f "$STOPF" ]; }
 while :; do
   paused && { say "paused or stopped: ending"; break; }
+  # the tools first: a host without them claims nothing (a missing tool is not a failed test) and raises one alert
+  if [ -z "${TLANE_CMD:-}" ] && [ ! -f "$GAMETEST/headless_daemon.py" ]; then
+    say "no $GAMETEST/headless_daemon.py: no test is claimed, ending"; bq alert "tests-tools-$HOSTN" "$HOSTN: no $GAMETEST/headless_daemon.py; its test slots claim nothing until the gametest tools are installed there" >/dev/null 2>&1; break
+  fi
+  bq alert-clear "tests-tools-$HOSTN" >/dev/null 2>&1
   line=$(bq test-claim "$ID") || { say "no test waits: ending"; break; }
   IFS=$'\t' read -r MAP PAK SHA COMMIT <<< "$line"
   say "TEST $MAP sha ${SHA:0:12} (pak $PAK)"
@@ -45,7 +50,6 @@ while :; do
   printf '{"map":"%s","pak":"%s","sha256":"%s","converter":"%s","src":"%s","ts":"%s","prio":0}\n' "$MAP" "$HOME_DIR/inbox/$MAP-${SHA:0:12}.pak" "$SHA" "$COMMIT" "node3:$PAK" "$(date -u +%FT%TZ)" > "$HOME_DIR/queue/queue.jsonl"
   ( while sleep 60; do bq test-beat "$ID" "$MAP" "$SHA" >/dev/null 2>&1 || break; done ) >/dev/null 2>&1 & BEAT=$!
   if [ -n "${TLANE_CMD:-}" ]; then HOME_DIR="$HOME_DIR" MAP="$MAP" SHA="$SHA" bash -c "$TLANE_CMD" >> "$LOG" 2>&1; rc=$?
-  elif [ ! -f "$GAMETEST/headless_daemon.py" ]; then kill "$BEAT" 2>/dev/null; fail "no $GAMETEST/headless_daemon.py on this host"; break
   else
     ( cd "$GAMETEST" && python3 headless_daemon.py --home "$HOME_DIR" --once --jobs 1 ${HL_IMAGE:+--image "$HL_IMAGE"} --secs "${TLANE_SECS:-600}" ) >> "$LOG" 2>&1; rc=$?
   fi

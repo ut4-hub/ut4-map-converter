@@ -17,7 +17,16 @@ if [ -f "$BASE/rootless/rootless_guard_keep.sh" ] && [ ! -e "$BASE/GUARD_TRIPPED
     ( cd "$BASE" && nohup $S2 bash rootless/rootless_guard_keep.sh "$BASE" >> "$LD/guard_keep.out" 2>&1 < /dev/null & ); echo "$H: guard keeper started"; sleep 5
   fi
 fi
-alive && { echo "$H: watch runs (pid $(cat "$LD/watch.pid"))"; exit 0; }
+if alive; then
+  # the watch runs only the code it was started with: when the installed watch.sh (or a script it calls) is newer than the running watch, replace the WATCH only
+  # (its pid; lanes, tests and builds are not touched, they keep running and the new watch picks them up by their pid files)
+  if [ -n "$(find "$HERE" -maxdepth 1 \( -name 'watch.sh' -o -name 'hostinfo.py' -o -name 'bq.py' -o -name 'hosts.conf' -o -name 'lanes.conf' \) -newer "$LD/watch.pid" 2>/dev/null | head -1)" ]; then
+    echo "$H: installed files are newer than the running watch (pid $(cat "$LD/watch.pid")): replacing the watch"
+    kill "$(cat "$LD/watch.pid")" 2>/dev/null; for _ in 1 2 3 4 5 6 7 8 9 10; do alive || break; sleep 1; done
+    alive && { echo "$H: the old watch did not end; not starting a second one"; exit 1; }
+    rm -rf "$LD/watch.lockdir" 2>/dev/null
+  else echo "$H: watch runs (pid $(cat "$LD/watch.pid"))"; exit 0; fi
+fi
 if [ "$H" = node3 ]; then
   export WATCH_SYNC=1 WATCH_STATUS=1 HL_SSH="${HL_SSH:-pick@192.168.69.1}"
   export HL_START_CMD="${HL_START_CMD:-ssh -o BatchMode=yes $HL_SSH 'bash /mnt/nvme/ut4/gametest-srv/hl/tools/gametest/headless_daemon.sh start /mnt/nvme/ut4/gametest-srv/hl/daemon'}"
