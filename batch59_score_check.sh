@@ -41,6 +41,7 @@ for d in "$C"/UnrealTournament/Content/*; do b=$(basename "$d"); [ "$b" = Paks ]
 MNT+=(-v "$MD/paks:/client/UnrealTournament/Content/Paks:ro")
 echo "$(date -u +%FT%TZ) start $R secs=$SECS bots=$BOTS pak=${PAK:+$(md5sum "$PAK" | cut -c1-12)}" > "$MD/run.txt"
 # shellcheck disable=SC2086  # SCORE_DOCKER_ARGS is a list of docker options, split on purpose
+T0=$(date +%s)
 timeout -k 15 $((SECS*3+300)) docker run --rm --network none --name "ut4view-$R" ${SCORE_DOCKER_ARGS:-} \
   --device /dev/dri --group-add "$(getent group render | cut -d: -f3)" --group-add "$(getent group video | cut -d: -f3)" \
   -u "$(id -u):$(id -g)" -e HOME=/home/ut -v "$MD/home:/home/ut" "${MNT[@]}" \
@@ -48,15 +49,20 @@ timeout -k 15 $((SECS*3+300)) docker run --rm --network none --name "ut4view-$R"
   "$IMG" ./UnrealTournament/Binaries/Linux/UnrealTournament UnrealTournament \
   "$URL?Game=$GAME?BotFill=$BOTS?SpectatorOnly=1" -windowed -ResX=1280 -ResY=720 -nosound -unattended -NOSPLASH -log \
   -nocrashreports -NoCrashReportClient -RenderOffscreen -benchmark -fps=30 -benchmarkseconds=$((SECS+12)) -csvCaptureFrames=$FR "-csvExecCmds=$X" > "$MD/stdout.log" 2>&1
-RC=$?; kill $WP 2>/dev/null; OV=$(grep -c OVERLAP "$MD/overlap.log" 2>/dev/null); OV=${OV:-0}
+RC=$?; WALL=$(( $(date +%s) - T0 )); kill $WP 2>/dev/null; OV=$(grep -c OVERLAP "$MD/overlap.log" 2>/dev/null); OV=${OV:-0}
 echo "$(date -u +%FT%TZ) end rc=$RC overlaps=$OV" >> "$MD/run.txt"
 rm -rf "$MD/paks" "$MD/home" "$MD/esaved"
 line=$(python3 "$HERE/score_digest.py" "$MD/stdout.log" --type $TYPE); drc=$?
 [ $RC != 0 ] && ! grep -aq "CsvExecCommand : getall UTTeamInfo Score" "$MD/stdout.log" && { echo "SCORE-CHECK NA client did not run the match (rc=$RC) map=$M run=$MD" | tee "$MD/verdict.txt"; exit 4; }
-# rc 137 = the client was killed (the container's memory cap, or the wall limit): a FAIL from a match that was cut short
-# is not a verdict on the map ("SCORE-CHECK NA client killed ...", exit 4); an OK stands (the capture was seen) and says so
-if [ $RC = 137 ]; then
-  ks=$(echo "$line" | sed -n 's/.* last_game_s=\([0-9]*\).*/\1/p'); kn="client killed (memory or wall limit) at game second ${ks:-?} of $SECS"
+# The client ended before the match was over: a FAIL from a match that was cut short is not a verdict on the map
+# ("SCORE-CHECK NA client killed (memory) ..." / "... client crashed ...", exit 4: not judged); an OK stands (the capture
+# was seen) and says so.  rc 137 = killed: by the container's memory cap when the kernel says so (memory.events oom_kill
+# cannot be read after --rm, so: no wall-limit hit = memory), else by the wall limit.  Other rc (139: the client's own crash,
+# e.g. "Assertion failed: !bPostEvaluatingAnimation" at game second 30 on CTF-Face2-UT99_metal-4, 2026-12-25) likewise.
+ks=$(echo "$line" | sed -n 's/.* last_game_s=\([0-9]*\).*/\1/p')
+if [ $RC != 0 ] && [ "${ks:-0}" -lt $((SECS-10)) ]; then
+  case $RC in 137) if [ $WALL -ge $((SECS*3+300)) ]; then kn="client killed (wall limit)"; else kn="client killed (memory)"; fi;; 124) kn="client killed (wall limit)";; *) kn="client crashed (rc=$RC)";; esac
+  kn="$kn at game second ${ks:-?} of $SECS"
   if [ $drc = 0 ]; then line="$line killed=yes ($kn)"; else line="SCORE-CHECK NA $kn; cut-short match said: ${line#SCORE-CHECK }"; drc=4; fi
 fi
 echo "$line map=$M type=$TYPE secs=$SECS overlaps=$OV run=$MD" | tee "$MD/verdict.txt"
