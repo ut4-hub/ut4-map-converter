@@ -26,6 +26,7 @@ def digest(lines, min_path_share=0.05, typ="FR", min_kills=3):
     cur = None; scores = {}; maxscore = 0; caps = {}; kills = {}; held = 0; pickups = 0; last_state = {}
     goals = 0; lost = 0; pathg = 0; carry_route = 0; samples = 0; inprog = 0; hp = None; bot_pawn = {}; rounds = set()
     objs = {"spawner": set(), "delivery": set(), "base": set()}; flags = set(); lastframe = 0; gs = {}
+    lost_bots = set(); lost_at = []      # where the "Lost" bots stand (the sample's capsule positions come after its GoalStrings)
     for line in lines:
         if "commandline=" in line:
             continue
@@ -33,7 +34,7 @@ def digest(lines, min_path_share=0.05, typ="FR", min_kills=3):
         if m:
             cur = m.group(1); lastframe = max(lastframe, int(m.group(2)))
             if cur.startswith("getall UTCarriedObject ObjectState"):
-                samples += 1; hp = None
+                samples += 1; hp = None; lost_bots = set()
             continue
         if cur is None:
             continue
@@ -69,11 +70,16 @@ def digest(lines, min_path_share=0.05, typ="FR", min_kills=3):
                 hp = ref
             if last_state.get(obj) != ref and val != "None": pickups += 1
             last_state[obj] = ref
+        elif cls == "CapsuleComponent" and prop == "RelativeLocation":
+            if obj.split(".")[0] in lost_bots:
+                v = re.findall(r"=(-?[\d.]+)", val)[:3]
+                if len(v) == 3: lost_at.append((lastframe // 30, obj.split(".")[0], tuple(float(x) for x in v)))
         elif cls.startswith("UTBot") and prop == "Pawn":
             bot_pawn[obj] = ref
         elif cls.startswith("UTBot") and prop == "GoalString":
             goals += 1
-            if val.startswith("Lost, wander"): lost += 1
+            if val.startswith("Lost, wander"):
+                lost += 1; lost_bots.add(bot_pawn.get(obj))
             if any(val.startswith(g) for g in PATH_GOALS): pathg += 1
             if hp and bot_pawn.get(obj) == hp and any(val.startswith(g) for g in CARRY_GOALS): carry_route += 1
     ncap = sum(caps.values()); teamscore = sum(scores.values())
@@ -84,6 +90,8 @@ def digest(lines, min_path_share=0.05, typ="FR", min_kills=3):
         info += " spawners=%d deliveries=%d bases=%d flags_seen=%d" % (len(objs["spawner"]), len(objs["delivery"]), len(objs["base"]), len(flags))
     if gs:
         info += " gs_spawner=%s gs_delivery=%s" % (gs.get("FlagSpawner", "-"), gs.get("DeliveryPoint", "-"))
+    if lost_at:                          # diagnostic: positions to project onto the saved nav mesh (nav_probe.py MAPPORT_NAVPROBE_POINTS)
+        info += " lost_at=" + ";".join("%.0f,%.0f,%.0f" % p for _, _, p in lost_at[:12])
     info += " last_game_s=%d" % (lastframe // 30)
     if inprog == 0 or samples == 0:
         return False, "SCORE-CHECK FAIL match never in progress (no samples) " + info

@@ -3,7 +3,7 @@
 # Bot-match scoring check: can bots play the map's objective at all?  Map type from the name (FR-* Flag Run, CTF-* CTF,
 # anything else DM; SCORE_TYPE / SCORE_GAME override).  Starts the client as a spectator on
 # <Map>?Game=<FlagRun|CTF|DM>?BotFill=6 with a fixed 30 fps time step for SCORE_SECS (default 240) game seconds, samples every
-# 10 game seconds (team scores, round, flag state + holding pawn, each bot's GoalString), and prints ONE line from
+# 10 game seconds (team scores, round, flag state + holding pawn, each bot's GoalString, pawn positions), and prints ONE line from
 # score_digest.py (next to this script):
 #   SCORE-CHECK OK captures=N ...             >= 1 capture
 #   SCORE-CHECK OK route=yes ...              no capture in the time, but the carrier was routed to the enemy base
@@ -29,7 +29,7 @@ for f in "$C"/UnrealTournament/Content/Paks/*; do ln "$f" "$MD/paks/" 2>/dev/nul
 chmod -R a+rwX "$MD"
 FR=$((SECS*30)); X="r100:ViewNextPlayer,290:getall UTGameObjective bHidden,291:getall UTFlagRunGameState DeliveryPoint,292:getall UTFlagRunGameState FlagSpawner"; f=300
 while [ $f -lt $FR ]; do
-  X="$X,$f:getall UTGameState MatchState,$((f+1)):getall UTFlagRunGameState CTFRound,$((f+2)):getall UTTeamInfo Score,$((f+3)):getall UTCarriedObject ObjectState,$((f+4)):getall UTCarriedObject HoldingPawn,$((f+5)):getall UTPlayerState FlagCaptures,$((f+6)):getall UTBot Pawn,$((f+7)):getall UTBot GoalString,$((f+8)):getall UTPlayerState Kills"
+  X="$X,$f:getall UTGameState MatchState,$((f+1)):getall UTFlagRunGameState CTFRound,$((f+2)):getall UTTeamInfo Score,$((f+3)):getall UTCarriedObject ObjectState,$((f+4)):getall UTCarriedObject HoldingPawn,$((f+5)):getall UTPlayerState FlagCaptures,$((f+6)):getall UTBot Pawn,$((f+7)):getall UTBot GoalString,$((f+8)):getall UTPlayerState Kills,$((f+9)):getall CapsuleComponent RelativeLocation"
   f=$((f+300)); done
 others() { docker ps --format "{{.Names}}" | grep -E "^ut4(view|ct)-" | grep -v "^ut4view-$R\$"; }
 # wait for a free GPU, at most SCORE_GATE_WAIT_S seconds when that is set (a check loop must not stall behind testers' runs)
