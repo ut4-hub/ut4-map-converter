@@ -3,7 +3,8 @@
 #
 # score_wanted <Map>            exit 0 when the map gets a bot match.  SCORECHECK=1 (default): Flag Run, CTF and DM maps
 #                               (name prefix FR- / CTF- / DM-, as the gate itself types a map); SCORECHECK=0: none;
-#                               SCORECHECK=all: every map (the gate plays anything else as DM).
+#                               SCORECHECK=all: every map (the gate plays anything else as DM); SCORECHECK=defer: none
+#                               here (see score_deferred).
 # score_retry <gate line>       exit 0 when the run should be repeated once: it gave no verdict (NA / no line), or a FAIL
 #                               while another client ran on the GPU (overlaps=N, N > 0: slow frames cost captures).
 # score_decide <gate line> <accept reason>
@@ -14,7 +15,15 @@
 #     NA / NOTJUDGED / nothing  hold  "bot match not judged: <why>"                      silence is not a pass
 #     NA / nothing, accepted    note  "bot match not judged, accepted: <reason>"
 score_wanted() {
-  case "${SCORECHECK:-1}" in 0) return 1;; all) return 0;; esac
+  case "${SCORECHECK:-1}" in 0|defer) return 1;; all) return 0;; esac
+  case "$1" in FR-*|CTF-*|DM-*) return 0;; *) return 1;; esac
+}
+# score_deferred <Map>          exit 0 when THIS loop must not run the map's bot match but another loop must
+#                               (SCORECHECK=defer: a loop on a GPU where the bot-match client is killed for memory -
+#                               node3's UHD 630): after a passed check the map stays pending "awaiting the bot match"
+#                               and gets an entry in batch59/scoreq, which the loops with SCORECHECK=1|all drain.
+score_deferred() {
+  [ "${SCORECHECK:-1}" = defer ] || return 1
   case "$1" in FR-*|CTF-*|DM-*) return 0;; *) return 1;; esac
 }
 _score_kv() { printf '%s\n' "$1" | sed -n "s/.*[ ]$2=\\([^ ]*\\).*/\\1/p" | head -1; }

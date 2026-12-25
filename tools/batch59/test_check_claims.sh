@@ -28,7 +28,8 @@ if m == "T-RecFail" and not os.path.exists(d + "/recfail.once"):
 open(d + "/records.log", "a").write("%s\t%.3f\t%s\n" % (m, time.time(), " ".join(sys.argv[2:])))
 PY
 NJ=0; [ -f "$(dirname "$SCRIPT")/batch59_notjudged.sh" ] && NJ=1      # the not-judged cases run when the script has its helper beside it
-for d in loopA loopB; do cp "$SCRIPT" "$S/$d/batch59_check.sh"; [ $NJ = 1 ] && cp "$(dirname "$SCRIPT")/batch59_notjudged.sh" "$S/$d/"
+DF=0; [ -f "$(dirname "$SCRIPT")/batch59_score_decide.sh" ] && [ "${TEST_B_EXTERNAL:-0}" != 1 ] && DF=1   # deferred bot match: loop A runs with SCORECHECK=defer
+for d in loopA loopB; do cp "$SCRIPT" "$S/$d/batch59_check.sh"; [ $NJ = 1 ] && cp "$(dirname "$SCRIPT")/batch59_notjudged.sh" "$S/$d/"; [ $DF = 1 ] && cp "$(dirname "$SCRIPT")/batch59_score_decide.sh" "$S/$d/"
 cat > "$S/$d/ut4view.sh" <<'STUB'
 #!/usr/bin/env bash
 # stub client: a passing run of random length; T-Requeue queues itself again once, mid-check
@@ -49,19 +50,20 @@ mk() { mkdir -p "$BD/recovered/$1/paks"; echo pak > "$BD/recovered/$1/paks/$1-Re
 for i in $(seq 1 "$N"); do mk "T-Map$i"; done
 mk T-Requeue; mk T-RecFail; mk T-Young; mk T-DeadA
 [ $NJ = 1 ] && { mk T-Oom; mk T-Crash; }
+[ $DF = 1 ] && { for i in 1 2 3 4 5 6; do mk "FR-T$i"; done; }
 : > "$Q/T-NoPak"                                                                   # queued, nothing to fetch
 STALE="${TEST_STALE_S:-25}"
 echo "[ -f $B/requeue.once ] || { : > $B/requeue.once; sleep 1.1; : > $Q/T-Requeue; }" > "$S/requeue.cmd"
 now=$(date +%s); mkdir -p "$B/checkclaims/T-Young" "$B/checkclaims/T-DeadA"
 echo "ghost 1 $now x" > "$B/checkclaims/T-Young/owner"                              # young claim of some other loop
 echo "A 999999 $now x" > "$B/checkclaims/T-DeadA/owner"                             # label A's dead predecessor
-run() { ( cd "$S/loop$1" && CHECK_LABEL=$1 BH_LOCAL=1 CHECK_IDLE_S=2 CLAIM_STALE_S=$STALE STUB_REQUEUE="$(cat "$S/requeue.cmd")" STUB_LOG="$S/stub.log" BVDROP=0 exec bash batch59_check.sh local "$BD" "$S/client" > loop.out 2>&1 ) & }
+run() { ( cd "$S/loop$1" && { [ $DF = 1 ] && [ $1 = A ] && export SCORECHECK=defer; true; } && CHECK_LABEL=$1 BH_LOCAL=1 CHECK_IDLE_S=2 CLAIM_STALE_S=$STALE STUB_REQUEUE="$(cat "$S/requeue.cmd")" STUB_LOG="$S/stub.log" BVDROP=0 exec bash batch59_check.sh local "$BD" "$S/client" > loop.out 2>&1 ) & }
 if [ "${TEST_B_EXTERNAL:-0}" = 1 ]; then : > "$S/setup.done"; t0=$(date +%s); while [ ! -f "$S/b.go" ] && [ $(( $(date +%s) - t0 )) -lt 120 ]; do sleep 1; done; [ -f "$S/b.go" ] || { echo "FAIL: no external loop B"; exit 1; }; fi
 run A; [ "${TEST_B_EXTERNAL:-0}" = 1 ] || run B
 # the young foreign claim must survive its first STALE seconds
 w=$((now + STALE - 8 - $(date +%s))); [ $w -gt 0 ] && sleep $w
 if [ $(date +%s) -lt $((now + STALE - 2)) ]; then young_early=$(grep -c "^T-Young	" "$BD/records.log" 2>/dev/null); else young_early=late; fi
-t0=$(date +%s); while [ -n "$(ls "$Q")" ] && [ $(( $(date +%s) - t0 )) -lt 180 ]; do sleep 2; done; sleep 3
+t0=$(date +%s); while [ -n "$(ls "$Q")$(ls "$B/scoreq" 2>/dev/null)" ] && [ $(( $(date +%s) - t0 )) -lt 180 ]; do sleep 2; done; sleep 3
 touch "$S/loopA/CHECK_STOP" "$S/loopB/CHECK_STOP"
 if [ "${TEST_B_EXTERNAL:-0}" = 1 ]; then : > "$S/drained"; t0=$(date +%s); while [ ! -f "$S/b.done" ] && [ $(( $(date +%s) - t0 )) -lt 120 ]; do sleep 1; done; fi
 wait; sleep 3
@@ -79,6 +81,18 @@ grep -q "^.* A pid [0-9]* takes over the claim of T-DeadA .*is gone" "$B/checkcl
 grep -q "B pid [0-9]* takes over the claim of T-DeadA" "$B/checkclaims/takeover.log" && say "B took over A's young claim"
 a=$(awk -F'\t' '$12 == "A"' "$S/loopA/results.tsv" | wc -l); b=$(awk -F'\t' '$12 == "B"' "$S/loopB/results.tsv" | wc -l)   # label = column 12 (13 = bot match)
 [ "$a" -ge 1 ] && [ "$b" -ge 1 ] || say "one loop did nothing (A=$a B=$b)"
+# deferred bot match (loop A: SCORECHECK=defer, loop B: 1): a FR- map that A passed is pending "awaiting the bot match" and
+# goes through batch59/scoreq to B, whose record is the ready one; a map B took first has one record; A never makes one ready
+if [ $DF = 1 ]; then nd=0
+  for i in 1 2 3 4 5 6; do m="FR-T$i"; c=$(grep -c "^$m	" "$BD/records.log"); l=$(grep "^$m	" "$BD/records.log" | tail -1)
+    case "$c" in 1|2) ;; *) say "$m has $c records (1 or 2 expected)";; esac
+    echo "$l" | grep -q -- "--from-checker.*checked with client .* on B" || say "$m: last record is not B's ready one: $(echo "$l" | cut -f3 | cut -c1-140)"
+    [ "$c" = 2 ] && { nd=$((nd+1)); grep "^$m	" "$BD/records.log" | head -1 | grep -q -- "--hold check passed on A .*awaiting the bot match" || say "$m: first record is not A's deferral"; }
+    grep "^$m	" "$BD/records.log" | grep -- "--from-checker" | grep -q "on A" && say "$m was made ready by the deferring loop"
+  done
+  [ -z "$(ls "$B/scoreq" 2>/dev/null)" ] || say "scoreq not drained: $(ls "$B/scoreq" | tr '\n' ' ')"
+  echo "deferred through scoreq: $nd of 6"
+fi
 # not judged: T-Oom = 2 results lines "NOTJUDGED client-oom" without a record, the 3rd run makes it pending with the reason;
 # T-Crash = 1 line "NOTJUDGED client-crash" (after the in-check retry: 2 client runs), then a normal check; counts cleared
 xr=0; xc=0

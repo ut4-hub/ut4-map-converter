@@ -32,4 +32,7 @@ t r-na "$(r "$NA")" retry; t r-empty "$(r "")" retry; t r-norun "$(r "$NORUN")" 
 w() { score_wanted "$1" && echo yes || echo no; }
 t w-fr "$(w FR-Chopse)" yes; t w-ctf "$(w CTF-Face2-UT99_metal-4)" yes; t w-dm "$(w DM-Mik14b__utcc123)" yes; t w-bt "$(w BT-Maverick)" no; t w-as "$(w AS-Convoy)" no
 t w-off "$(SCORECHECK=0 w FR-Chopse)" no; t w-all "$(SCORECHECK=all w BT-Maverick)" yes
+d() { score_deferred "$1" && echo yes || echo no; }
+t w-defer "$(SCORECHECK=defer w FR-Chopse)" no; t d-defer "$(SCORECHECK=defer d FR-Chopse)" yes; t d-defer-bt "$(SCORECHECK=defer d BT-Maverick)" no
+t d-on "$(d FR-Chopse)" no; t d-off "$(SCORECHECK=0 d FR-Chopse)" no
 echo "test_score_decide: $((n-bad)) of $n ok"; [ $bad = 0 ]

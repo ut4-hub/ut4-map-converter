@@ -19,7 +19,9 @@
 # Env: CHECK_LABEL (default: hostname) names this loop in the claim, the 12th results column and the record note;
 #      BH_LOCAL=1 when this loop runs ON the build host (no ssh to itself); CHECK_PAUSE_LOCK=<file>: take no new map
 #      while somebody holds a flock on that file (the Lightmass bake lock on a build host);
-#      SCORECHECK=1 (default) bot match for FR-/CTF-/DM- maps after a passed check, 0 = off, all = every map (see the
+#      SCORECHECK=1 (default) bot match for FR-/CTF-/DM- maps after a passed check, 0 = off, all = every map,
+#      defer = not on this loop's GPU: a map that passed stays pending "awaiting the bot match" and is queued in
+#      batch59/scoreq for the loops with SCORECHECK=1|all, which take it when the check queue is empty (see the
 #      "bot match" block below); IDLE_PREF=1 (default): a loop whose host already runs a UT client container waits
 #      20-40 s before it claims, so a loop on an idle GPU takes the map first.
 set -uo pipefail
@@ -30,10 +32,10 @@ KNOWN_GAPS="${KNOWN_GAPS:-/MeshModelingToolsetExp/Materials/GetDisplacementVecto
 LABEL="${CHECK_LABEL:-$(hostname)}"; CL="$BD/work-mapport/batch59/checkclaims"
 # bot-match decision functions (score_wanted / score_retry / score_decide); without the file no map gets a bot match
 if [ -f "$HERE/batch59_notjudged.sh" ]; then . "$HERE/batch59_notjudged.sh"; else notjudged_kind() { :; }; fi
-if [ -f "$HERE/batch59_score_decide.sh" ]; then . "$HERE/batch59_score_decide.sh"; else score_wanted() { return 1; }; fi
+if [ -f "$HERE/batch59_score_decide.sh" ]; then . "$HERE/batch59_score_decide.sh"; else score_wanted() { return 1; }; score_deferred() { return 1; }; fi
 # the build host: over ssh, or this host itself (BH_LOCAL=1).  bh "<command>" runs it there without stdin; BHP prefixes a path for rsync/scp
 if [ "${BH_LOCAL:-0}" = 1 ]; then bh() { bash -c "$1" < /dev/null; }; BHP=""; else bh() { ssh -n "$BH" "$1"; }; BHP="$BH:"; fi
-Q="$BD/work-mapport/batch59/checkq"; RES="$OUT/results.tsv"; [ -f "$RES" ] || printf 'map\tverdict\tloaded\tmissing\tunbuilt\tdark_max\tdark_mean\tstatus\tchecked_utc\n' > "$RES"
+Q0="$BD/work-mapport/batch59/checkq"; QS="$BD/work-mapport/batch59/scoreq"; Q="$Q0"; RES="$OUT/results.tsv"; [ -f "$RES" ] || printf 'map\tverdict\tloaded\tmissing\tunbuilt\tdark_max\tdark_mean\tstatus\tchecked_utc\n' > "$RES"
 # The client under test is the PUBLISHED one (what players get), kept current: CLIENT_SYNC_CMD (the installer's sync
 # against the client dir) runs between checks when the last sync is older than CLIENT_SYNC_S; every result line and
 # record note carries the client's hash (sha256 of its executable, 12 hex), so a verdict names the build it judged.
@@ -99,7 +101,12 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
   # a loop that sees another UT client container on its OWN host (a tester's run, another loop's) lets the other loops
   # claim first by waiting a short random time.  No cross-host coordination beyond the claim itself.
   if [ "${IDLE_PREF:-1}" = 1 ] && docker ps --format '{{.Names}}' 2>/dev/null | grep -qE '^ut4(view|ct)-'; then sleep $((20 + RANDOM % 21)); fi
-  IFS=$'\t' read -r M QM <<<"$(bh "$(qclaim "$(pgrep -f "bash batch59_chec[k].sh" | tr '\n' ' ')")" | head -1)"
+  Q="$Q0"; IFS=$'\t' read -r M QM <<<"$(bh "$(qclaim "$(pgrep -f "bash batch59_chec[k].sh" | tr '\n' ' ')")" | head -1)"
+  # nothing in the check queue: a loop that runs bot matches (SCORECHECK 1|all) takes a map another loop passed and
+  # deferred (batch59/scoreq, same claim logic); it gets the full check again here, then its bot match
+  if [ -z "$M" ] && case "${SCORECHECK:-1}" in 0|defer) false;; esac; then
+    Q="$QS"; IFS=$'\t' read -r M QM <<<"$(bh "$(qclaim "$(pgrep -f "bash batch59_chec[k].sh" | tr '\n' ' ')")" | head -1)"
+  fi
   if [ -z "$M" ]; then sleep "${CHECK_IDLE_S:-60}"; continue; fi
   mkdir -p "$OUT/$M"; cd "$OUT/$M"
   IFS=$'\t' read -r PAKF RORIGIN RMAPSRC <<<"$(bh "$(recinfo)" | head -1)"
@@ -256,7 +263,7 @@ sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.star
   # A FAIL holds the map (pending) unless claims/<Map>/acceptscore gives a reason (a map its author made bot-less);
   # a run without a verdict (client killed, did not start) or a FAIL under GPU overlap is repeated once; no verdict
   # after that holds too.  Output next to the check's: score/<run>/{stdout.log,run.txt,verdict.txt}, score.line.
-  scline=""; scnote=""
+  scline=""; scnote=""; sq=""
   if [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && [ -f "$HERE/batch59_score_check.sh" ] && score_wanted "$M"; then
     for _st in 1 2; do
       scline=$(SCORE_GATE_WAIT_S="${SCORE_GATE_WAIT_S:-300}" SCORE_DOCKER_ARGS="${SCORE_DOCKER_ARGS:-${UT4VIEW_DOCKER_ARGS:-}}" bash "$HERE/batch59_score_check.sh" "$M" "$PWD/$PAKF" "$C" "$PWD/score" 2>> score.detail | tail -1 | tr -d "'" | cut -c1-600)
@@ -270,10 +277,14 @@ sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.star
   [ "${gap:-0}" -gt 0 ] && bwgap="; known client gap: editor plugin material (not in the base pak, no effect in game)" || bwgap=""
   note="ut4view ${V:-none}, missing=$miss, unbuilt=$unbraw${unbnote:+ (accepted)}, dark max/mean=$dmax/$dmean${bw:+; build: $bw}$bwgap; client $CH; report $(hostname):$PWD/view/v1/$M/report.html"
   if [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && { [ "$dark" != ok ] || [ -n "$bw" ]; }; then st=pending; flag="--checked linux --hold 'needs a look (too dark or a build-time finding): $note'"
+  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && score_deferred "$M" && [ -z "$(bh "head -1 $BD/work-mapport/batch59/claims/$M/acceptscore 2>/dev/null")" ]; then
+    # this loop's GPU cannot run the bot match (SCORECHECK=defer): everything else passed; the map stays pending until
+    # a loop with SCORECHECK=1 has checked it and run its bot match (queue batch59/scoreq)
+    st=pending; flag="--checked linux --hold 'check passed on $LABEL (missing=0, unbuilt=$unbraw, dark max/mean=$dmax/$dmean); awaiting the bot match'"; sq="mkdir -p $QS && : > $QS/$M;"
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; nt="${bwgap:+known client gap: editor plugin material}"; nt="$nt${awnote:+${nt:+; }$awnote}"; nt="$nt${stockgap:+${nt:+; }$stockgap}"; nt="$nt${navnote:+${nt:+; }$navnote}"; nt="$nt${unbnote:+${nt:+; }$unbnote}"; nt="$nt${hardnote:+${nt:+; }audit HARD accepted: $hardnote}"; nt="$nt${fnnote:+${nt:+; }$fnnote}"; nt="$nt${scnote:+${nt:+; }$scnote}"; nt="$nt${snote:+${nt:+; }$snote}"; nt="$nt${nt:+; }checked with client $CH on $LABEL"; flag="--checked linux --from-checker $adflag${nt:+ --note '$nt'}"
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = WARN ]; then st=pending; flag="--checked linux --hold '$note'"
   else st=failed; flag="--fail 'client check: $note'"; fi
-  bh "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc '$RMAPSRC' --origin $RORIGIN --host $BH $flag >/dev/null && { rm -f $NJF; $(qdrop); }; $(qrel)"
+  bh "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc '$RMAPSRC' --origin $RORIGIN --host $BH $flag >/dev/null && { rm -f $NJF; ${sq:-} $(qdrop); }; $(qrel)"
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unbraw" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" "$CH" "${bvline:--}" "$LABEL" "$(printf '%s' "${scline:--}" | sed 's/ run=.*//' | cut -c1-300)" >> "$RES"
   rm -f "$PAKF"; rm -rf view/v1/$M/paks view/v1/$M/saved view/v1/$M/esaved view/v1/$M/home 2>/dev/null
   cd "$OUT"
