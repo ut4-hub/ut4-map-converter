@@ -616,7 +616,22 @@ there are alerts; the current alert lines),
   Stale built data question: no job script in the repo or in node3 `takeover/` / `oracle/cal/` runs step `lights` without
   `bake` (only `oracle/cal/go_reloc.sh` names `lights`, with the full step list; `bv2/job_cave.sh` and the Chill jobs run a
   bake after their faithful run). The risk exists only for a hand-typed `lights,...,cook,pak` without `bake`.
-  **For the next agent (coordinator's list, NOT started by me):** (a) PainCausingVolume, plain PhysicsVolume, UTKillZVolume
+  **Coordinator's order 03:45Z, FIRST for the next agent (A-C below come before (a)-(e); not started by me except the
+  survey):** A. rule "every rebuild ends with a real bake after any level change": make `rebake.sh` refuse (FAIL line,
+  non-zero) a step list with a level-changing step (`lights`, `volumes`, `prep`, relocation, matfix) and no `bake` before
+  cook/pak unless an override env is set. Survey done 03:47Z from the status files (`=== [n/7]` headers of every
+  `<Map>_rebake.status` ending `REBAKE OK`): 0 of 53 on node3 and 0 of 21 on node2 have a lights/prep header without
+  `[3/7] LIGHTING` in their last successful run. NOT covered by that survey: legs run outside `rebake.sh` before a
+  `nav/closure,cook,pak` finish: my FR-CanyonWIP4 proof (rebuild_volumes, then `nav,closure,cook,pak`, no bake; its check
+  says unbuilt=0), `mat_upgrade*.sh` + finish jobs, `go_ppv.sh` (cook,pak after a PPV edit): read those scripts.
+  B. `rebake.sh` = ca10dc5 + A, with the volume-body step running whenever the faithful restore ran (i.e. inside `lights`)
+  and never for a plain `prep,...` list; hold path: `T3D-IMPORT FAIL|ACTOR-CHECK FAIL|VOLUME-BODIES FAIL` into
+  `claims/<Map>/buildwarn` through ONE shared pattern in the 5 places (batch59_worker.sh, batch59_remote_lib.sh,
+  tools/batch59/finish_map2.sh, finish_map_remote.sh, reconvert_map.sh; node3's live finish script is
+  `oracle/cal/finish_map3.sh`), ALL matching lines, not `tail -1`; say which loops need a restart. C. announce commit +
+  tests to the coordinator, wait for "go", then give two exact one-line queue commands per host (rebake from `lights`;
+  re-convert) with the pak/record backup as in `rerun.queue.deferred-treerepair`. Do not queue maps yourself.
+  **Then (coordinator's earlier list, NOT started by me):** (a) PainCausingVolume, plain PhysicsVolume, UTKillZVolume
   are created by no leg (`PHYS` skip set in `faithful_restore.py`, absent from `reconstruct_volumes.py`'s class list): add
   them where the working classes are made, own commit, proof on FR-Cheops (2 PainCausingVolumes, dps 5; boxes + probe in
   node2 `verify59/gamevol/`); source counts Aycombohon 22, CWLv9d 25, Decimatus-Beta005W 5, Cheops 2, Cheops-v01 2, Chopse
