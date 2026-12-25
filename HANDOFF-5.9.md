@@ -596,6 +596,23 @@ built 2026-12-25 01:41Z to 01:43Z right after the restore), `manifest.tsv.new` (
   them. Watch each new `MATFIX-USAGE` line: there must be no `WorldGridMaterial` copy any more (path check c838fd8; the
   one made on FR-ChurchAttackA3 predates it), and check FR-ChurchAttackA3's client result (9 copies, 190 repoints, 156 of
   them M_BeretGold on bell meshes) when worker 2 finishes it.
+- **01:55Z (12-25) node3 runs ONE batch worker (worker 1) and TWO rerun slots** (coordinator: node3's CPU goes to proofs
+  while fixes are in flight; node2 keeps three workers). Worker 2's loop was ended by PID (613490) mid-map; its build of
+  FR-Downtown-v02 continues and `takeover/post_build.sh FR-Downtown-v02 w2 <build pid> <t0>` (waiter, output
+  `takeover/post_build_FR-Downtown-v02.out`) does the worker's post-build steps when it ends. Slot 1: `takeover/rerun.queue`
+  / `rerunq.sh`, jobs use worker id 3 (tree repair's prep + UV-leg verification on FR-Aquarium, blocking volumes). Slot 2:
+  `takeover/rerun2.queue` / `rerunq2.sh` (pid in `takeover/rerunq2.pid`, log `rerunq2.log`, stop `touch
+  takeover/RERUNQ2_STOP`), jobs use worker id 4 (force_collision CollFix proof first, then the relocation-save probe and
+  FR-D-Day-v3). Proof priority: force_collision, prep/UV on Aquarium, relocation save, blocking volumes. When the proofs
+  are drained, go back to two workers: start worker 2 with the command in "Batch on node3" (it takes the next unclaimed map).
+- **force_collision.py edits tree originals in place** (sets complex-as-simple on stock meshes without simple collision:
+  10 tree packages on node3, 72 on node2). It stays LIVE (walk-through geometry would be worse). A dedicated agent is
+  changing it to set the flag on a `/Game/RecoveredMaps/CollFix/` copy with repointing, proof = one full re-convert of a
+  small ready node3 map; then the tree-repair agent restores those tree files ("category (d)") and re-baselines the guard.
+  The same agent writes `tools/batch59/pak_path_conflicts.py` (package paths present in several map paks with different
+  content: FR-City 40, CanyonWIP4 37, Emberstorm 16, Coastal 11, Aquarium 10 at the audit). No ready map was found with
+  lightmaps baked against an edited mesh that the client serves unedited (edited stock meshes ship inside the map paks;
+  only 2 / 18 of the edited packages are in the base-pak list, both hosts, and those are weapon meshes).
 - **01:46Z (12-25) THE AUTHOR-UV LEG IS DISABLED ON BOTH HOSTS** (`work-mapport/mesh_uv_restore.py` renamed to
   `mesh_uv_restore.py.disabled-tree-writes`; rebake.sh skips the leg when the file is absent). Reason: it writes lightmap
   channels into SHARED editor-tree meshes in place, also after fix aba2409 (when UV0 matches). The tree guard caught it on
