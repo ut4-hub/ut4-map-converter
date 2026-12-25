@@ -98,6 +98,8 @@ EOF
 }
 # bhin "<command>": the same as bh, but with this call's stdin passed on (a script fed to `python3 -` on the build host)
 if [ "${BH_LOCAL:-0}" = 1 ]; then bhin() { bash -c "$1"; }; else bhin() { ssh "$BH" "$1"; }; fi
+# score_row <gate line>: the results-row field: the line cut to 300 characters, its memory figures kept when the cut loses them
+score_row() { local a m; a=$(printf '%s' "${1:--}" | sed 's/ run=.*//' | cut -c1-300); m=$(printf '%s' "$1" | grep -oE "mem_peak_mb=[^ ]+ mem_end_mb=[^ ]+"); case "$a" in *"${m:-$a}"*) printf '%s' "$a";; *) printf '%s | %s' "$a" "$m";; esac; }
 # score_run: the bot match of $M (pak $PWD/$PAKF) with its re-run rules (batch59_score_decide.sh score_again: a run
 # without a verdict or a FAIL under GPU overlap once more; "attackers never leave their start" / "nobody moves" once
 # more; a Flag Run match that started before the flag existed ("NOTJUDGED flag-late") once more over two rounds;
@@ -148,7 +150,7 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
       IFS=$'\t' read -r sck sct <<<"$(score_decide "$scline" "$asc")"
       bno=$(botnote "$sct"); echo "$(date -u +%FT%TZ) $M | $sct | $bno" >> "$OUT/botnote.log"
       bh "$(qdrop); $(qrel)"
-      printf '%s\t-\t-\t-\t-\t-\t-\t%s\t%s\t%s\t-\t%s\t%s\t%s\n' "$M" "botmatch" "$(date -u +%FT%TZ)" "$CH" "$LABEL" "$(printf '%s' "${scline:--}" | sed 's/ run=.*//' | cut -c1-300)" "$(score_short "$scline")" >> "$RES"
+      printf '%s\t-\t-\t-\t-\t-\t-\t%s\t%s\t%s\t-\t%s\t%s\t%s\n' "$M" "botmatch" "$(date -u +%FT%TZ)" "$CH" "$LABEL" "$(score_row "$scline")" "$(score_short "$scline")" >> "$RES"
     else bh "$(qrel)"; sleep "${CHECK_IDLE_S:-60}"; fi
     rm -f "$PAKF" viewpoints.json; cd "$OUT"; continue
   fi
@@ -330,7 +332,7 @@ sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.star
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = WARN ]; then st=pending; flag="--checked linux --hold '$note'"
   else st=failed; flag="--fail 'client check: $note'"; fi
   bh "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc '$RMAPSRC' --origin $RORIGIN --host $BH $flag >/dev/null && { rm -f $NJF; ${sq:-} $(qdrop); }; $(qrel)"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unbraw" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" "$CH" "${bvline:--}" "$LABEL" "$(printf '%s' "${scline:--}" | sed 's/ run=.*//' | cut -c1-300)" "$scshort" >> "$RES"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unbraw" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" "$CH" "${bvline:--}" "$LABEL" "$(score_row "$scline")" "$scshort" >> "$RES"
   rm -f "$PAKF"; rm -rf view/v1/$M/paks view/v1/$M/saved view/v1/$M/esaved view/v1/$M/home 2>/dev/null
   cd "$OUT"
 done

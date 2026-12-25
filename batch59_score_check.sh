@@ -20,6 +20,10 @@
 #      string must stay as short as that of 240 s / 300 - SCORE_SECS=600 with the default step crashes the client at start-up),
 #      SCORE_XCMDS ("frame:console command,frame:command": extra one-time commands), SCORE_XEACH ("command;command": extra
 #      commands in every sample) - diagnostics only, their output is in stdout.log and does not enter the verdict.
+# Memory: the verdict line ends with "mem_peak_mb=N mem_end_mb=N" = the client container's own memory (anon) plus shared
+#      memory (shmem: where the integrated GPUs' buffers are; process RSS does not show them), without the file cache, every
+#      5 s, highest and last sample ("-" = not measured).  Every run is one row in <this dir>/match_mem.tsv (SCORE_MEMDIR).
+#      A run above SCORE_MEMKEEP_MB (5120) keeps its CSV profile and samples in <this dir>/memprofiles/, which no caller cleans.
 # Calibration and thresholds: see score_digest.py.  A 240 s match takes 2-4 min of wall time.
 set -uo pipefail
 M=${1:?map}; PAK=${2:?pak or -}; C=${3:?client dir}; OUT=${4:-$PWD/score}; HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -45,6 +49,12 @@ if [ "${SCORE_GATE:-1}" = 1 ]; then exec 9>"${UT4_CLIENT_LOCK:-/tmp/ut4-client.l
 # wait for a free GPU, at most SCORE_GATE_WAIT_S seconds when that is set (a check loop must not stall behind testers' runs)
 if [ "${SCORE_GATE:-1}" = 1 ]; then g0=$(date +%s); while [ -n "$(others)" ]; do [ -n "${SCORE_GATE_WAIT_S:-}" ] && [ $(( $(date +%s) - g0 )) -ge "$SCORE_GATE_WAIT_S" ] && break; sleep 0.7; done; fi
 ( while sleep 5; do o=$(others | tr "\n" " "); [ -n "$o" ] && echo "$(date -u +%FT%TZ) OVERLAP $o"; done ) > "$MD/overlap.log" 2>&1 9>&- & WP=$!
+# memory samples: seconds since start, anon MB, shmem MB (cgroup v2)
+( cg=; t0=$(date +%s); while sleep 5; do
+    [ -n "$cg" ] || { id=$(docker inspect -f "{{.Id}}" "ut4view-$R" 2>/dev/null) || continue
+      for d in /sys/fs/cgroup/system.slice/docker-$id.scope /sys/fs/cgroup/docker/$id; do [ -r "$d/memory.stat" ] && cg=$d; done; }
+    [ -n "$cg" ] && awk -v t=$(( $(date +%s) - t0 )) '$1=="anon"{a=$2} $1=="shmem"{s=$2} END{if(a) printf "%d\t%d\t%d\n", t, a/1048576, s/1048576}' "$cg/memory.stat" 2>/dev/null
+  done ) > "$MD/mem.tsv" 2>/dev/null 9>&- & MP=$!
 MNT=(); for d in "$C"/Engine/*; do b=$(basename "$d"); [ "$b" = Saved ] || MNT+=(-v "$d:/client/Engine/$b:ro"); done
 for d in "$C"/UnrealTournament/*; do b=$(basename "$d"); [ "$b" = Saved ] || [ "$b" = Content ] || MNT+=(-v "$d:/client/UnrealTournament/$b:ro"); done
 for d in "$C"/UnrealTournament/Content/*; do b=$(basename "$d"); [ "$b" = Paks ] || MNT+=(-v "$d:/client/UnrealTournament/Content/$b:ro"); done
@@ -60,12 +70,19 @@ timeout -k 15 $((SECS*3+300)) docker run --network none --name "ut4view-$R" ${SC
   "$IMG" ./UnrealTournament/Binaries/Linux/UnrealTournament UnrealTournament \
   "$URL?Game=$GAME?BotFill=$BOTS?SpectatorOnly=1" -windowed -ResX=1280 -ResY=720 -nosound -unattended -NOSPLASH -log \
   -nocrashreports -NoCrashReportClient -RenderOffscreen -benchmark -fps=30 -benchmarkseconds=$((SECS+12)) -csvCaptureFrames=$FR "-csvExecCmds=$X" > "$MD/stdout.log" 2>&1
-RC=$?; WALL=$(( $(date +%s) - T0 )); OOM=$(docker inspect -f "{{.State.OOMKilled}}" "ut4view-$R" 2>/dev/null); docker rm -f "ut4view-$R" >/dev/null 2>&1; kill $WP 2>/dev/null; OV=$(grep -c OVERLAP "$MD/overlap.log" 2>/dev/null); OV=${OV:-0}
+RC=$?; WALL=$(( $(date +%s) - T0 )); OOM=$(docker inspect -f "{{.State.OOMKilled}}" "ut4view-$R" 2>/dev/null); docker rm -f "ut4view-$R" >/dev/null 2>&1; kill $WP $MP 2>/dev/null; OV=$(grep -c OVERLAP "$MD/overlap.log" 2>/dev/null); OV=${OV:-0}
 echo "$(date -u +%FT%TZ) end rc=$RC overlaps=$OV" >> "$MD/run.txt"
 rm -rf "$MD/paks" "$MD/home" "$MD/esaved"
+read -r MPK MEND <<<"$(awk '{m=$2+$3; if(m>p) p=m; e=m} END{if(NR) print p, e; else print "- -"}' "$MD/mem.tsv" 2>/dev/null)"; MPK=${MPK:--}; MEND=${MEND:--}; MEM="mem_peak_mb=$MPK mem_end_mb=$MEND"
+MEMDIR=${SCORE_MEMDIR:-$HERE}; KEPT=-
+if [ "$MPK" != - ] && [ "$MPK" -gt "${SCORE_MEMKEEP_MB:-5120}" ]; then
+  mkdir -p "$MEMDIR/memprofiles"; cp "$MD/mem.tsv" "$MEMDIR/memprofiles/$R.mem.tsv"
+  for f in "$MD"/saved/Profiling/CSV/*.csv; do [ -s "$f" ] && gzip -c "$f" > "$MEMDIR/memprofiles/$R.csv.gz" && KEPT="$MEMDIR/memprofiles/$R.csv.gz"; done
+fi
+printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$(hostname)" "$M" "$SECS" "rc=$RC" "oom=${OOM:--}" "overlaps=$OV" "$MPK" "$MEND" "$KEPT" >> "$MEMDIR/match_mem.tsv"
 line=$(python3 "$HERE/score_digest.py" "$MD/stdout.log" --type $TYPE); drc=$?
 [ $RC != 0 ] && ! grep -aq "CsvExecCommand : getall UTTeamInfo Score" "$MD/stdout.log" && { case "$OOM:$RC" in true:*) w="NOTJUDGED client-oom before the match";; *:139|*:134) w="NOTJUDGED client-crash rc=$RC before the match";; *) w="NA client did not run the match (rc=$RC)";; esac
-  echo "SCORE-CHECK $w map=$M run=$MD" | tee "$MD/verdict.txt"; exit 4; }
+  echo "SCORE-CHECK $w map=$M $MEM run=$MD" | tee "$MD/verdict.txt"; exit 4; }
 # The client ended before the match was over: a FAIL from a match that was cut short is not a verdict on the map
 # ("SCORE-CHECK NOTJUDGED client-oom ..." = killed by the container's memory cap, docker's OOMKilled; "... client-crash
 # rc=N ..." = the client's own crash, e.g. rc 139 "Assertion failed: !bPostEvaluatingAnimation"; "... client-wall ..." = the
@@ -79,5 +96,5 @@ if [ $RC != 0 ] && { [ "$OOM" = true ] || [ -n "$BUG" ] || [ "${ks:-0}" -lt $((S
   kn="$kn at game second ${ks:-?} of $SECS"
   if [ $drc = 0 ]; then line="$line killed=yes ($kn)"; else line="SCORE-CHECK NOTJUDGED $kn; cut-short match said: ${line#SCORE-CHECK }"; drc=4; fi
 fi
-echo "$line map=$M type=$TYPE secs=$SECS overlaps=$OV run=$MD" | tee "$MD/verdict.txt"
+echo "$line map=$M $MEM type=$TYPE secs=$SECS overlaps=$OV run=$MD" | tee "$MD/verdict.txt"
 exit $drc
