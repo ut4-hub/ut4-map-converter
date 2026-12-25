@@ -286,8 +286,9 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
   `tools/batch59/mat_upgrade2.sh`: mat_upgrade.sh plus every MaterialInstanceConstant entry; save pak and record first).
   node2-built maps: the same two jobs through node2's rerun slot (`work-mapport/rerun/mat_upgrade2.sh`, then
   `finish_map_remote.sh`). A map whose first `_recovered.txt` already shows `mat INSTANCE` lines needs nothing.
-  **Re-run list, built before the default (real + on-stand-in instances):** node3: FR-District-CUP 2+0 (queued in the
-  rerun slot at 01:10Z, see below), FR-Downtown-v02 4+0 (worker 2 was on it at the switch: check its `_recovered.txt`);
+  **Re-run list, built before the default (real + on-stand-in instances):** node3: FR-District-CUP 2+0 (DONE 01:34Z: two
+  `M_Hologram_2D_BT` instances, PASS 0/0, dark 0.00/0.00, 0 default-material lines, UV 0/0 as before; a hologram sign appears
+  in `04-lineup_Intermission`), FR-Downtown-v02 4+0 (worker 2 was on it at the switch: check its `_recovered.txt`);
   FR-ChurchAttackA3 and FR-D-Day-v3 are done. node2 (NOT done, needs node2's slot): FR-City 4+14 (the visual reference:
   Building_Gemini_03 etc.), FR-CWLv9d 1+0, FR-CYA 1+0, FR-Cliffhanger 1+0, FR-Crescendo 1+0, FR-Diofra 1+0,
   FR-District-v5 2+0, FR-DormantCoast 2+5, FR-Downtown-v01 4+0, and whatever node2 claimed before 01:10Z
