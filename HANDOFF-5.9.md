@@ -396,15 +396,56 @@ there are alerts; the current alert lines),
   `floor3/reconv.log` (expect `_bsptex.txt` total tris 10324, QA nodes_nofloor 0, floor_check armor/n1/n2 OK). Then
   the client drop (f3-dd1) at the three points and the nav probe.
   **Class size (offline, `tools/batch59/bsp_tri_loss.py <workdir>` 6707a76, `floor3/stairsize.tsv` per host, builds as
-  of 12:05Z):** builds that lost BSP triangles to the rule: node3 16 of 37 measured (FR-Gardens02 590, CastleTest03 377,
-  HornWood04 223, Ashes01 133, MeltDown2025a 52, Heist+ 30, Aquarium 24, D-Day-v3 19, Blackstone-UC/-stock 18,
-  CanyonWIP4 17, Chill_V2 16, BrokenStreet 6, Ceres 2, Aycombohon 1), node2 15 of 46 (FR-LavaGiant 2969 of 16483,
-  Gardens03 590, Gardens01 544, HornWood05 226, Kargo-V2 172, Lifted01 84, Fallen-v14 69, Horus_WIP03 61, Fallen-v13 53,
-  MeltDown_wip2 42, MeltDownpdv2019mai24 42, EternalCave-V5 38, Grim 8, Lucalis 6, Crescendo 5). A count, not a verdict:
-  which of those triangles are play floors needs the fixed leg's report line (a re-convert) or a client look. Not in the
-  class by this measure (lost 0): the other 51. FR-Diesel / CWLv9d / Garden / CYA / Canyon_MMT: lost 0 or no bsptex
-  status on the host: their floorless nodes have another cause (not traced).
-  **Open:** tasks 3-7 not started (QA flush proof: node2 queue still holds floor2's `job_qaflush.sh FR-DormantCoast`).
+  of 12:05Z; CORRECTED 12:30Z: host counts were swapped):** builds that lost BSP triangles to the rule: node3 15 of 36
+  measured (FR-Gardens02 590, CastleTest03 377, HornWood04 223, Ashes01 133, MeltDown2025a 52, Heist+ 30, Aquarium 24,
+  D-Day-v3 19, Blackstone-UC 18, Blackstone-stock 18, CanyonWIP4 17, Chill_V2 16, BrokenStreet 6, Ceres 2, Aycombohon 1),
+  node2 15 of 46 (FR-LavaGiant 2969 of 16483, Gardens03 590, Gardens01 544, HornWood05 226, Kargo-V2 172, Lifted01 84,
+  Fallen-v14 69, Horus_WIP03 61, Fallen-v13 53, MeltDown_wip2 42, MeltDownpdv2019mai24 42, EternalCave-V5 38, Grim 8,
+  Lucalis 6, Crescendo 5; FR-Mall -2 = the leg emits both windings for 2 degenerate faces, no loss). A count, not a
+  verdict. Rows read for the maps named in the brief: FR-CWLv9d lost 0 (level model 12 triangles), FR-CYA 0 (slices 0),
+  FR-Diesel 0 (slices 0), FR-Garden 0 (all node2), FR-Canyon_MMT 0 (node3): their floorless nodes / hole patches are
+  NOT this class (cause not traced).
+  **Where the dropped polys are (operator's task b):** not derivable offline (the rule needs each stair-named mesh's
+  bounds; the built mesh assets are compressed). Read-only editor leg `tools/batch59/stair_report.py` (same slices and
+  poly test as the leg, changes nothing; lines `POLY`, `CLUSTER`, `STAIR-REPORT`) queued node3 slot 1 behind the
+  operator's FR-CelticCavesV14 re-convert, through `floor/job_floor.sh` (FLOOR_DIR=`floor3/sr`, tag `_sr`): CastleTest03,
+  Ashes01, Aquarium, Blackstone-UC, Gardens02, HornWood04, MeltDown2025a, Heist+, Chill_V2, BrokenStreet. Check of the
+  tool: `matched_tris` must equal the lost count above. Then client drops at the largest clusters.
+  **D-Day red start platform (the 10 starts at y 18000, z 856): cause = class "missing volume bodies", not BSP.** Source:
+  the starts stand in two landing craft; the craft mesh `LCVP2628DoorOpen` does not block pawns (profile
+  IgnoreOnlyPawn), the deck is `BlockingVolume6` / `BlockingVolume12` (baked convex, top z 735.6, x -1329..-74 /
+  3615..4870, y 15850..19902). Built map: `faithful_restore.py` removed the merged blocking-volume mesh
+  (`_faithful.txt`: `blocking volumes cooked(with hulls)=30 live=30`, `removed={'merged-bv-mesh': 1}`) and the map never
+  ran the volume-body step (`rebake.sh` [1b] `rebuild_volumes.py`: no `FR-D-Day-v3_rebuildvols.txt`; its last rebakes
+  had no lights step). Client f3-dd0 (old pak 3a3426162bf0): pawn put at start15, start20, on the deck (-700,19000)
+  and at the flag base (-687,17601) falls to z 560 = the BSP ground at 450, alive; floor_check: all 10 starts drop 298
+  onto `COLLISION_BSP_1`. The starts hang 300 uu over the ground: no nav polygon within reach (NAV-CHECK on_nav 8/20).
+  The running re-convert bakes with lights, so the volume step runs: expect pawn z about 848 at start15.
+  Class size (`tools/batch59/bv_state.sh <workdir> <content>`, `floor3/bvstate.txt` per host): merged mesh removed AND
+  no volume rebuild after it: node3 FR-D-Day-v3 only (of 75 built), node2 FR-MeltDown_wip2 and
+  FR-MeltDownpdv2019mai24 (of 46; no record yet, still in their first build).
+  **Task 3 (QA flush 181504e):** node2 queue end holds floor2's `job_qaflush.sh FR-DormantCoast` and this agent's
+  control `job_qaflush.sh FR-Fallen-v13` (QA said 5/413 there and the client pawn lands 240-450 lower at all 5: the
+  flush must leave those 5); result lines `takeover/floor2/qa/qaflush.log`. Waiting for node2's nav+objective pass.
+  **Task 4 (floor guard), code written, NOT committed to fidelity-v4 (branch `agent/floor3`), validation queued.**
+  (1) FR-Crescendo explained from its sweep rows: all 6 flagged pickups carry `starts inside COLLISION_BSP_0/7
+  (ignored)`: the capsule touches the merged BSP shell (one actor per material for the whole map) and the guard then
+  ignored that ACTOR all the way down, floor included. Fix: a surface-only body (triangle soup, prims=0,
+  complex-as-simple; Landscape) is never ignored: thin capsule, then a simple line from the capsule top.
+  (2) Pickup rule from the SOURCE: a pickup / pad / teleporter over nothing fails when the source path graph uses it
+  (POI of a source `UTPathNode`, or named by a reach spec); others are reported. Offline on the dumps: D-Day
+  `ArmorBase3_178` is a POI (fails: right), FR-Coastal's `BP_RallyPoint_Cable3/4` and FR-ChurchAttackA3's
+  `BaseJumpPad5_3111` are not in the graph (reported), supply chests never are.
+  (3) FALL with ground under the kill plane says so (`ground at z F under KillZ`, tail `under_killz=n`): the jump pads
+  of FR-citadel / FR-Grim flagged "nothing above KillZ" have no surface between the pad and KillZ even by line trace.
+  Validation runs (read-only, copy `floor3/fc/floor_check_g.py`, tag `_g`, lines in `floor3/fc/floorcheck.log`):
+  node3 slot 1 after the stair report: D-Day-v3, CanyonWIP4, Double_Loh_Heaven, Aquarium, ChurchAttackA3, Aycombohon,
+  Coastal, BrokenStreet, CastleRush, CelticCavesV14; node2 queue end: Crescendo, City, Fallen-v13, Garden, citadel,
+  Grim, Fortress-V5.
+  **node3 slot 1 queue at 12:30Z:** [running] D-Day proof; operator's CelticCavesV14 re-convert; stair report; guard
+  validation; floor sweep resume. **Open:** D-Day proof results + client drops (points: armor -1700 3750 1205, n1
+  -1485 2709 1130, n2 -2160 2709 1130, start15 -668 18017 880, deck -700 19000 900); CelticCaves re-probe after its
+  re-convert (delivery 5760 -21814 1470; expect KillZ 600); tasks 5-7.
   FLOOR3-END
 - **Floor / ground gaps, successor of the floor agent (worktree `ut4-mc-wt/floor2`, branch `agent/floor2`; opened 06:20Z 2026-12-25; IN PROGRESS - this block is rewritten after each result).**
   FLOOR2-BEGIN
