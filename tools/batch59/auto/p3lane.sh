@@ -4,7 +4,7 @@
 # kind from p3.conf, p3-done, next; no job left = the slot ends (the watch starts it again).  The commands are NOT guessed here: p3.conf names them
 # (kind <TAB> command; variables P3_MAP P3_PAK P3_SHA P3_OUT P3_HOST P3_EVIDENCE); a kind without a command is never claimed.
 #   P3_EVIDENCE = release (node2) or looks-only (node3: its look pictures are for the reviewer's eye, NOT release evidence; RESULT.txt says so).
-# Output: <base>/work-mapport/batch59/p3prep/<Map>/<kind>/ with RESULT.txt (host, rc, utc, evidence).  A beat every minute; a vanished slot returns the job after 15 min.
+# Output: <base>/work-mapport/batch59/p3prep/<Map>-<sha12>/<kind>/ (one directory per map and pak hash) with RESULT.txt (host, rc, utc, evidence).  A beat every minute; a vanished slot returns the job after 15 min.
 # Env: AUTO_S, BASE, BQ, BQ_REMOTE, AUTO_P3_CONF, AUTO_HOSTS_CONF, P3_KINDS (override), P3_TIMEOUT_S (default 3600; no `timeout` on a Mac: the command's own limits apply there)
 set -u
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -38,7 +38,7 @@ while :; do
   K=$(kinds); [ -n "$K" ] || { say "no command in $P3C for this host's kinds: ending"; break; }
   line=$(bq p3-claim "$ID" "$K") || { say "no job: ending"; break; }
   IFS=$'\t' read -r MAP KIND PAK SHA <<< "$line"
-  OUT="$BASE/work-mapport/batch59/p3prep/$MAP/$KIND"; rm -rf "$OUT"; mkdir -p "$OUT"
+  OUT="$BASE/work-mapport/batch59/p3prep/$MAP-${SHA:0:12}/$KIND"; rm -rf "$OUT"; mkdir -p "$OUT"
   CMD=$(grep -v '^#' "$P3C" | awk -F'\t' -v k="$KIND" '$1==k{print $2; exit}')
   say "JOB $MAP $KIND sha ${SHA:0:12} evidence=$EVID"
   ( while sleep 60; do bq p3-beat "$ID" "$MAP" "$KIND" >/dev/null 2>&1 || break; done ) >/dev/null 2>&1 & BEAT=$!

@@ -504,7 +504,7 @@ def phase3_prep_queue_and_lane():
         put(conf, "#h\nn3\tnode3\tlocal\t1\t%s\tlocal\t1\t/\t0\t-\t-\n" % base); put(hc, "node3\t4\t0\t1\tlook,drop\t85\n"); put(pc, "look\techo look-$P3_MAP-$P3_EVIDENCE > $P3_OUT/pic.txt\ndrop\texit 3\n")
         env = dict(os.environ, AUTO_S=S2, AUTO_LANES_CONF=conf, AUTO_HOSTS_CONF=hc, AUTO_P3_CONF=pc, BASE=base, BQ="local")
         subprocess.run(["bash", os.path.join(HERE, "p3lane.sh"), "node3", "1", "run"], env=env, capture_output=True, text=True, timeout=60)
-        out = os.path.join(base, "work-mapport", "batch59", "p3prep", "FR-New")
+        out = os.path.join(base, "work-mapport", "batch59", "p3prep", "FR-New-%s" % ("%064x" % 1)[:12])
         assert open(os.path.join(out, "look", "pic.txt")).read().strip() == "look-FR-New-looks-only"
         assert "looks only" in open(os.path.join(out, "look", "RESULT.txt")).read() and "rc=3" in open(os.path.join(out, "drop", "RESULT.txt")).read()
         st = {(r["kind"]): r["state"] for r in bq.A.table(os.path.join(S2, "p3prep.tsv"), bq.P3_COLS, 5)}
