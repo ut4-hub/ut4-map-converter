@@ -13,6 +13,8 @@ in ~45 legs.  Keep this module free of map logic.
   ue.at_least(5, 9)     version gate for call sites that must differ
   ue.actors()           EditorActorSubsystem (or the EditorLevelLibrary shim)
   ue.assets             EditorAssetLibrary
+  ue.asset_exists(p)    existence check for legs (never does_asset_exist: see the note at the function)
+  ue.scan_map_folders() registry scan of /Game/Maps, /Game/maps and the map-local folders (once per session)
   ue.load_map / save_map / new_blank_map
   ue.static_mesh_lib()  StaticMeshEditorSubsystem, else EditorStaticMeshLibrary
                         (editor subsystems do not exist in a commandlet)
@@ -61,6 +63,117 @@ def actors():
     return _actors
 
 assets = unreal.EditorAssetLibrary
+
+# ---- asset existence ---------------------------------------------------------
+# NEVER call does_asset_exist directly in a leg: it answers from the asset registry, and in a commandlet the registry does
+# not know (a) folders it has not scanned and (b) anything under /Game/maps when the tree also has /Game/Maps (names are
+# case-blind, the Linux disk is not): an asset there reads as absent until something loads it.  That silently skipped
+# relocations (FR-8-Ball-v02), material upgrades (FR-D-Day-v3) and is how import_map2 drops an override without a line.
+# asset_exists() = registry, then a one-time scan of the map's folders, then a registry lookup, then the file on disk
+# (case-blind per folder) plus a load.  scan_map_folders() is the prelude; asset_exists() runs it by itself once.
+_scan_state = {"done": False, "paths": []}
+
+def _content_dir():
+    return str(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()))
+
+def map_local_folders():
+    """/Game/Maps/<folder> and /Game/maps/<folder> (both spellings) for every map-local folder the map's dump references
+    (MAPPORT_JSON) and for the map itself (MAPPORT_OUTPKG); community paks keep their assets under /Game/maps/<other name>/."""
+    names = []
+    short = os.environ.get("MAPPORT_OUTPKG", "").rsplit("/", 1)[-1]
+    if short:
+        names.append(short)
+    try:
+        jp = os.environ.get("MAPPORT_JSON", "")
+        if jp and os.path.exists(jp):
+            txt = open(jp, encoding="utf-8", errors="replace").read()
+            for d in set(re.findall(r'(?:UnrealTournament/Content|/Game)/[Mm]aps/([^/"\\.]+)/', txt)):
+                if d.lower() not in [x.lower() for x in names]:
+                    names.append(d)
+    except Exception:
+        pass
+    out = []
+    for n in names:
+        out += ["/Game/Maps/" + n, "/Game/maps/" + n]
+    return out
+
+def scan_map_folders(extra=(), force=False):
+    """Once per editor session: scan into the asset registry every top-level content folder whose name collides with
+    another one when case is ignored (Maps / maps), the map-local folders (map_local_folders) and `extra`.
+    -> the list of scanned paths."""
+    if _scan_state["done"] and not force and not extra:
+        return _scan_state["paths"]
+    paths = list(extra)
+    try:
+        tops = [d for d in os.listdir(_content_dir()) if os.path.isdir(os.path.join(_content_dir(), d))]
+        low = {}
+        for d in tops:
+            low.setdefault(d.lower(), []).append(d)
+        for k, ds in low.items():
+            if len(ds) > 1 or k == "maps":
+                paths += ["/Game/" + d for d in ds]
+    except Exception:
+        pass
+    paths += map_local_folders()
+    paths = sorted(set(paths))
+    try:
+        unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous(paths, True)
+        unreal.log("UE_COMPAT: asset registry scanned: %s" % ", ".join(paths))
+    except Exception as ex:
+        unreal.log_warning("UE_COMPAT: asset registry scan failed %r" % (ex,))
+    _scan_state["done"] = True; _scan_state["paths"] = paths
+    return paths
+
+def _disk_file(pkg):
+    """file of a /Game package, each folder matched exactly or, failing that, ignoring case -> path or None"""
+    cur = _content_dir(); parts = pkg[len("/Game/"):].split("/")
+    for i, part in enumerate(parts):
+        last = i == len(parts) - 1
+        cands = [part + ".uasset", part + ".umap"] if last else [part]
+        hit = None
+        for c in cands:
+            if os.path.exists(os.path.join(cur, c)):
+                hit = c; break
+        if hit is None:
+            try:
+                names = os.listdir(cur)
+            except Exception:
+                return None
+            lc = [c.lower() for c in cands]
+            for n in names:
+                if n.lower() in lc:
+                    hit = n; break
+        if hit is None:
+            return None
+        cur = os.path.join(cur, hit)
+    return cur
+
+def asset_exists(path):
+    """does this asset exist?  Use this in every leg instead of does_asset_exist (see above)."""
+    path = str(path or "")
+    if not path:
+        return False
+    try:
+        if assets.does_asset_exist(path):
+            return True
+    except Exception:
+        pass
+    d, _, n = path.rpartition("/")
+    pkg = (d + "/" if d else "") + n.split(".")[0].split(":")[0]
+    if not pkg.startswith("/Game/"):
+        return False
+    try:
+        if not _scan_state["done"]:
+            scan_map_folders()
+            if assets.does_asset_exist(path):
+                return True
+        if len(unreal.AssetRegistryHelpers.get_asset_registry().get_assets_by_package_name(pkg)) > 0:
+            return True
+        if _disk_file(pkg) is not None:
+            return unreal.load_asset(pkg) is not None
+    except Exception:
+        pass
+    return False
 
 def load_map(pkg):
     return unreal.EditorLoadingAndSavingUtils.load_map(pkg)
