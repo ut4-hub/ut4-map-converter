@@ -356,6 +356,56 @@ there are alerts; the current alert lines),
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
+- **UTCC engine-free extraction (worktree `utcc`; state 04:10Z 2026-12-25; NOTHING PUBLISHED, publishing is the
+  coordinator's loop).** UTCC-STATE-BEGIN
+  **Finding: the stage had already run** on node1 on 2026-12-23 (commits 012d277..745ee38): 1,123 paks in
+  `/mnt/nvme/ut4/utcc/paks/<utcc id>/` (manifest `/mnt/nvme/ut4/utcc/manifest.tsv`, 1,119 rows `ok`), 1,087 extracted and
+  exported, but only 258 recorded LOSSLESS. The other 829 were NOT mismatches: `mapsrc.py verify` unpacked every bundle
+  into `/tmp/_mapsrc_verify_<pid>` and never removed it; node1's `/tmp` is a 16 GB tmpfs with a user quota, 3,543 dead
+  dirs (12.1 GB of RAM) filled it and every later verify died with `OSError: Disk quota exceeded`, which
+  `mapsrc_batch.py` reported as MISMATCH; the worker then re-exported the same 829 maps every pass (50 min each) until
+  it was stopped. That tmpfs leak is also why node1 showed only 9 GB free (18 GB available after the cleanup).
+  **Fix (fdc444a):** verify reads only `level/` of the tarball into a scratch dir next to the bundle (or `$MAPPORT_TMP`)
+  and always removes it; a verify with no verdict is `VERIFY-ERROR`, not MISMATCH; `--skip-done` only re-verifies a
+  complete export that has no verdict (no re-export). Export output is unchanged since 745ee38 (bundles are
+  deterministic), so the existing exports stand. The dead `/tmp/_mapsrc_verify_*` dirs on node1 were removed (owner
+  pick, no live pid).
+  **Host / dirs:** node1 `pick@192.168.69.1`, `$MAPPORT_DATA=/mnt/nvme/ut4/mapport` (`. ./mapport_host.env`), clone
+  `ut4-map-converter/` (detached at the commit named in `utcc-stage/COMMIT`), `extract/<Map>/` (160 GB),
+  `mapsrc-out/<Map>/{mapsrc/,bundle/,<Map>.mapsrc-bundle.tar.gz}` (208 GB; `bundle/` duplicates the tarball), 236 GB
+  free. Stage dir `utcc-stage/`: logs (`reverify.log`, `retry_oom.log`), pid files, `done_elsewhere.txt` (137 names
+  converted on node2/node3 or already in ut4-map-sources: 0 overlap with the UTCC set), `ready/`, `index.tsv`,
+  `failures.tsv`. **nixtop: not used** (nothing left to shard; its relay clone `/mnt/vms/ut4-worker` from 12-23 is idle,
+  no worker running, untouched). node1 `WORKER_STOP` is still present and the worker loop is NOT running on purpose: the
+  queue is empty, and a looping worker re-dumps the not-a-map paks every 2 minutes.
+  **Status:** `bash /mnt/nvme/ut4/mapport/ut4-map-converter/tools/utcc/utcc_status.sh` (writes nothing: done / failed by
+  class / last-hour rate / workers / memory / disk). `... utcc_status.sh records` also writes records for newly verified
+  maps (idempotent).
+  **Records (mapsrc-only, drainable by `publish_ready.sh` as it is):** `utcc-stage/ready/<Map>.json`, written by
+  `tools/utcc/utcc_records.py` through `ready_record.py`: `status` ready, `paks` {} (never a playable map), `origin`
+  `utcc-extract`, `record_type` `mapsrc-only`, `engine` null, `mapsrc` dir, `bundle` {path, sha256, size, ref
+  `ghcr.io/ut4-hub/mapsrc:<map>-v1`}, `utcc_url`, `utcc_ids`, `author`, `gametype`, `source_pak` {name, sha256, md5},
+  `roundtrip_lossless` true. Written only when the export is LOSSLESS and the tarball on disk hashes to `bundle.json`.
+  One line per record in `utcc-stage/index.tsv`; everything without a ready record is in `utcc-stage/failures.tsv` with
+  its class. Drain: `publish_ready.sh pick@192.168.69.1:/mnt/nvme/ut4/mapport/utcc-stage/ready`. Dry run with an
+  isolated `STAGE`/`STATE` on 3 records: `DRY bundle` + `DRY mapsrc` per ready record, status `converted`, the pending
+  one held. A pak name used by two UTCC entries with different content was extracted once: that record is `pending`
+  (reason names the other UTCC id).
+  **Restart a worker** (only when new paks arrive): `cd /mnt/nvme/ut4/mapport && . ./mapport_host.env && rm WORKER_STOP &&
+  MAPPORT_DUMPER_MEM=5g MAPPORT_DUMPER_MEM_BIG=12g setsid nohup bash ut4-map-converter/utcc_worker.sh -j 2 >>
+  utcc_worker.log 2>&1 < /dev/null &`; stop: `touch /mnt/nvme/ut4/mapport/WORKER_STOP`. OOM maps one at a time:
+  `utcc-stage/retry_oom.sh` (12g then 15g; stop `touch utcc-stage/RETRY_STOP`).
+  **Dumper improvements: SKIPPED, re-dump later.** A dumper build needs the CUE4Parse checkout (only on node2
+  `work-mapport/CUE4Parse` @57e6351) and a NuGet restore; no package cache exists on any host and package downloads were
+  outside what this stage was allowed to fetch. Both changes are small in `dumper/Program.cs`: (a) cubemaps: `Recover`
+  and `extractall` only handle `UTexture2D`; `TextureDecoder.Decode(this UTexture, mip, platform, zLayer)` exists at
+  57e6351, so a `UTextureCube` case can write one PNG per face; (b) static switches: `UMaterialInstance.StaticParameters`
+  is parsed (4.15 native serialization after the properties) but its `WriteJson` does not emit it; `ExportMaterial` can
+  add `staticSwitches`/`componentMasks` beside `properties`. Maps to re-dump once built: `utcc-stage/cubemap_maps.txt`
+  (168 maps, 265 TextureCube packages) and `utcc-stage/static_switch_maps.txt` (625 maps, 3,513 instances with
+  `bHasStaticPermutationResource`). A re-dump changes `bundle/` content (new files), so bundle sha256 and records of
+  those maps change: re-dump BEFORE their bundles are published, or bump the bundle version.
+  UTCC-STATE-END
 - **Blueprint actors of map-local classes / actors attached to the Landscape (worktree `bpactors`; state 03:55Z
   2026-12-25; NOTHING INSTALLED; a successor takes installs and the rebuild list from this entry).**
   **Commits (origin/fidelity-v4):** de9aa47 `xform_chain.py` + `tools/batch59/attach_offline.py`; f196e82
