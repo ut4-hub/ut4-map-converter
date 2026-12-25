@@ -755,6 +755,89 @@ there are alerts; the current alert lines),
   (release by hand). UNTESTED: the remote worker loop itself on nixtop, the hand-off push hook, the cook knob (3 lines).
   **Clean up everything:** `ssh nixtop 'bash /mnt/vms/ut4-edworker/rootless/rootless_worker_teardown.sh /mnt/vms/ut4-edworker
   --purge'`, the two `exportfs -u` on node2, `rm -rf` of `verify59/nixtop-test`.
+- **nixtop worker RUNNING since 07:31Z 2026-12-25 (agent worktree `ut4-mc-wt/nxworker`; state 10:26Z).** ONE worker, id 77,
+  label `nx`, base `/mnt/vms/ut4-edworker`, list node3 `work-mapport/batch59/mass/1a_fr_nixtop.txt` (made 07:29Z: the 26
+  unclaimed FR maps of `batch59/list.txt` at or below the median bundle size 53.9 MiB, smallest first; the held three have
+  claim dirs and are not in it), 12g/12g, 8 cpus, cpu-shares 256, 5 shader workers, render node in the bake container only.
+  Knobs (in `rootless_host.env`, written into `mapport_host.env` by the set-up): `RL_COOK_MAXMB=3500` -> `MAPPORT_COOK_MAXMB`,
+  `RL_MAX_BUNDLE_MB=23` -> `MAPPORT_MAX_BUNDLE_MB` (new, default off, 12eae00: `batch59_worker_remote.sh` does not claim a map
+  whose mapsrc bundle on the batch host is larger than n MiB, or has none; log line `skip <Map>: bundle TOOBIG ..`; the map
+  stays in the queue for other hosts). PIDs under `state/`: `build.pgid` (worker, its own process group), `guard.pid`,
+  `peaks.pid` (sampler `rootless_peaks.sh`, `state/peaks.tsv`), `inspect.pid` (`state/inspect_loop.sh` -> `state/inspect.tsv`,
+  one `docker inspect` line per container). Log `work-mapport/batch59/worker77.out`.
+  **Found before the start:** nixtop's clone (node3's ec57d88) had a `batch59_worker_remote.sh` WITHOUT `MAPPORT_LIST_REMOTE`
+  (dea3ef5 is later): the predecessor's start command would have worked `batch59/list.txt` in list order. Replaced from
+  pushed commits by `git show <commit>:<file>` (logged in `in/clone.state`): `batch59_worker_remote.sh` 12eae00,
+  `batch59_remote_lib.sh` f8302ed, `stage_handoff.sh` 12eae00 (= 8772f3a, writes `PAKSTEM`; node2/node3's live copies do not
+  have it yet), `rootless/` 12eae00 + `rootless_peaks.sh` 6ae1870. Everything else in the clone = node3's ec57d88. Legs:
+  all 248 files of node3's live set at 07:26Z hash-equal to nixtop's except `rebake.sh`, which differs by exactly the
+  `MAPPORT_COOK_GPU` hunk (node3 4ae640f, no install since 05:51Z); nothing re-synced.
+  **Hand-off push fix f8302ed:** the untested `MAPPORT_HANDOFF_PUSH` hook copied with `rsync -a`: folders arrived on node2's
+  share as group `users`, 755 (the share's own are group `pick`, 2775/664, and other users add `win64/` there). Now `-rltp
+  --chmod=D2775,F664`, no group. FR-Station and FR-Theatre were pushed by the old form and corrected by hand (`chgrp -R pick`
+  on node2 + a re-push with the new flags; SHA256SUMS verified); the worker was stopped by stop file after map 2 and
+  restarted 09:25:12Z so that it runs the fixed function (FR-Sprint arrived correct).
+  **First three maps** (all: build OK, results line, record pending, hand-off on node2 with PAKSTEM + STAGED and
+  SHA256SUMS OK, check queue entry taken by node2's loop; no guard trip, no OOM kill, no KILLED-LOWMEM retry). Memory =
+  container "work" GiB (cgroup current minus inactive page cache, what `docker stats` shows) / anon GiB, 5 s samples.
+  The kernel's `memory.peak` is useless here: it counts page cache and reads 12.0 GiB in EVERY cook (reclaimable).
+
+  | map | bundle MiB | s convert / bake / cook / other / total | convert | bake | cook | max C | min memavail | check |
+  |---|---|---|---|---|---|---|---|---|
+  | FR-Station | 1.0 | 2115 / 412 / 103 / 597 / 3227 | n/a (1) | n/a (1) | n/a, ~9.7 inferred (1) | 84 | 10.95 GB (bake) | PASS loaded, missing 0, unbuilt 0, dark 0.00; record PENDING: audit HARD "unhandled actor class MatineeActor x1" |
+  | FR-Theatre | 9.5 | 2515 / 228 / 120 / 700 / 3563 | 7.7 / 5.8 | 9.9 / 8.2 | 8.8 / 7.2 | 86 | 11.42 GB (bake) | PASS loaded, missing 0, unbuilt 0, dark 0.00; record READY |
+  | FR-Sprint | 12.1 | 2444 / 259 / 104 / 743 / 3550 | 7.8 / 6.0 | 10.9 / 9.2 | 9.7 / 8.0 | 86 | 10.30 GB (bake) | PASS loaded, missing 0, unbuilt 0, dark 0.00 (node3 loop); record READY |
+
+  (1) the sampler had only the with-cache columns during map 1 (with cache: convert 8.0, bake 10.6, cook 12.0 GiB); its
+  cook figure is inferred from host memavail against FR-Theatre's cook. Whole run: hottest sensor 87 C (guard), 85 C in
+  the health log; PSI full max 0.32 %; host swap used 506 -> 522 MB; GPU memory (vram+gtt, system RAM OUTSIDE the container
+  cap) 367 MiB idle, 1.9 to 2.1 GiB during a bake; health log never silent. `docker inspect` of all 132 containers:
+  12 GiB memory = memory-swap, cpu-shares 256, 8 cpus; 129 `--network none` without devices; the 3 bake containers on the
+  bridge with dns 127.0.0.1 and `/dev/dri`; the cook has `MemoryMaxUsedPhysical=3500`; every editor leg has the
+  BodySetupSkipDDCThreshold argument (the one container without it is UnrealPak).
+  **What the numbers say.** (a) The BAKE, not the cook, is the tightest leg here (10.9 GiB work on a 12 MiB map, plus
+  ~1.7 GiB of GPU memory on the host). (b) In the 1 to 22 MiB range neither peak follows the bundle size (cook 8.8 to
+  9.7 here, 9.4 to 10.1 on the 22 MiB test map with the default 4500); the cook loads the same 4.5 GB of base content
+  every time. (c) `MAPPORT_COOK_MAXMB=3500`: cooks OK in 103 to 120 s (test map 95 s at 4500), so no crawl; no same-map
+  A/B was run, so its effect on the peak is NOT measured (the peaks are 0.4 to 0.6 GiB below the test map's, another map).
+  **Threshold:** left at 23 MiB (the test map's ratio: 22.0 MiB * 10.5 / 10.1). Eligible under it after the three:
+  FR-Ruination-Beta002 (claimed 10:24:37Z), Schwanstein, Megapheus-v01, Morphine-Beta006, Pits; then the worker prints
+  skips for the rest and ends. Raise in steps (23 -> 35 -> 54) and read `rootless_peaks.sh <base> --summary <Map>` after
+  the first map of each step: stop raising when a bake or cook "work" peak passes 10.5 GiB.
+  **Stop:** `ssh nixtop 'touch /mnt/vms/ut4-edworker/BATCH_STOP'` (finishes its map, then `worker 77 (nx) finished`).
+  Immediately: `kill -TERM -- -$(cat state/build.pgid)` then `docker stop` each name printed by `docker ps --format
+  '{{.Names}}' | grep -- '-w77$'` (exact names only), then release the claim (below). Samplers: `touch PEAKS_STOP
+  INSPECT_STOP`; guard: `touch GUARD_STOP` (the preflight then refuses claims).
+  **Restart / change a knob** (env is read at start; the worker must be down): edit `rootless_host.env`, `bash
+  rootless/rootless_worker_setup.sh $PWD`, then in `bash` (the login shell there is zsh) from the base dir: guard running
+  (`kill -0 $(cat state/guard.pid)`, else start it as in the predecessor's bullet), `. ./mapport_host.env && rm -f
+  BATCH_STOP && export MAPPORT_HANDOFF=$PWD/handoff MAPPORT_HANDOFF_PUSH=pick@192.168.69.2:/mnt/nvme/ut4/ddc-shared/handoff
+  MAPPORT_LIST_REMOTE=/mnt/nvme/ut4/mapport/work-mapport/batch59/mass/1a_fr_nixtop.txt && (setsid nohup bash -c 'echo $$ >
+  state/build.pgid; exec nice -n 10 bash ut4-map-converter/batch59_worker_remote.sh 77 pick@192.168.69.3
+  /mnt/nvme/ut4/mapport nx' >> work-mapport/batch59/worker77.out 2>&1 < /dev/null &)`. WITHOUT `MAPPORT_LIST_REMOTE` it
+  takes `batch59/list.txt`.
+  **Release a claim by hand after a guard trip or a crash** (`<base>/GUARD_TRIPPED` holds the reason and the health-log
+  tail; the claim stays on node3 with owner `nx ...`). 1. Nothing of ours may still run: `kill -0 $(cat state/build.pgid)`
+  fails, `docker ps --format '{{.Names}}' | grep -- '-w77$'` prints nothing (else `docker stop <that name>`). 2. Which map:
+  `tail work-mapport/batch59/worker77.out`, `ls -t work-mapport | head -1`; on node3 `grep '^nx ' work-mapport/batch59/
+  claims/*/owner`. 3. On node3 make sure the map was NOT finished: no line `<Map><TAB>nx` in `batch59/results.tsv`, no
+  `work-mapport/ready/<Map>.json`, no `batch59/checkq/<Map>`; the claim dir holds only `owner` (never touch a dir with
+  `hold`). If there IS a results line the map is done or failed with a record: do not release, it is the checker's or the
+  operator's. If the worker stopped with `FATAL: could not copy <Map>` the build is complete locally: do not release,
+  finish the hand-over (`tools/batch59/finish_map_remote.sh`). 4. Delete the half-built map on nixtop (a map built here
+  can only be rebaked here, so leave FINISHED maps alone), in bash from the base dir, `M=<Map>`: `rm -rf mapsrc-out/$M
+  recovered/$M handoff/$M work-mapport/cooked-rebake/* && rm -f work-mapport/$M[-_.]* work-mapport/batch59/logs/$M.*
+  Content/RecoveredMaps/$M[_.]* && ls Content/RecoveredMaps | grep -i "$(echo ${M#FR-} | tr - _)"` and remove what that
+  last command still lists for this map only (`SM_FR_<Name>_*`, `MI_FR_<Name>_*`; a map whose name is a prefix of
+  another's, e.g. FR-Morbias / FR-Morbias_Gothic: delete by exact stem, not by glob). 5. On node3: `rm -rf
+  /mnt/nvme/ut4/mapport/work-mapport/batch59/claims/<Map>` and, if step 3 found leg files pushed, nothing else (a later
+  build overwrites `recovered/<Map>/`). The map is back in the queue for every worker whose list copy still has it
+  ahead; nixtop's own worker reads its list once at start, so restart it to retry there. 6. Read `GUARD_TRIPPED`, fix or
+  lower the threshold, `mv GUARD_TRIPPED state/`, start the guard, restart the worker.
+  **Not done / open:** the cook knob A/B; a cold shader compile under the 5-worker cap was not seen as such (bakes 228 to
+  412 s); node2's two runtime exports still vanish at a node2 reboot (the preflight then fails closed: the worker logs
+  `PREFLIGHT FAILED` every 120 s and claims nothing); `1a_fr_nixtop.txt` is a snapshot of 07:29Z (maps claimed by others
+  since are skipped by the claim itself, e.g. FR-LostTree_Test went to w1 at 09:10Z).
 - **UTCC engine-free extraction (worktrees `utcc`, then `utccpub`; state 05:25Z 2026-12-25; NOTHING PUBLISHED, publishing is the
   coordinator's loop; a successor takes over from this entry).** UTCC-STATE-BEGIN
   **Finding: the stage had already run** on node1 on 2026-12-23 (012d277..745ee38): 1,123 paks in
