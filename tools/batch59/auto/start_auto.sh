@@ -25,6 +25,7 @@ if alive; then
     kill "$(cat "$LD/watch.pid")" 2>/dev/null; for _ in 1 2 3 4 5 6 7 8 9 10; do alive || break; sleep 1; done
     alive && { echo "$H: the old watch did not end; not starting a second one"; exit 1; }
     rm -rf "$LD/watch.lockdir" 2>/dev/null
+    command -v flock >/dev/null 2>&1 && flock -w 90 "$LD/watch.lock" true      # a subshell of the old watch (20 s CPU sample, ssh call) may hold the lock a little longer
   else echo "$H: watch runs (pid $(cat "$LD/watch.pid"))"; exit 0; fi
 fi
 if [ "$H" = node3 ]; then
