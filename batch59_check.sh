@@ -85,11 +85,18 @@ PY
   # reviewed acceptance of a WARN that consists only of camera-pose warnings and/or "looks like engine checkerboard"
   # (an author's own WorldGridMaterial graybox, e.g. FR-CastleRush: 1083 BSP surfaces) (claims/<Map>/acceptwarn = reason),
   # e.g. FR-BrokenStreet: the first shot is taken before the player has a pawn; spawn verified by hand
-  aw=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/acceptwarn 2>/dev/null" | tr -d "'" | head -1 | cut -c1-200); awnote=""
+  # A second line "dimshots: name1,name2" in that file extends the acceptance to a reviewed dim/dark shot: the harness's
+  # "mostly black" / "no image variance" problems on EXACTLY those viewpoints (FR-ChurchAttackA3: start_blue).  Nothing else
+  # is covered: missing packages, unbuilt lighting, default-material findings and the dark-share rule are judged as always.
+  awf=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/acceptwarn 2>/dev/null" | tr -d "'")
+  aw=$(printf '%s\n' "$awf" | head -1 | cut -c1-200); awnote=""
+  awshots=$(printf '%s\n' "$awf" | sed -n 's/^dimshots: *//p' | head -1 | tr -d ' ' | cut -c1-200)
   if [ "$V" = WARN ] && [ -n "$aw" ] && python3 -c "
 import json,sys
 v=json.load(open('view/v1/$M/index.json'))['viewpoints']
-sys.exit(0 if all(all(p.startswith('looks like engine checkerboard') for p in (x.get('problems') or [])) and all(w.startswith('camera ended') for w in (x.get('warnings') or [])) for x in v) else 1)" 2>/dev/null; then V=PASS; awnote="$aw"; fi
+dim=set(n for n in '$awshots'.split(',') if n)
+ok=lambda x,p: p.startswith('looks like engine checkerboard') or (x.get('name') in dim and p.startswith(('mostly black','no image variance')))
+sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.startswith('camera ended') for w in (x.get('warnings') or [])) for x in v) else 1)" 2>/dev/null; then V=PASS; awnote="$aw"; fi
   # reviewed acceptance of a dark scene (claims/<Map>/acceptdark holds the reason): bypasses the dark rule only
   ad=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/acceptdark 2>/dev/null" | tr -d "'" | head -1 | cut -c1-300); adflag="--accept-dark none"
   if [ "$dark" = DARK ] && [ -n "$ad" ]; then adflag="--accept-dark '$ad (dark share max/mean $dmax/$dmean)'"; dark=ok; [ "$V" = WARN ] && [ "${vout:-}" = darkonly ] && V=PASS; fi
