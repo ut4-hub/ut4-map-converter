@@ -1333,6 +1333,35 @@ there are alerts; the current alert lines),
   FR-Cliffhanger` (lift probe -> repair -> probe -> nav,closure,cook,pak; log `takeover/scoring3/bp_repair.log`) and
   `job_objgates_proof.sh CTF-Face2-UT99_metal-4 FR-CYA` (read-only; `takeover/scoring3/objgates.log`); node3 `rerun2.queue` end
   (08:00Z): `job_objgates_proof.sh FR-andAction FR-8-Ball-v02 DM-Mik14b` (read-only).
+  *Objective leg 81b95c1, ACTING run on FR-Aquarium (node3 slot 1, 08:12:36Z start; `takeover/scoring2/objpass/`), OBSERVED:*
+  `FR-Aquarium_blitzbases.txt`: `kept spawner UTRedFlagBase at the source transform (19567.3,3681.1,-212.9) team=0`, `kept
+  delivery UTBlitzDeliveryPoint_81 at the source transform (18748.7,-19173.9,-2367.4) team=1`, `removed UTBlitzDeliveryPoint_C
+  UTBlueFlagBase at (18748.7,-19173.9,-2355.6): not a source position`, `save_map ok=True`, `OBJECTIVE-CHECK OK spawner=1
+  delivery=1 from=source`, `done`; finish: `NAV OK`, `NAV-CHECK OK on_nav=12/12`, cook running at 08:23Z. Verdict of the proof
+  = TSV row + the gate on the new pak (queued at the front of my client queue when the row appears): see below when written.
+  *Lifts, "before" in the client (Face II pak b30fa35aff28, run `score/ride-f2before-1225T081222`, 08:15-08:20Z, 57 overlap
+  lines, rc=0), OBSERVED:* all 7 `Generic_Lift_C_0..6` carry `MoveLoopSound = A_Elevator_Metal_Loop03_Cue` and `CloseStopSound
+  = A_Door_Metal02_CloseStop_Cue` = the Blueprint's defaults; the source has `DoorsMod_General_mlift1loop_Cue` /
+  `..._mlift1end_Cue` (6 of 7 lifts; Mover6_Lift sets no loop sound). So the author's instance properties are NOT on the
+  lifts (the SPAWN-FAIL `continue` skips the whole property pass). Destination / time / mesh have names with spaces, which
+  `getall` cannot address: INFERRED to be defaults too until the editor probe (`bp_props_probe.py`, queued on node2) says so.
+  The human-pawn ride of that run measured NOTHING (no character capsule in any of 180 samples: `ChangeTeam 0` + `ke *
+  StartMatch` gave a pawn-less player on CTF with `BotFill=0?ForceNoBots=1`); replaced by `gate/liftwatch.sh` (6-bot match,
+  every pawn position every 15 frames, lowest/highest pawn z at each lift against base z + the author's Lift Destination).
+  *Face II "Lost" samples (coordinator item), positions OBSERVED* (gate run `score/score-CTF-Face2-UT99_metal-4-1225T075703`,
+  nav-last pak, 6 Lost of 84 goal samples before the client crashed at game s 146): (1900,-136,-1010), (-10702,-89,-942),
+  (2391,-457,-1010), (3289,-227,-1010); earlier run: (2640,2,-789). All five lie INSIDE the author's nav bounds volume
+  (`_navbounds.txt`: centre (-4600,100,3000), half (11000,5000,7500)), all at the foot of the two towers around the central
+  lifts (Mover7_Lift at (2880,17.5,-1605), Mover6_Lift/Mover8 at (-11500,20,-1605)). So it is not a nav-bounds matter.
+  INFERRED (to be settled by the nav projection of these points, same node2 job, and by liftwatch): a bot stands on a lift
+  platform that stopped at the Blueprint's default travel, mid-shaft, where there is no nav poly.
+  *Client crash, OBSERVED twice in two Face II gate runs with 2-3 clients on the GPU (07:55:56Z game s 30, 08:07:38Z game s
+  146):* `Assertion failed: !bPostEvaluatingAnimation [SkeletalMeshComponent.cpp:3195]`, rc 139. Not seen in the
+  predecessor's 12 gate runs. Cause not looked for. The gate now reports it as `SCORE-CHECK NA client crashed (rc=139) at
+  game second N` (or keeps an OK that was already seen, `killed=yes (...)`), never as a map FAIL (e500485).
+  *My mistake, 08:12Z:* I copied a new `batch59_score_check.sh` over the one a waiting gate run was executing (bash reads a
+  script as it goes): that run died with a shell syntax error (no client had started; FR-8-Ball-v02 re-queued). Scripts in
+  `verify59-n3/scoring3/gate/` are replaced by copy-to-temp + `mv` only.
   SCORING3-END
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
