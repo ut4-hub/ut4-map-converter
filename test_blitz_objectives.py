@@ -35,7 +35,19 @@ assert not keep and [s[0] for s in spawn] == ["spawner", "delivery"] and not rem
 t3 = bo.objectives([root(0, 0, 0), root(5, 5, 5), root(9, 9, 9), actor("S", SP, 0), actor("D1", DP, 1), actor("D2", DP, 2)])
 keep, spawn, remove = bo.plan(t3, [{"id": "d", "kind": "delivery", "loc": (5, 5, 5)}])
 assert len(keep) == 1 and len(spawn) == 2 and not remove
-assert bo.verdict(t3, {"spawner": 1, "delivery": 2}) == (True, "spawner=1 delivery=2 from=source")
+assert bo.verdict(t3, {"spawner": 1, "delivery": 2}) == (True, "spawner=1 delivery=2 from=source (as authored: the source itself has 1 spawner(s) and 2 delivery point(s))")
+assert bo.verdict(t, {"spawner": 1, "delivery": 1}) == (True, "spawner=1 delivery=1 from=source")
+# a restored objective the floor-snap leg lifted (12-21 uu observed) is still the source's: kept, never replaced
+keep, spawn, remove = bo.plan(t, [{"id": "r", "kind": "spawner", "loc": (-7.1, 7513.6, 266.0)}, {"id": "b", "kind": "delivery", "loc": (0, -1750, 321)}])
+assert [k[1] for k in keep] == ["r", "b"] and not spawn and not remove, (keep, spawn, remove)
+# ... but not one that is somewhere else in XY, or a floor away in Z
+keep, spawn, remove = bo.plan(t, [{"id": "r", "kind": "spawner", "loc": (-7.1, 7520.0, 250.0)}, {"id": "b", "kind": "delivery", "loc": (0, -1750, 600)}])
+assert not keep and len(spawn) == 2 and remove == ["r", "b"]
+# FR-City: two delivery actors at the author's XY (z 265 exact and a second one at z 277): the exact one stays, the other goes
+c = bo.objectives([root(10, 20, 30), root(100, 200, 265), actor("S", SP, 0), actor("UTBlitzDeliveryPoint_0", DP, 1)])
+keep, spawn, remove = bo.plan(c, [{"id": "s", "kind": "spawner", "loc": (10, 20, 30)}, {"id": "c1", "kind": "delivery", "loc": (100, 200, 277)},
+                                  {"id": "d0", "kind": "delivery", "loc": (100, 200, 265)}])
+assert [k[1] for k in keep] == ["s", "d0"] and not spawn and remove == ["c1"], (keep, spawn, remove)
 assert bo.verdict(t, {"spawner": 2, "delivery": 2})[0] is False
 assert bo.verdict({"spawner": [], "delivery": []}, {"spawner": 0, "delivery": 0})[0] is False
 print("ok")

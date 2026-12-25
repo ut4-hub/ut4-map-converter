@@ -71,10 +71,13 @@ def dist(a, b):
     return abs(a[0] - b[0]) + abs(a[1] - b[1]) + abs(a[2] - b[2])
 
 
-def plan(truth, live, tol=1.5):
-    """Match live objective actors to the dump's, per kind, nearest first within tol (the tolerance faithful_restore
-    uses to recognise an actor as already there).  -> keep [(truth_obj, live_id)], spawn [(kind, truth_obj)],
-    remove [live_id] (objective actors that are at no source position)."""
+def plan(truth, live, tol=1.5, ztol=64.0):
+    """Match live objective actors to the dump's, per kind, nearest first.  A live actor IS the source's when it is within
+    tol in XY (the tolerance faithful_restore uses to recognise an actor as already there) and within ztol in Z: the
+    later floor-snap leg (snap_gameplay_actors.py, "floor-snap ... was buried below floor") lifts a restored objective
+    by 12-21 uu, and such an actor must be kept, not replaced, when this leg runs on an already built map.
+    -> keep [(truth_obj, live_id)], spawn [(kind, truth_obj)], remove [live_id] (objective actors that are at no source
+    position, or a second actor at a source position that already has its one)."""
     keep, spawn, used = [], [], set()
     for kind, _ in KINDS:
         for t in truth.get(kind, []):
@@ -82,9 +85,9 @@ def plan(truth, live, tol=1.5):
             for a in live:
                 if a["kind"] != kind or a["id"] in used:
                     continue
-                d = dist(a["loc"], t["loc"])
-                if d <= tol and (best is None or d < best[0]):
-                    best = (d, a["id"])
+                dxy = abs(a["loc"][0] - t["loc"][0]) + abs(a["loc"][1] - t["loc"][1]); dz = abs(a["loc"][2] - t["loc"][2])
+                if dxy <= tol and dz <= ztol and (best is None or dxy + dz < best[0]):
+                    best = (dxy + dz, a["id"])
             if best:
                 used.add(best[1]); keep.append((t, best[1]))
             else:
@@ -101,4 +104,5 @@ def verdict(truth, n_live_after):
     if n_live_after.get("spawner") != ns or n_live_after.get("delivery") != nd:
         return False, "map has spawner=%s delivery=%s, source has spawner=%d delivery=%d" % (
             n_live_after.get("spawner"), n_live_after.get("delivery"), ns, nd)
-    return True, "spawner=%d delivery=%d from=source" % (ns, nd)
+    return True, "spawner=%d delivery=%d from=source" % (ns, nd) + (
+        "" if (ns, nd) == (1, 1) else " (as authored: the source itself has %d spawner(s) and %d delivery point(s))" % (ns, nd))

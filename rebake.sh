@@ -295,6 +295,18 @@ if { has closure || has cook; } && [ "${MAPPORT_NAV_PROBE:-1}" = 1 ]; then
   say "  $NAVP"
 fi
 
+# OBJECTIVES (Flag Run).  The saved map must hold exactly the source's flag spawner and delivery point, at the source
+# transform (24 maps were built with a second pair at another map's coordinates, or a spawner there only).  Read-only run
+# of the objective leg (MAPPORT_OBJECTIVES_CHECK=1: nothing is changed or saved) on a map whose dump has Blitz objectives:
+# "OBJECTIVE-CHECK OK spawner=1 delivery=1 from=source" / "OBJECTIVE-CHECK FAIL ..." (holds the map; the repair is the leg
+# itself, fix_blitz_bases.py, then nav, closure, cook, pak).  Only with a leg that knows the check mode (an older one
+# would rewrite the map).  MAPPORT_OBJECTIVE_CHECK=0 switches it off.
+if { has closure || has cook; } && [ "${MAPPORT_OBJECTIVE_CHECK:-1}" = 1 ] && [ -f "$W/blitz_objectives.py" ] \
+   && grep -q MAPPORT_OBJECTIVES_CHECK "$W/fix_blitz_bases.py" 2>/dev/null && grep -q -m1 "BlitzFlagSpawner\|BlitzDeliveryPoint" "$MAPPORT_JSON" 2>/dev/null; then
+  : > "$W/${MAP}_objcheck.txt"; MAPPORT_OBJECTIVES_CHECK=1 MAPPORT_STATUS=$W/${MAP}_objcheck.txt ed "$W/fix_blitz_bases.py" "$W/${MAP}_objcheck.log"
+  OBJC=$(grep -a '^OBJECTIVE-CHECK' "$W/${MAP}_objcheck.txt" 2>/dev/null | tail -1); say "  ${OBJC:-OBJECTIVE-CHECK NA the check wrote no verdict}"
+fi
+
 if has closure; then
   say "=== [5/7] dependency closure of the baked map"
   MAPPORT_CLOSURE_OUT=$W/${MAP}-closure.txt MAPPORT_STATUS=$W/${MAP}_closure.txt ed "$W/deps_closure.py" "$W/${MAP}_closure.log"

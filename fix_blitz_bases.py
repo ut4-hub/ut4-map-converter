@@ -24,7 +24,10 @@ import ue_compat as ue
 import blitz_objectives as bo
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/blitz_bases_status.txt")
-DRY = os.environ.get("MAPPORT_OBJECTIVES_DRYRUN", "") == "1"
+# MAPPORT_OBJECTIVES_CHECK=1: read-only verdict on the saved map (rebake.sh, before closure/cook): OK only when the map
+# already holds exactly the source's objectives (nothing to place, nothing to remove); nothing is changed or saved.
+CHECK = os.environ.get("MAPPORT_OBJECTIVES_CHECK", "") == "1"
+DRY = CHECK or os.environ.get("MAPPORT_OBJECTIVES_DRYRUN", "") == "1"
 open(SF, "w").close()
 def m(s):
     with open(SF, "a") as f: f.write(str(s) + "\n"); f.flush()
@@ -83,10 +86,12 @@ else:
     keep, spawn, remove = bo.plan(truth, live)
     for t, i in keep:
         a = by_id[i]; kind = bo.kind_of_class(a.get_class().get_name())
-        m("kept %s %s at the source transform (%.1f,%.1f,%.1f) team=%d" % (kind, a.get_actor_label(), t["loc"][0], t["loc"][1], t["loc"][2], set_team(a, kind, t)))
+        dz = vec(a)[2] - t["loc"][2]
+        m("kept %s %s at the source transform (%.1f,%.1f,%.1f)%s team=%d" % (kind, a.get_actor_label(), t["loc"][0], t["loc"][1], t["loc"][2],
+          "" if abs(dz) <= 1.5 else " Z %+.1f (floor snap)" % dz, set_team(a, kind, t)))
     for i in remove:
         a = by_id[i]; l = vec(a)
-        m("removed %s %s at (%.1f,%.1f,%.1f): not a source position" % (a.get_class().get_name(), a.get_actor_label(), l[0], l[1], l[2]))
+        m(("would remove" if DRY else "removed") + " %s %s at (%.1f,%.1f,%.1f): not a source position" % (a.get_class().get_name(), a.get_actor_label(), l[0], l[1], l[2]))
         if not DRY: eas.destroy_actor(a)
     for kind, t in spawn:
         cls = ue.assets.load_blueprint_class(PROTO[kind])
@@ -101,7 +106,11 @@ else:
     for a in eas.get_all_level_actors():
         k = bo.kind_of_class(a.get_class().get_name())
         if k: n[k] += 1
-    ok, why = bo.verdict(truth, n) if not DRY else (True, "DRYRUN " + why0)
+    if CHECK:
+        ok, why = (not spawn and not remove), why0
+        if not ok: why = "map has %d objective actor(s) at no source position and lacks %d of the source's (run fix_blitz_bases.py on the map)" % (len(remove), len(spawn))
+    else:
+        ok, why = bo.verdict(truth, n) if not DRY else (True, "DRYRUN " + why0)
     if ok:
         if not DRY: m("save_map ok=%s" % ue.save_map(world, PKG))
         m("OBJECTIVE-CHECK OK " + why)
