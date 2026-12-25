@@ -51,6 +51,28 @@ def host_section(S, q, now, alerts):
     return L
 
 
+def p3_section(S):
+    """phase 3 preparation (p3prep.tsv) and the tests the remote runners hold (tclaims)"""
+    L = ["", "## Phase 3 preparation and remote tests", ""]
+    rows = A.table(os.path.join(S, "p3prep.tsv"), ["prio", "map", "kind", "sha256", "state", "runner", "since", "beat", "tries", "note"], 5)
+    c = {}
+    for r in rows:
+        c[(r["kind"], r["state"])] = c.get((r["kind"], r["state"]), 0) + 1
+    L.append("- phase 3 jobs: " + (", ".join("%s %s %d" % (k, st, n) for (k, st), n in sorted(c.items())) or "none"))
+    L += ["- running: " + (", ".join("%s %s on %s" % (r["map"], r["kind"], r["runner"]) for r in rows if r["state"] == "running") or "none")]
+    td = os.path.join(S, "tclaims")
+    live = []
+    for f in sorted(os.listdir(td)) if os.path.isdir(td) else []:
+        try:
+            d = json.load(open(os.path.join(td, f)))
+        except Exception:
+            continue
+        if d.get("runner") and not d.get("done") and time.time() - d.get("beat", 0) <= bq.TCLAIM_S:
+            live.append("%s on %s" % (d.get("map"), d["runner"]))
+    L.append("- headless tests held by remote runners: " + (", ".join(live) or "none"))
+    return L
+
+
 def mean10(hist, now):
     w = [x for x in hist if now - x[0] <= 600]
     if len(w) < 3 or now - min(x[0] for x in w) < 540:
@@ -141,6 +163,7 @@ def build(S, now=None):
     last1 = [h for h in recent if now - A.parse_utc(h[0]) <= 3600]
     L.append("- maps per hour: last 1 h %.2f (%d built); last 6 h %.2f (%d built)" % (len(last1), len(last1), len(recent) / 6.0, len(recent)))
     L += host_section(S, q, now, alerts)
+    L += p3_section(S)
     # test runner
     hb = None
     try:

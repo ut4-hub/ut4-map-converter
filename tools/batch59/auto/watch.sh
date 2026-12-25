@@ -75,12 +75,30 @@ test_slots() {
   say "a test waits: starting test slot $free_slot ($n running, cpu ${cpu}%, ${avail} GB available)"
   AUTO_S="$S" BQ="$BQ" BASE="$BASE" bash "$HERE/tlane.sh" "$HOSTN" "$free_slot" start >> "$LOG" 2>&1
 }
+# phase 3 preparation (hosts.conf columns 4-6): when no build job and no test waits for this host, p3lane.sh slots run client jobs back to back (p3.conf has the commands)
+hcol() { grep -v '^#' "${AUTO_HOSTS_CONF:-$HERE/hosts.conf}" 2>/dev/null | awk -F'\t' -v h="$HOSTN" -v c="$1" '$1==h{print $c; exit}'; }
+P3SL="${WATCH_P3_SLOTS:-$(hcol 4)}"; P3SL="${P3SL:-0}"
+p3_slots() {
+  [ "$P3SL" -gt 0 ] || return 0
+  local n=0 i free_slot="" kinds cpu cmax
+  kinds="${WATCH_P3_KINDS:-$(hcol 5)}"; cmax="${WATCH_P3_CPU_MAX:-$(hcol 6)}"; cmax="${cmax:-100}"
+  for i in $(seq 1 "$P3SL"); do if alive "$LD/p$i.pid"; then n=$((n+1)); elif [ -z "$free_slot" ] && [ ! -f "$LD/p$i.stop" ]; then free_slot=$i; fi; done
+  [ -n "$free_slot" ] || return 0
+  [ -e "$BASE/GUARD_TRIPPED" ] && return 0
+  bq wants "$HOSTN" >/dev/null 2>&1 && return 0                                       # builds first
+  [ "$TESTSL" -gt 0 ] && bq wants-test >/dev/null 2>&1 && return 0                    # then tests
+  bq wants-p3 "$kinds" >/dev/null 2>&1 || return 0
+  cpu=$(cat "$LD/cpu.last" 2>/dev/null || echo 0); [ "${cpu%.*}" -lt "$cmax" ] || return 0
+  say "phase 3 preparation waits: starting client slot $free_slot ($n running, cpu ${cpu}%, kinds $kinds)"
+  AUTO_S="$S" BQ="$BQ" BASE="$BASE" bash "$HERE/p3lane.sh" "$HOSTN" "$free_slot" start >> "$LOG" 2>&1
+}
 last_status=0
 while :; do
   mounts_ok=1
   if [ -x "$BASE/mapport_mounts.sh" ] && ! ( cd "$BASE"; . ./mapport_host.env 2>/dev/null; ./mapport_mounts.sh ) >> "$LOG" 2>&1; then mounts_ok=0; say "mounts not ready: no lane is started"; fi
   [ $mounts_ok = 1 ] && scale_lanes
   [ $mounts_ok = 1 ] && test_slots
+  [ $mounts_ok = 1 ] && p3_slots
   # a rootless host (nixtop) runs a second builder only while its health guard has not tripped and RAM is not short: a trip, or less than the host's
   # reserve available, puts every lane but the first on its stop file (it ends AFTER its job: nothing is killed) and raises an alert
   rl=$(grep -v '^#' "$CONF" | awk -F'\t' -v h="$HOSTN" '$2==h && $3=="rootless"{print $1}')

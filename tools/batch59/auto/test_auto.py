@@ -428,6 +428,7 @@ def remote_test_claim_done_vanish():
     r = subprocess.run(["python3", os.path.join(HERE, "bq.py"), "--state", S, "test-done", "nixtop-t1", "FR-A", sa], input=js, capture_output=True, text=True); assert r.returncode == 0, r.stdout + r.stderr
     import route; route.route(S)
     assert [x[0] for x in A.read_tsv(os.path.join(S, "phase3.list"), 4)] == ["FR-A"]
+    assert A.read_tsv(os.path.join(S, "pull", "remote_phase3.tsv"), 5)[0][-1] == "nixtop"
     assert any(x[0] == "FR-A" and x[2].startswith("remote:") for x in A.read_tsv(os.path.join(S, "test.pushed"), 3))
     # the vanish case: t2 stops beating for 20 minutes: its test goes back, to another runner
     p = os.path.join(S, "tclaims", "FR-C-%s.json" % sc_[:12]); c = json.load(open(p)); c["beat"] -= 1200; json.dump(c, open(p, "w"))
@@ -468,6 +469,47 @@ def tlane_runs_a_test_end_to_end():
     open(os.path.join(base, "TESTS_PAUSED"), "w").write(str(int(__import__("time").time())))
     subprocess.run(["bash", os.path.join(HERE, "tlane.sh"), "nixtop", "1", "run"], env=env, capture_output=True, text=True, timeout=60)
     assert Q(S, "wants-test")[0] == 0 or not os.path.exists(os.path.join(S, "tclaims", "FR-U-%s.json" % sha[:12]))
+
+@case
+def phase3_prep_queue_and_lane():
+    import time as _t
+    S = S_(); d = tempfile.mkdtemp(); pub = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = pub
+    try:
+        open(os.path.join(pub, "FR-Pub-Recovered-LinuxNoEditor.pak"), "w").write("x")
+        for i, m in enumerate(("FR-Pub", "FR-New", "FR-Building", "FR-Old")):
+            p = os.path.join(d, m + ".pak"); open(p, "wb").write(m.encode())
+            A.append_line(os.path.join(S, "test.queue"), [m, p, "%064x" % i, "c0", "2026-12-25T10:00:0%dZ" % i])
+        A.write_tsv(os.path.join(S, "phase3.list"), [[m, "%064x" % i, "pass", "t"] for i, m in enumerate(("FR-Pub", "FR-New", "FR-Building"))])
+        Q(S, "add", "3", "full", "FR-Building", "node3", "14", "t")                                  # in build.queue: no preparation for it
+        rc, o = Q(S, "p3-claim", "node2-p1", "look,drop,walk"); f = o.split("\t")
+        assert rc == 0 and f[:2] == ["FR-New", "look"], o                                             # unpublished first
+        assert [Q(S, "p3-claim", "node2-p1", "look,drop,walk")[1].split("\t")[:2] for _ in range(2)] == [["FR-New", "drop"], ["FR-New", "walk"]]
+        assert Q(S, "p3-claim", "node2-p2", "look")[1].split("\t")[:2] == ["FR-Pub", "look"]            # the kinds a host may run
+        assert Q(S, "p3-claim", "node3-p1", "look")[0] == 1                                          # nothing left of that kind (FR-Building and FR-Old never)
+        rows = {(r["map"], r["kind"]): r for r in bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5)}
+        assert ("FR-Building", "look") not in rows and ("FR-Old", "look") not in rows
+        assert Q(S, "p3-done", "node2-p1", "FR-New", "look", "0", "ok")[0] == 0 and Q(S, "p3-done", "node2-p1", "FR-New", "drop", "1", "boom")[0] == 0
+        assert Q(S, "p3-claim", "node2-p1", "drop")[1].split("\t")[:2] == ["FR-New", "drop"]           # one retry after a failure
+        # a vanished client: no beat for 20 minutes, the job goes back
+        rs = bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5)
+        for r in rs:
+            if r["runner"] == "node2-p2": r["beat"] = str(int(_t.time()) - 1200)
+        bq.p3_save(S, rs)
+        assert Q(S, "p3-claim", "node3-p1", "look")[1].split("\t")[:2] == ["FR-Pub", "look"]
+        # the lane end to end with a stand-in command; node3 = looks only
+        S2 = S_(); base = tempfile.mkdtemp(); p = os.path.join(d, "FR-New.pak")
+        A.append_line(os.path.join(S2, "test.queue"), ["FR-New", p, "%064x" % 1, "c0", "2026-12-25T10:00:00Z"]); A.write_tsv(os.path.join(S2, "phase3.list"), [["FR-New", "%064x" % 1, "pass", "t"]])
+        conf = os.path.join(base, "lanes.conf"); hc = os.path.join(base, "hosts.conf"); pc = os.path.join(base, "p3.conf")
+        put(conf, "#h\nn3\tnode3\tlocal\t1\t%s\tlocal\t1\t/\t0\t-\t-\n" % base); put(hc, "node3\t4\t0\t1\tlook,drop\t85\n"); put(pc, "look\techo look-$P3_MAP-$P3_EVIDENCE > $P3_OUT/pic.txt\ndrop\texit 3\n")
+        env = dict(os.environ, AUTO_S=S2, AUTO_LANES_CONF=conf, AUTO_HOSTS_CONF=hc, AUTO_P3_CONF=pc, BASE=base, BQ="local")
+        subprocess.run(["bash", os.path.join(HERE, "p3lane.sh"), "node3", "1", "run"], env=env, capture_output=True, text=True, timeout=60)
+        out = os.path.join(base, "work-mapport", "batch59", "p3prep", "FR-New")
+        assert open(os.path.join(out, "look", "pic.txt")).read().strip() == "look-FR-New-looks-only"
+        assert "looks only" in open(os.path.join(out, "look", "RESULT.txt")).read() and "rc=3" in open(os.path.join(out, "drop", "RESULT.txt")).read()
+        st = {(r["kind"]): r["state"] for r in bq.A.table(os.path.join(S2, "p3prep.tsv"), bq.P3_COLS, 5)}
+        assert st["look"] == "done" and st["drop"] == "failed" and "walk" not in st or st.get("walk") == "queued", st      # drop: 2 tries then failed; walk has no command: never claimed
+    finally:
+        os.environ.pop("AUTO_PUBLISHED_DIR", None)
 
 def main():
     bad = 0
