@@ -61,7 +61,14 @@ for name in sorted(os.listdir(a.extract)):
     author = row.get("author") or c.get("author")
     url = row.get("url") or ("https://utcustomcontent.com/map/%s" % utcc if utcc else None)
     gt = row.get("gametype") or ""
-    gt = GT.get(gt.upper(), re.sub(r"[^A-Za-z0-9]+", "", gt.split("(")[0]) or None) if gt and a.gametype == "auto" else None
+    if gt and a.gametype == "auto" and "," in gt:
+        # several gametypes listed ("ELI,TDM,DM"): the output dir is ONE gametype - the one the map name's prefix
+        # names when it is a known prefix, else the first listed.  (Joining them gave dirs like "ELITDMDM".)
+        pre = name.split("-", 1)[0].upper() if "-" in name else ""
+        first = gt.split(",")[0].strip()
+        gt = GT.get(pre) or GT.get(first.upper(), re.sub(r"[^A-Za-z0-9]+", "", first) or None)
+    else:
+        gt = GT.get(gt.upper(), re.sub(r"[^A-Za-z0-9]+", "", gt.split("(")[0]) or None) if gt and a.gametype == "auto" else None
     cmd = [sys.executable, os.path.join(HERE, "mapsrc.py"), "export", X, a.out, "--gametype", gt or gametype_of(name),
            "--converter-commit", a.commit]
     if author: cmd += ["--author", author]

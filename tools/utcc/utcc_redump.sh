@@ -40,8 +40,9 @@ while [ ! -f "$S/REDUMP_STOP" ]; do
   done
   OK=(); for m in "${NAMES[@]}"; do if fresh "$m"; then OK+=("$m"); else log "FAIL $m: re-dump incomplete (old dump files may remain; the old export stands)"; touch "extract/$m/REDUMP_FAILED"; fi; done
   if [ ${#OK[@]} -gt 0 ]; then
-    ( IFS=,; nice -n 10 python3 "$REPO/mapsrc_batch.py" extract mapsrc-out --only "${OK[*]}" --commit "$C" \
-        ${MAPPORT_CATALOG:+--catalog "$MAPPORT_CATALOG"} ${MAPPORT_MANIFEST:+--manifest "$MAPPORT_MANIFEST"} ) | grep -v "LOSSLESS" | cut -c1-200
+    ONLY=$(IFS=,; echo "${OK[*]}")
+    nice -n 10 python3 "$REPO/mapsrc_batch.py" extract mapsrc-out --only "$ONLY" --commit "$C" \
+        ${MAPPORT_CATALOG:+--catalog "$MAPPORT_CATALOG"} ${MAPPORT_MANIFEST:+--manifest "$MAPPORT_MANIFEST"} 2>&1 | grep -v "LOSSLESS" | cut -c1-200
     for m in "${OK[@]}"; do
       if python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); sys.exit(0 if p["audit"]["roundtrip_lossless"] is True and p["tools"]["converter_commit"]==sys.argv[2] else 1)' "mapsrc-out/$m/mapsrc/provenance.json" "$C" 2>/dev/null
       then touch "extract/$m/REDUMP_V2"; else log "FAIL $m: new export not LOSSLESS"; touch "extract/$m/REDUMP_FAILED"; fi
