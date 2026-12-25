@@ -66,7 +66,7 @@ done
 mkdir -p "$S/ProjSaved" "$S/EngSaved" "$RL_BASE/uehome" "$RL_BASE/recovered" "$RL_BASE/mapsrc-out" "$RL_BASE/ue-stub/Engine/Build" "$RL_BASE/ue-stub/UnrealTournament"
 if [ ! -f "$RL_BASE/ue-stub/Engine/Build/Build.version" ]; then
   docker run --rm --name "$RL_PREFIX-copy-stub" --network none $(rl_limits) -u "$(id -u):$(id -g)" -v "$RL_VOL_UE:/src:ro" -v "$RL_BASE/ue-stub:/dst" \
-    --entrypoint sh "$RL_IMAGE" -c 'cd /src && for f in *; do [ -f "$f" ] && cp -p "$f" /dst/; done; cp -p Engine/Build/Build.version /dst/Engine/Build/'
+    --entrypoint sh "$RL_IMAGE" -c 'cd /src && for f in *; do if [ -f "$f" ]; then cat "$f" > "/dst/$f"; fi; done; cat Engine/Build/Build.version > /dst/Engine/Build/Build.version'
 fi
 # the clone and the legs, exactly as pushed
 [ -d "$RL_BASE/ut4-map-converter" ] || { [ -d "$IN/ut4-map-converter" ] && mv "$IN/ut4-map-converter" "$RL_BASE/ut4-map-converter"; }

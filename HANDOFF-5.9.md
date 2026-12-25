@@ -356,6 +356,36 @@ there are alerts; the current alert lines),
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
+- **nixtop editor-worker test (set-up 04:28Z, build started 04:39:35Z 2026-12-25; agent worktree `ut4-mc-wt/nixtop`; IN PROGRESS).** One map,
+  FR-CastleRush (smallest candidate, node3-built `w1`, ready, no open defect class), built on nixtop as a COMPARISON only:
+  no claim, record, results line, hand-off or check queue is written on node3.
+  **Where.** nixtop `/mnt/vms/ut4-edworker/` (everything of ours; NOT `/mnt/vms/ut4-worker`, the idle relay clone of 12-23):
+  `rootless/` (scripts = repo `tools/batch59/rootless/`, see its README), `rootless_host.env`, `mapport_host.env`,
+  `ue-stub/`, `Content/` (local copy of node2 `mapport-w/Content`), `ue59-scratch/`, `ddc-local/`, `uehome/`,
+  `ut4-map-converter/` + `work-mapport/` (node3's clone at ec57d88 and node3's live legs, pushed 04:28Z; hashes in
+  `in/legs.sha256`), `mapsrc-out/FR-CastleRush`, `recovered/`, `state/` (before-state `before.txt`, pids, `measure.tsv`,
+  `guard.samples`, `run.out`).
+  **Rootless design (no host sudo on nixtop).** Engine tree = docker NFS volume `ut4nx-ue59` (node2 `/mnt/nvme/ut4/ue59`,
+  mounted `ro,nfsvers=4.2,soft`), `Engine/` and `UnrealTournament/` mounted into the containers by `volume-subpath`; the
+  five dirs the editor writes are local copies with node2's upper dirs (Lightmass embree/tbb/AgentInterface, UdpMessaging
+  module) on top; content tree and DDC are local. Volume `ut4nx-content` is used only for the one-time content copy.
+  **Changed on node2 (the only change outside nixtop):** two runtime-only read-only exports to 192.168.68.158, added
+  04:27:51Z with `sudo exportfs -o ro,async,no_subtree_check,all_squash,anonuid=1000,anongid=1000
+  192.168.68.158:/mnt/nvme/ut4/ue59` and the same for `/mnt/nvme/ut4/mapport-w/Content` (no file in `/etc/exports*`, no
+  package: node2 already ran an NFS server). Remove: `sudo exportfs -u 192.168.68.158:/mnt/nvme/ut4/ue59; sudo exportfs -u
+  192.168.68.158:/mnt/nvme/ut4/mapport-w/Content`. Also an empty dir node2 `/mnt/nvme/ut4/mapport/verify59/nixtop-test/`.
+  **Limits.** Every container `--memory 12g --memory-swap 12g --cpus 8 --cpu-shares 256`, worker id 77 (containers
+  `ut4-*-w77`; helpers `ut4nx-*`), bake on lavapipe (`MAPPORT_REBAKE_GPU=none`: the host GPU is not passed in).
+  **Guard.** `rootless_guard.sh` (pid in `state/guard.pid`) reads `~/ut4-health/health-*.log` and /proc every 5 s; on
+  memavail < 2000 M, PSI full avg10 > 5 %, CPU > 95 C or the log silent > 60 s it writes `GUARD_TRIPPED`, ends the build's
+  process group and stops the `-w77` containers.
+  **Stop by hand:** `ssh nixtop 'cd /mnt/vms/ut4-edworker; kill -TERM -- -$(cat state/build.pgid); docker stop $(docker ps
+  --format "{{.Names}}" | grep -- "-w77$")'`. **Clean up everything:** `ssh nixtop 'bash
+  /mnt/vms/ut4-edworker/rootless/rootless_worker_teardown.sh /mnt/vms/ut4-edworker --purge'` (removes the `-w77` / `ut4nx-*`
+  containers, volumes `ut4nx-ue59` `ut4nx-content`, image `ut4-mapport-editor:mesa24`, the dir; leaves the pre-existing
+  `ut4-mapport-editor:latest`), then the two `exportfs -u` on node2 and `rmdir` of `verify59/nixtop-test`.
+  **Before-state on nixtop (04:28:30Z):** /mnt/vms 566 G free, / 308 G free; 27 images, of ours only
+  `ut4-mapport-editor:latest 3129a6fc9536` (kept); 19 volumes, none named `ut4nx-*`; no container named `*-w77`/`ut4nx-*`.
 - **UTCC engine-free extraction (worktree `utcc`; state 04:10Z 2026-12-25; NOTHING PUBLISHED, publishing is the
   coordinator's loop).** UTCC-STATE-BEGIN
   **Finding: the stage had already run** on node1 on 2026-12-23 (commits 012d277..745ee38): 1,123 paks in
