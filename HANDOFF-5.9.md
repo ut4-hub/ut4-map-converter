@@ -1795,8 +1795,15 @@ there are alerts; the current alert lines),
   *FR-8-Ball-v02 / FR-Basilica-v2 ("routed, 0 captures"):* FR-8-Ball-v02 after its objective repair (pak 9ccae245f569,
   `out_8b2.txt`): `OK route=yes`, captures 0, kills 6, `spawners=1 deliveries=1` (duplicate gone), path goals 122/138 -
   79 of 138 goal samples are "Get inventory", the carrier is routed in 4. Same verdict as before the repair: the
-  duplicate pair was not what kept it from capturing. A 540 s run (`8b3`) and FR-Basilica-v2 after its repair (10:14Z,
-  `bas2`) are queued in `verify59/scoring4/gx.log`; results below when written.
+  duplicate pair was not what kept it from capturing. 540 s (`out_8b3.txt`): still `OK route=yes`, captures 0 over rounds
+  1,2 (team_score 1 = a defence win), kills 14, path goals 138/162, carrier routed in 4 of 27 samples. FR-Basilica-v2
+  after its repair (pak of 10:14Z, `out_bas2.txt`): `OK route=yes`, captures 0, kills 5, 126/138, `spawners=1
+  deliveries=1`. So on both the bots path and the carrier is sent to the base, but does not arrive within 4-9 min; WHY
+  is not established (not nav-dead, not the duplicate; candidates not tested: the carrier dies on the way / route
+  length). Verdict stays `OK route=yes`.
+  *FR-Avast, two rounds (`out_av2.txt`, repaired pak 41f6ed5d68e9, 540 s, 10:24-10:30Z):* **`OK captures=1`**,
+  team_score 4, kills 12, rounds 1,2,3, carrier_route 5, path goals 129/162, 27 overlap lines. Both maps of this task
+  capture once the squads have their flag.
   **TASK 3: FR-D-Day-v3 partial nav - evidence only, no fix (read-only, existing files on node3; 10:10Z).** (1) The
   nav build's own MapCheck lines (`work-mapport/FR-D-Day-v3_naved.log`): "Navigation relevant Actor couldn't be linked
   to the navmesh" for ArmorBase_C_1, MinigunAmmoPickup_C_1, WeaponBase_C_11, UTBlitzFlagSpawner_C_1, UTRedFlagBase_0,
@@ -1827,6 +1834,24 @@ there are alerts; the current alert lines),
   CLI); the CTF branch needs `objective_check.py` + `blitz_objectives.py` @ d21370d beside it. NOT run in a real rebake
   (only the probe job called the same checks): one rebake of an FR and a CTF map with `rebake.sh` from an own dir is
   the missing proof - until then it WAITS. Lift import fix fresh-convert branch: not touched.
+  **TASK 4: lifts / CTF.** *CTF-EyeofRa58 after its nav repair (pak 9cbf6ee271a4, CTF mode, `out_eye1.txt`, 10:20Z):*
+  `SCORE-CHECK OK captures=4`, team_score 4, kills 21, bases=2, lost 0, path goals 84/138, 18 overlap lines.
+  *Face II "Lost" at the central tower lifts = AS AUTHORED, no converter defect (OBSERVED).* Client census in a CTF match
+  (`out_f2l.txt`, one-time `getall UTReachSpec_Lift Lift` / `getall UTLift EncroachComponent` at game s 50): all 7
+  `Generic_Lift_C_0..6` have their EncroachComponent (`Mesh`); the cooked path network holds 12 lift reach specs, 3 for
+  each of `Generic_Lift_C_0..3` = Mover2..5_Lift (the four side lifts, travel 532) and **none for `Generic_Lift_C_4/5/6`
+  = Mover6_Lift (-11500,20,-1605), Mover7_Lift (2880,17.5,-1605), Mover8 (-11501.8,18.7,-1600)** - the central tower
+  lifts at whose foot the Lost bots stand (name mapping: `takeover/scoring3/CTF-Face2-UT99_metal-4_bpprobe_before.txt`).
+  The AUTHOR's own graph (`level/nav.json.gz` in the mapsrc bundle on node2) says the same: it names Mover2_Lift 12x,
+  Mover3_Lift 18x, Mover4_Lift 12x, Mover5_Lift 12x and Mover6_Lift / Mover7_Lift / Mover8 0x; the source has no
+  UTLiftExit actor. So the engine's automatic lift-path builder (`AUTLift::AddSpecialPaths`: exits found by traces around
+  the lift at each stop) never linked the tower lifts, in the author's editor as in ours; a nav rebuild regenerates the
+  four it can. Control, stock DM-Outpost23: 19 lift reach specs over 5 lifts. Nothing to fix in a converter leg; the
+  method (the two `getall` lines through SCORE_XCMDS) works for any map with lifts.
+  *Face II client crash, 3rd time:* this run died at game second 90, ALONE on the GPU (overlaps=0), rc 139, `Assertion
+  failed: !bPostEvaluatingAnimation [SkeletalMeshComponent.cpp:3195]` - the same assertion as scoring3's two Face II
+  crashes, so it is not an overlap effect; seen on no other map in ~45 gate runs. The gate kept the capture seen before
+  it (`OK captures=1 ... killed=yes`). Cause not looked for (client / port side; map-specific trigger).
   SCORING4-END
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
