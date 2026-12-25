@@ -6,15 +6,15 @@ components to it.  That does not reach every user: a component that a Blueprint 
 FR-ChurchAttackA3, FR-Canyon_MMT) is rebuilt with the ORIGINAL mesh on every load, and prep ends with
 "PREP-CHECK FAIL zero_normal_meshes=N".  No rebuild of an existing asset gives it normals (build settings, its own
 description, set_lod_from_static_mesh into it: all measured, all stay at 100 % zero); only a fresh asset does.  So,
-for each mesh prep lists as left over ("ZN-LEFT <package>") that is the map's own (under /Game/RecoveredMaps or not
-in the base pak list) and has a good "_N" clone:
+for each mesh prep lists as left over ("ZN-LEFT <package>") that the converter built (under /Game/RecoveredMaps, or
+without an import source file: an original of the editor tree always has one) and that has a good "_N" clone:
   the original asset is deleted and a duplicate of the clone is saved at the ORIGINAL path (material slots and
   lightmap index / resolution of the original are put back).  Every user, whatever made it, then gets normals.
 This runs BEFORE the map is loaded (nothing in memory refers to the mesh), then loads the map and repeats prep's
 check; rebake.sh shows this leg's PREP-CHECK line in place of prep's.
-Stock meshes are never touched (reported as "ZN-INPLACE skipped").  A mesh with simple collision is skipped too (the
+Originals of the editor tree are never touched (reported as "ZN-INPLACE skipped").  A mesh with simple collision is skipped too (the
 clone does not carry it).  The "_N" clone stays on disk: components of this or another converted map may point at it.
-env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_ZN_LEFT (prep's status file), MAPPORT_BASEPAK_LIST
+env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_ZN_LEFT (prep's status file)
 """
 import unreal, os
 import sys as _sys, os as _os
@@ -37,15 +37,17 @@ try:
         if l.startswith("ZN-LEFT ") and l.split()[1] not in left: left.append(l.split()[1])
 except Exception as ex:
     m("no ZN-LEFT list %r" % ex)
-_base = None
-try:
-    _base = {l.strip() for l in open(os.environ.get("MAPPORT_BASEPAK_LIST", ""), encoding="utf-8", errors="replace")}
-except Exception:
-    m("no base pak list (MAPPORT_BASEPAK_LIST): only /Game/RecoveredMaps meshes count as the map's own")
-def owned(p):
+def owned(p, mesh):
+    """May this asset be replaced in place?  Only a converter-built mesh: ours by folder, or one without an import
+    source file (every original of the editor tree has one; a mesh the pipeline built from a description has none).
+    The base pak list is no test for this: it lacks many tree meshes."""
     if p.startswith("/Game/RecoveredMaps/"): return True
-    if not _base or not p.startswith("/Game/"): return False
-    return ("UnrealTournament/Content/" + p[6:] + ".uasset") not in _base
+    if not p.startswith("/Game/"): return False
+    try:
+        d = mesh.get_editor_property("asset_import_data")
+        return not (d is not None and d.get_first_filename())
+    except Exception:
+        return False
 try:
     unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous(sorted({p.rsplit("/", 1)[0] for p in left}), False)
 except Exception as ex:
@@ -54,9 +56,9 @@ except Exception as ex:
 done_n = 0
 for p in left:
     try:
-        if not owned(p):
-            m("ZN-INPLACE skipped %s: a stock mesh is not modified (its construction-script / Blueprint users keep zero normals)" % p); continue
         o = unreal.load_asset(p); n = unreal.load_asset(p + "_N") if EAL.does_asset_exist(p + "_N") else None
+        if o is not None and not owned(p, o):
+            m("ZN-INPLACE skipped %s: an original of the editor tree (it has an import source file) is not modified; its Blueprint-made users keep zero normals" % p); continue
         if o is None or not isinstance(o, unreal.StaticMesh) or n is None:
             m("ZN-INPLACE skipped %s: %s" % (p, "no mesh" if o is None else "no _N clone")); continue
         zo, zn = ue.zero_normal_fraction(o), ue.zero_normal_fraction(n)

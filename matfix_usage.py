@@ -12,11 +12,12 @@ same-path copy in a map pak would collide with it.  So, for the map being baked:
   * a base material outside /Game/RecoveredMaps that lacks the needed flag is duplicated to
     /Game/RecoveredMaps/MatFix/<Map>/<name> with the flag set; a MaterialInstance chain on top of it is duplicated
     too and each copy reparented to the copy below it;
-  * the copy becomes an OVERRIDE material on that component only; a stock mesh asset is never edited.  When the mesh
-    is the map's own (under /Game/RecoveredMaps, or not in the base pak list MAPPORT_BASEPAK_LIST) and the material
-    comes from its slot, the mesh SLOT is repointed instead: that also reaches components a Blueprint construction
-    script rebuilds on every load, where an override does not survive.  Such a component on a stock mesh is reported
-    (NOT FIXED, unfixed=N).
+  * the copy becomes an OVERRIDE material on that component only; a mesh asset of the editor tree, or of another
+    map, is never edited.  When the mesh is THIS map's own (listed in <Map>-recovered-created.txt /
+    -collfix-created.txt, its BSP / landscape mesh, or the _N clone of one; and without an import source file) and the
+    material comes from its slot, the mesh SLOT is repointed instead: that also reaches components a Blueprint
+    construction script rebuilds on every load, where an override does not survive.  Such a component on any other
+    mesh is reported (NOT FIXED, unfixed=N): a copy of the mesh cannot be put into a Blueprint from here.
 Idempotent: a repointed component resolves to a /Game/RecoveredMaps base and is left alone; existing copies are reused
 (each copy carries its source path in the metadata tag MatFixUsageSrc).
 BSP surfaces hit the same fallback (ModelRender.cpp) but their material lives in the level's model, which Python
@@ -94,16 +95,32 @@ def special(base):
     p = pkg_of(base)
     return p.startswith("/Engine/EngineMaterials/") and (p.endswith("/WorldGridMaterial") or p.rsplit("/", 1)[-1].startswith("Default"))
 
-# Which meshes are the map's own?  Ours, and every /Game mesh the client's base pak does not ship.
-_base = None
-try:
-    _base = {l.strip() for l in open(os.environ.get("MAPPORT_BASEPAK_LIST", ""), encoding="utf-8", errors="replace")}
-except Exception:
-    m("no base pak list (MAPPORT_BASEPAK_LIST): only /Game/RecoveredMaps meshes count as the map's own")
+# Which meshes may be edited in place?  Only this map's own: packages its import created (the created lists the
+# convert writes), its BSP / landscape meshes, its MatFix folder, and the "_N" clone of such a mesh; never a mesh with
+# an import source file (an original of the editor tree).  "Not in the base pak list" is NOT the test: the list lacks
+# many tree meshes, and three of them had their slots repointed in place on node2 (SM_FlamingTorch, SM_VentGenerator,
+# linkprimary).  A shared tree stays as it is; everything else gets a component override, which lives in the map.
+_own = set()
+for _suf in ("-recovered-created.txt", "-collfix-created.txt"):
+    try:
+        for _l in open(os.path.join(os.environ.get("MAPPORT_WORK", ""), MAP + _suf), encoding="utf-8", errors="replace"):
+            if _l.strip(): _own.add(_l.strip().split(".")[0])
+    except Exception:
+        pass
+_safe = MAP.replace("-", "_")
+_owned = {}
 def owned(mesh_pkg):
-    if mesh_pkg.startswith(OURS): return True
-    if not _base or not mesh_pkg.startswith("/Game/"): return False
-    return ("UnrealTournament/Content/" + mesh_pkg[6:] + ".uasset") not in _base
+    if mesh_pkg in _owned: return _owned[mesh_pkg]
+    p = mesh_pkg[:-2] if mesh_pkg.endswith("_N") else mesh_pkg
+    r = p in _own or p.startswith(DST + "/") or p.startswith(OURS + "SM_" + _safe + "_")
+    if r:
+        try:
+            d = unreal.load_asset(mesh_pkg).get_editor_property("asset_import_data")
+            if d is not None and d.get_first_filename(): r = False
+        except Exception:
+            pass
+    _owned[mesh_pkg] = r
+    return r
 
 world = ue.load_map(PKG)
 actors = list(ue.actors().get_all_level_actors())
@@ -144,8 +161,8 @@ for a in actors:
                     skipped += 1; m("NOT REPOINTED %s.%s slot %d: %s is a %s" % (a.get_actor_label(), c.get_name(), i, pkg_of(mi), mi.get_class().get_name())); continue
                 # A component made by a Blueprint construction script (AddComponent node) is rebuilt on every load: an
                 # override set here is gone in the cook (FR-ChurchAttackA3: 152 spline meshes).  When the MESH is the map's
-                # own (not in the base pak: it ships in the map pak anyway) and the material comes from its slot, the slot
-                # is repointed instead; that also covers such components.
+                # own (see owned()) and the material comes from its slot, the slot is repointed instead; that also covers
+                # such components.
                 ov = c.get_editor_property("override_materials")
                 has_ov = i < len(ov) and ov[i] is not None
                 ucs = c.get_name().startswith("NODE_Add")
@@ -155,7 +172,7 @@ for a in actors:
                     m("DRY %s.%s slot %d mobility=%s instanced=%s mesh=%s material=%s base=%s fix=%s" % (a.get_actor_label(), c.get_name(), i, c.mobility, inst, mp, pkg_of(mi), bp, how)); continue
                 if how == "none":
                     unfixed += 1; rec[4] += 1
-                    if rec[4] <= 3: m("NOT FIXED %s.%s slot %d: construction-script component on a stock mesh %s (an override would not survive a load)" % (a.get_actor_label(), c.get_name(), i, mp))
+                    if rec[4] <= 3: m("NOT FIXED %s.%s slot %d: construction-script component on a mesh that is not this map's own, %s (an override would not survive a load; the mesh is not edited)" % (a.get_actor_label(), c.get_name(), i, mp))
                     continue
                 cb = copy_of(base)
                 for k in need:
