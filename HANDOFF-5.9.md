@@ -3876,3 +3876,26 @@ Dumps read: `mapsrc-out/<Map>/bundle/other/*.json` (class dumps carry components
 - **Screenshots_C (NightCity), ScreenshotController_C (Garden, Pits), ScreenshotController_BO_C (Aquarium), MapScaler_C (CastleTest03)**: ignore list with the evidence in `bp_ignore.py`. The screenshot cyclers have a bool `Enabled` that the class default leaves false and no placed actor sets; MapScaler is an editor-time tool (no BeginPlay, LastScale 0.75). Inferred from names and defaults, not from bytecode.
 
 Sweep, 124 FR maps (`mapsrc-out/*/bundle/other` class dumps against `mapsrc/map.json` placements; script and output in the report, `tools/batch59/bp_class_sweep.py <mapsrc-out dir>`, JSON on stdout): 57 maps place map-local Blueprint classes. Classes with a SkeletalMeshComponent that are placed: 5 (Cliffhanger character_spline x1, FudgeFactory TheSmor x1, Lifted01 BP_RallyPointLifted x7 and BP_RobotArm02 x1, Poundhouse01 WindyLightBP x12). Placed classes with Point/Spot light components: 28 classes in 16 maps. Maps whose class dump set carries a damage type: only Oudegracht (SharkDMG_C). Classes with a graph and a player cast and an overlap/hit event: 46 (map, class) pairs (button, door, boost pad, shield, barrel, mine, steam vent, shark ...); graph names with damage / kill / dmg words: Lifted01 ExplodingBarrel x22, U-Party BP_ExBarrel x4 + ExBarrel x2, FFwip7 BP_SteamVent x2, Platforms BP_SteamVent x3, Library BP_Lantern x34 (mostly name hits; not read class by class).
+
+## 5th shift, 21:55Z-22:45Z 2026-12-25: Pick's order of work, where build time goes, boxes over lifts
+
+- **Order for the remaining Blitz maps (Pick, 22:26Z).** Pass 1: a current conversion and a Linux cook for every map: maps without a pak first,
+  then full rebuilds, then repairs; a failure is noted, the lane goes on, no second retry. Pass 2: headless tests by fixed rules
+  (`batch59/headless.tsv` on node3). Pass 3: client look, drops, reviews, only after pass 2. Then Windows and Mac cooks and the ready
+  record. `/tmp/ord.py <queue> <first maps>` (node2, node3, nixtop) puts a queue into this order.
+- **Build time** (76 full builds, median 4011 s): light bake 312, cook 160, the rest 3430 = about 40 editor starts. One start on node3: 47-69 s
+  until Python runs, 19-33 s for the first map load, 1 s for later loads in the same process. So no cook without a bake (saves 8 %, costs a
+  second cook), but several legs per start (`MAPPORT_MULTI_LEGS`, in work, off by default).
+- **HolePatch boxes over lifts.** The boxes of the old leg 15.6 also sit at the top of lift shafts: Aquarium (2 lifts), Invictus (2), Farage
+  (3), Crescendo, Chopse, AlphainSpain, by position. A blocked lift does not kill its rider (UTLift.cpp); not ridden in a client. The
+  repair mode now removes the boxes (`MAPPORT_HOLEPATCH=remove`) and repeats the floor QA; `qa_findings.py` counts the new QA alone. First
+  run: FR-Crescendo.
+- **Black rocks proven in the client** on FR-Gardens01 (22:28Z): the colours are back with `mat_upgrade2.sh` and a cook, no bake.
+- **Collision copies, control run** on FR-DormantCoast's present pak (node2 `verify59/coord5-dc/run1`): 3 stone boxes hold a pawn (feet at mesh
+  origin + 173), 2 of 3 tall wooden boxes do not (feet at origin + 2 = the ground). Repeat with the rebuilt pak, then decide.
+- **A client on node3 costs almost 5 CPUs** (no real GPU), DormantCoast ran out of 20 GB there twice: node3's check loop is stopped
+  (`batch59check-n3/CHECK_STOP`). `walk_judge.py`: a run that ended early is INCONCLUSIVE, not deaths.
+- **nixtop guard** restarts itself (`rootless/rootless_guard_keep.sh`) and writes to node3 `host_alerts.tsv`; a map caught by a trip goes back to
+  the front (`rootless_rerunq.sh`). **volume_props:** a DamageType class that exists only in the author's pak is named (NOCLASS), no failure.
+- **Triage of the 21 finished maps:** closed with data: Aycombohon, CastleRush, District-v5, Loh-IV (one wrong decal), Ozone, Pits. Open: the
+  client runs of `/tmp/triq2.sh` on node3 (paused).
