@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# test_check_claims.sh <scratch dir> <batch59_check.sh> [remote: user@host of a second check host that can ssh HERE as $3b]
+# Offline test of the queue sharing of batch59_check.sh: no client, no GPU, no real queue, no real record.
+# Builds a fake build-host tree in <scratch dir>/bd (checkq, recovered/<Map>, a ready_record.py that only logs its call),
+# puts a stub ut4view.sh next to a copy of the script, and runs TWO loops (labels A and B, BH_LOCAL=1) against it.
+#   TEST_REMOTE="user@secondhost" TEST_BH="user@thishost": loop B runs on the second host over ssh instead (the real
+#   topology: one loop on the build host, one remote).  The second host needs the scratch dir path writable too.
+# Checks: every queued map gets exactly one record; a map queued again during its check gets exactly two; a young foreign
+# claim is left alone and taken over only after CLAIM_STALE_S; a claim of this label's dead predecessor is taken over at
+# once; a map without a pak leaves the queue without a record; a failing record write keeps the entry queued (retried);
+# no claim is left at the end.  Linux only (stat -c, flock, /proc).
+set -u
+S="${1:?scratch dir}"; SCRIPT="$(cd "$(dirname "${2:?script}")" && pwd)/$(basename "$2")"; N="${TEST_N:-30}"
+rm -rf "$S"; mkdir -p "$S"; S="$(cd "$S" && pwd)"; BD="$S/bd"; B="$BD/work-mapport/batch59"; Q="$B/checkq"
+mkdir -p "$Q" "$B/claims" "$BD/ut4-map-converter" "$BD/recovered" "$S/loopA" "$S/loopB" "$S/client"
+: > "$BD/mapport_host.env"; : > "$BD/ut4-map-converter/mapport_env.sh"; : > "$BD/work-mapport/audit_hard.py"
+cat > "$BD/ut4-map-converter/ready_record.py" <<'PY'
+import os, sys, time
+d = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+m = sys.argv[1]
+if m == "T-RecFail" and not os.path.exists(d + "/recfail.once"):
+    open(d + "/recfail.once", "w").close(); sys.exit(3)          # first record write of this map fails
+open(d + "/records.log", "a").write("%s\t%.3f\t%s\n" % (m, time.time(), " ".join(sys.argv[2:])))
+PY
+for d in loopA loopB; do cp "$SCRIPT" "$S/$d/batch59_check.sh"
+cat > "$S/$d/ut4view.sh" <<'STUB'
+#!/usr/bin/env bash
+# stub client: a passing run of random length; T-Requeue queues itself again once, mid-check
+while getopts "P:p:m:o:r:R:S:w:i:" o; do case $o in o) OUT="$OPTARG";; r) RUN="$OPTARG";; esac; done; shift $((OPTIND-1)); M="$2"
+mkdir -p "$OUT/$RUN/$M"; sleep "0.$((RANDOM % 9))"
+[ -n "${STUB_LOG:-}" ] && echo "$M $(hostname) $$ $(date +%s.%N)" >> "$STUB_LOG"
+if [ "$M" = T-Requeue ] && [ ! -f "$STUB_Q/../requeue.once" ]; then : > "$STUB_Q/../requeue.once"; sleep 1.1; : > "$STUB_Q/$M"; fi
+echo "LogX: Primitives with unbuilt interactions: 0" > "$OUT/$RUN/$M/stdout.log"
+echo '{"viewpoints":[{"name":"a","index":0,"metrics":{"dark_frac":0.01},"problems":[],"warnings":[]}]}' > "$OUT/$RUN/$M/index.json"
+echo "$M: PASS (1/1 shots, map loaded=True, crashed=False)"
+STUB
+done
+mk() { mkdir -p "$BD/recovered/$1/paks"; echo pak > "$BD/recovered/$1/paks/$1-Recovered-LinuxNoEditor.pak"; echo '[{"name":"a","loc":[0,0,0]}]' > "$BD/recovered/$1/viewpoints.json"; : > "$Q/$1"; }
+for i in $(seq 1 "$N"); do mk "T-Map$i"; done
+mk T-Requeue; mk T-RecFail; mk T-Young; mk T-DeadA
+: > "$Q/T-NoPak"                                                                   # queued, nothing to fetch
+now=$(date +%s); mkdir -p "$B/checkclaims/T-Young" "$B/checkclaims/T-DeadA"
+echo "ghost 1 $now x" > "$B/checkclaims/T-Young/owner"                              # young claim of some other loop
+echo "A 999999 $now x" > "$B/checkclaims/T-DeadA/owner"                             # label A's dead predecessor
+STALE="${TEST_STALE_S:-25}"
+run() { ( cd "$S/loop$1" && CHECK_LABEL=$1 BH_LOCAL=1 CHECK_IDLE_S=2 CLAIM_STALE_S=$STALE STUB_Q="$Q" STUB_LOG="$S/stub.log" BVDROP=0 exec bash batch59_check.sh local "$BD" "$S/client" > loop.out 2>&1 ) & }
+run A
+if [ -n "${TEST_REMOTE:-}" ]; then
+  ssh "$TEST_REMOTE" "rm -rf '$S' && mkdir -p '$S/loopB' '$S/client'" && scp -q "$S/loopB/batch59_check.sh" "$S/loopB/ut4view.sh" "$TEST_REMOTE:$S/loopB/" || { echo "FAIL: cannot stage the remote loop"; exit 1; }
+  ssh "$TEST_REMOTE" "cd '$S/loopB' && CHECK_LABEL=B CHECK_IDLE_S=2 CLAIM_STALE_S=$STALE BVDROP=0 STUB_Q=/nonexistent nohup bash batch59_check.sh '$TEST_BH' '$BD' '$S/client' > loop.out 2>&1 < /dev/null &"
+else run B; fi
+# the young foreign claim must survive its first STALE seconds
+sleep $((STALE - 8)); young_early=$(grep -c "^T-Young	" "$BD/records.log" 2>/dev/null)
+t0=$(date +%s); while [ -n "$(ls "$Q")" ] && [ $(( $(date +%s) - t0 )) -lt 180 ]; do sleep 2; done; sleep 3
+touch "$S/loopA/CHECK_STOP" "$S/loopB/CHECK_STOP"; [ -n "${TEST_REMOTE:-}" ] && ssh "$TEST_REMOTE" "touch '$S/loopB/CHECK_STOP'; sleep 4; cat '$S/loopB/results.tsv'" > "$S/loopB/results.tsv"
+wait; sleep 3
+fail=0; say() { echo "FAIL: $*"; fail=1; }
+[ -z "$(ls "$Q")" ] || say "queue not drained: $(ls "$Q" | tr '\n' ' ')"
+[ -z "$(ls "$B/checkclaims" | grep -v takeover.log)" ] || say "claims left: $(ls "$B/checkclaims" | tr '\n' ' ')"
+for i in $(seq 1 "$N"); do c=$(grep -c "^T-Map$i	" "$BD/records.log"); [ "$c" = 1 ] || say "T-Map$i has $c records"; done
+c=$(grep -c "^T-Requeue	" "$BD/records.log"); [ "$c" = 2 ] || say "T-Requeue has $c records (queued again during its check: 2 expected)"
+c=$(grep -c "^T-RecFail	" "$BD/records.log"); [ "$c" = 1 ] || say "T-RecFail has $c records (first write fails, retried: 1 expected)"
+c=$(grep -c "^T-NoPak	" "$BD/records.log"); [ "$c" = 0 ] || say "T-NoPak has a record"
+[ "${young_early:-0}" = 0 ] || say "T-Young was checked while its foreign claim was young"
+c=$(grep -c "^T-Young	" "$BD/records.log"); [ "$c" = 1 ] || say "T-Young has $c records after the claim went stale"
+grep -q "takes over the claim of T-Young (ghost pid 1 since $now): older than" "$B/checkclaims/takeover.log" || say "no takeover line for T-Young"
+grep -q "^.* A pid [0-9]* takes over the claim of T-DeadA .*is gone" "$B/checkclaims/takeover.log" || say "T-DeadA not taken over by A as a dead predecessor"
+grep -q "B pid [0-9]* takes over the claim of T-DeadA" "$B/checkclaims/takeover.log" && say "B took over A's young claim"
+a=$(grep -c "	A$" "$S/loopA/results.tsv"); b=$(grep -c "	B$" "$S/loopB/results.tsv")
+[ "$a" -ge 1 ] && [ "$b" -ge 1 ] || say "one loop did nothing (A=$a B=$b)"
+tot=$(grep -c . "$BD/records.log"); [ $((a + b)) = $((tot + 1)) ] || say "results lines A+B=$((a + b)) vs records $tot + 1 failed write"
+# the stub ran once per record (+1 for the failed write): no map was ever in two clients
+if [ -z "${TEST_REMOTE:-}" ]; then r=$(grep -c . "$S/stub.log"); [ "$r" = $((tot + 1)) ] || say "client runs $r vs records $tot + 1"; fi
+echo "records=$tot loopA=$a loopB=$b young_early=$young_early; takeover.log:"; cat "$B/checkclaims/takeover.log"
+[ $fail = 0 ] && echo "CLAIM TEST OK" || echo "CLAIM TEST FAILED"
+exit $fail

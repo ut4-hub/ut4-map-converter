@@ -10,11 +10,23 @@
 #   pending  loaded but verdict WARN (needs a look)  -- reason says why
 #   failed   did not load / crashed / missing packages / unbuilt lighting
 # Stop: touch ./CHECK_STOP in the working directory.
+# SEVERAL LOOPS MAY SHARE THE QUEUE (one per GPU host).  A map is checked by exactly one of them: before a queue entry is
+# processed the loop claims it on the build host (mkdir batch59/checkclaims/<Map>, taken under a flock; the dir holds
+# "owner" = label, pid, start time, and the queue entry's mtime), an entry claimed by another loop is skipped, and the
+# claim goes when the queue entry goes.  A claim is taken over only when it is older than CLAIM_STALE_S (default 3600 s,
+# longer than the longest possible check: two tries of the 900 s wall limit) or when its owner is this loop's own dead
+# predecessor (same label, pid not running here).  A map queued again WHILE it is being checked stays queued.
+# Env: CHECK_LABEL (default: hostname) names this loop in the claim, the 12th results column and the record note;
+#      BH_LOCAL=1 when this loop runs ON the build host (no ssh to itself); CHECK_PAUSE_LOCK=<file>: take no new map
+#      while somebody holds a flock on that file (the Lightmass bake lock on a build host).
 set -uo pipefail
 BH="$1"; BD="$2"; C="$3"; PREV="${4:-}"; HERE="$(cd "$(dirname "$0")" && pwd)"; OUT="$PWD"
 # packages the BASE pak itself lacks and the release gate (ut4-install tests/client/check-map-paks.sh) allowlists too:
 # an editor-only modeling-tools plugin material behind the engine's debug-line material; no visible effect in game
 KNOWN_GAPS="${KNOWN_GAPS:-/MeshModelingToolsetExp/Materials/GetDisplacementVectorForDepthBias}"
+LABEL="${CHECK_LABEL:-$(hostname)}"; CL="$BD/work-mapport/batch59/checkclaims"
+# the build host: over ssh, or this host itself (BH_LOCAL=1).  bh "<command>" runs it there without stdin; BHP prefixes a path for rsync/scp
+if [ "${BH_LOCAL:-0}" = 1 ]; then bh() { bash -c "$1" < /dev/null; }; BHP=""; else bh() { ssh -n "$BH" "$1"; }; BHP="$BH:"; fi
 Q="$BD/work-mapport/batch59/checkq"; RES="$OUT/results.tsv"; [ -f "$RES" ] || printf 'map\tverdict\tloaded\tmissing\tunbuilt\tdark_max\tdark_mean\tstatus\tchecked_utc\n' > "$RES"
 # The client under test is the PUBLISHED one (what players get), kept current: CLIENT_SYNC_CMD (the installer's sync
 # against the client dir) runs between checks when the last sync is older than CLIENT_SYNC_S; every result line and
@@ -28,12 +40,40 @@ client_sync() {
   if bash -c "$CLIENT_SYNC_CMD" > "$OUT/client_sync.log" 2>&1 < /dev/null; then echo "$now" > "$OUT/.client_sync"; else echo "$(date -u +%FT%TZ) client sync FAILED (see client_sync.log); checking with the client as it is" >> "$OUT/client_sync.history"; fi
   after=$(client_hash); [ "$before" = "$after" ] || echo "$(date -u +%FT%TZ) client $before -> $after" >> "$OUT/client_sync.history"
 }
+# qclaim: the command that, ON the build host, claims the oldest queue entry nobody holds and prints "<Map>\t<entry mtime>"
+# (nothing when the queue is empty or everything in it is claimed).  All claiming runs under one flock there, so two loops
+# never take the same entry; the mkdir is what an observer sees.  $1 = pids of this label's loops alive on this host.
+qclaim() { cat <<EOF
+mkdir -p $CL && cd $Q 2>/dev/null || exit 0
+exec 8>$CL/.lock; flock 8; now=\$(date +%s)
+ls -tr | while IFS= read -r m; do
+  c=$CL/\$m; [ -f "\$m" ] || continue
+  if [ -d "\$c" ]; then
+    { read -r ol op ot _ < "\$c/owner"; } 2>/dev/null || { ol=; op=; ot=\$(stat -c %Y "\$c"); }
+    why=""
+    [ \$((now - \${ot:-0})) -gt ${CLAIM_STALE_S:-3600} ] && why="older than ${CLAIM_STALE_S:-3600} s"
+    [ "\$ol" = "$LABEL" ] && case " $1 " in *" \$op "*) ;; *) why="its owner (this label, pid \$op) is gone";; esac
+    [ -n "\$why" ] || continue
+    echo "\$(date -u +%FT%TZ) $LABEL pid $$ takes over the claim of \$m (\$ol pid \$op since \$ot): \$why" >> $CL/takeover.log
+    rm -rf "\$c"
+  fi
+  mkdir "\$c" 2>/dev/null || continue
+  qm=\$(stat -c %y "\$m"); echo "$LABEL $$ \$now \$qm" > "\$c/owner"; printf '%s\t%s\n' "\$m" "\$qm"; break
+done
+EOF
+}
+# qdrop: the command that drops the queue entry of $M unless it was queued again since the claim; qrel: drops this loop's claim
+qdrop() { echo "[ \"\$(stat -c %y $Q/$M 2>/dev/null)\" = \"$QM\" ] && rm -f $Q/$M"; }
+qrel() { echo "{ read -r ol op _ < $CL/$M/owner; } 2>/dev/null; [ \"\$ol \$op\" = \"$LABEL $$\" ] && rm -rf $CL/$M; true"; }
+# is somebody holding a flock on file $1 (this host)?  read from /proc/locks, the lock itself is not touched
+lock_held() { read -r d i <<<"$(stat -c '%D %i' "$1" 2>/dev/null)"; [ -n "${i:-}" ] || return 1; d=$((16#$d)); grep -q "FLOCK.* $(printf '%02x:%02x' $((d >> 8)) $((d & 255))):$i " /proc/locks 2>/dev/null; }
 while [ ! -f "$OUT/CHECK_STOP" ]; do
   client_sync; CH=$(client_hash)
-  M=$(ssh -n "$BH" "ls -tr $Q 2>/dev/null | head -1")
-  if [ -z "$M" ]; then sleep 60; continue; fi
+  if [ -n "${CHECK_PAUSE_LOCK:-}" ] && lock_held "$CHECK_PAUSE_LOCK"; then sleep 30; continue; fi
+  IFS=$'\t' read -r M QM <<<"$(bh "$(qclaim "$(pgrep -f "bash batch59_chec[k].sh" | tr '\n' ' ')")" | head -1)"
+  if [ -z "$M" ]; then sleep "${CHECK_IDLE_S:-60}"; continue; fi
   mkdir -p "$OUT/$M"; cd "$OUT/$M"
-  rsync -a "$BH:$BD/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak" . && scp -q "$BH:$BD/recovered/$M/viewpoints.json" . || { ssh -n "$BH" "rm -f $Q/$M"; cd "$OUT"; continue; }
+  rsync -a "$BHP$BD/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak" . && scp -q "$BHP$BD/recovered/$M/viewpoints.json" . || { bh "$(qdrop); $(qrel)"; cd "$OUT"; continue; }
   P=""; for e in jpg png; do [ -n "$PREV" ] && [ -f "$PREV/$M.$e" ] && P="$PREV/$M.$e"; done
   # the client sometimes dies at startup, before any map code (SIGSEGV in FSlateTextureAtlas): one retry when the map never loaded
   for _try in 1 2; do
@@ -71,25 +111,25 @@ PY
   [ "$V" = WARN ] && [ "${vout:-}" = voidonly ] && V=PASS
   dark=ok; python3 -c "import sys; sys.exit(0 if (float('$dmean') > ${DARK_MEAN:-0.10} or int('${dn:-0}') >= 2 or float('$dmax') > ${DARK_MAX_SHOT:-0.60}) else 1)" 2>/dev/null && dark=DARK
   [ "$dmax" = NA ] && dark=unknown
-  bw=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/buildwarn 2>/dev/null" | tr -d "'" | cut -c1-300)
+  bw=$(bh "cat $BD/work-mapport/batch59/claims/$M/buildwarn 2>/dev/null" | tr -d "'" | cut -c1-300)
   # an incomplete navmesh (bots cannot path: offline play and hubs fill with bots) holds the map, unless accepted for
   # that map with a reason in claims/<Map>/acceptnav (e.g. a deliberately bot-less map)
-  nv=$(ssh -n "$BH" "head -1 $BD/work-mapport/${M}_navstatus.txt 2>/dev/null; echo; head -1 $BD/work-mapport/batch59/claims/$M/acceptnav 2>/dev/null" | tr -d "'")
+  nv=$(bh "head -1 $BD/work-mapport/${M}_navstatus.txt 2>/dev/null; echo; head -1 $BD/work-mapport/batch59/claims/$M/acceptnav 2>/dev/null" | tr -d "'")
   navst=$(printf '%s\n' "$nv" | sed -n 1p); navok=$(printf '%s\n' "$nv" | sed -n 2p | cut -c1-160); navnote=""
   if [ "$navst" = nav_incomplete ]; then if [ -n "$navok" ]; then navnote="navmesh incomplete, accepted: $navok"; else bw="${bw:+$bw; }navmesh incomplete (bots cannot path)"; fi; fi
   # every HARD finding of the map's self-audit holds the map (a source actor class no leg builds = actors missing from
   # the map: jump pads, team doors, bridges...), unless accepted per finding with a reason in claims/<Map>/accepthard
   # (lines "<Class>: <reason>").  The audit said so all along; nothing read it (199 actors on 13 maps, 2026-12-25).
-  hd=$(ssh -n "$BH" "python3 $BD/work-mapport/audit_hard.py $BD/recovered/$M/$M-selfaudit.json $BD/work-mapport/batch59/claims/$M/accepthard 2>/dev/null" | tr -d "'")
+  hd=$(bh "python3 $BD/work-mapport/audit_hard.py $BD/recovered/$M/$M-selfaudit.json $BD/work-mapport/batch59/claims/$M/accepthard 2>/dev/null" | tr -d "'")
   hardhold=$(printf '%s\n' "$hd" | sed -n 1p | cut -c1-400); hardnote=$(printf '%s\n' "$hd" | sed -n 2p | cut -c1-300)
   [ -n "$hardhold" ] && bw="${bw:+$bw; }audit HARD: $hardhold"
   # an explicit hold (claims/<Map>/hold = reason): the map stays pending whatever this check finds, until somebody removes
   # the file (e.g. the 16 maps with objectives at fallback coordinates, 2026-12-25: fixed only when a bot match captures)
-  hf=$(ssh -n "$BH" "head -1 $BD/work-mapport/batch59/claims/$M/hold 2>/dev/null" | tr -d "'" | cut -c1-300)
+  hf=$(bh "head -1 $BD/work-mapport/batch59/claims/$M/hold 2>/dev/null" | tr -d "'" | cut -c1-300)
   [ -n "$hf" ] && bw="${bw:+$bw; }HOLD: $hf"
   # a standing note (claims/<Map>/note, first line): a reviewed remark that must stay with the record across re-checks
   # (e.g. "extra objective actors from a converter fallback"); it is appended to a ready record's note every time
-  snote=$(ssh -n "$BH" "head -1 $BD/work-mapport/batch59/claims/$M/note 2>/dev/null" | tr -d "'" | cut -c1-300)
+  snote=$(bh "head -1 $BD/work-mapport/batch59/claims/$M/note 2>/dev/null" | tr -d "'" | cut -c1-300)
   # blocking volumes that do not block (T3D-imported volumes without a collision body: the pawn falls through invisible
   # floors and walls the author placed): second, short client run that drops the pawn onto up to BVDROP_N sampled top
   # faces of the dump's pawn-blocking BlockingVolumes (bv_tops.py reads <Map>-actors.json on the host that built the
@@ -99,13 +139,14 @@ PY
   # A fall or "gamevol=none" is a finding unless accepted with a reason in claims/<Map>/acceptbvdrop.  BVDROP=0 switches the test off.
   bvline=""
   if [ "${BVDROP:-1}" = 1 ] && [ "$loaded" = 1 ] && [ -f "$HERE/batch59_bvdrop.sh" ] && [ -f "$HERE/bv_tops.py" ]; then
-    od=$(ssh -n "$BH" "sed -n 's/.*built on [^ ]* in \([^ ]*\).*/\1/p' $BD/work-mapport/batch59/claims/$M/owner 2>/dev/null" | head -1)
+    od=$(bh "sed -n 's/.*built on [^ ]* in \([^ ]*\).*/\1/p' $BD/work-mapport/batch59/claims/$M/owner 2>/dev/null" | head -1)
     if [ -n "$od" ] && [ -f "$od/work-mapport/$M-actors.json" ]; then python3 -I "$HERE/bv_tops.py" "$od/work-mapport/$M-actors.json" "${BVDROP_N:-4}" > bvtops.json 2>/dev/null
+    elif [ "${BH_LOCAL:-0}" = 1 ]; then python3 -I "$HERE/bv_tops.py" "$BD/work-mapport/$M-actors.json" "${BVDROP_N:-4}" > bvtops.json 2>/dev/null
     else ssh "$BH" "python3 - $BD/work-mapport/$M-actors.json ${BVDROP_N:-4}" < "$HERE/bv_tops.py" > bvtops.json 2>/dev/null; fi
     if grep -q '"name"' bvtops.json 2>/dev/null; then
       bvline=$(bash "$HERE/batch59_bvdrop.sh" "$C" "$M" "$PWD/$M-Recovered-LinuxNoEditor.pak" "$PWD/viewpoints.json" "$PWD/bvtops.json" "$PWD/bvdrop" v1 2> bvdrop.detail | tail -1 | tr -d "'" | cut -c1-240)
       echo "$bvline" > bvdrop.line; rm -rf bvdrop/view/v1/$M/paks bvdrop/view/v1/$M/saved bvdrop/view/v1/$M/esaved bvdrop/view/v1/$M/home 2>/dev/null
-      abv=$(ssh -n "$BH" "head -1 $BD/work-mapport/batch59/claims/$M/acceptbvdrop 2>/dev/null" | tr -d "'" | cut -c1-160)
+      abv=$(bh "head -1 $BD/work-mapport/batch59/claims/$M/acceptbvdrop 2>/dev/null" | tr -d "'" | cut -c1-160)
       case "$bvline" in "BV-DROP FAIL"*) [ -n "$abv" ] || bw="${bw:+$bw; }volumes without a collision body: blocking volumes do not block or a game volume does not register the pawn (${bvline#BV-DROP FAIL })";; esac
     fi
   fi
@@ -125,7 +166,7 @@ PY
   # A second line "dimshots: name1,name2" in that file extends the acceptance to a reviewed dim/dark shot: the harness's
   # "mostly black" / "no image variance" problems on EXACTLY those viewpoints (FR-ChurchAttackA3: start_blue).  Nothing else
   # is covered: missing packages, unbuilt lighting, default-material findings and the dark-share rule are judged as always.
-  awf=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/acceptwarn 2>/dev/null" | tr -d "'")
+  awf=$(bh "cat $BD/work-mapport/batch59/claims/$M/acceptwarn 2>/dev/null" | tr -d "'")
   aw=$(printf '%s\n' "$awf" | head -1 | cut -c1-200); awnote=""
   awshots=$(printf '%s\n' "$awf" | sed -n 's/^dimshots: *//p' | head -1 | tr -d ' ' | cut -c1-200)
   if [ "$V" = WARN ] && [ -n "$aw" ] && python3 -c "
@@ -135,16 +176,16 @@ dim=set(n for n in '$awshots'.split(',') if n)
 ok=lambda x,p: p.startswith('looks like engine checkerboard') or (x.get('name') in dim and p.startswith(('mostly black','no image variance')))
 sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.startswith('camera ended') for w in (x.get('warnings') or [])) for x in v) else 1)" 2>/dev/null; then V=PASS; awnote="$aw"; fi
   # reviewed acceptance of a dark scene (claims/<Map>/acceptdark holds the reason): bypasses the dark rule only
-  ad=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/acceptdark 2>/dev/null" | tr -d "'" | head -1 | cut -c1-300); adflag="--accept-dark none"
+  ad=$(bh "cat $BD/work-mapport/batch59/claims/$M/acceptdark 2>/dev/null" | tr -d "'" | head -1 | cut -c1-300); adflag="--accept-dark none"
   if [ "$dark" = DARK ] && [ -n "$ad" ]; then adflag="--accept-dark '$ad (dark share max/mean $dmax/$dmean)'"; dark=ok; [ "$V" = WARN ] && [ "${vout:-}" = darkonly ] && V=PASS; fi
   [ "${gap:-0}" -gt 0 ] && bwgap="; known client gap: editor plugin material (not in the base pak, no effect in game)" || bwgap=""
   note="ut4view ${V:-none}, missing=$miss, unbuilt=$unb, dark max/mean=$dmax/$dmean${bw:+; build: $bw}$bwgap; client $CH; report $(hostname):$PWD/view/v1/$M/report.html"
   if [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && { [ "$dark" != ok ] || [ -n "$bw" ]; }; then st=pending; flag="--checked linux --hold 'needs a look (too dark or a build-time finding): $note'"
-  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; nt="${bwgap:+known client gap: editor plugin material}"; nt="$nt${awnote:+${nt:+; }$awnote}"; nt="$nt${stockgap:+${nt:+; }$stockgap}"; nt="$nt${navnote:+${nt:+; }$navnote}"; nt="$nt${hardnote:+${nt:+; }audit HARD accepted: $hardnote}"; nt="$nt${snote:+${nt:+; }$snote}"; nt="$nt${nt:+; }checked with client $CH"; flag="--checked linux --from-checker $adflag${nt:+ --note '$nt'}"
+  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; nt="${bwgap:+known client gap: editor plugin material}"; nt="$nt${awnote:+${nt:+; }$awnote}"; nt="$nt${stockgap:+${nt:+; }$stockgap}"; nt="$nt${navnote:+${nt:+; }$navnote}"; nt="$nt${hardnote:+${nt:+; }audit HARD accepted: $hardnote}"; nt="$nt${snote:+${nt:+; }$snote}"; nt="$nt${nt:+; }checked with client $CH on $LABEL"; flag="--checked linux --from-checker $adflag${nt:+ --note '$nt'}"
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = WARN ]; then st=pending; flag="--checked linux --hold '$note'"
   else st=failed; flag="--fail 'client check: $note'"; fi
-  ssh -n "$BH" "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc \$PWD/mapsrc-out/$M --host $BH $flag >/dev/null && rm -f $Q/$M"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unb" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" "$CH" "${bvline:--}" >> "$RES"
+  bh "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc \$PWD/mapsrc-out/$M --host $BH $flag >/dev/null && { $(qdrop); }; $(qrel)"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unb" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" "$CH" "${bvline:--}" "$LABEL" >> "$RES"
   rm -f "$M-Recovered-LinuxNoEditor.pak"; rm -rf view/v1/$M/paks view/v1/$M/saved view/v1/$M/esaved view/v1/$M/home 2>/dev/null
   cd "$OUT"
 done
