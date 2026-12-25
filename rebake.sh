@@ -63,6 +63,10 @@ mkdir -p "$OUT"; : > "$ST"
 say() { echo "$*" | tee -a "$ST"; }
 has() { case "$STEPS" in *",$1,"*) return 0;; *) return 1;; esac; }
 ed()  { MAPPORT_DOCKER_NAME=ut4-rebake bash "$W/run_editor.sh" "$@" >/dev/null; }
+# MAPPORT_MULTI_LEGS=1 or "R1": the pre-bake legs (faithful restore with lights, Blueprint actors, relocation pass, volume bodies, collision copy,
+# mesh UVs, bake prep, zero-normal fix, usage-flag copies) as ONE editor start (multi_legs.py).  A leg the group ran is not launched again.
+if [ -f "$W/multi_legs.sh" ] && [ -f "$W/multi_legs.py" ] && [ -f "$W/run_editor_multi.sh" ]; then . "$W/multi_legs.sh"
+else ml_on() { return 1; }; ml_ran() { return 1; }; fi
 # The lighting build needs a real RHI (-AllowCommandletRendering).  Use the
 # host GPU when there is a render node (the container user must be in the
 # node's group), otherwise Mesa lavapipe - which UE only accepts with
@@ -109,10 +113,52 @@ if [ -f "$W/qa_findings.py" ]; then
   [ -n "$QF" ] && { say "=== convert QA findings (qa_findings.py)"; printf '%s\n' "$QF" | sed 's/^/  /' | tee -a "$ST"; }
 fi
 
+# ---- group R1: what the steps below would launch one by one, in their order, as one editor start.  The conditions are the ones the steps
+# test; the shell's own status lines and FATAL checks below run as before.  A dump without "ClassPath" is left to the old path (FATAL 3).
+if ml_on R1 && { has lights || has prep || has volumes; } && { ! has lights || grep -q '"ClassPath"' "$MAPPORT_JSON" 2>/dev/null; }; then
+  ml_open R1 $W/${MAP}_R1.plan
+  if has lights; then
+    MAPPORT_FAITHFUL_LIGHTS=1 MAPPORT_STATUS=$W/${MAP}_faithful_lights.txt MAPPORT_FAITHFUL_T3D=$W/${MAP}-faithful-lights.t3d \
+      ml_add faith $W/faithful_restore.py $W/${MAP}_faithful_lights.log "@stop=$W/${MAP}_faithful_lights.txt::^done"
+    if [ -f "$W/restore_bp_actors.py" ] && [ "${MAPPORT_BPACTORS:-1}" = 1 ] && [ ! -f "$W/${MAP}_bpstatic.txt" ]; then
+      MAPPORT_BPCLASS_DIRS="$W/${MAP}-bpdump:$MAPPORT_DATA/mapsrc-out/$MAP/bundle/other" MAPPORT_STATUS=$W/${MAP}_bpactors.txt \
+        MAPPORT_BPACTORS_JSON=$W/${MAP}-bpactors.json MAPPORT_BPACTORS_T3D=$W/${MAP}-bpactors.t3d \
+        ml_add bpactors $W/restore_bp_actors.py $W/${MAP}_bpactors.log "@runif=$W/${MAP}_faithful_lights.txt::^unresolved classes"
+    fi
+    if [ -f "$W/relocate_maplocal.py" ] && grep -qiE '(UnrealTournament/Content|/Game)/maps/' "$MAPPORT_JSON" 2>/dev/null; then
+      MAPPORT_STATUS=$W/${MAP}_reloc2.txt MAPPORT_MATFIX_DIR=/Game/RecoveredMaps/MatFix ml_add reloc2 $W/relocate_maplocal.py $W/${MAP}_reloc2.log
+    fi
+  fi
+  if { has volumes || has lights; } && [ -f "$W/rebuild_volumes.py" ]; then
+    rm -f "$W/${MAP}_rebuildvols.txt"
+    MAPPORT_STATUS=$W/${MAP}_rebuildvols.txt ml_add vols $W/rebuild_volumes.py $W/${MAP}_rebuildvols.log
+  fi
+  if has prep; then
+    if [ -f "$W/collfix.py" ] && [ "${MAPPORT_FCOLL_REBAKE:-0}" = 1 ]; then
+      rm -f "$W/${MAP}_fcollfix.txt"
+      MAPPORT_FCOLL_COPY_ONLY=1 MAPPORT_COLLISION_MODIFIED=$W/$MAP-collision-modified.txt MAPPORT_STATUS=$W/${MAP}_fcollfix.txt \
+        ml_add fcollfix $W/force_collision.py $W/${MAP}_fcollfix.log
+    fi
+    MD=""; for r in "$MAPPORT_DATA/mapsrc-out" "$MAPPORT_DATA/mapsrc-src"; do [ -z "$MD" ] && ls "$r/$MAP/bundle/meshes"/*.json >/dev/null 2>&1 && MD="$r/$MAP/bundle/meshes"; done
+    if [ -n "$MD" ] && [ -f "$W/mesh_uv_restore.py" ]; then
+      MAPPORT_MESH_DIR="$MD" MAPPORT_STATUS=$W/${MAP}_meshuv.txt ml_add meshuv $W/mesh_uv_restore.py $W/${MAP}_meshuv.log
+    fi
+    MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ml_add prep $W/rebake_prep.py $W/${MAP}_rebakeprep.log "@stop=$W/${MAP}_rebakeprep.txt::^done"
+    if [ -f "$W/mesh_normals_inplace.py" ] && [ "${MAPPORT_ZN_INPLACE:-1}" = 1 ]; then
+      MAPPORT_ZN_LEFT=$W/${MAP}_rebakeprep.txt MAPPORT_STATUS=$W/${MAP}_zninplace.txt \
+        ml_add zninplace $W/mesh_normals_inplace.py $W/${MAP}_zninplace.log "@runif=$W/${MAP}_rebakeprep.txt::^ZN-LEFT "
+    fi
+    if [ -f "$W/matfix_usage.py" ] && [ "${MAPPORT_MATFIX_USAGE:-1}" = 1 ]; then
+      MAPPORT_STATUS=$W/${MAP}_matfixusage.txt ml_add matfixusage $W/matfix_usage.py $W/${MAP}_matfixusage.log
+    fi
+  fi
+  say "=== group R1: one editor start"; MAPPORT_DOCKER_NAME=ut4-rebake ml_run R1 $W/${MAP}_R1.plan $W/${MAP}_R1.log | tee -a "$ST"
+fi
+
 if has lights; then
   say "=== [1/7] restore source lights (faithful_restore, lights on)"
   grep -q '"ClassPath"' "$MAPPORT_JSON" 2>/dev/null || { say "FATAL: $MAPPORT_JSON has no ClassPath (re-run the dump leg with the v4 dumper)"; exit 3; }
-  MAPPORT_FAITHFUL_LIGHTS=1 MAPPORT_STATUS=$W/${MAP}_faithful_lights.txt \
+  ml_ran R1 faith || MAPPORT_FAITHFUL_LIGHTS=1 MAPPORT_STATUS=$W/${MAP}_faithful_lights.txt \
     MAPPORT_FAITHFUL_T3D=$W/${MAP}-faithful-lights.t3d \
     ed "$W/faithful_restore.py" "$W/${MAP}_faithful_lights.log"
   grep -q "^done" "$W/${MAP}_faithful_lights.txt" || { say "FATAL: faithful_restore failed"; tail -5 "$W/${MAP}_faithful_lights.txt"; exit 4; }
@@ -124,7 +170,7 @@ if has lights; then
   # converted before restore_bp_actors existed; a map that has them already is left alone (the leg skips an actor
   # whose label is in the map).  Before the relocation pass below, which repoints their /Game/Maps meshes too.
   if [ -f "$W/restore_bp_actors.py" ] && [ "${MAPPORT_BPACTORS:-1}" = 1 ] && [ ! -f "$W/${MAP}_bpstatic.txt" ] && grep -q '^unresolved classes' "$W/${MAP}_faithful_lights.txt"; then
-    MAPPORT_BPCLASS_DIRS="$W/${MAP}-bpdump:$MAPPORT_DATA/mapsrc-out/$MAP/bundle/other" MAPPORT_STATUS=$W/${MAP}_bpactors.txt \
+    ml_ran R1 bpactors || MAPPORT_BPCLASS_DIRS="$W/${MAP}-bpdump:$MAPPORT_DATA/mapsrc-out/$MAP/bundle/other" MAPPORT_STATUS=$W/${MAP}_bpactors.txt \
       MAPPORT_BPACTORS_JSON=$W/${MAP}-bpactors.json MAPPORT_BPACTORS_T3D=$W/${MAP}-bpactors.t3d \
       ed "$W/restore_bp_actors.py" "$W/${MAP}_bpactors.log"
     say "  $(grep -a '^BP-ACTORS' $W/${MAP}_bpactors.txt 2>/dev/null | tail -1 | cut -c1-200)"
@@ -133,7 +179,7 @@ if has lights; then
   # early relocation leg had repointed (FR-8-Ball-v02: 30 packages relocated, 15 still missing in the client because
   # its spheres' OverrideMaterials came back).  Run the relocation's repoint pass again on the restored actors.
   if [ -f "$W/relocate_maplocal.py" ] && grep -qiE '(UnrealTournament/Content|/Game)/maps/' "$MAPPORT_JSON" 2>/dev/null; then
-    MAPPORT_STATUS=$W/${MAP}_reloc2.txt MAPPORT_MATFIX_DIR=/Game/RecoveredMaps/MatFix ed "$W/relocate_maplocal.py" "$W/${MAP}_reloc2.log"
+    ml_ran R1 reloc2 || MAPPORT_STATUS=$W/${MAP}_reloc2.txt MAPPORT_MATFIX_DIR=/Game/RecoveredMaps/MatFix ed "$W/relocate_maplocal.py" "$W/${MAP}_reloc2.log"
     say "  relocation after restore: $(grep -E '^repointed|^relocated=' $W/${MAP}_reloc2.txt 2>/dev/null | tr '\n' ' ')"
   fi
 fi
@@ -146,8 +192,8 @@ fi
 # (claims/<Map>/buildwarn), like PREP-CHECK FAIL.
 if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
   say "=== [1b/7] volume collision bodies (rebuild_volumes.py)"
-  rm -f "$W/${MAP}_rebuildvols.txt"
-  [ -f "$W/rebuild_volumes.py" ] && MAPPORT_STATUS=$W/${MAP}_rebuildvols.txt ed "$W/rebuild_volumes.py" "$W/${MAP}_rebuildvols.log"
+  ml_ran R1 vols || rm -f "$W/${MAP}_rebuildvols.txt"
+  [ -f "$W/rebuild_volumes.py" ] && { ml_ran R1 vols || MAPPORT_STATUS=$W/${MAP}_rebuildvols.txt ed "$W/rebuild_volumes.py" "$W/${MAP}_rebuildvols.log"; }
   VB="$(grep -a '^VOLUME-BODIES' "$W/${MAP}_rebuildvols.txt" 2>/dev/null | tail -1 | cut -c1-300)"
   say "  ${VB:-VOLUME-BODIES FAIL the leg did not finish (see $W/${MAP}_rebuildvols.log)}"
   VP="$(grep -a '^VOLUME-PROPS-CHECK' "$W/${MAP}_rebuildvols.txt" 2>/dev/null | tail -1 | cut -c1-300)"
@@ -162,8 +208,8 @@ if has prep; then
   # only when it repointed something; nothing to do on a map converted in copy mode).  Off unless MAPPORT_FCOLL_REBAKE=1 (no proof run on a finished map yet, 2026-12-25).
   # A failure of the leg does not stop the rebake.
   if [ -f "$W/collfix.py" ] && [ "${MAPPORT_FCOLL_REBAKE:-0}" = 1 ]; then
-    rm -f "$W/${MAP}_fcollfix.txt"
-    MAPPORT_FCOLL_COPY_ONLY=1 MAPPORT_COLLISION_MODIFIED=$W/$MAP-collision-modified.txt MAPPORT_STATUS=$W/${MAP}_fcollfix.txt \
+    ml_ran R1 fcollfix || rm -f "$W/${MAP}_fcollfix.txt"
+    ml_ran R1 fcollfix || MAPPORT_FCOLL_COPY_ONLY=1 MAPPORT_COLLISION_MODIFIED=$W/$MAP-collision-modified.txt MAPPORT_STATUS=$W/${MAP}_fcollfix.txt \
       ed "$W/force_collision.py" "$W/${MAP}_fcollfix.log" || true
     if grep -q "^done" "$W/${MAP}_fcollfix.txt" 2>/dev/null; then say "  $(grep -a '^FORCE-COLLISION' "$W/${MAP}_fcollfix.txt" | tail -1)"
     else say "  WARN: collision copy step did not finish (see ${MAP}_fcollfix.log); the map keeps its stock mesh references"; fi
@@ -172,10 +218,10 @@ if has prep; then
   # the map's own meshes get the author's UV channels + lightmap index back (mapsrc bundle meshes/*.json) before prep looks at them
   MD=""; for r in "$MAPPORT_DATA/mapsrc-out" "$MAPPORT_DATA/mapsrc-src"; do [ -z "$MD" ] && ls "$r/$MAP/bundle/meshes"/*.json >/dev/null 2>&1 && MD="$r/$MAP/bundle/meshes"; done
   if [ -n "$MD" ] && [ -f "$W/mesh_uv_restore.py" ]; then
-    MAPPORT_MESH_DIR="$MD" MAPPORT_STATUS=$W/${MAP}_meshuv.txt ed "$W/mesh_uv_restore.py" "$W/${MAP}_meshuv.log"
+    ml_ran R1 meshuv || MAPPORT_MESH_DIR="$MD" MAPPORT_STATUS=$W/${MAP}_meshuv.txt ed "$W/mesh_uv_restore.py" "$W/${MAP}_meshuv.log"
     say "  $(grep '^MESH-UV' $W/${MAP}_meshuv.txt 2>/dev/null | tail -1)"
   fi
-  MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ed "$W/rebake_prep.py" "$W/${MAP}_rebakeprep.log"
+  ml_ran R1 prep || MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ed "$W/rebake_prep.py" "$W/${MAP}_rebakeprep.log"
   grep -q "^done" "$W/${MAP}_rebakeprep.txt" || { say "FATAL: rebake_prep failed"; exit 5; }
   grep "^LIGHT-CHECK" "$W/${MAP}_rebakeprep.txt" | tail -1 | cut -c1-240 | sed 's/^/  /' | tee -a "$ST"
   say "  $(grep -E 'lightmap UVs|LightmassImportanceVolume' $W/${MAP}_rebakeprep.txt | tr '\n' ' ')"
@@ -183,7 +229,7 @@ if has prep; then
   # replaced in place by a copy of its _N clone; that leg repeats the check, and its verdict is the one shown
   PC="$(grep -E '^PREP-CHECK' $W/${MAP}_rebakeprep.txt | tail -1)"
   if grep -q '^ZN-LEFT ' "$W/${MAP}_rebakeprep.txt" && [ -f "$W/mesh_normals_inplace.py" ] && [ "${MAPPORT_ZN_INPLACE:-1}" = 1 ]; then
-    MAPPORT_ZN_LEFT=$W/${MAP}_rebakeprep.txt MAPPORT_STATUS=$W/${MAP}_zninplace.txt ed "$W/mesh_normals_inplace.py" "$W/${MAP}_zninplace.log"
+    ml_ran R1 zninplace || MAPPORT_ZN_LEFT=$W/${MAP}_rebakeprep.txt MAPPORT_STATUS=$W/${MAP}_zninplace.txt ed "$W/mesh_normals_inplace.py" "$W/${MAP}_zninplace.log"
     grep -a '^ZN-INPLACE' "$W/${MAP}_zninplace.txt" 2>/dev/null | head -20 | cut -c1-300 | sed 's/^/  /' | tee -a "$ST"
     P2="$(grep -a '^PREP-CHECK' "$W/${MAP}_zninplace.txt" 2>/dev/null | tail -1)"
     if [ -n "$P2" ]; then PC="$P2"; else say "  ZN-INPLACE leg did not finish (see $W/${MAP}_zninplace.log); prep's check stands"; fi
@@ -192,7 +238,7 @@ if has prep; then
   # stock materials on lightmapped / instanced meshes without the usage flag: map-local flagged copies, set as
   # component overrides (the client would draw the default material: "missing usage flag StaticLighting")
   if [ -f "$W/matfix_usage.py" ] && [ "${MAPPORT_MATFIX_USAGE:-1}" = 1 ]; then
-    MAPPORT_STATUS=$W/${MAP}_matfixusage.txt ed "$W/matfix_usage.py" "$W/${MAP}_matfixusage.log"
+    ml_ran R1 matfixusage || MAPPORT_STATUS=$W/${MAP}_matfixusage.txt ed "$W/matfix_usage.py" "$W/${MAP}_matfixusage.log"
     grep -aE '^MATFIX-USAGE-(MAT|BSP) ' "$W/${MAP}_matfixusage.txt" 2>/dev/null | head -40 | cut -c1-320 | sed 's/^/  /' | tee -a "$ST"
     say "  $(grep -a '^MATFIX-USAGE ' "$W/${MAP}_matfixusage.txt" 2>/dev/null | tail -1 | grep . || echo 'MATFIX-USAGE leg did not finish (see '"$W/${MAP}_matfixusage.log"')')"
   fi

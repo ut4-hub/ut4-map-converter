@@ -162,6 +162,148 @@ def level_b_restores_live_lighting():
         assert open(live).read() == "LIGHT" and open(lvl).read() == "LEVEL", "a live file stayed changed: " + r.stdout + r.stderr
         assert "LIVE-FILE RESTORED FR-T_BuiltData.uasset" in r.stdout, r.stdout + r.stderr
 
+def multi_legs_fake():
+    """several legs in one process (multi_legs.py): own environment per leg and put back after, fresh globals, helper modules dropped
+    (they read MAPPORT_* at import), SystemExit(0) is a normal end, an exception or SystemExit(3) ends the group and lands in the leg's
+    status file, run rule and stop rule, the level is dropped between legs, per-leg log sections"""
+    import json, subprocess, sys, tempfile
+    d = tempfile.mkdtemp(); w = os.path.join(d, "w"); os.makedirs(w)
+    def put(f, x):
+        with open(os.path.join(w, f), "w") as h: h.write(x)
+    put("helper_env.py", "import os\nVALUE = os.environ.get('MAPPORT_X', 'unset')\n")
+    put("leg_a.py", "import os, helper_env\nos.environ['LEAK'] = '1'\nos.environ['MAPPORT_X'] = 'changed-by-a'\nLEFTOVER = 1\n"
+        "open(os.environ['MAPPORT_STATUS'], 'w').write('done a helper=%s\\n' % helper_env.VALUE)\n")
+    put("leg_b.py", "import os, helper_env\nassert 'LEAK' not in os.environ, 'environment leaked'\nassert 'LEFTOVER' not in globals(), 'globals leaked'\n"
+        "open(os.environ['MAPPORT_STATUS'], 'w').write('done b x=%s helper=%s\\n' % (os.environ.get('MAPPORT_X'), helper_env.VALUE))\n")
+    put("leg_exit0.py", "import os, sys\nopen(os.environ['MAPPORT_STATUS'], 'w').write('done exit0\\n')\nsys.exit(0)\nopen(os.environ['MAPPORT_STATUS'], 'w').write('NOT REACHED\\n')\n")
+    put("leg_raise.py", "raise RuntimeError('boom in leg')\n")
+    put("leg_exit3.py", "import sys\nsys.exit(3)\n")
+    put("leg_never.py", "import os\nopen(os.environ['MAPPORT_STATUS'], 'w').write('done never\\n')\n")
+    def run(legs, name):
+        plan = os.path.join(w, name + ".plan")
+        open(plan, "w").close()
+        for nm, sc, extra in legs:
+            r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "multi_legs.py"), "add", plan, nm, os.path.join(w, sc), "@log=" + os.path.join(w, nm + ".log"),
+                                "MAPPORT_STATUS=" + os.path.join(w, nm + ".st"), "MAPPORT_X=base"] + extra, capture_output=True, text=True); assert r.returncode == 0, r.stderr
+        code = ("import sys, os, json\nos.environ['MAPPORT_MULTI_NORUN']='1'\nsys.path.insert(0, %r)\nimport multi_legs\n"
+                "class H(multi_legs.Hooks):\n    n = 0\n    def drop_world(self, pkg=''):\n        H.n += 1; return 'fake'\n"
+                "    def dirty(self): return []\n    def level_file(self, env): return None\n"
+                "ended = multi_legs.run_plan(%r, H())\nprint(json.dumps({'ended': ended, 'drops': H.n, 'env': sorted(k for k in os.environ if k == 'LEAK')}))\n" % (ROOT, plan))
+        env = dict(os.environ); env.pop("MAPPORT_MULTI_PLAN", None)
+        p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=w, env=env)
+        assert p.returncode == 0, p.stderr
+        out = json.loads([l for l in p.stdout.splitlines() if l.startswith("{")][-1])
+        rows = {r["name"]: r for r in map(json.loads, open(plan + ".result").read().splitlines())}
+        return out, rows, p.stdout
+    # 1: environment change, fresh globals, helper module re-read, SystemExit(0), then an exception ends the group
+    out, rows, so = run([("a", "leg_a.py", []), ("b", "leg_b.py", ["MAPPORT_X=for-b"]), ("e0", "leg_exit0.py", []), ("r", "leg_raise.py", []), ("z", "leg_never.py", [])], "p1")
+    assert open(os.path.join(w, "a.st")).read().strip() == "done a helper=base", open(os.path.join(w, "a.st")).read()
+    assert open(os.path.join(w, "b.st")).read().strip() == "done b x=for-b helper=for-b", "helper module kept the old value: " + open(os.path.join(w, "b.st")).read()
+    assert rows["e0"]["result"] == "ok" and "NOT REACHED" not in open(os.path.join(w, "e0.st")).read()
+    assert rows["r"]["result"] == "raised" and "boom in leg" in open(os.path.join(w, "r.st")).read(), rows["r"]
+    assert rows["z"]["result"].startswith("not-run") and not os.path.exists(os.path.join(w, "z.st")), rows["z"]
+    assert out["ended"].startswith("r (") and out["env"] == [], out
+    assert out["drops"] == 3, "the level is dropped after each ok leg that is followed by one: %r" % out     # a, b, e0
+    sh = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "multi_legs.py"), "report", os.path.join(w, "p1.plan")], capture_output=True, text=True)
+    assert sh.returncode == 1 and "MULTI-LEG-GROUP ENDED at r:" in sh.stdout, sh.stdout
+    ran = lambda n: subprocess.run([sys.executable, "-I", os.path.join(ROOT, "multi_legs.py"), "ran", os.path.join(w, "p1.plan"), n]).returncode
+    assert ran("a") == 0 and ran("r") == 0 and ran("z") == 1
+    # per-leg log sections
+    log = os.path.join(w, "group.log")
+    open(log, "w").write("noise\nLogPython: MULTI-LEG BEGIN a script=x\nin a\nMULTI-LEG END a result=ok\nbetween\nMULTI-LEG BEGIN b script=y\nin b\nMULTI-LEG END b result=ok\n")
+    subprocess.run([sys.executable, "-I", os.path.join(ROOT, "multi_legs.py"), "split", log, os.path.join(w, "p1.plan")], check=True)
+    assert "in a" in open(os.path.join(w, "a.log")).read() and "in b" not in open(os.path.join(w, "a.log")).read() and "in b" in open(os.path.join(w, "b.log")).read()
+    # 2: SystemExit(3) ends the group; a run rule that is not met skips; a stop rule ends the group after its leg
+    out, rows, so = run([("s", "leg_never.py", ["@runif=" + os.path.join(w, "nofile") + "::done"]), ("x3", "leg_exit3.py", []), ("z", "leg_never.py", [])], "p2")
+    assert rows["s"]["result"] == "skipped" and rows["x3"]["result"] == "exit:3" and rows["z"]["result"].startswith("not-run"), rows
+    out, rows, so = run([("a", "leg_a.py", ["@stop=" + os.path.join(w, "a.st") + "::^done FATAL"]), ("z", "leg_never.py", [])], "p3")
+    assert out["ended"] == "a (stop rule)" and rows["z"]["result"].startswith("not-run"), (out, rows)
+    out, rows, so = run([("a", "leg_a.py", ["@stop=" + os.path.join(w, "a.st") + "::^done a"]), ("z", "leg_never.py", [])], "p4")
+    assert out["ended"] is None and rows["z"]["result"] == "ok", (out, rows)
+    assert "MULTI-LEG END a result=ok" in so and "MULTI-LEG GROUP" in so, so
+
+def multi_legs_shell_glue():
+    """the shell side of the groups (multi_legs.sh + run_editor_multi.sh) with a stand-in editor: the env of a launch line reaches its leg,
+    a leg the group ran is not launched again (ml_ran), one it did not reach is, a group that is off launches everything"""
+    import shutil, subprocess, tempfile
+    w = tempfile.mkdtemp()
+    for f in ("multi_legs.py", "multi_legs.sh", "run_editor_multi.sh"): shutil.copy(os.path.join(ROOT, f), w)
+    def put(f, x):
+        with open(os.path.join(w, f), "w") as h: h.write(x)
+    put("run_editor.sh", 'S="$1"; L="${2:-/dev/null}"; python3 -I "$S" > "$L" 2>&1; echo "rc=$?"\n')       # stand-in for the editor start: just python
+    put("l1.py", "import os\nopen(os.environ['MAPPORT_STATUS'], 'w').write('done l1 k=%s\\n' % os.environ.get('MAPPORT_K'))\n")
+    put("l2.py", "import os\nraise RuntimeError('x')\n")
+    put("l3.py", "import os\nopen(os.environ['MAPPORT_STATUS'], 'w').write('done l3\\n')\n")
+    put("t.sh", 'W="%s"; export W; MAPPORT_WORK="$W"; export MAPPORT_WORK\n. "$W/multi_legs.sh"\n'
+        'MAPPORT_MULTI_LEGS="${GROUPS_ON:-}"\n'
+        'if ml_on G1; then ml_open G1 $W/g1.plan\n'
+        '  MAPPORT_K=one MAPPORT_STATUS=$W/l1.st ml_add l1 $W/l1.py $W/l1.log\n  MAPPORT_STATUS=$W/l2.st ml_add l2 $W/l2.py $W/l2.log\n'
+        '  MAPPORT_STATUS=$W/l3.st ml_add l3 $W/l3.py $W/l3.log\n  ml_run G1 $W/g1.plan $W/g1.log; fi\n'
+        'for n in l1 l2 l3; do if ml_ran G1 $n; then echo "grouped $n"; else echo "alone $n"; fi; done\n' % w)
+    def run(on):
+        env = dict(os.environ); env["GROUPS_ON"] = on
+        return subprocess.run(["bash", os.path.join(w, "t.sh")], capture_output=True, text=True, env=env).stdout
+    o = run("G1")
+    assert "grouped l1" in o and "grouped l2" in o and "alone l3" in o, o                # l2 raised: the group ended, l3 was not reached
+    assert "MULTI-LEG-GROUP ENDED at l2" in o, o
+    assert open(os.path.join(w, "l1.st")).read().strip() == "done l1 k=one", "the launch line's env did not reach the leg"
+    assert "MULTI-LEG-ERROR l2" in open(os.path.join(w, "l2.st")).read()
+    o = run("")
+    assert o.count("alone") == 3, o                                                        # a group that is off: every leg launched as before
+    o = run("1")
+    assert "grouped l1" in o, o
+
+def multi_compare_cut():
+    """multi_compare.py: times and the MULTI-LEG lines are ignored, a changed QA number / a missing actor / a changed property is a difference"""
+    import subprocess, sys, tempfile
+    w = tempfile.mkdtemp()
+    def put(f, x):
+        with open(os.path.join(w, f), "w") as h: h.write(x)
+    st = lambda al, extra="", n="276": "QA-COLLISION: nodes_nofloor=%s/713 in 12.5 s\ndone %s at 2026-12-25T10:00:00Z\nMAP %s%s\n" % (n, al, al, extra)
+    put("FR-X-mca_qa.txt", st("FR-X-mca")); put("FR-X-mcb_qa.txt", st("FR-X-mcb") + "MULTI-LEG END x result=ok sec=3.0\n")
+    t = lambda al, extra="": "Begin Actor Class=/Script/Engine.StaticMeshActor Name=SMA_1 Archetype=x\n  RelativeLocation=(X=1,Y=2,Z=3)\n  ActorGuid=%s\n  Mesh=/Game/RecoveredMaps/%s_m%s\nEnd Actor\n" % (al * 4, al, extra)
+    put("a.t3d", t("aaaa")); put("b.t3d", t("bbbb"))
+    run = lambda *x: subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools/batch59/regress/multi_compare.py"), w, "FR-X-mca", "FR-X-mcb", *x], capture_output=True, text=True)
+    r = run("--t3d", os.path.join(w, "a.t3d"), os.path.join(w, "b.t3d"))
+    assert r.returncode == 1 and "differ" in r.stdout, r.stdout     # the alias inside a path is the only difference and it differs by design: aaaa vs bbbb are not the aliases
+    put("a.t3d", t("FR-X-mca")); put("b.t3d", t("FR-X-mcb"))
+    r = run("--t3d", os.path.join(w, "a.t3d"), os.path.join(w, "b.t3d")); assert r.returncode == 0 and "MULTI-COMPARE OK" in r.stdout, r.stdout
+    put("FR-X-mcb_qa.txt", st("FR-X-mcb", n="275")); r = run(); assert r.returncode == 1 and "CHECK lines differ" in r.stdout, r.stdout
+    put("FR-X-mcb_qa.txt", st("FR-X-mcb")); put("b.t3d", t("FR-X-mcb", "2"))
+    r = run("--t3d", os.path.join(w, "a.t3d"), os.path.join(w, "b.t3d")); assert r.returncode == 1 and "actor SMA_1 differs" in r.stdout, r.stdout
+
+def multi_proof_refuses():
+    """multi_proof.sh: a name with '+' and a map without mapsrc are refused before anything is built; the clean mode only touches alias names"""
+    import subprocess, tempfile
+    d = tempfile.mkdtemp(); w = os.path.join(d, "w"); c = os.path.join(d, "c"); os.makedirs(w); os.makedirs(os.path.join(c, "RecoveredMaps"))
+    with open(os.path.join(w, "mapport_env.sh"), "w") as h: h.write('MAPPORT_CONTENT="%s"\nMAPPORT_RECOVERED="%s/rec"\nMAPPORT_UE=/nonexistent\n' % (c, d))
+    live = os.path.join(c, "RecoveredMaps", "FR-T.umap"); open(live, "w").write("LIVE")
+    sh = os.path.join(ROOT, "tools/batch59/regress/multi_proof.sh")
+    r = subprocess.run(["bash", sh, w, "FR-T+", "old"], capture_output=True, text=True); assert r.returncode == 2 and "bad map name" in r.stdout, r.stdout + r.stderr
+    r = subprocess.run(["bash", sh, w, "FR-T", "old"], env=dict(os.environ, MAPSRC_ROOT=os.path.join(d, "none")), capture_output=True, text=True)
+    assert r.returncode == 2 and "no mapsrc" in r.stdout, r.stdout + r.stderr
+    r = subprocess.run(["bash", sh, w, "FR-T", "clean"], capture_output=True, text=True); assert r.returncode == 0 and open(live).read() == "LIVE", r.stdout + r.stderr
+
+def multi_groups_consistent():
+    """every leg a group adds (ml_add) has its old launch line behind ml_ran with the same group, name and script, in the same order"""
+    import re
+    for f in ("convert_map.sh", "rebake.sh", "tools/batch59/reconvert_map.sh"):
+        txt = read(f).replace("\\\n", " ")
+        adds, rans, grp = [], [], None
+        for l in txt.split("\n"):
+            m = re.search(r"ml_open (\w+) ", l)
+            if m: grp = m.group(1)
+            m = re.search(r"ml_add (\w+) (\S+?\.py)", l)
+            if m: adds.append((grp, m.group(1), os.path.basename(m.group(2))))
+            m = re.search(r"ml_ran (\w+) (\w+) \|\| (?!rm )", l)
+            if m:
+                sc = re.search(r"[/\"]([A-Za-z0-9_]+\.py)", l[m.end():])
+                rans.append((m.group(1), m.group(2), sc.group(1) if sc else None))
+        assert adds and sorted(a for a in adds) == sorted(rans), (f, [a for a in adds if a not in rans], [r for r in rans if r not in adds])
+        key = lambda x: [(g, n) for g, n, _ in x]
+        for g in {a[0] for a in adds}:
+            assert [n for gg, n, _ in adds if gg == g] == [n for gg, n, _ in rans if gg == g], (f, g, "order")
+
 def walk_judge_cut_run():
     """a client that ended early (memory limit) gives no verdict, neither 14 deaths nor a pass (FR-DormantCoast dc-top-1, 2026-12-25)"""
     import json, subprocess, sys, tempfile
@@ -175,7 +317,7 @@ def walk_judge_cut_run():
     assert "WALK-CHECK OK died=0 of 2" in run(tp(1800, 0, 180) + tp(2000, 0, 180) + tp(2200, 900, 180))
     assert "WALK-CHECK INCONCLUSIVE died=0 of 2 not_run=1" in run(tp(1800, 0, 180) + tp(2000, 0, 180))
     assert "WALK-CHECK FAIL died=1 of 2" in run(tp(1800, 0, 180) + tp(2000, 0, -400) + tp(2200, 900, 180))
-CASES = [("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+CASES = [("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),

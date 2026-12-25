@@ -1,0 +1,27 @@
+# multi_legs.sh - shell helpers for grouped editor legs (sourced by convert_map.sh and rebake.sh).  See multi_legs.py.
+#   MAPPORT_MULTI_LEGS=1 or a list "G1,G2,R1": the groups that run as one editor start (default: none).
+#   ml_on G1                       0 when the group is switched on
+#   ml_open G1 PLAN                start a plan (the file is emptied)
+#   VAR=val ml_add NAME script.py LOG [@status=F] [@stop=FILE::REGEX] [@runif=FILE::REGEX]
+#                                  add a leg: its environment is every MAPPORT_* value set when the line runs (as run_editor.sh passes it)
+#   ml_run G1 PLAN LOG             run the plan in one editor start (the report goes to stdout)
+#   ml_ran G1 NAME                 0 when the group ran that leg (or its run rule skipped it): the old launch line is then not run
+# The old launch lines stay in the scripts, each behind "ml_ran G NAME ||": a group that is off, a leg the group did not reach, or a
+# group the editor killed leaves them to run as before.  The shell's own greps after the leg stay exactly where they were.
+ML_PLAN_G1=""
+ml_on() { case ",${MAPPORT_MULTI_LEGS:-}," in ,1,|*",$1,"*) return 0;; esac; return 1; }
+ml_open() { ML_CUR="$1"; eval "ML_PLAN_$1=\"\$2\""; : > "$2"; rm -f "$2.result"; }
+ml_add() {
+  local name="$1" script="$2" log="$3"; shift 3
+  local plan; eval "plan=\${ML_PLAN_$ML_CUR}"
+  local envs=() v
+  while IFS= read -r v; do envs+=("$v"); done < <(env | grep '^MAPPORT_' | grep -v '^MAPPORT_MULTI_PLAN=')
+  python3 "$W/multi_legs.py" add "$plan" "$name" "$script" "@log=$log" "$@" "${envs[@]}"
+}
+ml_run() {
+  local g="$1" plan="$2" log="$3"
+  echo "  one editor start for group $g: $(python3 -c 'import json,sys; print(" ".join(json.loads(l)["name"] for l in open(sys.argv[1]) if l.strip()))' "$plan")"
+  MAPPORT_DOCKER_NAME="${MAPPORT_DOCKER_NAME:-ut4-mapport}" bash "$W/run_editor_multi.sh" "$plan" "$log" | sed 's/^/  /'
+  return 0
+}
+ml_ran() { local plan; eval "plan=\${ML_PLAN_$1:-}"; [ -n "$plan" ] && [ -f "$plan.result" ] && python3 "$W/multi_legs.py" ran "$plan" "$2"; }
