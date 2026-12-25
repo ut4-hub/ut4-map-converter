@@ -58,9 +58,14 @@ nice bash "$CLONE/build_from_mapsrc.sh" "$SRC" --engine "$MAPPORT_UE" --bundle "
 sec=$(( $(date +%s) - t0 ))
 starts=$(grep -cE '^rc=[0-9]+ log=' "$OUT/$A.build.log")
 echo "PROOF-BUILD $A rc=$rc sec=$sec editor_starts=$starts steps=$STEPS multi_legs=${MAPPORT_MULTI_LEGS:-off}"
-# put the shared folders back, then compare the rest of the tree
+# The shared folders are put back only on request (SHARED_PUTBACK=1): on a host where other builds run they write there at the same
+# time, and putting an old copy back would undo THEIR files.  Default: name what changed; the snapshot stays in $SNAP.
+if [ "${SHARED_PUTBACK:-0}" != 1 ]; then
+  for d in MatFix CollFix; do [ -d "$R/$d" ] && diff -rq "$SNAP/$d" "$R/$d" | sed 's/^/PROOF-SHARED /'; done | head -40
+fi
 chg=0
 for d in MatFix CollFix; do
+  [ "${SHARED_PUTBACK:-0}" = 1 ] || break
   [ -d "$R/$d" ] || continue
   for f in "$R/$d"/*; do [ -f "$f" ] || continue; k="$SNAP/$d/$(basename "$f")"
     if [ ! -f "$k" ]; then rm -f "$f"; chg=$((chg+1)); elif ! cmp -s "$k" "$f"; then cp -p "$k" "$f"; chg=$((chg+1)); fi; done
