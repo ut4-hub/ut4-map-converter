@@ -356,6 +356,29 @@ there are alerts; the current alert lines),
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
+- **Flag Run scoring (worktree `scoring`; opened 03:55Z 2026-12-25; IN PROGRESS - this bullet is updated after each finding).**
+  Defect: bots never capture on converted FR maps (tester: FR-andAction, FR-Chopse, FR-BrokenStreet 0 captures; stock FR-Fort 3).
+  **Finding 1 (objectives, from files, 03:50Z; OBSERVED).** `fix_blitz_bases.py` (convert leg 6) first destroys the
+  UTBlitzFlagSpawner_C / UTBlitzDeliveryPoint_C that `import_gameplay.py` restored at the source transform ("removed stale blitz
+  actor"), then looks the transform up in `<Map>-actors.json` by actor NAME (`_dump_transform("BlitzFlagSpawner")`). Where the
+  author's actor is of class UTBlitzFlagSpawner_C but NAMED `UTRedFlagBase_N` / `UTBlueFlagBase_N` (class is only in
+  `ClassPath`), the lookup misses and the leg places the objective at the hard-coded FR-Morbias coordinates
+  (0,9500,1500) / (0,-8400,512) ("audit fallback"). `faithful_restore.py` (later leg) matches cooked actors to live ones by
+  class + position <= 1.5 uu; the misplaced one does not match, so it imports the real one from T3D as well -> TWO spawners
+  and/or TWO delivery points in the built map (FR-andAction `_faithful.txt`: `t3d actors=8 by_class={... 'UTBlitzDeliveryPoint_C':
+  1, 'UTBlitzFlagSpawner_C': 1 ...}`; `_snap.txt`: `floor-snap UTBlitzFlagSpawner_C (UTRedFlagBase) Z 1500 -> 2952`).
+  **Table (status files + mapsrc `map.json`, both hosts; every source has exactly 1 spawner + 1 delivery point except FR-CYA,
+  whose author placed 2 delivery points; no source has a UTRedFlagBase/UTBlueFlagBase/UTCTFFlagBase CLASS):**
+  fallback on BOTH (22; built 2 spawners + 2 delivery points): 8-Ball-v02, AlphainSpain, Basilica-v2, Blackstone-UC,
+  Blackstone-stock, CanyonWIP4, Canyon_MMT, Cheops, Cheops-v01, Crescendo, D-Day-v3 (latest class census shows 1+1: verify),
+  Diesel, District-CUP, District-v5, Downtown-v01, EternalCave-V5, FaceClassic-v04, Fallen-v13, Fallen-v14, Flux_UT4 (no pak
+  yet), Foundry-WIP6 (no pak yet), andAction. Fallback on the SPAWNER only (2; built 2 spawners + 1 delivery): Avast, City.
+  No fallback, 1+1 built, at the source transform (26 on node3 + Fortress-V5, FudgeFactory on node2): Aquarium, Ashes01,
+  Aycombohon, BrokenStreet, CWLv9d, CYA (2 delivery = as authored), CastleRush, CastleTest03, CaveAssault, CelticCavesV14,
+  Ceres, Chill_V2, ChocolateFactory, Chopse, ChurchAttackA3, Cliffhanger, Coastal, Decimatus-Beta005W, Diofra, DormantCoast,
+  Double_Loh_Heaven, Emberstorm, FFwip7, Farage, Forever-Beta003, citadel. So FR-Chopse and FR-BrokenStreet do NOT have the
+  fallback/duplicate (the tester's note was wrong for those two); their causes are separate (below, open).
+  Open: which pair the game uses (game source), client proof on FR-andAction, BrokenStreet spawn, Chopse contact, fix, gate.
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
   whose class name contains PlayerStart/Pickup/Weapon/Ammo/Health/Armor/Powerup/FlagBase/FlagSpawner, minus 120
