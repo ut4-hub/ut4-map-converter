@@ -19,7 +19,7 @@
 # BATCH HOST, default <FINISH_BD>/mapsrc-out/<Map>).  Any MAPPORT_* variable set by the caller reaches the legs.
 # RECONVERT_MODE=repair: NO convert and NO bake.  The existing converted and lit level (this host's Content tree) gets its
 # kill height (auto_killz.py) and volume bodies (rebake.sh step "volumes"), then nav, checks, closure, cook, pak and the
-# same post-build steps.  The built lighting must stay byte-identical (else FAILED); "LIGHTING KEPT OK" stands in the
+# same post-build steps.  The built lighting must stay the same data (builtdata_same.py: identical behind the package header, else FAILED); "LIGHTING KEPT OK" stands in the
 # status, with the FAIL lines the last full build's lights / prep / bake steps left there.
 # Log: $MAPPORT_WORK/batch59/logs/<Map>.log (the build), <Map>.reconvert.log (this script); a remote host copies both
 # to the batch host's batch59/logs/.
@@ -59,17 +59,16 @@ if [ $REMOTE = 1 ] && rsh "[ -f $BD/work-mapport/ready/'$M'.json ]"; then rcopy 
 say "backup in $BK: $(ls $BK | tr '\n' ' ')"
 rm -f $ST          # a convert that fails must not be judged by the previous build's status (rebake.sh only truncates it when it starts)
 repair() {          # RECONVERT_MODE=repair, see the head
-  local w=$MAPPORT_WORK u=$MAPPORT_CONTENT/RecoveredMaps/$M.umap bd=$MAPPORT_CONTENT/RecoveredMaps/${M}_BuiltData.uasset h1 h2
+  local w=$MAPPORT_WORK u=$MAPPORT_CONTENT/RecoveredMaps/$M.umap bd=$MAPPORT_CONTENT/RecoveredMaps/${M}_BuiltData.uasset h1
   [ -s "$u" ] && [ -s "$bd" ] && [ -s "$w/$M-actors.json" ] || { echo "REPAIR FAILED: level, built lighting or actor dump missing on this host"; return 21; }
-  h1=$(sha256sum < "$bd")
   rm -f "$w/${M}_killz.txt"
   MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS="$w/${M}_killz.txt" bash "$w/run_editor.sh" "$w/auto_killz.py" "$w/${M}_killz.log" > /dev/null
   grep -a "^KILLZ-CHECK\|^walkable refs\|^map saved" "$w/${M}_killz.txt"
   grep -aq "^KILLZ-CHECK OK" "$w/${M}_killz.txt" && grep -aq "^map saved ok=True" "$w/${M}_killz.txt" || { echo "REPAIR FAILED: kill height leg"; return 22; }
   MAPPORT_ALLOW_NOBAKE=1 MAPPORT_REBAKE_STEPS=volumes,nav,closure,cook,pak bash "$w/rebake.sh" "$M" Linux || return 23
-  h2=$(sha256sum < "$bd"); [ "$h1" = "$h2" ] || { echo "REPAIR FAILED: the built lighting changed"; return 24; }
+  h1=$(python3 "$w/builtdata_same.py" "$BK/${M}_BuiltData.uasset" "$bd") || { echo "REPAIR FAILED: the built lighting changed: $h1"; return 24; }
   rm -f "$w/${M}_needsbake"
-  { echo "=== repair without a bake (kill height, volume bodies)"; echo "  LIGHTING KEPT OK"; grep -a "KILLZ-CHECK" "$w/${M}_killz.txt"
+  { echo "=== repair without a bake (kill height, volume bodies)"; echo "  LIGHTING KEPT OK"; echo "  $h1"; grep -a "KILLZ-CHECK" "$w/${M}_killz.txt"
     [ ! -s "$BK/${M}_rebake.status" ] || grep -aE "^ *(PREP|BAKE|LIGHT|ACTOR|T3D-IMPORT|OVERRIDE)[A-Z-]* FAIL|^ *PREP-CHECK FAIL" "$BK/${M}_rebake.status" | grep -v "stale built data"; } >> "$ST"
 }
 if [ "${RECONVERT_MODE:-full}" = repair ]; then repair > $B/logs/$M.log 2>&1; rc=$?
