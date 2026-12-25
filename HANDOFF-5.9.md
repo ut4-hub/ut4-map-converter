@@ -522,7 +522,12 @@ BrokenStreet, Face2 CTF decision).
   player fall out, get stuck for good or bypass the objective / locked start (a worker judges that, files `verify59-n3/volrisk/`);
   everything else is rebuilt once, merged with the other repairs, Blitz first.
 - **FR-CelticCavesV14 released**: delivery point, flag pickup and leaving the room tested with a pawn; 540 s match on node2 complete, no
-  capture (locked-door bot class). **FR-D-Day-v3**: match on node2 OK, 1 capture; drops at n528, n529, ammo (3300,-50) open.
+  capture; attacking bots stay near their start. A second match with `set BP_TeamDoor_C bIsLocked False` every 600 frames gave the same
+  result, but nothing in the log shows that the command took effect: the locked start door as the cause is NOT proven. **FR-D-Day-v3**: match on node2 OK, 1 capture; drops at n528, n529, ammo (3300,-50) open.
+- **FR-Aquarium door deaths (f5-aqw6):** `UTDmgType_FallingCrush` 999, the damage type used by the stock `BP_TeamDoor` `Box_Crush`. Team 0
+  pawns (the room's own team) died 4 of 4 when teleported into door 4; a team 0 pawn walking out through it kept 100 health. Walking in
+  stopped at the door (y 2607), unharmed. Held as ordered (own team died); the main session decides. Never teleport a pawn into a door.
+- **FR-Ashes01 rebuilt (4c607efca181):** pawns stand at all 4 lost pieces (c5e-ash2, from floor + 110), volumes 73, dead 0.
 - **Drop heights:** the pawn's CENTRE goes to the given z. A point at the floor's own z puts it halfway through the floor and it falls:
   no verdict (Ashes01 c5e-ash at z 1500). Use floor + 110 or more.
 

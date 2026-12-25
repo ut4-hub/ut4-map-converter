@@ -14,7 +14,7 @@ Exit 0 / 1 / 3.  Classes whose shape has no effect in the game are left out (IGN
 """
 import collections, re, sys
 IGNORE = re.compile(r"^(Brush|ABrush|LightmassImportanceVolume|LightmassCharacterIndirectDetailVolume|NavMeshBoundsVolume|"
-                    r"PrecomputedVisibility\w*|PostProcessVolume|AudioVolume|CullDistanceVolume|LevelStreamingVolume|NavModifierVolume|"
+                    r"PrecomputedVisibility\w*|\w*PostProcess\w*|AudioVolume|CullDistanceVolume|LevelStreamingVolume|NavModifierVolume|"
                     r"VolumetricLightmapDensityVolume|DefaultPhysicsVolume|GroupActor|LevelBounds)$")
 ROW = re.compile(r"\d+\) BrushComponent \S*?PersistentLevel\.([^.\s]+)\.\S*?BrushBodySetup = (\S*)")
 def cls(actor):
