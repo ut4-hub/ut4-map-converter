@@ -122,6 +122,7 @@ for rec in "$STAGE"/records/*/*.json; do
     info=$(python3 "$LIB" prepare "$tmp" "$rec" "$prep" --config "$CFG" ${DIGEST:+--digest "$DIGEST"} 2>&1) || { say "REFUSE mapsrc $MAP: $info"; n_ref=$((n_ref+1)); rm -rf "$tmp"; continue; }
     how=$(python3 "$LIB" compare "$tmp" "$RCLONE/$RPATH/mapsrc")
     old=$(st_get "path:$MAP"); mv=""; [ -n "$old" ] && [ "$old" != "$RREPO|$RPATH" ] && mv=" (moves from $old)"
+    wast=$(st_get "mapsrc:$MAP"); [ -n "$wast" ] && [ "$wast" != "$key" ] && mv="$mv (replaces the text published as ${wast:0:12})"
     say "${P}mapsrc $MAP -> $RREPO:$RBRANCH $RPATH/mapsrc $info [$how]$mv"
     if [ "$how" = unchanged ]; then n_same=$((n_same+1)); else n_src=$((n_src+1)); fi
     if [ $DRY = 0 ]; then
