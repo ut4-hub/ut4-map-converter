@@ -1035,6 +1035,86 @@ there are alerts; the current alert lines),
   unhandled BP actors were not looked at (its bots never left the bases for the nav reason alone).
   Client-side tools: node2 `verify59/scoring/tools/` (frx.sh, carrier.py, goals.py, navgraph.py, navreach.py,
   score_digest.py), runs `verify59/scoring/fr/`. Host-side: `work-mapport/takeover/scoring/` on both hosts.
+  **SUCCESSOR STATE (worktree `scoring2`, branch `agent/scoring2`; updated 06:20Z 2026-12-25; supersedes "HAND-OVER STATE" above where they differ).**
+  Host dirs: node3 `work-mapport/takeover/scoring2/` (jobs, lists, navpass/), `/mnt/nvme/ut4/mapport/verify59-n3/scoring/`
+  (client work on node3's GPU: `gate/`, `paks/`, `score/<run>/`, `drycheck/`); node2 `work-mapport/takeover/scoring2/`.
+  *rebake.sh nav change: PROVEN and INSTALLED (operator, 05:51:33Z, `nav_probe.py rebake.sh` @ 4ae640f, both hosts; that
+  rebake.sh has no dec4a23).* FR-Chopse proof (node2, step list `closure,cook,pak`, NAV=0): `NAV-CHECK FAIL ... on_nav=0/20`,
+  `NAV: ticking-editor nav build (the saved map has no usable nav tiles)`, `NAV OK`, `NAV-CHECK OK on_nav=20/20`, .umap
+  7,702,260 -> 8,096,097, pak 960e7a8efbb0 -> d84bb7c095b9, rc=0. Gate on node3's GPU (05:51Z, overlaps 0):
+  `SCORE-CHECK OK captures=1 ... path_goals=80 of 128, lost=1` (before: FAIL no route, 0 of 138, Lost 136).
+  **OPEN FINDING (not chased): FR-Chopse's bot match makes the client grow to the 12 GB container cap** - OOM-killed at
+  game second ~220 of 240 (kernel: anon-rss 9.2 GB), while FR-andAction's match on the same harness goes 1.8 -> 2.9 GB.
+  The gate now reports a killed client distinctly (below). Whether node2's uncapped runs grew the same was not measured.
+  *Census (nav_probe.py; a host's line counts ONLY for maps built on that host - the probe reads that host's .umap; builder =
+  node3 `batch59/claims/<Map>/owner`, "built on picknode-02" or a `wN` label = node3):*
+  node3-built, FAIL (19): 8-Ball-v02, Avast, Basilica-v2, CastleRush, CastleTest03, CelticCavesV14, Ceres, Cheops,
+  ChocolateFactory, ChurchAttackA3, Coastal, D-Day-v3, District-CUP, FaceClassic-v04 (ready); CTF-EyeofRa58, FR-Fort5 (ready,
+  plain-stem found-source maps: NOT in the pass, see checker below); CaveAssault, Foundry-WIP6, Gardens02 (pending); plus
+  FR-Blackstone-stock (record `failed`, no pak: left out). node3-built, OK (17): andAction (repaired), Ashes01, BrokenStreet,
+  AlphainSpain, Aquarium, Aycombohon, Blackstone, Blackstone-UC, CanyonWIP4, Canyon_MMT, Chill_V2, CTF-Castle, DM-EKPlayground,
+  DM-GD57_Korbin, DM-Mik14b, DM-OrbitalDebris (+ FR-Chopse's stale node3 copy reads OK: ignore). Not probed on node3:
+  Downtown-v02, Flux_UT4, Heist+ (no pak / failed builds).
+  node2-built (census 05:46-06:14Z): **29 of 29 FAIL** - Face2 (CTF), CWLv9d, CYA, Cheops-v01, City, Cliffhanger, Crescendo,
+  Decimatus-Beta005W, Diesel, Diofra, District-v5, DormantCoast, Double_Loh_Heaven, Downtown-v01, Emberstorm, EternalCave-V5,
+  FFwip7, Fallen-v13, Fallen-v14, Farage, Forever-Beta003, Fortress-V5, FudgeFactory, Garden, Gardens01, Gardens03, Grim,
+  H21-Alpha0007W, citadel; OK only FR-Chopse (the proof build in node2's tree; its pak was never pushed, the published one is
+  dead). Not probed: FR-HighRoad-UC (no pak yet). node3's lines for node2-built maps disagree in 12 cases (e.g. Cheops-v01,
+  CYA, Diesel OK there): they judge stale copies.
+  *Nav-last pass (`tools/batch59/job_navlast_pass.sh`, 9b4d913 + the fd-9 fix; one rerun-slot job per host):* list file
+  `<Map> [census md5]`; per map backup (pak, record, rebake/nav status, .umap, BuiltData -> `takeover/scoring2/navpass/backup/`),
+  `FINISH_NAV=1 finish_map2.sh | finish_map_remote.sh <Map> nav,closure,cook,pak` (origin/mapsrc/plain stem from the map's
+  record), result line in `takeover/scoring2/navpass/navpass.tsv` (REPAIRED | NAVFAIL | FAILED rc=N | SKIP-OK | SKIP why); a
+  map whose .umap changed since the census is probed first; `done/<Map>` makes two slots share one list; stop file
+  `navpass/NAVPASS_STOP`; `NAVPASS_DRY=1` lists. Each repaired map goes pending + check queue (normal path), holds untouched.
+  node3: `navlast_node3.list` (17 maps) queued by the operator in `takeover/rerun2.queue` 06:0xZ; node2: `navlast_node2.list`
+  (29 maps, Chopse without md5 = unconditional) handed to the operator 06:16Z. Estimate 5-6 min/map (cook median 143 s on
+  node2, 104-382 s on node3): node3 ~1.7 h in one slot, node2 ~2.5-3 h.
+  *Objective leg (12ba6d8 + 81b95c1; NOT installed):* first editor run = the predecessor's `job_objfix.sh FR-andAction`
+  (05:48-05:53Z, node3): kept UTRedFlagBase_4 / UTBlueFlagBase_5 at the source transform, removed the pair at (0,9500,2954) /
+  (0,-8400,2954), `OBJECTIVE-CHECK OK spawner=1 delivery=1 from=source`, pak c58695005f50. Client (node3 GPU, overlaps 0):
+  `SCORE-CHECK OK captures=2 kills=35 path_goals=95 of 138`; world census 1 UTBlitzFlagSpawner_C (UTRedFlagBase_0) + 1
+  UTBlitzDeliveryPoint_C (UTBlueFlagBase_0) + 1 UTRedBlitzFlag_C, game state `FlagSpawner`/`DeliveryPoint` = those two.
+  **Who lifts the real actors' Z: `snap_gameplay_actors.py` (convert step 13.5)** - a base "below" the nav-mesh floor at its
+  XY is raised to floor + 2 ("floor-snap ... was buried below floor", +9..+28 uu on 20+ maps: the nav surface sits above the
+  real floor). Consequence found on FR-Aquarium (a "no fallback" map) and FR-City: faithful_restore no longer finds the
+  lifted actor within 1.5 uu and imports the author's actor AGAIN -> two delivery points at the same XY (exact Z + lifted Z).
+  So duplicates are not only the 24 fallback maps: every map with a floor-snap line for an objective is a candidate.
+  81b95c1: a live objective within 1.5 uu XY and 64 uu Z of a source one is the source's (kept, never replaced; the exact one
+  wins, a second one at the same place is removed); `MAPPORT_OBJECTIVES_CHECK=1` = read-only verdict; rebake.sh repeats it
+  before closure/cook (`OBJECTIVE-CHECK OK|FAIL`, only for dumps with Blitz objectives and only with a leg that knows the
+  mode; `MAPPORT_OBJECTIVE_CHECK=0` off). A source with 2 delivery points (FR-CYA) stays as authored and says so in the OK
+  line - the coordinator's "exactly one" would need a decision which one to drop. Read-only proof (node3 slot 1,
+  `takeover/scoring2/objcheck.log`, .umap md5 unchanged in all): andAction OK 1+1; Aquarium FAIL (second delivery point,
+  above); 8-Ball-v02 FAIL (real pair kept with "Z +12.0 (floor snap)", fallback pair would go); Avast: see the log.
+  NOT proven: a WRITING run of 81b95c1 (the andAction rebuild used 12ba6d8), the rebake.sh hunk in a real rebake.
+  Install set when proven: `blitz_objectives.py fix_blitz_bases.py rebake.sh` (module first; rebake.sh then also carries
+  dec4a23). Repair of a built map = the leg alone, then `nav,closure,cook,pak` (form: `takeover/scoring/job_objfix.sh`).
+  Not done: the snap leg's false "buried" (should trace real collision, or skip a base that already stands on collision);
+  `gates/blitz_gates_editor.py` G1/G2 by name; on a CTF map the blitz gates print G1/G2/G3 FAIL (no Blitz actors: noise).
+  *Gate (`batch59_score_check.sh` + `score_digest.py`, 7912a91 + later):* `SCORE_DOCKER_ARGS` (caps), `SCORE_GATE_WAIT_S`
+  (bounded wait for a free GPU), a client killed mid-match (rc 137) -> `SCORE-CHECK NA client killed ...` (exit 4) unless the
+  digest was already OK (`killed=yes`), "did not run" is NA too; diagnostic fields `spawners= deliveries= bases= flags=
+  gs_spawner= gs_delivery= last_game_s=`. Use absolute paths for the pak and out dir (docker volumes).
+  *Checker (`batch59_check.sh`; NOT installed):* (1) pak name, origin and mapsrc dir from the map's record (found-source maps
+  pack as `<Map>-LinuxNoEditor.pak`, origin upgrade-5.8 / mapsrc-src). Dry check of FR-Fort5 (node3
+  `verify59-n3/scoring/drycheck/`, harness `drycheck.sh <Map> <script dir>`: scratch build dir, record call echoed): fetched,
+  loaded, PASS, missing 0, dark 0.03/0.01, **unbuilt=1091 -> the loop would write `failed`**. The found-source maps' ready
+  records were NOT made by the loop (no results row on either host; record has `lighting_note` "author lighting; 45 lights /
+  1091 primitives unbuilt on 5.9"): they need a reviewed acceptance of author lighting before they may go through the loop.
+  (2) bot match after a passed check: `batch59_score_decide.sh` (score_wanted / score_retry / score_decide;
+  `bash test_score_decide.sh`, 25 cases), `SCORECHECK=1|0|all`, FAIL or no verdict holds unless `claims/<Map>/acceptscore`,
+  one retry on NA or FAIL-under-overlap, note "bot match OK (...)" in the ready note, results column 13, output in
+  `<Map>/score/` + `score.line`; `IDLE_PREF=1`: a loop whose host runs another UT client container waits 20-40 s before it
+  claims. `tools/batch59/test_check_claims.sh` counts the label in column 12 now (CLAIM TEST OK with the new script).
+  Install set: `batch59_check.sh batch59_score_check.sh batch59_score_decide.sh score_digest.py` into each loop's dir.
+  *Face II (CTF-Face2-UT99_metal-4):* source and built map both hold exactly 1 `UTRedFlagBase_C` + 1 `UTBlueFlagBase_C` (stock
+  CTF bases, spawned by import_gameplay as RESTORED_UTRedFlagBase_2 / RESTORED_UTBlueFlagBase_2; snap lifted blue 520 -> 536);
+  `fix_blitz_bases.py` did not run (correct). 7 `Generic_Lift` failed in import_gameplay (`Accessed None ... property Mesh`)
+  but Generic_Lift3..7 are in the built .umap (restored by a later leg; client behaviour not looked at). Nav probe on node2:
+  FAIL on_nav=0/38. Nav-last queued at the END of node2 `rerun.queue` 05:59Z (`takeover/scoring2/face2.list` through the
+  pass job; result in `takeover/scoring2/navpass/navpass.tsv`); then the CTF gate on node3's GPU (stock CTF-TitanPass: 3
+  captures, 33 kills). The operator writes the `accepthard` claim after a capture is shown - not this agent.
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
   whose class name contains PlayerStart/Pickup/Weapon/Ammo/Health/Armor/Powerup/FlagBase/FlagSpawner, minus 120
