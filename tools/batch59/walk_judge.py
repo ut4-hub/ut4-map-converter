@@ -12,10 +12,13 @@ def lost_line(f):
     return bool(a) and a == b
 POSE = [(f, l) for f, l in POSE if not ("NO-UTCharacter" in l and (lost_line(f) or "move=MOVE_" in l))]      # or its movement component is still listed
 secs = ["\n".join(l for f, l in POSE if F[i] <= f < F[i + 1]) if i + 1 < len(F) else "" for i in range(len(spec))]
-died = 0
+died = cut = 0
+seen = len(F) - 1              # fewer teleports than entries: the client ended early (memory limit, crash) - no verdict for the rest
 for i, e in enumerate(spec):
     b = secs[i] if i < len(secs) else ""; L = [l for l in b.split("\n") if "pose=" in l]
     bad = len(L) < 2 or any("NO-UTCharacter" in l or re.search(r"=-\d", l.split(" move=")[0].split("health=")[-1]) for l in L)
+    if i >= seen or (i == seen - 1 and seen < len(spec) and len(L) < 2):
+        cut += e["t"] != "warm"; print("NORUN %-5s %-22s from %s: the run ended before this step" % (e["t"], e.get("l", ""), e["p"])); continue
     at = [re.search(r"pose=\(([^)]*)\)", l).group(1) for l in L if "NO-UTC" not in l]
     fell = e["t"] in ("drop", "walk") and at and float(at[-1].split()[2]) < e["p"][2] - 300      # a missing floor above another one, or a dead volume at an edge: the pawn survives lower down
     if e["t"] == "drop" and at:                       # somewhere else: it died and came back at a player start
@@ -25,4 +28,4 @@ for i, e in enumerate(spec):
     if base: bad = False
     if e["t"] != "warm": died += bool(bad or fell)
     print("%s %-5s %-22s from %s last alive at %s" % ("BASE " if base else "DIED " if bad else "FELL " if fell else "alive", e["t"], e.get("l", ""), e["p"], at[-1] if at else "-"))
-print("WALK-CHECK %s died=%d of %d" % ("FAIL" if died else "OK", died, sum(e["t"] != "warm" for e in spec)))
+print("WALK-CHECK %s died=%d of %d%s" % ("FAIL" if died else "INCONCLUSIVE" if cut else "OK", died, sum(e["t"] != "warm" for e in spec), " not_run=%d" % cut if cut else ""))
