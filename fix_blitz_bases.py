@@ -59,21 +59,23 @@ for a in list(eas.get_all_level_actors()):
     if kind:
         i = a.get_path_name(); by_id[i] = a
         live.append({"id": i, "kind": kind, "loc": vec(a)})
+GENERIC_GONE = []
 for kind, a in generic.items():
     if not truth[kind]:
         l, r = vec(a), a.get_actor_rotation()
         truth[kind].append({"name": a.get_actor_label(), "class": a.get_class().get_name(), "loc": l,
                             "rot": (r.pitch, r.yaw, r.roll), "team": None})
         m("source has no %s: transform from the generic base %s" % (kind, a.get_actor_label()))
-        if not DRY: eas.destroy_actor(a)
+        if not DRY: eas.destroy_actor(a); GENERIC_GONE.append(kind)
 
+CHANGED = GENERIC_GONE      # what this run altered in the level; an untouched level is not saved again (FR-Coastal 2026-12-25)
 PROTO = {"spawner": "/Game/RestrictedAssets/Proto/UT3_Pickups/Flag/UTBlitzFlagSpawner",
          "delivery": "/Game/RestrictedAssets/Proto/UT3_Pickups/Flag/UTBlitzDeliveryPoint"}
 def set_team(act, kind, t):
     team = t["team"] if t["team"] is not None else bo.DEFAULT_TEAM[kind]
     try:
         if act.get_editor_property("team_num") != team:
-            if not DRY: act.set_editor_property("team_num", team)
+            if not DRY: act.set_editor_property("team_num", team); CHANGED.append("team")
             m("  team_num -> %d on %s" % (team, act.get_actor_label()))
     except Exception as ex:
         m("  team_num %r" % (ex,))
@@ -92,7 +94,7 @@ else:
     for i in remove:
         a = by_id[i]; l = vec(a)
         m(("would remove" if DRY else "removed") + " %s %s at (%.1f,%.1f,%.1f): not a source position" % (a.get_class().get_name(), a.get_actor_label(), l[0], l[1], l[2]))
-        if not DRY: eas.destroy_actor(a)
+        if not DRY: eas.destroy_actor(a); CHANGED.append("removed")
     for kind, t in spawn:
         cls = ue.assets.load_blueprint_class(PROTO[kind])
         if cls is None:
@@ -100,7 +102,7 @@ else:
         if DRY:
             m("would place %s %s at (%.1f,%.1f,%.1f)" % (kind, t["name"], t["loc"][0], t["loc"][1], t["loc"][2])); continue
         act = eas.spawn_actor_from_class(cls, unreal.Vector(*t["loc"]), unreal.Rotator(roll=t["rot"][2], pitch=t["rot"][0], yaw=t["rot"][1]))
-        act.set_actor_label("RESTORED_" + t["name"])
+        act.set_actor_label("RESTORED_" + t["name"]); CHANGED.append("placed")
         m("placed %s %s at (%.1f,%.1f,%.1f) team=%d" % (kind, act.get_actor_label(), t["loc"][0], t["loc"][1], t["loc"][2], set_team(act, kind, t)))
     n = {"spawner": 0, "delivery": 0}
     for a in eas.get_all_level_actors():
@@ -112,7 +114,8 @@ else:
     else:
         ok, why = bo.verdict(truth, n) if not DRY else (True, "DRYRUN " + why0)
     if ok:
-        if not DRY: m("save_map ok=%s" % ue.save_map(world, PKG))
+        if not DRY and CHANGED: m("save_map ok=%s" % ue.save_map(world, PKG))
+        elif not DRY: m("nothing changed: level not saved")
         m("OBJECTIVE-CHECK OK " + why)
         m("done")
     else:
