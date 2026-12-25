@@ -240,13 +240,20 @@ for e in d:
 print(" ".join(sorted(out)))
 PYEOF2
 )
+# The class dumps are the input of restore_bp_actors.py (step 12.9), which builds these actors from the dump +
+# class templates: from the pak here when one is present, from the mapsrc bundle otherwise (mapsrc.py restore
+# lays them into the same dir; the leg also reads <data>/mapsrc-out/<Map>/bundle/other).  The old stand-in leg
+# (one BlockAll StaticMeshActor per mesh template, pak only - it never ran in a mapsrc build) runs only with
+# MAPPORT_BPSTATIC_LEGACY=1; both together would build the meshes twice.
 if [ -n "$BPCLASSES" ] && [ -n "$PAK" ]; then
   echo "  candidate BP classes: $BPCLASSES"
   (cd $W/dumper && nix-shell -p dotnet-sdk_9 --run \
     "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release dumppkg '$PAKDIR' '$BPDUMP' $BPCLASSES") || true
+  if [ "${MAPPORT_BPSTATIC_LEGACY:-0}" = 1 ]; then
   MAPPORT_BPDUMP_DIR=$BPDUMP MAPPORT_STATUS=$W/${MAP}_bpstatic.txt \
     bash $W/run_editor.sh $W/reconstruct_bp_static.py $W/${MAP}_bpstatic.log
   grep -q "^done" $W/${MAP}_bpstatic.txt || echo "WARN: bp-static leg produced no done marker"
+  fi
 fi
 
   echo "=== [5/16] blitz starts (team IDs on PlayerStarts + DefaultGameMode=UTFlagRunGame)"
@@ -476,6 +483,19 @@ MAPPORT_FAITHFUL_LIGHTS=${MAPPORT_FAITHFUL_LIGHTS:-0} MAPPORT_FAITHFUL_T3D=$W/${
   MAPPORT_STATUS=$W/${MAP}_faithful.txt bash $W/run_editor.sh $W/faithful_restore.py $W/${MAP}_faithful.log
 grep -q "^done" $W/${MAP}_faithful.txt && grep "^summary" $W/${MAP}_faithful.txt \
   || echo "WARN: faithful_restore leg produced no done marker (map keeps the per-class reconstruction)"
+
+echo "=== [12.9] actors of map-local Blueprint classes (class templates + instance delta -> stock twin / parent / plain actor)"
+# faithful_restore cannot load a class that only exists cooked in the map's pak ("unresolved classes"); this leg
+# builds those actors (jump pad / door / shield variants as their stock class, bridges and props with every mesh
+# component at its source transform).  Its record <Map>-bpactors.json is what the audit census counts as built;
+# an actor it could not build stays "UNHANDLED actor class" (HARD: the checker holds the map).
+if [ "${MAPPORT_BPACTORS:-1}" = 1 ] && [ ! -f "$W/${MAP}_bpstatic.txt" ]; then
+  MAPPORT_BPCLASS_DIRS="$W/${MAP}-bpdump:$MAPPORT_DATA/mapsrc-out/$MAP/bundle/other" MAPPORT_STATUS=$W/${MAP}_bpactors.txt \
+    MAPPORT_BPACTORS_JSON=$W/${MAP}-bpactors.json MAPPORT_BPACTORS_T3D=$W/${MAP}-bpactors.t3d \
+    bash $W/run_editor.sh $W/restore_bp_actors.py $W/${MAP}_bpactors.log
+  grep -a "^BP-ACTOR" $W/${MAP}_bpactors.txt | cut -c1-300
+  grep -q "^done" $W/${MAP}_bpactors.txt || echo "WARN: restore_bp_actors leg produced no done marker (Blueprint actors of map-local classes are not in the map)"
+fi
 
 echo "=== [13/16] navmesh (bounds + ticking-editor build)"
 MAPPORT_STATUS=$W/${MAP}_navbounds.txt bash $W/run_editor.sh $W/build_navmesh.py $W/${MAP}_navbounds.log

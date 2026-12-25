@@ -77,6 +77,15 @@ if has lights; then
   grep -q "^done" "$W/${MAP}_faithful_lights.txt" || { say "FATAL: faithful_restore failed"; tail -5 "$W/${MAP}_faithful_lights.txt"; exit 4; }
   say "  $(grep '^summary' $W/${MAP}_faithful_lights.txt)"
   say "  $(grep -a '^T3D-IMPORT\|^ACTOR-CHECK' $W/${MAP}_faithful_lights.txt 2>/dev/null | cut -c1-400 | tr '\n' ' ')"
+  # actors of map-local Blueprint classes (the faithful leg's "unresolved classes"): built here for a map that was
+  # converted before restore_bp_actors existed; a map that has them already is left alone (the leg skips an actor
+  # whose label is in the map).  Before the relocation pass below, which repoints their /Game/Maps meshes too.
+  if [ -f "$W/restore_bp_actors.py" ] && [ "${MAPPORT_BPACTORS:-1}" = 1 ] && [ ! -f "$W/${MAP}_bpstatic.txt" ] && grep -q '^unresolved classes' "$W/${MAP}_faithful_lights.txt"; then
+    MAPPORT_BPCLASS_DIRS="$W/${MAP}-bpdump:$MAPPORT_DATA/mapsrc-out/$MAP/bundle/other" MAPPORT_STATUS=$W/${MAP}_bpactors.txt \
+      MAPPORT_BPACTORS_JSON=$W/${MAP}-bpactors.json MAPPORT_BPACTORS_T3D=$W/${MAP}-bpactors.t3d \
+      ed "$W/restore_bp_actors.py" "$W/${MAP}_bpactors.log"
+    say "  $(grep -a '^BP-ACTORS' $W/${MAP}_bpactors.txt 2>/dev/null | tail -1 | cut -c1-200)"
+  fi
   # The faithful restore re-applies the DUMPED properties, and with them the original /Game/Maps/<folder> paths the
   # early relocation leg had repointed (FR-8-Ball-v02: 30 packages relocated, 15 still missing in the client because
   # its spheres' OverrideMaterials came back).  Run the relocation's repoint pass again on the restored actors.
