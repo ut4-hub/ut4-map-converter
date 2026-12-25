@@ -61,6 +61,9 @@ def base_kind_of_class(cn):
     return None
 
 
+import xform_chain
+
+
 def _resolve(exports, ref):
     if not isinstance(ref, dict):
         return None
@@ -87,9 +90,15 @@ def objectives(exports):
         rc = _resolve(exports, props.get("RootComponent"))
         rp = (rc.get("Properties") if rc else None) or {}
         L = rp.get("RelativeLocation")
+        R = rp.get("RelativeRotation") or {}
+        ci = xform_chain.ref_index(props.get("RootComponent"), len(exports))
+        if ci is not None and xform_chain.ref_index(rp.get("AttachParent"), len(exports)) is not None:
+            # a root attached to ANOTHER actor's component (FR-U-Party: UTRedFlagBase_1 sits on House_0, its root has no RelativeLocation):
+            # the numbers are parent-space, the truth is the world transform up the attach chain
+            wl, wr, _ = xform_chain.world_of(exports, ci)
+            L = {"X": wl[0], "Y": wl[1], "Z": wl[2]}; R = {"Pitch": wr[0], "Yaw": wr[1], "Roll": wr[2]}
         if not isinstance(L, dict):
             continue                      # no transform in the dump: not usable as ground truth
-        R = rp.get("RelativeRotation") or {}
         team = props.get("TeamNum")
         out[kind].append({"name": str(e.get("Name", "")), "class": class_of(e),
                           "loc": (float(L.get("X", 0.0)), float(L.get("Y", 0.0)), float(L.get("Z", 0.0))),
