@@ -478,11 +478,20 @@ def main():
              "Landscape", "LandscapeProxy", "LandscapeStreamingProxy", "LandscapeGizmoActiveActor",
              "DefaultPhysicsVolume", "GameplayDebuggerPlayerManager", "AtmosphericFog",
              "UTPathNode", "NavigationData", "GroupActor"}
-    # physics volumes: reconstruct_volumes + volume_contain own these (walkable
-    # pool logic); restoring the raw brush as well would double the volume.
-    PHYS = {"UTWaterVolume", "UTPainVolume", "KillZVolume", "PainCausingVolume", "PhysicsVolume", "UTKillZVolume"}
-    if os.environ.get("MAPPORT_FAITHFUL_PHYSVOLS", "0") != "1":
+    # physics volumes: reconstruct_volumes + volume_contain own UTWaterVolume / UTPainVolume / KillZVolume (walkable
+    # pool logic); restoring the raw brush as well would double the volume.  PainCausingVolume, plain PhysicsVolume
+    # and UTKillZVolume are built by no other leg (FR-Cheops: 2 PainCausingVolumes in the source, none in the
+    # client), so they are imported here like every other brush volume: the author's brush from the hull, all
+    # dumped properties (DamagePerSec, DamageType, bPainCausing, TerminalVelocity, FluidFriction, Priority ...);
+    # their collision body comes from the volume-body rebuild that follows this leg (rebuild_volumes.py).
+    # MAPPORT_FAITHFUL_PHYSVOLS: 1 = import all six here, none = import none of the six (the rule before this one).
+    PHYS = {"UTWaterVolume", "UTPainVolume", "KillZVolume"}
+    PHYS_UNOWNED = {"PainCausingVolume", "PhysicsVolume", "UTKillZVolume"}
+    _pv = os.environ.get("MAPPORT_FAITHFUL_PHYSVOLS", "0")
+    if _pv != "1":
         NEVER |= PHYS
+    if _pv == "none":
+        NEVER |= PHYS_UNOWNED
     NEVER |= USER_SKIP
 
     world = ue.load_map(PKG)
