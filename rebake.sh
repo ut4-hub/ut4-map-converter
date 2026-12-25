@@ -150,6 +150,8 @@ if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
   [ -f "$W/rebuild_volumes.py" ] && MAPPORT_STATUS=$W/${MAP}_rebuildvols.txt ed "$W/rebuild_volumes.py" "$W/${MAP}_rebuildvols.log"
   VB="$(grep -a '^VOLUME-BODIES' "$W/${MAP}_rebuildvols.txt" 2>/dev/null | tail -1 | cut -c1-300)"
   say "  ${VB:-VOLUME-BODIES FAIL the leg did not finish (see $W/${MAP}_rebuildvols.log)}"
+  VP="$(grep -a '^VOLUME-PROPS-CHECK' "$W/${MAP}_rebuildvols.txt" 2>/dev/null | tail -1 | cut -c1-300)"
+  [ -n "$VP" ] && say "  $VP"                      # the author's gameplay properties of every volume (volume_props.py); FAIL holds the map
 fi
 
 if has prep; then

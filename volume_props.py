@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""volume_props.py - the author's gameplay properties of a volume, from the dump, and the comparison with what the rebuilt volume
+holds.  Pure Python; rebuild_volumes.py (editor) feeds it.  The property lists are what the dumps of the 111 built maps really
+hold (swept 2026-12-25 over every <Map>-actors.json on node3, 14-46 maps per class), not a guess:
+
+  UTPainVolume / PainCausingVolume  DamagePerSec bEntryPain DamageType PainInterval bWaterVolume FluidFriction Priority
+                                    TerminalVelocity bPhysicsOnContact BrakingDecelerationSwimming PawnEntryVelZScaling EntrySound
+  UTWaterVolume                     Priority bPhysicsOnContact WaterCurrentDirection WaterCurrentSpeed BrakingDecelerationSwimming
+                                    MaxRelativeSwimSpeed FluidFriction EntrySound ExitSound
+  PhysicsVolume / UTCustomPhysicsVolume  Priority bPhysicsOnContact CustomGravityScaling
+  KillZVolume                       Priority bPhysicsOnContact
+  UTGameVolume                      TeamIndex bIsTeamSafeVolume bIsDefenderBase bIsWarningZone bReportDefenseStatus bIsNoRallyZone
+                                    bPlayIncomingWarning bIsTeleportZone Priority RouteID bShowOnMinimap VolumeName
+(TeamIndex + bIsTeamSafeVolume = the team / spawn-protection flags of the UT classes.)
+Why: FR-ChocolateFactory's UTPainVolume_2 (75 damage/s, entry pain, 0.25 s) was rebuilt as a brush-fallback UTPainVolume by
+reconstruct_volumes.py, which copies DamagePerSec only (and 25 when it is absent), and the volume-body step never ran for that
+build: no body, no entry pain, no interval, no damage type.
+"""
+import re
+
+PROPS = {
+    "UTPainVolume": ["DamagePerSec", "bEntryPain", "DamageType", "PainInterval", "bWaterVolume", "FluidFriction", "Priority", "TerminalVelocity", "bPhysicsOnContact", "BrakingDecelerationSwimming", "PawnEntryVelZScaling"],
+    "UTWaterVolume": ["Priority", "bPhysicsOnContact", "WaterCurrentDirection", "WaterCurrentSpeed", "BrakingDecelerationSwimming", "MaxRelativeSwimSpeed", "FluidFriction"],
+    "PhysicsVolume": ["Priority", "bPhysicsOnContact"],
+    "UTCustomPhysicsVolume": ["Priority", "bPhysicsOnContact", "CustomGravityScaling"],
+    "KillZVolume": ["Priority", "bPhysicsOnContact"],
+    "UTGameVolume": ["TeamIndex", "bIsTeamSafeVolume", "bIsDefenderBase", "bIsWarningZone", "bReportDefenseStatus", "bIsNoRallyZone", "bPlayIncomingWarning", "bIsTeleportZone", "Priority", "RouteID", "bShowOnMinimap"],
+}
+PROPS["PainCausingVolume"] = PROPS["UTPainVolume"]
+PROPS["UTKillZVolume"] = PROPS["KillZVolume"]
+
+def py_names(key):
+    """UE python names for a C++ property: bEntryPain -> entry_pain; DamagePerSec -> damage_per_sec (then the C++ name itself)."""
+    k = key[1:] if re.match(r"^b[A-Z]", key) else key
+    snake = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", k).lower()
+    return [snake, key]
+
+def wanted(entry):
+    """{key: value} of the author's gameplay properties of one dump export of a volume (only what the dump holds: the dump lists the
+    non-default properties, so a missing key means 'class default')."""
+    keys = PROPS.get(entry.get("Type"), [])
+    p = entry.get("Properties") or {}
+    return {k: p[k] for k in keys if k in p}
+
+def norm(v):
+    """comparable form: float -> rounded, bool, enum 'EFoo::Bar' -> 'Bar', class ref -> its name, vector -> tuple"""
+    if isinstance(v, bool): return v
+    if isinstance(v, (int, float)): return round(float(v), 3)
+    if isinstance(v, str): return v.split("::")[-1]
+    if isinstance(v, dict):
+        if "ObjectName" in v:
+            m = re.search(r"'([^'.]+)'?\s*$", str(v["ObjectName"])) or re.search(r"([A-Za-z0-9_]+)'?$", str(v["ObjectName"]))
+            return m.group(1) if m else str(v["ObjectName"])
+        if "X" in v: return tuple(round(float(v.get(a, 0.0)), 3) for a in "XYZ" if a in v)
+    return v
+
+def compare(want, got):
+    """want: dump values; got: {key: current value} (a key missing from got = unreadable on this class).  -> (diff, unreadable) with
+    diff = [(key, want, got)] for values that differ"""
+    diff, unread = [], []
+    for k, w in want.items():
+        if k not in got: unread.append(k); continue
+        if norm(w) != norm(got[k]): diff.append((k, w, got[k]))
+    return diff, unread
+
+def verdict(volumes, with_want, props, differ_before, set_ok, still, unreadable):
+    """The one status line.  FAIL = a value that is still different after the set (or could not be set)."""
+    st = "FAIL" if still else "OK"
+    return ("VOLUME-PROPS-CHECK %s volumes=%d with_author_props=%d props=%d differ_before=%d set=%d still_different=%d unreadable=%d"
+            % (st, volumes, with_want, props, differ_before, set_ok, len(still), len(unreadable)))
