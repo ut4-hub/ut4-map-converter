@@ -4,7 +4,7 @@
   utcc_lib.py repo <Map> <Gametype> [--config utcc_repos.json]     print: key, repo, remote, branch, clone path, <Gametype>/<Map>
   utcc_lib.py table <index.tsv> [--config ...]                     maps / mapsrc bytes per repo (index.tsv of utcc_records.py)
 """
-import os, re, sys, json
+import os, re, sys, json, hashlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.path.join(HERE, "utcc_repos.json")
 SUFFIX = re.compile(r"^(?P<base>.+)__utcc(?P<id>\d+)$")
@@ -27,6 +27,30 @@ def pub_name(pak_map_name, utcc_id):
 
 def oci_tag(name, version=1):
     return re.sub(r"[^a-z0-9._-]+", "-", name.lower()) + "-v%d" % version
+
+def sha256_file(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
+    return h.hexdigest()
+
+def text_state(mapsrc):
+    """([newest mtime_ns, bytes, files], [(rel, size)]) of the mapsrc text, provenance.json left out (its export time
+    changes with every re-export)"""
+    fl = []
+    for rt, _d, fs in os.walk(mapsrc):
+        for f in fs:
+            p = os.path.join(rt, f); rel = os.path.relpath(p, mapsrc)
+            if rel != "provenance.json": fl.append((rel, os.path.getsize(p), os.stat(p).st_mtime_ns))
+    fl.sort()
+    return [max([t for _r, _n, t in fl] or [0]), sum(n for _r, n, _t in fl), len(fl)], [(r, n) for r, n, _t in fl]
+
+def text_sha(mapsrc, files=None):
+    """one sha256 over the mapsrc text (every file but provenance.json): the record's mapsrc_text_sha256"""
+    if files is None: files = text_state(mapsrc)[1]
+    h = hashlib.sha256()
+    for rel, _n in files: h.update(("%s %s\n" % (sha256_file(os.path.join(mapsrc, rel)), rel)).encode())
+    return h.hexdigest()
 
 def load_config(path=None):
     return json.load(open(path or os.environ.get("UTCC_REPOS_CONFIG") or CONFIG))
@@ -72,8 +96,8 @@ if __name__ == "__main__":
         H = L[0]; tot = {}
         for r in L[1:]:
             r = dict(zip(H, r)); d = repo_for(r["map"], r["gametype"], cfg)
-            t = tot.setdefault(d["repo"], [0, 0, 0]); t[0] += 1; t[1] += int(r.get("mapsrc_bytes") or 0); t[2] += int(r.get("mapsrc_git_bytes") or 0)
+            t = tot.setdefault(d["repo"], [0, 0, 0]); t[0] += 1; t[1] += int(r.get("mapsrc_bytes") or 0); t[2] += int(r.get("large_text_bytes") or 0)
         for k, (n, b, g) in sorted(tot.items()):
-            print("%-28s maps=%-5d mapsrc working tree=%.2f GB  as stored (large files gz)=%.2f GB" % (k, n, b / 1e9, g / 1e9))
+            print("%-28s records=%-5d mapsrc text (plain)=%.2f GB  of which in files over the gz limit=%.2f GB" % (k, n, b / 1e9, g / 1e9))
     else:
         sys.exit(__doc__)

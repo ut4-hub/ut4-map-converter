@@ -97,6 +97,80 @@ class Names(unittest.TestCase):
         cfg2["rules"].insert(0, {"prefix": ["DM"], "letters": "N-Z", "repo": "dm2"})
         self.assertEqual(utcc_lib.repo_for("DM-Zeta", "Deathmatch", cfg2, env)["key"], "dm2"); self.assertEqual(utcc_lib.repo_for("DM-Alpha", "Deathmatch", cfg2, env)["key"], "dm")
 
+class PublishDry(unittest.TestCase):
+    """publish_utcc.sh in its default (dry) mode against local fixtures: the lines it prints, and proof that it can
+    not publish - git, oras and gh on PATH are stubs that log every call; clones, state and remotes stay untouched"""
+    def setUp(self):
+        self.d = d = tempfile.mkdtemp(prefix="utcc_pub_"); self.out = os.path.join(d, "out"); self.ready = os.path.join(d, "ready"); os.makedirs(self.ready)
+        self.bin = os.path.join(d, "bin"); os.makedirs(self.bin); self.calls = os.path.join(d, "calls.log")
+        for t in ("git", "oras", "gh", "ssh"):
+            open(os.path.join(self.bin, t), "w").write("#!/bin/sh\necho \"%s $*\" >> '%s'\nexit 0\n" % (t, self.calls)); os.chmod(os.path.join(self.bin, t), 0o755)
+        self.clones = os.path.join(d, "clones"); os.makedirs(os.path.join(self.clones, "ut4-mapsrc-dm", "keep")); open(os.path.join(self.clones, "ut4-mapsrc-dm", "keep", "f"), "w").write("x")
+    def tearDown(self): shutil.rmtree(self.d, ignore_errors=True)
+    def make(self, name, gametype="Deathmatch", status="ready", rtype="mapsrc-only", big=False, **over):
+        X = os.path.join(self.d, "extract", name); os.makedirs(X)
+        dump = tiny_dump()
+        if big: dump[2]["Properties"]["Tag"] = "".join(hashlib.sha256(str(i).encode()).hexdigest() for i in range(2000))
+        json.dump(dump, open(os.path.join(X, "actors.json"), "w")); py = [sys.executable, os.path.join(REPO, "mapsrc.py")]
+        subprocess.run(py + ["export", X, self.out, "--gametype", gametype, "--utcc", "https://utcustomcontent.com/version/1/file"], check=True, capture_output=True)
+        O = os.path.join(self.out, name); tar = os.path.join(O, name + ".mapsrc-bundle.tar.gz")
+        subprocess.run(py + ["verify", os.path.join(X, "actors.json"), O, tar, "--record"], check=True, capture_output=True)
+        b = json.load(open(os.path.join(O, "mapsrc", "bundle.json")))
+        rec = {"map": name, "status": status, "record_type": rtype, "host": "local", "paks": {}, "mapsrc": os.path.join(O, "mapsrc"), "origin": "utcc-extract",
+               "bundle": {"path": tar, "sha256": b["sha256"], "size": b["size"], "ref": b["oci"]["ref"]}, "gametype": gametype, "roundtrip_lossless": True,
+               "mapsrc_text_sha256": utcc_lib.text_sha(os.path.join(O, "mapsrc")), "mapsrc_assets_sha256": "a" * 64, "dump_version": 2, "author": "A",
+               "utcc_url": "https://utcustomcontent.com/version/1/file", "utcc_ids": ["1"], "source_pak": {"name": name + "-WindowsNoEditor.pak"}}
+        rec.update(over); json.dump(rec, open(os.path.join(self.ready, name + ".json"), "w")); return rec
+    def run_pub(self, *args, state=None, cfg=None):
+        env = dict(os.environ, PATH=self.bin + os.pathsep + os.environ["PATH"], STAGE=os.path.join(self.d, "stage"), STATE=state or os.path.join(self.d, "state.json"),
+                   UTCC_REPOS_DIR=self.clones, MAPSRC_REPO=os.path.join(self.clones, "no-such-index-clone"), HOME=os.path.join(self.d, "home"), KEEP_STAGE="1")
+        if cfg: env["UTCC_REPOS_CONFIG"] = cfg
+        return subprocess.run(["bash", os.path.join(REPO, "publish_utcc.sh")] + list(args) + [self.ready], env=env, capture_output=True, text=True)
+    def snapshot(self):
+        return sorted((os.path.relpath(os.path.join(rt, f), self.d)) for rt, _d, fs in os.walk(self.d) for f in fs
+                      if not os.path.relpath(rt, self.d).startswith(("stage", "extract", "out", "ready", "bin")))
+    def test_dry_lines_and_no_publish(self):
+        self.make("DM-Tiny"); self.make("CTF-Tiny__utcc7", gametype="CTF"); self.make("AS-Held", gametype="Assault", status="pending")
+        self.make("FR-Playable", gametype="FlagRun", rtype=None); self.make("DM-BadRef", bundle_ref_override=1)
+        r = json.load(open(os.path.join(self.ready, "DM-BadRef.json"))); r["bundle"]["ref"] = "ghcr.io/ut4-hub/mapsrc/dm-badref:v1"; json.dump(r, open(os.path.join(self.ready, "DM-BadRef.json"), "w"))
+        before = self.snapshot(); p = self.run_pub(); o = p.stdout
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertRegex(o, r"DRY bundle DM-Tiny -> ghcr\.io/ut4-hub/mapsrc:dm-tiny-v1 sha256=")
+        self.assertRegex(o, r"DRY mapsrc DM-Tiny -> ut4-hub/ut4-mapsrc-dm:main Deathmatch/DM-Tiny/mapsrc files=\d+ bytes=\d+ \[new\]")
+        self.assertRegex(o, r"DRY index  DM-Tiny -> ut4-hub/ut4-map-sources:mapsrc-59 Deathmatch/DM-Tiny/index\.json \[new\]")
+        self.assertRegex(o, r"DRY bundle CTF-Tiny__utcc7 -> ghcr\.io/ut4-hub/mapsrc:ctf-tiny__utcc7-v1 ")
+        self.assertRegex(o, r"DRY mapsrc CTF-Tiny__utcc7 -> ut4-hub/ut4-mapsrc-ctf:main CTF/CTF-Tiny__utcc7/mapsrc ")
+        self.assertRegex(o, r"REFUSE DM-BadRef: bundle ref"); self.assertNotIn("AS-Held ->", o); self.assertNotIn("FR-Playable ->", o)
+        self.assertRegex(o, r"done: records=5 bundles=2 mapsrc=2 mapsrc-unchanged=0 index=2 refused=1 failed=0 pending-records=1 not-mapsrc-only=1 dry=1")
+        # nothing that could publish was even called, nothing was written outside $STAGE, no state file appeared
+        self.assertFalse(os.path.exists(self.calls), open(self.calls).read() if os.path.exists(self.calls) else "")
+        self.assertEqual(before, self.snapshot()); self.assertFalse(os.path.exists(os.path.join(self.d, "state.json")))
+        e = json.load(open(os.path.join(self.d, "stage", "index", "CTF", "CTF-Tiny__utcc7", "index.json")))
+        self.assertEqual((e["map"], e["pak_map_name"], e["source"]["repo"], e["source"]["path"], e["bundle"]["ref"]),
+                         ("CTF-Tiny__utcc7", "CTF-Tiny", "ut4-hub/ut4-mapsrc-ctf", "CTF/CTF-Tiny__utcc7/mapsrc", "ghcr.io/ut4-hub/mapsrc:ctf-tiny__utcc7-v1"))
+    def test_dry_guard_refuses_git_oras_gh(self):
+        """the guard itself: with DRY=1 the functions the script defines refuse push/commit/clone and every oras/gh call"""
+        src = open(os.path.join(REPO, "publish_utcc.sh")).read(); i = src.index("if [ $DRY = 1 ]; then"); j = src.index("else P=\"\"; fi", i)
+        sh = "DRY=1\n" + src[i:j] + "fi\nfor c in 'git push origin main' 'git -C /x commit -m m' 'git clone u d' 'git -C /x add -A' 'git -C /x fetch origin' 'oras push r f' 'oras login ghcr.io' 'gh auth token'; do $c >/dev/null 2>&1; echo \"$c -> $?\"; done\n"
+        p = subprocess.run(["bash", "-c", sh], env=dict(os.environ, PATH=self.bin + os.pathsep + os.environ["PATH"]), capture_output=True, text=True)
+        self.assertEqual(p.stdout.count("-> 99"), 8, p.stdout + p.stderr); self.assertFalse(os.path.exists(self.calls))
+    def test_gz_rule_changed_text_and_replacement(self):
+        cfg = json.load(open(os.path.join(HERE, "utcc_repos.json"))); cfg["gz_over_mb"] = 0.05; cp = os.path.join(self.d, "cfg.json"); json.dump(cfg, open(cp, "w"))
+        rec = self.make("DM-Big", big=True)
+        # the repo already holds the first version of the text; the state says a first bundle was published
+        first = os.path.join(self.clones, "ut4-mapsrc-dm", "Deathmatch", "DM-Big", "mapsrc"); shutil.copytree(rec["mapsrc"], first); open(os.path.join(first, "index.json"), "a").write(" ")
+        st = os.path.join(self.d, "st.json"); json.dump({"bundle:DM-Big": "0" * 64, "digest:DM-Big": "sha256:" + "1" * 64}, open(st, "w")); st0 = open(st).read()
+        o = self.run_pub(state=st, cfg=cp).stdout
+        self.assertRegex(o, r"DRY bundle DM-Big -> .*\(replaces 000000000000 under the same tag; dump_version 2\)")
+        self.assertRegex(o, r"DRY mapsrc DM-Big -> .* gz\[map\.json 0->0 MB\] \[changed\]"); self.assertEqual(st0, open(st).read())
+        S = os.path.join(self.d, "stage", "mapsrc", "DM-Big"); self.assertTrue(os.path.exists(os.path.join(S, "map.json.gz"))); self.assertFalse(os.path.exists(os.path.join(S, "map.json")))
+        # the staged tree (as it would be committed) still verifies LOSSLESS against the dump
+        v = subprocess.run([sys.executable, os.path.join(REPO, "mapsrc.py"), "verify", os.path.join(self.d, "extract", "DM-Big", "actors.json"), S, rec["bundle"]["path"]], capture_output=True, text=True)
+        self.assertIn("LOSSLESS", v.stdout, v.stdout + v.stderr)
+        # a record whose text changed after it was written is refused
+        open(os.path.join(rec["mapsrc"], "index.json"), "a").write("\n")
+        self.assertRegex(self.run_pub(state=st, cfg=cp).stdout, r"REFUSE mapsrc DM-Big: text differs from the record")
+
 if __name__ == "__main__":
     import warnings; warnings.simplefilter("ignore", ResourceWarning)
     unittest.main(verbosity=1, warnings="ignore")

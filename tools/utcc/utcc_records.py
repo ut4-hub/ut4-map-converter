@@ -75,20 +75,8 @@ def header_gametype(mapsrc):
         return m.group(1) if m else json.load(open(os.path.join(mapsrc, "map.json"))).get("gametype")
     except Exception:
         return None
-def text_state(mapsrc):
-    """([newest mtime_ns, bytes, files], [(rel, size)]) of the mapsrc text, provenance.json left out (its export time
-    changes with every re-export)"""
-    fl = []
-    for rt, _d, fs in os.walk(mapsrc):
-        for f in fs:
-            p = os.path.join(rt, f); rel = os.path.relpath(p, mapsrc)
-            if rel != "provenance.json": fl.append((rel, os.path.getsize(p), os.stat(p).st_mtime_ns))
-    fl.sort()
-    return [max([t for _r, _n, t in fl] or [0]), sum(n for _r, n, _t in fl), len(fl)], [(r, n) for r, n, _t in fl]
-def text_sha(mapsrc, files):
-    h = hashlib.sha256()
-    for rel, _n in files: h.update(("%s %s\n" % (sha256(os.path.join(mapsrc, rel)), rel)).encode())
-    return h.hexdigest()
+text_state = utcc_lib.text_state
+def text_sha(mapsrc, files): return utcc_lib.text_sha(mapsrc, files)
 defer = set(l.strip() for l in open(a.defer) if l.strip()) if a.defer and os.path.exists(a.defer) else set()
 fails, recs, counts = [], [], collections.Counter()
 def fail(name, cls, detail=""):
