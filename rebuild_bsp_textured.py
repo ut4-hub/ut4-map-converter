@@ -141,29 +141,44 @@ world = ue.load_map(PKG)
 at = unreal.AssetToolsHelpers.get_asset_tools()
 eas = ue.actors()
 
-# --- STAIR-DECONFLICT: the original BSP contains interior/back-facing core
-# faces UNDER the placed stair meshes (CSG ramp cores).  Double-siding the
-# shell turns those into solid INVISIBLE ramps floating above the treads ->
-# the player hovers walking the stairs (worst going down).  Drop floor-like
-# BSP polys whose centroid lies inside a stair actor footprint in the band
-# [stair_bottom+20 .. stair_top+170].  (The stair meshes carry exact per-tread
-# complex-as-simple collision; the BSP core there is never a legit floor.)
+# --- STAIR-DECONFLICT (OFF by default since the FR-D-Day-v3 hole).  It dropped
+# every floor-like BSP poly whose centroid lies in the bounding box (+170 up) of
+# a static mesh whose asset NAME contains stairs/stair/ramp/step, on the theory
+# that such a face is a CSG ramp core that makes the pawn hover over the treads.
+# Two things were wrong with it: (1) the source collides on EVERY node of the
+# level model, both sides (each ModelComponent's BodySetup in the dump:
+# CTF_UseComplexAsSimple, bDoubleSidedGeometry) - a face dropped here is
+# collision AND render geometry the 4.15 map has; (2) the name is no evidence
+# of a stair: FR-D-Day-v3 has 23 `SM_WR_StraightRampCap_500` wall caps scaled up
+# to 48x, one of them over the "Storage" room, whose two floor polys (nodes
+# 1934, 1936, z 1000) went away - pawn falls to KillZ at the armor pickup.
+# MAPPORT_STAIR_DECONFLICT=1 restores the old drop; in both modes every poly
+# the rule matches is reported, so a convert shows what the rule would cost.
 STAIR_SLICES = []
-if os.environ.get("MAPPORT_STAIR_DECONFLICT", "1") == "1":
-    _keys = ("stairs", "stair", "ramp", "step")
-    for _a in eas.get_all_level_actors():
-        for _c in _a.get_components_by_class(unreal.StaticMeshComponent):
-            _sm = _c.get_editor_property("static_mesh")
-            if not _sm:
-                continue
-            _n = _sm.get_path_name().split("/")[-1].lower()
-            if not any(k in _n for k in _keys):
-                continue
-            _o, _e, _r = unreal.SystemLibrary.get_component_bounds(_c)
-            STAIR_SLICES.append((_o.x - _e.x + 20, _o.x + _e.x - 20,
-                                 _o.y - _e.y + 20, _o.y + _e.y - 20,
-                                 _o.z - _e.z + 20, _o.z + _e.z + 170))
-    m("STAIR-DECONFLICT slices=%d" % len(STAIR_SLICES))
+STAIR_DROP = os.environ.get("MAPPORT_STAIR_DECONFLICT", "0") == "1"
+STAIR_HITS = []   # (area, centroid, nz, nverts) of every poly the rule matches
+_keys = ("stairs", "stair", "ramp", "step")
+for _a in eas.get_all_level_actors():
+    for _c in _a.get_components_by_class(unreal.StaticMeshComponent):
+        _sm = _c.get_editor_property("static_mesh")
+        if not _sm:
+            continue
+        _n = _sm.get_path_name().split("/")[-1].lower()
+        if not any(k in _n for k in _keys):
+            continue
+        _o, _e, _r = unreal.SystemLibrary.get_component_bounds(_c)
+        STAIR_SLICES.append((_o.x - _e.x + 20, _o.x + _e.x - 20,
+                             _o.y - _e.y + 20, _o.y + _e.y - 20,
+                             _o.z - _e.z + 20, _o.z + _e.z + 170))
+m("STAIR-DECONFLICT slices=%d drop=%s" % (len(STAIR_SLICES), STAIR_DROP))
+
+def _poly_area(poly):
+    ax = ay = az = 0.0
+    p0 = poly[0][0]
+    for k in range(1, len(poly) - 1):
+        u = [poly[k][0][i] - p0[i] for i in range(3)]; v = [poly[k + 1][0][i] - p0[i] for i in range(3)]
+        ax += u[1] * v[2] - u[2] * v[1]; ay += u[2] * v[0] - u[0] * v[2]; az += u[0] * v[1] - u[1] * v[0]
+    return 0.5 * math.sqrt(ax * ax + ay * ay + az * az)
 
 def _poly_in_stair_slice(poly):
     if not STAIR_SLICES or len(poly) < 3:
@@ -185,7 +200,10 @@ def _poly_in_stair_slice(poly):
     nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
     import math as _math
     ln = _math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
-    return abs(nz / ln) > 0.35
+    if abs(nz / ln) <= 0.35:
+        return False
+    STAIR_HITS.append((_poly_area(poly), (cx, cy, cz), nz / ln, n))
+    return STAIR_DROP
 
 def build_bucket_mesh(name, polys):
     full = COLL_DIR + "/" + name
@@ -313,6 +331,11 @@ for i, (mpath, polys) in enumerate(sorted(by_mat.items(), key=lambda kv: -len(kv
             m("bucket %d: WARNING mesh has %d material slots" % (i, len(sm.get_editor_property("static_materials"))))
     m("bucket %d: %s tris=%d mat=%s (loaded=%s)" % (i, name, ntris, mpath, mat is not None))
 m("total tris=%d buckets=%d" % (total, len(by_mat)))
+if STAIR_HITS:
+    STAIR_HITS.sort(reverse=True)
+    m("STAIR-DECONFLICT %s %d floor-like polys in the box of a stair/ramp/step-named mesh, area %.0f uu2, largest: %s" % (
+        "DROPPED" if STAIR_DROP else "kept", len(STAIR_HITS), sum(h[0] for h in STAIR_HITS),
+        " ".join("(%.0f,%.0f,%.0f)a=%.0f,nz=%.2f" % (h[1][0], h[1][1], h[1][2], h[0], h[2]) for h in STAIR_HITS[:8])))
 _f = list(FACING.values())
 m("facing: front=%d reversed=%d degenerate=%d twosided=%s" % (sum(1 for v in _f if v > 0), sum(1 for v in _f if v < 0), sum(1 for v in _f if v == 0), TWOSIDED))
 
