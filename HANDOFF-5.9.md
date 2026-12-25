@@ -580,7 +580,36 @@ there are alerts; the current alert lines),
   "Lost, wander randomly..." (7 of 14 carrier samples) or an enemy goal (Hunt / Charge / RangedAttack); it only leaves the flag
   base when chasing an enemy (closest 1014 uu from the delivery point, then killed). I.e. the bot has NO ROUTE to the
   objective. Next: same sampling on stock FR-Fort, then why pathing to the delivery point fails (path nodes / nav / doors).
-  Open: why andAction bots have no route to the delivery point, BrokenStreet spawn, Chopse contact, fix, gate.
+  **Finding 3 (04:30Z; OBSERVED): on FR-andAction NO bot can path anywhere - it is a navigation-data failure, not an
+  objective or door failure.** Runs under node2 `verify59/scoring/fr/` (tools `verify59/scoring/tools/`: `frx.sh` = the
+  tester's fr2.sh + XPRE/XEACH/PERIOD/XARGS hooks, `carrier.py`, `goals.py`, `navgraph.py`, `navreach.py`), none overlapped:
+  (a) `goals.py` on `aa-car1` vs stock `fort-car1`: all 6 andAction bots, BOTH teams, sit in "Lost, wander randomly..."
+  (48 of ~150 goal samples) and otherwise only enemy-driven goals (Hunt, Ranged Attack, Hunt down enemy flag carrier); there
+  is not ONE path-driven goal (no "Head to enemy base with flag", "Attack enemy base", "Get inventory ...", "Go to defense
+  point"), which make up most of FR-Fort's goals (Fort: 3 captures in 130 s in the same run).
+  (b) the saved UT path graph is sound: `navgraph.py`/`navreach.py` on `getall UTPathNode Paths/POIs/Polys` (`aa-nav1`,
+  `fort-nav1`): andAction 101 nodes / 631 links, spawner node -> delivery node REACHABLE (walk + UTReachSpec_Team through the
+  red team doors, link size r92 h108), same structure as Fort (672 nodes; also only reachable through team-door links).
+  `UTReachSpec_Team.Arbiter` is set on all 21 team links (`aa-nav3`); door state (`aa-door1/2`: bIsLocked True -> False on
+  flag pickup, bWillOpenOnFlagPickup True, MyTeam Red/Blue) behaves exactly as Fort's doors (`fort-door2`).
+  (c) at run time andAction's path nodes hold NO pickup as a point of interest (POI classes: rally point 1, spawner 1,
+  delivery 1, team doors 4; the map has 18 pickups), Fort's hold all of its pickups. Pickups register themselves at BeginPlay
+  (`AUTRecastNavMesh::AddToNavigation`: nearest nav poly -> `PolyToNode`); the bases/doors/rally were stored by the editor
+  build. So every run-time "which node am I on" lookup fails on andAction, which is also what FindBestPath needs first.
+  RecastNavMesh settings are identical on both maps (`aa-nav4`/`fort-nav4`: Static, TileSizeUU 1000, agent 46x138, ...).
+  **Hypothesis under test (ONE change): the nav mesh the path nodes refer to is not the one in the pak.** In the convert the
+  ticking-editor nav build (`nav_editor_build.py`, `_naved.txt` 14:45Z) is followed by 9 more editor legs that load and SAVE
+  the map (snap 14:46, qa, cqa, liqmat2, blitzgates, faithful_lights, reloc2, rebakeprep, the lighting bake 15:01, bspprobe),
+  and rebake.sh keeps the convert's nav ("already built by the convert (nav_complete) -- kept"). Experiment queued at the
+  front of node3 slot 2 (04:27Z, waits for the FR-Coastal reconvert): `takeover/scoring/job_navlast.sh FR-andAction` =
+  backups (`takeover/scoring/backup/FR-andAction/`: pak, ready record, rebake status, nav status, .umap, BuiltData) then
+  `FINISH_NAV=1 FINISH_NOQ=1 finish_map2.sh FR-andAction nav,closure,cook,pak` (nav build as the LAST editor step, nothing
+  else changed; the duplicate objectives stay in). Then the same bot match: PASS = path-driven goals + captures > 0.
+  **Objective-leg fix (written, unit-tested, NOT committed/installed until the nav cause is settled):** `blitz_objectives.py`
+  (lookup by class from `ClassPath`/`Type`; match live actors to the source within 1.5 uu) + `fix_blitz_bases.py` (keep
+  restored actors at the source transform, spawn missing ones there, remove objective actors at no source position, no
+  fallback coordinates; `OBJECTIVE-CHECK OK spawner=1 delivery=1 from=source` / `OBJECTIVE-CHECK FAIL <why>` and no `done`).
+  Open: result of the nav-last experiment, BrokenStreet spawn, Chopse, objective-leg proof, gate.
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
   whose class name contains PlayerStart/Pickup/Weapon/Ammo/Health/Armor/Powerup/FlagBase/FlagSpawner, minus 120
