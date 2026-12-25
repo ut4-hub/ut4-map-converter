@@ -101,6 +101,7 @@ while :; do
   LOGF="$BD/work-mapport/batch59/logs/$MAP.log"; [ "$KIND" = local ] || true
   res=$(bq done "$MAP" "$JRC" --lane "$LANE" --pak "$PAK" --commit "$COMMIT" --log "$LOGF" --secs "$(( $(date +%s)-T0 ))"); drc=$?
   say "END $MAP rc=$JRC done_rc=$drc: $res"
+  if [ $drc -eq 8 ]; then say "two jobs in a row failed at once: this host is not set up right, the lane stops (alert lane-$LANE)"; touch "$STOPF"; continue; fi
   if [ $drc -eq 255 ]; then sleep 60; res=$(bq done "$MAP" "$JRC" --lane "$LANE" --pak "$PAK" --commit "$COMMIT" --log "$LOGF" --secs "$(( $(date +%s)-T0 ))"); say "END retry: $res"; fi
 done
 rm -f "$PIDF"

@@ -25,6 +25,7 @@ COLS = ["prio", "type", "map", "home", "mingb", "reason", "tries", "added", "sta
 TYPES = ("first", "full", "repair")
 HOSTS_NEVER_REPAIR_ELSEWHERE = True
 INFRA_RC = {3, 4, 137, 143, 255}
+QUICK_SECS = 120
 AWAY_RC = 254        # a push lane's job ends with it when its build host vanished: requeued WITHOUT using the infrastructure retry
 INFRA_RX = re.compile(r"KILLED-LOWMEM|Connection (refused|timed out|reset)|ssh: |Input/output error|Transport endpoint|Stale file handle|mount preflight failed|"
                       r"mapport_mounts|cannot copy|could not copy|No space left|Cannot connect to the Docker daemon|docker: Error|OOM", re.I)
@@ -146,8 +147,14 @@ def c_add(S, args, out):
     return 0
 
 
-def candidates(rows, host):
-    return [r for r in rows if r["state"] == "queued" and (r["type"] != "repair" or r["home"] == host)]
+def quick_lane(r):
+    """the lane on which this job failed within two minutes, or "" """
+    n = r["note"].split()
+    return n[3] if r["note"].startswith("quick failure on ") and len(n) > 3 else ""
+
+
+def candidates(rows, host, lane=None):
+    return [r for r in rows if r["state"] == "queued" and (r["type"] != "repair" or r["home"] == host) and not (lane and quick_lane(r) == lane)]
 
 
 def gb(x, d=0.0):
@@ -189,7 +196,7 @@ def c_claim(S, args, out):
     if any(r["state"] == "running" and r["lane"] == lane for r in rows):
         out("lane %s has a job already" % lane)
         return 6
-    cand = candidates(rows, host)
+    cand = candidates(rows, host, lane)
     if not cand:
         return 1
     def fits_row(r):
@@ -262,6 +269,21 @@ def c_done(S, args, out):
         event(S, "AWAY %s back in the queue (build host vanished; no retry counted)" % m)
         out("requeued: build host away, no retry consumed")
         return 0
+    # a job that ends with an error within 2 minutes built nothing: the host is not set up, or the map's input is wrong.  Back in the queue for the OTHER lanes;
+    # a second lane failing the same way = the map's own fault (trouble).  Two such failures in a row on one lane: the lane must stop (exit 8) and an alert
+    # stands, so one broken host cannot send the whole queue to trouble (nixtop 2026-12-25: 39 jobs in 40 s).
+    if rc not in (0, AWAY_RC) and num(secs, 1e9) < QUICK_SECS and quick_lane(row) in ("", lane):
+        mine = [h for h in A.read_tsv(hist, 9, False) if h[3] == lane]
+        again = bool(mine) and mine[-1][8] == "quick"
+        row.update(state="queued", lane="", host="", since="", note="quick failure on %s rc=%d" % (lane, rc))
+        save(S, rows)
+        A.append_line(hist, [A.utc(), m, row["type"], lane, "-", str(rc), secs, "-", "quick"])
+        event(S, "QUICK-FAIL %s rc=%d on %s after %s s: back in the queue%s" % (m, rc, lane, secs, "; the lane stops" if again else ""))
+        if again:
+            os.makedirs(os.path.join(S, "alerts"), exist_ok=True)
+            A.write_text(os.path.join(S, "alerts", "lane-" + lane), "lane %s stopped: two jobs failed at once (%s rc=%d); its host is not set up right\n" % (lane, m, rc))
+        out("quick failure: requeued for another lane")
+        return 8 if again else 7
     infra = (rc in INFRA_RC) or bool(INFRA_RX.search(tail[-6000:]))
     reason = why or "build failed rc=%d" % rc
     A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc if rc else 1), secs, "-", "infra" if infra else "fail"])
