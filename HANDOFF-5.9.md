@@ -664,9 +664,16 @@ there are alerts; the current alert lines),
   is rewritten when gametype / text / hold state changes; a record file with no live record is removed; no hold for
   large text any more (CTF-SANCTUM, CTF-High-UT99_metal-4, CTF-Terra-v1 are `ready`); holds left: an unresolved pair,
   an unclean name, a duplicate bundle tag (none now). 05:18Z: 544 ready, 0 pending, 562 awaiting re-dump.
-  *Publishing layout:* table `tools/utcc/utcc_repos.json` (coordinator's decision, packed-size limit): name prefix
-  CTF/ICTF -> `ut4-hub/ut4-mapsrc-ctf`, DM/DUEL/TDM -> `ut4-hub/ut4-mapsrc-dm`, everything else ->
-  `ut4-hub/ut4-mapsrc-misc`; path `<Gametype>/<Map>/mapsrc/`; a rule may also carry `gametype` or `letters` ("N-Z"),
+  *Publishing layout:* table `tools/utcc/utcc_repos.json` (coordinator's decision, packed-size limit). **Routing is by
+  the record's GAMETYPE (= the top folder) since 06:45Z**: CTF -> `ut4-hub/ut4-mapsrc-ctf`; Deathmatch,
+  TeamDeathmatch, Duel, Elimination, Showdown -> `ut4-hub/ut4-mapsrc-dm`; everything else -> `ut4-hub/ut4-mapsrc-misc`.
+  (The first table routed by name prefix; the coordinator's live bulk run at dc52d80 published 541 maps with it, 14 of
+  them into a repo that is not their gametype's. `tools/utcc/utcc_migrate_repos.py` moves them - destination commit +
+  push first, then removal from the source, index.json and state retargeted, no force-push; dry by default; dry run
+  06:42Z: dm->ctf 1, dm->misc 4, misc->ctf 1, misc->dm 8. **Its `--live` has NOT been run**: this agent may not push
+  to those repos. Run: `UTCC_REPOS_DIR=~/ut4-publish/utcc MAPSRC_REPO=~/ut4-publish/utcc/ut4-map-sources-utcc python3
+  tools/utcc/utcc_migrate_repos.py --state ~/ut4-publish/utcc/state.json --live`, then `--verify --moved-list <file it
+  names>`.) Before the fix: path `<Gametype>/<Map>/mapsrc/`; a rule may also carry `gametype` or `letters` ("N-Z"),
   so a further split is a table edit. Measured working-tree text on node1 05:20Z (1,095 exports): ctf 264 maps 2.23 GB
   (0.71 GB of it in 4 map.json over 50 MB), dm 715 maps 3.40 GB, misc 116 maps 0.55 GB; packed size NOT measured here
   (predecessor's 30-map sample: ~10%). Bundles stay tags of `ghcr.io/ut4-hub/mapsrc`. ut4-map-sources gets

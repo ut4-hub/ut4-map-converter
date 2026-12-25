@@ -88,13 +88,22 @@ class Names(unittest.TestCase):
         cfg = utcc_lib.load_config(); env = {"UTCC_REPOS_DIR": "/r", "UTCC_REPO_MISC": "/elsewhere/misc"}
         r = lambda n, g: utcc_lib.repo_for(n, g, cfg, env)
         self.assertEqual((r("CTF-A", "CTF")["repo"], r("CTF-A", "CTF")["path"], r("CTF-A", "CTF")["clone"]), ("ut4-hub/ut4-mapsrc-ctf", "CTF/CTF-A", "/r/ut4-mapsrc-ctf"))
-        self.assertEqual(r("iCTF-A", "CTF")["key"], "ctf"); self.assertEqual(r("DM-A__utcc5", "Elimination")["key"], "dm")
-        self.assertEqual(r("DUEL-A", "Duel")["key"], "dm"); self.assertEqual(r("TDM-A", "TeamDeathmatch")["key"], "dm")
-        for n, g in (("AS-A", "Assault"), ("BT-A", "BunnyTrack"), ("Foo", "Deathmatch"), ("KO-A", "KnockOut"), ("X-Y", None)): self.assertEqual(r(n, g)["key"], "misc")
+        # routing is by the record's GAMETYPE (= the top folder), never by the name prefix
+        for n, g, k in (("iCTF-A", "CTF", "ctf"), ("DM-NamedButCTF", "CTF", "ctf"), ("NoPrefix", "CTF", "ctf"), ("DM-A__utcc5", "Elimination", "dm"),
+                        ("DUEL-A", "Duel", "dm"), ("TDM-A", "TeamDeathmatch", "dm"), ("Foo", "Deathmatch", "dm"), ("X", "Showdown", "dm"),
+                        ("DM-NamedButDom", "Domination", "misc"), ("CTF-NamedButFR", "FlagRun", "misc"), ("AS-A", "Assault", "misc"),
+                        ("BT-A", "BunnyTrack", "misc"), ("BR-A", "BombingRun", "misc"), ("CL-A", "Clutch", "misc"), ("KO-A", "KnockOut", "misc"),
+                        ("S-A", "Siege", "misc"), ("U1-A", "Misc", "misc"), ("X-Y", None, "misc")):
+            self.assertEqual(r(n, g)["key"], k, (n, g))
+        # every gametype of the fixed table lands in exactly one repo, and a repo's folders are disjoint from the others'
+        owner = {g: r("Any-Name", g)["key"] for g in gametypes.KNOWN}
+        self.assertEqual(sorted(g for g, k in owner.items() if k == "ctf"), ["CTF"])
+        self.assertEqual(sorted(g for g, k in owner.items() if k == "dm"), ["Deathmatch", "Duel", "Elimination", "Showdown", "TeamDeathmatch"])
+        self.assertEqual(r("DM-A", "CTF")["path"], "CTF/DM-A")
         self.assertEqual(r("AS-A", "Assault")["clone"], "/elsewhere/misc")
         # a first-letter split is a table edit
         cfg2 = json.loads(json.dumps(cfg)); cfg2["repos"]["dm2"] = dict(cfg["repos"]["dm"], repo="ut4-hub/ut4-mapsrc-dm-n-z")
-        cfg2["rules"].insert(0, {"prefix": ["DM"], "letters": "N-Z", "repo": "dm2"})
+        cfg2["rules"].insert(0, {"gametype": ["Deathmatch"], "letters": "N-Z", "repo": "dm2"})
         self.assertEqual(utcc_lib.repo_for("DM-Zeta", "Deathmatch", cfg2, env)["key"], "dm2"); self.assertEqual(utcc_lib.repo_for("DM-Alpha", "Deathmatch", cfg2, env)["key"], "dm")
 
 class PublishDry(unittest.TestCase):
@@ -170,6 +179,41 @@ class PublishDry(unittest.TestCase):
         # a record whose text changed after it was written is refused
         open(os.path.join(rec["mapsrc"], "index.json"), "a").write("\n")
         self.assertRegex(self.run_pub(state=st, cfg=cp).stdout, r"REFUSE mapsrc DM-Big: text differs from the record")
+
+class Migrate(unittest.TestCase):
+    """utcc_migrate_repos.py: the plan read from the clones, the index / state retargeting, and a dry run that changes nothing"""
+    def setUp(self):
+        self.d = d = tempfile.mkdtemp(prefix="utcc_mig_"); self.env = {"UTCC_REPOS_DIR": d}
+        for repo, paths in (("ut4-mapsrc-ctf", ["CTF/CTF-A"]), ("ut4-mapsrc-dm", ["Deathmatch/DM-A", "CTF/DM-ButCTF", "Domination/DM-Dom"]),
+                            ("ut4-mapsrc-misc", ["Assault/AS-A", "Deathmatch/NoPrefix", "Elimination/X", "CTF/Y", "FlagRun/Blockout"])):
+            for p in paths:
+                os.makedirs(os.path.join(d, repo, p, "mapsrc")); open(os.path.join(d, repo, p, "mapsrc", "bundle.json"), "w").write("{}")
+    def tearDown(self): shutil.rmtree(self.d, ignore_errors=True)
+    def test_plan_index_state(self):
+        import utcc_migrate_repos as mg
+        cfg = utcc_lib.load_config(); mv = mg.plan_moves(cfg, self.env)
+        self.assertEqual(sorted(mv), sorted([("DM-ButCTF", "CTF/DM-ButCTF", "dm", "ctf"), ("DM-Dom", "Domination/DM-Dom", "dm", "misc"),
+                                             ("NoPrefix", "Deathmatch/NoPrefix", "misc", "dm"), ("X", "Elimination/X", "misc", "dm"), ("Y", "CTF/Y", "misc", "ctf")]))
+        ip = os.path.join(self.d, "index.json")
+        json.dump({"map": "Y", "source": {"repo": "ut4-hub/ut4-mapsrc-misc", "branch": "main", "path": "CTF/Y/mapsrc", "url": "https://github.com/ut4-hub/ut4-mapsrc-misc/tree/main/CTF/Y/mapsrc", "files": 3}}, open(ip, "w"))
+        new = dict(cfg["repos"]["ctf"], path="CTF/Y")
+        self.assertTrue(mg.retarget_index(ip, new)); e = json.load(open(ip))
+        self.assertEqual(e["source"], {"repo": "ut4-hub/ut4-mapsrc-ctf", "branch": "main", "path": "CTF/Y/mapsrc", "url": "https://github.com/ut4-hub/ut4-mapsrc-ctf/tree/main/CTF/Y/mapsrc", "files": 3})
+        self.assertFalse(mg.retarget_index(ip, new))             # idempotent
+        st = {"mapsrc:Y": "t|ut4-hub/ut4-mapsrc-misc|CTF/Y|sha256:d", "path:Y": "ut4-hub/ut4-mapsrc-misc|CTF/Y", "index:Y": "t|b|sha256:d|ut4-hub/ut4-mapsrc-misc|CTF/Y",
+              "bundle:Y": "b", "mapsrc:AS-A": "t|ut4-hub/ut4-mapsrc-misc|Assault/AS-A|d"}
+        self.assertEqual(mg.retarget_state(st, mv, cfg), 3)
+        self.assertEqual((st["mapsrc:Y"], st["path:Y"], st["index:Y"]), ("t|ut4-hub/ut4-mapsrc-ctf|CTF/Y|sha256:d", "ut4-hub/ut4-mapsrc-ctf|CTF/Y", "t|b|sha256:d|ut4-hub/ut4-mapsrc-ctf|CTF/Y"))
+        self.assertEqual(st["mapsrc:AS-A"], "t|ut4-hub/ut4-mapsrc-misc|Assault/AS-A|d"); self.assertEqual(mg.retarget_state(st, mv, cfg), 0)
+    def test_dry_run_changes_nothing(self):
+        snap = lambda: sorted(os.path.relpath(os.path.join(rt, f), self.d) for rt, _d, fs in os.walk(self.d) for f in fs)
+        before = snap(); b = os.path.join(self.d, "bin"); os.makedirs(b); log = os.path.join(self.d, "calls.log")
+        open(os.path.join(b, "git"), "w").write("#!/bin/sh\necho \"git $*\" >> '%s'\nexit 0\n" % log); os.chmod(os.path.join(b, "git"), 0o755)
+        p = subprocess.run([sys.executable, os.path.join(HERE, "utcc_migrate_repos.py"), "--state", os.path.join(self.d, "no-state.json")],
+                           env=dict(os.environ, PATH=b + os.pathsep + os.environ["PATH"], UTCC_REPOS_DIR=self.d, MAPSRC_REPO=os.path.join(self.d, "no-index")), capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr); self.assertIn("COUNT ut4-hub/ut4-mapsrc-misc -> ut4-hub/ut4-mapsrc-dm: 2", p.stdout)
+        self.assertIn("COUNT ut4-hub/ut4-mapsrc-dm -> ut4-hub/ut4-mapsrc-ctf: 1", p.stdout); self.assertIn("TOTAL maps to move: 5", p.stdout)
+        self.assertFalse(os.path.exists(log)); self.assertEqual(before, [x for x in snap() if x != os.path.join("bin", "git")])
 
 if __name__ == "__main__":
     import warnings; warnings.simplefilter("ignore", ResourceWarning)
