@@ -1099,6 +1099,20 @@ def main():
                 kill(a, "synthetic-PostProcessVolume")
     m("removed=%s" % removed)
 
+    # A volume imported as text has its brush but no collision body: the T3D object import leaves volumes out of
+    # the brush preparation (EditorObject.cpp: IsChildOf<ABrush>() && !IsChildOf<AVolume>()), BrushBodySetup is
+    # saved and cooked as None and the volume does not exist for the client's physics (a BlockingVolume does not
+    # block, a UTGameVolume never registers a pawn).  REBUILDVOLUMES = BuildSimpleBrushCollision on every AVolume
+    # (measured by rebuild_volumes.py: FR-Chill_V2 0 of 60 sampled volumes with a body -> 60 of 60).
+    # Gated (MAPPORT_FAITHFUL_REBUILDVOLUMES=1) until one run of this leg with it is proven by the probe.
+    if os.environ.get("MAPPORT_FAITHFUL_REBUILDVOLUMES", "0") == "1":
+        try:
+            nvol = sum(1 for a in eas.get_all_level_actors() if isinstance(a, unreal.Volume))
+            unreal.SystemLibrary.execute_console_command(world, "REBUILDVOLUMES")
+            m("volume collision bodies rebuilt (REBUILDVOLUMES) volumes=%d" % nvol)
+        except Exception as ex:
+            m("REBUILDVOLUMES failed: %r" % ex)
+
     ok = ue.save_map(world, PKG)
     m("save=%s" % ok)
     # per-actor restoration record for the self-audit census (data-driven: an
