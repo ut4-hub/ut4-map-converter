@@ -99,6 +99,8 @@ if ! has lights && [ -f "$FC" ] && { [ ! -f "$W/${MAP}_faithful_lights.txt" ] ||
   grep -a '^T3D-IMPORT\|^ACTOR-CHECK' "$FC" | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"
 fi
 
+# the leg versions of this run against the repository's head (alert only: tools/batch59/leg_drift.py)
+[ -f "$W/leg_drift.py" ] && say "  $(python3 "$W/leg_drift.py" --work "$W" --clone "$MAPPORT_DATA/ut4-map-converter" --map "$MAP" 2>&1 | tail -1 | cut -c1-500)"
 # The convert's own QA verdicts (collision QA floor nodes, hole patches, landscape leg) stand in per-leg status files
 # and no rebake repeats those legs: print them into this status too (qa_findings.py; buildwarn_lines.sh adds the same
 # lines to claims/<Map>/buildwarn whether or not they are here, so a FAIL holds the map either way).

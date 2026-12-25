@@ -89,6 +89,8 @@ export MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP"
 export MAPPORT_JSON="$W/$MAP-actors.json"
 UMAP_SRC="$PROJ_CONTENT/RecoveredMaps/$MAP.umap"
 mkdir -p "$OUT"
+# which leg versions this build runs with, and an alert when they are not the repository's (tools/batch59/leg_drift.py)
+[ -f "$W/leg_drift.py" ] && { python3 "$W/leg_drift.py" --work "$W" --clone "$MAPPORT_DATA/ut4-map-converter" --map "$MAP" 2>&1 | tail -1 || true; }
 
 echo "=== [1/16] dump $PAK"
 PAKDIR=$(mktemp -d "$W/pakdir.XXXX"); trap 'rm -rf "$PAKDIR"' EXIT

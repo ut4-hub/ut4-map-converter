@@ -1,0 +1,6 @@
+# <file>	<reason why a live copy may differ from the head>
+batch59_check.sh	the check loops run their own copy in the checker dirs; the one beside the legs is never called
+bv_tops.py	called only from the checker dirs
+extract_batch.sh	extraction runs on node1
+mapsrc_batch.py	export runs on node1
+publish_ready.sh	runs on the publishing machine
