@@ -37,17 +37,6 @@ try:
         if l.startswith("ZN-LEFT ") and l.split()[1] not in left: left.append(l.split()[1])
 except Exception as ex:
     m("no ZN-LEFT list %r" % ex)
-def owned(p, mesh):
-    """May this asset be replaced in place?  Only a converter-built mesh: ours by folder, or one without an import
-    source file (every original of the editor tree has one; a mesh the pipeline built from a description has none).
-    The base pak list is no test for this: it lacks many tree meshes."""
-    if p.startswith("/Game/RecoveredMaps/"): return True
-    if not p.startswith("/Game/"): return False
-    try:
-        d = mesh.get_editor_property("asset_import_data")
-        return not (d is not None and d.get_first_filename())
-    except Exception:
-        return False
 try:
     unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous(sorted({p.rsplit("/", 1)[0] for p in left}), False)
 except Exception as ex:
@@ -57,7 +46,7 @@ done_n = 0
 for p in left:
     try:
         o = unreal.load_asset(p); n = unreal.load_asset(p + "_N") if ue.asset_exists(p + "_N") else None
-        if o is not None and not owned(p, o):
+        if o is not None and not ue.converter_built(p, o):        # the shared test: not a stock package, no import source file
             m("ZN-INPLACE skipped %s: an original of the editor tree (it has an import source file) is not modified; its Blueprint-made users keep zero normals" % p); continue
         if o is None or not isinstance(o, unreal.StaticMesh) or n is None:
             m("ZN-INPLACE skipped %s: %s" % (p, "no mesh" if o is None else "no _N clone")); continue

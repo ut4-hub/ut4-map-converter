@@ -113,12 +113,7 @@ def owned(mesh_pkg):
     if mesh_pkg in _owned: return _owned[mesh_pkg]
     p = mesh_pkg[:-2] if mesh_pkg.endswith("_N") else mesh_pkg
     r = p in _own or p.startswith(DST + "/") or p.startswith(OURS + "SM_" + _safe + "_")
-    if r:
-        try:
-            d = unreal.load_asset(mesh_pkg).get_editor_property("asset_import_data")
-            if d is not None and d.get_first_filename(): r = False
-        except Exception:
-            pass
+    r = r and ue.converter_built(mesh_pkg)        # never a stock package or a mesh with an import source file
     _owned[mesh_pkg] = r
     return r
 
