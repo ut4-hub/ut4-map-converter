@@ -80,6 +80,13 @@ GPU_ARGS=""; RHI_ARGS="-AllowCPUDevices"
 if [ -e /dev/dri/renderD128 ] && [ "${MAPPORT_REBAKE_GPU:-auto}" != "none" ]; then
   GPU_ARGS="--device /dev/dri --group-add $(stat -c %g /dev/dri/renderD128)"; RHI_ARGS=""
 fi
+# MAPPORT_REBAKE_NODE=renderD128 (default off): hand the bake container exactly ONE render node instead of all of /dev/dri
+# (a host with a second, dedicated card whose node must not be passed).  Needs MAPPORT_REBAKE_GPU not "none".
+if [ -n "${MAPPORT_REBAKE_NODE:-}" ] && [ "${MAPPORT_REBAKE_GPU:-auto}" != "none" ]; then
+  case "$MAPPORT_REBAKE_NODE" in renderD[0-9]*) ;; *) echo "rebake.sh: bad MAPPORT_REBAKE_NODE=$MAPPORT_REBAKE_NODE"; exit 2;; esac
+  [ -e "/dev/dri/$MAPPORT_REBAKE_NODE" ] || { echo "rebake.sh: /dev/dri/$MAPPORT_REBAKE_NODE missing"; exit 2; }
+  GPU_ARGS="--device /dev/dri/$MAPPORT_REBAKE_NODE --group-add $(stat -c %g "/dev/dri/$MAPPORT_REBAKE_NODE")"; RHI_ARGS=""
+fi
 rc_all=0
 
 # RULE (coordinator, 2026-12-25): a pak never ships built data older than the level.  lights / volumes / prep save the
