@@ -928,6 +928,42 @@ there are alerts; the current alert lines),
   the `PREP-CHECK FAIL|BAKE-CHECK FAIL` grep with `OVERRIDE-CHECK FAIL` in `batch59_worker.sh`, `batch59_remote_lib.sh`,
   `tools/batch59/finish_map2.sh` (+ node3's `oracle/cal/finish_map2.sh`) and `finish_map_remote.sh`; then run the guard
   over the maps node2 built before 03:58Z and node3 built before 01:52Z that are not in a table yet.
+- **Rebuild prep: bake guard, volume step, hold path (worktree `ut4-mc-wt/rebuildprep`, branch `agent/rebuildprep`; 03:55Z
+  12-25; successor of the blocking-volume entry above, items A-C of the coordinator's order).** Commits 5ea6e37 (A),
+  1bb3d67 (B), ed6848e (hold path); `rebake.sh` now also carries cd3eb9f (UV-regression check) and d2d8cda (bp actors in
+  the lights step, active only once `restore_bp_actors.py` is in the work dir).
+  *A, no stale built data:* `rebake.sh` refuses, before anything runs, a step list with `lights` / `volumes` / `prep`
+  and `cook` or `pak` but no `bake`: `BAKE-CHECK FAIL stale built data: steps <list> change the level without a bake`,
+  `REBAKE INCOMPLETE rc=14`, exit 14 (the status is truncated first, so a worker that only reads the status sees no
+  LIGHTING/COOK/PAK OK). Across runs: `<work>/<Map>_needsbake` is written when one of those steps starts and removed at
+  `LIGHTING OK`; a later `cook`/`pak` without `bake` is refused while it exists. `MAPPORT_ALLOW_NOBAKE=1` overrides both.
+  `nav` is NOT counted as level-changing (it runs after the bake by design and adds no lights or actors). NOT covered:
+  editor legs run outside `rebake.sh` before a `nav,closure,cook,pak` / `cook,pak` finish (node3 `oracle/cal/go_ppv.sh`,
+  `go_bsp.sh`, `go_ashes.sh`, `go8.sh`, `takeover/bv*/job_canyon*.sh`). Audit 03:45Z (status file = last run, it is
+  truncated at every start): node3 57 files, 52 end `REBAKE OK`, 0 with a level step and cook/pak without `LIGHTING OK`;
+  node2 23 files, 22 OK, 0 stale. Not OK at that time: Chill_V2 / Coastal / Foundry-WIP6 / Fortress-V5 (running), and
+  CTF-EyeofRa58 / FR-Fort5 (hand-written statuses "author built data kept", steps 5-7 only). Step lists named in job
+  scripts and queues on both hosts: only `prep,bake[,nav],closure,cook,pak`, `lights,prep,bake,nav,closure,cook,pak`,
+  `bake,cook,pak`, `nav,closure,cook,pak`, `closure,cook,pak`, `cook,pak`: none changes the level without a bake.
+  *B, volume step:* `faithful_restore.py` does NOT rebuild bodies by default (`MAPPORT_FAITHFUL_REBUILDVOLUMES` gate still
+  off), so `rebake.sh` runs `rebuild_volumes.py` after every lights step (and for the explicit step `volumes`); a plain
+  `prep,...` list gets no extra leg. `VOLUME-BODIES OK|INFO|FAIL` goes into the status; FAIL (also "the leg did not
+  finish") is a finding, not an rc (the old rc 9 made finish scripts drop the record while the pak was already rebuilt).
+  A fresh build runs the default steps (`lights,...`), so it gets the volume step too. T3D-IMPORT / ACTOR-CHECK are one
+  status line each.
+  *Hold path:* `buildwarn_lines.sh <status>...` (lives in the WORK DIR, called as `$MAPPORT_WORK/buildwarn_lines.sh`) is
+  the one pattern: regex `[A-Z0-9-]+-CHECK FAIL|T3D-IMPORT FAIL|VOLUME-BODIES FAIL` (unanchored, `grep -aE`), all
+  matching lines of the last run (what follows the previous `REBAKE OK|INCOMPLETE` line if a file holds several),
+  leading blanks stripped, duplicates dropped, joined with `; `, cut at 600 (`BUILDWARN_MAX`). A leg that wants to hold a
+  map prints `<NAME>-CHECK FAIL ...` into the rebake status. Callers: `batch59_worker.sh`, `batch59_remote_lib.sh`
+  (`finish_map_remote.sh` and `batch59_worker_remote.sh` go through it), `finish_map2.sh`, `reconvert_map.sh`; a helper
+  that cannot run writes `BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run` (holds the map). `rebake.sh` without the
+  lights step repeats the convert's `<Map>_faithful.txt` T3D-IMPORT / ACTOR-CHECK lines in its status when that file is
+  newer than `<Map>_faithful_lights.txt` (a fresh convert whose rebake skips `lights`). NOT changed: `batch59_check.sh`
+  cuts buildwarn at 300 characters (line 74); private copies with the old grep: node3
+  `takeover/realparent/job_rebuild*.sh`, `takeover/fcoll/reconvert_map.sh`, `oracle/cal/finish_map3.sh` / `finish_map.sh`.
+  Unit test: 57 + 23 real status files give no finding (same as the old grep); a real status with 4 synthetic FAIL
+  lines appended gives all 4 joined; a file with an earlier run's FAIL before a `REBAKE OK` line does not report it.
 - **Lost material overrides: re-convert, not rebake (03:10Z).** Proof map FR-D-Day-v3, rebuilt in full with the new legs
   (node3 slot 2, 02:57Z): import-time relocation `repointed override=26` and `relocated=5 created=4 not_saved=0` (the old
   build: `override=0`, because `import_map2.apply_overrides` skipped every override whose material `does_asset_exist`
