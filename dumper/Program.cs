@@ -528,6 +528,9 @@ class UmapDump
                         case UTexture2D tex:
                             ExportTexture(tex, gamePath, outDir, manifest);
                             break;
+                        case UTextureCube cube:
+                            ExportTextureCube(cube, gamePath, outDir, manifest);
+                            break;
                         case UMaterialInterface mat:
                             ExportMaterial(mat, pkg, gamePath, outDir, manifest);
                             break;
@@ -646,6 +649,46 @@ class UmapDump
         manifest.Add(new Dictionary<string, object> { { "path", gamePath }, { "kind", "texture" }, { "file", "textures/" + tex.Name + ".png" }, { "name", tex.Name } });
     }
 
+    // Cube textures (sky / reflection cubemaps): the pixels of the first mip, which no other output carries
+    // (the package's property dump under other/ has sizes and format only).
+    //   cubemaps/<Name>.raw   first mip exactly as cooked: the faces +X,-X,+Y,-Y,+Z,-Z one after the other, each
+    //                         sizeX x faceSizeY in the engine pixel format (PF_FloatRGBA = 4 half floats per pixel)
+    //   cubemaps/<Name>.png   8-bit preview, the six faces stacked top to bottom (HDR range is clipped)
+    //   cubemaps/<Name>.json  name, target path, format, sizes, slices, srgb
+    // Manifest kinds are new (texturecube*), with an empty "path": readers that only know mesh/texture/material
+    // skip them and the map's external-reference list is unchanged.
+    static void ExportTextureCube(UTextureCube cube, string gamePath, string outDir, List<Dictionary<string, object>> manifest)
+    {
+        var mip = cube.GetFirstMip();
+        if (mip?.BulkData?.Data == null || mip.BulkData.Data.Length == 0) { Console.Error.WriteLine($"  texturecube {cube.Name}: no mip data"); return; }
+        int slices = cube.PlatformData.GetNumSlices(); if (slices <= 0) slices = 6;
+        Directory.CreateDirectory(Path.Combine(outDir, "cubemaps"));
+        var rel = "cubemaps/" + cube.Name;
+        File.WriteAllBytes(Path.Combine(outDir, rel + ".raw"), mip.BulkData.Data);
+        bool png = false;
+        try
+        {
+            var bmp = ((UTexture) cube).Decode(mip);
+            if (bmp != null)
+            {
+                using (var fs = File.Create(Path.Combine(outDir, rel + ".png")))
+                    bmp.Encode(SKEncodedImageFormat.Png, 100).SaveTo(fs);
+                png = true;
+            }
+        }
+        catch (Exception ex) { Console.Error.WriteLine($"  texturecube {cube.Name}: preview decode failed: {ex.Message}"); }
+        File.WriteAllText(Path.Combine(outDir, rel + ".json"), JsonConvert.SerializeObject(new {
+            name = cube.Name, target = gamePath, format = cube.Format.ToString(), sizeX = mip.SizeX, faceSizeY = mip.SizeY / slices,
+            slices, srgb = cube.SRGB, compression = cube.CompressionSettings.ToString(), rawBytes = mip.BulkData.Data.Length, preview = png
+        }));
+        Console.Error.WriteLine($"  texturecube {cube.Name}: {mip.SizeX}x{mip.SizeY / slices} x{slices} {cube.Format} raw={mip.BulkData.Data.Length} png={png}");
+        foreach (var (kind, ext) in new[] { ("texturecube-raw", ".raw"), ("texturecube-meta", ".json"), ("texturecube", ".png") })
+        {
+            if (ext == ".png" && !png) continue;
+            manifest.Add(new Dictionary<string, object> { { "path", "" }, { "target", gamePath }, { "kind", kind }, { "file", rel + ext }, { "name", cube.Name } });
+        }
+    }
+
     static void ExportMaterial(UMaterialInterface mat, IPackage pkg, string gamePath, string outDir, List<Dictionary<string, object>> manifest)
     {
         // texture references from the package import table (external) - the editor leg
@@ -669,11 +712,27 @@ class UmapDump
             }
         }
         var outFile = Path.Combine(outDir, "materials", mat.Name + ".json");
-        File.WriteAllText(outFile, JsonConvert.SerializeObject(new {
+        var json = JsonConvert.SerializeObject(new {
             name = mat.Name, target = gamePath, type = mat.ExportType,
             textureRefs = texRefs.Distinct().ToArray(),
             properties = mat
-        }, Formatting.Indented, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore, Error = (s, e) => e.ErrorContext.Handled = true }));
+        }, Formatting.Indented, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore, Error = (s, e) => e.ErrorContext.Handled = true });
+        // Static parameter set of a material instance (static switches, component masks): serialized natively after
+        // the properties, so it is not in "properties".  Appended as one extra key ONLY when the instance has one;
+        // the text before it is byte-identical to what earlier dumper builds wrote.
+        if (mat is UMaterialInstance mi && mi.StaticParameters != null)
+        {
+            var sp = mi.StaticParameters;
+            var spJson = JsonConvert.SerializeObject(new {
+                switches = (sp.StaticSwitchParameters ?? new CUE4Parse.UE4.Assets.Exports.Material.Parameters.FStaticSwitchParameter[0])
+                    .Select(x => new { name = x.Name, value = x.Value, overridden = x.bOverride, guid = x.ExpressionGuid.ToString() }).ToArray(),
+                componentMasks = (sp.StaticComponentMaskParameters ?? new CUE4Parse.UE4.Assets.Exports.Material.Parameters.FStaticComponentMaskParameter[0])
+                    .Select(x => new { name = x.Name, r = x.R, g = x.G, b = x.B, a = x.A, overridden = x.bOverride, guid = x.ExpressionGuid.ToString() }).ToArray()
+            }, Formatting.Indented).Replace("\n", "\n  ");
+            int close = json.LastIndexOf('}');
+            if (close > 0) json = json.Substring(0, close).TrimEnd() + ",\n  \"staticParameters\": " + spJson + "\n}";
+        }
+        File.WriteAllText(outFile, json);
         Console.Error.WriteLine($"  material {mat.Name} ({mat.ExportType}) texrefs={texRefs.Count}");
         manifest.Add(new Dictionary<string, object> { { "path", gamePath }, { "kind", "material" }, { "file", "materials/" + mat.Name + ".json" }, { "name", mat.Name } });
     }
