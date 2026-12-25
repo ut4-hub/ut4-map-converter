@@ -8,7 +8,7 @@
 #            (in-map shots only - overview and spectator-camera shots are left out: mean near-black
 #            share <= DARK_MEAN=0.10, at most one shot > DARK_SHOT=0.40, none > DARK_MAX_SHOT=0.60), no build-time finding
 #   pending  loaded but verdict WARN (needs a look)  -- reason says why
-#   failed   did not load / crashed / missing packages / unbuilt lighting
+#   failed   did not load / crashed / missing packages / unbuilt lighting (unless claims/<Map>/acceptunbuilt gives a reason)
 # Stop: touch ./CHECK_STOP in the working directory.
 # SEVERAL LOOPS MAY SHARE THE QUEUE (one per GPU host).  A map is checked by exactly one of them: before a queue entry is
 # processed the loop claims it on the build host (mkdir batch59/checkclaims/<Map>, taken under a flock; the dir holds
@@ -109,6 +109,15 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
   # (FR-CWLv9d: "Primitives with unbuilUE_PROFILER!BUGIT:..." and later "t interactions: 0"): take the tail fragment then
   if [ -z "$unb" ] && grep -a -q "Primitives with unbuil" "$L" 2>/dev/null; then unb=$(grep -a -oE "(^|[a-z])t interactions: [0-9]+$" "$L" | grep -o "[0-9]*$" | tail -1); fi
   miss=${miss:-0}; unb=${unb:-NA}
+  # reviewed acceptance of unbuilt lighting (claims/<Map>/acceptunbuilt, first line = reason): a found-source map keeps its
+  # author's lighting build, which 5.9 reports as unbuilt interactions (FR-Fort5: 1091 primitives).  With the file the map
+  # is not failed for it and a ready record's note carries the reason and the MEASURED count; every other rule (missing
+  # packages, dark share, findings, holds) applies unchanged.  Without the file unbuilt lighting fails a map as before.
+  unbraw=$unb; unbnote=""
+  if [ "$unb" != NA ] && [ "$unb" -gt 0 ] 2>/dev/null; then
+    au=$(bh "head -1 $BD/work-mapport/batch59/claims/$M/acceptunbuilt 2>/dev/null" | tr -d "'" | cut -c1-200)
+    [ -n "$au" ] && { unbnote="$au; $unb primitives unbuilt on 5.9"; unb=0; }
+  fi
   # dark-area share per shot (near-black pixels, from the harness's own metrics).  Reference runs: stock and
   # correctly lit maps stay <= 0.21 in every shot (mean <= 0.08); a map with a black shell had 8 of 10 shots > 0.5
   # (mean 0.69); one with only its terrain black had a 0.58 shot (mean 0.13).
@@ -200,13 +209,13 @@ sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.star
   ad=$(bh "cat $BD/work-mapport/batch59/claims/$M/acceptdark 2>/dev/null" | tr -d "'" | head -1 | cut -c1-300); adflag="--accept-dark none"
   if [ "$dark" = DARK ] && [ -n "$ad" ]; then adflag="--accept-dark '$ad (dark share max/mean $dmax/$dmean)'"; dark=ok; [ "$V" = WARN ] && [ "${vout:-}" = darkonly ] && V=PASS; fi
   [ "${gap:-0}" -gt 0 ] && bwgap="; known client gap: editor plugin material (not in the base pak, no effect in game)" || bwgap=""
-  note="ut4view ${V:-none}, missing=$miss, unbuilt=$unb, dark max/mean=$dmax/$dmean${bw:+; build: $bw}$bwgap; client $CH; report $(hostname):$PWD/view/v1/$M/report.html"
+  note="ut4view ${V:-none}, missing=$miss, unbuilt=$unbraw${unbnote:+ (accepted)}, dark max/mean=$dmax/$dmean${bw:+; build: $bw}$bwgap; client $CH; report $(hostname):$PWD/view/v1/$M/report.html"
   if [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && { [ "$dark" != ok ] || [ -n "$bw" ]; }; then st=pending; flag="--checked linux --hold 'needs a look (too dark or a build-time finding): $note'"
-  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; nt="${bwgap:+known client gap: editor plugin material}"; nt="$nt${awnote:+${nt:+; }$awnote}"; nt="$nt${stockgap:+${nt:+; }$stockgap}"; nt="$nt${navnote:+${nt:+; }$navnote}"; nt="$nt${hardnote:+${nt:+; }audit HARD accepted: $hardnote}"; nt="$nt${snote:+${nt:+; }$snote}"; nt="$nt${nt:+; }checked with client $CH on $LABEL"; flag="--checked linux --from-checker $adflag${nt:+ --note '$nt'}"
+  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; nt="${bwgap:+known client gap: editor plugin material}"; nt="$nt${awnote:+${nt:+; }$awnote}"; nt="$nt${stockgap:+${nt:+; }$stockgap}"; nt="$nt${navnote:+${nt:+; }$navnote}"; nt="$nt${unbnote:+${nt:+; }$unbnote}"; nt="$nt${hardnote:+${nt:+; }audit HARD accepted: $hardnote}"; nt="$nt${snote:+${nt:+; }$snote}"; nt="$nt${nt:+; }checked with client $CH on $LABEL"; flag="--checked linux --from-checker $adflag${nt:+ --note '$nt'}"
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = WARN ]; then st=pending; flag="--checked linux --hold '$note'"
   else st=failed; flag="--fail 'client check: $note'"; fi
   bh "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc '$RMAPSRC' --origin $RORIGIN --host $BH $flag >/dev/null && { $(qdrop); }; $(qrel)"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unb" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" "$CH" "${bvline:--}" "$LABEL" >> "$RES"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unbraw" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" "$CH" "${bvline:--}" "$LABEL" >> "$RES"
   rm -f "$PAKF"; rm -rf view/v1/$M/paks view/v1/$M/saved view/v1/$M/esaved view/v1/$M/home 2>/dev/null
   cd "$OUT"
 done
