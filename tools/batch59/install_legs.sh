@@ -31,6 +31,8 @@ CLONE=$1; W=$2; C=$3; WHO=$4; ACK=$5; shift 5
 cd "$CLONE"; git fetch -q origin
 git merge-base --is-ancestor "$C" origin/fidelity-v4 || { echo "REFUSED: $C is not on origin/fidelity-v4 (commit and push first)"; exit 3; }
 FULL=$(git rev-parse "$C"); T=$(mktemp -d "$W/.install.XXXXXX"); trap 'rm -rf "$T"' EXIT
+# where a file lives in the work dir: flat, except the gate suite, which keeps its gates/ subdirectory
+live_name() { case "$1" in gates/*) echo "$1";; *) basename "$1";; esac; }
 for f in "$@"; do
   mkdir -p "$T/$(dirname "$f")"; git show "$FULL:$f" > "$T/$f" || { echo "REFUSED: $f not in $C"; exit 4; }
   case "$f" in
@@ -53,7 +55,7 @@ done
 # what else rides along: every commit that touched the file between the version that is live and the one being installed
 # (an unproven hunk of another agent in the same file would go live with it: read this list BEFORE relying on the install)
 for f in "$@"; do
-  b=$(basename "$f"); [ -f "$W/$b" ] || continue; live=$(sha1sum "$W/$b" | cut -d' ' -f1); base=""
+  b=$(live_name "$f"); [ -f "$W/$b" ] || continue; live=$(sha1sum "$W/$b" | cut -d' ' -f1); base=""
   for c in $(git log --format=%H -40 "$FULL" -- "$f"); do [ "$(git show "$c:$f" | sha1sum | cut -d' ' -f1)" = "$live" ] && { base=$c; break; }; done
   if [ -z "$base" ]; then echo "NOTE $b: the live copy matches none of the last 40 commits of this file (hand-edited or older)";
   elif [ "$base" != "$(git log --format=%H -1 "$FULL" -- "$f")" ]; then echo "RIDES ALONG in $b since the live version ${base:0:8}:"; git log --format='   %h %s' "$base..$FULL" -- "$f" | cut -c1-150
@@ -64,7 +66,7 @@ for f in "$@"; do
   fi
 done
 for f in "$@"; do
-  b=$(basename "$f"); dst="$W/$b"; [ -f "$dst" ] && chmod --reference="$dst" "$T/$f" 2>/dev/null || true
+  b=$(live_name "$f"); dst="$W/$b"; [ -f "$dst" ] && chmod --reference="$dst" "$T/$f" 2>/dev/null || true
   cp "$T/$f" "$dst.new.$$"; mv "$dst.new.$$" "$dst"
   printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "${FULL:0:10}" "$b" "$(sha256sum "$dst" | cut -c1-16)" "$WHO" >> "$W/install.log"
   echo "installed $b @ ${FULL:0:10}"
