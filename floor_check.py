@@ -33,8 +33,7 @@ Status (MAPPORT_STATUS), last verdict line:
 Every point goes to MAPPORT_FLOOR_TSV (default <status dir>/<Map>_floorcheck.tsv).
 env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_FLOOR_TSV, MAPPORT_FLOOR_POINTS="label:x,y,z;..." (extra points, kind
 EXTRA, z = pawn centre), MAPPORT_FLOOR_NAV=0 (no nav sampling), MAPPORT_FLOOR_STEP (grid, default 200),
-MAPPORT_FLOOR_NAVMAX (default 4000 swept nav points), MAPPORT_FLOOR_PICKUP_FAIL=1 (a pickup over nothing fails the map;
-default: reported as "pickup_over_nothing=n" - authors hang powerups in the air: real-source CTF-Castle, DM-Mik14b).
+MAPPORT_FLOOR_NAVMAX (default 4000 swept nav points), MAPPORT_FLOOR_PICKUP_FAIL=1|0|restored (see PICKUP_MODE below).
 """
 import unreal, os, time
 import sys as _sys, os as _os
@@ -54,7 +53,12 @@ OBJ_HIGH = 320.0   # objective actor more than 300 uu above the ground a pawn la
 STEP = float(os.environ.get("MAPPORT_FLOOR_STEP", "200"))
 NAVMAX = int(os.environ.get("MAPPORT_FLOOR_NAVMAX", "4000"))
 DO_NAV = os.environ.get("MAPPORT_FLOOR_NAV", "1") != "0"
-PICKUP_FAIL = os.environ.get("MAPPORT_FLOOR_PICKUP_FAIL", "0") == "1"
+# pickups: "1" = any pickup over nothing fails, "0" = none does, default "restored" = a pickup base the faithful restore
+# placed (label RESTORED_*: a converted map) with NOTHING under it above KillZ fails (FR-D-Day-v3 ArmorBase3: the room's
+# floor is missing, FR-City ShockAmmoPickup5: landscape missing); a real-source map's own pickups (CTF-Castle, DM-Mik14b
+# powerups hang 1645-1840 uu up) and a pickup that lands deep are reported only (pickup_over_nothing=n).
+PICKUP_MODE = os.environ.get("MAPPORT_FLOOR_PICKUP_FAIL", "restored")
+PICKUP_FAIL = PICKUP_MODE == "1"
 T0 = time.time()
 open(SF, "w").close()
 def m(s):
@@ -249,6 +253,7 @@ for v in physvols:
 m("physics volumes=%d lethal=%s not found by an overlap at their own centre (no body, or a hollow shape)=%s" % (len(physvols), [v["label"] for v in lethal], nobody))
 
 rows, cnt, bad = [], {}, []
+pkc = {"fail": 0, "info": 0}
 for kind, lab, x, y, zc, actor in pts:
     ign = [actor] if actor is not None else []
     note = ""; t = None; z0 = zc
@@ -296,7 +301,9 @@ for kind, lab, x, y, zc, actor in pts:
     if verdict != "OK":
         lc = line(x, y, zc, killz - 10.0, True, ign); ls = line(x, y, zc, killz - 10.0, False, ign)
     cnt[(kind, verdict)] = cnt.get((kind, verdict), 0) + 1
-    fails = verdict in ("FALL", "DEEP", "HIGH") and (kind != "PICKUP" or PICKUP_FAIL)
+    pk_fail = PICKUP_FAIL or (PICKUP_MODE == "restored" and verdict == "FALL" and str(lab).startswith("RESTORED_"))
+    if kind == "PICKUP" and verdict in ("FALL", "DEEP", "HIGH"): pkc["fail" if pk_fail else "info"] += 1
+    fails = verdict in ("FALL", "DEEP", "HIGH") and (kind != "PICKUP" or pk_fail)
     if fails: bad.append("%s:%s(%.0f,%.0f,%.0f)%s" % (kind, lab, x, y, zc, "" if verdict == "FALL" else "%s%.0f" % (verdict.lower(), drop)))
     rows.append((kind, lab, "%.0f" % x, "%.0f" % y, "%.0f" % zc, verdict + ("" if fails or verdict in ("OK", "HOLE", "TIE") else "(info)"),
                  ("%.0f" % drop) if drop != "" else "", ("%.0f" % fz) if fz != "" else "", al, cl, mesh, coll, lc, ls, note))
@@ -307,13 +314,13 @@ with open(TSV, "w") as f:
 def n(kind=None, verdict=None):
     return sum(v for (k, vd), v in cnt.items() if (kind is None or k == kind) and (verdict is None or vd == verdict))
 kinds = " ".join("%s=%d" % (k.lower(), n(k)) for k in ("START", "OBJ", "PICKUP", "NAV", "EXTRA") if n(k))
-_pk = n("PICKUP", "FALL") + n("PICKUP", "DEEP") + n("PICKUP", "HIGH")
-tail = "(%s) tie=%d hole=%d%s nav: %s safe_drop=%.0f killz=%.0f %.0fs" % (kinds, n(None, "TIE"), n(None, "HOLE"), (" pickup_over_nothing=%d" % _pk) if _pk and not PICKUP_FAIL else "", navinfo, SAFE, killz, time.time() - T0)
+_pk = pkc["info"]
+tail = "(%s) tie=%d hole=%d%s nav: %s safe_drop=%.0f killz=%.0f %.0fs" % (kinds, n(None, "TIE"), n(None, "HOLE"), (" pickup_over_nothing=%d" % _pk) if _pk else "", navinfo, SAFE, killz, time.time() - T0)
 if not pts:
     m("FLOOR-CHECK NA no probe points " + tail)
 elif bad:
-    per = " ".join("%s:%d" % (k.lower(), n(k, "FALL") + n(k, "DEEP") + n(k, "HIGH")) for k in ("START", "OBJ", "PICKUP", "NAV", "EXTRA") if n(k, "FALL") + n(k, "DEEP") + n(k, "HIGH") and (k != "PICKUP" or PICKUP_FAIL))
-    nf = lambda v: n(None, v) - (0 if PICKUP_FAIL else n("PICKUP", v))
+    per = " ".join("%s:%d" % (k.lower(), n(k, "FALL") + n(k, "DEEP") + n(k, "HIGH")) for k in ("START", "OBJ", "NAV", "EXTRA") if n(k, "FALL") + n(k, "DEEP") + n(k, "HIGH")) + ((" pickup:%d" % pkc["fail"]) if pkc["fail"] else "")
+    nf = lambda v: n(None, v) - n("PICKUP", v) + (n("PICKUP", v) if PICKUP_FAIL else (pkc["fail"] if v == "FALL" else 0))
     m("FLOOR-CHECK FAIL fall=%d deep=%d high=%d of %d [%s]: %s%s %s" % (nf("FALL"), nf("DEEP"), nf("HIGH"), len(pts), per, " ".join(bad[:8]), " ..." if len(bad) > 8 else "", tail))
 else:
     m("FLOOR-CHECK OK points=%d %s" % (len(pts), tail))
