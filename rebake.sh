@@ -312,7 +312,7 @@ if { has closure || has cook; } && [ "${MAPPORT_FLOOR_CHECK:-1}" = 1 ]; then
   if [ -f "$FLOOR_PY" ]; then
     : > "$W/${MAP}_floorcheck.txt"
     MAPPORT_STATUS=$W/${MAP}_floorcheck.txt MAPPORT_FLOOR_TSV=$W/${MAP}_floorcheck.tsv ed "$FLOOR_PY" "$W/${MAP}_floorcheck.log"
-    FLOORP=$(grep -a '^FLOOR-CHECK' "$W/${MAP}_floorcheck.txt" 2>/dev/null | tail -1 | cut -c1-700)
+    FLOORP=$(grep -a '^FLOOR-CHECK' "$W/${MAP}_floorcheck.txt" 2>/dev/null | tail -1 | cut -c1-300)
     say "  ${FLOORP:-FLOOR-CHECK NA the check wrote no verdict (see $W/${MAP}_floorcheck.log)}"
   else say "  FLOOR-CHECK NA floor_check.py not installed"; fi
 fi
