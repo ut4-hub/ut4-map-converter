@@ -389,6 +389,60 @@ there are alerts; the current alert lines),
   `force_collision.py` does not know that variable (grep count 0 on node3): installed without `force_collision.py` from
   dec4a23 or later, every rebake's prep step would run the FULL collision leg. Install set for the floor guard therefore:
   `ue_compat.py floor_check.py force_collision.py rebake.sh` (+ `qa_findings.py` first), in that order.
+  **Client verdicts (node3 GPU, published paks, `verify59-n3/floor2/digest_f2-*.txt`; pawn centre = node z + 130: a
+  reach-spec point lies 10 uu above its floor, the first runs at +20 put the capsule into the ground and are void).**
+  FR-Aquarium `UTPathNode_212.JumpEnd` (19912,1307,-116): pawn lands alive, hp 100, 720 uu lower on the ground the spec's
+  JumpStart stands on (run f2-aq2); no death, NOT a hole a pawn can walk into (the spec needs jump Z 3054). The map does
+  carry 4 invisible hole patches; one hangs at z 192, 300 uu above that node (pawn stands on it in mid-air, run f2-aq1).
+  FR-D-Day-v3: REAL HOLE in a play area. Pawn dies at the node (-1485,2709) and (-2160,2709) (f2-dd5), with KillZ lowered
+  to the source's -1000 it still falls to death (f2-dd6: nothing under it); at the armor pickup `ArmorBase3`
+  (-1700,3750,1075) in the author's "Storage" area and 50 uu beside it the pawn dies, 500 uu south and east of it the
+  pawn stands on a floor at z 970-1000 (f2-dd7, pak 3a3426162bf0 after the nav-last pass). floor_check agrees
+  (`PICKUP:RESTORED_ArmorBase3_178` FALL, `RESTORED_MinigunAmmoPickup_119` FALL). Cause not traced (no source actor
+  origin within 700 uu: BSP or a large mesh; KillZ 430 vs source -1000 is the separate cbc2d7a class).
+  FR-Garden (11 nodes, f2-ga2): 8 around the pond (16-17k,-16..-17k, z -90..10) die: converted KillZ is -70 (auto_killz,
+  lowest walkable ref 50 - 120), the source has no KillZ, a KillZVolume at z -4670 and a PainCausingVolume at -1080 =
+  class "KillZ above authored content" (cbc2d7a; FR-Garden is not in that agent's list); 3 land alive 380 uu lower.
+  FR-Fallen-v13 (5 nodes, f2-fa2): all land alive on the landscape 240-450 uu lower.
+  FR-DormantCoast (58/278, f2-dc2 with `GV_MEM=24g`; the 12g cap kills this map's client, rc 137): pawn stands on the
+  landscape at 6 of 6 points away from nodes and patches (z = landscape + 113) and swims in the pond volume; the
+  landscape (1,016,064 triangles in one mesh) collides in the client. The collision QA saw almost none of it (`GRID
+  cells=243176 line_hits=6267`; FR-Diofra's 730,296-triangle landscape answered 84,425 of 91,664): its 58 floorless
+  nodes and 40 hole patches come from the QA, not from the map. Inferred, not shown: `collision_qa.py` probes after 120
+  ticks without waiting for asset compilation (no `world_ready_for_traces`), and the big mesh has no body yet. Not fixed
+  (one line + one QA run on DormantCoast would show it). The 46 Landscape-attached actors are unrelated.
+  **Node oracle (collision QA `nodes_nofloor`):** its points are reach-spec JumpStart / JumpEnd (cooked path nodes have
+  no location), 10 uu above the floor, swept 150 above to 300 below. Observed with the client: 9 of 21 tested points land
+  alive 240-720 uu lower (Aquarium 1, Garden 3, Fallen-v13 5), 10 die (D-Day 2 = hole, Garden 8 = KillZ), the DormantCoast
+  ones are a QA artefact. So `FLOORNODE-CHECK FAIL` means "look", not "hole": acceptance file after a client drop.
+  **Task 3, rebake.sh with the floor guard:** one real run from `takeover/floor2/rb/` (origin's rebake.sh, steps
+  closure,cook,pak, FR-Aycombohon, 08:34-08:43Z, 522 s, rc 0, umap and live pak unchanged, pak to `rb/out/`): status has
+  `NAV-CHECK OK on_nav=21/22` and `FLOOR-CHECK FAIL fall=10 deep=0 high=1 [obj:1 pickup:10]`, `buildwarn_lines.sh` turns it
+  into the buildwarn line (`rb/rb.log`). floor_check changes since 0d4fa7b (all on origin, editor-run on node3
+  `fc2/floorcheck.log` tags _t3.._t5): pickup rule (3557646, 8267df3), nav sample by / in a wall (3557646, 996a175:
+  FR-8-Ball-v02 nav FALL 81 -> 3 -> 0), status line cut at 300 (b14041f). TIE stays non-failing (no TIE seen in 70 maps).
+  FR-BrokenStreet after its rebake from lights still FAILs (5 red starts in `Recon_Vol_KillZVolume_1`; the 7 UTGameVolumes
+  are not found by an overlap at their centre; its `VOLUME-BODIES INFO ... samples=0 before=0 after_rebuildvolumes=0`):
+  whether that is true in the client is the collision agent's re-probe.
+  **Sweep (read `floorcheck.log` only where `umap` = `published_umap`: node3's content copies of node2-built maps are old
+  builds).** `python3 takeover/floor2/sweep_cat.py takeover/floor takeover/floor/ready.list` per host. Classes among
+  ready maps: fallback objective at (0,9500,1628)/(0,-8400,640) (FR-8-Ball-v02, Basilica-v2, Blackstone-UC, Cheops,
+  D-Day-v3, District-CUP, District-v5, FaceClassic-v04: the objective leg's known defect), KillZ above content
+  (FR-CelticCavesV14: delivery point z 1340 under KillZ 1442; FR-CastleRush: 4 nav samples with their floor under KillZ
+  -420), nav sample by a wall (false, fixed in 996a175: FR-8-Ball-v02, CastleTest03, Chopse, Crescendo, Downtown-v01,
+  CastleRush 1), stray PlayerStart at the origin (CTF-EyeofRa58, deep 2279: `acceptfloor` candidate).
+  **Snap leg (fe2a607 + d7dc827), check mode, nothing moved or saved (umap md5 equal):** node3 `snap/snapcheck.log`,
+  node2 the same path. Objectives are found by class (`UTGameObjective`, exposed to python; rally points are objectives
+  too). CTF-Face2-UT99_metal-4: blue base (lifted 520 -> 536 by the old leg) traced floor 520, nav 536: not moved; red
+  base Z 520, floor 520. FR-Honeycomb: 10 objectives, 2 would have been raised by the old leg (delivery point 512 -> 812,
+  rally point -276 -> -18): not moved; 2 of 18 starts answered by trace, 16 by nav, no lift. FR-citadel: 10 of 10 starts
+  by trace, old leg would have raised the fallback delivery point 512 -> 2172. FR-HighRoad-UC / FR-FFwip7 (node3 copies
+  of node2 builds): the 4 starts the convert lifted 23-54 uu have no traced floor within 300 uu and stay.
+  **Mistakes of this agent, with state:** (1) 08:08Z node2: the first FR-City / FR-Double_Loh_Heaven re-converts failed
+  after 5 s (staged convert_map.sh could not source mapport_env.sh next to it). The reconvert script had already removed
+  `<Map>_rebake.status` on node2 and appended two failed lines to node3 `batch59/results.tsv` (r25, rc 1); statuses put
+  back from `reconvert-backup/<Map>/20261225T0808*/`, paks and umaps were never replaced (md5 equal). (2) The first
+  client drops used node z + 20 (see above). (3) 12g cap on FR-DormantCoast's client (rc 137), rerun with 24g.
   FLOOR2-END
 - **FR-Chopse client memory growth (worktree `chopsemem`; opened 06:15Z 2026-12-25; IN PROGRESS - updated after each finding).**
   CHOPSEMEM-BEGIN
