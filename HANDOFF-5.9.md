@@ -606,8 +606,32 @@ there are alerts; the current alert lines),
   `bash drop.sh chill_new FR-Chill_V2 <new pak> <viewpoints>` (samples `FR-Chill_V2-bvtops.json`; expect held 4 of 4;
   the IgnoreOnlyPawn volume BlockingVolume646 at 875 1175 top 2370 must NOT hold), then `: > batch59/checkq/FR-Chill_V2` on
   node3. If it fails: restore from `takeover/bv/backup/FR-Chill_V2/`.
-  *Still open after that:* (1) commit `build_navmesh.py` / `nav_editor_build.py` (nav bounds from the author's volumes; in
-  the worktree, uncommitted; proven on Canyon, Chill pending) and install; (2) flip `MAPPORT_HULL_FACES` to fast in its own
+  *03:40Z additions.* UTGameVolume proof on the Canyon paks (gv.sh at BoxBrush281, 2695 17475 954): old pak
+  `capsulePhysVol=DefaultPhysicsVolume lastGameVol=None`, rebuilt pak `capsulePhysVol=BoxBrush281_0 lastGameVol=BoxBrush281_0`
+  (`verify59/gamevol/digest_bv-canyon-old.txt` / `-new.txt`). FR-CanyonWIP4 check 03:25Z: PASS, 0 missing, 0 unbuilt (the
+  body rebuild did not invalidate lighting), pending only for the audit HARD MatineeActor finding. FR-Chill_V2: `NAV-BOUNDS
+  source volumes=5` (player starts inside 18/20), nav build `quit=1` in 178 s (was nav_incomplete after 1800 s), collision
+  QA unchanged (`stairs_fail=3 reach_fail=4/548`), bake running since 03:30Z. Nav legs committed (e6dd59b) and INSTALLED on
+  both hosts 03:29Z (`build_navmesh.py`, `nav_editor_build.py`; default `MAPPORT_NAV_BOUNDS=auto`).
+  Stale built data question: no job script in the repo or in node3 `takeover/` / `oracle/cal/` runs step `lights` without
+  `bake` (only `oracle/cal/go_reloc.sh` names `lights`, with the full step list; `bv2/job_cave.sh` and the Chill jobs run a
+  bake after their faithful run). The risk exists only for a hand-typed `lights,...,cook,pak` without `bake`.
+  **For the next agent (coordinator's list, NOT started by me):** (a) PainCausingVolume, plain PhysicsVolume, UTKillZVolume
+  are created by no leg (`PHYS` skip set in `faithful_restore.py`, absent from `reconstruct_volumes.py`'s class list): add
+  them where the working classes are made, own commit, proof on FR-Cheops (2 PainCausingVolumes, dps 5; boxes + probe in
+  node2 `verify59/gamevol/`); source counts Aycombohon 22, CWLv9d 25, Decimatus-Beta005W 5, Cheops 2, Cheops-v01 2, Chopse
+  2, City 2, Canyon_MMT 1. (b) client check: one UTGameVolume sample when the map has any (`getall UTCharacter
+  LastGameVolume` after a BugItGo into the box, as gv.sh does) next to the drop samples in `batch59_bvdrop.sh`. (c) hold
+  path: the checker holds a map on anything in `claims/<Map>/buildwarn`, which the workers / finish scripts fill from
+  `PREP-CHECK FAIL|BAKE-CHECK FAIL` lines of the rebake status: extend that grep (the 5 places: `grep -rn "PREP-CHECK
+  FAIL" tools/batch59 *.sh`) to `T3D-IMPORT FAIL|ACTOR-CHECK FAIL|VOLUME-BODIES FAIL`; the lights step's two lines are
+  already printed into the status by ca10dc5 (`rebake.sh`, not installed), the convert path (`convert_map.sh` step 12.8,
+  status `<Map>_faithful.txt`) prints nothing into a status the grep reads. (d) `rebake.sh` ca10dc5 is NOT installed: its
+  additions are one `say` line after the lights step and the step `volumes`, which runs ONLY when `volumes` is named in
+  `MAPPORT_REBAKE_STEPS` (never with `prep`, never by default); tell the coordinator before installing, after one run in
+  place. (e) checker files for node2 `batch59check/` (see Client check above). Installs: message the coordinator BEFORE
+  each one (commit + proof line). Do not apply the fixes to other built maps: the coordinator defines one merged rebuild.
+  *Still open after that:* (1) done (e6dd59b); (2) flip `MAPPORT_HULL_FACES` to fast in its own
   commit once Chill passes (its faithful run with `fast` took 388 s, bvh leg not needed any more); (3) prove + flip
   `MAPPORT_FAITHFUL_REBUILDVOLUMES`; (4) coordinator: order of the `volumes` repair over the built maps (every map with a
   T3D-imported volume, i.e. all faithful maps, not only the "mesh removed" list) and of the `lights` reruns above;
