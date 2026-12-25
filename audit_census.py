@@ -123,6 +123,15 @@ def build_accounting(map_name, workdir=W, content_dir=None, registry_path=None,
     substituted = reg.get("substituted", {})
     editor_only = set(reg.get("editor_only", []))
     known_gap = reg.get("known_gap", {})
+    try:                    # classes bp_ignore.py names (evidence in its docstring): authoring helpers / cosmetic-only graphs
+        import bp_ignore
+        for _c, (_kind, _why) in bp_ignore.IGNORED.items():
+            if _kind == "authoring":
+                editor_only.add(_c)
+            else:
+                known_gap.setdefault(_c, {"severity": "low", "note": _why})
+    except ImportError:
+        pass
 
     hard_flags, soft_flags = [], []
 

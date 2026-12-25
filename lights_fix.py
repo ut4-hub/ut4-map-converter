@@ -80,6 +80,15 @@ dump_sky = None     # first SkyLightComponent Properties block (authored cubemap
 dump_ppv = None     # first unbound PostProcessVolume Properties block
 if JSON_IN and os.path.exists(JSON_IN):
     exports = json.load(open(JSON_IN, encoding="utf-8"))
+    # actors of a Blueprint class (map-local or stock) own their light components: the component's RelativeLocation is
+    # relative to the actor's root and (for a class template) mostly not even in the instance, so a stand-alone SpotLight
+    # actor spawned from it sat near the world origin (FR-Poundhouse01: 12 WindyLightBP lamps at (633, 0, -121)).
+    # restore_bp_actors.py adds those lights at the source world transform; only actors of a native light class count here.
+    import bp_templates as _bt
+    _actor_class = _bt.level_actor_classes(exports)
+    def _native_light_actor(key):
+        return not _bt.blueprint_owned(_actor_class, key)
+    bp_owned = 0
     for c in exports:
         t = c.get("Type", "")
         outer = c.get("Outer")
@@ -90,6 +99,9 @@ if JSON_IN and os.path.exists(JSON_IN):
         if t.startswith("PointLightComponent"):
             dump_props[key] = p
         elif t.startswith("SpotLightComponent"):
+            if not _native_light_actor(key):
+                bp_owned += 1
+                continue
             dump_spots[key] = p
         elif t.startswith("SkyLightComponent"):
             if dump_sky is None:
@@ -99,6 +111,7 @@ if JSON_IN and os.path.exists(JSON_IN):
                 dump_ppv = c["Properties"]
     m("dump light-prop entries=%d spotlights=%d skylight=%s ppv=%s"
       % (len(dump_props), len(dump_spots), dump_sky is not None, dump_ppv is not None))
+    m("spot lights owned by Blueprint actors (left to restore_bp_actors): %d" % bp_owned)
 
 # v2 escape hatch: force the old exponent-falloff-for-everything behavior
 CLASSIC = os.environ.get("MAPPORT_LIGHT_CLASSIC", "") == "1"
