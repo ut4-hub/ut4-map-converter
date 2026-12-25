@@ -119,7 +119,9 @@ for name in names:
     # GitHub rejects a push holding any file over 100 MB: such a mapsrc must not reach the publisher's commit
     bigf = [(os.path.getsize(os.path.join(o, "mapsrc", f)), f) for f in os.listdir(os.path.join(o, "mapsrc")) if os.path.isfile(os.path.join(o, "mapsrc", f))]
     bigf = [(n_, f) for n_, f in bigf if n_ > a.max_file_mb * 1e6]
-    if bigf: cmd += ["--hold", "mapsrc/%s is %d MB (over the %d MB git file limit): needs a split or LFS before it can be committed" % (max(bigf)[1], max(bigf)[0] / 1e6, a.max_file_mb)]
+    import re as _re
+    if not _re.match(r"^[A-Za-z0-9._-]+$", name): cmd += ["--hold", "the pak file name is not a clean map name (%r): rename before it becomes a repo dir and a tag" % name]
+    elif bigf: cmd += ["--hold", "mapsrc/%s is %d MB (over the %d MB git file limit): needs a split or LFS before it can be committed" % (max(bigf)[1], max(bigf)[0] / 1e6, a.max_file_mb)]
     elif other: cmd += ["--hold", "pak name shared with UTCC %s (different content, not extracted): decide which entry owns the name" % ",".join(i for i, _ in other)]
     r = subprocess.run(cmd, env=env, capture_output=True, text=True)
     try: rec = json.load(open(rp))
