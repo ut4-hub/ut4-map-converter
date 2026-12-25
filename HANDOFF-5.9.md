@@ -719,6 +719,8 @@ there are alerts; the current alert lines),
   only in a worktree.** Coherent work goes to `fidelity-v4` (the main line: every agent/* branch head was an ancestor of
   origin/fidelity-v4 at 04:25Z, so no separate merges are pending); unfinished work goes to the agent's own remote branch as
   "WIP:" (`git push origin HEAD:refs/heads/agent/<name>`). Unproven code may be on the branch; it must not be installed.
+  `fidelity-v4` stays the working branch; `main` is kept current by a PR merge of fidelity-v4 -> main at each milestone and
+  at least daily (coordinator did the first, PR #3, 2026-12-25; a merge commit, never a force-push).
   Worktrees: `operator`, `bv`, `coll`, `override`, `treerestore`.
   **Queue order (coordinator):** proofs of the new fixes go before routine rebakes; a map is rebuilt ONCE with all fixes
   (first-actor, volume bodies, saved relocations, ownership-tested legs). The tree-repair rebakes that had not started were
