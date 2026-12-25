@@ -68,8 +68,10 @@ line=$(python3 "$HERE/score_digest.py" "$MD/stdout.log" --type $TYPE); drc=$?
 # wall limit; exit 4), never a FAIL; an OK stands (the capture was seen) and says so.  On the check hosts' integrated
 # GPUs the client can reach the cap on any map, stock ones included: it says nothing about the map.
 ks=$(echo "$line" | sed -n 's/.* last_game_s=\([0-9]*\).*/\1/p')
-if [ $RC != 0 ] && { [ "$OOM" = true ] || [ "${ks:-0}" -lt $((SECS-10)) ]; }; then
-  if [ "$OOM" = true ]; then kn="client-oom"; elif [ $RC = 124 ] || { [ $RC = 137 ] && [ $WALL -ge $((SECS*3+300)) ]; }; then kn="client-wall"; else kn="client-crash rc=$RC"; fi
+# A known client bug (client_bug) is never the map's failure, not even in the last seconds of the match.
+BUG=; [ $RC != 0 ] && [ -f "$HERE/batch59_notjudged.sh" ] && BUG=$(. "$HERE/batch59_notjudged.sh"; client_bug "$MD/stdout.log")
+if [ $RC != 0 ] && { [ "$OOM" = true ] || [ -n "$BUG" ] || [ "${ks:-0}" -lt $((SECS-10)) ]; }; then
+  if [ "$OOM" = true ]; then kn="client-oom"; elif [ -n "$BUG" ]; then kn="client-bug $BUG rc=$RC"; elif [ $RC = 124 ] || { [ $RC = 137 ] && [ $WALL -ge $((SECS*3+300)) ]; }; then kn="client-wall"; else kn="client-crash rc=$RC"; fi
   kn="$kn at game second ${ks:-?} of $SECS"
   if [ $drc = 0 ]; then line="$line killed=yes ($kn)"; else line="SCORE-CHECK NOTJUDGED $kn; cut-short match said: ${line#SCORE-CHECK }"; drc=4; fi
 fi

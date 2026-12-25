@@ -167,7 +167,7 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
   # stock maps too on these GPUs): no record is written and the queue entry STAYS (only the claim is released), with a
   # count in batch59/checknotjudged/<Map> on the build host and a results line "NOTJUDGED client-oom|client-crash"; the
   # NOTJUDGED_MAX-th (3) such run in a row makes the map pending with a reason that says so.  A judged check clears the count.
-  NJF="$BD/work-mapport/batch59/checknotjudged/$M"; njk=$(notjudged_kind view.log "$loaded")
+  NJF="$BD/work-mapport/batch59/checknotjudged/$M"; njk=$(notjudged_kind view.log "$loaded" "$L")
   if [ -n "$njk" ]; then
     IFS=$'\t' read -r nja njt <<<"$(notjudged_decide "$njk" "$(bh "cat $NJF 2>/dev/null" | head -1)")"
     if [ "$nja" = retry ]; then

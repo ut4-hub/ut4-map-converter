@@ -414,6 +414,14 @@ BrokenStreet, Face2 CTF decision).
 - **CTF-Face2-UT99_metal-4: not publishable yet.** Bright enough, scores, but 3 of 4 matches on its pak crash the client
   (`!bPostEvaluatingAnimation`, SkeletalMeshComponent.cpp:3195, on DefaultCharacter's mesh; also once on
   FR-Foundry-WIP6): client bug, stack unsymbolized (no UnrealTournament.sym with the checker's client).
+  = ut4-hub/UnrealTournament#9, given to another worker by the main session. The gate counts it as `NOTJUDGED client-bug issue9`
+  (`client_bug` in `batch59_notjudged.sh`), never as a map failure. KEEP: node3 `/mnt/nvme/ut4/ue59/UnrealTournament/Binaries/
+  Linux/UnrealTournament.debug` (symbols of the checker's client; do not rebuild over it), the crash logs in node3
+  `verify59-n3/coord5-keep-crash/` and node2 `verify59/coord5/keep-crash/`.
+- **Maps without BSP** (FR-MoonPatrol, FR-Kingscoast01, FR-Flux_UT4 failed "bsp-textured leg"): c90a678 lets an empty level model
+  with 0 ModelComponents through (`BSP-NONE`); with ModelComponents it still fails. Installed on 3 hosts; re-converts queued on node3.
+- **FR-Heist+:** OPEN. ResavePackages and Cook split `-MAP=` at "+", so bake and cook look for FR-Heist. The bake could use
+  `-PACKAGE=` (not split), the cook `-PackageListFile=`; rebake.sh not changed yet.
 - **Objective passes read** (`navobjpass/navpass.tsv` node2, `objpass/navpass.tsv` node3; the .out files are empty by
   design): 50 REPAIRED, 13 SKIP-OK, NAVFAIL FR-CWLv9d (0/18, open) and FR-D-Day-v3 (old build, fixed since). node2's
   floor-guard job did nothing: its `job_floor.sh` ignores FLOOR_PY (node3's copy knows it); put the script there as
