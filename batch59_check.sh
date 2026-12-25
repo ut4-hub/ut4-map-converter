@@ -158,7 +158,7 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
   # the client sometimes dies at startup, before any map code (SIGSEGV in FSlateTextureAtlas): one retry when the map never loaded
   for _try in 1 2; do
     [ $_try = 2 ] && export UT4VIEW_WARM=1100 || unset UT4VIEW_WARM      # second try waits longer before the first teleport
-    UT4VIEW_EXTRA_CMDS="705:DumpUnbuiltLightInteractions" UT4VIEW_MAPURL="/Game/RecoveredMaps/$M" bash "$HERE/ut4view.sh" -P "$PWD/$PAKF" ${P:+-p "$P"} -o "$PWD/view" -r v1 "$C" "$M" "$PWD/viewpoints.json" > view.log 2>&1
+    UT4VIEW_EXTRA_CMDS="705:DumpUnbuiltLightInteractions,712:getall BrushComponent BrushBodySetup" UT4VIEW_MAPURL="/Game/RecoveredMaps/$M" bash "$HERE/ut4view.sh" -P "$PWD/$PAKF" ${P:+-p "$P"} -o "$PWD/view" -r v1 "$C" "$M" "$PWD/viewpoints.json" > view.log 2>&1
     # also retried: shots taken while the view was still on the map's intro camera (the teleport did not take yet)
     grep -q "map loaded=True" view.log && ! grep -q "camera ended" "view/v1/$M/index.json" 2>/dev/null && break; cp view.log view.try$_try.log; cp "view/v1/$M/stdout.log" stdout.try$_try.log 2>/dev/null
   done
@@ -278,6 +278,15 @@ PY
   STOCK_NOCOMPILE='Content/RestrictedAssets/(Epic|Environments|Effects|Weapons|Proto|Tutorials?|UI|Pickups|Character)/[^ ]*\.uasset: Failed to compile'
   dm=$(grep -a "Default Material will be used" "$L" 2>/dev/null | grep -a -v -E "${MATERIAL_FALLBACK_OK:-/CustomAccessories/Materials/M_Sunglasses|Paks/UnrealTournament-[A-Za-z]+\.pak/|$STOCK_NOCOMPILE}" | sed -E 's/.*Material ([^ ]+)\.[^ .]+ missing.*/\1/; s/.*\/([^\/]+)\.uasset: Failed to compile.*/\1(compile failed)/; s#.*/##' | sort -u | tr '\n' ' ' | tr -d "'" | cut -c1-200)
   [ -n "$dm" ] && bw="${bw:+$bw; }default material used in game for: $dm"
+  # do the map's volumes exist in the cooked game (volume_client.py)?  No list although the build has volumes = a finding too.
+  if [ -f "$HERE/volume_client.py" ]; then
+    vcl=$(python3 "$HERE/volume_client.py" "$L" | head -1 | tr -d "'" | cut -c1-240); echo "$vcl" > volume.line
+    case "$vcl" in
+      "VOLUME-CLIENT FAIL"*) bw="${bw:+$bw; }volumes that do nothing in the game: ${vcl#VOLUME-CLIENT FAIL }";;
+      "VOLUME-CLIENT OK"*) :;;
+      *) vn=$(bh "grep -aho 'volumes=[0-9]*' $BD/work-mapport/${M}_rebuildvols.txt 2>/dev/null | tail -1" | tr -dc 0-9); [ "${vn:-0}" -gt 0 ] && bw="${bw:+$bw; }${vcl:-VOLUME-CLIENT UNKNOWN} (the build has $vn volumes)";;
+    esac
+  fi
   # allowlisted WITH a note: a stock material that does not compile on 5.9 (cosmetic; on the 5.9.1 list)
   sg=$(grep -a "Default Material will be used" "$L" 2>/dev/null | grep -a -E "$STOCK_NOCOMPILE" | sed -E 's/.*\/([^\/]+)\.uasset: Failed to compile.*/\1/' | sort -u | tr '\n' ' ' | tr -d "'" | cut -c1-160)
   stockgap=""; [ -n "$sg" ] && stockgap="stock material(s) that do not compile on 5.9 draw as the default material (5.9.1): $sg"

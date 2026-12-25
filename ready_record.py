@@ -168,6 +168,28 @@ def stair_gate():
 if rec["status"] == "ready" and rec["paks"]:
     _st = stair_gate()
     if _st: rec["status"] = "pending"; rec["reason"] = _st
+# VOLUME GATE (2026-12-25): volumes imported through T3D have no body until the convert's volume step ran; blocking, team-safe,
+# kill and zone volumes then do nothing in the game.  A map from an extract is never ready without that step's result
+# (<Map>_rebuildvols.txt: VOLUME-BODIES OK or INFO, older than the linux pak), not even with --from-checker / --release, unless
+# batch59/volumes_ok.tsv has <map> TAB <sha256 of the linux pak> TAB <reason>.  The client side of it is volume_client.py.
+def volume_gate():
+    lin = (rec["paks"].get("linux") or {}); f = os.path.join(W, "%s_rebuildvols.txt" % M); why = None
+    try: t = open(f, errors="replace").read()
+    except OSError: t = ""
+    x = re.findall(r"^VOLUME-BODIES (\w+)", t, re.M)
+    if not x: why = "the volume step did not run for this build"
+    elif x[-1] not in ("OK", "INFO"): why = "the volume step says %s" % x[-1]
+    elif lin and os.path.exists(lin["path"]) and os.path.getmtime(f) > os.path.getmtime(lin["path"]): why = "the pak is older than the volume step"
+    if not why: return None
+    try:
+        for l in open(os.path.join(W, "batch59", "volumes_ok.tsv"), encoding="utf-8"):
+            g = l.rstrip("\n").split("\t")
+            if len(g) >= 3 and g[0] == M and lin and g[1] == lin.get("sha256"): return None
+    except OSError: pass
+    return "VOLUMES: %s; blocking, team-safe and kill volumes may do nothing in the game (needs a rebuild with the volume step)" % why
+if rec["status"] == "ready" and rec["paks"] and rec.get("origin") == "mapsrc":
+    _vt = volume_gate()
+    if _vt: rec["status"] = "pending"; rec["reason"] = _vt
 if _alias_err and rec["status"] == "ready": rec["status"] = "pending"; rec["reason"] = "ALIAS: " + _alias_err
 os.makedirs(os.path.join(W, "ready"), exist_ok=True)
 out = os.path.join(W, "ready", M + a.suffix + ".json"); json.dump(rec, open(out, "w"), indent=1)
