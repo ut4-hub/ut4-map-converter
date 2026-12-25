@@ -490,6 +490,15 @@ def summary_of(map_objs):
 # --------------------------------------------------------------------------
 # commands
 # --------------------------------------------------------------------------
+def case_free(fn, used):
+    """fn, or fn with __2, __3... before the extension when ANOTHER name equal but for upper/lower case has it already
+    (used: {written name in lower case: original name}); the same fn again keeps the name it got the first time"""
+    st, ext = os.path.splitext(fn); n, k = fn, 2
+    while used.get(n.lower(), fn) != fn:
+        n = "%s__%d%s" % (st, k, ext); k += 1
+    used[n.lower()] = fn
+    return n
+
 def cmd_export(a):
     X = a.extract.rstrip("/")
     name = a.name or os.path.basename(X)
@@ -524,7 +533,7 @@ def cmd_export(a):
     with gzip.GzipFile(os.path.join(B, "level", "order.json.gz"), "wb", mtime=0) as f:
         f.write(json.dumps({"mapsrc_version": 1, "ids": g.ids}, separators=(",", ":")).encode())
     # ---- assets
-    assets, mats = [], 0
+    assets, mats, used = [], 0, {}
     man = []
     if os.path.exists(os.path.join(X, "manifest.json")):
         man = json.load(open(os.path.join(X, "manifest.json")))
@@ -534,8 +543,11 @@ def cmd_export(a):
             continue
         src = os.path.join(X, rel)
         if kind == "material":
-            dst = os.path.join(S, "materials", os.path.basename(rel)); shutil.copyfile(src, dst); mats += 1
-            assets.append({"kind": kind, "path": m["path"], "name": m.get("name"), "file": "mapsrc/materials/" + os.path.basename(rel),
+            # Red.json and RED.json are ONE file on the Mac/Windows clones of the sources repo: the later one gets a suffix
+            # (readers go by this entry's "file"; path and name stay the asset's own)
+            fn = case_free(os.path.basename(rel), used)
+            dst = os.path.join(S, "materials", fn); shutil.copyfile(src, dst); mats += 1
+            assets.append({"kind": kind, "path": m["path"], "name": m.get("name"), "file": "mapsrc/materials/" + fn,
                            "in": "git", "sha256": sha256_file(dst), "size": os.path.getsize(dst)})
             continue
         dst = os.path.join(B, rel); os.makedirs(os.path.dirname(dst), exist_ok=True)

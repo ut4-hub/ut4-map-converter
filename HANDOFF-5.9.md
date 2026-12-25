@@ -485,6 +485,17 @@ BrokenStreet, Face2 CTF decision).
 - **Stager**: it never stopped (idle because 6 CTF maps are staged ahead; the note above is wrong). Names without a record are
   reported and no longer take the count places (f383b7f).
 
+- **"The export changed after the record was written" (CTF-Bridge_A, DM-170385-V1, U1-01-VortexRikers)**: nothing had changed.
+  Two material files differed only in upper/lower case (Red.json / RED.json), which is one file on a Mac. Sweep of all 1,107 +
+  291 exports: only these three. `mapsrc.py export` now writes the later one as `<name>__2.json` (assets.json "file" names it);
+  the three were renamed in place, verified LOSSLESS, records rewritten (backup `utcc-stage/case-fix-backup` on node1).
+- **OPEN, dumper**: two materials with the same short name in different folders are dumped to ONE file (`materials/M_Glass.json`
+  for /Game/RestrictedAssets/... and /Game/StarterContent/...): 119 of 1,110 extracts. If their content differs, one is lost;
+  the LOSSLESS audit compares objects, not these files. Meshes and textures not looked at.
+- The renamed copies on node1 are in `mapport/mapsrc-renamed/`, NOT in `mapsrc-out` (the record writer scans that folder).
+- **Stair-rule losses in PUBLISHED maps**: Lucalis 6, CastleTest03 377, Aquarium 24, Blackstone-UC 18, CanyonWIP4 17, Grim 8,
+  Crescendo 5, Ceres 2; MiddlePoint (7 boxes) and Ruination-Beta002 (1 box) not counted yet. Drops: `floor3/drops5.log`.
+
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
