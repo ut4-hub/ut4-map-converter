@@ -646,12 +646,27 @@ def cmd_restore(a):
         rel = x["path"][len("/Game/"):] if x["path"].startswith("/Game/") else x["path"].lstrip("/")
         json.dump([{"Type": "BodySetup", "Name": "BodySetup", "Properties": col or {}}],
                   open(os.path.join(T, rel.replace("/", "_") + ".json"), "w"))
+    # class packages of the map's own Blueprints (bundle other/*.json holding a BlueprintGeneratedClass): the
+    # component templates restore_bp_actors.py needs (was a pak-only dumppkg step of the bp-static leg)
+    D = os.path.join(a.work, "%s-bpdump" % name)
+    nbp = 0
+    for x in json.load(open(os.path.join(S, "assets.json")))["assets"]:
+        if x["kind"] != "other" or x.get("in") == "git":
+            continue
+        src = os.path.join(B, x["file"])
+        try:
+            if os.path.getsize(src) > 64 * 1024 * 1024 or '"BlueprintGeneratedClass"' not in open(src, encoding="utf-8", errors="replace").read():
+                continue
+        except Exception:
+            continue
+        os.makedirs(D, exist_ok=True)
+        shutil.copyfile(src, os.path.join(D, os.path.basename(x["file"]))); nbp += 1
     os.makedirs(R, exist_ok=True)
     json.dump(man, open(os.path.join(R, "manifest.json"), "w"), indent=1)
     with open(os.path.join(a.work, "%s-pak-pkgs.txt" % name), "w") as f:
         f.write("".join(sorted(set(x["path"] + "\n" for x in man))))
-    print("restored %s: exports=%d landscape_comps=%d assets=%d (bundle sha256 expected %s)" % (
-        name, len(ex), len(lh["comps"]), len(man), want["sha256"][:16]))
+    print("restored %s: exports=%d landscape_comps=%d assets=%d blueprint_class_dumps=%d (bundle sha256 expected %s)" % (
+        name, len(ex), len(lh["comps"]), len(man), nbp, want["sha256"][:16]))
 
 def cmd_verify(a):
     S = a.mapsrc.rstrip("/")
