@@ -84,6 +84,15 @@ for e in exports:
     if e.get("Type") == "Model" and (e.get("VertexBuffer") or {}).get("Vertices"):
         if wm is None or len(e["VertexBuffer"]["Vertices"]) > len(wm["VertexBuffer"]["Vertices"]):
             wm = e
+if wm is None:
+    # A map built from meshes and landscape only: its level model is empty and it has no ModelComponent (FR-MoonPatrol,
+    # FR-Kingscoast01, FR-Flux_UT4 died here).  Nothing to rebuild.  With ModelComponents there IS BSP and the dump lost it.
+    _mc = sum(1 for e in exports if e.get("Type") == "ModelComponent")
+    if _mc:
+        m("FATAL no level model vertices in the dump, but %d ModelComponents: the BSP is missing from the dump" % _mc)
+        raise RuntimeError("BSP missing from the dump")
+    m("BSP-NONE the map has no BSP (empty level model, 0 ModelComponents)")
+    wm = {"VertexBuffer": {"Vertices": []}, "Surfs": [], "Nodes": []}
 verts = wm["VertexBuffer"]["Vertices"]
 # dynamic floor cutoff: keep ALL real BSP floors (multi-level maps have courtyard
 # / lower floors below z=100; the old fixed MIN_Z=100 deleted them = "missing
