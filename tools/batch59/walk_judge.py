@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""walk_judge.py <spec.json> <digest>: one line per walk/drop of a volrisk spec: alive or DIED, with the first and last pose."""
+import sys, re, json
+spec = json.load(open(sys.argv[1])); dig = open(sys.argv[2], errors="replace").read()
+# by frame, not by label: entry i belongs to the i-th teleport, up to the next one
+F = [int(x) for x in re.findall(r"(?m)^== frame (\d+) teleport", dig)] + [10 ** 9]
+POSE = [(int(m[1]), m[0]) for m in re.finditer(r"(?m)^\s+f(\d+)\s+pose=.*$", dig)]
+secs = ["\n".join(l for f, l in POSE if F[i] <= f < F[i + 1]) if i + 1 < len(F) else "" for i in range(len(spec))]
+died = 0
+for i, e in enumerate(spec):
+    b = secs[i] if i < len(secs) else ""; L = [l for l in b.split("\n") if "pose=" in l]
+    bad = len(L) < 2 or any("NO-UTCharacter" in l or re.search(r"=-\d", l.split(" move=")[0].split("health=")[-1]) for l in L)
+    at = [re.search(r"pose=\(([^)]*)\)", l).group(1) for l in L if "NO-UTC" not in l]
+    fell = e["t"] == "drop" and at and float(at[-1].split()[2]) < e["p"][2] - 300      # a missing floor above another one: the pawn survives lower down
+    if e["t"] == "drop" and at:                       # somewhere else: it died and came back at a player start
+        q = [float(v) for v in at[-1].split()]; bad = bad or abs(q[0] - e["p"][0]) + abs(q[1] - e["p"][1]) > 900
+    if e["t"] != "warm": died += bool(bad or fell)
+    print("%s %-5s %-22s from %s last alive at %s" % ("DIED " if bad else "FELL " if fell else "alive", e["t"], e.get("l", ""), e["p"], at[-1] if at else "-"))
+print("WALK-CHECK %s died=%d of %d" % ("FAIL" if died else "OK", died, sum(e["t"] != "warm" for e in spec)))

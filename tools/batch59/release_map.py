@@ -9,7 +9,7 @@ A stair_ok.tsv line bound to an older pak is renewed when the level kept its geo
 Without --do it only prints the verdict.  ready_record.py's own gates still apply afterwards.
 """
 import sys, os, re, json, glob, hashlib, subprocess, time, argparse
-ap = argparse.ArgumentParser(); ap.add_argument("map"); ap.add_argument("--do", action="store_true"); ap.add_argument("--rows", action="store_true", help="stdin has the check rows of the other loop"); ap.add_argument("--looked"); ap.add_argument("--drop-ok", dest="drop_ok")
+ap = argparse.ArgumentParser(); ap.add_argument("map"); ap.add_argument("--do", action="store_true"); ap.add_argument("--rows", action="store_true", help="stdin has the check rows of the other loop"); ap.add_argument("--looked"); ap.add_argument("--drop-ok", dest="drop_ok"); ap.add_argument("--walk-ok", dest="walk_ok"); ap.add_argument("--met")
 a = ap.parse_args(); M = a.map; D = os.environ.get("MAPPORT_DATA", "/mnt/nvme/ut4/mapport"); W = D + "/work-mapport"; B = W + "/batch59"
 P = "%s/recovered/%s/paks/%s-Recovered-LinuxNoEditor.pak" % (D, M, M); raw = open(P, "rb").read(); sha = hashlib.sha256(raw).hexdigest(); md5 = hashlib.md5(raw).hexdigest(); del raw
 rec = json.load(open("%s/ready/%s.json" % (W, M))); bad = []; note = []
@@ -36,6 +36,16 @@ else:
     if "VOLUME-CLIENT OK" not in b: bad.append("volumes: " + (re.findall(r"VOLUME-CLIENT.*", b) or ["no line"])[0])
     if (dead or len(d) < 6) and not a.drop_ok: bad.append("drop %s: died or vanished at %s (%d samples)" % (run, dead, len(d)))
     note.append("drop %s, %s" % (run, (re.findall(r"KillZ = \S+", b) or ["KillZ ?"])[0]))
+# walks at places where the published pak killed players (volrisk/specs), repeated on THIS pak by dropq.sh
+if os.path.exists(D + "/verify59-n3/volrisk/specs/%s.json" % M):
+    w = [b for b in re.split(r"(?m)^(?=== )", rd(D + "/verify59-n3/floor3/walkq.log")) if (" %s " % M) in b.split("\n")[0] and "pak=" + md5[:12] in b.split("\n")[0]]
+    if not w: bad.append("no repeat of the walks (volrisk/specs) with this pak")
+    else:
+        note.append("walks " + w[-1].split("\n")[0].split()[3])
+        if "WALK-CHECK OK" not in w[-1] and not a.walk_ok: bad.append("walks: " + "; ".join(l for l in w[-1].split("\n") if l.startswith(("DIED", "FELL", "WALK-CHECK"))))
+# an open condition written down for this map (claims/<Map>/require): --met says how it was met
+req = rd("%s/claims/%s/require" % (B, M)).strip()
+if req and not a.met: bad.append("condition: " + req)
 print("%s pak=%s check=%s %s" % (M, sha[:12], r[1] if r else "-", "; ".join(note)))
 for x in bad: print("  NOT READY: " + x)
 if bad: sys.exit(1)
@@ -43,7 +53,8 @@ if not a.do: print("  evidence complete"); sys.exit(0)
 so = B + "/stair_ok.tsv"; L = [l.split("\t") for l in rd(so).splitlines() if l.startswith(M + "\t")]
 if L and not any(l[1] in ("*", sha) for l in L) and "repair without a bake" in rd("%s/%s_rebake.status" % (W, M)):
     open(so, "a").write("%s\t%s\tsame geometry (repair without convert) as the pak tested before: %s\n" % (M, sha, L[-1][2]))
+if req: os.rename("%s/claims/%s/require" % (B, M), "%s/claims/%s/require.met-%s" % (B, M, time.strftime("%H%MZ", time.gmtime())))
 h = "%s/claims/%s/hold" % (B, M)
 if os.path.exists(h): os.rename(h, h + ".released-" + time.strftime("%H%MZ", time.gmtime()))
-why = "client check %s %s; %s; volumes 0 dead%s%s" % (r[1], r[8], "; ".join(note), "; looked at: " + a.looked if a.looked else "", "; drop: " + a.drop_ok if a.drop_ok else "")
+why = "client check %s %s; %s; volumes 0 dead%s%s" % (r[1], r[8], "; ".join(note), "; looked at: " + a.looked if a.looked else "", "; drop: " + a.drop_ok if a.drop_ok else "") + ("; walks: " + a.walk_ok if a.walk_ok else "") + ("; condition met: " + a.met if a.met else "")
 sys.exit(subprocess.call([sys.executable, D + "/ut4-map-converter/ready_record.py", M, "--checked", "linux", "--release", why], cwd=D))
