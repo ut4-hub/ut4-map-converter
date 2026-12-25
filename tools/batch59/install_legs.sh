@@ -37,7 +37,7 @@ for f in "$@"; do
       (cd "$T" && PYTHONPATH="$T:$W" python3 -I -c "import importlib.util,sys; sys.path[:0]=['$T','$W']; s=importlib.util.spec_from_file_location('m','$T/$f'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m)" >/dev/null 2>"$T/err") \
         || { if grep -q "SystemExit\|usage\|argv" "$T/err"; then :; else echo "REFUSED: $f fails to import: $(tail -1 "$T/err")"; exit 6; fi; }
     else   # editor leg: every non-unreal module it imports at top level must exist in the staged set or the work dir
-      for m in $(grep -oE '^(import|from) [A-Za-z_][A-Za-z0-9_]*' "$T/$f" | awk '{print $2}' | sort -u); do
+      for m in $(grep -E '^(import [A-Za-z_][A-Za-z0-9_.]*( as [A-Za-z_][A-Za-z0-9_]*)?(, *[A-Za-z_][A-Za-z0-9_.]*)* *(#.*)?$|from [A-Za-z_][A-Za-z0-9_.]* import )' "$T/$f" | awk '{print $2}' | cut -d. -f1 | tr -d ',' | sort -u); do   # real import statements only (a docstring line starting with "from the ..." is not one)
         [ "$m" = unreal ] && continue
         python3 -c "import $m" 2>/dev/null || [ -f "$T/$m.py" ] || [ -f "$W/$m.py" ] || { echo "REFUSED: $f imports $m, which is neither staged nor in $W"; exit 6; }
       done
