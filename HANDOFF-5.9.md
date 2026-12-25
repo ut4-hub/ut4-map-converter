@@ -356,6 +356,24 @@ there are alerts; the current alert lines),
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
+- **Gap classes (floor/collision): symptom, converter cause, fix, guard** (standing rule, user via coordinator 05:40Z
+  2026-12-25: a gap or floor/collision bug found in ONE map is traced to its CONVERTER cause and fixed there for every map;
+  one row per class here; owner of the table = the floor agent, worktree `ut4-mc-wt/floor`, host dir `takeover/floor/`).
+  | class | symptom | converter cause | fix | guard |
+  |---|---|---|---|---|
+  | missing volume bodies | pawn walks/falls through blocking volumes, kill/pain volumes without effect | the 5.9 T3D import (EditorObject.cpp) skips volume brush bodies | 5282295 + rebake.sh volume step after every lights step (ed6848e), installed | `VOLUME-BODIES FAIL` + client drop test (`bv2/drop.sh`) |
+  | first-actor drop | the first actor of the T3D is lost | 6c5279f, installed | 6c5279f | `ACTOR-CHECK FAIL` |
+  | dead nav | bots stand "Lost", no captures | nav build was not the last save of the map | 652655c + 4ae640f (NOT installed) | `NAV-CHECK FAIL` + bot-match gate (`batch59_score_check.sh`) |
+  | KillZ above authored content | pawn dies on authored ground | converted KillZ derived from the lowest start, not from the source | cbc2d7a (NOT installed) | `FLOOR-CHECK` (FALL "point below KillZ") |
+  | missing Blueprint floors (FR-Aycombohon doors) | pit where a Blueprint actor was the floor | Blueprint actors with mesh components are not built | `restore_bp_actors.py` (NOT installed, other agent) | `FLOOR-CHECK` at the objectives/pickups; ROUTE-CHECK (sketch in KNOWN GAP 05:10Z) |
+  | FR-BrokenStreet red-start floor | 5 red starts fall to KillZ | IN WORK (floor agent): floor actors use `/Engine/MapTemplates/SM_Template_Map_Floor` | - | `FLOOR-CHECK` |
+  | FR-City street | pawn falls at street points y = -4300 | IN WORK (floor agent) | - | `FLOOR-CHECK` |
+  **`FLOOR-CHECK` = `floor_check.py`** (read-only editor commandlet on the final saved map, NOT installed yet): sweeps
+  UTCharacter's capsule down on simple collision (the game's movement query) from every PlayerStart, objective, pickup base
+  and from grid samples of the saved nav mesh that a walking path from a start reaches; FALL / DEEP (> 1337 uu = fall damage)
+  hold the map. The author's UT path nodes (`bundle/level/nav.json.gz`) hold poly references and NO positions (377 nodes
+  FR-BrokenStreet, 477 FR-City: keys MinPolyEdgeSize, Polys, Paths, POIs, PhysicsVolume, bDestinationOnly), and the dump
+  holds no Recast tiles, so they cannot be probed; the nav-surface samples stand in for them.
 - **Collision leg 11.5 no longer edits tree meshes (04:55Z 12-25, commit 0f5cd87; installed on node3 and node2 with
   `install_legs.sh`: `collfix.py`, `force_collision.py`, `collision_localize.py`, in that order).**
   `force_collision.py` gave every StaticMeshActor mesh without simple collision the flag complex-as-simple ON THE MESH
