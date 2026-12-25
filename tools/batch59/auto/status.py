@@ -3,7 +3,7 @@
 Per map: phase (queued | building | testing | phase3 | trouble | blocked), state and last result; per lane: job and since when; queue lengths; maps per hour
 (6 h); alerts: an idle lane while jobs wait, 2 failures in a row on a lane, disk, memory, the test runner's heartbeat older than 2 minutes, a pak push waiting,
 files of the state dir unreadable.  --check: exit 1 and print STATUS-STALE when STATUS.md is older than 20 minutes (any host's watch can call it)."""
-import json, os, shutil, sys, time
+import json, os, re, shutil, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import autolib as A
 import bq
@@ -53,8 +53,33 @@ def build(S, now=None):
     for m, t in tr.items():
         if m not in maps:
             maps[m] = ("trouble", "%s%s" % (t["class"], " [%s]" % t["mark"] if t["mark"] else ""))
+    # maps still being built by the loops from before the queue (S/external.tsv: map, lane that takes the loop's place): shown until that lane reports
+    for r in A.read_tsv(os.path.join(S, "external.tsv"), 2, False):
+        if r[1] not in lanes and maps.get(r[0], ("",))[0] != "building":
+            maps[r[0]] = ("building", "old loop, lane %s follows" % r[1])
+    # S/universe.txt = every Blitz map: one that is in no list must show up, not vanish;  published = its pak is in the published archive
+    pubdir = os.environ.get("AUTO_PUBLISHED_DIR", os.path.normpath(os.path.join(S, "..", "..", "..", "..", "maps59", "linux")))
+    try:
+        pub = {re.sub(r"(-Recovered)?-LinuxNoEditor\.pak$", "", f) for f in os.listdir(pubdir)}
+    except OSError:
+        pub = set()
+    try:
+        uni = open(os.path.join(S, "universe.txt")).read().split()
+    except OSError:
+        uni = []
+    for m in uni:
+        maps.setdefault(m, ("no list", "in no queue and in no result list"))
     L = ["# Auto pipeline status", "", "generated %s (epoch %d)" % (A.utc(now), now), ""]
     alerts = []
+    if uni:
+        cnt = {}
+        for m in uni:
+            cnt[maps[m][0]] = cnt.get(maps[m][0], 0) + 1
+        L += ["## Blitz: %d maps" % len(uni), "", "- now: " + ", ".join("%s %d" % kv for kv in sorted(cnt.items(), key=lambda kv: -kv[1])),
+              "- published (some version is out): %d; not published: %d" % (sum(m in pub for m in uni), sum(m not in pub for m in uni)), ""]
+        lost = [m for m in uni if maps[m][0] == "no list"]
+        if lost:
+            alerts.append("%d Blitz maps are in no list: %s" % (len(lost), " ".join(lost[:12])))
     # lanes
     L += ["## Lanes", "", "| lane | host | state | job | since | last seen |", "|---|---|---|---|---|---|"]
     waiting = {h: bool(bq.candidates(q, h)) for h in {l.get("host", "") for l in lanes.values()}}
@@ -109,10 +134,10 @@ def build(S, now=None):
         if mg < MEM_MIN_GB:
             alerts.append("memory: %.1f GB available (< %.0f)" % (mg, MEM_MIN_GB))
     L += ["", "## Alerts", ""] + (["- " + a for a in alerts] if alerts else ["none"])
-    L += ["", "## Maps", "", "| map | phase | state | last build |", "|---|---|---|---|"]
+    L += ["", "## Maps", "", "| map | phase | state | last build | published |", "|---|---|---|---|---|"]
     order = {"building": 0, "queued": 1, "blocked": 2, "testing": 3, "trouble": 4, "phase3": 5}
     for m, (ph, st) in sorted(maps.items(), key=lambda kv: (order.get(kv[1][0], 9), kv[0])):
-        L.append("| %s | %s | %s | %s |" % (m, ph, st, last.get(m, "-")))
+        L.append("| %s | %s | %s | %s | %s |" % (m, ph, st, last.get(m, "-"), "yes" if m in pub else "-"))
     return "\n".join(L) + "\n", alerts
 
 
