@@ -13,6 +13,11 @@ Gates emitted here (the rest are added by the offline aggregator blitz_gates.py)
   G2 delivery-placement   delivery-point actor present + transform ~= dump ground truth
   G3 team/objective-wiring offense team 0, delivery team 1, both cast to their
                           native/proto objective class (the Morbias convention)
+                          G1/G2/G3: objectives are found BY CLASS in the dump and the map (blitz_objectives.py; the
+                          author's actor names are free) and COUNTED (a second spawner / delivery point the source
+                          does not have FAILS); on a map that is not Flag Run they are N/A
+  C1 ctf-bases            CTF maps only: exactly one red + one blue flag base by class (or as many as the source has)
+  C2 ctf-bases-on-nav     CTF maps only: every flag base has a nav poly under it (nav_probe.py's extent)
   G6 doors                team-door actors have a resolvable team/lock config and
                           are not walled shut on their own side
   G7 hazards-correct      NO pain/kill volume overlaps walkable floor > threshold
@@ -35,14 +40,17 @@ env:
                           causing, to PROVE the G7 detector discriminates on a
                           map whose pain was already turned off by volume_contain
 """
-import unreal, os, json, math
+import unreal, os, json, math, re
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+import blitz_objectives as bo
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
+# Flag Run gates (G1/G2/G3) apply to Flag Run maps only; a CTF map gets C1/C2 instead (MAPPORT_GAMETYPE, else name prefix)
+GAME = bo.game_type(PKG.rsplit("/", 1)[-1], os.environ.get("MAPPORT_GAMETYPE") or None)
 DUMP_JSON = os.environ.get("MAPPORT_JSON", "")
 OUT = os.environ.get("MAPPORT_GATES_OUT",
                      "/mnt/vms/work-mapport/blitz_gates_static.json")
@@ -127,15 +135,17 @@ def introspect(world):
 
     # ---- classify the objective actors ----
     offense = delivery = None
+    live_obj = {"spawner": [], "delivery": []}; live_bases = {"red": [], "blue": []}
     doors = []
     pain_vols = []      # (actor, kind)  kind in {"pain","kill","water"}
     for a in actors:
         cn = cls(a); lb = lbl(a)
         low = (cn + " " + lb).lower()
-        if "blitzflagspawner" in cn.lower() or lb == "UTRedFlagBase":
-            offense = a
-        elif "blitzdeliverypoint" in cn.lower() or lb == "UTBlueFlagBase":
-            delivery = a
+        k = bo.kind_of_class(cn)
+        if k:
+            live_obj[k].append(a)
+        elif bo.base_kind_of_class(cn):
+            live_bases[bo.base_kind_of_class(cn)].append(a)
         if "door" in low:
             doors.append(a)
         # hazard volumes: native UTBoxWaterVolume (carries pain flags), UTPainVolume,
@@ -148,41 +158,73 @@ def introspect(world):
             pain_vols.append((a, "water"))
 
     # ============================================================= G1 / G2
-    def placement_gate(gid, actor, dump_name, human):
-        truth, tname = dump_transform(dump_name)
-        if actor is None:
-            gate(gid, "FAIL", "%s actor MISSING from reconstructed umap" % human,
-                 dump_truth=truth, dump_name=tname)
-            return
-        loc = actor.get_actor_location()
-        ev = dict(actor_class=cls(actor), actor_label=lbl(actor),
-                  actor_loc=[round(loc.x, 1), round(loc.y, 1), round(loc.z, 1)],
-                  dump_name=tname)
-        if truth is None:
-            # actor exists but the cooked dump had no such actor to match against
-            # (e.g. FR-Morbias, whose flag bases were stripped -> placed from the
-            # audit fallback).  Existence + team are still verifiable (G3); the
-            # exact-placement claim is not.  SOFT (existence verified, placement
-            # unverified) -- non-blocking, but surfaced.
-            gate(gid, "SOFT",
-                 "%s present (label=%s) but dump has no ground-truth transform to "
-                 "match; existence+team verified, exact placement unverified"
-                 % (human, lbl(actor)), **ev)
-            return
-        dxy = math.hypot(loc.x - truth[0], loc.y - truth[1])
-        dz = abs(loc.z - truth[2])
-        ev.update(dump_truth=[round(t, 1) for t in truth],
-                  delta_xy=round(dxy, 1), delta_z=round(dz, 1),
+    try:
+        truth = bo.objectives(_dump())
+    except Exception as ex:
+        m("dump objectives: %r" % (ex,)); truth = {"spawner": [], "delivery": []}
+    def placement_gate(gid, kind, human):
+        src, liv = truth[kind], live_obj[kind]
+        ev = dict(source=[dict(name=t["name"], cls=t["class"], loc=[round(x, 1) for x in t["loc"]]) for t in src],
+                  live=[dict(label=lbl(a), cls=cls(a), loc=[round(a.get_actor_location().x, 1), round(a.get_actor_location().y, 1),
+                                                            round(a.get_actor_location().z, 1)]) for a in liv],
                   tol_xy=TOL_XY, tol_z=TOL_Z)
-        if dxy <= TOL_XY and dz <= TOL_Z:
-            gate(gid, "PASS", "%s at dump transform (dXY=%.0f<=%.0f dZ=%.0f<=%.0f)"
-                 % (human, dxy, TOL_XY, dz, TOL_Z), **ev)
+        if not liv:
+            gate(gid, "FAIL", "%s actor MISSING from reconstructed umap" % human, **ev); return
+        if not src:
+            # the dump has no such actor BY CLASS (e.g. FR-Morbias, whose flag bases were stripped): existence + team
+            # are still verifiable (G3); the placement is not.
+            gate(gid, "SOFT", "%s present (%d) but the dump has no %s by class to match; existence+team verified, "
+                 "exact placement unverified" % (human, len(liv), human), **ev); return
+        if len(liv) != len(src):
+            gate(gid, "FAIL", "%d %s actor(s) in the map, the source has %d" % (len(liv), human, len(src)), **ev); return
+        worst = None; used = set()
+        for t in src:
+            best = None
+            for i, a in enumerate(liv):
+                if i in used: continue
+                l = a.get_actor_location(); dxy = math.hypot(l.x - t["loc"][0], l.y - t["loc"][1]); dz = abs(l.z - t["loc"][2])
+                if best is None or dxy + dz < best[0] + best[1]: best = (dxy, dz, i)
+            used.add(best[2])
+            if worst is None or best[0] + best[1] > worst[0] + worst[1]: worst = best
+        ev.update(delta_xy=round(worst[0], 1), delta_z=round(worst[1], 1))
+        if worst[0] <= TOL_XY and worst[1] <= TOL_Z:
+            gate(gid, "PASS", "%d %s at the dump transform (dXY=%.0f<=%.0f dZ=%.0f<=%.0f)"
+                 % (len(liv), human, worst[0], TOL_XY, worst[1], TOL_Z), **ev)
         else:
             gate(gid, "FAIL", "%s MISLOCATED vs dump (dXY=%.0f dZ=%.0f; tol %.0f/%.0f)"
-                 % (human, dxy, dz, TOL_XY, TOL_Z), **ev)
+                 % (human, worst[0], worst[1], TOL_XY, TOL_Z), **ev)
 
-    placement_gate("G1", offense, "BlitzFlagSpawner", "offense flag spawner")
-    placement_gate("G2", delivery, "BlitzDeliveryPoint", "delivery point")
+    if GAME == "FR":
+        placement_gate("G1", "spawner", "offense flag spawner")
+        placement_gate("G2", "delivery", "delivery point")
+        offense = live_obj["spawner"][0] if live_obj["spawner"] else None
+        delivery = live_obj["delivery"][0] if live_obj["delivery"] else None
+    else:
+        for g in ("G1", "G2", "G3"):
+            gate(g, "N/A", "not Flag Run (game type %s)" % GAME)
+    if GAME == "CTF":
+        try:
+            fb = bo.flag_bases(_dump()); n_src = {k: len(v) for k, v in fb.items()}
+        except Exception:
+            n_src = None
+        ext = unreal.Vector(150.0, 150.0, 250.0); on = 0; rows = []
+        for k in ("red", "blue"):
+            for a in live_bases[k]:
+                l = a.get_actor_location()
+                try:
+                    r = unreal.NavigationSystemV1.project_point_to_navigation(world, l, None, None, ext)
+                    hit = (bool(r[0]) if isinstance(r, tuple) else (r is not None and r is not False))
+                except Exception:
+                    hit = False
+                on += 1 if hit else 0
+                rows.append(dict(team=k, label=lbl(a), cls=cls(a), loc=[round(l.x, 1), round(l.y, 1), round(l.z, 1)], on_nav=hit))
+        n = {k: len(v) for k, v in live_bases.items()}
+        ok1, why1 = bo.ctf_verdict(n_src, n, n["red"] + n["blue"])       # counts alone
+        gate("C1", "PASS" if ok1 else "FAIL", "flag bases " + re.sub(r" on_nav=\d+/\d+", "", why1), bases=rows, source=n_src)
+        if not rows:
+            gate("C2", "FAIL", "no flag base to project onto the nav mesh")
+        else:
+            gate("C2", "PASS" if on == len(rows) else "FAIL", "flag bases on the nav mesh: %d/%d" % (on, len(rows)), bases=rows)
 
     # ============================================================= G3 wiring
     def team_of(a):
@@ -198,7 +240,9 @@ def introspect(world):
         cn = cls(a).lower()
         return ("blitzflagspawner" in cn or "blitzdeliverypoint" in cn
                 or "flagbase" in cn or "objective" in cn or "carriedobject" in cn)
-    if offense is None or delivery is None:
+    if GAME != "FR":
+        pass
+    elif offense is None or delivery is None:
         gate("G3", "FAIL", "missing offense(%s)/delivery(%s) actor -- cannot verify wiring"
              % (offense is not None, delivery is not None))
     else:
@@ -399,7 +443,7 @@ def work():
         import traceback
         m("FATAL introspect exception: %r" % ex)
         m(traceback.format_exc())
-        for g in ("G1", "G2", "G3", "G6", "G7"):
+        for g in ("G1", "G2", "G3", "G6", "G7") + (("C1", "C2") if GAME == "CTF" else ()):
             RESULTS.setdefault(g, {"status": "COULD-NOT-VERIFY",
                                    "detail": "editor gate crashed: %r" % ex,
                                    "evidence": {}})

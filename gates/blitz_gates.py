@@ -45,7 +45,7 @@ VERDICT:
 """
 import argparse, glob, json, os, re, subprocess, sys, time
 
-HARD = {"G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9"}
+HARD = {"G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9", "C1", "C2"}
 DEFER_COOK = {"G9", "G10"}     # need a cooked build; deferred in the uncooked batch
 ORDER = ["G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9", "G10"]
 TITLES = {
@@ -53,6 +53,7 @@ TITLES = {
     "G4": "no-fall-through", "G5": "reachability", "G6": "doors",
     "G7": "hazards-correct", "G8": "completeness", "G9": "cook-integrity",
     "G10": "bot-flag-carry",
+    "C1": "ctf-bases", "C2": "ctf-bases-on-nav",
 }
 SELF = os.path.dirname(os.path.abspath(__file__))
 
@@ -211,6 +212,8 @@ def gates_static(w, mp):
     out = {}
     for g in ("G1", "G2", "G3", "G6", "G7"):
         out[g] = st.get(g, dict(cnv("gate absent from static report")))
+    for g in ("C1", "C2"):            # CTF maps only (the editor gate writes them for game type CTF; G1-G3 are N/A there)
+        if g in st: out[g] = st[g]
     return out
 
 
@@ -247,7 +250,7 @@ def build(mp, w, rec):
         gates[g]["title"] = TITLES[g]
     verdict, why = verdict_of(gates)
     summary = " ".join("%s:%s" % (g, gates[g]["status"].replace("COULD-NOT-VERIFY", "CNV"))
-                       for g in ORDER)
+                       for g in ORDER + ["C1", "C2"] if g in gates)
     return {"schema": "blitz-gates/1", "map": mp,
             "generated": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "verdict": verdict, "verdict_reason": why,
@@ -260,7 +263,7 @@ def per_map(args):
     out = os.path.join(w, "%s-blitz_gates.json" % mp)
     json.dump(report, open(out, "w"), indent=1)
     print("BLITZ-GATES %s: %s -- %s" % (mp, report["verdict"], report["verdict_reason"]))
-    for g in ORDER:
+    for g in ORDER + [x for x in ("C1", "C2") if x in report["gates"]]:
         r = report["gates"][g]
         print("  [%-15s] %-4s %-4s %s"
               % (r["status"], g, "HARD" if r["hard"] else "soft", r["detail"][:150]))
