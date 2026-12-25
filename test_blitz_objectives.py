@@ -50,4 +50,18 @@ keep, spawn, remove = bo.plan(c, [{"id": "s", "kind": "spawner", "loc": (10, 20,
 assert [k[1] for k in keep] == ["s", "d0"] and not spawn and remove == ["c1"], (keep, spawn, remove)
 assert bo.verdict(t, {"spawner": 2, "delivery": 2})[0] is False
 assert bo.verdict({"spawner": [], "delivery": []}, {"spawner": 0, "delivery": 0})[0] is False
+# game type: the mapsrc gametype when given, else the name prefix
+assert bo.game_type("FR-Fort5") == "FR" and bo.game_type("CTF-Face2-UT99_metal-4") == "CTF" and bo.game_type("DM-Mik14b") == "OTHER"
+assert bo.game_type("Face2", "CTF") == "CTF" and bo.game_type("CTF-Odd", "FlagRun") == "FR" and bo.game_type("NoPrefix") == "OTHER"
+# CTF bases by class; a Blitz spawner the author NAMED UTRedFlagBase_4 is not a CTF base
+RB = "/Game/RestrictedAssets/Proto/UT3_Pickups/Flag/UTRedFlagBase.UTRedFlagBase_C"
+BB = "/Game/RestrictedAssets/Proto/UT3_Pickups/Flag/UTBlueFlagBase.UTBlueFlagBase_C"
+fb = bo.flag_bases([root(1, 2, 3), root(4, 5, 6), actor("RedBase", RB, 0), actor("Whatever", BB, 1)] + ex)
+assert [o["name"] for o in fb["red"]] == ["RedBase"] and fb["blue"][0]["loc"] == (4.0, 5.0, 6.0), fb
+assert bo.flag_bases(ex) == {"red": [], "blue": []}
+assert bo.ctf_verdict({"red": 1, "blue": 1}, {"red": 1, "blue": 1}, 2) == (True, "red=1 blue=1 on_nav=2/2")
+assert bo.ctf_verdict(None, {"red": 1, "blue": 1}, 2)[0] is True
+assert bo.ctf_verdict({"red": 1, "blue": 1}, {"red": 2, "blue": 1}, 3) == (False, "red=2 blue=1 on_nav=3/3 (want red=1 blue=1)")
+assert bo.ctf_verdict({"red": 1, "blue": 1}, {"red": 1, "blue": 1}, 1)[0] is False
+assert bo.ctf_verdict({"red": 1, "blue": 1}, {"red": 0, "blue": 0}, 0)[0] is False
 print("ok")
