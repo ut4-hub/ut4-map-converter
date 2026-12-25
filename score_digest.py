@@ -26,6 +26,7 @@ def digest(lines, min_path_share=0.05, typ="FR", min_kills=3):
     cur = None; scores = {}; maxscore = 0; caps = {}; kills = {}; held = 0; pickups = 0; last_state = {}
     goals = 0; lost = 0; pathg = 0; carry_route = 0; samples = 0; inprog = 0; hp = None; bot_pawn = {}; rounds = set()
     objs = {"spawner": set(), "delivery": set(), "base": set()}; flags = set(); lastframe = 0; gs = {}
+    flags_now = set(); flags_max = 0     # flag objects alive in ONE sample (Flag Run: 1; a second spawner's flag would make 2)
     lost_bots = set(); lost_at = []      # where the "Lost" bots stand (the sample's capsule positions come after its GoalStrings)
     for line in lines:
         if "commandline=" in line:
@@ -34,7 +35,7 @@ def digest(lines, min_path_share=0.05, typ="FR", min_kills=3):
         if m:
             cur = m.group(1); lastframe = max(lastframe, int(m.group(2)))
             if cur.startswith("getall UTCarriedObject ObjectState"):
-                samples += 1; hp = None; lost_bots = set()
+                samples += 1; hp = None; lost_bots = set(); flags_now = set()
             continue
         if cur is None:
             continue
@@ -62,7 +63,7 @@ def digest(lines, min_path_share=0.05, typ="FR", min_kills=3):
         elif prop in ("DeliveryPoint", "FlagSpawner") and "GameState" in cls:   # the pair the Flag Run game state uses
             gs[prop] = ref
         elif prop == "ObjectState":
-            flags.add(obj)
+            flags.add(obj); flags_now.add(obj); flags_max = max(flags_max, len(flags_now))
             if val == "Held":
                 held += 1
         elif prop == "HoldingPawn":
@@ -87,7 +88,7 @@ def digest(lines, min_path_share=0.05, typ="FR", min_kills=3):
     info = "captures=%d team_score=%d kills=%d pickups=%d held_samples=%d/%d goals=%d lost=%d path_goals=%d carrier_route=%d rounds=%s" % (
         ncap, teamscore, nk, pickups, held, samples, goals, lost, pathg, carry_route, ",".join(sorted(rounds)) or "-")
     if any(objs.values()) or flags:      # world census (diagnostic): Flag Run = 1 spawner + 1 delivery, CTF = 2 bases; flags_seen = distinct flag objects over the match (Flag Run makes a new one per round)
-        info += " spawners=%d deliveries=%d bases=%d flags_seen=%d" % (len(objs["spawner"]), len(objs["delivery"]), len(objs["base"]), len(flags))
+        info += " spawners=%d deliveries=%d bases=%d flags_seen=%d flags_max=%d" % (len(objs["spawner"]), len(objs["delivery"]), len(objs["base"]), len(flags), flags_max)
     if gs:
         info += " gs_spawner=%s gs_delivery=%s" % (gs.get("FlagSpawner", "-"), gs.get("DeliveryPoint", "-"))
     if lost_at:                          # diagnostic: positions to project onto the saved nav mesh (nav_probe.py MAPPORT_NAVPROBE_POINTS)
