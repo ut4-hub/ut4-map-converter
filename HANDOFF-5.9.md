@@ -1062,9 +1062,16 @@ there are alerts; the current alert lines),
   `NAV: ticking-editor nav build (the saved map has no usable nav tiles)`, `NAV OK`, `NAV-CHECK OK on_nav=20/20`, .umap
   7,702,260 -> 8,096,097, pak 960e7a8efbb0 -> d84bb7c095b9, rc=0. Gate on node3's GPU (05:51Z, overlaps 0):
   `SCORE-CHECK OK captures=1 ... path_goals=80 of 128, lost=1` (before: FAIL no route, 0 of 138, Lost 136).
-  **OPEN FINDING (not chased): FR-Chopse's bot match makes the client grow to the 12 GB container cap** - OOM-killed at
-  game second ~220 of 240 (kernel: anon-rss 9.2 GB), while FR-andAction's match on the same harness goes 1.8 -> 2.9 GB.
-  The gate now reports a killed client distinctly (below). Whether node2's uncapped runs grew the same was not measured.
+  **OPEN FINDING (not chased): the bot-match client can hit the 12 GB container cap near the end of the 240 s.** Kernel
+  memcg OOM kills on node3: FR-Chopse at game second ~220 (05:54:59Z, anon-rss 9.2 GB, wall 220 s, no other client);
+  FR-andAction at game second ~230 (06:21:04Z, anon-rss 8.7 GB, wall 340 s, 49 overlap lines with the real check of the
+  same map). The same FR-andAction pak alone at 05:55-06:02Z (wall 418 s, host load 37) finished rc=0 with 1.8 -> 2.9 GB
+  (docker stats every 20 s). So it is NOT map-specific; the two killed runs were the FAST ones (wall close to game time).
+  Untested guess: something queued per frame (the CSV profiler behind `-csvCaptureFrames`, which carries the samples)
+  is not drained when frames come fast. Not measured on node2 (uncapped there). The gate reports a killed client distinctly
+  (below): an OK seen before the kill stands, a FAIL becomes NA (retried once by the checker, then held as "not judged").
+  To settle before the gate goes live on a capped loop: a 2 s `docker stats` trace of one fast run, then either a shorter
+  match (SCORE_SECS), fewer CSV categories, or a higher cap for the gate container only.
   *Census (nav_probe.py; a host's line counts ONLY for maps built on that host - the probe reads that host's .umap; builder =
   node3 `batch59/claims/<Map>/owner`, "built on picknode-02" or a `wN` label = node3):*
   node3-built, FAIL (19): 8-Ball-v02, Avast, Basilica-v2, CastleRush, CastleTest03, CelticCavesV14, Ceres, Cheops,
@@ -1107,8 +1114,17 @@ there are alerts; the current alert lines),
   `takeover/scoring2/objcheck.log`, .umap md5 unchanged in all): andAction OK 1+1; Aquarium FAIL (second delivery point,
   above); 8-Ball-v02 FAIL (real pair kept with "Z +12.0 (floor snap)", fallback pair would go); Avast: see the log.
   NOT proven: a WRITING run of 81b95c1 (the andAction rebuild used 12ba6d8), the rebake.sh hunk in a real rebake.
-  Install set when proven: `blitz_objectives.py fix_blitz_bases.py rebake.sh` (module first; rebake.sh then also carries
-  dec4a23). Repair of a built map = the leg alone, then `nav,closure,cook,pak` (form: `takeover/scoring/job_objfix.sh`).
+  Install set when proven: `blitz_objectives.py fix_blitz_bases.py` @ 81b95c1 (module first); `rebake.sh` @ 81b95c1 only
+  adds the read-only check line and carries dec4a23 - leave it out until both are proven. The leg runs in the convert only.
+  Repair of built maps = the pass job with `NAVPASS_OBJFIX=1` (leg before the nav build; `NAVPASS_LEG_DIR` for an
+  uninstalled copy; list line `<Map> obj` = objective repair only, finish skipped when the leg changed nothing; a leg
+  without `done` restores the .umap from the backup; verdict in TSV column 11). Host copy with that switch: node3
+  `takeover/scoring2/job_objpass.sh` (the queued nav-last instance keeps the older file). ACTING proof of 81b95c1 queued at
+  the end of node3 slot 1 (06:17Z, behind the floor job and floor sweep): `aquarium.list` -> `takeover/scoring2/objpass/
+  navpass.tsv`; expect `kept ... UTBlitzDeliveryPoint_81`, `removed UTBlitzDeliveryPoint_C UTBlueFlagBase at (...,-2355.6)`,
+  `OBJECTIVE-CHECK OK spawner=1 delivery=1 from=source`, REPAIRED; then gate the new FR-Aquarium pak. Objective-only list
+  for node3's nav-OK maps: `takeover/scoring2/objfix_node3.list` (9 maps); node2 has none (all 29 are in its nav-last list:
+  run that with NAVPASS_OBJFIX=1 once the leg is installed, or follow with `obj` lines).
   Not done: the snap leg's false "buried" (should trace real collision, or skip a base that already stands on collision);
   `gates/blitz_gates_editor.py` G1/G2 by name; on a CTF map the blitz gates print G1/G2/G3 FAIL (no Blitz actors: noise).
   *Gate (`batch59_score_check.sh` + `score_digest.py`, 7912a91 + later):* `SCORE_DOCKER_ARGS` (caps), `SCORE_GATE_WAIT_S`
@@ -1121,7 +1137,14 @@ there are alerts; the current alert lines),
   loaded, PASS, missing 0, dark 0.03/0.01, **unbuilt=1091 -> the loop would write `failed`**. The found-source maps' ready
   records were NOT made by the loop (no results row on either host; record has `lighting_note` "author lighting; 45 lights /
   1091 primitives unbuilt on 5.9"): they need a reviewed acceptance of author lighting before they may go through the loop.
-  (2) bot match after a passed check: `batch59_score_decide.sh` (score_wanted / score_retry / score_decide;
+  (1b) `claims/<Map>/acceptunbuilt` (reason; operator wrote it for FR-Fort5, CTF-EyeofRa58, CTF-Castle and the four DM-*
+  found-source maps, 06:1xZ): unbuilt lighting does not fail the map, the ready note carries the reason + the measured count
+  (880ffb3). Nav-last list for the found-source maps: node3 `takeover/scoring2/navlast_node3_plain.list` (CTF-EyeofRa58,
+  FR-Fort5; CTF-Castle and the DM maps probe OK) - only AFTER the checker with (1)+(1b) is installed on both loops; they
+  have no `<Map>-actors.json` and have never been through finish_map2 by this agent (unproven path).
+  (2) bot match after a passed check (cbb11d8; dry run on node3 06:13-06:21Z: FR-andAction check PASS, then
+  `SCORE-CHECK OK captures=2 ... gs_spawner=UTRedFlagBase_0 gs_delivery=UTBlueFlagBase_0 ... killed=yes`, record call
+  `--hold` only because of the operator's hold file): `batch59_score_decide.sh` (score_wanted / score_retry / score_decide;
   `bash test_score_decide.sh`, 25 cases), `SCORECHECK=1|0|all`, FAIL or no verdict holds unless `claims/<Map>/acceptscore`,
   one retry on NA or FAIL-under-overlap, note "bot match OK (...)" in the ready note, results column 13, output in
   `<Map>/score/` + `score.line`; `IDLE_PREF=1`: a loop whose host runs another UT client container waits 20-40 s before it
