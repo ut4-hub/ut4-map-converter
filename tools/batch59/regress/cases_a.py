@@ -1,17 +1,4 @@
 """cases_a.py - level A regression cases that need fixtures cut from real dumps (pure Python, no Unreal, no host).
-def walk_judge_cut_run():
-    """a client that ended early (memory limit) gives no verdict, neither 14 deaths nor a pass (FR-DormantCoast dc-top-1, 2026-12-25)"""
-    import json, subprocess, sys, tempfile
-    d = tempfile.mkdtemp(); sp, dg = os.path.join(d, "s.json"), os.path.join(d, "d.txt")
-    E = [{"t": "warm", "p": [0, 0, 200], "l": "a"}, {"t": "drop", "p": [0, 0, 200], "l": "a"}, {"t": "drop", "p": [900, 0, 200], "l": "b"}]
-    json.dump(E, open(sp, "w"))
-    def tp(f, x, z): return "== frame %d teleport BugItGo\n" % f + "".join("   f%d  pose=(%d 0 %d) health=DefaultCharacter_C_21=100 move=MOVE_Walking\n" % (f + k, x, z) for k in (4, 70, 170))
-    def run(t):
-        open(dg, "w").write(t)
-        return subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools/batch59/walk_judge.py"), sp, dg], capture_output=True, text=True).stdout
-    assert "WALK-CHECK OK died=0 of 2" in run(tp(1800, 0, 180) + tp(2000, 0, 180) + tp(2200, 900, 180))
-    assert "WALK-CHECK INCONCLUSIVE died=0 of 2 not_run=1" in run(tp(1800, 0, 180) + tp(2000, 0, 180))
-    assert "WALK-CHECK FAIL died=1 of 2" in run(tp(1800, 0, 180) + tp(2000, 0, -400) + tp(2200, 900, 180))
 Each case is a function that raises AssertionError on failure; run_regress.py runs them (CASES) next to the existing test scripts.
 Fixtures: fixtures/ (cut read-only from the hosts' dumps, 2026-12-25).  Add a case here for every fault class a map taught us."""
 import gzip, json, os, re, subprocess, sys, tempfile, shutil
@@ -175,6 +162,19 @@ def level_b_restores_live_lighting():
         assert open(live).read() == "LIGHT" and open(lvl).read() == "LEVEL", "a live file stayed changed: " + r.stdout + r.stderr
         assert "LIVE-FILE RESTORED FR-T_BuiltData.uasset" in r.stdout, r.stdout + r.stderr
 
+def walk_judge_cut_run():
+    """a client that ended early (memory limit) gives no verdict, neither 14 deaths nor a pass (FR-DormantCoast dc-top-1, 2026-12-25)"""
+    import json, subprocess, sys, tempfile
+    d = tempfile.mkdtemp(); sp, dg = os.path.join(d, "s.json"), os.path.join(d, "d.txt")
+    E = [{"t": "warm", "p": [0, 0, 200], "l": "a"}, {"t": "drop", "p": [0, 0, 200], "l": "a"}, {"t": "drop", "p": [900, 0, 200], "l": "b"}]
+    json.dump(E, open(sp, "w"))
+    def tp(f, x, z): return "== frame %d teleport BugItGo\n" % f + "".join("   f%d  pose=(%d 0 %d) health=DefaultCharacter_C_21=100 move=MOVE_Walking\n" % (f + k, x, z) for k in (4, 70, 170))
+    def run(t):
+        open(dg, "w").write(t)
+        return subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools/batch59/walk_judge.py"), sp, dg], capture_output=True, text=True).stdout
+    assert "WALK-CHECK OK died=0 of 2" in run(tp(1800, 0, 180) + tp(2000, 0, 180) + tp(2200, 900, 180))
+    assert "WALK-CHECK INCONCLUSIVE died=0 of 2 not_run=1" in run(tp(1800, 0, 180) + tp(2000, 0, 180))
+    assert "WALK-CHECK FAIL died=1 of 2" in run(tp(1800, 0, 180) + tp(2000, 0, -400) + tp(2200, 900, 180))
 CASES = [("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
