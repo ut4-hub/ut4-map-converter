@@ -20,6 +20,9 @@ for i, e in enumerate(spec):
     fell = e["t"] == "drop" and at and float(at[-1].split()[2]) < e["p"][2] - 300      # a missing floor above another one: the pawn survives lower down
     if e["t"] == "drop" and at:                       # somewhere else: it died and came back at a player start
         q = [float(v) for v in at[-1].split()]; bad = bad or abs(q[0] - e["p"][0]) + abs(q[1] - e["p"][1]) > 900
+    # a start or base of the other team: the game's own protection (bIsTeamSafeVolume) takes 975 health at once
+    base = bad and e.get("l", "").startswith(("START", "OBJ")) and "=-875" in b
+    if base: bad = False
     if e["t"] != "warm": died += bool(bad or fell)
-    print("%s %-5s %-22s from %s last alive at %s" % ("DIED " if bad else "FELL " if fell else "alive", e["t"], e.get("l", ""), e["p"], at[-1] if at else "-"))
+    print("%s %-5s %-22s from %s last alive at %s" % ("BASE " if base else "DIED " if bad else "FELL " if fell else "alive", e["t"], e.get("l", ""), e["p"], at[-1] if at else "-"))
 print("WALK-CHECK %s died=%d of %d" % ("FAIL" if died else "OK", died, sum(e["t"] != "warm" for e in spec)))
