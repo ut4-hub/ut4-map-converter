@@ -25,7 +25,7 @@ COLS = ["prio", "type", "map", "home", "mingb", "reason", "tries", "added", "sta
 TYPES = ("first", "full", "repair")
 HOSTS_NEVER_REPAIR_ELSEWHERE = True
 INFRA_RC = {3, 4, 137, 143, 255}
-QUICK_SECS = 120
+QUICK_SECS = float(os.environ.get("AUTO_QUICK_SECS", "120"))
 AWAY_RC = 254        # a push lane's job ends with it when its build host vanished: requeued WITHOUT using the infrastructure retry
 INFRA_RX = re.compile(r"KILLED-LOWMEM|Connection (refused|timed out|reset)|ssh: |Input/output error|Transport endpoint|Stale file handle|mount preflight failed|"
                       r"mapport_mounts|cannot copy|could not copy|No space left|Cannot connect to the Docker daemon|docker: Error|OOM", re.I)
@@ -269,10 +269,11 @@ def c_done(S, args, out):
         event(S, "AWAY %s back in the queue (build host vanished; no retry counted)" % m)
         out("requeued: build host away, no retry consumed")
         return 0
+    infra = (rc in INFRA_RC) or bool(INFRA_RX.search(tail[-6000:]))
     # a job that ends with an error within 2 minutes built nothing: the host is not set up, or the map's input is wrong.  Back in the queue for the OTHER lanes;
     # a second lane failing the same way = the map's own fault (trouble).  Two such failures in a row on one lane: the lane must stop (exit 8) and an alert
     # stands, so one broken host cannot send the whole queue to trouble (nixtop 2026-12-25: 39 jobs in 40 s).
-    if rc not in (0, AWAY_RC) and num(secs, 1e9) < QUICK_SECS and quick_lane(row) in ("", lane):
+    if rc not in (0, AWAY_RC) and not infra and num(secs, 1e9) < QUICK_SECS and quick_lane(row) in ("", lane):
         mine = [h for h in A.read_tsv(hist, 9, False) if h[3] == lane]
         again = bool(mine) and mine[-1][8] == "quick"
         row.update(state="queued", lane="", host="", since="", note="quick failure on %s rc=%d" % (lane, rc))
@@ -284,7 +285,6 @@ def c_done(S, args, out):
             A.write_text(os.path.join(S, "alerts", "lane-" + lane), "lane %s stopped: two jobs failed at once (%s rc=%d); its host is not set up right\n" % (lane, m, rc))
         out("quick failure: requeued for another lane")
         return 8 if again else 7
-    infra = (rc in INFRA_RC) or bool(INFRA_RX.search(tail[-6000:]))
     reason = why or "build failed rc=%d" % rc
     A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc if rc else 1), secs, "-", "infra" if infra else "fail"])
     if infra and row["infra"] == "0":

@@ -6,6 +6,7 @@ sys.path.insert(0, HERE)
 import autolib as A, bq, route, status, sync_tests, import_queues
 
 CASES = []
+os.environ["AUTO_QUICK_SECS"] = "0"; bq.QUICK_SECS = 0      # the fake jobs here end at once; quick_failures_... sets the real limit
 def case(f): CASES.append(f); return f
 
 def S_():
@@ -312,14 +313,17 @@ def nixtop_back_to_one_builder():
 def quick_failures_stop_the_lane_not_the_queue():
     """nixtop 2026-12-25: a host without one helper script sent 39 maps to trouble in 40 seconds"""
     S = S_()
-    for m in ("FR-A", "FR-B", "FR-C"): Q(S, "add", "3", "full", m, "node3", "14", "t")
-    a = Q(S, "claim", "bad", "node3", "64")[1].split("\t")[0]; assert Q(S, "done", a, "2", "--lane", "bad", "--secs", "1")[0] == 7
-    b = Q(S, "claim", "bad", "node3", "64")[1].split("\t")[0]; assert b != a                     # not the same map again on this lane
-    assert Q(S, "done", b, "2", "--lane", "bad", "--secs", "1")[0] == 8                          # second in a row: the lane stops
-    assert not bq.trouble_rows(S) and all(r["state"] == "queued" for r in rows(S)) and os.path.exists(os.path.join(S, "alerts", "lane-bad"))
-    c = Q(S, "claim", "good", "node3", "64")[1].split("\t")[0]; assert c == a
-    assert Q(S, "done", c, "2", "--lane", "good", "--secs", "3")[0] == 0 and [t["map"] for t in bq.trouble_rows(S)] == [a]      # fails at once elsewhere too: the map's own fault
-    d = Q(S, "claim", "good", "node3", "64")[1].split("\t")[0]; assert Q(S, "done", d, "10", "--lane", "good", "--secs", "900")[0] == 0 and len(bq.trouble_rows(S)) == 2
+    bq.QUICK_SECS = 120
+    try:
+        for m in ("FR-A", "FR-B", "FR-C"): Q(S, "add", "3", "full", m, "node3", "14", "t")
+        a = Q(S, "claim", "bad", "node3", "64")[1].split("\t")[0]; assert Q(S, "done", a, "2", "--lane", "bad", "--secs", "1")[0] == 7
+        b = Q(S, "claim", "bad", "node3", "64")[1].split("\t")[0]; assert b != a                     # not the same map again on this lane
+        assert Q(S, "done", b, "2", "--lane", "bad", "--secs", "1")[0] == 8                          # second in a row: the lane stops
+        assert not bq.trouble_rows(S) and all(r["state"] == "queued" for r in rows(S)) and os.path.exists(os.path.join(S, "alerts", "lane-bad"))
+        c = Q(S, "claim", "good", "node3", "64")[1].split("\t")[0]; assert c == a
+        assert Q(S, "done", c, "2", "--lane", "good", "--secs", "3")[0] == 0 and [t["map"] for t in bq.trouble_rows(S)] == [a]      # fails at once elsewhere too: the map's own fault
+        d = Q(S, "claim", "good", "node3", "64")[1].split("\t")[0]; assert Q(S, "done", d, "10", "--lane", "good", "--secs", "900")[0] == 0 and len(bq.trouble_rows(S)) == 2
+    finally: bq.QUICK_SECS = 0
 
 def main():
     bad = 0
