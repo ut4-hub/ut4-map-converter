@@ -89,6 +89,9 @@ def push(S, rem):
         key = (r["map"], r["sha256"])
         if key in pushed:
             continue
+        c = bq.tclaim_read(S, r["map"], r["sha256"])
+        if c and c.get("runner") and not c.get("done") and time.time() - c.get("beat", 0) <= bq.TCLAIM_S:
+            continue                                                  # another runner has this test (test-claim): not pushed to node1 now; if it vanishes the line is pushed
         if not os.path.isfile(r["pak"]):
             A.write_text(os.path.join(S, "alerts", "push-%s" % r["sha256"][:12]), "%s: the pak %s is gone; the test.queue line stays unpushed\n" % (r["map"], r["pak"]))
             continue

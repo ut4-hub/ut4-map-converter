@@ -409,6 +409,66 @@ def watch_scales_down_and_up():
     finally:
         for p in sl: p.kill()
 
+@case
+def remote_test_claim_done_vanish():
+    import time as _t, hashlib
+    S = S_(); d = tempfile.mkdtemp()
+    def pak(m, body):
+        p = os.path.join(d, m + ".pak"); open(p, "wb").write(body); return p, hashlib.sha256(body).hexdigest()
+    pa, sa = pak("FR-A", b"aaa"); pb, sb = pak("FR-B", b"bbb"); pc, sc_ = pak("FR-C", b"ccc")
+    for m, p, s in (("FR-A", pa, sa), ("FR-B", pb, sb), ("FR-C", pc, sc_)):
+        A.append_line(os.path.join(S, "test.queue"), [m, p, s, "c0ffee", "2026-12-25T10:00:0%dZ" % "ABC".index(m[-1])])
+    A.append_line(os.path.join(S, "test.pushed"), ["FR-B", sb, "pushed", A.utc()])                       # node1's runner has FR-B (just pushed): not offered
+    rc, o = Q(S, "test-claim", "nixtop-t1"); assert rc == 0 and o.split("\t")[0] == "FR-A", o
+    rc, o = Q(S, "test-claim", "nixtop-t2"); assert rc == 0 and o.split("\t")[0] == "FR-C", o            # one test, one runner
+    assert Q(S, "test-claim", "nixtop-t3")[0] == 1
+    assert Q(S, "test-beat", "nixtop-t1", "FR-A", sa)[0] == 0 and Q(S, "test-beat", "nixtop-t2", "FR-A", sa)[0] == 1
+    # done: the runner's lines reach route.py, the pak is marked handled so sync_tests never pushes it
+    js = json.dumps({"phase3": [["FR-A", sa, "PASS", "pass", "2026-12-25T11:00:00Z"]], "trouble": [], "headless": [["FR-A", "PASS"]]})
+    r = subprocess.run(["python3", os.path.join(HERE, "bq.py"), "--state", S, "test-done", "nixtop-t1", "FR-A", sa], input=js, capture_output=True, text=True); assert r.returncode == 0, r.stdout + r.stderr
+    import route; route.route(S)
+    assert [x[0] for x in A.read_tsv(os.path.join(S, "phase3.list"), 4)] == ["FR-A"]
+    assert any(x[0] == "FR-A" and x[2].startswith("remote:") for x in A.read_tsv(os.path.join(S, "test.pushed"), 3))
+    # the vanish case: t2 stops beating for 20 minutes: its test goes back, to another runner
+    p = os.path.join(S, "tclaims", "FR-C-%s.json" % sc_[:12]); c = json.load(open(p)); c["beat"] -= 1200; json.dump(c, open(p, "w"))
+    rc, o = Q(S, "test-claim", "nixtop-t3"); assert rc == 0 and o.split("\t")[0] == "FR-C", o
+    assert json.load(open(p))["fails"] == 1 and json.load(open(p))["runner"] == "nixtop-t3"
+    Q(S, "test-fail", "nixtop-t3", "FR-C", sc_, "no image"); assert json.load(open(p))["fails"] == 2
+    assert Q(S, "test-claim", "nixtop-t1")[0] == 1                                                      # two failures on remote runners: node1's runner keeps it (sync pushes it)
+    assert Q(S, "wants-test")[0] == 1
+    # node1 pushed FR-B 40 minutes ago and has no verdict: a remote runner may take it
+    L = open(os.path.join(S, "test.pushed")).read().replace("FR-B\t%s\tpushed\t" % sb, "FR-B\t%s\tpushed\t2026-12-25T00:00:00Z\tX" % sb) if False else None
+    rows = A.read_tsv(os.path.join(S, "test.pushed"), 3); A.write_tsv(os.path.join(S, "test.pushed"), [[r[0], r[1], r[2], "2020-01-01T00:00:00Z" if r[0] == "FR-B" else r[3]] for r in rows])
+    assert Q(S, "wants-test")[0] == 0 and Q(S, "test-claim", "nixtop-t1")[1].startswith("FR-B")
+    # sync_tests leaves a live claim alone
+    import sync_tests
+    class R:
+        puts = []
+        def free_gb(self): return 500
+        def put(self, src, dst): R.puts.append(os.path.basename(src)); return True
+        def sh(self, *a): return subprocess.CompletedProcess([], 0)
+        def append(self, *a): return True
+    sync_tests.push(S, R()); assert R.puts == ["FR-C.pak"], R.puts                                       # FR-C (2 remote failures) goes to node1; FR-B is claimed, FR-A done
+
+@case
+def tlane_runs_a_test_end_to_end():
+    import hashlib
+    S = S_(); base = tempfile.mkdtemp(); d = tempfile.mkdtemp()
+    p = os.path.join(d, "FR-T.pak"); open(p, "wb").write(b"tt"); sha = hashlib.sha256(b"tt").hexdigest()
+    A.append_line(os.path.join(S, "test.queue"), ["FR-T", p, sha, "c0ffee", "2026-12-25T10:00:00Z"])
+    conf = os.path.join(base, "lanes.conf"); put(conf, "#h\nn1\tnixtop\trootless\t78\t%s\tlocal\t1\t/\t0\t-\tRESERVE_GB=1\n" % base)
+    cmd = 'mkdir -p "$HOME_DIR/routing"; printf "%s\\t%s\\tPASS\\tpass\\t2026-12-25T11:00:00Z\\n" "$MAP" "$SHA" > "$HOME_DIR/routing/phase3.tsv"; test -f "$HOME_DIR/inbox/$MAP-${SHA:0:12}.pak"'
+    env = dict(os.environ, AUTO_S=S, AUTO_LANES_CONF=conf, BASE=base, BQ="local", TLANE_CMD=cmd)
+    r = subprocess.run(["bash", os.path.join(HERE, "tlane.sh"), "nixtop", "1", "run"], env=env, capture_output=True, text=True, timeout=60)
+    log = open(os.path.join(base, "work-mapport", "batch59", "auto-lanes", "t1.log")).read()
+    assert "DONE FR-T" in log, log
+    rows_ = A.read_tsv(os.path.join(S, "pull", "remote_phase3.tsv"), 5); assert rows_ and rows_[0][:3] == ["FR-T", sha, "PASS"]
+    # paused by the guard's soft stage: no test is taken
+    A.append_line(os.path.join(S, "test.queue"), ["FR-U", p, sha, "c0ffee", "2026-12-25T10:01:00Z"])
+    open(os.path.join(base, "TESTS_PAUSED"), "w").write(str(int(__import__("time").time())))
+    subprocess.run(["bash", os.path.join(HERE, "tlane.sh"), "nixtop", "1", "run"], env=env, capture_output=True, text=True, timeout=60)
+    assert Q(S, "wants-test")[0] == 0 or not os.path.exists(os.path.join(S, "tclaims", "FR-U-%s.json" % sha[:12]))
+
 def main():
     bad = 0
     for f in CASES:

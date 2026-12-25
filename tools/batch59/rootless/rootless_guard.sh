@@ -7,6 +7,7 @@
 #   1. writes <base>/GUARD_TRIPPED (reason, time, the log's last 30 lines): preflight then refuses further builds,
 #   2. ends the build driver (process group in state/build.pgid, written by rootless_run_map.sh),
 #   3. stops this worker's containers by exact name (names ending -w<RL_WORKER_ID> or starting <RL_PREFIX>-),
+# Soft stage first (see the loop): headless test containers ut4hl-* are stopped, and <base>/TESTS_PAUSED written, before any of the trips above.
 # GPU bake watch: while <base>/state/watch.log names a log file (rootless_run_map.sh writes it for the bake leg when the
 # bake container gets the host render node), that log silent > RL_GUARD_LOG_SILENT_S (default 900) while the container uses
 # < RL_GUARD_IDLE_CPU % CPU (default 25) also trips: a GPU driver hang shows as a live container that neither writes nor works.  Every sample also records GPU memory in use
@@ -68,6 +69,14 @@ while :; do
     [ -n "$idle_since" ] && [ $(( $(date +%s) - idle_since )) -gt "${RL_GUARD_IDLE_S:-900}" ] && why="container(s) $cs idle (<${RL_GUARD_IDLE_CPU:-25}% CPU) for $(( $(date +%s) - idle_since ))s: hung leg?"
   else idle_since=""; fi
   echo "$(rl_now) memavail=${ma}M psi_full=$psi temp=${tc}C gpumem=$(gpumem)M bakelog_age=${wa}" >> "$RL_STATE/guard.samples"
+  # soft stage, BEFORE any trip: headless tests (containers ut4hl-*, started by headless.py, no GPU, about 0.3 GB each) are the first thing to go.  Below RL_GUARD_SOFT_AVAIL_MB
+  # (default 4000: the host keeps 4 GB), above RL_GUARD_SOFT_PSI_FULL % memory PSI (default 2) or above RL_GUARD_SOFT_TEMP_C (default 88) they are stopped and
+  # <base>/TESTS_PAUSED is written; the test lanes (auto/tlane.sh) start nothing while it is younger than 10 minutes.  A build is not touched here.
+  if [ "$ma" -lt "${RL_GUARD_SOFT_AVAIL_MB:-4000}" ] || [ "$tc" -gt "${RL_GUARD_SOFT_TEMP_C:-88}" ] || awk -v a="$psi" -v b="${RL_GUARD_SOFT_PSI_FULL:-2}" 'BEGIN{exit !(a>b)}'; then
+    tcs=$(docker ps --format '{{.Names}}' | grep -E '^ut4hl-' || true)
+    date +%s > "$RL_BASE/TESTS_PAUSED"
+    [ -n "$tcs" ] && { for n in $tcs; do docker stop -t 3 "$n" >/dev/null 2>&1; done; echo "guard: soft limit (memavail=${ma}M psi=$psi temp=${tc}C): stopped tests $tcs $(rl_now)" >> "$RL_STATE/guard.samples"; }
+  fi
   [ "$ma" -lt "$MINA" ] && why="memavail ${ma}M < ${MINA}M"
   awk -v a="$psi" -v b="$MAXP" 'BEGIN{exit !(a>b)}' && why="memory PSI full avg10 $psi% > $MAXP%"
   [ "$tc" -gt "$MAXT" ] && why="CPU temperature ${tc}C > ${MAXT}C"

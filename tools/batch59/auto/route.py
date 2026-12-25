@@ -14,11 +14,15 @@ import autolib as A
 import bq
 
 
+P3C = ["map", "sha256", "verdict", "class", "time"]
+TRC = ["map", "sha256", "class", "reason", "replay", "log"]
+
+
 def route(S):
     cur = A.current_paks(S)
     cl = A.classes()
     p3 = {}
-    for r in A.table(os.path.join(S, "pull", "phase3.tsv"), ["map", "sha256", "verdict", "class", "time"], 5):
+    for r in A.table(os.path.join(S, "pull", "phase3.tsv"), P3C, 5) + A.table(os.path.join(S, "pull", "remote_phase3.tsv"), P3C, 5):
         c = cur.get(r["map"])
         if c and c["sha256"] == r["sha256"]:
             cls = r["class"] or r["verdict"].lower()
@@ -28,7 +32,7 @@ def route(S):
     A.write_tsv(os.path.join(S, "phase3.list"), sorted(p3.values()))
     tr = bq.trouble_rows(S)
     new = {}
-    for r in A.table(os.path.join(S, "pull", "trouble.tsv"), ["map", "sha256", "class", "reason", "replay", "log"], 4):
+    for r in A.table(os.path.join(S, "pull", "trouble.tsv"), TRC, 4) + A.table(os.path.join(S, "pull", "remote_trouble.tsv"), TRC, 4):
         c = cur.get(r["map"])
         if not c or c["sha256"] != r["sha256"] or r["map"] in p3:
             continue

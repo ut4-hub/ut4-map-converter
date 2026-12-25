@@ -57,11 +57,30 @@ scale_lanes() {
       say "scale down ($why): $newest ends after its job"; date +%s > "$LD/scale.last"; echo scale > "$LD/$newest.stopwhy"; touch "$LD/$newest.stop";;
   esac
 }
+# headless test slots (hosts.conf column 3): after the builds, free CPUs run tests (tlane.sh).  One more slot per minute while a test waits, the host below 80 % busy
+# (its last report), RAM available >= reserve + 1 GB per slot, no guard trip and no TESTS_PAUSED (the guard's soft stage) younger than 10 minutes.
+TESTSL="${WATCH_TEST_SLOTS:-$(grep -v '^#' "${AUTO_HOSTS_CONF:-$HERE/hosts.conf}" 2>/dev/null | awk -F'\t' -v h="$HOSTN" '$1==h{print $3; exit}')}"; TESTSL="${TESTSL:-0}"
+test_slots() {
+  [ "$TESTSL" -gt 0 ] || return 0
+  local n=0 i free_slot="" t cpu avail res
+  for i in $(seq 1 "$TESTSL"); do if alive "$LD/t$i.pid"; then n=$((n+1)); elif [ -z "$free_slot" ] && [ ! -f "$LD/t$i.stop" ]; then free_slot=$i; fi; done
+  [ -n "$free_slot" ] || return 0
+  [ -e "$BASE/GUARD_TRIPPED" ] && return 0
+  t=$(cat "$BASE/TESTS_PAUSED" 2>/dev/null || echo 0); [ $(( $(date +%s) - t )) -lt 600 ] && return 0
+  bq wants-test >/dev/null 2>&1 || return 0
+  cpu=$(cat "$LD/cpu.last" 2>/dev/null || echo 0); [ "${cpu%.*}" -lt 80 ] || return 0
+  res=$(grep -v '^#' "$CONF" | awk -F'\t' -v h="$HOSTN" '$2==h{print $11; exit}' | tr ';' '\n' | sed -n 's/^RESERVE_GB=//p'); res="${res:-4}"
+  avail=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 99)
+  [ "$avail" -ge $(( res + 1 + n )) ] || return 0
+  say "a test waits: starting test slot $free_slot ($n running, cpu ${cpu}%, ${avail} GB available)"
+  AUTO_S="$S" BQ="$BQ" BASE="$BASE" bash "$HERE/tlane.sh" "$HOSTN" "$free_slot" start >> "$LOG" 2>&1
+}
 last_status=0
 while :; do
   mounts_ok=1
   if [ -x "$BASE/mapport_mounts.sh" ] && ! ( cd "$BASE"; . ./mapport_host.env 2>/dev/null; ./mapport_mounts.sh ) >> "$LOG" 2>&1; then mounts_ok=0; say "mounts not ready: no lane is started"; fi
   [ $mounts_ok = 1 ] && scale_lanes
+  [ $mounts_ok = 1 ] && test_slots
   # a rootless host (nixtop) runs a second builder only while its health guard has not tripped and RAM is not short: a trip, or less than the host's
   # reserve available, puts every lane but the first on its stop file (it ends AFTER its job: nothing is killed) and raises an alert
   rl=$(grep -v '^#' "$CONF" | awk -F'\t' -v h="$HOSTN" '$2==h && $3=="rootless"{print $1}')
@@ -88,7 +107,7 @@ while :; do
   if [ "${WATCH_STATUS:-0}" != 1 ] && [ "$BQ" = local ]; then :; fi
   if st=$(python3 "$HERE/status.py" --state "$S" --check 2>&1); then rm -f "$S/alerts/status-stale" 2>/dev/null; else mkdir -p "$S/alerts" 2>/dev/null; echo "$st" > "$S/alerts/status-stale" 2>/dev/null; fi
   # this host's load: 20 s of /proc/stat, free RAM, lanes, tests -> S/hosts/<host>.json (status.py: the 10-minute rules)
-  hi=$(python3 "$HERE/hostinfo.py" --seconds "${WATCH_CPU_SECS:-20}" "$HOSTN" 2>/dev/null) && [ -n "$hi" ] && bq host-report $hi >/dev/null 2>&1
+  hi=$(python3 "$HERE/hostinfo.py" --seconds "${WATCH_CPU_SECS:-20}" "$HOSTN" 2>/dev/null) && [ -n "$hi" ] && { bq host-report $hi >/dev/null 2>&1; read -r _h cpu _ <<< "$hi"; echo "$cpu" > "$LD/cpu.last"; }
   date +%s > "$LD/watch.beat"
   [ "$MODE" = once ] && break
   sleep "${WATCH_SLEEP:-60}"

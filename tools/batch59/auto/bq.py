@@ -541,6 +541,146 @@ def c_scale(S, args, out):
     return 0
 
 
+TCLAIM_S = int(os.environ.get("AUTO_TCLAIM_S", "900"))          # a test claim without a beat for this long = the runner vanished: the test goes back
+PUSHED_WAIT_S = int(os.environ.get("AUTO_PUSHED_WAIT_S", "1800"))  # a pak pushed to the node1 runner is left to it this long before another runner may take the test
+REMOTE_FAILS_MAX = 2
+
+
+def tkey(m, sha):
+    return "%s-%s" % (m, sha[:12])
+
+
+def tclaim_read(S, m, sha):
+    try:
+        return json.load(open(os.path.join(S, "tclaims", tkey(m, sha) + ".json")))
+    except Exception:
+        return None
+
+
+def tests_known(S):
+    """(map, sha) with a verdict: node1's pulled routing files and the remote runners' files"""
+    k = set()
+    for f, n in (("pull/phase3.tsv", 5), ("pull/trouble.tsv", 4), ("pull/remote_phase3.tsv", 5), ("pull/remote_trouble.tsv", 4)):
+        for r in A.read_tsv(os.path.join(S, f), 2, False):
+            k.add((r[0], r[1]))
+    return k
+
+
+def c_test_claim(S, args, out):
+    """test-claim RUNNER : one test of the CURRENT pak of a map that has no verdict, no live claim, was not pushed to node1's runner recently (or never),
+    and failed fewer than 2 times on remote runners.  Prints map, pak, sha256, commit.  The claim needs test-beat every minute; 15 minutes without one
+    and the test is free again (a vanished host = the test goes back).  Exit 1 = nothing to take."""
+    if len(args) != 1:
+        out("usage: test-claim RUNNER")
+        return 2
+    runner = args[0]
+    now = int(time.time())
+    known = tests_known(S)
+    pushed = {(r[0], r[1]): r for r in A.read_tsv(os.path.join(S, "test.pushed"), 3, False)}
+    os.makedirs(os.path.join(S, "tclaims"), exist_ok=True)
+    best = None
+    for m, r in sorted(A.current_paks(S).items(), key=lambda kv: kv[1]["built_utc"]):
+        key = (m, r["sha256"])
+        if key in known or not os.path.isfile(r["pak"]):
+            continue
+        c = tclaim_read(S, m, r["sha256"]) or {}
+        if c.get("runner") and now - c.get("beat", 0) <= TCLAIM_S and not c.get("done"):
+            continue
+        if c.get("fails", 0) >= REMOTE_FAILS_MAX:
+            continue
+        pr = pushed.get(key)
+        if pr and pr[2] == "pushed" and (len(pr) < 4 or now - A.parse_utc(pr[3]) < PUSHED_WAIT_S):
+            continue
+        if pr and pr[2].startswith("remote:") and not (c and c.get("runner")):
+            continue
+        rank = (1 if pr else 0, r["built_utc"])
+        if best is None or rank < best[0]:
+            best = (rank, r, c)
+    if best is None:
+        return 1
+    r, c = best[1], best[2]
+    if c.get("runner") and not c.get("done") and now - c.get("beat", 0) > TCLAIM_S:        # the earlier runner vanished
+        c["fails"] = c.get("fails", 0) + 1
+        event(S, "TEST-VANISHED %s (runner %s): the test goes back" % (r["map"], c["runner"]))
+        if c["fails"] >= REMOTE_FAILS_MAX:
+            A.write_text(os.path.join(S, "tclaims", tkey(r["map"], r["sha256"]) + ".json"), json.dumps(c))
+            return 1
+    c.update(runner=runner, since=now, beat=now, done=0, map=r["map"], sha256=r["sha256"])
+    A.write_text(os.path.join(S, "tclaims", tkey(r["map"], r["sha256"]) + ".json"), json.dumps(c))
+    event(S, "TEST-CLAIM %s by %s" % (r["map"], runner))
+    out("\t".join([r["map"], r["pak"], r["sha256"], r["commit"]]))
+    return 0
+
+
+def c_test_beat(S, args, out):
+    c = tclaim_read(S, args[1], args[2]) if len(args) == 3 else None
+    if not c or c.get("runner") != args[0]:
+        out("no claim of %s on that test" % (args[0] if args else "?"))
+        return 1
+    c["beat"] = int(time.time())
+    A.write_text(os.path.join(S, "tclaims", tkey(args[1], args[2]) + ".json"), json.dumps(c))
+    return 0
+
+
+def c_test_fail(S, args, out):
+    """test-fail RUNNER MAP SHA WHY : the runner could not run it (infrastructure): the claim ends, the test is free again (2 such failures: node1's runner keeps it)"""
+    c = tclaim_read(S, args[1], args[2]) if len(args) >= 3 else None
+    if not c or c.get("runner") != args[0]:
+        return 1
+    c.update(runner="", fails=c.get("fails", 0) + 1, note=" ".join(args[3:])[:200])
+    A.write_text(os.path.join(S, "tclaims", tkey(args[1], args[2]) + ".json"), json.dumps(c))
+    event(S, "TEST-FAIL %s on %s: %s" % (args[1], args[0], c["note"]))
+    return 0
+
+
+def c_test_done(S, args, out):
+    """test-done RUNNER MAP SHA  (stdin: JSON {"phase3": [[map, sha, verdict, class, time]], "trouble": [[map, sha, class, reason, replay, log]], "headless": [[...]]})
+    appends the runner's routing lines to S/pull/remote_*.tsv (route.py reads them beside node1's), ends the claim, and marks the pak as handled (test.pushed)."""
+    if len(args) != 3:
+        out("usage: test-done RUNNER MAP SHA < json")
+        return 2
+    runner, m, sha = args
+    c = tclaim_read(S, m, sha)
+    if not c or c.get("runner") != runner:
+        out("no claim of %s on that test" % runner)
+        return 1
+    try:
+        d = json.loads(sys.stdin.read())
+    except Exception as e:
+        out("bad json: %s" % e)
+        return 2
+    P = os.path.join(S, "pull")
+    os.makedirs(P, exist_ok=True)
+    for key, f in (("phase3", "remote_phase3.tsv"), ("trouble", "remote_trouble.tsv"), ("headless", "remote_headless.tsv")):
+        for row in d.get(key, []):
+            if key != "headless" and (str(row[0]), str(row[1])) != (m, sha):
+                continue
+            A.append_line(os.path.join(P, f), [str(x) for x in row])
+    c.update(done=1, runner=runner, beat=int(time.time()))
+    A.write_text(os.path.join(S, "tclaims", tkey(m, sha) + ".json"), json.dumps(c))
+    A.append_line(os.path.join(S, "test.pushed"), [m, sha, "remote:" + runner, A.utc()])
+    event(S, "TEST-DONE %s by %s" % (m, runner))
+    return 0
+
+
+def c_wants_test(S, args, out):
+    """wants-test : exit 0 when test-claim would find a test (nothing is claimed)"""
+    known = tests_known(S)
+    now = int(time.time())
+    pushed = {(r[0], r[1]): r for r in A.read_tsv(os.path.join(S, "test.pushed"), 3, False)}
+    for m, r in A.current_paks(S).items():
+        if (m, r["sha256"]) in known or not os.path.isfile(r["pak"]):
+            continue
+        c = tclaim_read(S, m, r["sha256"]) or {}
+        if (c.get("runner") and now - c.get("beat", 0) <= TCLAIM_S and not c.get("done")) or c.get("fails", 0) >= REMOTE_FAILS_MAX:
+            continue
+        pr = pushed.get((m, r["sha256"]))
+        if pr and (pr[2].startswith("remote:") or (pr[2] == "pushed" and (len(pr) < 4 or now - A.parse_utc(pr[3]) < PUSHED_WAIT_S))):
+            continue
+        return 0
+    return 1
+
+
 def c_wants(S, args, out):
     return 0 if candidates(load(S), args[0]) else 1
 
@@ -558,7 +698,7 @@ def c_list(S, args, out):
 
 
 COMMANDS = {"add": c_add, "claim": c_claim, "done": c_done, "requeue-class": c_requeue, "release-stale": c_release, "heartbeat": c_heartbeat,
-            "lane-end": c_lane_end, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
+            "lane-end": c_lane_end, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
 
 
 def main(argv):
