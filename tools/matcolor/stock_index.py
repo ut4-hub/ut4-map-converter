@@ -87,11 +87,11 @@ def main(root):
                     print(json.dumps({"pkg": pkg, "class": "Texture", "tc": sorted(n for n in names if n.startswith("TC_"))})); continue
                 if cls not in ("Material", "MaterialInstanceConstant"): continue
                 texs = sorted(set(imp_pkg(imps, -k - 1) for k, i in enumerate(imps) if i[0] in TEXTURE_CLASSES))
-                parent = ""
+                parent = [imp_pkg(imps, -k - 1) for k, i in enumerate(imps) if i[0] in ("Material", "MaterialInstanceConstant") and imp_pkg(imps, -k - 1) != pkg]
                 ex = {}
                 for e in exps:
                     if e[0].startswith("MaterialExpression"): ex[e[0]] = ex.get(e[0], 0) + 1
-                print(json.dumps({"pkg": pkg, "class": cls, "textures": texs, "expr": ex}))
+                print(json.dumps({"pkg": pkg, "class": cls, "textures": texs, "expr": ex, "parents": parent}))
             except Exception as err:
                 try:                       # a texture whose summary this reader does not follow: names by pattern
                     with open(full, "rb") as fh: raw = fh.read(262144)

@@ -78,10 +78,14 @@ def landscape_actors(exports):
             bx, by = int(cp.get("SectionBaseX", 0) or 0), int(cp.get("SectionBaseY", 0) or 0)
             rl = cp.get("RelativeLocation")
             rel = (float(rl.get("X", 0.0)), float(rl.get("Y", 0.0)), float(rl.get("Z", 0.0))) if isinstance(rl, dict) else (float(bx), float(by), 0.0)
-            comps.append({"name": c["Name"], "bx": bx, "by": by, "size": int(cp.get("ComponentSizeQuads", 0) or 0),
+            al = sorted([a for a in (cp.get("WeightmapLayerAllocations") or []) if isinstance(a, dict)],
+                        key=lambda a: (a.get("WeightmapTextureIndex", 0) or 0, a.get("WeightmapTextureChannel", 0) or 0))
+            layers = [((a.get("LayerInfo") or {}).get("ObjectName") or "").split("'")[-2] if "'" in ((a.get("LayerInfo") or {}).get("ObjectName") or "") else "" for a in al]
+            comps.append({"name": c["Name"], "layers": [l for l in layers if l], "bx": bx, "by": by, "size": int(cp.get("ComponentSizeQuads", 0) or 0),
                           "tex": _leaf(cp.get("HeightmapTexture")), "rel": rel,
                           "rel_from": "RelativeLocation" if isinstance(rl, dict) else "SectionBase"})
-        out.append({"name": name, "type": e["Type"], "xf": xf, "scale_defaulted": defaulted,
+        lm = p.get("LandscapeMaterial")
+        out.append({"name": name, "material": (lm.get("ObjectPath") if isinstance(lm, dict) else None), "type": e["Type"], "xf": xf, "scale_defaulted": defaulted,
                     "rot": xc.rot_of(xf[1]), "has_root": root is not None, "comps": comps})
     return out
 
