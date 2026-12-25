@@ -125,6 +125,36 @@ def no_bsp_step_platforms():
     assert "NO-BSP" in f and "not any(e.get(\"Type\") == \"Model\"" in f, "fix_out_of_world.py: no vertices is fine, no Model at all is a broken dump"
     assert "BSP-NONE" in read("rebuild_bsp_textured.py"), "rebuild_bsp_textured.py has the same rule"
 
+def platforms_qa_gate():
+    """FR-Platforms convert_rc=15 (QA gate), second build, after the NO-BSP fixes were installed: 'collision_actors labels=[]' (a map without
+    BSP has no COLLISION_BSP shell) and 'lights_all_movable' (statics13 and 16 more StaticMeshActors carry PointLightComponents with dumped
+    Static/Stationary mobility; the t3d restore creates them AFTER the lights leg).  FR-Serenity_UT4 is the same BSP-less case."""
+    import qa_rules, faithful_restore as F
+    txt = open(os.path.join(FX, "platforms_bsptex.txt")).read()
+    assert qa_rules.no_bsp_status(txt), "BSP-NONE line recognised"
+    assert not qa_rules.no_bsp_status("materials used=5 dropped-below-z=0 polys=2487\nSTAIR-DECONFLICT slices=3 drop=False\n"), "a map with BSP is not no-BSP"
+    assert qa_rules.collision_actors_ok([], 166, True), "no BSP: placed meshes are the shell"
+    assert not qa_rules.collision_actors_ok([], 166, False), "BSP and no COLLISION_ shell stays a failure"
+    assert not qa_rules.collision_actors_ok([], 0, True), "no BSP and no mesh at all stays a failure"
+    assert qa_rules.collision_actors_ok(["COLLISION_BSP_0"], 0, False)
+    T = tempfile.mkdtemp()
+    try:
+        open(T + "/FR-Platforms_bsptex.txt", "w").write(txt)
+        assert qa_rules.read_no_bsp(T, "FR-Platforms") and not qa_rules.read_no_bsp(T, "FR-Other"), "read from the BSP leg's status file"
+    finally: shutil.rmtree(T)
+    ck = F.Cooked(fx("platforms_statics13.json.gz"))
+    ai = ck.actors[0]
+    comps = {ck.ex[i]["Name"]: ck.ex[i] for i in ck.comps_of(ai)}
+    assert comps["PointLight"]["Properties"]["Mobility"].endswith("Static") and comps["PointLight1"]["Properties"]["Mobility"].endswith("Stationary"), "fixture = the dump"
+    def t3d(lights):
+        st = {}; return F.actor_t3d(ck, ai, set(), lambda p: True, st, lights), st
+    off, st = t3d(False)
+    assert "Mobility=EComponentMobility::Static" not in off and "Mobility=EComponentMobility::Stationary" not in off, "lights off: no light keeps the dumped mobility"
+    assert off.count("Mobility=EComponentMobility::Movable") == 2 and st.get("lights_forced_movable") == 2, (off.count("Movable"), st)
+    assert "CastShadows=False" in off
+    on, st = t3d(True)
+    assert "Mobility=EComponentMobility::Static" in on and "Mobility=EComponentMobility::Stationary" in on and "Movable" not in on, "rebake path: lights as authored"
+
 def volume_properties_chocolate():
     """FR-ChocolateFactory UTPainVolume_2: 75 damage/s, entry pain, 0.25 s, drown: all four reach the rebuilt volume."""
     import volume_props as vp
@@ -332,5 +362,5 @@ CASES = [("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", mul
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
-         ("no_bsp_step_platforms", no_bsp_step_platforms), ("volume_properties_chocolate", volume_properties_chocolate),
+         ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("volume_properties_chocolate", volume_properties_chocolate),
          ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live)]

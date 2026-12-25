@@ -373,9 +373,23 @@ class Cooked(object):
 def is_light_family(clsname):
     return any(h in clsname for h in LIGHT_ACTOR_HINT)
 
-def actor_t3d(ck, ai, live_comp_names, asset_ok, stats):
+LOCAL_LIGHT_COMPS = ("PointLightComponent", "SpotLightComponent", "RectLightComponent")
+
+def forced_light_props(c, lights):
+    """Property lines (prop -> text) that REPLACE the dumped ones on a local light component created by the t3d path while the
+    source lights are off (convert stage).  The lights leg runs BEFORE this restore, so a light that only arrives here (a point
+    light carried by a StaticMeshActor the import had not placed: FR-Platforms statics13, SM_Liandri_Flourescent_Lightbulb*) would
+    keep its dumped Static/Stationary mobility and fail the QA gate 'lights_all_movable'.  Same values lights_fix.py gives every
+    point light: movable, no shadows.  {} when the source lights are on (rebake path: baked as authored) or for any other class."""
+    leaf = (c.get("ClassPath") or c.get("Type") or "").rsplit(".", 1)[-1]
+    if lights or leaf not in LOCAL_LIGHT_COMPS:
+        return {}
+    return {"Mobility": "EComponentMobility::Movable", "CastShadows": "False"}
+
+def actor_t3d(ck, ai, live_comp_names, asset_ok, stats, lights=False):
     """T3D text for cooked actor export ai.  live_comp_names: component names
-    that exist on a freshly spawned instance of the class (None = unknown)."""
+    that exist on a freshly spawned instance of the class (None = unknown).
+    lights: the source lights are restored (rebake path); False = convert stage, local lights are made movable."""
     e = ck.ex[ai]
     name = e["Name"]
     cp = e["ClassPath"]
@@ -417,14 +431,19 @@ def actor_t3d(ck, ai, live_comp_names, asset_ok, stats):
                 pn = ref_parts(par)[1].rsplit(".", 1)[-1]
                 if live_comp_names is None or pn in live_comp_names:
                     lines.append("            AttachParent=%s" % pn)
+        forced = forced_light_props(c, lights)
         for k, v in props.items():
-            if k in COMP_SKIP_PROPS or is_level_ref(v) or is_delegate(v):
+            if k in COMP_SKIP_PROPS or is_level_ref(v) or is_delegate(v) or k in forced:
                 continue
             try:
                 lines.append("            %s=%s" % (k, ue_text(v, asset_ok)))
                 stats["t3d_props"] = stats.get("t3d_props", 0) + 1
             except Unwritable as ex:
                 stats["t3d_dropped"] = stats.get("t3d_dropped", 0) + 1
+        for k, v in forced.items():
+            lines.append("            %s=%s" % (k, v))
+            if k == "Mobility":
+                stats["lights_forced_movable"] = stats.get("lights_forced_movable", 0) + 1
         for k, v in legacy_defaults(c).items():
             lines.append("            %s=%s" % (k, ue_text(v, asset_ok)))
         if lines:
@@ -675,7 +694,7 @@ def main():
             unresolved[cp + " (unspawnable)"] = unresolved.get(cp + " (unspawnable)", 0) + 1
             continue
         try:
-            t = actor_t3d(ck, ai, comp_names[cp], asset_ok, stats)
+            t = actor_t3d(ck, ai, comp_names[cp], asset_ok, stats, LIGHTS)
         except Exception as ex:
             m("t3d fail %s %r" % (e["Name"], ex)); t = None
         if t:
