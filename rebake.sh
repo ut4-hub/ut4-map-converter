@@ -19,8 +19,8 @@
 #                       (ResavePackages -buildlighting -buildreflectioncaptures)
 #                       uvwarn_check.py: per-mesh Lightmass UV warnings against the
 #                       map's last good bake ("BAKE-CHECK FAIL UV-REGRESSION ...")
-#   4. NAV              ticking-editor nav build (skipped if the convert already
-#                       built it; MAPPORT_REBAKE_NAV=1 forces)
+#   4. NAV              ticking-editor nav build, ALWAYS when this run saved the map (lights/volumes/prep/bake),
+#                       then nav_probe.py on the saved map: "NAV-CHECK OK/FAIL on_nav=a/b" (FAIL holds the map)
 #   5. closure          recursive dependency closure of the baked map
 #   6. COOK             per platform, -noiostore, into a PRIVATE output dir
 #                       (never touches the shared Saved/Cooked/<Platform>)
@@ -251,15 +251,35 @@ if has bake && [ -f "$W/bsp_collision_probe.py" ]; then
   case "$bp" in "BSP-PROBE NA"*|"") ;; "BSP-PROBE OK"*) say "  $bp";; *) say "  $bp"; say "  BAKE-CHECK FAIL BSP collision lost ($bp)";; esac
 fi
 
-if has nav; then
-  if [ "${MAPPORT_REBAKE_NAV:-0}" = "1" ] || ! grep -q "nav_complete" "$W/${MAP}_navstatus.txt" 2>/dev/null; then
-    say "=== [4/7] NAV: ticking-editor nav build"
-    MAPPORT_DOCKER_NAME=ut4-rebake-loop bash "$W/run_editor_mainloop.sh" "$W/nav_editor_build.py" "$W/${MAP}_naved.log" "$W/${MAP}_naved.txt" >/dev/null
-    if grep -q "done - quitting" "$W/${MAP}_naved.txt"; then echo nav_complete > "$W/${MAP}_navstatus.txt"; say "  NAV OK";
-    else echo nav_incomplete > "$W/${MAP}_navstatus.txt"; say "  NAV INCOMPLETE (bots cannot path; map still playable)"; fi
-  else
-    say "=== [4/7] NAV: already built by the convert (nav_complete) -- kept"
-  fi
+# NAV.  The nav build must be the LAST thing that saves the map: a map whose nav build was followed by another editor save
+# shipped UT's path nodes WITHOUT the Recast tiles they point into (FR-andAction: .umap 248 KB smaller, every bot "Lost,
+# wander randomly..." for the whole match, 0 captures; nav rebuilt last -> 3 captures in 270 s).  So the build runs
+# whenever this run saved the map (lights / volumes / prep / bake), whatever the step list or MAPPORT_REBAKE_NAV say, and
+# before a closure/cook the saved map is PROBED (nav_probe.py, read-only: player starts and objectives projected onto the
+# nav mesh); a probe that fails gets one nav build and a second probe.  "NAV-CHECK FAIL ..." holds the map
+# (claims/<Map>/acceptnav accepts a deliberately bot-less one).  MAPPORT_NAV_PROBE=0 switches the probe off.
+nav_build() {
+  say "=== [4/7] NAV: ticking-editor nav build ($1)"
+  MAPPORT_DOCKER_NAME=ut4-rebake-loop bash "$W/run_editor_mainloop.sh" "$W/nav_editor_build.py" "$W/${MAP}_naved.log" "$W/${MAP}_naved.txt" >/dev/null
+  if grep -q "done - quitting" "$W/${MAP}_naved.txt"; then echo nav_complete > "$W/${MAP}_navstatus.txt"; say "  NAV OK";
+  else echo nav_incomplete > "$W/${MAP}_navstatus.txt"; say "  NAV INCOMPLETE (bots cannot path; map still playable)"; fi
+  NAV_BUILT=1
+}
+nav_probe() {
+  local py="${MAPPORT_NAV_PROBE_PY:-$W/nav_probe.py}"
+  [ -f "$py" ] || { NAVP="NAV-CHECK NA nav_probe.py not installed"; return; }
+  : > "$W/${MAP}_navprobe.txt"; MAPPORT_STATUS=$W/${MAP}_navprobe.txt ed "$py" "$W/${MAP}_navprobe.log"
+  NAVP=$(grep -a '^NAV-CHECK' "$W/${MAP}_navprobe.txt" 2>/dev/null | tail -1); NAVP=${NAVP:-NAV-CHECK NA the probe wrote no verdict}
+}
+NAV_BUILT=0; NAV_WHY=""
+if has lights || has volumes || has prep || has bake || [ "${FAITHFUL_RAN:-0}" = 1 ]; then NAV_WHY="this run saved the map"
+elif has nav && [ "${MAPPORT_REBAKE_NAV:-0}" = "1" ]; then NAV_WHY="MAPPORT_REBAKE_NAV=1"
+elif has nav && ! grep -q "nav_complete" "$W/${MAP}_navstatus.txt" 2>/dev/null; then NAV_WHY="no complete nav build on record"; fi
+if [ -n "$NAV_WHY" ]; then nav_build "$NAV_WHY"; elif has nav; then say "=== [4/7] NAV: nav_complete on record and no map save in this run -- kept"; fi
+if { has closure || has cook; } && [ "${MAPPORT_NAV_PROBE:-1}" = 1 ]; then
+  nav_probe
+  case "$NAVP" in "NAV-CHECK FAIL"*) if [ $NAV_BUILT = 0 ]; then say "  $NAVP"; nav_build "the saved map has no usable nav tiles"; nav_probe; fi;; esac
+  say "  $NAVP"
 fi
 
 if has closure; then

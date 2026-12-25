@@ -178,8 +178,9 @@ def ue_text(v, asset_ok=None, depth=0):
 # polygons in their brushes).  MAPPORT_HULL_FACES=brute brings it back.
 import hull_geom
 import xform_chain
-# gated until the FR-Chill_V2 proof passes: the default is the old extraction (MAPPORT_HULL_FACES=fast turns the new one on)
-_HULL_BRUTE = os.environ.get("MAPPORT_HULL_FACES", "brute").lower() != "fast"
+# default = the new extraction since the FR-Chill_V2 proof (04:49Z 12-25: 913 of 913 volumes live, pawn held on 4 of 4
+# sampled tops in the rebuilt pak, check PASS); MAPPORT_HULL_FACES=brute is the old one
+_HULL_BRUTE = os.environ.get("MAPPORT_HULL_FACES", "fast").lower() == "brute"
 HULL_STATS = {}
 
 def hull_faces(pts):
