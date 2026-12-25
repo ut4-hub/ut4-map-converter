@@ -58,7 +58,8 @@ RC=$?; WALL=$(( $(date +%s) - T0 )); OOM=$(docker inspect -f "{{.State.OOMKilled
 echo "$(date -u +%FT%TZ) end rc=$RC overlaps=$OV" >> "$MD/run.txt"
 rm -rf "$MD/paks" "$MD/home" "$MD/esaved"
 line=$(python3 "$HERE/score_digest.py" "$MD/stdout.log" --type $TYPE); drc=$?
-[ $RC != 0 ] && ! grep -aq "CsvExecCommand : getall UTTeamInfo Score" "$MD/stdout.log" && { echo "SCORE-CHECK NA client did not run the match (rc=$RC) map=$M run=$MD" | tee "$MD/verdict.txt"; exit 4; }
+[ $RC != 0 ] && ! grep -aq "CsvExecCommand : getall UTTeamInfo Score" "$MD/stdout.log" && { case "$OOM:$RC" in true:*) w="NOTJUDGED client-oom before the match";; *:139|*:134) w="NOTJUDGED client-crash rc=$RC before the match";; *) w="NA client did not run the match (rc=$RC)";; esac
+  echo "SCORE-CHECK $w map=$M run=$MD" | tee "$MD/verdict.txt"; exit 4; }
 # The client ended before the match was over: a FAIL from a match that was cut short is not a verdict on the map
 # ("SCORE-CHECK NOTJUDGED client-oom ..." = killed by the container's memory cap, docker's OOMKilled; "... client-crash
 # rc=N ..." = the client's own crash, e.g. rc 139 "Assertion failed: !bPostEvaluatingAnimation"; "... client-wall ..." = the
