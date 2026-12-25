@@ -125,28 +125,27 @@ def scan_map_folders(extra=(), force=False):
     return paths
 
 def _disk_file(pkg):
-    """file of a /Game package, each folder matched exactly or, failing that, ignoring case -> path or None"""
-    cur = _content_dir(); parts = pkg[len("/Game/"):].split("/")
-    for i, part in enumerate(parts):
+    """file of a /Game package; a folder or file name that is not there in this spelling is matched ignoring case, and
+    every spelling of a folder is tried (Maps and maps both exist) -> path or None"""
+    parts = pkg[len("/Game/"):].split("/")
+    def walk(cur, i):
         last = i == len(parts) - 1
-        cands = [part + ".uasset", part + ".umap"] if last else [part]
-        hit = None
+        want = [parts[i] + ".uasset", parts[i] + ".umap"] if last else [parts[i]]
+        cands = [c for c in want if os.path.exists(os.path.join(cur, c))]
+        try:
+            lc = [c.lower() for c in want]
+            cands += [n for n in os.listdir(cur) if n.lower() in lc and n not in cands]
+        except Exception:
+            pass
         for c in cands:
-            if os.path.exists(os.path.join(cur, c)):
-                hit = c; break
-        if hit is None:
-            try:
-                names = os.listdir(cur)
-            except Exception:
-                return None
-            lc = [c.lower() for c in cands]
-            for n in names:
-                if n.lower() in lc:
-                    hit = n; break
-        if hit is None:
-            return None
-        cur = os.path.join(cur, hit)
-    return cur
+            nxt = os.path.join(cur, c)
+            if last:
+                if os.path.isfile(nxt): return nxt
+            elif os.path.isdir(nxt):
+                r = walk(nxt, i + 1)
+                if r: return r
+        return None
+    return walk(_content_dir(), 0)
 
 def asset_exists(path):
     """does this asset exist?  Use this in every leg instead of does_asset_exist (see above)."""
@@ -236,7 +235,7 @@ def zero_normal_fraction(sm):
 def _unshared_copy(sm, folder, name):
     """Temporary copy of a mesh with one vertex per triangle corner, keeping UV channels."""
     sms = static_mesh_lib()
-    if assets.does_asset_exist(folder + "/" + name):
+    if asset_exists(folder + "/" + name):
         assets.delete_asset(folder + "/" + name)
     u = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, unreal.StaticMesh, None)
     d = sm.get_static_mesh_description(0); nuv = sms.get_num_uv_channels(sm, 0)
@@ -278,7 +277,7 @@ def clone_with_normals(sm, suffix="_N"):
     sms = static_mesh_lib()
     path = sm.get_path_name().split(".")[0]; folder, name = path.rsplit("/", 1)
     new_path = folder + "/" + name + suffix
-    if assets.does_asset_exist(new_path):
+    if asset_exists(new_path):
         assets.delete_asset(new_path)
     f = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name + suffix, folder, unreal.StaticMesh, None)
     sms.set_lod_from_static_mesh(f, 0, sm, 0, True)
