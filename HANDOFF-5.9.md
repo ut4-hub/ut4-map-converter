@@ -1846,6 +1846,58 @@ there are alerts; the current alert lines),
   the `PREP-CHECK FAIL|BAKE-CHECK FAIL` grep with `OVERRIDE-CHECK FAIL` in `batch59_worker.sh`, `batch59_remote_lib.sh`,
   `tools/batch59/finish_map2.sh` (+ node3's `oracle/cal/finish_map2.sh`) and `finish_map_remote.sh`; then run the guard
   over the maps node2 built before 03:58Z and node3 built before 01:52Z that are not in a table yet.
+- **Re-convert on either host: ONE `tools/batch59/reconvert_map.sh` (worktree `ut4-mc-wt/reconvert`, branch
+  `agent/reconvert`; 08:15Z 12-25). NOT installed** (node3's live `work-mapport/reconvert_map.sh` is still ed6848e; node2
+  has none). Commits 715c8bc (stale status), a407a19 (host-neutral + test), c3ebb48 (backups).
+  *What it does.* Base dir = `$MAPPORT_DATA`, else the cwd when it holds `mapport_host.env`, else `/mnt/nvme/ut4/mapport`.
+  Base dir = the batch host's dir (`FINISH_BD`) -> the node3 flow as before. Any other base dir -> remote flow through
+  `batch59_remote_lib.sh` (the worker's functions; `build_from_mapsrc.sh`, `stage_handoff.sh` and the lib come from the
+  host's clone): mount preflight; mapsrc `rcopy -a --delete` and `viewpoints.json` from node3; build under `nice`, id 25,
+  16g (`FINISH_ID`, `FINISH_MEM`); `remote_push` (node3's `viewpoints.json` is left alone when the previous one is kept)
+  + build log; results line `r<id>` on node3; `remote_pending` (record by `ready_record.py` ON node3, hand-off staged on
+  the build host, buildwarn through `buildwarn_lines.sh`, check queue); owner line rewritten only when it does not name
+  this host and dir. No hold file is read, written or removed: a held map stays pending because the record goes through
+  `ready_record.py`. Both hosts, new: (1) before the build it copies the Linux pak, rebake status, `.umap`,
+  `_BuiltData` and the record (remote: fetched from node3) to `work-mapport/reconvert-backup/<Map>/<UTC stamp>/` and stops
+  if a copy fails (the queue lines no longer need their own `cp`); (2) it removes the old rebake status before the
+  build. (2) is a FIX: with the ed6848e script a convert that fails before `rebake.sh` starts is judged by the previous
+  status and pak -> `RECONVERT OK`, pending record, check queue (shown in the sandbox with a failing build stub; not seen
+  on a real map). NOT changed on node3: a re-convert there of a node2-built map leaves the owner line naming node2.
+  *node3 unchanged, evidence:* `tools/batch59/test_reconvert_map.sh <older script>` (run on node3 in /tmp; build and
+  hand-off are stubs that log arguments, cwd and every `MAPPORT_*` variable; `ready_record.py`, `buildwarn_lines.sh`,
+  `mapport_env.sh`, the remote lib are the real files; `ssh` runs locally, the batch host is a second dir). Against
+  715c8bc (= ed6848e + the status fix): good build and failed build both `SAME` (stub trace + all 18 / 12 resulting files;
+  backup dir and its log line excluded). Against ed6848e itself: the good build differs only in "status absent before
+  the build"; the failed build differs as the fix intends (exit 1, no record / queue / hand-off). 39 assertions hold
+  (remote flow: good build with a hold file and a foreign owner line, failed build, batch host unreachable after the build
+  = exit 4 and nothing recorded).
+  *Proof on node2: FR-District-v5* (node2-built, not held, smallest of the three by build time), rerun slot id 25,
+  06:15:38-07:00:16Z, from `work-mapport/takeover/reconvert/` (script md5 8bfa82c9 = c3ebb48), env `MAPPORT_REBAKE_NAV=1`
+  (no FCOLL variable; `FCOLL_INPLACE` marker absent on both hosts; rebake.sh 4ae640f = nav-always-last was installed on
+  both hosts at 05:51Z, before the run). Observed: `CONVERT OK`; `FORCE-COLLISION copies=0 reused=0 ... mode=copy`;
+  `T3D-IMPORT OK written=101 missing=0`; `ACTOR-CHECK OK source=640 true_class=638 by_rule=2 missing=0`; `VOLUME-BODIES OK
+  volumes=18 samples=3 after_reload=3`; `LIGHTING OK secs=221`; `UV-REGRESSION none`; `[4/7] NAV: ticking-editor nav build
+  (this run saved the map)`, `NAV OK`, `NAV-CHECK OK on_nav=13/15` (off the mesh: UTRedFlagBase(0,9500,1500) and
+  UTBlueFlagBase(0,-8400,512)); `COOK Linux OK`, `PAK Linux OK`; `RECONVERT OK secs=2677`. On node3: pak md5 33a22f92
+  identical to node2's, results line `r25 0 OK OK OK 54 2670`, buildwarn empty, owner line unchanged (already node2),
+  `hold.released-0518Z` and `note` untouched, old Mac pak set aside as `.stale` by `ready_record.py`, hand-off re-staged
+  07:00Z (79 files 93M; the old `win64/` dir went with the re-stage), node3 `viewpoints.json` untouched (mtime 12-25
+  00:15Z). Check: taken from the queue, `PASS 1 0 0 0.00 0.00 ready` at 07:03:03Z; the record is `ready` with the
+  standing note (the pending state between 07:00 and 07:03 was not read by me). Override guard (`override_check.py`,
+  separate read-only leg, 08:08Z; my first job passed a relative script path and produced nothing): `OVERRIDE-CHECK OK
+  dropped=0 unknown=0 ok=183 replaced_by=fix_liquid_material:glass:46 match=name:229`.
+  Before -> after: dropped overrides 38 -> 0 (ok 145 -> 183); UV warnings 0/0 -> 0/0; dark max/mean 0.00/0.00 ->
+  0.00/0.00; pak 44,055,782 -> 57,038,992 bytes (entries 126 -> 238); build 2248 -> 2670 s; `.umap` 12,682,755 ->
+  7,388,792 bytes (cause not examined). Convert log WARNs: "volume containment produced no done marker", "census dumper
+  returned nonzero" (not compared with the previous build's log, which the run overwrote). Backup: node2
+  `work-mapport/reconvert-backup/FR-District-v5/20261225T061539Z/`. The map still lacks the uninstalled fixes
+  (objective leg, Blueprint actors, KillZ) and is rebuilt again in the merged rebuild.
+  *Install (operator):* `INSTALL_ACK=<the three hashes the script lists> tools/batch59/install_legs.sh node3 c3ebb48
+  tools/batch59/reconvert_map.sh` and `tools/batch59/install_legs.sh node2 c3ebb48 tools/batch59/reconvert_map.sh` (both
+  land as `work-mapport/reconvert_map.sh`; node2's clone already has the lib at HEAD).
+  *Queue lines (slot cwd = the host's mapport dir):* node3 `MAPPORT_REBAKE_NAV=1 FINISH_ID=3 bash
+  work-mapport/reconvert_map.sh <Map>` (id 4 in slot 2); node2 `MAPPORT_REBAKE_NAV=1 FINISH_ID=25 bash
+  work-mapport/reconvert_map.sh <Map>`.
 - **Rebuild prep: bake guard, volume step, hold path (worktree `ut4-mc-wt/rebuildprep`, branch `agent/rebuildprep`; 03:55Z
   12-25; successor of the blocking-volume entry above, items A-C of the coordinator's order).** Commits 5ea6e37 (A),
   1bb3d67 (B), ed6848e (hold path); `rebake.sh` now also carries cd3eb9f (UV-regression check) and d2d8cda (bp actors in
