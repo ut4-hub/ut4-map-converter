@@ -15,6 +15,9 @@ A record is written only when: extract DONE, mapsrc exported, provenance audit.r
 bundle tarball on disk hashes to bundle.json's sha256.  Maps named in --exclude (converted elsewhere) get no record.
 A pak name shared by two UTCC entries with DIFFERENT content was extracted once: its record is written pending (held);
 so is a map whose mapsrc holds a text file over --max-file-mb (GitHub rejects a push with a file over 100 MB).
+--defer names.txt: maps awaiting a re-dump (dumper with cubemap pixels / static parameters) get no record until
+extract/<Map>/REDUMP_V2 exists (written by utcc_redump.sh after the new export verified LOSSLESS).  A record is rewritten
+when the bundle sha256 or the sha256 of mapsrc/assets.json changes (mapsrc_assets_sha256; dump_version 1 or 2).
 Without --write nothing is written: the same classification is printed as a status summary (utcc_status.sh).
 <stage> defaults to <data dir>/utcc-stage.  Nothing here publishes anything.
 """
@@ -25,6 +28,7 @@ import manifest_tsv
 ap = argparse.ArgumentParser()
 ap.add_argument("data"); ap.add_argument("--write", action="store_true"); ap.add_argument("--host", default="")
 ap.add_argument("--exclude"); ap.add_argument("--manifest"); ap.add_argument("--paks"); ap.add_argument("--stage"); ap.add_argument("--only")
+ap.add_argument("--defer", help="names awaiting a re-dump with the newer dumper: no record until extract/<Map>/REDUMP_V2 exists")
 ap.add_argument("--max-file-mb", type=float, default=95, help="a mapsrc text file larger than this holds the record (pending)")
 a = ap.parse_args()
 D = os.path.abspath(a.data); X = os.path.join(D, "extract"); O = os.path.join(D, "mapsrc-out")
@@ -56,6 +60,7 @@ pak_of = {}                                             # map name -> [(utcc id,
 if a.paks:
     for p in sorted(glob.glob(os.path.join(a.paks, "*", "*.pak"))):
         pak_of.setdefault(mapname(os.path.basename(p)), []).append((os.path.basename(os.path.dirname(p)), p))
+defer = set(l.strip() for l in open(a.defer) if l.strip()) if a.defer and os.path.exists(a.defer) else set()
 fails, recs, counts = [], [], collections.Counter()
 def fail(name, cls, detail=""):
     fails.append((name, cls, detail.replace("\t", " ").replace("\n", " ")[:200])); counts[cls] += 1
@@ -86,6 +91,8 @@ for name in names:
         continue
     if name.lower() in excl:
         counts["DONE-ELSEWHERE (no record)"] += 1; continue
+    if name in defer and not os.path.exists(os.path.join(x, "REDUMP_V2")):
+        counts["AWAITING-REDUMP (no record yet)"] += 1; continue
     try:
         pv = json.load(open(os.path.join(o, "mapsrc", "provenance.json"))); b = json.load(open(os.path.join(o, "mapsrc", "bundle.json")))
     except Exception as ex:
@@ -97,7 +104,10 @@ for name in names:
     old = None
     try: old = json.load(open(rp))
     except Exception: pass
-    if old and (old.get("bundle") or {}).get("sha256") == b["sha256"] and old.get("record_type") == "mapsrc-only":
+    # assets.json lists the sha256 of every mapsrc text file and bundle file: its hash changes with ANY change of the
+    # export (a re-dump that only changes material text leaves the bundle sha256 as it was)
+    asha = sha256(os.path.join(o, "mapsrc", "assets.json"))
+    if old and (old.get("bundle") or {}).get("sha256") == b["sha256"] and old.get("record_type") == "mapsrc-only" and old.get("mapsrc_assets_sha256") == asha:
         recs.append(old); counts["record " + old["status"]] += 1; continue
     if not a.write:
         counts["verified, record not written yet"] += 1; continue
@@ -118,7 +128,8 @@ for name in names:
     if rec.get("paks") or not rec.get("mapsrc") or not (rec.get("bundle") or {}).get("path"):
         os.remove(rp); fail(name, "RECORD-ERROR", "record is not mapsrc-only: %s" % (r.stdout.strip()[-150:])); continue
     same = [r_ for r_ in by_md5.get(md5, [])]
-    rec["record_type"] = "mapsrc-only"; rec["engine"] = None
+    rec["record_type"] = "mapsrc-only"; rec["engine"] = None; rec["mapsrc_assets_sha256"] = asha
+    rec["dump_version"] = 2 if os.path.exists(os.path.join(x, "REDUMP_V2")) else 1
     try: rec["gametype"] = json.load(open(os.path.join(o, "mapsrc", "map.json"))).get("gametype")
     except Exception: rec["gametype"] = None
     rec["utcc_ids"] = sorted(set(r_["utcc_id"] for r_ in same), key=lambda s: int(s) if s.isdigit() else 0)
