@@ -44,21 +44,31 @@ NS=unreal.NavigationSystemV1; EAS=ue.actors()
 cube=unreal.load_asset("/Engine/BasicShapes/Cube")
 # never patch a node on a lift's travel column: the lift IS the floor there (a
 # static patch = phantom walkway/ceiling at the lift top the player's head hits)
+import lift_cols as _lc
 LIFT_COLS=[]
+def _chain(_a):
+    _c=_a.get_class(); _n=[]
+    for _i in range(12):                     # class, then parents: a map's own Blueprint lift derives from Generic_Lift
+        if _c is None: break
+        _n.append(_c.get_name())
+        try: _c=_c.get_super_class()
+        except Exception: break
+    return _n
+def _prop(_a):
+    def g(_pn):
+        _v=_a.get_editor_property(_pn)
+        return None if _v is None else (_v.x,_v.y,_v.z)
+    return g
 for _a in EAS.get_all_level_actors():
-    if not re.search(r"(Generic_?Lift|UTLiftAuto|UTLift|Elevator)", _a.get_class().get_name(), re.I): continue
-    _l=_a.get_actor_location(); _o=None
-    for _pn in ("Lift Destination","lift_end_offset","LiftEndOffset","lift_destination"):
-        try:
-            _v=_a.get_editor_property(_pn)
-            if _v is not None and (abs(_v.x)+abs(_v.y)+abs(_v.z))>1: _o=_v; break
-        except Exception: pass
-    _oz=_o.z if _o else 512.0; _ox=_o.x if _o else 0.0; _oy=_o.y if _o else 0.0
-    LIFT_COLS.append((_l.x,_l.y,_l.x+_ox,_l.y+_oy,min(_l.z,_l.z+_oz)-60,max(_l.z,_l.z+_oz)+120))
-def _in_lift(x,y,z,r=500.0):
-    for (x0,y0,x1,y1,zb,zt) in LIFT_COLS:
-        if zb<=z<=zt and ((abs(x-x0)<=r and abs(y-y0)<=r) or (abs(x-x1)<=r and abs(y-y1)<=r)): return True
-    return False
+    _l=_a.get_actor_location(); _col=_lc.actor_column((_l.x,_l.y,_l.z),_chain(_a),_prop(_a))
+    if _col is not None: LIFT_COLS.append(_col)
+try:                                          # the author's own lift records of the dump, whatever the lift's class is called
+    _dj=os.environ.get("MAPPORT_JSON","")
+    if _dj and os.path.exists(_dj):
+        import json as _json
+        LIFT_COLS.extend(_lc.reachspec_columns(_json.load(open(_dj,encoding="utf-8"))))
+except Exception as _e: m("lift columns from the dump skipped: %s"%_e)
+def _in_lift(x,y,z,r=500.0): return _lc.in_column(LIFT_COLS,x,y,z,r)
 for a in EAS.get_all_level_actors():
     try:
         if a.get_actor_label().startswith("HolePatch_"): EAS.destroy_actor(a)

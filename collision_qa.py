@@ -60,27 +60,35 @@ m("loaded %s actors=%d" % (PKG, len(actors)))
 # (home XY, Z from home to home+LiftEndOffset) and EXCLUDE nodes inside it.
 import re as _re
 LIFT_COLS = []
+import lift_cols as _lc
+def _chain(_a):
+    _c = _a.get_class(); _n = []
+    for _i in range(12):                                   # the class, then its parents (a map's own Blueprint lift derives from Generic_Lift)
+        if _c is None: break
+        _n.append(_c.get_name())
+        try: _c = _c.get_super_class()
+        except Exception: break
+    return _n
+def _prop(_a):
+    def g(_pn):
+        _v = _a.get_editor_property(_pn)
+        return None if _v is None else (_v.x, _v.y, _v.z)
+    return g
 for _a in actors:
-    _cn = _a.get_class().get_name()
-    if not _re.search(r"(Generic_?Lift|UTLiftAuto|UTLift|Elevator)", _cn, _re.I):
-        continue
     _loc = _a.get_actor_location()
-    _off = None
-    for _pn in ("Lift Destination", "lift_end_offset", "LiftEndOffset", "lift_destination"):
-        try:
-            _v = _a.get_editor_property(_pn)
-            if _v is not None and (abs(_v.x) + abs(_v.y) + abs(_v.z)) > 1.0:
-                _off = _v; break
-        except Exception:
-            pass
-    _oz = _off.z if _off is not None else 512.0
-    _ox = _off.x if _off is not None else 0.0
-    _oy = _off.y if _off is not None else 0.0
-    _zb = min(_loc.z, _loc.z + _oz) - 60.0
-    _zt = max(_loc.z, _loc.z + _oz) + 120.0
-    LIFT_COLS.append((_loc.x, _loc.y, _loc.x + _ox, _loc.y + _oy, _zb, _zt))
-    m("lift column: XY(%.0f,%.0f)->(%.0f,%.0f) Z[%.0f,%.0f]"
-      % (_loc.x, _loc.y, _loc.x + _ox, _loc.y + _oy, _zb, _zt))
+    _col = _lc.actor_column((_loc.x, _loc.y, _loc.z), _chain(_a), _prop(_a))
+    if _col is None:
+        continue
+    LIFT_COLS.append(_col)
+    m("lift column: XY(%.0f,%.0f)->(%.0f,%.0f) Z[%.0f,%.0f] (%s)" % (_col[0], _col[1], _col[2], _col[3], _col[4], _col[5], _a.get_class().get_name()))
+# the author's own lift records (UTReachSpec_Lift) give the columns whatever the lift's class is called
+try:
+    if DUMP_JSON and os.path.exists(DUMP_JSON):
+        _n0 = len(LIFT_COLS)
+        LIFT_COLS.extend(_lc.reachspec_columns(json.load(open(DUMP_JSON, encoding="utf-8"))))
+        m("lift columns from the dump's UTReachSpec_Lift: %d" % (len(LIFT_COLS) - _n0))
+except Exception as _e:
+    m("lift columns from the dump skipped: %s" % _e)
 
 def in_lift_column(x, y, z, r=500.0):
     for (x0, y0, x1, y1, zb, zt) in LIFT_COLS:
