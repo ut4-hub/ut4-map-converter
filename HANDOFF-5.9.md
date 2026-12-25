@@ -241,11 +241,12 @@ nothing noticed.
 |---|---|---|
 | dir `$G` | `/mnt/nvme/ut4/mapport/work-mapport/takeover/tree_guard/` | `/mnt/nvme/ut4/mapport-w/work-mapport/tree_guard/` |
 | tree | `$MAPPORT_CONTENT` | `/mnt/nvme/ut4/mapport-w/Content` |
-| loop pid at start (01:45Z) | 226425 | 1128850 |
+| loop pid (restarted 01:55Z, 180 s) | 248946 (`$G/tree_guard.pid`) | 1145294 |
 
 Files in `$G`: `tree_guard.py` (install by rename), `manifest.tsv` (path, size, mtime ns, sha256; 24737 files, 35.7 GB,
 built 2026-12-25 01:41Z to 01:43Z right after the restore), `manifest.tsv.new` (files that are not guarded),
-`tree_guard.log`, `tree_guard.pid`, `tree_guard.ALERT` (exists only while there are alerts; the current alert lines),
+`manifest.tsv.pristine`, `manifest.tsv.known`, `tree_guard.log`, `tree_guard.pid`, `tree_guard.ALERT` (exists only while
+there are alerts; the current alert lines),
 `pristine_paths.txt` (the snapshot's file list), `snapshot_diff_n3.txt` / `snapshot_diff_n2.txt`.
 
 - **What it reports.** `ALERT CHANGED <path> size a->b mtime .. sha256 x->y` and `ALERT VANISHED <path>` for a file of
@@ -264,19 +265,64 @@ built 2026-12-25 01:41Z to 01:43Z right after the restore), `manifest.tsv.new` (
   takes the file's current state as expected. **Rebuild the manifest** (3 min node3, 1 min node2): `build <tree>
   $G/manifest.tsv --only-list $G/pristine_paths.txt --force`. **Against the snapshot** (node3): `snapshot <tree>
   $G/manifest.tsv /mnt/nvme/ut4/mapport/stock-content` (same inode = same; else hashes the snapshot file).
-- **The manifest is the state of 01:41Z, not the pristine tree.** Besides the 89 restored meshes, pre-existing files that
-  differ from the snapshot and are baselined AS THEY ARE: node3 234 (45 stock-looking meshes under
-  `RestrictedAssets/{Environments,Meshes,Proto,Pickups,Effects,CWL}` written 12-24 17:00Z to 23:00Z; the rest are
-  map-own folders, P4V content under `RestrictedAssets/Maps`, 4 stock map files of 07-19), node2 283 (113 under those
-  stock dirs, written 12-24 16:00Z to 12-25 01:41Z). Lists: `snapshot_diff_n3.txt` (+ `snapshot_diff_n3_times.tsv`:
-  tree mtime, snapshot mtime, path), `snapshot_diff_n2.txt`; node3's snapshot hashes for every guarded path:
-  `snapshot_sha256.tsv`. Not restored (not decided): at least part of them are the UV leg's "clean" restores (UV0
-  equal, `by_pos_only=0`), which still write the shared tree asset in place.
-- **First alert (node2, 01:41:13Z, open):** `RestrictedAssets/Environments/Industrial/Lights/SM_LightStand_01.uasset`,
-  written by `mesh_uv_restore.py` in FR-City's rebake (`uv-restore SM_LightStand_01 channels=5 lightmap_index=4 ...
-  by_pos_only=0`, `MESH-UV restored=2`). A snapshot-guarded path under a map-own folder (`0PLME/`, `madandy/`, `tidu/`,
-  ... were already in the tree at 08:50) will also alert when its own map's rebake rewrites it: read the map's
-  `_meshuv.txt` / `_rebake.status` before accepting.
+- **Not alerts (since 01:55Z):** `RESTORED <path>` = a changed file now has the snapshot's hash
+  (`manifest.tsv.pristine`, path + sha256 of node3's `stock-content/` for every guarded file); `KNOWN <label> <path>` = a
+  changed file is on `manifest.tsv.known` (the category d lists below) or its package is named in a file matching the
+  loop's `--known-glob` (`<work-mapport>/*-collision-modified.txt`, label `force_collision`). Both are logged once and the
+  manifest takes the new state. Caveat: ANY edit of a file on those lists is reported as KNOWN. The loops run with
+  `--every 180 --known-glob '<work-mapport>/*-collision-modified.txt'` (node3 pid 248946, node2 pid 1145294 at 01:55Z);
+  go back to 1800 when the trees have been quiet for some hours.
+- **What the tree looked like and what was put back (2026-12-25 01:35Z to 01:54Z).** Compared with the snapshot,
+  pre-existing files differed: node3 282, node2 324. Classified per host (`classify_n3.tsv` / `classify_n2.tsv` in
+  `$G`: category, path, tree mtime, legs whose logs name it, maps):
+  | | node3 | node2 |
+  |---|---|---|
+  | position-only UV damage (the audit's lists), restored 01:35Z | 48 | 41 |
+  | a: stock package changed by our legs since 12-24 15:00Z, restored 01:53Z | 37 | 71 |
+  | b: not a stock package (map-own folders, converter-built meshes rebuilt by re-converts), left | 187 | 156 |
+  | c: changed before 12-24 (DM-Underland / DM-DeckTest map + built data, 07-19), left | 4 | 4 |
+  | d: stock package named in a `force_collision` list, left until the CollFix rework is in | 6 | 52 |
+  All 197 restored files equal the snapshot (sha256 before / snapshot / after: node3
+  `work-mapport/takeover/usage/restore_hashes.tsv`; damaged originals in `damaged-backup/node3` 85 files, node2 112;
+  the guard logged them as `restored=37` / `restored=71`, then PASS). "Stock package" = on
+  `work-mapport/tree_stock_packages.txt` (both hosts; 23252 packages: snapshot files of the original extraction, mtime
+  before 2026-07-20, or carrying an import source file; `$G/stocklist.py <snapshot> <out>`).
+  Category d still holds some UV-type edits (node2 `SM_LightStand_01` + 8 named by prep logs, node3
+  `SM_Sheet_500_tesselated`). When the force_collision rework is installed on both hosts: restore d the same way
+  (`usage/restore_survey.sh`, `restore_replace.sh`; node2 `restore/replace_remote.sh`), empty `manifest.tsv.known`.
+- **Who wrote tree originals in place** (found through the guard's first alert, `SM_LightStand_01` on node2 at 01:41Z):
+  - `mesh_uv_restore.py`: also "clean" matches (UV0 equal), not only the position-only ones. Disabled 01:46Z, back since
+    02:01Z with `ue.converter_built()`: `uv-restore SKIPPED tree asset <path> ...`, `skipped_tree=N` in the `MESH-UV` line.
+  - `rebake_prep.py`: its test for "ours" outside `/Game/RecoveredMaps` was zero normals, which a tree original has once
+    the UV leg rebuilt it; it then unwrapped it in place and saved an `_N` clone beside it. Now also
+    `ue.converter_built()`: `prep SKIPPED tree asset <path> (zero normals; ...)`, `skipped_tree=N` in the
+    `recovered meshes:` line; such a mesh stays in `PREP-CHECK` as a zero-normal mesh.
+  - `force_collision.py` (convert leg 11.5): sets complex-as-simple on the mesh ASSET of every StaticMeshActor without
+    simple collision and saves it at its tree path (`<Map>-collision-modified.txt`). Still live (another agent is moving
+    it to CollFix copies; `work-mapport/FCOLL_INPLACE` on node3 keeps the old behaviour until its proof passes).
+  - `ue_compat.converter_built(pkg, asset=None)` (commit d1416c0) is the one test: under `/Game/RecoveredMaps/`, or not a
+    stock package and no import source file. The stock list is needed because six stock meshes have no import data
+    (SM_LiftBasic, SM_TeamDeco_BoostPad, SM_TeamDeco_WeaponShield_Cylinder, crown, SM_Blood_mesh_03,
+    SM_SecurityScanner_Base). `matfix_usage.py` and `mesh_normals_inplace.py` still carry their own `owned()`.
+    Follow-up, not built: map-local copy + repoint for a tree mesh that needs authored channels or normals.
+  - Proof (node3 rerun slot, scratch status files `takeover/verify/`, FR-Aquarium, 02:00Z): `MESH-UV restored=0
+    already_ok=41 ... skipped_tree=5`, prep `own_path_meshes=34 kept_authored=47 zero_normal_meshes_fixed=39`,
+    `PREP-CHECK OK`, guard PASS changed=0. Not shown yet: a fresh restore onto a converter-built mesh under the new test.
+- **OPEN, for the coordinator: one stock package path, different content in several map paks.** Almost none of the
+  edited tree meshes are in the client's base-pak list (node3 2 of 282, node2 18 of 324), so each map pak ships its own
+  copy of the edited mesh at the STOCK path. A map's lightmaps match the mesh in its own pak, but with several map paks
+  mounted the client takes one pak's version of that path for every map. Maps that ship such packages (built before the
+  restore; count = modified stock-path packages in the pak): node3 FR-CanyonWIP4 37, FR-Coastal 11, FR-Aquarium 10,
+  FR-Ceres 9, FR-ChurchAttackA3 9, FR-AlphainSpain 8, FR-ChocolateFactory 8, FR-Canyon_MMT 8, FR-Aycombohon 3,
+  FR-BrokenStreet 3, FR-Chill_V2 3, FR-8-Ball-v02 2, FR-Blackstone-UC 2, FR-CastleTest03 2, FR-Ashes01 1,
+  FR-CelticCavesV14 1, FR-CaveAssault 1; node2 FR-City 40, FR-Emberstorm 16, FR-Diesel 11, FR-CWLv9d 6, FR-Crescendo 5,
+  FR-DormantCoast 5 and 1 each in FR-CYA, FR-Chopse, FR-Decimatus-Beta005W, FR-Diofra, FR-Downtown-v01,
+  FR-EternalCave-V5. (`python3 $G/q5.py <work-mapport> $MAPPORT_BASEPAK_LIST $G/ready_status.txt <diff list> <restore
+  list>` prints the table; the counts include map-own packages that were in the tree before the snapshot.) The only
+  base-pak packages among them are two weapon meshes with the collision flag (`S_Sniper_Rifle`,
+  `SM_LinkBeam_Translucent`): the client serves its own copy, no lightmap is involved. Each of these maps needs one
+  rebuild from the restored tree (rebake or re-convert; `closure,cook,pak` at least) so that its pak carries the stock
+  bytes again.
 
 ## State at 2026-12-24 19:40Z (read this first)
 
