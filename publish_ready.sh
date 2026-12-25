@@ -49,6 +49,7 @@ r = json.load(open(sys.argv[1]))
 q = shlex.quote
 print("MAP=%s STATUS=%s HOSTN=%s MSRC=%s GT=%s" % (q(r["map"]), q(r["status"]), q(r.get("host") or ""), q(r.get("mapsrc") or ""), q("")))
 b = r.get("bundle") or {}
+print("SNAME=%s" % q(r.get("source_name") or r["map"]))
 print("BPATH=%s BSHA=%s BREF=%s" % (q(b.get("path") or ""), q(b.get("sha256") or ""), q(b.get("ref") or "")))
 print("PAKS=%s" % q(" ".join("%s|%s|%s|%s" % (k, v["path"], v["sha256"], v.get("base_sha256") or "none") for k, v in sorted((r.get("paks") or {}).items()) if v.get("pak") != "FAILED")))
 PY
@@ -85,6 +86,8 @@ PY
   done
   # ---- bundle
   DIGEST=""
+  # an aliased map's source is already published under its source name (map_aliases.json): never a second time
+  if [ "$SNAME" != "$MAP" ]; then say "source $MAP: published as $SNAME, not published again"; BPATH=""; MSRC=""; fi
   if [ -n "$BPATH" ] && ! [[ "$BREF" =~ ^ghcr\.io/ut4-hub/mapsrc:[a-z0-9][a-z0-9._-]*-v[0-9]+$ ]]; then
     say "REFUSE bundle $MAP: ref '$BREF' is not a tag of the one mapsrc package (ghcr.io/ut4-hub/mapsrc:<tag>-vN)"; n_hold=$((n_hold+1)); BPATH=""; MSRC=""
   fi
@@ -151,7 +154,9 @@ for f in sorted(glob.glob(os.path.join(recs, "*", "*.json"))):
     st = r["status"]
     maps[m] = {"status": {"ready": ("cooked" if plats else "converted"), "pending": "pending"}.get(st, "failed"), "reason": r.get("reason"),
                "engine": r.get("engine"), "origin": r.get("origin"), "platforms": plats, "checks": r.get("checks"),
-               "mapsrc_bundle": state.get("digest:" + m), "built_utc": r.get("built_utc")}
+               "mapsrc_bundle": state.get("digest:" + m), "built_utc": r.get("built_utc"),
+               "public_name": r.get("public_name") or m, "source_name": r.get("source_name") or m, "utcc_id": r.get("utcc_id"),
+               "author": r.get("author"), "level_author": r.get("level_author")}
 # every map whose mapsrc is already in the sources repo is "converted" (map code exists), whether or not a 5.9 build record does
 repo = os.path.dirname(os.path.dirname(os.path.dirname(out)))
 for mj in sorted(glob.glob(os.path.join(repo, "*", "*", "mapsrc", "map.json"))):

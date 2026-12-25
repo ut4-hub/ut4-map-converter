@@ -38,7 +38,24 @@ rec = {"map": M, "engine": ENG, "origin": a.origin, "host": a.host or "%s@%s" % 
                   "collision": grab(r"QA-COLLISION: ([A-Z]+)", os.path.join(W, "%s_cqa.txt" % M)),
                   "self_audit": grab(r"SELF-AUDIT: ([A-Z-]+)", os.path.join(W, "%s-selfaudit.txt" % M)),
                   "lighting": grab(r"LIGHTING (OK|FAILED)", st), "lightmap_uv_warnings": grab(r"UV-WARNINGS (wrapping=\d+ overlapping=\d+)", st), "nav": (open(os.path.join(W, "%s_navstatus.txt" % M)).read().strip() if os.path.exists(os.path.join(W, "%s_navstatus.txt" % M)) else None)},
+       "public_name": M, "source_name": M, "utcc_id": None,
        "paks": {}, "mapsrc": None, "bundle": None, "viewpoints": None, "status": "ready", "reason": None}
+# a map whose source is published under another name (map_aliases.json): the catalogue matches the pak to that entry
+_alias_err = None
+try: _al = json.load(open(os.path.join(os.path.dirname(os.path.realpath(__file__)), "map_aliases.json")))["aliases"].get(M)
+except Exception as ex: _al = None; print("map_aliases.json not readable: %r" % ex)
+if _al: rec["source_name"] = _al["source_name"]; rec["utcc_id"] = _al["utcc_id"]; rec["superseded_sources"] = _al["superseded"]
+def level_author(d):
+    """the author written in the map itself (UTLevelSummary); provenance 'author' may be the site's uploader"""
+    import gzip
+    for f, o in (("map.json", open), ("map.json.gz", gzip.open)):
+        p = os.path.join(d, f)
+        if os.path.exists(p):
+            with o(p, "rt", encoding="utf-8") as h:
+                for l in h:
+                    if "UnrealTournament.UTLevelSummary" in l and l.lstrip().startswith("{"):
+                        return (json.loads(l.strip().rstrip(",")).get("props") or {}).get("Author")
+    return None
 # A Mac/Windows pak cooked BEFORE the current Linux pak belongs to an earlier build of the map (the Linux pak was rebuilt
 # since): it is set aside as <pak>.stale and left out of the record, so the Mac pass sees "no Mac pak" and cooks again
 # (Windows recooks from the re-staged hand-off).  Without this the publisher kept the old Mac pak beside the new Linux one.
@@ -69,7 +86,7 @@ if a.mapsrc and os.path.isdir(os.path.join(a.mapsrc, "mapsrc")):
         # ONE package, per-map tags (MAPSRC-v1.md): ghcr.io/ut4-hub/mapsrc:<tag>.  The ref is
         # derived from the map name here, never trusted from an old export: early exports wrote
         # a per-map package (ghcr.io/ut4-hub/mapsrc/<map>:v1), which GitHub would create private.
-        want = "ghcr.io/ut4-hub/mapsrc:" + re.sub(r"[^a-z0-9._-]+", "-", M.lower()) + "-v%d" % int(b.get("mapsrc_version") or 1)
+        want = "ghcr.io/ut4-hub/mapsrc:" + re.sub(r"[^a-z0-9._-]+", "-", rec["source_name"].lower()) + "-v%d" % int(b.get("mapsrc_version") or 1)
         if b["oci"].get("ref") != want:
             print("fixing stale bundle ref %s -> %s" % (b["oci"].get("ref"), want))
             b["oci"] = {"ref": want, "digest": None, "published": False}
@@ -77,6 +94,10 @@ if a.mapsrc and os.path.isdir(os.path.join(a.mapsrc, "mapsrc")):
         t = os.path.join(os.path.abspath(a.mapsrc), b["file"])
         rec["bundle"] = {"path": t if os.path.exists(t) else None, "sha256": b["sha256"], "ref": b["oci"]["ref"], "published": bool(b["oci"].get("published"))}
         pv = json.load(open(os.path.join(a.mapsrc, "mapsrc", "provenance.json")))
+        if pv.get("renamed_from") and pv["renamed_from"] != rec["source_name"]:
+            _alias_err = "source renamed from %s but map_aliases.json says %s" % (pv["renamed_from"], rec["source_name"])
+        try: rec["level_author"] = level_author(os.path.join(a.mapsrc, "mapsrc"))
+        except Exception as ex: rec["level_author"] = None; print("level author not readable: %r" % ex)
         rec["utcc_url"] = pv.get("source_url"); rec["author"] = pv.get("author"); rec["roundtrip_lossless"] = (pv.get("audit") or {}).get("roundtrip_lossless")
     except Exception as ex:
         rec["bundle_error"] = str(ex)
@@ -124,6 +145,7 @@ if a.accept_dark and rec["status"] == "ready":
 if a.note:
     rec["notes"] = a.note
     if rec["status"] == "ready": rec["reason"] = (rec["reason"] + "; " if rec.get("reason") else "") + a.note
+if _alias_err and rec["status"] == "ready": rec["status"] = "pending"; rec["reason"] = "ALIAS: " + _alias_err
 os.makedirs(os.path.join(W, "ready"), exist_ok=True)
 out = os.path.join(W, "ready", M + a.suffix + ".json"); json.dump(rec, open(out, "w"), indent=1)
 print("ready record %s: status=%s paks=%s mapsrc=%s" % (out, rec["status"], sorted(rec["paks"]), bool(rec["mapsrc"])))
