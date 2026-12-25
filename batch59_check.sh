@@ -91,7 +91,9 @@ PY
   # floors and walls the author placed): second, short client run that drops the pawn onto up to BVDROP_N sampled top
   # faces of the dump's pawn-blocking BlockingVolumes (bv_tops.py reads <Map>-actors.json on the host that built the
   # map: the owner line of a node2-built map names its dir on this host).  A map without such volumes is not run.
-  # A fall is a finding unless accepted with a reason in claims/<Map>/acceptbvdrop.  BVDROP=0 switches the test off.
+  # The same run then teleports the pawn into one UTGameVolume when the dump has any (bvtops.json "gamevol"): the
+  # volume must show up as the capsule's PhysicsVolume or the character's LastGameVolume ("gamevol=set").
+  # A fall or "gamevol=none" is a finding unless accepted with a reason in claims/<Map>/acceptbvdrop.  BVDROP=0 switches the test off.
   bvline=""
   if [ "${BVDROP:-1}" = 1 ] && [ "$loaded" = 1 ] && [ -f "$HERE/batch59_bvdrop.sh" ] && [ -f "$HERE/bv_tops.py" ]; then
     od=$(ssh -n "$BH" "sed -n 's/.*built on [^ ]* in \([^ ]*\).*/\1/p' $BD/work-mapport/batch59/claims/$M/owner 2>/dev/null" | head -1)
@@ -101,7 +103,7 @@ PY
       bvline=$(bash "$HERE/batch59_bvdrop.sh" "$C" "$M" "$PWD/$M-Recovered-LinuxNoEditor.pak" "$PWD/viewpoints.json" "$PWD/bvtops.json" "$PWD/bvdrop" v1 2> bvdrop.detail | tail -1 | tr -d "'" | cut -c1-240)
       echo "$bvline" > bvdrop.line; rm -rf bvdrop/view/v1/$M/paks bvdrop/view/v1/$M/saved bvdrop/view/v1/$M/esaved bvdrop/view/v1/$M/home 2>/dev/null
       abv=$(ssh -n "$BH" "head -1 $BD/work-mapport/batch59/claims/$M/acceptbvdrop 2>/dev/null" | tr -d "'" | cut -c1-160)
-      case "$bvline" in "BV-DROP FAIL"*) [ -n "$abv" ] || bw="${bw:+$bw; }blocking volumes do not block (${bvline#BV-DROP FAIL })";; esac
+      case "$bvline" in "BV-DROP FAIL"*) [ -n "$abv" ] || bw="${bw:+$bw; }volumes without a collision body: blocking volumes do not block or a game volume does not register the pawn (${bvline#BV-DROP FAIL })";; esac
     fi
   fi
   # a material the game replaced by the default material (e.g. "missing usage flag StaticLighting! Default Material will

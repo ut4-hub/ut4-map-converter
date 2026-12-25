@@ -10,6 +10,8 @@ A sample is the centre of a hull's horizontal top face, taken only when
     both ways around the centre, so a pawn capsule does not slide off,
   - no other blocking hull's box holds the space the pawn is dropped through (it would start inside a volume).
 Largest tops first, one sample per volume.  Prints JSON: {"volumes": N, "blocking": K, "samples": [{name,x,y,top}]}.
+When the dump has UTGameVolumes the JSON also carries "gamevols": N and "gamevol": {name,x,y,z} = the centroid of
+the largest hull of one of them (a point inside the volume: a pawn teleported there must register the volume).
 """
 import json, math, sys
 
@@ -36,9 +38,9 @@ def _axes(pitch, yaw, roll):
             (sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp),
             (-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp))
 
-def hulls(exports):
-    """[(volume name, pawn_blocks, [world points])] for every convex hull of every BlockingVolume in the dump."""
-    bv = set(e.get("Name") for e in exports if e.get("Type") == "BlockingVolume")
+def hulls(exports, cls="BlockingVolume"):
+    """[(volume name, pawn_blocks, [world points])] for every convex hull of every volume of class cls in the dump."""
+    bv = set(e.get("Name") for e in exports if e.get("Type") == cls)
     out = []
     for e in exports:
         if e.get("Type") != "BrushComponent" or e.get("Outer") not in bv:
@@ -106,7 +108,23 @@ def samples(exports, n=4):
         seen.add(nm); out.append({"name": nm, "x": x, "y": y, "top": top})
         if len(out) >= n:
             break
-    return {"volumes": len(set(h[0] for h in hs)), "blocking": len(set(h[0] for h in hs if h[1])), "samples": out}
+    res = {"volumes": len(set(h[0] for h in hs)), "blocking": len(set(h[0] for h in hs if h[1])), "samples": out}
+    gv = gamevol(exports)
+    if gv:
+        res["gamevols"], res["gamevol"] = gv
+    return res
+
+def gamevol(exports):
+    """(number of UTGameVolumes with a hull, {name,x,y,z}) - the centroid of the largest hull, or None."""
+    gs = hulls(exports, "UTGameVolume")
+    if not gs:
+        return None
+    def size(pts):
+        d = [max(p[i] for p in pts) - min(p[i] for p in pts) for i in range(3)]
+        return d[0] * d[1] * d[2]
+    nm, _b, pts = max(gs, key=lambda h: size(h[2]))
+    c = [sum(p[i] for p in pts) / len(pts) for i in range(3)]
+    return len(set(h[0] for h in gs)), {"name": nm, "x": round(c[0], 1), "y": round(c[1], 1), "z": round(c[2], 1)}
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
