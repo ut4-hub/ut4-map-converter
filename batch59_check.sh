@@ -22,7 +22,11 @@
 #      SCORECHECK=1 (default) bot match for FR-/CTF-/DM- maps after a passed check, 0 = off, all = every map,
 #      defer = not on this loop's GPU: a map that passed stays pending "awaiting the bot match" and is queued in
 #      batch59/scoreq for the loops with SCORECHECK=1|all, which take it when the check queue is empty (see the
-#      "bot match" block below); IDLE_PREF=1 (default): a loop whose host already runs a UT client container waits
+#      "bot match" block below); SCORECHECK_HOLD=0 (default) = REPORT-ONLY: the bot-match verdict goes into the record
+#      note ("bot match: OK captures=N | OK route=yes | FAIL <reason> | NOTJUDGED <why>"), results column 14 and
+#      batch59/botmatch/<Map> on the build host, and never holds a map - with SCORECHECK=defer the map goes ready on its
+#      check verdict and the loop that plays the match adds the result to the record afterwards (score_note.py);
+#      SCORECHECK_HOLD=1 = holding (a FAIL / no verdict keeps the map pending); IDLE_PREF=1 (default): a loop whose host already runs a UT client container waits
 #      20-40 s before it claims, so a loop on an idle GPU takes the map first.
 set -uo pipefail
 BH="$1"; BD="$2"; C="$3"; PREV="${4:-}"; HERE="$(cd "$(dirname "$0")" && pwd)"; OUT="$PWD"
@@ -92,6 +96,26 @@ print("%s\\t%s\\t%s" % (ok[0] if ok else cand[1], o, ms))
 PY
 EOF
 }
+# bhin "<command>": the same as bh, but with this call's stdin passed on (a script fed to `python3 -` on the build host)
+if [ "${BH_LOCAL:-0}" = 1 ]; then bhin() { bash -c "$1"; }; else bhin() { ssh "$BH" "$1"; }; fi
+# score_run: the bot match of $M (pak $PWD/$PAKF) with its re-run rules (batch59_score_decide.sh score_again: a run
+# without a verdict or a FAIL under GPU overlap once more; "attackers never leave their start" / "nobody moves" once
+# more, and when it REPEATS the verdict says so and a line goes to batch59/score_alerts.tsv on the build host:
+# utc, map, loop, pak sha256 (12), verdict, run dir).  Sets scline = the gate line the decision is taken on.
+score_run() {
+  local t=0 l stuckn=0; scline=""
+  while :; do
+    t=$((t+1))
+    l=$(SCORE_GATE_WAIT_S="${SCORE_GATE_WAIT_S:-300}" SCORE_DOCKER_ARGS="${SCORE_DOCKER_ARGS:-${UT4VIEW_DOCKER_ARGS:-}}" bash "$HERE/batch59_score_check.sh" "$M" "$PWD/$PAKF" "$C" "$PWD/score" 2>> score.detail | tail -1 | tr -d "'" | cut -c1-1200)
+    echo "$l" >> score.line; scline="$l"; score_stuck "$l" && stuckn=$((stuckn+1))
+    score_again "$t" "$stuckn" "$l" || break
+  done
+  scline=$(score_final "$scline" "$stuckn"); rm -rf score/*/saved 2>/dev/null
+  if score_alert "$scline"; then bh "printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' '$(date -u +%FT%TZ)' '$M' '$LABEL' '$(sha256sum "$PAKF" | cut -c1-12)' '$(score_short "$scline")' '$(hostname):$(printf '%s' "$scline" | sed -n 's/.* run=//p')' >> $BD/work-mapport/batch59/score_alerts.tsv"; fi
+}
+# botnote "<text>" [--file-only]: the bot-match result of $M's fetched pak to the build host (score_note.py there:
+# batch59/botmatch/<Map>, and - without --file-only - the note of the map's READY record, nothing else of it)
+botnote() { bhin "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 - '$M' '$LABEL' '$(sha256sum "$PAKF" | cut -d' ' -f1)' '$(printf '%s' "$1" | tr -d "'")' ${2:-}" < "$HERE/score_note.py" 2>&1 | tail -1; }
 # is somebody holding a flock on file $1 (this host)?  read from /proc/locks, the lock itself is not touched
 lock_held() { read -r d i <<<"$(stat -c '%D %i' "$1" 2>/dev/null)"; [ -n "${i:-}" ] || return 1; d=$((16#$d)); grep -q "FLOCK.* $(printf '%02x:%02x' $((d >> 8)) $((d & 255))):$i " /proc/locks 2>/dev/null; }
 while [ ! -f "$OUT/CHECK_STOP" ]; do
@@ -112,6 +136,20 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
   IFS=$'\t' read -r PAKF RORIGIN RMAPSRC <<<"$(bh "$(recinfo)" | head -1)"
   PAKF=${PAKF:-$M-Recovered-LinuxNoEditor.pak}; RORIGIN=${RORIGIN:-mapsrc}; RMAPSRC=${RMAPSRC:-$BD/mapsrc-out/$M}
   rsync -a "$BHP$BD/recovered/$M/paks/$PAKF" . && scp -q "$BHP$BD/recovered/$M/viewpoints.json" . || { bh "$(qdrop); $(qrel)"; cd "$OUT"; continue; }
+  # REPORT-ONLY (SCORECHECK_HOLD=0, the default) and the entry comes from batch59/scoreq: the map already went ready (or
+  # not) on the other loop's check verdict; this loop only plays the bot match and adds its result to the record's note
+  # (score_note.py: status, holds, acceptances and the other notes stay as they are).  No second check, no record call.
+  if [ "$Q" = "$QS" ] && [ "${SCORECHECK_HOLD:-0}" != 1 ]; then
+    if [ -f "$HERE/batch59_score_check.sh" ] && [ -f "$HERE/score_note.py" ]; then
+      score_run
+      asc=$(bh "head -1 $BD/work-mapport/batch59/claims/$M/acceptscore 2>/dev/null" | tr -d "'" | cut -c1-160)
+      IFS=$'\t' read -r sck sct <<<"$(score_decide "$scline" "$asc")"
+      bno=$(botnote "$sct"); echo "$(date -u +%FT%TZ) $M | $sct | $bno" >> "$OUT/botnote.log"
+      bh "$(qdrop); $(qrel)"
+      printf '%s\t-\t-\t-\t-\t-\t-\t%s\t%s\t%s\t-\t%s\t%s\t%s\n' "$M" "botmatch" "$(date -u +%FT%TZ)" "$CH" "$LABEL" "$(printf '%s' "${scline:--}" | sed 's/ run=.*//' | cut -c1-300)" "$(score_short "$scline")" >> "$RES"
+    else bh "$(qrel)"; sleep "${CHECK_IDLE_S:-60}"; fi
+    rm -f "$PAKF" viewpoints.json; cd "$OUT"; continue
+  fi
   P=""; for e in jpg png; do [ -n "$PREV" ] && [ -f "$PREV/$M.$e" ] && P="$PREV/$M.$e"; done
   # the client sometimes dies at startup, before any map code (SIGSEGV in FSlateTextureAtlas): one retry when the map never loaded
   for _try in 1 2; do
@@ -260,32 +298,37 @@ sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.star
   # bot match (batch59_score_check.sh, 240 game seconds, 6 bots): can bots play the map's objective at all?  Run after
   # the map passed the client check proper, by the loop that holds its claim, on FR-/CTF-/DM- maps (score_wanted,
   # SCORECHECK).  FR/CTF: a flag capture (or a routed carrier); DM: kills; "bots have no route" = dead navigation data.
-  # A FAIL holds the map (pending) unless claims/<Map>/acceptscore gives a reason (a map its author made bot-less);
+  # REPORT-ONLY (SCORECHECK_HOLD=0): the verdict is a note.  HOLDING (=1): a FAIL holds the map (pending) unless claims/<Map>/acceptscore gives a reason (a map its author made bot-less);
   # a run without a verdict (client killed, did not start) or a FAIL under GPU overlap is repeated once; no verdict
   # after that holds too.  Output next to the check's: score/<run>/{stdout.log,run.txt,verdict.txt}, score.line.
-  scline=""; scnote=""; sq=""
+  scline=""; scnote=""; sq=""; scshort="-"
   if [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && [ -f "$HERE/batch59_score_check.sh" ] && score_wanted "$M"; then
-    for _st in 1 2; do
-      scline=$(SCORE_GATE_WAIT_S="${SCORE_GATE_WAIT_S:-300}" SCORE_DOCKER_ARGS="${SCORE_DOCKER_ARGS:-${UT4VIEW_DOCKER_ARGS:-}}" bash "$HERE/batch59_score_check.sh" "$M" "$PWD/$PAKF" "$C" "$PWD/score" 2>> score.detail | tail -1 | tr -d "'" | cut -c1-600)
-      echo "$scline" >> score.line; score_retry "$scline" || break
-    done
-    rm -rf score/*/saved 2>/dev/null
+    score_run
     asc=$(bh "head -1 $BD/work-mapport/batch59/claims/$M/acceptscore 2>/dev/null" | tr -d "'" | cut -c1-160)
-    IFS=$'\t' read -r sck sct <<<"$(score_decide "$scline" "$asc")"
+    IFS=$'\t' read -r sck sct <<<"$(score_decide "$scline" "$asc")"; scshort=$(score_short "$scline")
+    [ -f "$HERE/score_note.py" ] && botnote "$sct" --file-only >> "$OUT/botnote.log" 2>&1
     case "$sck" in hold) bw="${bw:+$bw; }$sct";; note) scnote="$sct";; esac
+  fi
+  # REPORT-ONLY on a loop whose GPU cannot run the bot match (SCORECHECK=defer, SCORECHECK_HOLD=0): the map goes ready on
+  # its check verdict.  A bot-match result for THIS pak already on the build host (batch59/botmatch/<Map>, sha256 equal)
+  # is its note; otherwise the note says "queued" and the map gets a batch59/scoreq entry for a loop that can play it.
+  if [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && [ "$dark" = ok ] && [ -z "$bw" ] && score_deferred "$M" && [ "${SCORECHECK_HOLD:-0}" != 1 ]; then
+    bm=$(bh "head -1 $BD/work-mapport/batch59/botmatch/$M 2>/dev/null" | tr -d "'")
+    if [ -n "$(printf '%s' "$bm" | cut -f4)" ] && [ "$(printf '%s' "$bm" | cut -f3)" = "$(sha256sum "$PAKF" | cut -d' ' -f1)" ]; then scnote=$(printf '%s' "$bm" | cut -f4 | cut -c1-400); scshort=$(printf '%s' "$scnote" | sed -E 's/^bot match: //; s/ \((kills=|accepted: ).*//')
+    else scnote=$(score_queued_note); scshort=queued; sq="mkdir -p $QS && : > $QS/$M;"; fi
   fi
   [ "${gap:-0}" -gt 0 ] && bwgap="; known client gap: editor plugin material (not in the base pak, no effect in game)" || bwgap=""
   note="ut4view ${V:-none}, missing=$miss, unbuilt=$unbraw${unbnote:+ (accepted)}, dark max/mean=$dmax/$dmean${bw:+; build: $bw}$bwgap; client $CH; report $(hostname):$PWD/view/v1/$M/report.html"
   if [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && { [ "$dark" != ok ] || [ -n "$bw" ]; }; then st=pending; flag="--checked linux --hold 'needs a look (too dark or a build-time finding): $note'"
-  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && score_deferred "$M" && [ -z "$(bh "head -1 $BD/work-mapport/batch59/claims/$M/acceptscore 2>/dev/null")" ]; then
-    # this loop's GPU cannot run the bot match (SCORECHECK=defer): everything else passed; the map stays pending until
+  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && score_deferred "$M" && [ "${SCORECHECK_HOLD:-0}" = 1 ] && [ -z "$(bh "head -1 $BD/work-mapport/batch59/claims/$M/acceptscore 2>/dev/null")" ]; then
+    # HOLDING mode, and this loop's GPU cannot run the bot match (SCORECHECK=defer): everything else passed; the map stays pending until
     # a loop with SCORECHECK=1 has checked it and run its bot match (queue batch59/scoreq)
     st=pending; flag="--checked linux --hold 'check passed on $LABEL (missing=0, unbuilt=$unbraw, dark max/mean=$dmax/$dmean); awaiting the bot match'"; sq="mkdir -p $QS && : > $QS/$M;"
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; nt="${bwgap:+known client gap: editor plugin material}"; nt="$nt${awnote:+${nt:+; }$awnote}"; nt="$nt${stockgap:+${nt:+; }$stockgap}"; nt="$nt${navnote:+${nt:+; }$navnote}"; nt="$nt${unbnote:+${nt:+; }$unbnote}"; nt="$nt${hardnote:+${nt:+; }audit HARD accepted: $hardnote}"; nt="$nt${fnnote:+${nt:+; }$fnnote}"; nt="$nt${scnote:+${nt:+; }$scnote}"; nt="$nt${snote:+${nt:+; }$snote}"; nt="$nt${nt:+; }checked with client $CH on $LABEL"; flag="--checked linux --from-checker $adflag${nt:+ --note '$nt'}"
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = WARN ]; then st=pending; flag="--checked linux --hold '$note'"
   else st=failed; flag="--fail 'client check: $note'"; fi
   bh "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc '$RMAPSRC' --origin $RORIGIN --host $BH $flag >/dev/null && { rm -f $NJF; ${sq:-} $(qdrop); }; $(qrel)"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unbraw" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" "$CH" "${bvline:--}" "$LABEL" "$(printf '%s' "${scline:--}" | sed 's/ run=.*//' | cut -c1-300)" >> "$RES"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unbraw" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" "$CH" "${bvline:--}" "$LABEL" "$(printf '%s' "${scline:--}" | sed 's/ run=.*//' | cut -c1-300)" "$scshort" >> "$RES"
   rm -f "$PAKF"; rm -rf view/v1/$M/paks view/v1/$M/saved view/v1/$M/esaved view/v1/$M/home 2>/dev/null
   cd "$OUT"
 done

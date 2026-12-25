@@ -18,7 +18,7 @@ set -u
 S="${1:?scratch dir}"; SCRIPT="$(cd "$(dirname "${2:?script}")" && pwd)/$(basename "$2")"; N="${TEST_N:-30}"
 rm -rf "$S"; mkdir -p "$S"; S="$(cd "$S" && pwd)"; BD="$S/bd"; B="$BD/work-mapport/batch59"; Q="$B/checkq"
 mkdir -p "$Q" "$B/claims" "$BD/ut4-map-converter" "$BD/recovered" "$S/loopA" "$S/loopB" "$S/client"
-: > "$BD/mapport_host.env"; : > "$BD/ut4-map-converter/mapport_env.sh"; : > "$BD/work-mapport/audit_hard.py"
+: > "$BD/mapport_host.env"; echo "export MAPPORT_WORK=$BD/work-mapport" > "$BD/ut4-map-converter/mapport_env.sh"; : > "$BD/work-mapport/audit_hard.py"
 cat > "$BD/ut4-map-converter/ready_record.py" <<'PY'
 import os, sys, time
 d = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -26,10 +26,40 @@ m = sys.argv[1]
 if m == "T-RecFail" and not os.path.exists(d + "/recfail.once"):
     open(d + "/recfail.once", "w").close(); sys.exit(3)          # first record write of this map fails
 open(d + "/records.log", "a").write("%s\t%.3f\t%s\n" % (m, time.time(), " ".join(sys.argv[2:])))
+# a minimal record file, so that score_note.py (report-only bot match) has something to read and to update
+import json, hashlib
+a = sys.argv[2:]; arg = lambda k: a[a.index(k) + 1] if k in a else None
+rp = d + "/work-mapport/ready/%s.json" % m; os.makedirs(os.path.dirname(rp), exist_ok=True)
+try: old = json.load(open(rp))
+except Exception: old = {}
+pk = d + "/recovered/%s/paks/%s-Recovered-LinuxNoEditor.pak" % (m, m)
+rec = {"map": m, "origin": "mapsrc", "host": arg("--host"), "paks": {"linux": {"path": pk, "sha256": hashlib.sha256(open(pk, "rb").read()).hexdigest(), "client_checked": "linux" in (arg("--checked") or "")}},
+       "status": "pending" if "--hold" in a else "failed" if "--fail" in a else "ready" if "--from-checker" in a else old.get("status", "ready"), "notes": arg("--note") or old.get("notes")}
+json.dump(rec, open(rp, "w"))
 PY
 NJ=0; [ -f "$(dirname "$SCRIPT")/batch59_notjudged.sh" ] && NJ=1      # the not-judged cases run when the script has its helper beside it
 DF=0; [ -f "$(dirname "$SCRIPT")/batch59_score_decide.sh" ] && [ "${TEST_B_EXTERNAL:-0}" != 1 ] && DF=1   # deferred bot match: loop A runs with SCORECHECK=defer
-for d in loopA loopB; do cp "$SCRIPT" "$S/$d/batch59_check.sh"; [ $NJ = 1 ] && cp "$(dirname "$SCRIPT")/batch59_notjudged.sh" "$S/$d/"; [ $DF = 1 ] && cp "$(dirname "$SCRIPT")/batch59_score_decide.sh" "$S/$d/"
+# TEST_HOLD=1: holding mode (SCORECHECK_HOLD=1), no gate script: the deferral as it was written first.  Default: REPORT-ONLY
+# with a stub gate (canned verdicts per map, counted runs) and the real score_note.py.
+HOLD="${TEST_HOLD:-0}"; [ $DF = 1 ] || HOLD=1; export SCORECHECK_HOLD=$HOLD STUB_GATE_DIR="$S/gate"; mkdir -p "$S/gate"
+for d in loopA loopB; do cp "$SCRIPT" "$S/$d/batch59_check.sh";
+[ $HOLD = 0 ] && { cp "$(dirname "$SCRIPT")/score_note.py" "$S/$d/"; cat > "$S/$d/batch59_score_check.sh" <<'GATE'
+#!/usr/bin/env bash
+# stub gate: FR-T1 capture, T2 routed, T3 carrier never routed, T4 attackers stuck in every run, T5 stuck in its first run only, T6 client crash
+M=$1; c="$STUB_GATE_DIR/$M.n"; n=$(( $(cat "$c" 2>/dev/null || echo 0) + 1 )); echo $n > "$c"
+I="team_score=0 kills=7 pickups=1 held_samples=2/23 goals=138 lost=0 path_goals=100 carrier_route=0 rounds=1 still=0/6 last_game_s=240 map=$M type=FR secs=240 overlaps=0 run=/stub/$M/$n"
+ST="SCORE-CHECK FAIL attackers never leave their start (3 of 6 bots within 400 uu of their first position, kills 0, no pickup) captures=0 $I"
+case "$M:$n" in
+  FR-T1:*) echo "SCORE-CHECK OK captures=2 $I";;
+  FR-T2:*) echo "SCORE-CHECK OK route=yes (no capture in the time; carrier was routed to the enemy base) captures=0 $I";;
+  FR-T3:*) echo "SCORE-CHECK FAIL flag picked up but its carrier was never routed to the enemy base captures=0 $I";;
+  FR-T4:*|FR-T5:1) echo "$ST";;
+  FR-T5:*) echo "SCORE-CHECK OK captures=1 $I";;
+  *) echo "SCORE-CHECK NOTJUDGED client-crash rc=139 before the match map=$M run=/stub/$M/$n";;
+esac
+GATE
+}
+[ $NJ = 1 ] && cp "$(dirname "$SCRIPT")/batch59_notjudged.sh" "$S/$d/"; [ $DF = 1 ] && cp "$(dirname "$SCRIPT")/batch59_score_decide.sh" "$S/$d/"
 cat > "$S/$d/ut4view.sh" <<'STUB'
 #!/usr/bin/env bash
 # stub client: a passing run of random length; T-Requeue queues itself again once, mid-check
@@ -83,7 +113,31 @@ a=$(awk -F'\t' '$12 == "A"' "$S/loopA/results.tsv" | wc -l); b=$(awk -F'\t' '$12
 [ "$a" -ge 1 ] && [ "$b" -ge 1 ] || say "one loop did nothing (A=$a B=$b)"
 # deferred bot match (loop A: SCORECHECK=defer, loop B: 1): a FR- map that A passed is pending "awaiting the bot match" and
 # goes through batch59/scoreq to B, whose record is the ready one; a map B took first has one record; A never makes one ready
-if [ $DF = 1 ]; then nd=0
+if [ $DF = 1 ] && [ $HOLD = 0 ]; then nd=0; nbm=$(cat "$S"/loop?/results.tsv | awk -F'\t' '$8 == "botmatch"' | wc -l | tr -d ' ')
+  # REPORT-ONLY: no FR map is ever held for its bot match.  A map the deferring loop A passed is READY at once (note "bot
+  # match: queued") and B adds the result afterwards through score_note.py (a plain --note call, no --from-checker); a map
+  # B took first has the result in its one record.  The final note, batch59/botmatch/<Map> and results column 14 carry
+  # the verdict; the stuck map (FR-T4: twice) has one line in score_alerts.tsv; run counts follow the re-run rules.
+  i=0; for want in "OK captures=2:1" "OK route=yes:1" "FAIL flag picked up but its carrier was never routed to the enemy base:1" "FAIL attackers never leave their start (repeated):2" "OK captures=1:2" "NOTJUDGED client-crash rc=139 before the match:2"; do i=$((i+1)); m="FR-T$i"; w=${want%:*}; runs=${want##*:}
+    grep "^$m	" "$BD/records.log" | grep -q -- "--hold\|--fail" && say "$m was held or failed: $(grep "^$m	" "$BD/records.log" | cut -f3 | cut -c1-140)"
+    c=$(grep "^$m	" "$BD/records.log" | grep -c -- "--from-checker"); [ "$c" = 1 ] || say "$m has $c checker records (1 expected)"
+    f=$(grep "^$m	" "$BD/records.log" | head -1)
+    if echo "$f" | grep -q "checked with client .* on A"; then nd=$((nd+1))
+      echo "$f" | grep -q -- "--from-checker.*bot match: queued" || say "$m: A's record is not ready + queued: $(echo "$f" | cut -f3 | cut -c1-160)"
+      l=$(grep "^$m	" "$BD/records.log" | tail -1); echo "$l" | grep -q -- "--from-checker" && say "$m: no note call after A's record"
+      echo "$l" | grep -qF -- "bot match: $w" || say "$m: the note call does not carry '$w': $(echo "$l" | cut -f3 | cut -c1-200)"
+      [ "$(awk -F'\t' -v m="$m" '$1 == m && $8 == "botmatch" {print $14}' "$S/loopB/results.tsv")" = "$w" ] || say "$m: no botmatch results line of B with '$w' in column 14"
+      [ "$(awk -F'\t' -v m="$m" '$1 == m && $8 == "ready" {print $14}' "$S/loopA/results.tsv")" = queued ] || say "$m: A's results line has no 'queued' in column 14"
+    else [ "$(awk -F'\t' -v m="$m" '$1 == m && $8 == "ready" {print $14}' "$S/loopB/results.tsv")" = "$w" ] || say "$m: B's results line has no '$w' in column 14"; fi
+    python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); sys.exit(0 if j["status"] == "ready" and ("bot match: " + sys.argv[2]) in (j.get("notes") or "") and "queued" not in j["notes"] and "checked with client" in j["notes"] else 1)' "$BD/work-mapport/ready/$m.json" "$w" || say "$m: final record is not ready with note '$w': $(cat "$BD/work-mapport/ready/$m.json" | cut -c1-300)"
+    cut -f4 "$B/botmatch/$m" 2>/dev/null | grep -qF "bot match: $w" || say "$m: batch59/botmatch/$m does not say '$w'"
+    [ "$(cat "$S/gate/$m.n" 2>/dev/null)" = "$runs" ] || say "$m: $(cat "$S/gate/$m.n" 2>/dev/null) bot-match runs ($runs expected)"
+  done
+  [ "$(cut -f2,5 "$B/score_alerts.tsv" 2>/dev/null)" = "FR-T4	FAIL attackers never leave their start (repeated)" ] || say "score_alerts.tsv is not the one FR-T4 line: $(cat "$B/score_alerts.tsv" 2>/dev/null)"
+  [ "$nbm" = "$nd" ] || say "$nbm botmatch results lines vs $nd deferred maps"
+  [ -z "$(ls "$B/scoreq" 2>/dev/null)" ] || say "scoreq not drained: $(ls "$B/scoreq" | tr '\n' ' ')"
+  echo "report-only: $nd of 6 went ready on A and got their bot match from B afterwards"
+elif [ $DF = 1 ]; then nd=0
   for i in 1 2 3 4 5 6; do m="FR-T$i"; c=$(grep -c "^$m	" "$BD/records.log"); l=$(grep "^$m	" "$BD/records.log" | tail -1)
     case "$c" in 1|2) ;; *) say "$m has $c records (1 or 2 expected)";; esac
     echo "$l" | grep -q -- "--from-checker.*checked with client .* on B" || say "$m: last record is not B's ready one: $(echo "$l" | cut -f3 | cut -c1-140)"
@@ -108,7 +162,7 @@ if [ $NJ = 1 ]; then xr=3; xc=4
 fi
 tot=$(grep -c . "$BD/records.log"); [ $((a + b)) = $((tot + 1 + xr)) ] || say "results lines A+B=$((a + b)) vs records $tot + 1 failed write + $xr not judged"
 # the stub ran once per record (+1 for the failed write): no map was ever in two clients
-if [ "${TEST_B_EXTERNAL:-0}" != 1 ]; then r=$(grep -c . "$S/stub.log"); [ "$r" = $((tot + 1 + xc)) ] || say "client runs $r vs records $tot + 1 + $xc not judged"; fi
+if [ "${TEST_B_EXTERNAL:-0}" != 1 ]; then r=$(grep -c . "$S/stub.log"); [ "$r" = $((tot + 1 + xc - ${nbm:-0})) ] || say "client runs $r vs records $tot + 1 + $xc not judged - ${nbm:-0} bot-match-only passes"; fi
 echo "records=$tot loopA=$a loopB=$b young_early=$young_early; takeover.log:"; cat "$B/checkclaims/takeover.log"
 [ $fail = 0 ] && echo "CLAIM TEST OK" || echo "CLAIM TEST FAILED"
 exit $fail
