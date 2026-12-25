@@ -44,8 +44,12 @@ def main():
     S = os.path.join(a.mapdir, "mapsrc") if os.path.isdir(os.path.join(a.mapdir, "mapsrc")) else a.mapdir
     m = json.load(open(os.path.join(S, "map.json"), encoding="utf-8"))
     # ALL level actors: a heavy one (landscape, foliage, a big Blueprint) is in bundle/level/bsp.json.gz, not in map.json
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import mapsrc
-    ACTORS = mapsrc.level_actors(a.mapdir)[1]
+    sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.environ.get("MAPPORT_DATA", "."), "ut4-map-converter")]
+    try:                                     # mapsrc.py runs from the host's clone, not from the work dir
+        import mapsrc
+        ACTORS = mapsrc.level_actors(a.mapdir)[1]
+    except (ImportError, AttributeError) as ex:
+        print("warning: no current mapsrc.py (%s): actors of map.json only" % ex, file=sys.stderr); ACTORS = m["actors"]
     prov = json.load(open(os.path.join(S, "provenance.json")))
     by_id = {}
     def idx(o):
