@@ -1263,8 +1263,14 @@ there are alerts; the current alert lines),
   FAIL on_nav=0/38. BEFORE (old pak ceaedb705cc8, node3 GPU 06:47-06:53Z, 75 overlap lines, rc=0): `SCORE-CHECK FAIL bots
   have no route (path-driven goals 0 of 138, Lost 89)`, captures 0, kills 6, bases=2, flags_seen=2; GoalStrings include
   "Wait for lift to stop moving" (7), so the lifts exist and move in the client. Nav-last queued at the END of node2 `rerun.queue` 05:59Z (`takeover/scoring2/face2.list` through the
-  pass job; result in `takeover/scoring2/navpass/navpass.tsv`); then the CTF gate on node3's GPU (stock CTF-TitanPass: 3
-  captures, 33 kills). The operator writes the `accepthard` claim after a capture is shown - not this agent.
+  pass job; result in `takeover/scoring2/navpass/navpass.tsv`). **DONE 07:35:55Z:** REPAIRED in 295 s, `NAV-CHECK OK
+  on_nav=38/38`, .umap 2,006,360 -> 2,134,383, pak ceaedb705cc8 -> b30fa35aff28, pushed, re-checked by node2's loop (PASS,
+  0/0, dark 0.30/0.17; pending only for the HARD skybox finding). **AFTER (node3 GPU 07:40-07:46Z, rc=0): `SCORE-CHECK OK
+  captures=2 team_score=2 kills=24 path_goals=87 of 138 lost=7 bases=2`** (stock CTF-TitanPass: 3 captures, 33 kills, 87
+  of 138). Reported to the operator, who writes the `accepthard` claim + note and queues the re-check. Left over: 7 "Lost"
+  samples after the repair (stock 0), blitz gates noise on CTF, whether all 7 lifts are in the map.
+  Memory trace of that run: flat 2.6 GB until 07:46:03Z, then +0.15 GB/s to 7.6 GB at the end (07:46:40Z), no other client
+  on the GPU: the growth began near game second ~225, as in the Chopse (killed at 220) and andAction (230) runs.
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
   whose class name contains PlayerStart/Pickup/Weapon/Ammo/Health/Armor/Powerup/FlagBase/FlagSpawner, minus 120
