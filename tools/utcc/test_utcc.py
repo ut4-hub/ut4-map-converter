@@ -145,6 +145,28 @@ class Readers(unittest.TestCase):
         out = self.run_py(os.path.join(REPO, "tools", "batch59", "audit", "matinee_size.py"), self.out)
         self.assertIn("DM-Tiny 1", out)
 
+class DumperNames(unittest.TestCase):
+    """tools/utcc/dumper_names_check.py: the same-short-name rule of the dumper"""
+    def mk(self, d, entries):
+        os.makedirs(os.path.join(d, "materials")); man = []
+        for path, f in entries:
+            open(os.path.join(d, f), "w").write(path); man.append({"path": path, "kind": "material", "file": f, "name": "M_Glass"})
+        json.dump(man, open(os.path.join(d, "manifest.json"), "w"))
+    def test_rule(self):
+        import dumper_names_check as c
+        d = tempfile.mkdtemp(prefix="utcc_test_")
+        try:
+            a, b = "/Game/A/M_Glass", "/Game/B/M_Glass"; suf = hashlib.sha1(b.encode()).hexdigest()[:8]
+            self.mk(os.path.join(d, "ok"), [(a, "materials/M_Glass.json"), (b, "materials/M_Glass__%s.json" % suf)])
+            self.assertEqual(c.manifest_problems(os.path.join(d, "ok")), ([], 1))
+            self.mk(os.path.join(d, "old"), [(a, "materials/M_Glass.json"), (b, "materials/M_Glass.json")])   # what the old dumper wrote
+            self.assertTrue(any("holds 2 package paths" in x for x in c.manifest_problems(os.path.join(d, "old"))[0]))
+            self.mk(os.path.join(d, "bad"), [(a, "materials/M_Glass.json"), (b, "materials/M_Glass__deadbeef.json")])
+            self.assertTrue(any("suffix" in x for x in c.manifest_problems(os.path.join(d, "bad"))[0]))
+            self.assertEqual(c.tree_diff(os.path.join(d, "ok"), os.path.join(d, "ok")), [])
+            self.assertIn("manifest.json", c.tree_diff(os.path.join(d, "ok"), os.path.join(d, "old")))
+        finally: shutil.rmtree(d, ignore_errors=True)
+
 class Gametype(unittest.TestCase):
     def test_table(self):
         c = gametypes.canonical

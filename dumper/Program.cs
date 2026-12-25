@@ -554,6 +554,23 @@ class UmapDump
         Console.Error.WriteLine($"manifest: {manifest.Count} entries");
     }
 
+    // Two packages of one map can hold an asset with the SAME short name (/Game/RestrictedAssets/.../M_Glass and
+    // /Game/StarterContent/.../M_Glass).  The first package that claims a name keeps the file name every earlier build used
+    // (<Name>.json / <Name>.png); every further package with that name gets <Name>__<8 hex of sha1(package path)>.  The manifest
+    // "file" always says which file holds which package path.  A map without such a clash is written exactly as before.
+    static readonly Dictionary<string, string> NameClaims = new Dictionary<string, string>();
+    static string UniqueName(string outDir, string kind, string name, string gamePath)
+    {
+        var key = outDir + "|" + kind + "|" + name;
+        if (!NameClaims.TryGetValue(key, out var first)) { NameClaims[key] = gamePath; return name; }
+        if (first == gamePath) return name;
+        using (var sha = System.Security.Cryptography.SHA1.Create())
+        {
+            var h = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(gamePath));
+            return name + "__" + BitConverter.ToString(h, 0, 4).Replace("-", "").ToLowerInvariant();
+        }
+    }
+
     static void ExportMesh(UStaticMesh sm, string gamePath, string outDir, List<Dictionary<string, object>> manifest)
     {
         var lod = sm.RenderData?.LODs?.FirstOrDefault(l => l?.PositionVertexBuffer != null && l.IndexBuffer != null);
@@ -627,7 +644,8 @@ class UmapDump
         catch (Exception ex) { Console.Error.WriteLine($"  mesh {sm.Name}: collision read failed: {ex.Message}"); }
         int lmIndex = sm.GetOrDefault("LightMapCoordinateIndex", 0);
         int lmRes = sm.GetOrDefault("LightMapResolution", 0);
-        var outFile = Path.Combine(outDir, "meshes", sm.Name + ".json");
+        var fileName = UniqueName(outDir, "mesh", sm.Name, gamePath);
+        var outFile = Path.Combine(outDir, "meshes", fileName + ".json");
         File.WriteAllText(outFile, JsonConvert.SerializeObject(new {
             name = sm.Name, target = gamePath, positions, normals, uvs, indices, sections, materials = mats,
             format = 2, uvChannels, tangents, colors, collision,
@@ -635,14 +653,15 @@ class UmapDump
             numLods = sm.RenderData?.LODs?.Length ?? 0
         }));
         Console.Error.WriteLine($"  mesh {sm.Name}: {positions.Length} verts {indices.Length/3} tris {mats.Length} mats");
-        manifest.Add(new Dictionary<string, object> { { "path", gamePath }, { "kind", "mesh" }, { "file", "meshes/" + sm.Name + ".json" }, { "name", sm.Name } });
+        manifest.Add(new Dictionary<string, object> { { "path", gamePath }, { "kind", "mesh" }, { "file", "meshes/" + fileName + ".json" }, { "name", sm.Name } });
     }
 
     static void ExportTexture(UTexture2D tex, string gamePath, string outDir, List<Dictionary<string, object>> manifest)
     {
         var bmp = tex.Decode();
         if (bmp == null) { Console.Error.WriteLine($"  texture {tex.Name}: decode failed"); return; }
-        var png = Path.Combine(outDir, "textures", tex.Name + ".png");
+        var fileName = UniqueName(outDir, "texture", tex.Name, gamePath);
+        var png = Path.Combine(outDir, "textures", fileName + ".png");
         using (var fs = File.OpenWrite(png))
             bmp.Encode(SKEncodedImageFormat.Png, 100).SaveTo(fs);
         File.WriteAllText(png + ".meta.json", JsonConvert.SerializeObject(new {
@@ -650,7 +669,7 @@ class UmapDump
             compression = tex.CompressionSettings.ToString(), width = bmp.Width, height = bmp.Height
         }));
         Console.Error.WriteLine($"  texture {tex.Name}: {bmp.Width}x{bmp.Height} srgb={tex.SRGB}");
-        manifest.Add(new Dictionary<string, object> { { "path", gamePath }, { "kind", "texture" }, { "file", "textures/" + tex.Name + ".png" }, { "name", tex.Name } });
+        manifest.Add(new Dictionary<string, object> { { "path", gamePath }, { "kind", "texture" }, { "file", "textures/" + fileName + ".png" }, { "name", tex.Name } });
     }
 
     // Cube textures (sky / reflection cubemaps): the pixels of the first mip, which no other output carries
@@ -667,7 +686,7 @@ class UmapDump
         if (mip?.BulkData?.Data == null || mip.BulkData.Data.Length == 0) { Console.Error.WriteLine($"  texturecube {cube.Name}: no mip data"); return; }
         int slices = cube.PlatformData.GetNumSlices(); if (slices <= 0) slices = 6;
         Directory.CreateDirectory(Path.Combine(outDir, "cubemaps"));
-        var rel = "cubemaps/" + cube.Name;
+        var rel = "cubemaps/" + UniqueName(outDir, "cube", cube.Name, gamePath);
         File.WriteAllBytes(Path.Combine(outDir, rel + ".raw"), mip.BulkData.Data);
         bool png = false;
         try
@@ -715,7 +734,8 @@ class UmapDump
                 if (pkgName != null) texRefs.Add(pkgName + "." + imp.ObjectName.Text);
             }
         }
-        var outFile = Path.Combine(outDir, "materials", mat.Name + ".json");
+        var fileName = UniqueName(outDir, "material", mat.Name, gamePath);
+        var outFile = Path.Combine(outDir, "materials", fileName + ".json");
         var json = JsonConvert.SerializeObject(new {
             name = mat.Name, target = gamePath, type = mat.ExportType,
             textureRefs = texRefs.Distinct().ToArray(),
@@ -738,6 +758,6 @@ class UmapDump
         }
         File.WriteAllText(outFile, json);
         Console.Error.WriteLine($"  material {mat.Name} ({mat.ExportType}) texrefs={texRefs.Count}");
-        manifest.Add(new Dictionary<string, object> { { "path", gamePath }, { "kind", "material" }, { "file", "materials/" + mat.Name + ".json" }, { "name", mat.Name } });
+        manifest.Add(new Dictionary<string, object> { { "path", gamePath }, { "kind", "material" }, { "file", "materials/" + fileName + ".json" }, { "name", mat.Name } });
     }
 }
