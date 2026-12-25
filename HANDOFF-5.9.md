@@ -334,7 +334,27 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
   StaticMeshActor users: after the restore they get overrides. Proof pending on the restore job below: one of
   FR-Crescendo / FR-Decimatus-Beta005W / FR-Downtown-v01 rebaked on node2 once that entry says "restore verified".
 - **RESTORE JOB for the next agent (GO from the coordinator, 02:10Z): 89 tree meshes back from the snapshot, then rebakes.**
-  Not started. Everything needed:
+  **restore verified 2026-12-25T01:37Z, 48 files node3, 41 files node2** (89 of 89; rebakes follow, see the table below
+  this entry's list when they are done). Every tree file now has the snapshot's sha256; no file was missing or already
+  equal. The three slot-edited node2 meshes (sha256 of the tree file now = snapshot; sha1-12 = column 4):
+  `RestrictedAssets/Meshes/SM_FlamingTorch` 909ffc91e0f69b6088f3078fda84a7073a1b317cd467928b07a0ced816eaeb0d,
+  `RestrictedAssets/Environments/ShellResources/Meshes/Misc/SM_VentGenerator`
+  743bec3bb753bd95b0a9c0b11e55c46e1a6801422bb728354eac09a5c9278eb2,
+  `RestrictedAssets/Weapons/LinkGun/Assets/linkprimary` 9e998eed8a739bb6b3b6082fd0045a7510c73192f5a588296f03b8109d3e0eb5.
+  Evidence: node3 `work-mapport/takeover/usage/restore_hashes.tsv` (host, path, sha256 damaged / snapshot / tree after,
+  snapshot and damaged mtimes; snapshot mtimes are 2026-07-19 to 2026-08-08, damaged ones 2026-12-24 18:16Z to
+  2026-12-25 01:17Z), `survey_n{3,2}_{pre,post}.tsv`, replace logs `restore_n3.log` (node3) and node2
+  `work-mapport/restore/restore_n2.log`. Editor probe after the restore (`uv_audit.py` through both rerun slots,
+  `usage/uv_audit_restored.txt`, node2 `work-mapport/restore/uv_audit_restored.txt`): all 48 node3 meshes and 40 node2
+  meshes went from the authored channel count (written by the leg) back to fewer source channels than authored
+  (`CHANNELS` / `INDEX>=channels`, the normal look of an untouched original); node2's values equal node3's untouched
+  copies. `linkprimary` is not a bundle mesh of the probe: hash only.
+  **Undo:** the damaged files are kept, same relative paths, in node3
+  `work-mapport/takeover/usage/damaged-backup/node3/` (48) and node2
+  `/mnt/nvme/ut4/mapport-w/work-mapport/damaged-backup/node2/` (41); put one back with `cp` to `<file>.restore-tmp`
+  beside the target and `mv`. Scripts used: `usage/restore_survey.sh`, `restore_replace.sh` (node2:
+  `work-mapport/restore/replace_remote.sh`, scp from node3's snapshot to `<name>.uasset.restore-tmp`, hash check, `mv`).
+  What was needed:
   - **Snapshot (the good state):** node3 `/mnt/nvme/ut4/mapport/stock-content/<path under Content>.uasset`, taken
     2026-12-24 08:50 local, before the author-UV leg existed; hard-linked to node3's tree, so a tree file with link count 2
     is untouched. node2 has no snapshot: copy from node3.
