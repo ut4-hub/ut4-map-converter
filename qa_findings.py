@@ -16,6 +16,8 @@ they reach claims/<Map>/buildwarn and the map is held.
       patch_nofloor.py's old behaviour (MAPPORT_HOLEPATCH=1), or a map built before the leg became report-only.
       They go with a re-convert (or patch_nofloor.py MAPPORT_HOLEPATCH=remove); a rebake from lights keeps them.
   LANDSCAPE-CHECK FAIL ...      import_landscape.py's verdict, repeated
+  KILLZ-CHECK FAIL ...          auto_killz.py's verdict (<Map>_killz.txt), repeated
+  BVHULL-CHECK FAIL ...         rebuild_bv_from_hulls.py's verdict (<Map>_bvh.txt), repeated
 Nothing is printed for a map without these status files (a found-source map has no convert legs).
 exit 0 always; the lines are the result.
 """
@@ -62,6 +64,9 @@ def findings(W, M):
     if mo:
         n, N = int(mo.group(1)), int(mo.group(2))
         names = []
+        mh = re.search(r"nodes_hazard=(\d+) nodes_nosource=(\d+)", q)
+        nhaz, nsrc = (int(mh.group(1)), int(mh.group(2))) if mh else (0, 0)
+        extra = " (%d more in an author hazard volume: not counted)" % nhaz if nhaz else ""
         for line in open(cqa, errors="ignore"):
             m2 = re.match(r"NODE-FAIL (\S+) \((-?\d+),\s*(-?\d+),\s*(-?\d+)\)", line)
             if m2: names.append("%s(%s,%s,%s)" % (m2.group(1).replace("UTPathNode_", "n"), m2.group(2), m2.group(3), m2.group(4)))
@@ -70,10 +75,17 @@ def findings(W, M):
             tail = " (%d of them carried a hole patch until it was removed; QA not repeated)" % placed
         else:
             tail = ""
+        srcnames = []
+        if nsrc:
+            for line in open(cqa, errors="ignore"):
+                m3 = re.match(r"NODE-NOSOURCE (\S+) \((-?\d+),\s*(-?\d+),\s*(-?\d+)\)", line)
+                if m3: srcnames.append("%s(%s,%s,%s)" % (m3.group(1).replace("UTPathNode_", "n"), m3.group(2), m3.group(3), m3.group(4)))
         if n > 0:
-            out.append("FLOORNODE-CHECK FAIL %d of %d author path nodes have no pawn floor: %s%s" % (n, N, " ".join(names[:3]), tail))
+            out.append("FLOORNODE-CHECK FAIL %d of %d author path nodes have no pawn floor: %s%s%s" % (n, N, " ".join(names[:3]), tail, extra))
         else:
-            out.append("FLOORNODE-CHECK OK 0 of %d author path nodes without pawn floor" % N)
+            out.append("FLOORNODE-CHECK OK 0 of %d author path nodes without pawn floor%s" % (N, extra))
+        if nsrc:      # the source has no floor there either: a human looks (FR-MiddlePoint 40 of 40); accept with claims/<Map>/acceptfloornodes
+            out.append("FLOORNODE-NOSOURCE-CHECK FAIL %d of %d author path nodes have no floor in the source either (no BSP plane, landscape or mesh bounds under them) - needs a look: %s" % (nsrc, N, " ".join(srcnames[:3])))
     elif os.path.exists(cqa):
         out.append("FLOORNODE-CHECK NA %s_cqa.txt has no QA-COLLISION verdict line" % M)
     if placed and not removed:
@@ -81,6 +93,17 @@ def findings(W, M):
     # ---- landscape leg
     l = last(land, r"^LANDSCAPE-CHECK") if os.path.exists(land) else None
     if l and l.startswith("LANDSCAPE-CHECK FAIL"):
+        out.append(l[:300])
+    # ---- kill height leg (auto_killz.py): a kill plane above a floor a player stands on.  The ready gate (ready_record.py
+    # killz_gate) holds it too; here it also reaches claims/<Map>/buildwarn, so a repair or rebuild path that never calls the gate holds it.
+    kz = p("_killz.txt")
+    l = last(kz, r"^KILLZ-CHECK") if os.path.exists(kz) else None
+    if l and l.startswith("KILLZ-CHECK FAIL"):
+        out.append(l[:300])
+    # ---- blocking volumes rebuilt from baked hulls (rebuild_bv_from_hulls.py): a hull that gave no faces has no collision
+    bv = p("_bvh.txt")
+    l = last(bv, r"^BVHULL-CHECK") if os.path.exists(bv) else None
+    if l and l.startswith("BVHULL-CHECK FAIL"):
         out.append(l[:300])
     return [s.replace(";", ",") for s in out]      # ';' separates findings in claims/<Map>/buildwarn
 

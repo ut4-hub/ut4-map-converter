@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""Unit test of lift_cols.py: lifts found by parent class, by destination property and by the author's UTReachSpec_Lift records
+(FR-Aycombohon, 40 records, node3 2026-12-25), not only by class name.  Also: collision_qa.py and patch_nofloor.py use it.
+python3 test_lift_cols.py"""
+import json, os, sys
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import lift_cols as lc
+fails = []
+def ok(c, w):
+    print(("ok   " if c else "FAIL ") + w)
+    if not c: fails.append(w)
+D = json.load(open(os.path.join(HERE, "testdata", "lift_aycombohon.json")))
+ok(lc.class_is_lift(["Generic_Lift_C", "Actor"]), "stock lift by its own class name")
+ok(not lc.class_is_lift(["BP_Mover_C", "Actor"]), "a map's own Blueprint (BP_Mover_C, parent Actor): not a lift by name")
+ok(lc.class_is_lift(["BP_Mover_C", "Generic_Lift_C", "Actor"]), "own Blueprint derived from Generic_Lift: a lift by its parent class")
+g = lambda n: (0.0, 0.0, 4500.0) if n == "Lift Destination" else None
+ok(lc.actor_column((100, 200, 300), ["BP_Mover_C", "Actor"], g) == (100, 200, 100, 200, 240.0, 4920.0), "own Blueprint with a Lift Destination (FR-Aycombohon Generic_Lift2: 0,0,4500): column 240..4920")
+ok(lc.actor_column((100, 200, 300), ["BP_Mover_C", "Actor"], lambda n: None) is None, "own Blueprint without any lift sign: no column")
+ok(lc.actor_column((0, 0, 0), ["Generic_Lift_C"], lambda n: None) == (0, 0, 0, 0, -60.0, 632.0), "stock class without destination: the old 512 default")
+cols = lc.reachspec_columns(D["specs"])
+ok(len(D["specs"]) == 40 and 0 < len(cols) <= 40, "Aycombohon: %d unique columns from %d UTReachSpec_Lift records" % (len(cols), len(D["specs"])))
+c0 = D["specs"][0]["Properties"]["LiftCenter"]
+ok(lc.in_column(cols, c0["X"], c0["Y"], c0["Z"]), "the author's lift centre is inside its column")
+ok(not lc.in_column(cols, c0["X"] + 9000, c0["Y"], c0["Z"]), "a point 9000 away is not")
+ok(not lc.in_column(cols, c0["X"], c0["Y"], c0["Z"] + 3000), "a point far above the column is not")
+for f in ("collision_qa.py", "patch_nofloor.py"):
+    s = open(os.path.join(HERE, f)).read()
+    ok("import lift_cols" in s and "reachspec_columns" in s and "get_super_class" in s, f + " takes its lift columns from lift_cols (parent class, property, reach specs)")
+    ok('re.search(r"(Generic_?Lift|UTLiftAuto' not in s and '_re.search(r"(Generic_?Lift' not in s, f + " no longer matches the class name alone")
+print("%d failed" % len(fails)); sys.exit(1 if fails else 0)

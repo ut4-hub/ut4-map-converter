@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Unit test of source_floor.py and its use in qa_findings.py.  One failing case per rule: landscape, plane height at the node,
+every level Model, real mesh bounds (unknown = floor), nosource is its own finding, hazard is exact.  python3 test_source_floor.py"""
+import math, os, shutil, sys, tempfile
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import source_floor as sf, qa_findings as qf
+fails = []
+def ok(c, w):
+    print(("ok   " if c else "FAIL ") + w)
+    if not c: fails.append(w)
+def model(polys):
+    V, N = [], []
+    for poly, pl in polys:
+        N.append({"NumVertices": len(poly), "Plane": {"X": pl[0], "Y": pl[1], "Z": pl[2]}})
+        V += [{"Position": {"X": p[0], "Y": p[1], "Z": p[2]}} for p in poly]
+    return {"Type": "Model", "Name": "Model_0", "Outer": "PersistentLevel", "VertexBuffer": {"Vertices": V}, "Nodes": N}
+def cls(x, y, z, dump, bounds=None):
+    return sf.classify_nodes([("n", x, y, z)], dump, bounds)["n"]
+flat = ([(0, 0, 0), (1000, 0, 0), (1000, 1000, 0), (0, 1000, 0)], (0, 0, 1))
+# 2. plane height at the node, not the polygon's mean: a ramp rising 1000 over 1000 (mean z 500)
+nz = 1 / math.sqrt(2)
+ramp = ([(0, 0, 0), (1000, 0, 1000), (1000, 1000, 1000), (0, 1000, 0)], (-nz, 0, nz))
+D = [model([ramp])]
+ok(cls(950, 500, 960, D) == "floor", "ramp: node standing on the high end (plane z 950, polygon mean 500) has a floor")
+ok(cls(50, 500, 60, D) == "floor", "ramp: node at the low end has a floor")
+ok(cls(950, 500, 300, D) == "nosource", "ramp: plane 650 above the node's head window: no floor in the source")
+# 3. every level Model, not the biggest
+small = ([(5000, 5000, 0), (5100, 5000, 0), (5100, 5100, 0), (5000, 5100, 0)], (0, 0, 1))
+D = [model([flat, flat, flat]), model([small])]
+ok(cls(5050, 5050, 50, D) == "floor", "a floor in the second (smaller) Model counts")
+ok(cls(5050, 5050, 50, [model([flat, flat, flat])]) == "nosource", "... and is not there when that Model is absent")
+# 1. landscape: root yawed 30 degrees, scaled 128,128,256 (class default), one 7-quad component at section base 0
+land = [{"Type": "Landscape", "Name": "Landscape_1", "Outer": "PersistentLevel", "Properties": {"RootComponent": {"ObjectName": "SceneComponent'Landscape_1.RootComponent0'"}}},
+        {"Type": "SceneComponent", "Name": "RootComponent0", "Outer": "Landscape_1", "Properties": {"RelativeLocation": {"X": 10000.0, "Y": 0.0, "Z": 0.0}, "RelativeRotation": {"Pitch": 0, "Yaw": 30.0, "Roll": 0}}},
+        {"Type": "LandscapeComponent", "Name": "LC0", "Outer": "Landscape_1", "Properties": {"SectionBaseX": 0, "SectionBaseY": 0, "ComponentSizeQuads": 7, "RelativeLocation": {"X": 0, "Y": 0, "Z": 0}}}]
+c = math.cos(math.radians(30)); s_ = math.sin(math.radians(30))
+inx, iny = 10000 + (3.5 * 128) * c - (3.5 * 128) * s_, (3.5 * 128) * s_ + (3.5 * 128) * c       # centre of the rotated component
+ok(cls(inx, iny, 0, land) == "floor", "landscape (rotated, class-default scale): a node over a component is a floor, whatever its z")
+ok(cls(10000 + 890, 20, 0, land) == "nosource", "landscape: a node inside the UNROTATED footprint but outside the yawed one is not")
+ok(cls(inx, iny, 0, [model([flat])]) == "nosource", "the same node without a landscape: no floor in the source")
+# 4. meshes: real bounds; unknown bounds and unresolvable transforms are floors
+mesh = {"Type": "StaticMeshComponent", "Name": "Mesh", "Outer": "Terrain1", "Properties": {"RelativeLocation": {"X": 9000, "Y": 0, "Z": 0}}}
+big = {"Terrain1": ((0, -20000, -500), (60000, 20000, 0))}
+ok(cls(30000, 0, 100, [mesh], big) == "floor", "a big mesh, origin 21000 from the node, whose real bounds cover it: floor")
+ok(cls(30000, 0, 800, [mesh], big) == "nosource", "... bounds top 800 below the node: no floor")
+ok(cls(9500, 0, 0, [mesh], None) == "floor", "bounds unknown, origin near: possible floor, the node keeps failing")
+ok(cls(30000, 0, 0, [mesh], None) == "nosource", "bounds unknown, origin 21000 away: not a candidate")
+mesh2 = {"Type": "StaticMeshComponent", "Name": "Mesh", "Outer": "X", "Properties": {"AttachParent": {"ObjectName": "SceneComponent'X.Scene'", "ObjectPath": "a/b.99"}}}
+ok(cls(30000, 0, 0, [mesh2], None) == "floor", "a component whose attach parent cannot be resolved: floor for every node")
+# 6. hazard: exact box, no tolerance, rotation kept; the Scene is scaled like FR-MiddlePoint's fan
+fan = [{"Type": "SceneComponent", "Name": "Scene", "Outer": "BP_DeathFan2", "Properties": {"RelativeLocation": {"X": 1000.0, "Y": 2000.0, "Z": 0.0}, "RelativeScale3D": {"X": 2.0, "Y": 1.0, "Z": 1.0}}},
+       {"Type": "BoxComponent", "Name": "KillVolume", "Outer": "BP_DeathFan2", "Properties": {"AttachParent": {"ObjectName": "SceneComponent'X.BP_DeathFan2.Scene'", "ObjectPath": "p/q.0"}, "BoxExtent": {"X": 100.0, "Y": 50.0, "Z": 40.0}}}]
+ok(cls(1190, 2000, 0, fan) == "hazard", "inside the death fan box (half extent 100 x scale 2 = 200)")
+ok(cls(1201, 2000, 0, fan) == "nosource", "1 uu outside the box sideways: not a hazard (no tolerance)")
+ok(cls(1000, 2000, 41, fan) == "nosource", "1 uu above the box: not a hazard (no vertical tolerance either)")
+fan[0]["Properties"]["RelativeRotation"] = {"Pitch": 0, "Yaw": 90.0, "Roll": 0}
+ok(cls(1000, 2190, 0, fan) == "hazard" and cls(1190, 2000, 0, fan) == "nosource", "a yawed fan box is tested in its own frame")
+# 5. nosource is its own finding and reaches buildwarn; hazards only count
+T = tempfile.mkdtemp()
+open(os.path.join(T, "FR-X_cqa.txt"), "w").write("NODE-NOSOURCE UTPathNode_9.JumpEnd (1,2,3) - x\nNODE-HAZARD UTPathNode_1.JumpEnd (1,2,3) - x\nQA-COLLISION: PASS client_passthrough_meshes=0 stairs_fail=0 grid_passthrough=0 grid_hover=0 nodes_nofloor=0/856 nodes_hazard=3 nodes_nosource=40 reach_fail=0/10 (allowed 0)\n")
+f = qf.findings(T, "FR-X")
+ok(len(f) == 2 and f[0].startswith("FLOORNODE-CHECK OK 0 of 856") and "3 more in an author hazard" in f[0], "hazard nodes are counted, silent")
+ok(f[1].startswith("FLOORNODE-NOSOURCE-CHECK FAIL 40 of 856") and "needs a look" in f[1] and "n9.JumpEnd(1,2,3)" in f[1], "nosource: its own FAIL finding, with names")
+import subprocess
+open(os.path.join(T, "FR-X_rebake.status"), "w").write("REBAKE OK\n")
+b = subprocess.run(["bash", os.path.join(HERE, "buildwarn_lines.sh"), os.path.join(T, "FR-X_rebake.status")], capture_output=True, text=True).stdout
+ok("FLOORNODE-NOSOURCE-CHECK FAIL 40" in b, "... and it reaches the buildwarn line")
+src = open(os.path.join(HERE, "batch59_check.sh")).read()
+ok("(FLOORNODE(-NOSOURCE)?|HOLEPATCH)-CHECK FAIL" in src, "acceptfloornodes (reviewed acceptance) covers it")
+ok("NODE-(?:FAIL|NOSOURCE)" in open(os.path.join(HERE, "patch_nofloor.py")).read(), "patch_nofloor.py reads NODE-NOSOURCE like NODE-FAIL (its behaviour for these nodes is unchanged)")
+shutil.rmtree(T)
+print("%d failed" % len(fails)); sys.exit(1 if fails else 0)

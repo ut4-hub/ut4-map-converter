@@ -75,5 +75,32 @@ def accept2(line):
 fl = "FLOOR-CHECK FAIL fall=0 deep=1 high=0 of 117 [start:1]: START:Player Start(0,0,112)deep2279 (start=25 obj=2 pickup=90) tie=0 hole=0"
 ok(accept2(fl) == "" and accept2("NAV-CHECK FAIL on_nav=0/15; " + fl) == "NAV-CHECK FAIL on_nav=0/15", "acceptfloor removes the FLOOR-CHECK item only")
 ok(accept2(city) == city and accept(fl) == fl, "the two acceptances do not touch each other's items")
+
+# KILLZ-CHECK / BVHULL-CHECK of the convert legs reach the buildwarn line (2026-12-25: they were in no status a worker reads)
+KZF = "KILLZ-CHECK FAIL killz=-45.0 source=no nodes=30 below=30 in_author_kill_volume=0 first=(0, 0, -520)"
+open(os.path.join(T, "FR-Coastal_killz.txt"), "w").write("rule=floor\n" + KZF + "\nmap saved ok=True\ndone\n")
+f = qf.findings(T, "FR-Coastal")
+ok(any(x.startswith("KILLZ-CHECK FAIL killz=-45.0") for x in f), "KILLZ-CHECK FAIL of <Map>_killz.txt is a finding")
+ok("KILLZ-CHECK FAIL killz=-45.0" in bw("FR-Coastal"), "KILLZ-CHECK FAIL reaches the buildwarn line")
+open(os.path.join(T, "FR-Coastal_killz.txt"), "w").write(KZF + "\nKILLZ-CHECK OK killz=-600.0 source=no nodes=30 below=0 in_author_kill_volume=0\n")
+ok(not any("KILLZ" in x for x in qf.findings(T, "FR-Coastal")), "the LAST KILLZ-CHECK line counts (OK after FAIL: nothing)")
+open(os.path.join(T, "FR-Coastal_killz.txt"), "w").write("rule=source\nmap saved ok=True\n")
+ok(not any("KILLZ" in x for x in qf.findings(T, "FR-Coastal")), "no KILLZ-CHECK line (old leg): no finding here (the ready gate holds it)")
+open(os.path.join(T, "FR-Coastal_bvh.txt"), "w").write("blocking volumes=6 hulls=6 faces=0\nBVHULL-CHECK FAIL 2 blocking hull(s) gave no faces: their collision is missing\ndone\n")
+ok(any(x.startswith("BVHULL-CHECK FAIL 2 blocking hull") for x in qf.findings(T, "FR-Coastal")), "BVHULL-CHECK FAIL of <Map>_bvh.txt is a finding")
+ok("BVHULL-CHECK FAIL 2" in bw("FR-Coastal"), "BVHULL-CHECK FAIL reaches the buildwarn line")
+os.remove(os.path.join(T, "FR-Coastal_bvh.txt")); os.remove(os.path.join(T, "FR-Coastal_killz.txt"))
+
+# buildwarn truncation: never across findings; the checker's accept filters run on whole findings, the display cut comes after
+long = "\n".join(["  BAKE-CHECK FAIL " + ("x" * 150) + str(i) for i in range(6)] + ["  NAV-CHECK FAIL on_nav=0/15"])
+b = bw("FR-Coastal", long + "\nREBAKE OK\n")
+ok("; NAV-CHECK FAIL on_nav=0/15" in b and b.count("BAKE-CHECK FAIL") == 6 and len(b) > 600, "a late finding survives a long line (%d characters)" % len(b))
+ok(all(len(i) <= 300 for i in b.split("; ")), "each finding is cut at 300")
+b = bw("FR-Coastal", "  FLOORNODE-CHECK FAIL " + "n1(1,1,1) " * 60 + "\n  NAV-CHECK FAIL on_nav=0/15\nREBAKE OK\n")
+ok("; NAV-CHECK FAIL on_nav=0/15" in b and len(b.split("; ")[0]) == 300, "a 600-character finding is cut to 300 and does not take the next one with it")
+mc = re.search(r"bw=\$\(printf '%s' \"\$bw\" \| awk '[^\n]*?'\)\s+# BW-ITEM-CUT", src)
+ok(bool(mc) and "cut -c1-300)" not in re.search(r"\n\s*bw=\$\(bh \"cat[^\n]*", src).group(0), "batch59_check.sh reads buildwarn without a cut and has the per-finding display cut (BW-ITEM-CUT)")
+fl2 = "FLOORNODE-CHECK FAIL 18 of 263 author path nodes have no pawn floor: " + "n9(1,2,3) " * 40 + "; HOLEPATCH-CHECK FAIL 40 invisible x; NAV-CHECK FAIL on_nav=0/15"
+ok(accept(fl2) == "NAV-CHECK FAIL on_nav=0/15", "the acceptance filter removes whole long floor findings and keeps the NAV finding behind them")
 shutil.rmtree(T)
 print("%d failed" % len(fails)); sys.exit(1 if fails else 0)

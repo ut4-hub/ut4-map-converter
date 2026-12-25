@@ -12,6 +12,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 export MAPPORT_WORKER_ID="${1:?worker id}"; LIST="${2:?map list}"; ROOT="${3:?mapsrc root}"
 . "$HERE/mapport_env.sh"
+. "$HERE/map_name_ok.sh"            # the one name rule (also in rebake.sh): checked BEFORE the claim
 B=$MAPPORT_WORK/batch59; mkdir -p "$B/claims" "$B/logs" "$B/checkq"
 export MAPPORT_BAKE_LOCK="$B/bake.lock" MAPPORT_NAV_SOFT=1 MAPPORT_COLLISION_SOFT=1 MAPPORT_AUDIT_SOFT=1 MAPPORT_VISMESH_SOFT=1
 TSV=$B/results.tsv; [ -f "$TSV" ] || printf 'map\tworker\tconvert_rc\tlighting\tcook\tpak\tpak_mb\tsecs\tfinished_utc\n' > "$TSV"
@@ -23,6 +24,10 @@ while read -r M; do
   # stager has not brought yet shows up too; utcc_stage.sh says which names have no source at all)
   [ -d "$ROOT/$M/mapsrc" ] || { echo "ERROR $M: listed in $LIST but no mapsrc under $ROOT"
     cut -f3 "$B/nosrc.tsv" 2>/dev/null | grep -qxF -- "$M" || printf '%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "w$MAPPORT_WORKER_ID" "$M" "$LIST" >> "$B/nosrc.tsv"; continue; }
+  # a name the build cannot carry ("+" is handled; spaces, brackets, umlauts are not) is refused before it takes a claim, a convert
+  # of 25-45 minutes or a stock file: one line in batch59/badname.tsv, no claim, no record
+  map_name_ok "$M" 2> "$B/.badname.$$" || { echo "ERROR $M: $(cat "$B/.badname.$$")"; printf '%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "w$MAPPORT_WORKER_ID" "$M" "$(cut -c1-160 "$B/.badname.$$")" >> "$B/badname.tsv"; rm -f "$B/.badname.$$"; continue; }
+  rm -f "$B/.badname.$$"
   mkdir "$B/claims/$M" 2>/dev/null || continue            # someone else has it (or it is done)
   echo "w$MAPPORT_WORKER_ID $(date -u +%FT%TZ)" > "$B/claims/$M/owner"
   t0=$(date +%s)

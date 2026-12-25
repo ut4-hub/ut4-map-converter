@@ -26,6 +26,7 @@ export MAPPORT_WORKER_ID="${1:?worker id}"; BH="${2:?batch host user@ip}"; BD="$
 . "$HERE/mapport_env.sh"
 ROOT=$MAPPORT_DATA/mapsrc-out; W=$MAPPORT_WORK
 B=$W/batch59; mkdir -p "$B/logs" "$ROOT"            # local: list copy, build logs, bake lock
+. "$HERE/map_name_ok.sh"                              # the one name rule, checked before the claim
 . "$HERE/batch59_remote_lib.sh"                       # RB, rsh, rwrite, rcopy, remote_push, remote_pending
 export MAPPORT_BAKE_LOCK="$B/bake.lock" MAPPORT_NAV_SOFT=1 MAPPORT_COLLISION_SOFT=1 MAPPORT_AUDIT_SOFT=1 MAPPORT_VISMESH_SOFT=1
 PRE="${MAPPORT_PREFLIGHT:-$MAPPORT_DATA/mapport_mounts.sh}"
@@ -43,6 +44,7 @@ while read -r M <&3; do
   stopped && { echo "BATCH_STOP seen"; break; }
   grep -qxF -- "$M" "$MAPPORT_DATA/batch59_skip.txt" 2>/dev/null && continue
   preflight || { echo "BATCH_STOP seen while the preflight failed"; break; }
+  nm=$(map_name_ok "$M" 2>&1) || { echo "ERROR $M: $nm"; rsh "printf '%s\\t%s\\t%s\\t%s\\n' '$(date -u +%FT%TZ)' '$LBL' '$M' '$(printf '%s' "$nm" | tr -d "'" | cut -c1-160)' >> $RB/badname.tsv"; continue; }
   # MAPPORT_MAX_BUNDLE_MB=<n> (default: unset = no limit): a host with a small memory cap does not claim a map whose
   # mapsrc bundle on the batch host is larger than n MiB (or has no bundle: size unknown); the map stays in the queue
   SZ=""; [ -n "${MAPPORT_MAX_BUNDLE_MB:-}" ] && SZ="s=\$(stat -c %s $BD/mapsrc-out/'$M'/'$M'.mapsrc-bundle.tar.gz 2>/dev/null) || { echo NOBUNDLE; exit; }; [ \$s -le $((MAPPORT_MAX_BUNDLE_MB * 1048576)) ] || { echo TOOBIG \$((s / 1048576)) MiB; exit; }; "

@@ -9,6 +9,7 @@
 # The copy lands under a temp name and is renamed when complete and its bundle sha256 matches the source's.
 set -uo pipefail
 LIST="${1:?list file on the batch host}"; N="${2:-6}"
+. "$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)/map_name_ok.sh"     # the one name rule: a refused name is never staged
 SRC="${UTCC_SRC:-pick@192.168.69.1}"; SRCDIR="${UTCC_SRCDIR:-/mnt/nvme/ut4/mapport/mapsrc-out}"
 # UTCC_DST=local: this script runs ON the batch host (use with MODE=pull)
 DST="${UTCC_DST:-pick@192.168.69.3}"; DSTBASE="${UTCC_DSTBASE:-/mnt/nvme/ut4/mapport}"; MODE="${MODE:-relay}"
@@ -38,6 +39,7 @@ MISS64=$(printf '%s\n' "$missing" | base64 | tr -d '\n')
 todo=$(d "cd $DSTBASE && n=0; while read -r M; do [ -n \"\$M\" ] || continue; echo $MISS64 | base64 -d | grep -qxF -- \"\$M\" && continue; [ -d work-mapport/batch59/claims/\"\$M\" ] && continue; [ -d mapsrc-out/\"\$M\"/mapsrc ] && continue; echo \"\$M\"; n=\$((n+1)); [ \$n -ge $N ] && break; done < '$LIST'")
 [ -n "$todo" ] || { echo "nothing to stage from $LIST"; exit 0; }
 printf '%s\n' "$todo" | while IFS= read -r M; do
+  map_name_ok "$M" 2>/dev/null || { echo "SKIP $M: $(map_name_ok "$M" 2>&1 | cut -c1-160) (list it under an alias name)"; continue; }
   q=$(printf '%q' "$M"); t0=$(date +%s)
   want=$(ssh -n "$SRC" "sha256sum $SRCDIR/$q/$q.mapsrc-bundle.tar.gz 2>/dev/null | cut -d' ' -f1")
   [ -n "$want" ] || { echo "SKIP $M: no bundle on the source"; continue; }

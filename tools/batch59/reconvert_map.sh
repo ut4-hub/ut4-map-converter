@@ -29,7 +29,8 @@ REMOTE=1; [ "$D" = "$BD" ] && REMOTE=0
 cd "$D" && . ./mapport_host.env || { echo "reconvert_map.sh: cannot use $D (no mapport_host.env)" >&2; exit 2; }
 MEM=${FINISH_MEM:-}; [ $REMOTE = 1 ] && MEM=${MEM:-16g}; [ -n "$MEM" ] && export MAPPORT_MEM=$MEM
 . ut4-map-converter/mapport_env.sh
-M=${1:?map}; ROOT=${FINISH_ROOT:-$PWD/mapsrc-out}; B=$MAPPORT_WORK/batch59; L=$B/logs/$M.reconvert.log
+M=${1:?map}; . ut4-map-converter/map_name_ok.sh; map_name_ok "$M" || exit 2      # the one name rule, before anything is touched
+ROOT=${FINISH_ROOT:-$PWD/mapsrc-out}; B=$MAPPORT_WORK/batch59; L=$B/logs/$M.reconvert.log
 DEFID=4; [ $REMOTE = 1 ] && DEFID=25
 export MAPPORT_WORKER_ID=${FINISH_ID:-$DEFID}
 export MAPPORT_BAKE_LOCK=$B/bake.lock MAPPORT_NAV_SOFT=1 MAPPORT_COLLISION_SOFT=1 MAPPORT_AUDIT_SOFT=1 MAPPORT_VISMESH_SOFT=1

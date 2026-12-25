@@ -20,8 +20,11 @@ env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_STATUS
      MAPPORT_VOLUMES_MODE = staged (default: probe, REBUILDVOLUMES, probe, and MAP REBUILD + probe only when volumes
                             are still without a body) | maprebuild | rebuildvolumes | probe (read-only)
 Status: `VOLUME-BODIES OK|FAIL|INFO mode=... samples=N before=a after_rebuildvolumes=b after_maprebuild=c saved=..`
+        `VOLUME-PROPS-CHECK OK|FAIL volumes=.. with_author_props=.. props=.. differ_before=.. set=.. still_different=.. unreadable=..`
+        (volume_props.py: the author's gameplay properties from the dump - pain, entry pain, damage type, interval, water, priority,
+         terminal velocity, fluid friction, team and spawn-protection flags - compared with every volume and set where they differ)
 """
-import unreal, os, collections, json, time
+import unreal, os, collections, json, time, re
 import sys as _sys
 _f = globals().get('__file__') or ''
 for _p in (os.path.dirname(os.path.abspath(_f)) if _f else '', os.environ.get('MAPPORT_WORK', ''),
@@ -29,6 +32,7 @@ for _p in (os.path.dirname(os.path.abspath(_f)) if _f else '', os.environ.get('M
     if _p and _p not in _sys.path: _sys.path.append(_p)
 import ue_compat as ue
 import bv_tops
+import volume_props as vp
 
 PKG = os.environ["MAPPORT_OUTPKG"]
 SF = os.environ["MAPPORT_STATUS"]
@@ -104,6 +108,82 @@ if changed:
         try: label_of[a.get_path_name()] = a.get_actor_label()
         except Exception: pass
     res["after_reload"] = probe("after save + reload")
+# ---- the author's gameplay properties (volume_props.py): compare every volume with the dump, set what differs, verify -----------
+def _cur(a, key):
+    for pn in vp.py_names(key):
+        try:
+            v = a.get_editor_property(pn)
+        except Exception:
+            continue
+        if isinstance(v, (bool, int, float, str)): return pn, v
+        if isinstance(v, unreal.Vector2D) or isinstance(v, unreal.Vector): return pn, {"X": v.x, "Y": v.y, **({"Z": v.z} if hasattr(v, "z") else {})}
+        try: return pn, ({"ObjectName": "Class'%s'" % v.get_name()} if hasattr(v, "get_name") else str(v))
+        except Exception: return pn, str(v)
+    return None, None
+def _set(a, pn, key, w, cur):
+    try:
+        if isinstance(w, bool) or isinstance(w, (int, float)):
+            a.set_editor_property(pn, bool(w) if isinstance(w, bool) else (type(cur)(w) if isinstance(cur, (int, float)) and not isinstance(cur, bool) else w)); return True
+        if isinstance(w, dict) and "ObjectName" in w:
+            cls = unreal.load_class(None, "%s.%s" % (w.get("ObjectPath", ""), vp.norm(w)))
+            if cls is None: return False
+            a.set_editor_property(pn, cls); return True
+        if isinstance(w, dict) and "X" in w:
+            a.set_editor_property(pn, unreal.Vector2D(w.get("X", 0.0), w.get("Y", 0.0)) if "Z" not in w else unreal.Vector(w["X"], w["Y"], w["Z"])); return True
+        if isinstance(w, str):
+            e = type(a.get_editor_property(pn)); nm = vp.norm(w)
+            for cand in (re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", nm).upper(), nm.upper()):
+                if hasattr(e, cand): a.set_editor_property(pn, getattr(e, cand)); return True
+    except Exception as ex:
+        m("  WARN set %s on %s failed: %r" % (pn, a.get_actor_label(), ex))
+    return False
+def props_pass(dump_entries, actors_, set_values):
+    stats = {"with": 0, "props": 0, "before": 0, "set": 0}
+    still, unread = [], []
+    have = set()
+    for a in actors_:
+        lab = a.get_actor_label(); have.add(lab); have.add(lab.replace("Recon_Vol_", "", 1))
+    stats["missing"] = [n for n, e in dump_entries.items() if vp.wanted(e) and n not in have]
+    for a in actors_:
+        lab = a.get_actor_label()
+        e = dump_entries.get(lab) or dump_entries.get(lab.replace("Recon_Vol_", "", 1))
+        if not e: continue
+        want = vp.wanted(e)
+        if not want: continue
+        stats["with"] += 1; stats["props"] += len(want)
+        got, pns = {}, {}
+        for k in want:
+            pn, v = _cur(a, k)
+            if pn is not None: got[k] = v; pns[k] = pn
+        diff, un = vp.compare(want, got)
+        unread += ["%s.%s" % (lab, k) for k in un]
+        stats["before"] += len(diff)
+        for k, w, g in diff:
+            if set_values and _set(a, pns[k], k, w, g): stats["set"] += 1
+            if set_values:
+                pn2, v2 = _cur(a, k)
+                if vp.compare({k: w}, {k: v2})[0]: still.append("%s.%s want %s have %s" % (lab, k, vp.norm(w), vp.norm(v2)))
+            else:
+                still.append("%s.%s want %s have %s" % (lab, k, vp.norm(w), vp.norm(g)))
+    return stats, still, unread
+try:
+    _dump = json.load(open(os.environ["MAPPORT_JSON"], encoding="utf-8"))
+    _ent = {e["Name"]: e for e in _dump if e.get("Outer") == "PersistentLevel" and e.get("Type") in vp.PROPS}
+except Exception as ex:
+    _ent = {}; m(vp.skipped("no dump (%r)" % ex))
+if _ent:
+    _st, _still, _un = props_pass(_ent, vols, MODE != "probe")
+    if _st["set"]:
+        changed = True
+        saved = ue.save_map(world, PKG); m("save_map after the property set ok=%s" % saved)
+        world = ue.load_map(PKG)
+        vols = [a for a in ue.actors().get_all_level_actors() if isinstance(a, unreal.Volume)]
+        _st2, _still, _un = props_pass(_ent, vols, False)         # what the saved package holds is what the cook sees
+        _st["missing"] = _st2["missing"]
+    m(vp.verdict(len(vols), _st["with"], _st["props"], _st["before"], _st["set"], _still, _un, _st["missing"]))
+    for s_ in _still[:20]: m("  VOLUME-PROP-DIFF " + s_)
+    for s_ in _un[:10]: m("  VOLUME-PROP-UNREADABLE " + s_)
+
 final = res.get("after_reload", res["before"])
 verdict = "INFO" if not smp else ("OK" if final == len(smp) else "FAIL")
 m("VOLUME-BODIES %s mode=%s volumes=%d samples=%d %s saved=%s t=%.0fs" % (

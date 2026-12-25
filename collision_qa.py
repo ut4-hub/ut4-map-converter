@@ -60,27 +60,35 @@ m("loaded %s actors=%d" % (PKG, len(actors)))
 # (home XY, Z from home to home+LiftEndOffset) and EXCLUDE nodes inside it.
 import re as _re
 LIFT_COLS = []
+import lift_cols as _lc
+def _chain(_a):
+    _c = _a.get_class(); _n = []
+    for _i in range(12):                                   # the class, then its parents (a map's own Blueprint lift derives from Generic_Lift)
+        if _c is None: break
+        _n.append(_c.get_name())
+        try: _c = _c.get_super_class()
+        except Exception: break
+    return _n
+def _prop(_a):
+    def g(_pn):
+        _v = _a.get_editor_property(_pn)
+        return None if _v is None else (_v.x, _v.y, _v.z)
+    return g
 for _a in actors:
-    _cn = _a.get_class().get_name()
-    if not _re.search(r"(Generic_?Lift|UTLiftAuto|UTLift|Elevator)", _cn, _re.I):
-        continue
     _loc = _a.get_actor_location()
-    _off = None
-    for _pn in ("Lift Destination", "lift_end_offset", "LiftEndOffset", "lift_destination"):
-        try:
-            _v = _a.get_editor_property(_pn)
-            if _v is not None and (abs(_v.x) + abs(_v.y) + abs(_v.z)) > 1.0:
-                _off = _v; break
-        except Exception:
-            pass
-    _oz = _off.z if _off is not None else 512.0
-    _ox = _off.x if _off is not None else 0.0
-    _oy = _off.y if _off is not None else 0.0
-    _zb = min(_loc.z, _loc.z + _oz) - 60.0
-    _zt = max(_loc.z, _loc.z + _oz) + 120.0
-    LIFT_COLS.append((_loc.x, _loc.y, _loc.x + _ox, _loc.y + _oy, _zb, _zt))
-    m("lift column: XY(%.0f,%.0f)->(%.0f,%.0f) Z[%.0f,%.0f]"
-      % (_loc.x, _loc.y, _loc.x + _ox, _loc.y + _oy, _zb, _zt))
+    _col = _lc.actor_column((_loc.x, _loc.y, _loc.z), _chain(_a), _prop(_a))
+    if _col is None:
+        continue
+    LIFT_COLS.append(_col)
+    m("lift column: XY(%.0f,%.0f)->(%.0f,%.0f) Z[%.0f,%.0f] (%s)" % (_col[0], _col[1], _col[2], _col[3], _col[4], _col[5], _a.get_class().get_name()))
+# the author's own lift records (UTReachSpec_Lift) give the columns whatever the lift's class is called
+try:
+    if DUMP_JSON and os.path.exists(DUMP_JSON):
+        _n0 = len(LIFT_COLS)
+        LIFT_COLS.extend(_lc.reachspec_columns(json.load(open(DUMP_JSON, encoding="utf-8"))))
+        m("lift columns from the dump's UTReachSpec_Lift: %d" % (len(LIFT_COLS) - _n0))
+except Exception as _e:
+    m("lift columns from the dump skipped: %s" % _e)
 
 def in_lift_column(x, y, z, r=500.0):
     for (x0, y0, x1, y1, zb, zt) in LIFT_COLS:
@@ -426,6 +434,7 @@ def run_probes():
     # passed VACUOUSLY.  The reachspecs outered to each node DO carry world
     # positions (JumpStart/JumpEnd), so those are the stood-here points.
     node_fail = []
+    node_hazard = []; node_nosrc = []
     nodes = 0
     reach_fail = []
     reach_edges = reach_direct = reach_astar = reach_skip = 0
@@ -468,7 +477,28 @@ def run_probes():
                     m("NODE-SKIP (%.0f,%.0f,%.0f) - on a lift travel column (lift is the floor)" % (x, y, z))
                     continue
                 node_fail.append((nm, x, y, z))
-        m("ORIGINAL-WALKABLE oracle: nodes=%d no-floor=%d" % (nodes, len(node_fail)))
+        # A node inside an author hazard (death fan, kill/pain volume) or with no floor in the SOURCE either is not a missing floor of
+        # the conversion: counted apart, not failed (source_floor.py; FR-MiddlePoint 40 of 40).  Any error keeps the old behaviour.
+        try:
+            import source_floor
+            _bnd = {}                                  # real mesh bounds: the editor's copy of each actor (asset bounds x world transform)
+            for _a in actors:
+                try:
+                    _o, _e = _a.get_actor_bounds(False)
+                    _bnd[_a.get_actor_label()] = ((_o.x - _e.x, _o.y - _e.y, _o.z - _e.z), (_o.x + _e.x, _o.y + _e.y, _o.z + _e.z))
+                except Exception:
+                    pass
+            _cls = source_floor.classify_nodes(node_fail, dump, _bnd)
+            node_hazard = [n for n in node_fail if _cls.get(n[0]) == "hazard"]
+            node_nosrc = [n for n in node_fail if _cls.get(n[0]) == "nosource"]
+            node_fail = [n for n in node_fail if _cls.get(n[0]) not in ("hazard", "nosource")]
+        except Exception as _e:
+            m("NODE-CLASS skipped: %s" % _e)
+        m("ORIGINAL-WALKABLE oracle: nodes=%d no-floor=%d in-author-hazard=%d no-floor-in-source=%d" % (nodes, len(node_fail), len(node_hazard), len(node_nosrc)))
+        for nm, x, y, z in node_hazard[:40]:
+            m("NODE-HAZARD %s (%.0f,%.0f,%.0f) - in an author hazard volume (death fan / kill / pain): no floor expected" % (nm, x, y, z))
+        for nm, x, y, z in node_nosrc[:40]:
+            m("NODE-NOSOURCE %s (%.0f,%.0f,%.0f) - the SOURCE has no floor here either (no BSP polygon within reach, no author mesh)" % (nm, x, y, z))
         for nm, x, y, z in node_fail[:40]:
             m("NODE-FAIL %s (%.0f,%.0f,%.0f) - original walkable spot has NO pawn floor" % (nm, x, y, z))
 
@@ -687,8 +717,8 @@ def run_probes():
         pass_through = _hard
     fails = (len(client_bad) + len(stair_fail) + len(pass_through) + len(node_fail)
              + len(hover_hard) + len(reach_fail))
-    m("QA-COLLISION: %s client_passthrough_meshes=%d stairs_fail=%d grid_passthrough=%d grid_hover=%d nodes_nofloor=%d/%d reach_fail=%d/%d (allowed %d)"
-      % ("PASS" if fails <= MAXFAIL else "FAIL", len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(reach_fail), reach_edges, MAXFAIL))
+    m("QA-COLLISION: %s client_passthrough_meshes=%d stairs_fail=%d grid_passthrough=%d grid_hover=%d nodes_nofloor=%d/%d nodes_hazard=%d nodes_nosource=%d reach_fail=%d/%d (allowed %d)"
+      % ("PASS" if fails <= MAXFAIL else "FAIL", len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(node_hazard), len(node_nosrc), len(reach_fail), reach_edges, MAXFAIL))
     m("done")
 
 

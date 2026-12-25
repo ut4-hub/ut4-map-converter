@@ -556,7 +556,7 @@ if ! grep -q "QA-COLLISION: PASS" $W/${MAP}_cqa.txt; then
   # flat invisible box collider at each (navmesh floor Z; flat => no wall,
   # engine Cube => reliable box collision, base-pak => no closure change) and
   # RE-VERIFY.  Only FATAL if collision still fails after patching.
-  if grep -qE "nodes_nofloor=[1-9]" $W/${MAP}_cqa.txt; then
+  if grep -qE "nodes_nofloor=[1-9]|nodes_nosource=[1-9]" $W/${MAP}_cqa.txt; then   # nosource nodes (source_floor.py) keep the old patch-leg behaviour: NODE-NOSOURCE lines are read like NODE-FAIL
     echo "=== [15.6] auto-patch no-floor nodes + re-verify collision (closed loop)"
     MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_CQA_STATUS=$W/${MAP}_cqa.txt \
       MAPPORT_STATUS=$W/${MAP}_patchnf.txt bash $W/run_editor.sh $W/patch_nofloor.py $W/${MAP}_patchnf.log
@@ -565,25 +565,10 @@ if ! grep -q "QA-COLLISION: PASS" $W/${MAP}_cqa.txt; then
       bash $W/run_editor_mainloop.sh $W/collision_qa.py $W/${MAP}_cqa2.log $W/${MAP}_cqa.txt
     grep -qE "nodes_nofloor=0/" $W/${MAP}_cqa.txt && echo "  no-floor nodes sealed" || echo "  WARN: some no-floor nodes remain"
   fi
-  # [15.6b] CLOSED-LOOP auto-fix: STAIR snag + REACHABILITY.  The oracle's own
-  # STAIR FAIL / TREAD-* / REACH-FAIL coords drive patch_stairreach.py, which
-  # drops HIDDEN SMOOTH INCLINED collision ramps (engine Cube, BlockAll, base-pak
-  # => no closure change) so the pawn's movement sweep slides up a flight instead
-  # of snagging on step lips, and the geometric reachability walk traverses
-  # STEP+/VOID edges.  WALL-class reach fails (phantom horizontal obstruction)
-  # also get a UTNavLinkProxy for in-game bot pathing (the geometric QA metric
-  # does not credit nav links, so those stay flagged for review).  Idempotent
-  # (wipes its own StairRamp_/StairCap_/ReachRamp_/ReachLink_ actors) and a pure
-  # no-op when stairs_fail=0 and reach_fail=0.  Then RE-VERIFY collision QA.
-  if grep -qE "stairs_fail=[1-9]|reach_fail=[1-9]" $W/${MAP}_cqa.txt; then
-    echo "=== [15.6b] auto-patch stair snag + reachability + re-verify (closed loop)"
-    MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_CQA_STATUS=$W/${MAP}_cqa.txt \
-      MAPPORT_STATUS=$W/${MAP}_patchsr.txt bash $W/run_editor.sh $W/patch_stairreach.py $W/${MAP}_patchsr.log
-    MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_TRUTH_DIR=$W/truth415/$MAP \
-      MAPPORT_MAINLOOP=1 MAPPORT_STATUS=$W/${MAP}_cqa.txt \
-      bash $W/run_editor_mainloop.sh $W/collision_qa.py $W/${MAP}_cqa3.log $W/${MAP}_cqa.txt
-    grep -qE "stairs_fail=0 .* reach_fail=0/" $W/${MAP}_cqa.txt && echo "  stair+reach cleared" || echo "  WARN: stair/reach residual remains (see cqa)"
-  fi
+  # [15.6b] (removed 2026-12-25) patch_stairreach.py was called here, but the file exists only on the unmerged branch
+  # fix/stair-reachability and in no work dir: the call ran the editor on a missing script and then repeated the collision QA for
+  # nothing.  A stair snag / reach failure is NOT auto-patched: it stays in <Map>_cqa.txt (stairs_fail / reach_fail) and holds the
+  # map through the collision gate below; the stair rule itself is in rebuild_bsp_textured.py (STAIR-DECONFLICT).
   # SOFT MODE (MAPPORT_COLLISION_SOFT=1 or a $W/COLLISION_SOFT marker): the
   # closed-loop no-floor auto-patch above still runs, but a RESIDUAL collision
   # failure (e.g. 1/390 unreachable bot-path nodes, a stair-tread sweep miss)
