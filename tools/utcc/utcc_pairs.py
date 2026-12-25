@@ -49,6 +49,9 @@ for name, ids in sorted(pak_of.items()):
     for i, p in sorted(ids, key=lambda t: int(t[0]) if t[0].isdigit() else 0):
         groups.setdefault((by_id.get(i) or {}).get("md5_actual", "").lower() or i, []).append((i, p))
     if len(groups) < 2 and utcc_lib.CLEAN.match(name): continue
+    if not os.path.exists(os.path.join(X, name, "DONE")) and not os.path.exists(os.path.join(X, name, "RENAMED")) and len(groups) < 2 \
+       and not any(utcc_lib.pub_name(name, i) in os.listdir(X) for i, _ in ids):
+        continue                                        # an unclean name whose pak never gave a map (DM-Goop!)
     if not utcc_lib.CLEAN.match(name) and not os.path.isdir(os.path.join(X, name)) and not any(utcc_lib.pub_name(name, i) in os.listdir(X) for i, _ in ids):
         continue                                        # an unclean name that was never a map (no extraction at all)
     for md5, g in groups.items():

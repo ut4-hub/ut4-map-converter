@@ -12,7 +12,7 @@
 import os, sys, json, gzip, hashlib, shutil, shlex, re
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, REPO); sys.path.insert(0, HERE)
-import utcc_lib, mapsrc
+import utcc_lib, mapsrc, gametypes
 
 def opt(args, name, default=None):
     if name in args:
@@ -33,7 +33,8 @@ def refuse_reason(r, cfg):
         return "bundle ref %r is not the tag of this map (%s)" % (b.get("ref"), want)
     if r.get("roundtrip_lossless") is not True: return "roundtrip_lossless is not true"
     if not r.get("mapsrc_text_sha256"): return "record has no mapsrc_text_sha256 (written by an older utcc_records.py: run utcc_status.sh records)"
-    if not r.get("gametype") or not re.match(r"^[A-Za-z0-9]+$", r["gametype"]): return "gametype %r is not a directory name" % r.get("gametype")
+    if r.get("gametype") not in gametypes.KNOWN:
+        return "gametype %r is not in the fixed table (gametypes.py): run utcc_regametype.py --apply, then utcc_status.sh records" % r.get("gametype")
     return None
 
 def cmd_parse(args):

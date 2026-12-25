@@ -131,7 +131,7 @@ class PublishDry(unittest.TestCase):
                       if not os.path.relpath(rt, self.d).startswith(("stage", "extract", "out", "ready", "bin")))
     def test_dry_lines_and_no_publish(self):
         self.make("DM-Tiny"); self.make("CTF-Tiny__utcc7", gametype="CTF"); self.make("AS-Held", gametype="Assault", status="pending")
-        self.make("FR-Playable", gametype="FlagRun", rtype=None); self.make("DM-BadRef", bundle_ref_override=1)
+        self.make("FR-Playable", gametype="FlagRun", rtype=None); self.make("DM-BadRef"); self.make("BT-Raw", gametype="BT")
         r = json.load(open(os.path.join(self.ready, "DM-BadRef.json"))); r["bundle"]["ref"] = "ghcr.io/ut4-hub/mapsrc/dm-badref:v1"; json.dump(r, open(os.path.join(self.ready, "DM-BadRef.json"), "w"))
         before = self.snapshot(); p = self.run_pub(); o = p.stdout
         self.assertEqual(p.returncode, 0, p.stderr)
@@ -140,8 +140,8 @@ class PublishDry(unittest.TestCase):
         self.assertRegex(o, r"DRY index  DM-Tiny -> ut4-hub/ut4-map-sources:mapsrc-59 Deathmatch/DM-Tiny/index\.json \[new\]")
         self.assertRegex(o, r"DRY bundle CTF-Tiny__utcc7 -> ghcr\.io/ut4-hub/mapsrc:ctf-tiny__utcc7-v1 ")
         self.assertRegex(o, r"DRY mapsrc CTF-Tiny__utcc7 -> ut4-hub/ut4-mapsrc-ctf:main CTF/CTF-Tiny__utcc7/mapsrc ")
-        self.assertRegex(o, r"REFUSE DM-BadRef: bundle ref"); self.assertNotIn("AS-Held ->", o); self.assertNotIn("FR-Playable ->", o)
-        self.assertRegex(o, r"done: records=5 bundles=2 mapsrc=2 mapsrc-unchanged=0 index=2 refused=1 failed=0 pending-records=1 not-mapsrc-only=1 dry=1")
+        self.assertRegex(o, r"REFUSE DM-BadRef: bundle ref"); self.assertRegex(o, r"REFUSE BT-Raw: gametype 'BT' is not in the fixed table"); self.assertNotIn("AS-Held ->", o); self.assertNotIn("FR-Playable ->", o)
+        self.assertRegex(o, r"done: records=6 bundles=2 mapsrc=2 mapsrc-unchanged=0 index=2 refused=2 failed=0 pending-records=1 not-mapsrc-only=1 dry=1")
         # nothing that could publish was even called, nothing was written outside $STAGE, no state file appeared
         self.assertFalse(os.path.exists(self.calls), open(self.calls).read() if os.path.exists(self.calls) else "")
         self.assertEqual(before, self.snapshot()); self.assertFalse(os.path.exists(os.path.join(self.d, "state.json")))
