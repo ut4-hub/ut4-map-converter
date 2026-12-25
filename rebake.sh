@@ -31,6 +31,7 @@
 # Everything host-specific comes from mapport_env.sh (env-overridable).
 #   MAPPORT_LM_QUALITY   Preview|Medium|High|Production   (default Medium)
 #   MAPPORT_REBAKE_STEPS subset of "lights,prep,bake,nav,closure,cook,pak"
+#   MAPPORT_ALLOW_NOBAKE 1 = allow lights/volumes/prep followed by cook/pak without a bake (default: refused, rc 14)
 #   MAPPORT_NETVERSION   network version for the pak version file (default: the engine tree's compatible changelist)
 #   MAPPORT_REBAKE_OUT   pak output dir (default $MAPPORT_RECOVERED/<Map>/paks)
 #   MAPPORT_KEEP_COOKED  1 = keep the private cooked tree (default: delete after pak)
@@ -67,6 +68,23 @@ if [ -e /dev/dri/renderD128 ] && [ "${MAPPORT_REBAKE_GPU:-auto}" != "none" ]; th
   GPU_ARGS="--device /dev/dri --group-add $(stat -c %g /dev/dri/renderD128)"; RHI_ARGS=""
 fi
 rc_all=0
+
+# RULE (coordinator, 2026-12-25): a pak never ships built data older than the level.  lights / volumes / prep save the
+# map (lights, actors, lightmap UVs, materials); a faithful restore over a baked map cannot even re-save
+# <Map>_BuiltData, the old one stays on disk until the next bake.  So a step list that changes the level and goes on
+# to cook or pak without a bake is refused before anything runs.  The same holds across runs: ${MAP}_needsbake is
+# written when a level-changing step starts and removed by a good bake.  MAPPORT_ALLOW_NOBAKE=1 overrides both.
+NEEDSBAKE="$W/${MAP}_needsbake"; LVL=""
+for s in lights volumes prep; do has $s && LVL="$LVL,$s"; done; LVL="${LVL#,}"
+if { has cook || has pak; } && ! has bake && [ "${MAPPORT_ALLOW_NOBAKE:-0}" != 1 ]; then
+  SL="${STEPS#,}"; SL="${SL%,}"
+  if [ -n "$LVL" ]; then
+    say "BAKE-CHECK FAIL stale built data: steps $SL change the level without a bake"; say "REBAKE INCOMPLETE rc=14: $MAP"; exit 14
+  elif [ -f "$NEEDSBAKE" ]; then
+    say "BAKE-CHECK FAIL stale built data: steps $SL cook or pak a level that an earlier run changed without a bake since ($(head -1 "$NEEDSBAKE" | cut -c1-120))"; say "REBAKE INCOMPLETE rc=14: $MAP"; exit 14
+  fi
+fi
+[ -n "$LVL" ] && echo "$(date -u +%FT%TZ) steps=$LVL" > "$NEEDSBAKE"
 
 if has lights; then
   say "=== [1/7] restore source lights (faithful_restore, lights on)"
@@ -178,6 +196,7 @@ if has bake; then
   fi
   if [ -f "$BUILT" ] && [ "$(stat -c %Y "$BUILT")" -ge "$t0" ] && [ -n "$lm" ]; then
     say "  LIGHTING OK rc=$rc secs=$(( $(date +%s)-t0 )) builtdata=$(du -h "$BUILT" | cut -f1)"
+    rm -f "$NEEDSBAKE"
     say "  $lm"
     say "  $(grep -aoE "Scene radius [0-9.]+, Importance bounds radius [0-9.]+" "$W/${MAP}_lightmass.log" | tail -1)"
     say "  UV-WARNINGS wrapping=$(grep -ac "wrapping UVs" "$W/${MAP}_lightmass.log") overlapping=$(grep -ac "overlapping UVs" "$W/${MAP}_lightmass.log")"
