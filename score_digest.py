@@ -5,6 +5,9 @@ Reads the `getall` samples the match logged (team scores, flag state, holding pa
   SCORE-CHECK OK captures=N ...            at least one flag capture (a team score rose and a player has FlagCaptures)
   SCORE-CHECK OK captures=0 route=yes ...  no capture in the time, but the flag was picked up and its carrier was
                                            sent to the enemy base by the path network (defenders simply held)
+  SCORE-CHECK FAIL attackers never leave their start ... | FAIL nobody moves ...
+                                           kills 0, no pickup, and >= 2 bots that lived half the match stood within 400 uu
+                                           of where they were first seen (DM: all of them); the checker re-runs it once
   SCORE-CHECK FAIL <why> ...               no pickup / bots have no route (their goals are "Lost, wander randomly..."
                                            and never a path-driven one) / the match never ran
 
@@ -19,14 +22,16 @@ PATH_GOALS = ("Head to enemy base", "Attack enemy base", "Get inventory", "Get s
               "Camp dropped flag", "Wander to inventory",
               # CTF (stock CTF-TitanPass, 2026-12-25): the squad's objective goals are routed by the path network too
               "Attack objective", "Return to base with enemy flag", "Find friendly flag carrier")
+STILL_UU = 400.0
 CARRY_GOALS = ("Head to enemy base with flag", "Go to rally", "Wait for teammates", "Return to base with enemy flag")
 
 
 def digest(lines, min_path_share=0.05, typ="FR", min_kills=3):
     cur = None; scores = {}; maxscore = 0; caps = {}; kills = {}; held = 0; pickups = 0; last_state = {}
-    goals = 0; lost = 0; pathg = 0; carry_route = 0; samples = 0; inprog = 0; hp = None; bot_pawn = {}; rounds = set()
+    bot_pawns = set(); goals = 0; lost = 0; pathg = 0; carry_route = 0; samples = 0; inprog = 0; hp = None; bot_pawn = {}; rounds = set()
     objs = {"spawner": set(), "delivery": set(), "base": set()}; flags = set(); lastframe = 0; gs = {}
     flags_now = set(); flags_max = 0     # flag objects alive in ONE sample (Flag Run: 1; a second spawner's flag would make 2)
+    pos = {}                             # bot pawn -> its capsule position in every sample it was alive in
     lost_bots = set(); lost_at = []      # where the "Lost" bots stand (the sample's capsule positions come after its GoalStrings)
     for line in lines:
         if "commandline=" in line:
@@ -72,11 +77,15 @@ def digest(lines, min_path_share=0.05, typ="FR", min_kills=3):
             if last_state.get(obj) != ref and val != "None": pickups += 1
             last_state[obj] = ref
         elif cls == "CapsuleComponent" and prop == "RelativeLocation":
-            if obj.split(".")[0] in lost_bots:
+            pw = obj.split(".")[0]
+            if pw in lost_bots or pw in bot_pawns:
                 v = re.findall(r"=(-?[\d.]+)", val)[:3]
-                if len(v) == 3: lost_at.append((lastframe // 30, obj.split(".")[0], tuple(float(x) for x in v)))
+                if len(v) == 3:
+                    xyz = tuple(float(x) for x in v)
+                    if pw in lost_bots: lost_at.append((lastframe // 30, pw, xyz))
+                    if pw in bot_pawns: pos.setdefault(pw, []).append(xyz)
         elif cls.startswith("UTBot") and prop == "Pawn":
-            bot_pawn[obj] = ref
+            bot_pawn[obj] = ref; bot_pawns.add(ref)
         elif cls.startswith("UTBot") and prop == "GoalString":
             goals += 1
             if val.startswith("Lost, wander"):
@@ -93,6 +102,13 @@ def digest(lines, min_path_share=0.05, typ="FR", min_kills=3):
         info += " gs_spawner=%s gs_delivery=%s" % (gs.get("FlagSpawner", "-"), gs.get("DeliveryPoint", "-"))
     if lost_at:                          # diagnostic: positions to project onto the saved nav mesh (nav_probe.py MAPPORT_NAVPROBE_POINTS)
         info += " lost_at=" + ";".join("%.0f,%.0f,%.0f" % p for _, _, p in lost_at[:12])
+    # bots that stood still: a pawn alive in at least half of the samples (and >= 6) that never got STILL_UU away from
+    # where it was first seen.  FR-Aquarium 2026-12-25 (2 of 7 matches, old and new pak alike): the 3 attackers stood at
+    # their start for the whole match (goal "Get inventory WeaponBase_C_2"), kills 0, no pickup = still 3-6 of 6;
+    # healthy matches: 0-1 (a camping defender dies and respawns as a new pawn sooner or later).
+    need = max(6, samples // 2); longlived = [p for p in pos.values() if len(p) >= need]
+    still = sum(1 for p in longlived if max(sum((a - b) ** 2 for a, b in zip(q, p[0])) ** 0.5 for q in p) < STILL_UU)
+    info += " still=%d/%d" % (still, len(longlived))
     info += " last_game_s=%d" % (lastframe // 30)
     if inprog == 0 or samples == 0:
         return False, "SCORE-CHECK FAIL match never in progress (no samples) " + info
@@ -100,6 +116,12 @@ def digest(lines, min_path_share=0.05, typ="FR", min_kills=3):
         return True, "SCORE-CHECK OK " + info
     if goals and pathg < min_path_share * goals:
         return False, "SCORE-CHECK FAIL bots have no route (path-driven goals %d of %d, Lost %d): navigation data unusable " % (pathg, goals, lost) + info
+    # nobody fights and bots stand where they started: not a verdict on the map's data until it repeats (the checker
+    # runs the match once more; batch59_score_decide.sh score_again / score_final)
+    if nk == 0 and typ == "DM" and len(longlived) >= 2 and still == len(longlived):
+        return False, "SCORE-CHECK FAIL nobody moves (%d of %d bots within %d uu of their first position, kills 0) " % (still, len(longlived), STILL_UU) + info
+    if nk == 0 and typ != "DM" and held == 0 and still >= 2:
+        return False, "SCORE-CHECK FAIL attackers never leave their start (%d of %d bots within %d uu of their first position, kills 0, no pickup) " % (still, len(longlived), STILL_UU) + info
     if typ == "DM":
         if nk >= min_kills:
             return True, "SCORE-CHECK OK " + info
