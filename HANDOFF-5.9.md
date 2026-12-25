@@ -626,7 +626,24 @@ built 2026-12-25 01:41Z to 01:43Z right after the restore), `manifest.tsv.new` (
   every few minutes until the trees stay clean), re-queueing the HELD rebakes (removed from both rerun queues, saved next
   to them), and the open question whether ready maps carry lightmaps baked against edited stock meshes that the client's
   base pak serves unedited.
-- **Relocation save gap (suspected, probe on node2):** `relocate_maplocal.matfix_copy` seems to save a copy only when it
+- **02:05Z RELOCATION SAVE GAP CONFIRMED; ready maps have silently dropped material overrides.** Probe on both hosts:
+  `duplicate_asset` does not write the file until `save_asset`; `does_asset_exist` is False for on-disk `/Game/maps/...`
+  assets even after a forced registry scan (so the import leg also skips such overrides silently). "0 missing packages"
+  cannot see this. Fixes: `relocate_maplocal.py` saves + verifies every copy, counts `not_saved` (74a898a);
+  `ue.asset_exists()` replaces bare existence checks in 22 legs (4701605); installed on node3 01:52Z (old copies in
+  `takeover/realparent/legs_before/` for rollback), NOT yet on node2. Proof running: FR-D-Day-v3 full rebuild in node3
+  slot 2 (`takeover/realparent/job_rebuild.sh`), expecting `not_saved=0`, the 26 drops gone, PASS, 0 missing.
+  `override_check.py` (report-only, commits ca09b29/03bfb0c; source OverrideMaterials vs final map by mesh + position)
+  found drops on 6 of 6 maps: FR-8-Ball-v02 19 of 58 slots (pool balls, skybox), FR-D-Day-v3 26, FR-District-CUP 2+2,
+  FR-District-v5 2 + ~39 posters showing stock glass, FR-Downtown-v01 4, FR-Ceres 5 on stock materials (G_Invisible x4, a
+  crate: different cause, unexplained; the guard stays INFO until an allowlist "replaced by our leg X" explains it).
+  Coordinator: affected maps STAY published and go to the FRONT of one merged rebuild queue (FR-8-Ball-v02 first); run the
+  guard over every built map on both hosts and send the per-map counts; after D-Day passes install on node2 and make the
+  guard a build finding for new builds. A re-convert supersedes the tree-repair rebake and the material upgrade of the
+  same map: ONE rebuild per map (merge the lists: tree-repair held queues `rerun.queue.held-restore` on both hosts, the
+  material-upgrade list in the real-parent entry, the guard's table). The owning agent has a very long context; if it
+  is gone, its state is in the commits above and in node3 `work-mapport/takeover/realparent/`.
+- **Relocation save gap (earlier note, superseded by the entry above):** `relocate_maplocal.matfix_copy` seems to save a copy only when it
   repointed something inside it; other copies are reported as relocated but are not on disk, and the map silently drops
   those overrides (FR-D-Day-v3's fortress lights). `WARN-MAT-NOTSHIPPED` is NOT evidence of anything (it only means "not
   in the pak listing yet" at that leg). The material-instance agent owns: probe, save fix, per-host audit (reported vs on
