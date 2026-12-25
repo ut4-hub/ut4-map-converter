@@ -95,6 +95,7 @@ echo "== $nd file(s) differ from the tip, $nm referenced script(s) missing"
 STATUS
 exit 0
 fi
+INSTALL_ACK=$(printf %s "${INSTALL_ACK:-}" | tr -s " \n" ",")      # spaces would become extra file arguments on the other side
 ssh "$SSH" bash -s -- "$CLONE" "$W" "$C" "$WHO" "${INSTALL_ACK:-none}" "${CLONE_RUN_DEST:--}" "$@" <<'REMOTE'
 set -euo pipefail
 CLONE=$1; W=$2; C=$3; WHO=$4; ACK=$5; CD=$6; [ "$CD" = - ] && CD=""; shift 6
