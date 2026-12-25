@@ -170,9 +170,32 @@ def build_accounting(map_name, workdir=W, content_dir=None, registry_path=None,
             faithful = json.load(open(fpath)).get("restored", {})
         except Exception:
             faithful = {}
+    # restore_bp_actors' record: actors of map-local Blueprint classes built as a class that exists (twin /
+    # ancestor / native parent) or as a plain actor carrying every source mesh component.  Counted only when the
+    # leg SAW the actor in the map with all its meshes; a plain actor without meshes is not a stand-in for anything.
+    bpbuilt = {}
+    try:
+        bpbuilt = json.load(open(os.path.join(workdir, "%s-bpactors.json" % map_name))).get("built", {})
+    except Exception:
+        bpbuilt = {}
+    def bp_ok(name, cls):
+        b = bpbuilt.get(name)
+        if not b or not str(b.get("class", "")).endswith("." + cls):
+            return None
+        if b.get("mesh_built", 0) < b.get("mesh_expected", 0):
+            return None
+        if b.get("kind") == "actor" and not b.get("mesh_expected", 0):
+            return None
+        return b
     for a in actors:
         cls, name = a.get("Type", "?"), a.get("Name", "?")
-        if name in faithful and cls not in handled:
+        if bp_ok(name, cls) and cls not in handled and name not in faithful:
+            b = bp_ok(name, cls)
+            d = {"disposition": "substituted", "leg": "restore_bp_actors",
+                 "note": "built as %s (%s, %d mesh components%s)" % (
+                     str(b.get("as", "")).rsplit(".", 1)[-1], b.get("kind"), b.get("mesh_built", 0),
+                     "; graph logic lost, rests at the authored pose" if b.get("kind") == "actor" and b.get("timeline") else "")}
+        elif name in faithful and cls not in handled:
             d = {"disposition": "handled", "leg": "faithful_restore",
                  "note": "restored as %s (%s)" % (faithful[name].get("class"), faithful[name].get("mode"))}
         elif cls in handled:
