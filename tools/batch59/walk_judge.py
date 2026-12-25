@@ -10,7 +10,7 @@ ids = [(f, (re.search(r"_C_(\d+)=\d", l) or [None, None])[1]) for f, l in POSE]
 def lost_line(f):
     a = [i for g, i in ids if g < f and i][-1:]; b = [i for g, i in ids if g > f and i][:1]
     return bool(a) and a == b
-POSE = [(f, l) for f, l in POSE if not ("NO-UTCharacter" in l and lost_line(f))]
+POSE = [(f, l) for f, l in POSE if not ("NO-UTCharacter" in l and (lost_line(f) or "move=MOVE_" in l))]      # or its movement component is still listed
 secs = ["\n".join(l for f, l in POSE if F[i] <= f < F[i + 1]) if i + 1 < len(F) else "" for i in range(len(spec))]
 died = 0
 for i, e in enumerate(spec):
