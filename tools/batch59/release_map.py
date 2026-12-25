@@ -4,12 +4,14 @@
 One place for "client check + drop passed -> hold off, record ready".  It refuses unless, for the pak that is on disk NOW:
   - the newest check row (either loop) is PASS or WARN, missing=0, and was written after the pak;
   - dropq.log has a run of this very pak with VOLUME-CLIENT OK and every pawn alive and in place at the three lowest author nodes;
+  - a bot match of this very pak exists (headless.tsv or the client's botmatch file); no usable navigation always blocks, any other
+    failure needs --bots "<why it is no map fault>" (2026-12-25: Theatre was released over FAIL, Diesel without any match);
   - build findings (buildwarn, a WARN verdict) were looked at: --looked says what was found.
 A stair_ok.tsv line bound to an older pak is renewed when the level kept its geometry (repair: the status file says so).
 Without --do it only prints the verdict.  ready_record.py's own gates still apply afterwards.
 """
 import sys, os, re, json, glob, hashlib, subprocess, time, argparse
-ap = argparse.ArgumentParser(); ap.add_argument("map"); ap.add_argument("--do", action="store_true"); ap.add_argument("--rows", action="store_true", help="stdin has the check rows of the other loop"); ap.add_argument("--looked"); ap.add_argument("--drop-ok", dest="drop_ok"); ap.add_argument("--walk-ok", dest="walk_ok"); ap.add_argument("--met")
+ap = argparse.ArgumentParser(); ap.add_argument("map"); ap.add_argument("--do", action="store_true"); ap.add_argument("--rows", action="store_true", help="stdin has the check rows of the other loop"); ap.add_argument("--bots", help="why a bot match that is not OK is no map fault (never accepted for no-route)"); ap.add_argument("--looked"); ap.add_argument("--drop-ok", dest="drop_ok"); ap.add_argument("--walk-ok", dest="walk_ok"); ap.add_argument("--met")
 a = ap.parse_args(); M = a.map; D = os.environ.get("MAPPORT_DATA", "/mnt/nvme/ut4/mapport"); W = D + "/work-mapport"; B = W + "/batch59"
 P = "%s/recovered/%s/paks/%s-Recovered-LinuxNoEditor.pak" % (D, M, M); raw = open(P, "rb").read(); sha = hashlib.sha256(raw).hexdigest(); md5 = hashlib.md5(raw).hexdigest(); del raw
 rec = json.load(open("%s/ready/%s.json" % (W, M))); bad = []; note = []
@@ -43,6 +45,14 @@ if os.path.exists(D + "/verify59-n3/volrisk/specs/%s.json" % M):
     else:
         note.append("walks " + w[-1].split("\n")[0].split()[3])
         if "WALK-CHECK OK" not in w[-1] and not a.walk_ok: bad.append("walks: " + "; ".join(l for l in w[-1].split("\n") if l.startswith(("DIED", "FELL", "WALK-CHECK"))))
+# the bot match of THIS pak
+bm = [(l.split("\t")[13], l.split("\t")[14]) for l in rd(B + "/headless.tsv").splitlines() if l.startswith("%s\t%s\t" % (M, sha)) and l.count("\t") > 13]
+bm += [(("FAIL" if "FAIL" in l else "NOTJUDGED" if "NOTJUDGED" in l else "PASS"), l.split("\t")[-1]) for l in rd("%s/botmatch/%s" % (B, M)).splitlines() if "\t%s\t" % sha in l]
+bm = [x for x in bm if x[0] not in ("NOTJUDGED", "CRASH")]          # a server crash or a cut-short match says nothing about the bots
+if not bm: bad.append("no judged bot match of this pak")
+elif any("no route" in y or "route=no" in y or "nobody moves" in y for x, y in bm): bad.append("bots have no usable navigation: " + bm[-1][1][:160])
+elif not any(x == "PASS" for x, y in bm) and not a.bots: bad.append("bot match %s: %s" % (bm[-1][0], bm[-1][1][:160]))
+else: note.append("bots %s%s" % ("PASS" if any(x == "PASS" for x, y in bm) else bm[-1][0], " (%s)" % a.bots if a.bots else ""))
 # an open condition written down for this map (claims/<Map>/require): --met says how it was met
 req = rd("%s/claims/%s/require" % (B, M)).strip()
 if req and not a.met: bad.append("condition: " + req)
