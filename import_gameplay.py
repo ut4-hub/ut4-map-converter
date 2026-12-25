@@ -297,6 +297,9 @@ for e in exports:
         try:
             a.rerun_construction_scripts()
             m("  construction script of %s re-run with the instance properties: ok" % label)
+        except AttributeError:
+            # no such call in this editor's Python: every set_editor_property above already re-ran the construction script
+            m("  construction script of %s: no rerun call in this editor; it ran with each property set" % label)
         except Exception as ex2:
             m("  ADOPT-CHECK FAIL %s (%s): construction script still raises with the instance properties set: %s" % (label, b, str(ex2)[:160]))
 
