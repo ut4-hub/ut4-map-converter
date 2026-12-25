@@ -21,11 +21,12 @@ vol() {   # vol <name> <export path>
   case ",$o," in *,ro,*) ;; *) say "FAIL volume $n is NOT read-only (o=$o)"; bad=1;; esac
 }
 vol "$RL_VOL_UE" "$RL_NFS_UE"
+[ "$RL_CONTENT_MODE" != nfs ] || vol "$RL_VOL_CONTENT" "$RL_NFS_CONTENT"
 docker image inspect "$RL_IMAGE" >/dev/null 2>&1 || { say "FAIL image $RL_IMAGE is not loaded"; bad=1; }
-for f in "$RL_BASE/ue-stub/Engine/Build/Build.version" "$RL_BASE/ue-stub/Default.uprojectdirs" "$RL_BASE/Content/.rootless-content-complete" \
+for f in "$RL_BASE/ue-stub/Engine/Build/Build.version" "$RL_BASE/ue-stub/Default.uprojectdirs" "$RL_CONTENT_DIR/.rootless-content-complete" \
          "$RL_S/Bin/UnrealLightmass" "$RL_S/Bin/libembree4.so.4" "$RL_S/Bin/libtbb.so.12" "$RL_S/Bin/AgentInterface.dll" \
          "$RL_S/Udp/UdpMessaging.uplugin" "$RL_S/Udp/Binaries/Linux/libUnrealLightmass-UdpMessaging.so" "$RL_S/Int/.rootless-copied" \
-         "$RL_BASE/work-mapport/run_editor.sh" "$RL_BASE/ut4-map-converter/build_from_mapsrc.sh" "$RL_BASE/mapport_host.env" "$RL_BASE/ddc-local/.ut4-ddc"; do
+         "$RL_BASE/work-mapport/run_editor.sh" "$RL_BASE/ut4-map-converter/build_from_mapsrc.sh" "$RL_BASE/$RL_HOSTENV" "$RL_BASE/ddc-local/.ut4-ddc"; do
   [ -e "$f" ] || { say "FAIL $f is not there"; bad=1; }
 done
 for d in ProjSaved EngSaved Int Bin Prog Ddc Udp; do [ -d "$RL_S/$d" ] && [ -w "$RL_S/$d" ] || { say "FAIL $RL_S/$d missing or not writable"; bad=1; }; done
@@ -34,8 +35,10 @@ if [ $bad = 0 ]; then
   out=$(timeout 90 docker run --rm --name "$RL_PREFIX-preflight" --network none $(rl_limits) -u "$(id -u):$(id -g)" \
         --mount "type=volume,src=$RL_VOL_UE,dst=/ue/Engine,volume-subpath=Engine,readonly" \
         --mount "type=volume,src=$RL_VOL_UE,dst=/ue/UnrealTournament,volume-subpath=UnrealTournament,readonly" \
-        --entrypoint sh "$RL_IMAGE" -c 'test -f /ue/Engine/Build/Build.version && test -x /ue/UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd && echo TREE-OK; touch /ue/Engine/.rootless-wtest 2>/dev/null && echo WRITABLE' 2>&1)
+        $([ "$RL_CONTENT_MODE" = nfs ] && echo "-v $RL_VOL_CONTENT:/c:ro") \
+        --entrypoint sh "$RL_IMAGE" -c 'test -f /ue/Engine/Build/Build.version && test -x /ue/UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd && echo TREE-OK; touch /ue/Engine/.rootless-wtest 2>/dev/null && echo WRITABLE; [ ! -d /c ] || { ls /c/RestrictedAssets >/dev/null 2>&1 && echo CONTENT-OK; touch /c/.rootless-wtest 2>/dev/null && echo WRITABLE; }' 2>&1)
   case "$out" in *TREE-OK*) ;; *) say "FAIL engine tree not readable through $RL_VOL_UE: $(echo "$out" | tail -2 | tr '\n' ' ')"; bad=1;; esac
+  [ "$RL_CONTENT_MODE" != nfs ] || case "$out" in *CONTENT-OK*) ;; *) say "FAIL content tree not readable through $RL_VOL_CONTENT"; bad=1;; esac
   case "$out" in *WRITABLE*) say "FAIL engine tree is WRITABLE through $RL_VOL_UE"; bad=1;; esac
 fi
 free_g=$(df -BG --output=avail "$RL_BASE" | tail -1 | tr -dc 0-9)

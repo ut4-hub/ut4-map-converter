@@ -7,6 +7,10 @@
 #   1. writes <base>/GUARD_TRIPPED (reason, time, the log's last 30 lines): preflight then refuses further builds,
 #   2. ends the build driver (process group in state/build.pgid, written by rootless_run_map.sh),
 #   3. stops this worker's containers by exact name (names ending -w<RL_WORKER_ID> or starting <RL_PREFIX>-),
+# GPU bake watch: while <base>/state/watch.log names a log file (rootless_run_map.sh writes it for the bake leg when the
+# bake container gets the host render node), that log silent > RL_GUARD_LOG_SILENT_S (default 900) also trips: a GPU
+# driver hang shows as a live container that stops writing.  Every sample also records GPU memory in use
+# (amdgpu mem_info_vram_used + mem_info_gtt_used from sysfs, MiB; "-" when the driver has no such files).
 # and exits.  It touches nothing else.  Stop it: touch <base>/GUARD_STOP (or kill the pid in state/guard.pid).
 set -u
 RL_BASE="${1:?base dir}"; . "$(dirname "$(readlink -f "$0")")/rootless_lib.sh"
@@ -18,6 +22,11 @@ temp() {  # hottest of k10temp / coretemp / zenpower, whole degrees
   for h in /sys/class/hwmon/hwmon*; do n=$(cat "$h/name" 2>/dev/null); case "$n" in k10temp|coretemp|zenpower|cpu_thermal)
     for t in "$h"/temp*_input; do t=$(cat "$t" 2>/dev/null || echo 0); [ "$t" -gt "$m" ] && m=$t; done;; esac; done
   echo $((m/1000))
+}
+gpumem() {  # MiB in use on the GPU(s): vram+gtt (integrated GPUs take both from system RAM, outside any container cap)
+  local f s=0 n=0
+  for f in /sys/class/drm/card*/device/mem_info_vram_used /sys/class/drm/card*/device/mem_info_gtt_used; do [ -r "$f" ] && { s=$((s + $(cat "$f"))); n=1; }; done
+  [ $n = 1 ] && echo $((s/1048576)) || echo -
 }
 trip() {
   local why="$1" f n i
@@ -43,7 +52,9 @@ while :; do
     [ -n "$hm" ] && [ "$hm" -lt "$ma" ] && ma=$hm; [ -n "$ht" ] && [ "$ht" -gt "$tc" ] && tc=$ht
     [ -n "$hp" ] && awk -v a="$hp" -v b="$psi" 'BEGIN{exit !(a>b)}' && psi=$hp
   fi
-  echo "$(rl_now) memavail=${ma}M psi_full=$psi temp=${tc}C" >> "$RL_STATE/guard.samples"
+  wl=$(cat "$RL_STATE/watch.log" 2>/dev/null || true); wa=-
+  if [ -n "$wl" ] && [ -f "$wl" ]; then wa=$(( $(date +%s) - $(stat -c %Y "$wl") )); [ "$wa" -gt "${RL_GUARD_LOG_SILENT_S:-900}" ] && why="bake log $wl silent for ${wa}s with the render node in use (GPU hang?)"; fi
+  echo "$(rl_now) memavail=${ma}M psi_full=$psi temp=${tc}C gpumem=$(gpumem)M bakelog_age=${wa}" >> "$RL_STATE/guard.samples"
   [ "$ma" -lt "$MINA" ] && why="memavail ${ma}M < ${MINA}M"
   awk -v a="$psi" -v b="$MAXP" 'BEGIN{exit !(a>b)}' && why="memory PSI full avg10 $psi% > $MAXP%"
   [ "$tc" -gt "$MAXT" ] && why="CPU temperature ${tc}C > ${MAXT}C"

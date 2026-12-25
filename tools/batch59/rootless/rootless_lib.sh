@@ -9,6 +9,8 @@ set -a; . "$RL_BASE/rootless_host.env"; set +a
 eval "$_pre"; unset _pre
 : "${RL_PREFIX:?}" "${RL_WORKER_ID:?}" "${RL_IMAGE:?}"
 RL_S="$RL_BASE/ue59-scratch"          # local copies of the engine dirs the editor writes
+RL_CONTENT_MODE="${RL_CONTENT_MODE:-copy}"   # copy = local copy of the content tree; nfs = content read-only over NFS, only RecoveredMaps/ local
+RL_CONTENT_DIR="${RL_CONTENT_DIR:-$RL_BASE/Content}"; RL_HOSTENV="${RL_HOSTENV:-mapport_host.env}"
 RL_STATE="$RL_BASE/state"             # before/after lists, created-object lists, pids
 RL_VOL_UE="$RL_PREFIX-ue59"; RL_VOL_CONTENT="$RL_PREFIX-content"
 # rl_limits: the docker limits every helper container of ours runs under

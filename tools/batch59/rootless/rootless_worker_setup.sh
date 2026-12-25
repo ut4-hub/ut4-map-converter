@@ -7,7 +7,8 @@
 # the editor image when it was not there, and files under <base dir> ONLY:
 #   ue-stub/       top-level files of the engine tree + Engine/Build/Build.version (what host-side scripts read);
 #                  in the containers Engine/ and UnrealTournament/ are the READ-ONLY NFS tree
-#   Content/       local copy of the uncooked content tree (host-side legs scan it and the editor writes it)
+#   Content/       RL_CONTENT_MODE=copy: local copy of the uncooked content tree (host-side legs scan it, the editor
+#                  writes it); RL_CONTENT_MODE=nfs: a names-only view, content read-only over NFS, RecoveredMaps/ local
 #   ue59-scratch/  local copies of the five engine dirs the editor writes (Int Bin Prog Ddc Udp, with the Lightmass
 #                  files from in/uppers/) and the two Saved dirs
 #   ut4-map-converter/, work-mapport/   the clone and the legs exactly as pushed (= the batch host's live set)
@@ -49,10 +50,29 @@ cpvol() {
   docker run --rm --name "$1" --network none $(rl_limits) -u "$(id -u):$(id -g)" \
     -v "$2:/src:ro" -v "$4:/dst" --entrypoint sh "$RL_IMAGE" -c "cd '/src/$3' && tar cf - . | tar xf - -C /dst"
 }
-if [ ! -f "$RL_BASE/Content/.rootless-content-complete" ]; then
+C="$RL_CONTENT_DIR"; content_mounts=""
+if [ "$RL_CONTENT_MODE" = nfs ]; then
+  # Content stays on the NFS source.  $C (what the wrappers bind at /ue/UnrealTournament/Content) is a VIEW: the tree's
+  # top-level files, RecoveredMaps/ as a real local dir (the only place this pipeline's legs save: per-map scratch),
+  # and for every other top-level dir a names-only skeleton (dirs + zero-byte files).  In the containers each of those
+  # dirs is covered by the read-only NFS volume (volume-subpath), so the editor sees the real files; on the host the
+  # skeleton answers the existence checks of host-side legs (recover_list.py, audit_census.py).  No package bytes are copied.
+  if [ ! -f "$C/.rootless-content-complete" ]; then
+    say "content view (names only) ..."; t=$(date +%s); mkdir -p "$C/RecoveredMaps"
+    docker run --rm --name "$RL_PREFIX-copy-content" --network none $(rl_limits) -u "$(id -u):$(id -g)" -v "$RL_VOL_CONTENT:/src:ro" -v "$C:/dst" \
+      --entrypoint sh "$RL_IMAGE" -c 'cd /src && for f in *; do if [ -f "$f" ]; then cat "$f" > "/dst/$f"; fi; done
+        find . -mindepth 1 -path ./RecoveredMaps -prune -o -type d -print0 | (cd /dst && xargs -0 -r mkdir -p)
+        find . -mindepth 2 -path "./RecoveredMaps/*" -prune -o -type f -print0 | (cd /dst && xargs -0 -r touch)
+        for d in */; do d=${d%/}; [ "$d" = RecoveredMaps ] || echo "$d"; done > /dst/.rootless-content-nfs'
+    grep -q '[ ,"]' "$C/.rootless-content-nfs" && { say "FATAL: a top-level content dir name has a space, comma or quote"; exit 3; }
+    date -u +%FT%TZ > "$C/.rootless-content-complete"
+    say "content view: $(wc -l < "$C/.rootless-content-nfs") dirs over NFS, $(find "$C" -type f | wc -l) names, $(du -sh "$C" | cut -f1) in $(( $(date +%s)-t ))s"
+  fi
+  while read -r d; do content_mounts="$content_mounts --mount type=volume,src=$RL_VOL_CONTENT,dst=/ue/UnrealTournament/Content/$d,volume-subpath=$d,readonly"; done < "$C/.rootless-content-nfs"
+elif [ ! -f "$C/.rootless-content-complete" ]; then
   say "copying the content tree (once) ..."; t=$(date +%s)
-  cpvol "$RL_PREFIX-copy-content" "$RL_VOL_CONTENT" . "$RL_BASE/Content"
-  date -u +%FT%TZ > "$RL_BASE/Content/.rootless-content-complete"; say "content tree: $(du -sh "$RL_BASE/Content" | cut -f1) in $(( $(date +%s)-t ))s"
+  cpvol "$RL_PREFIX-copy-content" "$RL_VOL_CONTENT" . "$C"
+  date -u +%FT%TZ > "$C/.rootless-content-complete"; say "content tree: $(du -sh "$C" | cut -f1) in $(( $(date +%s)-t ))s"
 fi
 for x in "Int UnrealTournament/Intermediate" "Bin Engine/Binaries/Linux" "Prog Engine/Programs" "Ddc UnrealTournament/DerivedDataCache" "Udp Engine/Plugins/Messaging/UdpMessaging"; do
   set -- $x
@@ -77,12 +97,12 @@ fi
 # DDC: a LOCAL store at the wrappers' shared-DDC knob (same cache graph and arguments on every leg as on the batch
 # hosts); it starts cold and persists across maps.  Nothing is written to any other host's cache.
 mkdir -p "$RL_BASE/ddc-local"; : > "$RL_BASE/ddc-local/.ut4-ddc"
-cat > "$RL_BASE/mapport_host.env.new" <<ENV
+cat > "$RL_BASE/$RL_HOSTENV.new" <<ENV
 # rootless worker host configuration (UE 5.9), written by rootless_worker_setup.sh $(rl_now): \`. mapport_host.env\`
 # Engine tree: READ-ONLY NFS docker volume $RL_VOL_UE (Engine/ and UnrealTournament/ mounted by sub-path); MAPPORT_UE is a
 # stub with the files host-side scripts read.  Every dir the editor writes is a local dir under ue59-scratch/.
 export MAPPORT_UE=$RL_BASE/ue-stub
-export MAPPORT_CONTENT=$RL_BASE/Content
+export MAPPORT_CONTENT=$C
 export MAPPORT_UEHOME=$RL_BASE/uehome
 export MAPPORT_DATA=$RL_BASE
 export MAPPORT_EDITOR_IMAGE=$RL_IMAGE
@@ -91,12 +111,12 @@ export MAPPORT_WORKER_ID=$RL_WORKER_ID
 export MAPPORT_REBAKE_GPU=${RL_REBAKE_GPU:-none}
 export PATH=$RL_BASE/bin:\$PATH
 export ZLIBNG_PATH=$RL_BASE/work-mapport/libz-ng.so
-export MAPPORT_DOCKER_EXTRA="--cpu-shares ${RL_CPU_SHARES:-256} --mount type=volume,src=$RL_VOL_UE,dst=/ue/Engine,volume-subpath=Engine,readonly --mount type=volume,src=$RL_VOL_UE,dst=/ue/UnrealTournament,volume-subpath=UnrealTournament,readonly -v $S/ProjSaved:/ue/UnrealTournament/Saved -v $S/EngSaved:/ue/Engine/Saved -v $S/Int:/ue/UnrealTournament/Intermediate -v $S/Bin:/ue/Engine/Binaries/Linux -v $S/Prog:/ue/Engine/Programs -v $S/Ddc:/ue/UnrealTournament/DerivedDataCache -v $S/Udp:/ue/Engine/Plugins/Messaging/UdpMessaging"
+export MAPPORT_DOCKER_EXTRA="--cpu-shares ${RL_CPU_SHARES:-256} --mount type=volume,src=$RL_VOL_UE,dst=/ue/Engine,volume-subpath=Engine,readonly --mount type=volume,src=$RL_VOL_UE,dst=/ue/UnrealTournament,volume-subpath=UnrealTournament,readonly -v $S/ProjSaved:/ue/UnrealTournament/Saved -v $S/EngSaved:/ue/Engine/Saved -v $S/Int:/ue/UnrealTournament/Intermediate -v $S/Bin:/ue/Engine/Binaries/Linux -v $S/Prog:/ue/Engine/Programs -v $S/Ddc:/ue/UnrealTournament/DerivedDataCache -v $S/Udp:/ue/Engine/Plugins/Messaging/UdpMessaging$content_mounts"
 export MAPPORT_EDITOR_ARGS="-EnablePlugins=PythonScriptPlugin,EditorScriptingUtilities,GPULightmass"
 export MAPPORT_DDC=$RL_BASE/ddc-local
 export MAPPORT_BASEPAK_LIST=$RL_BASE/work-mapport/basepak-linux.txt
 export MAPPORT_BASEPAK_FLOOR=$RL_BASE/work-mapport/basepak-floor-linux.list
 ENV
-mv "$RL_BASE/mapport_host.env.new" "$RL_BASE/mapport_host.env"
+mv "$RL_BASE/$RL_HOSTENV.new" "$RL_BASE/$RL_HOSTENV"
 say "set-up done; preflight:"
 "$HERE/rootless_preflight.sh" "$RL_BASE" && say "PREFLIGHT OK"

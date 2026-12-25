@@ -13,7 +13,7 @@ mb() { du -sm "$1" 2>/dev/null | cut -f1 || echo 0; }
 n=0; cd_=0; tot=0
 while [ ! -f "$RL_BASE/MEASURE_STOP" ]; do
   if [ $((n % 8)) = 0 ]; then   # the two expensive walks every 8th sample
-    cd_=$(find "$RL_BASE/Content" -type f -newer "$RL_BASE/Content/.rootless-content-complete" -printf '%s\n' 2>/dev/null | awk '{s+=$1}END{print int(s/1048576)}')
+    cd_=$(find "$RL_CONTENT_DIR" -type f -newer "$RL_CONTENT_DIR/.rootless-content-complete" -printf '%s\n' 2>/dev/null | awk '{s+=$1}END{print int(s/1048576)}')
     tot=$(mb "$RL_BASE")
   fi
   c=$(rl_containers | tr '\n' ' '); m=0
