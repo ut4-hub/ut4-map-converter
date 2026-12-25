@@ -1714,6 +1714,36 @@ there are alerts; the current alert lines),
   79 of 138 goal samples are "Get inventory", the carrier is routed in 4. Same verdict as before the repair: the
   duplicate pair was not what kept it from capturing. A 540 s run (`8b3`) and FR-Basilica-v2 after its repair (10:14Z,
   `bas2`) are queued in `verify59/scoring4/gx.log`; results below when written.
+  **TASK 3: FR-D-Day-v3 partial nav - evidence only, no fix (read-only, existing files on node3; 10:10Z).** (1) The
+  nav build's own MapCheck lines (`work-mapport/FR-D-Day-v3_naved.log`): "Navigation relevant Actor couldn't be linked
+  to the navmesh" for ArmorBase_C_1, MinigunAmmoPickup_C_1, WeaponBase_C_11, UTBlitzFlagSpawner_C_1, UTRedFlagBase_0,
+  BP_Teleporter_New_C_0/1, BP_TeamDoor_C_1/2 - the armor + minigun-ammo pickups are the two `floor2` found falling
+  (ArmorBase3, MinigunAmmoPickup_119): the nav gaps and floor2's hole are the SAME places. (2) The source is a BSP map:
+  `FR-D-Day-v3-actors.json` has 445 ModelComponents / 2 Models; within 1500 uu of the off-mesh starts (-668,18017,856)
+  the dump has 1 StaticMeshActor, 6 BlockingVolumes, 5 player starts - the floor there is BSP. The converted map has no
+  BSP (`_bspprobe.txt`: `bsp_components=0`); BSP collision is carried by 8 generated `COLLISION_BSP_0..7` mesh actors
+  (`_qa.txt`). INFERRED (not tested): the BSP floor of the attackers' start area and of "Storage" is missing from those
+  collision meshes (or from the geometry), so Recast has nothing to build on - not a bounds / tile-limit / agent-step
+  matter (`UNavigationSystemV1::Build` 11.25 s, no "bounds are too large" or tile-limit line in the log). (3) The
+  HANDOFF's "no author volume" is WRONG for the source: the dump has 1 NavMeshBoundsVolume; the built map got a DERIVED
+  box (`_navbounds.txt`: half extent 100,200 x 100,200 x 17,511 uu, i.e. some far actor is in the arena box) - the
+  author's volume was not used (why: not looked at). For `floor2`: the hole cause to look for is the BSP -> collision
+  mesh step at the Storage floor AND at the red start platform (y ~ 18,000, z 856); the test of the inference = a floor
+  trace / `nav_probe.py` with `MAPPORT_NAVPROBE_POINTS` at the 12 starts (prints `near=`), or a client drop there.
+  **TASK 6: gates N/A + CTF and the rebake-time objective check.** Proof job DONE 09:42-09:46Z (node3,
+  `takeover/scoring3/objgates.log`, read-only, .umap md5 unchanged in all three): FR-andAction `G1:PASS G2:PASS G3:PASS
+  G4:PASS G5:PASS G6:SOFT G7:PASS G8-10:CNV | OBJECTIVE-CHECK OK spawner=1 delivery=1 from=source`; FR-8-Ball-v02
+  (measured BEFORE its repair) `G1:FAIL G2:FAIL ... | OBJECTIVE-CHECK FAIL map has 2 objective actor(s) at no source
+  position` (correct); DM-Mik14b `G1-3:N/A G6:N/A G7:N/A | OBJECTIVE-CHECK N/A (not Flag Run)`. With scoring3's Face II /
+  FR-CYA runs the gate suite and both check forms are proven as PROBES. *rebake.sh:* the live file (4ae640f, md5
+  efe23e928dad on node3) has NO objective check at all - the Flag Run hunk came with 81b95c1, of which only the two
+  leg files were installed. Install route WITHOUT the unproven hunks of fidelity-v4 (FLOOR-CHECK 65e6406, QA findings
+  847062f, collision step dec4a23, b14041f): side branch **`origin agent/scoring4-rebake-objcheck`, commit 2038862** =
+  4ae640f's rebake.sh + only the two objective hunks (81b95c1's and dcc09ec's; 28 lines added, `bash -n` ok). It runs
+  the Flag Run check with the LIVE leg (the hunk falls back to the name prefix when blitz_objectives.py has no `type`
+  CLI); the CTF branch needs `objective_check.py` + `blitz_objectives.py` @ d21370d beside it. NOT run in a real rebake
+  (only the probe job called the same checks): one rebake of an FR and a CTF map with `rebake.sh` from an own dir is
+  the missing proof - until then it WAITS. Lift import fix fresh-convert branch: not touched.
   SCORING4-END
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
