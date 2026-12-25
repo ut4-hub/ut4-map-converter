@@ -356,6 +356,40 @@ there are alerts; the current alert lines),
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
+- **Floor / ground gaps, successor of the floor agent (worktree `ut4-mc-wt/floor2`, branch `agent/floor2`; opened 06:20Z 2026-12-25; IN PROGRESS - this block is rewritten after each result).**
+  FLOOR2-BEGIN
+  **Host dirs.** node3 `work-mapport/takeover/floor2/` (`stage/` = the unproven landscape leg + wrappers, `fc2/` = floor_check copy
+  + its results `floorcheck.log`, `rb/` = rebake.sh proof, `snap/` = snap-leg check, `t2/` = Task-2 helper copies + impact
+  lists, `src/` = offline tools, `backup/<Map>/` = what a re-convert replaced, `reconv.log` = one line per proof step);
+  node3 client runs `/mnt/nvme/ut4/mapport/verify59-n3/floor2/` (`tools/gv3.sh <run> <Map> <pak> "label:x y z"...` = the
+  gamevol tester's pawn-drop probe with a gate on other `ut4view-`/`ut4ct-` containers, `GV_MEM=24g` for a big map;
+  `digest_<run>.txt`, `overlap_<run>.log`). Nothing of this agent is installed in a live dir.
+  **Commits on origin (none installed):**
+  2fea33b landscape leg (`import_landscape.py`, `landscape_xform.py`, `test_landscape_xform.py` + `.json`,
+  `tools/batch59/landscape_scan.py`); 020f740 dumper fallback constant (source only, dumper not rebuilt); b013e27
+  `xform_chain.py` (Landscape default scale in attach chains; no built map affected); d97f89b build QA as holding findings
+  (`qa_findings.py`, `buildwarn_lines.sh`, `patch_nofloor.py` report-only, `test_qa_findings.py`, `testdata/qa/`); 591051d +
+  b88ca97 `batch59_check.sh` acceptances `claims/<Map>/acceptfloornodes` and `acceptfloor`; fe2a607 snap leg; 847062f
+  rebake.sh prints the QA findings into its status; 3557646 `floor_check.py` (pickups informational, thin probe for nav
+  samples by a wall).
+  **Task 2 install set (rider-free: the three live files equal origin before d97f89b):**
+  `tools/batch59/install_legs.sh <host> d97f89b qa_findings.py buildwarn_lines.sh patch_nofloor.py` on node3 and node2.
+  Effect: every buildwarn written afterwards (worker post-build, `finish_map2.sh`, `reconvert_map.sh`, remote lib) carries
+  `FLOORNODE-CHECK FAIL n of N ...` when the map's last collision QA has floorless author nodes and `HOLEPATCH-CHECK FAIL k
+  ...` when its convert placed hole patches; new converts place none. **Maps this holds at their next build** (read-only run
+  of the helper over both hosts' statuses, 06:45Z: `takeover/floor2/t2/impact_status.tsv`): 32 maps, 12 with a ready record
+  (FR-Aquarium, Ashes01, Blackstone-UC, CastleTest03, Cheops, ChocolateFactory, Chopse, Crescendo, D-Day-v3, Diesel,
+  Emberstorm, FFwip7: 1-23 patches each; Aquarium and D-Day-v3 also 1 floorless node). The acceptance needs the checker
+  (`batch59_check.sh` b88ca97; that file carries other agents' uninstalled commits: read install_legs' RIDES ALONG list).
+  Hole patches: a rebake from lights keeps them (the restore removes lights/fog/PPV only), a re-convert drops them;
+  `MAPPORT_HOLEPATCH=remove` on `patch_nofloor.py` destroys them in place (written, not run in an editor, not wired into
+  rebake.sh: removing an actor needs a bake).
+  **rebake.sh riders (live = 4ae640f):** origin's rebake.sh also carries dec4a23's collision copy step, which runs
+  `force_collision.py` with `MAPPORT_FCOLL_COPY_ONLY=1` whenever `collfix.py` is in the work dir. The LIVE
+  `force_collision.py` does not know that variable (grep count 0 on node3): installed without `force_collision.py` from
+  dec4a23 or later, every rebake's prep step would run the FULL collision leg. Install set for the floor guard therefore:
+  `ue_compat.py floor_check.py force_collision.py rebake.sh` (+ `qa_findings.py` first), in that order.
+  FLOOR2-END
 - **FR-Chopse client memory growth (worktree `chopsemem`; opened 06:15Z 2026-12-25; IN PROGRESS - updated after each finding).**
   CHOPSEMEM-BEGIN
   Defect as reported: bot-match client on FR-Chopse grows to the 12 GB container cap (scoring bullet, "OPEN FINDING").
