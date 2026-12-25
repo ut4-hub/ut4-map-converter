@@ -356,6 +356,38 @@ there are alerts; the current alert lines),
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
+- **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed 053af4e, NOT installed; goes in with the merged
+  rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
+  whose class name contains PlayerStart/Pickup/Weapon/Ammo/Health/Armor/Powerup/FlagBase/FlagSpawner, minus 120
+  (`MAPPORT_KILLZ_MARGIN`), overwriting the `fix_out_of_world.py` value (lowest geometry - 1000). Reason it exists: a pawn
+  that drops through a collision seam must reach the kill plane and respawn instead of wedging under the map. It read
+  neither the source's KillZ nor any volume. **New rule** (`killz_rule.py`, pure Python, `python3 test_killz_rule.py`):
+  (1) the source's own KillZ when the dump's WorldSettings export carries a `KillZ` property (the dump holds only
+  non-default properties; engine default is -1048575, `WorldSettings.cpp:116`, UTWorldSettings does not change it; observed:
+  45 of 59 dumps carry one, lowest -20000, none carries the default); (2) otherwise floor - margin as before, lowered to
+  (lowest bottom of UTWaterVolume / UTPainVolume / PainCausingVolume / PhysicsVolume, from the dump hulls with rotation and
+  from the live volumes) - margin (`MAPPORT_KILLZ_LIQUID_MARGIN`, default = the margin). KillZVolume and UTGameVolume do not
+  move it. `MAPPORT_KILLZ_DRYRUN=1` = report, no save; `MAPPORT_KILLZ_IGNORE_SOURCE=1` = skip (1).
+  **Sizing (offline, `tools/batch59/killz_size.py`, files read 03:05Z; rows = maps with `_killz.txt` AND dump on that host):**
+  recorded KillZ above the bottom of at least one liquid/pain volume: **node3 10 of 27**: FR-AlphainSpain (KillZ 50, bottom
+  -730, new -250 = source), FR-Avast (30, -300, new -420), FR-CanyonWIP4 (-1220, -2000, new -2120), FR-Canyon_MMT (-183,
+  -1186, new -5000 = source), FR-CastleRush (-420, -600, new -720), FR-CelticCavesV14 (1442, -1154, new 600 = source),
+  FR-Ceres (-2820, -4900, new -5020), FR-ChocolateFactory (-625, -877, new -10000 = source), FR-Coastal (-545, -2500, new
+  -2620), FR-D-Day-v3 (430, -2634, new -1000 = source); **node2 6 of 22**: FR-CWLv9d (-552, -8490, new -8050 = source),
+  FR-Decimatus-Beta005W (-1570, -3750, new -10000 = source), FR-DormantCoast (-8, -2377, new -2497), FR-EternalCave-V5
+  (-1810, -17450, new -20000 = source), FR-Forever-Beta003 (130, -300, new -500 = source), FR-citadel (-45, -270, new -1000 =
+  source). In FR-AlphainSpain, FR-CelticCavesV14 (2 volumes), FR-D-Day-v3 and FR-CWLv9d the SOURCE KillZ is itself above a
+  volume bottom: kept, as in the source (the leg prints a NOTE). **Side effect of "source wins":** 27 further maps (node3
+  12, node2 15) have a source KillZ and no affected volume; their KillZ moves DOWN to the source value (e.g. FR-FaceClassic-v04
+  -72 -> -8000, FR-Cliffhanger 4040 -> -201, FR-andAction 178 -> -1000): faithful, but the fall-through net is as deep as the
+  author's. In no map is the source KillZ above the old computed one. Unchanged: FR-Aquarium, Ashes01, BrokenStreet,
+  ChurchAttackA3, Farage. Not sized: maps without `_killz.txt` (mapsrc builds CTF-*/DM-*, maps not yet converted).
+  **To apply:** `install_legs.sh <host> <commit> killz_rule.py auto_killz.py` (module first), then the leg must RUN on each
+  built map (a rebake does not run it; a re-convert does, or the leg alone + closure/cook/pak). **Proof:** offline test on
+  the recorded inputs (FR-Ceres -2820 -> -5020, FR-CastleRush -420 -> -720, FR-Aquarium / FR-BrokenStreet unchanged,
+  FR-Canyon_MMT -> source -5000, FR-DormantCoast -8 -> -2497); editor dry run of FR-Ceres queued at the end of node3
+  `takeover/rerun2.queue` (`takeover/killz/job_killz_dry.sh`, no save): result in `takeover/killz/FR-Ceres_killz_dry.txt`
+  and `timing.txt` (expect `KillZ: -2820.0 -> -5020.0`, `rule=liquid:UTWaterVolume:UTWaterVolume13`, `DRYRUN`).
 - **PROCESS RULE (02:38Z 2026-12-25, coordinator): one worktree per agent, one install path.** Nobody edits the shared Mac
   checkout `ut4-map-converter/` any more (two failed builds came from one agent's uncommitted hunk going out in another's commit).
   Each agent: `git fetch origin; git worktree add /Users/lucaspick/workspace/ut4-mc-wt/<name> -b agent/<name> origin/fidelity-v4`,
