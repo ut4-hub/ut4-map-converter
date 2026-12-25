@@ -1029,6 +1029,15 @@ there are alerts; the current alert lines),
   Stale built data question: no job script in the repo or in node3 `takeover/` / `oracle/cal/` runs step `lights` without
   `bake` (only `oracle/cal/go_reloc.sh` names `lights`, with the full step list; `bv2/job_cave.sh` and the Chill jobs run a
   bake after their faithful run). The risk exists only for a hand-typed `lights,...,cook,pak` without `bake`.
+  *04:50Z FR-Chill_V2 FINAL (job `bv2/job_chill4.sh`, 3,467 s):* Lightmass 2,873 s (before 3,103), pak 282 M md5
+  ef7f5e67 (before 281 M ead0b9a1), nav_complete (178 s build; before nav_incomplete), collision QA unchanged. Client drop
+  test `BV-DROP OK samples=4 held=4 fell=0` (BlockingVolume8_1 top 4600 rests at 4710; published pak fell to 541). Check
+  04:49Z: PASS, 0 missing, 0 unbuilt, dark 0.02/0.00; record pending ONLY for the audit HARD finding (20 blueprint actors of
+  unresolved classes: BP_SiegeBridge_C x11, BP_Bell_C ...: the same 20 `ACTOR-CHECK INFO missing=20` names). Fast hull
+  default switched on in its own commit f64adea (`MAPPORT_HULL_FACES=brute` = old code), NOT installed: tell the
+  coordinator first. Still owed on Chill: the IgnoreOnlyPawn sample (BlockingVolume646 at 875 1175 top 2370 must NOT hold):
+  node2 `verify59/bv2/drop_ign.sh` was started 04:27Z behind the client gate; result line `chill_ignoreonlypawn` in
+  `verify59/bv2/results.txt` (expect `fell=1`; `held=1` would mean a body with the wrong response or a floor under it).
   **Coordinator's order 03:45Z, FIRST for the next agent (A-C below come before (a)-(e); not started by me except the
   survey):** A. rule "every rebuild ends with a real bake after any level change": make `rebake.sh` refuse (FAIL line,
   non-zero) a step list with a level-changing step (`lights`, `volumes`, `prep`, relocation, matfix) and no `bake` before
