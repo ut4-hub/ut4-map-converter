@@ -10,7 +10,7 @@ Reworked 2026-08-05 for the 124-map batch (coordinator decisions):
 STRUCTURAL hard-fail checks ("is this a real, playable reconstruction?"):
   1. package loads and is_cooked == False (uncooked, cookable)
   2. >= 1 PlayerStart / UTTeamPlayerStart
-  3. >= 1 StaticMeshActor labelled COLLISION_ (world shell)
+  3. >= 1 StaticMeshActor labelled COLLISION_ (world shell); a map without any BSP (BSP-NONE in <Map>_bsptex.txt) needs >= 1 StaticMeshActor instead
   4. >= 1 light component AND all light components mobility == MOVABLE
   5. UTRecastNavMesh actor present AND umap >= MAPPORT_NAV_MIN_BYTES
   6. Blitz/FR maps only: UTBlitzFlagSpawner team 0 AND UTBlitzDeliveryPoint team 1
@@ -75,8 +75,12 @@ check("playerstarts", len(starts) >= 1, "count=%d" % len(starts))
 # 3. collision actors (structural)
 coll = [a for a in actors if a.get_class().get_name() == "StaticMeshActor"
         and a.get_actor_label().startswith("COLLISION_")]
-check("collision_actors", len(coll) >= 1,
-      "labels=%s" % [a.get_actor_label() for a in coll])
+# a map without any BSP (FR-Platforms, FR-Serenity_UT4: empty level model, 0 ModelComponents) has no COLLISION_BSP shell by design
+import qa_rules
+NO_BSP = qa_rules.read_no_bsp(os.path.dirname(SF), MAP_NAME)
+n_sm = sum(1 for a in actors if a.get_class().get_name() == "StaticMeshActor")
+check("collision_actors", qa_rules.collision_actors_ok([a.get_actor_label() for a in coll], n_sm, NO_BSP),
+      "labels=%s%s" % ([a.get_actor_label() for a in coll], " no_bsp=%s static_mesh_actors=%d" % (NO_BSP, n_sm) if NO_BSP else ""))
 
 # 4. lights present + all movable (structural)
 light_comps = []

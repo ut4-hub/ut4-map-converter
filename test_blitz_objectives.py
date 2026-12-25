@@ -65,3 +65,16 @@ assert bo.ctf_verdict({"red": 1, "blue": 1}, {"red": 2, "blue": 1}, 3) == (False
 assert bo.ctf_verdict({"red": 1, "blue": 1}, {"red": 1, "blue": 1}, 1)[0] is False
 assert bo.ctf_verdict({"red": 1, "blue": 1}, {"red": 0, "blue": 0}, 0)[0] is False
 print("ok")
+
+# FR-U-Party: the spawner's root has no RelativeLocation and hangs on another actor's component (House_0): world transform from the chain
+def comp(name, props): return {"Type": "SceneComponent", "Name": name, "Outer": "x", "Properties": props}
+ex3 = [comp("HouseMesh", {"RelativeLocation": {"X": 1000, "Y": 2000, "Z": 300}, "RelativeRotation": {"Pitch": 0, "Yaw": 90, "Roll": 0}}),
+       comp("DummyRoot", {"AttachParent": {"ObjectName": "StaticMeshComponent'M:PersistentLevel.House_0.StaticMeshComponent0'", "ObjectPath": "/Game/M.0"}, "RelativeLocation": {"X": 100, "Y": 0, "Z": 10}}),
+       actor("UTRedFlagBase_1", SP, 1)]
+t3 = bo.objectives(ex3)
+assert len(t3["spawner"]) == 1, t3
+l = t3["spawner"][0]["loc"]; assert abs(l[0] - 1000) < 0.01 and abs(l[1] - 2100) < 0.01 and abs(l[2] - 310) < 0.01, l      # +100 along the parent's yaw 90 = +Y
+assert abs(t3["spawner"][0]["rot"][1] - 90) < 0.01
+ex4 = [comp("DummyRoot", {}), actor("UTRedFlagBase_1", SP, 0)]
+assert bo.objectives(ex4)["spawner"] == [], "no transform and no parent: still not usable"
+print("blitz_objectives: attached root ok")

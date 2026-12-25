@@ -18,6 +18,9 @@ they reach claims/<Map>/buildwarn and the map is held.
   LANDSCAPE-CHECK FAIL ...      import_landscape.py's verdict, repeated
   KILLZ-CHECK FAIL ...          auto_killz.py's verdict (<Map>_killz.txt), repeated
   BVHULL-CHECK FAIL ...         rebuild_bv_from_hulls.py's verdict (<Map>_bvh.txt), repeated
+  SUBLEVEL-CHECK FAIL n streaming sublevel(s) ...   the source World streams other levels (LevelStreaming* exports in <Map>-actors.json); the dumper
+      and every leg read the PERSISTENT level only, so what those levels hold (landscape, meshes, BSP: FR-RuinCombat_FlagRun_Demo streams
+      FR-Ruins_Landscape and its whole play area at z 14000-16000 is missing: 302 of 303 deaths were falls) is not in the map.
 Nothing is printed for a map without these status files (a found-source map has no convert legs).
 exit 0 always; the lines are the result.
 """
@@ -31,6 +34,19 @@ def last(path, pat):
                 out = line.strip()
     except OSError:
         return None
+    return out
+
+SUBLEVEL_RE = re.compile(r'"Type": "(LevelStreaming\w*)"(?:(?!"Type":).){0,1500}?"WorldAsset": "([^"]+)"')
+
+def sublevels(path):
+    """[(streaming class, world asset)] of the LevelStreaming* exports in the level dump (text scan: the dump is tens of MB)"""
+    out = []
+    try:
+        with open(path, errors="ignore") as f:
+            for mo in SUBLEVEL_RE.finditer(f.read()):
+                out.append((mo.group(1), mo.group(2)))
+    except OSError:
+        pass
     return out
 
 def findings(W, M):
@@ -107,6 +123,10 @@ def findings(W, M):
     l = last(bv, r"^BVHULL-CHECK") if os.path.exists(bv) else None
     if l and l.startswith("BVHULL-CHECK FAIL"):
         out.append(l[:300])
+    # ---- streaming sublevels: not dumped, not converted
+    sl = sublevels(p("-actors.json"))
+    if sl:
+        out.append("SUBLEVEL-CHECK FAIL %d streaming sublevel(s) of the source are not in the map (only the persistent level is converted): %s" % (len(sl), " ".join(a.rsplit("/", 1)[-1].split(".")[0] for _, a in sl[:3])))
     return [s.replace(";", ",") for s in out]      # ';' separates findings in claims/<Map>/buildwarn
 
 if __name__ == "__main__":
