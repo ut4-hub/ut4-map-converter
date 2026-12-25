@@ -14,16 +14,20 @@ Query per point: the game's own movement query, a sweep of UTCharacter's capsule
 down against SIMPLE collision with the "Pawn" profile, from the point to the world's KillZ.  A line trace on the
 Visibility channel or against complex collision sees meshes the pawn falls through; it is printed next to the sweep
 for the failing points (columns line_complex_z / line_simple_z), never used for the verdict.
+The collision scene exists only after the asset-compile flush below ("collision scene ..." lines in the status).
 Verdict per point (drop = pawn centre at the point - pawn centre where the sweep lands):
   OK    lands, drop <= SAFE.  SAFE = MaxSafeFallSpeed^2 / (2 g) = 2400^2 / (2 * 2154) = 1337 uu: UTCharacter takes
         fall damage only above 2400 uu/s (UTCharacter.cpp TakeFallingDamage), DefaultGravityZ -2154.
   DEEP  lands, drop > SAFE (the pawn arrives hurt: nobody authors a start or a walkable point that high)
-  FALL  nothing above KillZ, or the pawn passes / lands in a KillZVolume or a pain volume with >= 100 damage/s
+  FALL  nothing above KillZ, or the pawn's physics volume at the point, on the way down or where it lands is a
+        KillZVolume or a pain volume with >= 100 damage/s (volume bodies queried by overlap, highest Priority wins)
+  HIGH  (OBJ only) the objective is more than 300 uu above the ground the pawn lands on: it hangs over a pit
+  TIE   (reported, does not fail) such a volume shares the top priority with a harmless one at that spot
   HOLE  (NAV only, reported, does not fail) the nav surface has no pawn floor within 120 uu but the pawn lands safely
         lower down: a walkable surface without simple collision over other ground
 Status (MAPPORT_STATUS), last verdict line:
   FLOOR-CHECK OK points=N (start=a obj=b pickup=c nav=d) hole=h ...
-  FLOOR-CHECK FAIL fall=a deep=b of N: KIND:label(x,y,z) ... (first 8)      -> holds the map (buildwarn_lines.sh)
+  FLOOR-CHECK FAIL fall=a deep=b high=c of N [kind:count ...]: KIND:label(x,y,z) ... (first 8)      -> holds the map (buildwarn_lines.sh)
   FLOOR-CHECK NA <why>                                                        (no map, no points)
 Every point goes to MAPPORT_FLOOR_TSV (default <status dir>/<Map>_floorcheck.tsv).
 env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_FLOOR_TSV, MAPPORT_FLOOR_POINTS="label:x,y,z;..." (extra points, kind
@@ -44,6 +48,7 @@ TSV = os.environ.get("MAPPORT_FLOOR_TSV") or os.path.join(os.path.dirname(SF), M
 R, HH = 40.0, 108.0                      # UTCharacter.cpp: InitCapsuleSize(40, 108)
 MAX_SAFE_SPEED, GRAVITY = 2400.0, 2154.0  # UTCharacter.cpp MaxSafeFallSpeed; DefaultEngine.ini DefaultGravityZ
 HOLE_DZ = 120.0
+OBJ_HIGH = 320.0   # objective actor more than 300 uu above the ground a pawn lands on (FR-Aycombohon: 521 over the pit)
 STEP = float(os.environ.get("MAPPORT_FLOOR_STEP", "200"))
 NAVMAX = int(os.environ.get("MAPPORT_FLOOR_NAVMAX", "4000"))
 DO_NAV = os.environ.get("MAPPORT_FLOOR_NAV", "1") != "0"
@@ -61,6 +66,32 @@ def prop(o, name, default=None):
 world = ue.load_map(PKG) if PKG else None
 if world is None:
     m("FLOOR-CHECK NA map %s did not load" % PKG); m("done"); raise SystemExit
+def scene_census(tag):
+    # how much of the level has a physics body: a line straight down through every actor's bounds centre, complex collision
+    acts = ue.actors().get_all_level_actors(); n = hit = 0
+    for a in acts:
+        if a.get_class().get_name() != "StaticMeshActor": continue
+        o, e = a.get_actor_bounds(True)
+        if e.x < 1.0 and e.y < 1.0: continue
+        n += 1
+        h = unreal.SystemLibrary.line_trace_single(world, unreal.Vector(o.x, o.y, o.z + e.z + 50.0), unreal.Vector(o.x, o.y, o.z - e.z - 50.0),
+                                                   unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, True, [], unreal.DrawDebugTrace.NONE, False)
+        if h: hit += 1
+        if n >= 400: break
+    m("collision scene %s: %d of %d colliding StaticMeshActors answer a complex line trace through their bounds" % (tag, hit, n))
+    return hit, n
+# A pythonscript commandlet never ticks, so asset compilation started by the map load is never finished on the game thread
+# and the level's StaticMeshComponents have NO physics body: every trace and sweep returns nothing (FR-BrokenStreet: 0 of
+# 400 actors answered; only construction-script components did).  A second load does not help.  Flushing the compile
+# queue does (396 of 400).  Without the flush this check would call every point FALL.
+h0, n0 = scene_census("after load")
+try:
+    unreal.AutomationLibrary.finish_loading_before_screenshot()
+except Exception as ex:
+    m("finish_loading_before_screenshot: %r" % (ex,))
+h1, n1 = scene_census("after the compile flush")
+if n1 and h1 < 0.5 * n1:
+    m("FLOOR-CHECK NA the collision scene is not built in this editor run (%d of %d actors answer a trace): no verdict" % (h1, n1)); m("done"); raise SystemExit
 acts = ue.actors().get_all_level_actors()
 ws = world.get_world_settings()
 killz = prop(ws, "kill_z", -1.0e6)
@@ -72,7 +103,7 @@ SAFE = MAX_SAFE_SPEED * MAX_SAFE_SPEED / (2.0 * g)
 
 # ---- probe points and lethal volumes ---------------------------------------------------------------------------
 PICK = ("Pickup", "WeaponBase", "ArmorBase", "PowerupBase", "Health_", "SupplyChest", "JumpPad", "RallyPoint", "WeaponLocker")
-pts, lethal, navvols = [], [], []   # pts: [kind, label, x, y, zc (pawn centre), actor]
+pts, lethal, navvols, physvols = [], [], [], []   # pts: [kind, label, x, y, zc (pawn centre), actor]
 flagbases = []
 for a in acts:
     cn = a.get_class().get_name()
@@ -88,12 +119,15 @@ for a in acts:
         pts.append(["PICKUP", a.get_actor_label(), l.x, l.y, l.z + HH + 20.0, a])
     if "NavMeshBoundsVolume" in cn:
         navvols.append(a.get_actor_bounds(False))
-    dps = None
-    if "KillZVolume" in cn: dps = 1.0e9
-    elif "Volume" in cn and prop(a, "pain_causing", False): dps = float(prop(a, "damage_per_sec", 0.0) or 0.0)
-    if dps is not None and dps >= 100.0:
+    if isinstance(a, unreal.PhysicsVolume):
+        dps = 0.0
+        if "KillZVolume" in cn: dps = 1.0e9
+        elif prop(a, "pain_causing", False): dps = float(prop(a, "damage_per_sec", 0.0) or 0.0)
         o, e = a.get_actor_bounds(False)
-        lethal.append((a.get_actor_label(), o.x - e.x, o.x + e.x, o.y - e.y, o.y + e.y, o.z - e.z, o.z + e.z))
+        v = {"a": a, "label": a.get_actor_label(), "prio": int(prop(a, "priority", 0) or 0), "lethal": dps >= 100.0,
+             "box": (o.x - e.x, o.x + e.x, o.y - e.y, o.y + e.y, o.z - e.z, o.z + e.z)}
+        physvols.append(v)
+        if v["lethal"]: lethal.append(v)
 if not any("Blitz" in p[5].get_class().get_name() for p in pts if p[0] == "OBJ"):
     pts += flagbases; flagbases = []
 for t in os.environ.get("MAPPORT_FLOOR_POINTS", "").split(";"):
@@ -118,7 +152,7 @@ def nav_points():
         navinfo = "no bounds"; return []
     lo[2] = max(lo[2], killz)
     step, zstep = STEP, 200.0
-    while ((hi[0] - lo[0]) / step + 1) * ((hi[1] - lo[1]) / step + 1) * ((hi[2] - lo[2]) / zstep + 1) > 600000: step *= 1.25
+    while ((hi[0] - lo[0]) / step + 1) * ((hi[1] - lo[1]) / step + 1) * ((hi[2] - lo[2]) / zstep + 1) > 3000000: step *= 1.25
     ext = unreal.Vector(step * 0.5, step * 0.5, zstep * 0.5)
     seen, out, x = set(), [], lo[0]
     while x <= hi[0]:
@@ -188,10 +222,43 @@ def what(t):
             else: mesh = c.get_class().get_name()
     except Exception: pass
     return al, cl, mesh, coll
+# The pawn's physics volume, as USceneComponent::UpdatePhysicsVolume picks it: of the volumes whose BODY contains the
+# capsule centre the one with the highest Priority; a KillZVolume kills on entry.  A volume without a body (the T3D
+# import drops volume bodies) is not found here either, as in the game.  Equal priorities: the engine takes whichever
+# the overlap query returns first, so a lethal volume tied with a harmless one is reported as TIE, not as a verdict.
+OT = [unreal.ObjectTypeQuery.OBJECT_TYPE_QUERY1, unreal.ObjectTypeQuery.OBJECT_TYPE_QUERY2]
+def volume_at(x, y, z):
+    cand = [v for v in physvols if v["box"][0] <= x <= v["box"][1] and v["box"][2] <= y <= v["box"][3] and v["box"][4] <= z <= v["box"][5]]
+    if not cand: return None, False
+    try: got = unreal.SystemLibrary.sphere_overlap_actors(world, unreal.Vector(x, y, z), 1.0, OT, unreal.PhysicsVolume, []) or []
+    except Exception: got = []
+    names = set(g.get_path_name() for g in got)
+    inside = [v for v in cand if v["a"].get_path_name() in names]
+    if not inside: return None, False
+    top = max(v["prio"] for v in inside); best = [v for v in inside if v["prio"] == top]
+    leth = [v for v in best if v["lethal"]]
+    if not leth: return None, False
+    return leth[0]["label"] + ("" if len(leth) == len(best) else " tied with " + ",".join(v["label"] for v in best if not v["lethal"])), len(leth) != len(best)
 def killed(x, y, ztop, zbot):
-    for lab, x0, x1, y0, y1, z0, z1 in lethal:
-        if x0 <= x <= x1 and y0 <= y <= y1 and zbot <= z1 and ztop >= z0 and not (z0 <= ztop <= z1): return lab
-    return None
+    # (volume, tie) for the pawn centre at the point, where it lands, and inside every lethal volume it passes on the way
+    zs = [ztop, zbot]
+    for v in lethal:
+        b = v["box"]
+        if b[0] <= x <= b[1] and b[2] <= y <= b[3] and b[4] <= ztop and b[5] >= zbot:
+            lo, hi = max(b[4], zbot), min(b[5], ztop); zs += [lo + 1.0, (lo + hi) * 0.5, hi - 1.0]
+    tie = None
+    for z in zs:
+        k, t = volume_at(x, y, z)
+        if k and not t: return k + " at z %.0f" % z, False
+        if k and tie is None: tie = k + " at z %.0f" % z
+    return tie, tie is not None
+nobody = []
+for v in physvols:
+    b = v["box"]; c = ((b[0] + b[1]) * 0.5, (b[2] + b[3]) * 0.5, (b[4] + b[5]) * 0.5)
+    try: got = unreal.SystemLibrary.sphere_overlap_actors(world, unreal.Vector(*c), 1.0, OT, unreal.PhysicsVolume, []) or []
+    except Exception: got = []
+    if v["a"].get_path_name() not in set(g.get_path_name() for g in got): nobody.append(v["label"])
+m("physics volumes=%d lethal=%s not found by an overlap at their own centre (no body, or a hollow shape)=%s" % (len(physvols), [v["label"] for v in lethal], nobody))
 
 rows, cnt, bad = [], {}, []
 for kind, lab, x, y, zc, actor in pts:
@@ -205,13 +272,19 @@ for kind, lab, x, y, zc, actor in pts:
             if not (t and t[1]): break     # t[1] = initial overlap (the capsule starts inside something)
         if t and t[1]:
             verdict, drop, fz = "OK", 0.0, zc - HH; note = "embedded (capsule starts in geometry up to +150)"
+            k, tie = killed(x, y, zc, zc)
+            if k: verdict = "TIE" if tie else "FALL"; note = "kill volume %s; %s" % (k, note)
         elif not t:
             verdict, drop, fz = "FALL", "", ""; note = "nothing above KillZ %.0f" % killz
+            k, tie = killed(x, y, zc, killz)
+            if k: note += "; kill volume %s" % k
         else:
             land = t[4].z; drop = max(0.0, zc - land); fz = t[5].z
-            k = killed(x, y, zc, land)
-            if k: verdict = "FALL"; note = "lethal volume %s" % k
+            k, tie = killed(x, y, zc, land)
+            if k and not tie: verdict = "FALL"; note = "kill volume %s" % k
             elif drop > SAFE: verdict = "DEEP"
+            elif kind == "OBJ" and drop > OBJ_HIGH: verdict = "HIGH"; note = "objective %.0f uu above the ground under it" % (drop - 20.0)
+            elif k: verdict = "TIE"; note = "kill volume %s" % k
             elif kind == "NAV" and drop > HOLE_DZ: verdict = "HOLE"
             else: verdict = "OK"
             if z0 != zc: note = "swept from +%.0f" % (z0 - zc)
@@ -220,9 +293,9 @@ for kind, lab, x, y, zc, actor in pts:
     if verdict != "OK":
         lc = line(x, y, zc, killz - 10.0, True, ign); ls = line(x, y, zc, killz - 10.0, False, ign)
     cnt[(kind, verdict)] = cnt.get((kind, verdict), 0) + 1
-    fails = verdict in ("FALL", "DEEP") and (kind != "PICKUP" or PICKUP_FAIL)
-    if fails: bad.append("%s:%s(%.0f,%.0f,%.0f)%s" % (kind, lab, x, y, zc, "" if verdict == "FALL" else "deep%.0f" % drop))
-    rows.append((kind, lab, "%.0f" % x, "%.0f" % y, "%.0f" % zc, verdict + ("" if fails or verdict in ("OK", "HOLE") else "(info)"),
+    fails = verdict in ("FALL", "DEEP", "HIGH") and (kind != "PICKUP" or PICKUP_FAIL)
+    if fails: bad.append("%s:%s(%.0f,%.0f,%.0f)%s" % (kind, lab, x, y, zc, "" if verdict == "FALL" else "%s%.0f" % (verdict.lower(), drop)))
+    rows.append((kind, lab, "%.0f" % x, "%.0f" % y, "%.0f" % zc, verdict + ("" if fails or verdict in ("OK", "HOLE", "TIE") else "(info)"),
                  ("%.0f" % drop) if drop != "" else "", ("%.0f" % fz) if fz != "" else "", al, cl, mesh, coll, lc, ls, note))
 with open(TSV, "w") as f:
     f.write("kind\tlabel\tx\ty\tz_pawn_centre\tverdict\tdrop\tfloor_z\thit_actor\thit_class\thit_mesh\thit_collision\tline_complex_z\tline_simple_z\tnote\n")
@@ -231,12 +304,12 @@ with open(TSV, "w") as f:
 def n(kind=None, verdict=None):
     return sum(v for (k, vd), v in cnt.items() if (kind is None or k == kind) and (verdict is None or vd == verdict))
 kinds = " ".join("%s=%d" % (k.lower(), n(k)) for k in ("START", "OBJ", "PICKUP", "NAV", "EXTRA") if n(k))
-tail = "(%s) hole=%d nav: %s safe_drop=%.0f killz=%.0f %.0fs" % (kinds, n(None, "HOLE"), navinfo, SAFE, killz, time.time() - T0)
+tail = "(%s) tie=%d hole=%d nav: %s safe_drop=%.0f killz=%.0f %.0fs" % (kinds, n(None, "TIE"), n(None, "HOLE"), navinfo, SAFE, killz, time.time() - T0)
 if not pts:
     m("FLOOR-CHECK NA no probe points " + tail)
 elif bad:
-    per = " ".join("%s:%d" % (k.lower(), n(k, "FALL") + n(k, "DEEP")) for k in ("START", "OBJ", "PICKUP", "NAV", "EXTRA") if n(k, "FALL") + n(k, "DEEP"))
-    m("FLOOR-CHECK FAIL fall=%d deep=%d of %d [%s]: %s%s %s" % (n(None, "FALL"), n(None, "DEEP"), len(pts), per, " ".join(bad[:8]), " ..." if len(bad) > 8 else "", tail))
+    per = " ".join("%s:%d" % (k.lower(), n(k, "FALL") + n(k, "DEEP") + n(k, "HIGH")) for k in ("START", "OBJ", "PICKUP", "NAV", "EXTRA") if n(k, "FALL") + n(k, "DEEP") + n(k, "HIGH"))
+    m("FLOOR-CHECK FAIL fall=%d deep=%d high=%d of %d [%s]: %s%s %s" % (n(None, "FALL"), n(None, "DEEP"), n(None, "HIGH"), len(pts), per, " ".join(bad[:8]), " ..." if len(bad) > 8 else "", tail))
 else:
     m("FLOOR-CHECK OK points=%d %s" % (len(pts), tail))
 m("done")
