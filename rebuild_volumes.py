@@ -120,7 +120,6 @@ def _cur(a, key):
         try: return pn, ({"ObjectName": "Class'%s'" % v.get_name()} if hasattr(v, "get_name") else str(v))
         except Exception: return pn, str(v)
     return None, None
-NOCLASS = []      # DamageType classes that live only in the author's pak (death message / gib, not the damage itself): named, not a failure
 def _set(a, pn, key, w, cur):
     try:
         if isinstance(w, bool) or isinstance(w, (int, float)):
@@ -129,7 +128,7 @@ def _set(a, pn, key, w, cur):
             cp = vp.class_path(w); cls = None
             if not cp.startswith("/Game/") or unreal.EditorAssetLibrary.does_asset_exist(cp.split(".")[0]): cls = unreal.load_class(None, cp)
             if cls is None:
-                if key == "DamageType": NOCLASS.append("%s.%s %s" % (a.get_actor_label(), key, cp))
+                if key == "DamageType": vp.NOCLASS.append("%s.%s %s" % (a.get_actor_label(), key, cp))
                 return False
             a.set_editor_property(pn, cls); return True
         if isinstance(w, dict) and "X" in w:
@@ -164,7 +163,7 @@ def props_pass(dump_entries, actors_, set_values):
         stats["before"] += len(diff)
         for k, w, g in diff:
             if set_values and _set(a, pns[k], k, w, g): stats["set"] += 1
-            if any(x.startswith("%s.%s " % (lab, k)) for x in NOCLASS): continue
+            if any(x.startswith("%s.%s " % (lab, k)) for x in vp.NOCLASS): continue
             if set_values:
                 pn2, v2 = _cur(a, k)
                 if vp.compare({k: w}, {k: v2})[0]: still.append("%s.%s want %s have %s" % (lab, k, vp.norm(w), vp.norm(v2)))
@@ -188,7 +187,7 @@ if _ent:
     m(vp.verdict(len(vols), _st["with"], _st["props"], _st["before"], _st["set"], _still, _un, _st["missing"]))
     for s_ in _still[:20]: m("  VOLUME-PROP-DIFF " + s_)
     for s_ in _un[:10]: m("  VOLUME-PROP-UNREADABLE " + s_)
-    for s_ in sorted(set(NOCLASS))[:10]: m("  VOLUME-PROP-NOCLASS %s (only in the author's pak: the class default stays, damage unchanged)" % s_)
+    for s_ in sorted(set(vp.NOCLASS))[:10]: m("  VOLUME-PROP-vp.NOCLASS %s (only in the author's pak: the class default stays, damage unchanged)" % s_)
 
 final = res.get("after_reload", res["before"])
 verdict = "INFO" if not smp else ("OK" if final == len(smp) else "FAIL")

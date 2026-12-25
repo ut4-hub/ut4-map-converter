@@ -70,6 +70,7 @@ def class_path(w):
     op = re.sub(r"^/?Engine/Content/", "/Engine/", op)
     return "%s.%s" % (op, norm(w))
 
+NOCLASS = []      # filled by rebuild_volumes.py: DamageType classes that live only in the author's pak (death message / gib, not the damage)
 CRITICAL = ("DamagePerSec", "bEntryPain", "TeamIndex", "bIsTeamSafeVolume")     # unreadable on a volume that has them in the dump = FAIL
 
 def verdict(volumes, with_want, props, differ_before, set_ok, still, unreadable, missing=()):
