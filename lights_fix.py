@@ -142,6 +142,17 @@ def sset(obj, prop, val):
         m("  set %s failed on %s: %r" % (prop, obj.get_name(), ex))
         return False
 
+def sset_radius(c, p):
+    # An authored radius of 0 is a light the mapper switched off (it lights nothing in 4.15).  `or DEF_ATTEN` lit it with
+    # the default radius, and radius 0 itself is NaN power in Lightmass (see rebake_prep.py): disable it instead.
+    r = p.get("AttenuationRadius")
+    r = DEF_ATTEN if r is None else float(r)
+    if r > 0.0:
+        sset(c, "attenuation_radius", r)
+    else:
+        sset(c, "affects_world", False)
+        m("  light with authored radius %s disabled: %s" % (r, c.get_path_name().rsplit(":", 1)[-1]))
+
 fixed = 0
 for a in actors:
     if a.get_class().get_name().endswith("_C"):
@@ -179,7 +190,7 @@ for a in actors:
         sset(c, "use_inverse_squared_falloff", invsq)
         sset(c, "light_falloff_exponent", float(src.get("LightFalloffExponent") or FALLOFF_EXP))
         sset(c, "intensity", intensity)
-        sset(c, "attenuation_radius", float(src.get("AttenuationRadius") or DEF_ATTEN))
+        sset_radius(c, src)
         apply_light_fidelity(c, src)
     fixed += 1
 m("point lights fixed=%d" % fixed)
@@ -211,7 +222,7 @@ for name, p in sorted(dump_spots.items()):
          False if CLASSIC else bool(p.get("bUseInverseSquaredFalloff", True)))
     sset(c, "light_falloff_exponent", float(p.get("LightFalloffExponent", 8.0)))
     sset(c, "intensity", float(p.get("Intensity", DEF_INTENSITY)))
-    sset(c, "attenuation_radius", float(p.get("AttenuationRadius", DEF_ATTEN)))
+    sset_radius(c, p)
     sset(c, "inner_cone_angle", float(p.get("InnerConeAngle", 0.0)))
     sset(c, "outer_cone_angle", float(p.get("OuterConeAngle", 44.0)))
     apply_light_fidelity(c, p)

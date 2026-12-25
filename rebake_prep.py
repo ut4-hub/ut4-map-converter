@@ -57,6 +57,31 @@ for a in actors:
         except Exception:
             pass
 if unclone: m("components pointed back from _N clones to their source mesh: %d" % unclone)
+
+# ---- lights whose power Lightmass cannot compute.  FPointLight::Power() of an inverse-squared light with attenuation
+# radius 0 is I / 0 * 0 = NaN.  One such light makes the whole light CDF NaN, every indirect photon gets a NaN colour,
+# FLinearColor::ToRGBE asserts ("narrowing conversion, In = -2147483519"), and the crashed UnrealLightmass never exits:
+# the editor waits for it for hours (FR-MeltDown family, six stock TeamDeco lights the mapper switched off with radius 0).
+# A light with radius 0 lights nothing, so bAffectsWorld=False ("same effect as deleting the light") changes no pixel.
+_dead, _bad = 0, []
+for a in actors:
+    for c in a.get_components_by_class(unreal.LightComponent):
+        vals = {}
+        for k in ("intensity", "indirect_lighting_intensity", "attenuation_radius"):
+            try: vals[k] = float(c.get_editor_property(k))
+            except Exception: pass          # directional lights have no radius
+        reason = [k for k, v in vals.items() if not math.isfinite(v)]
+        if vals.get("attenuation_radius", 1.0) <= 0.0: reason.append("radius<=0")
+        if not reason: continue
+        try:
+            if c.get_editor_property("affects_world"):
+                c.set_editor_property("affects_world", False)
+                _dead += 1
+            if c.get_editor_property("affects_world"): _bad.append(a.get_actor_label())
+        except Exception as ex:
+            _bad.append("%s %r" % (a.get_actor_label(), ex))
+        m("light disabled for the bake (%s): %s.%s" % (",".join(reason), a.get_actor_label(), c.get_name()))
+m("LIGHT-CHECK %s disabled=%d%s" % ("FAIL" if _bad else "OK", _dead, (" still enabled: " + ", ".join(_bad[:8])) if _bad else ""))
 seen, fixed, kept, hidden, nouv, zeron, ownpath = set(), 0, 0, 0, 0, 0, 0
 skipped_tree = 0
 REPLACED = {}   # old mesh path -> rebuilt mesh (see ue.clone_with_normals)
