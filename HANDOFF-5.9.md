@@ -518,6 +518,24 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
   them. Watch each new `MATFIX-USAGE` line: there must be no `WorldGridMaterial` copy any more (path check c838fd8; the
   one made on FR-ChurchAttackA3 predates it), and check FR-ChurchAttackA3's client result (9 copies, 190 repoints, 156 of
   them M_BeretGold on bell meshes) when worker 2 finishes it.
+- **01:50Z (12-25): ready 42, pending 7 (Canyon_MMT, CaveAssault, Cliffhanger, CYA, Decimatus-Beta005W, DormantCoast,
+  Blackstone test), failed 1 (Blackstone-stock test).** Agents at work (all report to the operator; if they are gone,
+  their HANDOFF entries below/above say where each stood):
+  - **Tree repair** (fresh agent): the author-UV leg damaged 88 shared tree meshes (48 node3, 40 node2); it backs them
+    up, restores them from node3's snapshot `/mnt/nvme/ut4/mapport/stock-content/` by rename, re-probes, writes "restore
+    verified" here, rebakes 15 maps on their build hosts' rerun slots (ready first), and installs a tree-hash guard.
+  - **Ownership fix** (audit agent): its legs must copy a tree asset to `/Game/RecoveredMaps/MatFix/<Map>/` and repoint
+    instead of editing the tree in place; three node2 tree meshes were slot-edited in place (SM_FlamingTorch,
+    SM_VentGenerator, linkprimary) and are restored with the 88.
+  - **Real-parent material instances** (third agent): reported proven on FR-D-Day-v3, default on, installed on both hosts;
+    final report pending. Then: material upgrade + rebake of built maps (after the tree repair's rebakes, to avoid double work).
+- **FR-Chill_V2 (ready; 5 h 16 min build): the blocking-volume leg is the cost.** `rebuild_bv_from_hulls.py` took 7805 s
+  and produced a collision mesh of 1,792,242 triangles from 913 volumes / 1129 hulls / 68556 faces (FR-Ceres: 84 volumes,
+  13,718 triangles); about 100 min passed before its first status line (reading the hulls). Lightmass 3102 s, snap 1865 s,
+  nav 1800 s = timeout (NAV INCOMPLETE on this map), faithful 1568 s all carry that mesh. To do: profile the hull-reading
+  phase; question whether many-sided hull faces need fan triangulation into one giant mesh (coordinator: consider merging
+  hulls or skipping volumes that duplicate BSP/mesh collision; measure first). One map so far.
+- **acceptwarn `dimshots:`** line accepts "mostly black" on named viewpoints only (FR-ChurchAttackA3: start_blue; ready).
 - **22:40Z, next in order (coordinator):** (1) the real-parent instance test finishes on FR-ChurchAttackA3 (sub-agent,
   rerun slot); (2) then trace the ZERO-NORMAL meshes: FR-ChurchAttackA3 `PREP-CHECK FAIL zero_normal_meshes=3` (since its
   first build; holds the map, a lighting-class finding; the dim blue-start WARN is accepted) and FR-Canyon_MMT's
