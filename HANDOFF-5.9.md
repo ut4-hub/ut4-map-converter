@@ -1362,6 +1362,40 @@ there are alerts; the current alert lines),
   *My mistake, 08:12Z:* I copied a new `batch59_score_check.sh` over the one a waiting gate run was executing (bash reads a
   script as it goes): that run died with a shell syntax error (no client had started; FR-8-Ball-v02 re-queued). Scripts in
   `verify59-n3/scoring3/gate/` are replaced by copy-to-temp + `mv` only.
+  **RESULTS 08:10-08:30Z (these supersede the "INFERRED" parts above).**
+  *Objective leg proof, build side DONE (OBSERVED):* `objpass/navpass.tsv` 08:26:25Z `FR-Aquarium REPAIRED 828 s umap
+  8e4dcbf8bef2 -> 7cb6c8fce7c9 pak 4583057716a5 -> 9c9b82245941 NAV-CHECK OK on_nav=12/12 FINISH OK OBJECTIVE-CHECK OK
+  spawner=1 delivery=1 from=source`. Client gate on 9c9b82245941: queued first in my client queue (result: `score/out_aquarium.txt`).
+  FR-CYA (two AUTHORED delivery points), read-only on node2 (`takeover/scoring3/objgates.log`, .umap md5 unchanged): leg
+  check mode `OBJECTIVE-CHECK OK spawner=1 delivery=2 from=source (as authored: ...)`, gates G1 PASS, G2 PASS (2 = source's 2), G3 PASS.
+  *Gates N/A + CTF form, proof on Face II (node2, read-only, md5 unchanged):* `gates: G1:N/A G2:N/A G3:N/A ... C1:PASS C2:PASS |
+  OBJECTIVE-CHECK OK red=1 blue=1 on_nav=2/2`. FR + DM proof (FR-andAction, FR-8-Ball-v02 = duplicate pair, DM-Mik14b) is queued
+  at the end of node3 `rerun2.queue` -> `takeover/scoring3/objgates.log`. Not installed.
+  *Lifts: the predecessor's "Blueprint default travel" is REFUTED (OBSERVED, editor probe `bp_props_probe.py`, node2,
+  `takeover/scoring3/*_bpprobe_before.txt`, and client).* Face II: 7 of 7 source lifts matched at the source position;
+  `Lift Destination` SAME x7, `Lift Mesh` SAME x6 (the 7th has none), `Lift Time` / `Wait at top time` SAME x2; DIFF only
+  the sounds: 32 of 49 values (author's map-local `DoorsMod_General_mlift1end_Cue` / `..loop_Cue` and explicitly cleared
+  start sounds vs the Blueprint's default cues). FR-Cliffhanger: `BPPROPS-CHECK OK source=5 matched=5 props=16 diff=0`;
+  client ride on the published pak (`score/ride_cliffbefore.txt`, human pawn, 08:20-08:25Z): rise 810 at Generic_Lift_530
+  (authored 810: 5230 -> 6040, the pull-check tester's number), 711 at Generic_Lift4_1514 (authored 711), 4640 at
+  Generic_Lift5_1850 (authored 5800 x actor scale 0.8). Who sets them: `faithful_restore.py`'s patch pass ("patched
+  actors=183 props set=142" on Face II) - it matches the unlabelled lift by class + position and writes the dump's
+  properties; import_gameplay's SPAWN-FAIL `continue` does skip them. So the lifts work by a later leg, as the coordinator
+  suspected, but they DO have the author's travel.
+  import_gameplay fix, editor run in repair mode on Face II (08:11Z, `MAPPORT_GAMEPLAY_ONLY=Generic_Lift`): `SPAWN-ADOPT` x7,
+  `spawned Mover2_Lift (Generic_Lift) props=['Lift Destination', 'Lift Mesh']`, 0 failed, `done`; this editor's Python has NO
+  `Actor.rerun_construction_scripts` (each property set re-runs the script). The probe after it still had the 32 sound
+  DIFFs, so the job restored the .umap (md5 58be47afb756 before = after: Face II is untouched, no pak change).
+  LEFT (small, audio only): the map-local SoundCues `DoorsMod_General_mlift1*` are not in node2's content tree (recover leg
+  does not bring them) and a `null` in the dump (author cleared a default sound) is not applied by either leg.
+  NOT proven: the fresh-spawn branch of the adoption (2ce8701: orphan found right after the exception) - only a convert runs it.
+  *Face II "Lost" positions are ON the nav mesh (OBSERVED, `takeover/scoring3/CTF-Face2-UT99_metal-4_navpoints.txt`):* all 5
+  points `on_nav=yes in_bounds=yes` (poly 90-139 uu below the pawn centre = the floor it stands on; one 189 above), all 51
+  pickups on the mesh (dz -27..-40), one bounds volume. So neither nav bounds nor off-mesh spots: the bots stand on the mesh
+  at the foot of the central tower lifts and have no ROUTE from there. Open candidate (not tested): the lift links of the
+  path network at Mover6_Lift / Mover8 (two lift actors 2 uu apart in the source, travel 400 and 952) and Mover7_Lift.
+  *node2 queue was EMPTY at 08:20Z* (the reconverts ended early); FR-Cliffhanger's saved map still probes `NAV-CHECK FAIL
+  on_nav=0/14` there (08:14Z): the 29-map pass has not run.
   SCORING3-END
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
