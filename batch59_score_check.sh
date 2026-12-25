@@ -16,6 +16,8 @@
 #      seconds when set) and counts any that runs
 #      during the match ("overlaps=N" is appended; an overlapped FAIL should be repeated), SCORE_IMAGE (editor image),
 #      SCORE_DOCKER_ARGS (extra docker run options, e.g. "--memory 12g --memory-swap 12g --cpu-shares 256" on a build host).
+#      SCORE_STEP (frames between samples, default 300 = 10 game seconds; a longer match needs a larger step: the command
+#      string must stay as short as that of 240 s / 300 - SCORE_SECS=600 with the default step crashes the client at start-up),
 #      SCORE_XCMDS ("frame:console command,frame:command": extra one-time commands), SCORE_XEACH ("command;command": extra
 #      commands in every sample) - diagnostics only, their output is in stdout.log and does not enter the verdict.
 # Calibration and thresholds: see score_digest.py.  A 240 s match takes 2-4 min of wall time.
@@ -29,11 +31,11 @@ R="score-$M-$(date -u +%m%dT%H%M%S)"; MD="$OUT/$R"; mkdir -p "$MD/saved" "$MD/es
 for f in "$C"/UnrealTournament/Content/Paks/*; do ln "$f" "$MD/paks/" 2>/dev/null || cp "$f" "$MD/paks/"; done
 [ -n "$PAK" ] && { [ -s "$PAK" ] || { echo "SCORE-CHECK NA pak $PAK not found"; exit 4; }; ln "$PAK" "$MD/paks/" 2>/dev/null || cp "$PAK" "$MD/paks/"; }
 chmod -R a+rwX "$MD"
-FR=$((SECS*30)); X="r100:ViewNextPlayer,290:getall UTGameObjective bHidden,291:getall UTFlagRunGameState DeliveryPoint,292:getall UTFlagRunGameState FlagSpawner"; f=300
+FR=$((SECS*30)); X="r100:ViewNextPlayer,290:getall UTGameObjective bHidden,291:getall UTFlagRunGameState DeliveryPoint,292:getall UTFlagRunGameState FlagSpawner"; f=300; STEP=${SCORE_STEP:-300}
 while [ $f -lt $FR ]; do
   X="$X,$f:getall UTGameState MatchState,$((f+1)):getall UTFlagRunGameState CTFRound,$((f+2)):getall UTTeamInfo Score,$((f+3)):getall UTCarriedObject ObjectState,$((f+4)):getall UTCarriedObject HoldingPawn,$((f+5)):getall UTPlayerState FlagCaptures,$((f+6)):getall UTBot Pawn,$((f+7)):getall UTBot GoalString,$((f+8)):getall UTPlayerState Kills,$((f+9)):getall CapsuleComponent RelativeLocation"
   [ -n "${SCORE_XEACH:-}" ] && { k=20; IFS=";"; for c in $SCORE_XEACH; do X="$X,$((f+k)):$c"; k=$((k+1)); done; unset IFS; }
-  f=$((f+300)); done
+  f=$((f+STEP)); done
 [ -n "${SCORE_XCMDS:-}" ] && X="$X,$SCORE_XCMDS"
 others() { docker ps --format "{{.Names}}" | grep -E "^ut4(view|ct)-" | grep -v "^ut4view-$R\$"; }
 # wait for a free GPU, at most SCORE_GATE_WAIT_S seconds when that is set (a check loop must not stall behind testers' runs)
