@@ -23,8 +23,16 @@ say() { echo "$*" | tee -a "$L"; }
 [ ! -x "$D/mapport_mounts.sh" ] || "$D/mapport_mounts.sh" >> "$L" 2>&1 || { say "FINISH FAILED $M: mount preflight failed"; exit 3; }
 MAPPORT_REBAKE_NAV="${FINISH_NAV:-0}" MAPPORT_REBAKE_STEPS="$STEPS" nice -n 10 bash "$MAPPORT_WORK/rebake.sh" "$M" Linux >> "$L" 2>&1; rc=$?
 P="$MAPPORT_RECOVERED/$M/paks/$M-Recovered-LinuxNoEditor.pak"
+# a build that was stopped in its bake never reached build_from_mapsrc.sh's last step, the viewpoints: make them now
+# (MeltDown family: rebake rc=0, then "FINISH FAILED rc=0" and nothing handed over)
+VP="$MAPPORT_RECOVERED/$M/viewpoints.json"; VPX=(--exclude=/viewpoints.json); LMS="${MAPPORT_MAPSRC_ROOT:-$D/mapsrc-out}/$M"
+if [ $rc = 0 ] && [ -s "$P" ] && [ ! -s "$VP" ]; then
+  if rsh "[ -s $BD/recovered/'$M'/viewpoints.json ]"; then rcopy -t "$BH:$BD/recovered/$M/viewpoints.json" "$MAPPORT_RECOVERED/$M/" >> "$L" 2>&1
+  else python3 "$REPO/viewpoints.py" "$LMS" "$VP" --engine "$MAPPORT_UE_VERSION" --platform Linux --pak "$P" >> "$L" 2>&1 && VPX=(); fi
+fi
+[ $rc = 0 ] && [ ! -s "$VP" ] && say "no viewpoints.json for $M (source $LMS)"
 if [ $rc = 0 ] && [ -s "$P" ] && [ -s "$MAPPORT_RECOVERED/$M/viewpoints.json" ]; then
-  remote_push "$M" --exclude=/viewpoints.json || { say "FINISH FAILED $M: could not copy the outputs to $BH (rebake rc=0; nothing recorded)"; exit 4; }
+  remote_push "$M" ${VPX[@]+"${VPX[@]}"} || { say "FINISH FAILED $M: could not copy the outputs to $BH (rebake rc=0; nothing recorded)"; exit 4; }
   REMOTE_NOQ="${FINISH_NOQ:-0}" remote_pending "$M" "${FINISH_MAPSRC:-$BD/mapsrc-out/$M}" "${FINISH_ORIGIN:-mapsrc}" "${FINISH_HOLD:-built; awaiting the client check}"
   say "FINISH OK $M"; rcopy -t "$L" "$BH:$RB/logs/" || true
 else say "FINISH FAILED $M rc=$rc"; exit 1; fi
