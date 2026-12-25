@@ -145,6 +145,29 @@ if a.accept_dark and rec["status"] == "ready":
 if a.note:
     rec["notes"] = a.note
     if rec["status"] == "ready": rec["reason"] = (rec["reason"] + "; " if rec.get("reason") else "") + a.note
+# STAIR GATE (2026-12-25: FR-Lucalis lost 6 triangles and had two holes, and shipped).  A pak from a convert with the old
+# stair rule (before 9b0f43d) is never ready, not even with --from-checker or --release, unless batch59/stair_ok.tsv has a
+# line for it: <map> TAB <sha256 of the linux pak, or * for "0 triangles lost"> TAB <evidence: drop run at the lost pieces>.
+def stair_gate():
+    lin = (rec["paks"].get("linux") or {}); old = None
+    b = os.path.join(W, "%s_bsptex.txt" % M); bsp = glob.glob(os.path.join(D, "SM_*_BSP_*.uasset"))
+    try: t = open(b, errors="replace").read()
+    except OSError: t = None
+    x = re.search(r"STAIR-DECONFLICT slices=(\d+)( drop=False)?", t or "")
+    if t is None: old = "no BSP leg status for this build" if bsp and rec["paks"] else None
+    elif x and x.group(1) != "0":
+        if not x.group(2): old = "built with the old stair rule (%s stair boxes)" % x.group(1)
+        elif lin and os.path.exists(lin["path"]) and os.path.getmtime(b) > os.path.getmtime(lin["path"]): old = "the pak is older than the last convert"
+    if not old: return None
+    try:
+        for l in open(os.path.join(W, "batch59", "stair_ok.tsv"), encoding="utf-8"):
+            f = l.rstrip("\n").split("\t")
+            if len(f) >= 3 and f[0] == M and (f[1] == "*" or (lin and f[1] == lin.get("sha256"))): return None
+    except OSError: pass
+    return "STAIR: %s; needs a passed drop test at the lost floor pieces (batch59/stair_ok.tsv) or a new convert" % old
+if rec["status"] == "ready" and rec["paks"]:
+    _st = stair_gate()
+    if _st: rec["status"] = "pending"; rec["reason"] = _st
 if _alias_err and rec["status"] == "ready": rec["status"] = "pending"; rec["reason"] = "ALIAS: " + _alias_err
 os.makedirs(os.path.join(W, "ready"), exist_ok=True)
 out = os.path.join(W, "ready", M + a.suffix + ".json"); json.dump(rec, open(out, "w"), indent=1)
