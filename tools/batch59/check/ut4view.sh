@@ -16,6 +16,7 @@
 #   -S FRAMES  frames to wait after teleporting before the shot (default 45 at 30 fps: streaming + exposure)
 #   -w SECS    wall-clock limit (default 900)
 #   -i IMAGE   docker image with Mesa/Vulkan (default ut4-mapport-editor:mesa24)
+# Env UT4VIEW_DOCKER_ARGS: extra docker run options (a shared host caps the client: --memory 8g --memory-swap 8g --cpu-shares 256).
 # No bots, no network (docker --network none), crash reporter off. Output per map: shots/*.png, contact.png,
 # index.json (gallery data for the map site) and report.html (preview beside the converted shots).
 set -u
@@ -74,7 +75,7 @@ ARGS=("${UT4VIEW_MAPURL:-$MAP}?Game=${MODE}?BotFill=0?ForceNoBots=1?ForceRespawn
 echo "[ut4view] $MAP mode=$MODE viewpoints=$NVP res=$RES frames=$FRAMES"
 START=$(date +%s)
 docker rm -f "ut4view-$RUN-$MAP" >/dev/null 2>&1
-timeout -k 15 "$WALL" docker run --rm --network none --name "ut4view-$RUN-$MAP" \
+timeout -k 15 "$WALL" docker run --rm --network none ${UT4VIEW_DOCKER_ARGS:-} --name "ut4view-$RUN-$MAP" \
   --device /dev/dri --group-add "$(getent group render | cut -d: -f3)" --group-add "$(getent group video | cut -d: -f3)" \
   -u "$(id -u):$(id -g)" -e HOME=/home/ut -v "$MD/home:/home/ut" "${MNT[@]}" \
   -v "$MD/esaved:/client/Engine/Saved" -v "$MD/saved:/client/UnrealTournament/Saved" -w /client \
