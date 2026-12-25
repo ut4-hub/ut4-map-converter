@@ -847,6 +847,37 @@ there are alerts; the current alert lines),
   T3D-imported volume, i.e. all faithful maps, not only the "mesh removed" list) and of the `lights` reruns above;
   (5) asked by the gameplay-volume agent, not started: PainCausingVolume / plain PhysicsVolume / UTKillZVolume are created
   by no leg (FR-Cheops: 2 PainCausingVolumes in the source, none in the client).
+- **Override guard / existence-check set: installed on node2, node3 all-maps run still queued (04:00Z, hand-over).**
+  node2 `work-mapport/` got, through `install_legs.sh node2 74a898a ...` at 03:58Z (lines in node2 `install.log`, who
+  `override-agent`): apply_heal_plan, bsp_collision, door_panel_collfix, fix_liquid_material, fix_out_of_world,
+  import_baked_collision, import_gameplay, import_landscape, import_map, import_map2, import_recovered, import_textures,
+  matfix_apply, rebuild_bsp_textured, reconstruct_bp_gadgets, reconstruct_bp_static, verify_visible, relocate_maplocal
+  (each was the pre-change copy, hash-checked first; ue_compat, faithful_restore, matfix_usage, mesh_normals_inplace,
+  rebake_prep were already at the branch head). `override_check.py` f8cc644 is in both hosts' work dirs.
+  NOT installed on node2: `collision_localize.py` (branch head has another agent's newer changes; node2 runs the pre-change
+  copy with one bare `does_asset_exist`) and `rebuild_bv_from_hulls.py` (c1c22c8). New node2 builds now bind overrides on
+  `/Game/maps` materials and save relocated copies; maps node2 built before 03:58Z need the guard.
+  **Still queued, mine: node3 `takeover/rerun2.queue`:** `takeover/realparent/override_all.sh ... <31 node3-built maps>`
+  (report-only, worker id 4, 6 maps per editor session, uses `takeover/realparent/override_check.py` = f8cc644). Output:
+  `takeover/realparent/ovr_all.out` (ends with `OVERRIDE-ALL done: N maps`), table
+  `takeover/realparent/ovr_all/override_check.tsv`, per-map detail `ovr_all/<Map>.txt`, editor logs `ovr_all/session*.log`.
+  TSV columns as written by 9b49e3e (check the header comment of the installed file, f8cc644 may have added columns): map,
+  slots, ok, dropped, dropped under /Game/[Mm]aps, dropped other, replaced by our legs, which legs, unknown, unrecovered,
+  no_actor, no_slot, top names. **Reading it:** `dropped under /Game/[Mm]aps > 0` = overrides lost at import or by the
+  unsaved relocated copies -> the map goes on the RE-CONVERT list (rule in the next entry); `dropped other > 0` or
+  `unknown > 0` = not explained yet, look at the `  dropped N x <path> [other] (e.g. <actor>)` lines in `<Map>.txt`;
+  `no_actor` large = the matching did not find the component (f8cc644 reworked that; compare with node2's older table).
+  **FR-Ceres class (open):** the first run showed 5 drops on stock in-tree materials (G_Invisible x4,
+  M_Shell_PaintedMetal_LongCrate x1). Take `ovr_all/FR-Ceres.txt` from this run: if those lines are gone, they were stacked
+  copies of one mesh at one spot (fixed in f9d8134 / f8cc644) and the class is closed; if they remain, grep the named
+  example actors in `work-mapport/FR-Ceres_*.txt` (vismesh, liquid, matfixusage, reloc) for the leg that touched the slot;
+  an override now at `/Game/RecoveredMaps/MatFix/FR-Ceres/<same name>` is matfix_usage and already counts as ok. Until that
+  is answered the guard stays report-only.
+  **To do after that (not started):** wire the guard as a build finding: run `override_check.py` after the import and after
+  the rebake, write its `OVERRIDE-CHECK ...` line into `<Map>_rebake.status`, set `MAPPORT_OVERRIDE_CHECK_FAIL=1`, and extend
+  the `PREP-CHECK FAIL|BAKE-CHECK FAIL` grep with `OVERRIDE-CHECK FAIL` in `batch59_worker.sh`, `batch59_remote_lib.sh`,
+  `tools/batch59/finish_map2.sh` (+ node3's `oracle/cal/finish_map2.sh`) and `finish_map_remote.sh`; then run the guard
+  over the maps node2 built before 03:58Z and node3 built before 01:52Z that are not in a table yet.
 - **Lost material overrides: re-convert, not rebake (03:10Z).** Proof map FR-D-Day-v3, rebuilt in full with the new legs
   (node3 slot 2, 02:57Z): import-time relocation `repointed override=26` and `relocated=5 created=4 not_saved=0` (the old
   build: `override=0`, because `import_map2.apply_overrides` skipped every override whose material `does_asset_exist`
