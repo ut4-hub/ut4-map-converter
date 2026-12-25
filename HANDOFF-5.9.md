@@ -353,6 +353,40 @@ there are alerts; the current alert lines),
   (`SM_LightStand_01`, `SM_Liandri_Railing_Cap01` by FR-FFwip7's convert 01:51Z). The 37 `ALERT CHANGED` lines at
   01:54:51Z in node3's log are the restore itself, seen by one pass before the snapshot hashes were given to the guard.
 
+## Coordinator 4th shift (15:10Z-15:35Z 2026-12-25, worktree `ut4-mc-wt/coord2`; stopped for a session restart)
+
+**Applied.**
+- nixtop (user decision 1): `rootless_host.env` RL_MEM 12g -> 16g, RL_MAX_BUNDLE_MB emptied (no size limit; backup
+  `state/rootless_host.env.bak-1529`), `rootless_worker_setup.sh` re-run (PREFLIGHT OK), worker 77 restarted 15:29:13Z with
+  `MAPPORT_LIST_REMOTE=.../batch59/mass/1a_fr_remaining.txt` (pgid 2801678; guard/peaks/inspect samplers still alive).
+  Peaks of the next maps NOT read yet: `rootless_peaks.sh <base> --summary <Map>`.
+- Why nixtop had been idle since 12:26Z: node2's NFS server restarted 12:26Z (journal: nfs-server started 06:26 local),
+  which dropped the two RUNTIME exports to 192.168.68.158 (ue59, mapport-w/Content); the preflight failed closed 91 times.
+  Re-added 15:27Z with the same `sudo exportfs -o ro,...` commands as in the nixtop bullet. They vanish again at any
+  nfs-server restart; cause of the restart not investigated.
+- framepick (user decision 2): NOT started; nothing created there.
+
+**STALL found (not fixed): MeltDown-family bakes hang in LIGHTING.** node3 w1 FR-MeltDown2025a (bake since ~11:55Z),
+node2 w23 FR-MeltDown_wip2 (since ~12:40Z): `UnrealLightmass` idle at 0 % after `FStaticLightingSystem started` (no
+"Number of texture mappings" line = scene never arrived), editor main thread and its `HttpConnectionPool` thread at
+100 % each. Both hold their host's bake lock, so node2 w22 (FR-MeltDownpdv2019mai24) and w24 (FR-MeltNite) and node3's
+D-Day-v3 stair-fix proof (slot 1, waiting on `flock` since 12:47Z) are blocked. No bake timeout exists in `rebake.sh`.
+Next: decide (by PID / exact container name) whether to stop those two bake containers and hold the MeltDown maps, then
+root-cause the export hang class-wide (same family also lost BSP triangles to the stair rule and has the
+merged-bv-mesh/no-volume-rebuild state; check whether 9b0f43d changes it). Also: node3 `ut4-mapport-w2` = FR-Downtown-v02
+in `rebuild_bv_from_hulls.py` for 14.7 h (log silent since 00:43Z), main thread 100 %: slow or hung, unverified.
+
+**Running at 15:30Z.** node3: worker 1 (MeltDown2025a, stalled), FR-Downtown-v02 w2 build (BV leg), rerunq slot 1
+(D-Day proof, blocked; queue behind: CelticCavesV14 re-convert, stair report, floor guard validation, CastleRush snap
+write-mode, floor sweep), rerunq2 slot 2 IDLE (objective pass ended 13:10Z rc=0, results not read), check loop n3,
+pak_guard, stager, tree_guard. node2: workers 22/23/24 (see stall), rerun slot IDLE since 14:04Z (qaflush + floor guard
+jobs done, results not read), check loop. nixtop: worker 77.
+**Blitz at 15:25Z (123 FR):** ready 28, pending 42, held 7, failed 6 (Flux_UT4, Heist+, Kingscoast01, LavaGiant, Mars,
+Schwanstein), in build 5, unbuilt 35.
+**Next:** resolve the bake stall; read node3 objective pass + node2 qaflush/floor-guard results; framepick set-up per the
+user's rules; then the inherited open lines of the brief (D-Day proof -> install 9b0f43d, CelticCaves, City/Double_Loh,
+BrokenStreet, Face2 CTF decision).
+
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
