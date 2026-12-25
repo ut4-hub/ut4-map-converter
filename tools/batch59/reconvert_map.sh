@@ -61,6 +61,12 @@ say "backup in $BK: $(ls $BK | tr '\n' ' ')"
 repair() {          # RECONVERT_MODE=repair, see the head
   local w=$MAPPORT_WORK u=$MAPPORT_CONTENT/RecoveredMaps/$M.umap bd=$MAPPORT_CONTENT/RecoveredMaps/${M}_BuiltData.uasset h1
   [ -s "$u" ] && [ -s "$bd" ] && [ -s "$w/$M-actors.json" ] || { echo "REPAIR FAILED: level, built lighting or actor dump missing on this host"; return 21; }
+  # the level on disk must BE the handed-off (published) one: a pass may have saved it since without building it (FR-Coastal
+  # 2026-12-25 10:52Z, objective pass, SKIP-OK).  REPAIR_ANY_LEVEL=1 = the difference was looked at.
+  local ho=${HANDOFF_DIR:-/mnt/ut4-ddc/handoff}/$M/Content/RecoveredMaps f
+  if [ "${REPAIR_ANY_LEVEL:-0}" != 1 ]; then for f in $M.umap ${M}_BuiltData.uasset; do
+    cmp -s "$ho/$f" "$(dirname "$u")/$f" || { echo "REPAIR FAILED: $f on this host is not the handed-off one ($ho): nothing changed"; return 25; }
+  done; fi
   rm -f "$w/${M}_killz.txt"
   MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS="$w/${M}_killz.txt" bash "$w/run_editor.sh" "$w/auto_killz.py" "$w/${M}_killz.log" > /dev/null
   grep -a "^KILLZ-CHECK\|^walkable refs\|^map saved" "$w/${M}_killz.txt"
