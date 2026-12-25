@@ -17,7 +17,7 @@ for i, e in enumerate(spec):
     b = secs[i] if i < len(secs) else ""; L = [l for l in b.split("\n") if "pose=" in l]
     bad = len(L) < 2 or any("NO-UTCharacter" in l or re.search(r"=-\d", l.split(" move=")[0].split("health=")[-1]) for l in L)
     at = [re.search(r"pose=\(([^)]*)\)", l).group(1) for l in L if "NO-UTC" not in l]
-    fell = e["t"] == "drop" and at and float(at[-1].split()[2]) < e["p"][2] - 300      # a missing floor above another one: the pawn survives lower down
+    fell = e["t"] in ("drop", "walk") and at and float(at[-1].split()[2]) < e["p"][2] - 300      # a missing floor above another one, or a dead volume at an edge: the pawn survives lower down
     if e["t"] == "drop" and at:                       # somewhere else: it died and came back at a player start
         q = [float(v) for v in at[-1].split()]; bad = bad or abs(q[0] - e["p"][0]) + abs(q[1] - e["p"][1]) > 900
     # a start or base of the other team: the game's own protection (bIsTeamSafeVolume) takes 975 health at once
