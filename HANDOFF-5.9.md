@@ -967,6 +967,55 @@ there are alerts; the current alert lines),
   static-parameter update API, check it does not need a shader compile to save. The re-dumped FR mapsrc will be on node1
   `utcc-stage/fr-redump/` (separate dir + TSV; a build host adopts a map by replacing its mapsrc bundle files - see the
   "UTCC engine-free extraction" bullet). Prove on Canyon_MMT (sky visible in the client) and one instance with a switch.
+- **Second check loop (node3 GPU) (05:35Z 2026-12-25; e97ef17 + 49a38f6 + 3c78c95, installed, RUNNING).**
+  *Measured (node3 Intel UHD 630 CML GT2, same image `ut4-mapport-editor:mesa24`, Mesa 25.2.8 ANV, same published client
+  `exe:56d6281c89f9/manifest:7c89db55dbc5`; by hand, no queue, no record; 05:20-05:24Z, bake lock free, 3 editor
+  containers running, 1-min load 5.1 before):* FR-Coastal PASS 10/10, missing 0, unbuilt 0, dark 0.01/0.00, client wall 96 s
+  (node2 Iris Xe: 68 s); FR-Aquarium PASS 10/10, 0/0, dark 0.16/0.03, 107 s (node2 84 s). Per-shot metrics from both hosts'
+  `index.json`, all 20 shots: `mean_luma` and `dark_frac` identical, `std_luma` within 0.1, grey / top-2-level share
+  within 0.002, same (empty) problem lists: no rendering offset, the thresholds need no change. Peak memory of the client container 3.6 / 4.1 GB; 1-min load
+  rose to 15.8 / 19.9 during the runs (other legs were starting at the same time; not separated). No driver error, no
+  device loss; `/dev/dri` works for `pick` through the container's `--group-add render/video` as on node2. NOT measured:
+  a check while Lightmass bakes (no bake came up; the loop therefore pauses on the bake lock, see below). Client install
+  on node3: 8.7 GB, 11 min 53 s (the installer also wrote `~/.local/share/applications/ut4-play-59.desktop`).
+  *Claims (`batch59_check.sh`):* before a queue entry is processed the loop claims it ON the build host: one remote
+  command under `flock` on `batch59/checkclaims/.lock` walks `checkq` oldest first and `mkdir`s `checkclaims/<Map>` (file
+  `owner` = `<label> <pid> <start epoch> <queue entry mtime>`); a claimed entry is skipped. The claim goes with the queue
+  entry (record written) or alone (record write failed: retried, as before). Takeover only when the claim is older than
+  `CLAIM_STALE_S` (3600 s, more than two tries of the 900 s wall) or when it belongs to this label's dead predecessor (same
+  label, pid not among this host's check loops); each takeover is a line in `checkclaims/takeover.log`. New behaviour: a
+  map queued again WHILE it is being checked stays queued (the entry is removed only when its mtime is still the claimed
+  one) - before, that request was lost. `CHECK_LABEL` (default hostname) is results column 12 and ends the ready note
+  ("checked with client ... on picknode-03"); hold/fail notes already name the report host. `BH_LOCAL=1`: the loop runs
+  on the build host itself (node3 cannot ssh to itself: no key), `bh()` then runs the same commands locally; the record
+  is written by the same `ready_record.py ... --host pick@192.168.69.3` call, so holds, `--from-checker` and every accept
+  file work as on node2. `CHECK_PAUSE_LOCK=<file>`: no new map while a flock is held on it (read from `/proc/locks`).
+  An OLD loop (no claims) next to a new one would double-check: node2 was moved to the new script first (05:33Z, idle).
+  Test: `tools/batch59/test_check_claims.sh <scratch> <script>` (stub client; 35 maps, two loops: one record each, the
+  requeued one two, young foreign claim untouched until stale, dead predecessor taken over at once, no claim left) - OK
+  with both loops on node3 and with loop B on node2 over ssh (`TEST_B_EXTERNAL=1`).
+  *Installed / running:* node2 `batch59check/batch59_check.sh` @ e97ef17 (install.log), loop restarted 05:33:13Z with
+  `start_check.sh`. node3 NEW dir `/mnt/nvme/ut4/mapport/batch59check-n3/`: `batch59_check.sh`, `ut4view.sh`,
+  `view_report.py`, `analyze.py` @ fad9e26 through `INSTALL_DEST=/mnt/nvme/ut4/mapport/batch59check-n3
+  tools/batch59/install_legs.sh node3 <commit> batch59_check.sh tools/batch59/check/...` (the harness was NOT in git: the
+  three files are now byte copies of node2's under `tools/batch59/check/`; `ut4view.sh` gained `UT4VIEW_DOCKER_ARGS`,
+  node2 still runs its old copy, which is equivalent without the variable), `previews/` (copy of node2's 77 files),
+  client `/mnt/nvme/ut4/checker-client-n3` (hourly sync by the loop, hash in column 10), `start_check.sh` (unversioned,
+  like node2's: `BH_LOCAL=1`, `UT4VIEW_DOCKER_ARGS="--memory 12g --memory-swap 12g --cpu-shares 256"`,
+  `CHECK_PAUSE_LOCK=.../batch59/bake.lock`, `nice -n 10`). Loop started 05:33:56Z, pid in `loop.pid`. Results:
+  `batch59check-n3/results.tsv`, reports `batch59check-n3/<Map>/view/v1/<Map>/report.html` on node3.
+  *Stop:* `touch /mnt/nvme/ut4/mapport/batch59check-n3/CHECK_STOP` (ends after the current map; remove the file before
+  the next start); start only with `bash start_check.sh` from that dir (`setsid nohup ... &`). A loop killed mid-check
+  leaves its claim: the same loop clears it at its next start, the other one after 60 min.
+  *First real check (node3 loop):* CTF-Face2-UT99_metal-4, queued 05:36Z, fetched 05:37:05Z, record 05:38:53Z (client 89 s,
+  report ~18 s): harness WARN only from the black overview (void rule -> PASS), missing 0, unbuilt 0, dark 0.30/0.17 ->
+  `pending` "needs a look ... audit HARD: unhandled actor class Rotating_Skybox_Face2_C x1", written to
+  `work-mapport/ready/<Map>.json` by the usual call; queue entry and claim gone; node2 did not touch it. Not compared
+  with a node2 run of the same map (no client on node2 for this work).
+  *Open:* the check QUEUE was empty when this went live and node2 ran 44 checks in 5.2 h (back-to-back capacity ~25/h): what
+  waits for node2's GPU are the testers' own client runs (`verify59/pullcheck`, pairs, score checks), not this queue. Those
+  can use node3's GPU the same way (`ut4view.sh` with `UT4VIEW_DOCKER_ARGS`, client `/mnt/nvme/ut4/checker-client-n3/Linux`,
+  one client at a time - the loop does not know about them); nobody has moved them yet.
 - **OPERATOR STATE 05:05Z 2026-12-25 (read this before the older bullets; it supersedes "TOP PRIORITY (03:50Z)" where they differ).**
   *Dead bots, root cause (scoring agent, bullet "Flag Run scoring"):* the cooked map has no usable nav tiles when the nav build
   is not the last save of the map. FR-andAction: `FINISH_NAV=1 finish_map2.sh <Map> nav,closure,cook,pak` -> 3 captures (0
