@@ -412,6 +412,40 @@ def editor_world():
         pass
     return unreal.EditorLevelLibrary.get_editor_world()
 
+# ---- physics scene in a commandlet -------------------------------------------
+# A `-run=pythonscript` commandlet never ticks, so the asset compilation a map load starts is never finished on the game
+# thread and the level's StaticMeshComponents have NO physics body: line traces, sweeps and overlap queries return
+# nothing for them (FR-BrokenStreet: 0 of 400 StaticMeshActors answered a trace through their own bounds; a second
+# load_map changed nothing; after the flush below 396 of 400).  Call this after EVERY load_map and before the first
+# query of a leg that runs under run_editor.sh.  Returns (answering, tested): tested = up to `sample` StaticMeshActors
+# with collision enabled, answering = how many a complex line trace through their bounds hits.  It changes no asset.
+def world_ready_for_traces(world, log=None, sample=400):
+    def census():
+        n = hit = 0
+        for a in actors().get_all_level_actors():
+            if a.get_class().get_name() != "StaticMeshActor": continue
+            try:
+                o, e = a.get_actor_bounds(True)
+            except Exception:
+                continue
+            if e.x < 1.0 and e.y < 1.0: continue
+            n += 1
+            if unreal.SystemLibrary.line_trace_single(world, unreal.Vector(o.x, o.y, o.z + e.z + 50.0), unreal.Vector(o.x, o.y, o.z - e.z - 50.0),
+                                                      unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, True, [], unreal.DrawDebugTrace.NONE, False):
+                hit += 1
+            if n >= sample: break
+        return hit, n
+    h0, n0 = census()
+    err = ""
+    try:
+        unreal.AutomationLibrary.finish_loading_before_screenshot()   # flushes async loading and FAssetCompilingManager
+    except Exception as ex:
+        err = " (flush failed: %r)" % (ex,)
+    h1, n1 = census()
+    if log:
+        log("collision scene: %d of %d colliding StaticMeshActors answer a trace through their bounds after load, %d of %d after the compile flush%s" % (h0, n0, h1, n1, err))
+    return h1, n1
+
 # ---- class paths ------------------------------------------------------------
 # Native classes move between modules across engine releases (5.9 moved the
 # Cascade classes out of Engine: /Script/Engine.Emitter is now

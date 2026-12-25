@@ -14,7 +14,8 @@ Query per point: the game's own movement query, a sweep of UTCharacter's capsule
 down against SIMPLE collision with the "Pawn" profile, from the point to the world's KillZ.  A line trace on the
 Visibility channel or against complex collision sees meshes the pawn falls through; it is printed next to the sweep
 for the failing points (columns line_complex_z / line_simple_z), never used for the verdict.
-The collision scene exists only after the asset-compile flush below ("collision scene ..." lines in the status).
+The collision scene exists only after the asset-compile flush (ue_compat.world_ready_for_traces; "collision scene"
+line in the status).
 Verdict per point (drop = pawn centre at the point - pawn centre where the sweep lands):
   OK    lands, drop <= SAFE.  SAFE = MaxSafeFallSpeed^2 / (2 g) = 2400^2 / (2 * 2154) = 1337 uu: UTCharacter takes
         fall damage only above 2400 uu/s (UTCharacter.cpp TakeFallingDamage), DefaultGravityZ -2154.
@@ -66,30 +67,9 @@ def prop(o, name, default=None):
 world = ue.load_map(PKG) if PKG else None
 if world is None:
     m("FLOOR-CHECK NA map %s did not load" % PKG); m("done"); raise SystemExit
-def scene_census(tag):
-    # how much of the level has a physics body: a line straight down through every actor's bounds centre, complex collision
-    acts = ue.actors().get_all_level_actors(); n = hit = 0
-    for a in acts:
-        if a.get_class().get_name() != "StaticMeshActor": continue
-        o, e = a.get_actor_bounds(True)
-        if e.x < 1.0 and e.y < 1.0: continue
-        n += 1
-        h = unreal.SystemLibrary.line_trace_single(world, unreal.Vector(o.x, o.y, o.z + e.z + 50.0), unreal.Vector(o.x, o.y, o.z - e.z - 50.0),
-                                                   unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, True, [], unreal.DrawDebugTrace.NONE, False)
-        if h: hit += 1
-        if n >= 400: break
-    m("collision scene %s: %d of %d colliding StaticMeshActors answer a complex line trace through their bounds" % (tag, hit, n))
-    return hit, n
-# A pythonscript commandlet never ticks, so asset compilation started by the map load is never finished on the game thread
-# and the level's StaticMeshComponents have NO physics body: every trace and sweep returns nothing (FR-BrokenStreet: 0 of
-# 400 actors answered; only construction-script components did).  A second load does not help.  Flushing the compile
-# queue does (396 of 400).  Without the flush this check would call every point FALL.
-h0, n0 = scene_census("after load")
-try:
-    unreal.AutomationLibrary.finish_loading_before_screenshot()
-except Exception as ex:
-    m("finish_loading_before_screenshot: %r" % (ex,))
-h1, n1 = scene_census("after the compile flush")
+# A pythonscript commandlet never ticks: until the asset-compile queue is flushed the level's meshes have NO physics
+# body and every sweep returns nothing (ue_compat.world_ready_for_traces: FR-BrokenStreet 0 of 400 before, 396 after).
+h1, n1 = ue.world_ready_for_traces(world, m)
 if n1 and h1 < 0.5 * n1:
     m("FLOOR-CHECK NA the collision scene is not built in this editor run (%d of %d actors answer a trace): no verdict" % (h1, n1)); m("done"); raise SystemExit
 acts = ue.actors().get_all_level_actors()
