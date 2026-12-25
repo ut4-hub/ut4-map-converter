@@ -426,6 +426,7 @@ def run_probes():
     # passed VACUOUSLY.  The reachspecs outered to each node DO carry world
     # positions (JumpStart/JumpEnd), so those are the stood-here points.
     node_fail = []
+    node_hazard = []; node_nosrc = []
     nodes = 0
     reach_fail = []
     reach_edges = reach_direct = reach_astar = reach_skip = 0
@@ -468,7 +469,21 @@ def run_probes():
                     m("NODE-SKIP (%.0f,%.0f,%.0f) - on a lift travel column (lift is the floor)" % (x, y, z))
                     continue
                 node_fail.append((nm, x, y, z))
-        m("ORIGINAL-WALKABLE oracle: nodes=%d no-floor=%d" % (nodes, len(node_fail)))
+        # A node inside an author hazard (death fan, kill/pain volume) or with no floor in the SOURCE either is not a missing floor of
+        # the conversion: counted apart, not failed (source_floor.py; FR-MiddlePoint 40 of 40).  Any error keeps the old behaviour.
+        try:
+            import source_floor
+            _cls = source_floor.classify_nodes(node_fail, dump)
+            node_hazard = [n for n in node_fail if _cls.get(n[0]) == "hazard"]
+            node_nosrc = [n for n in node_fail if _cls.get(n[0]) == "nosource"]
+            node_fail = [n for n in node_fail if _cls.get(n[0]) not in ("hazard", "nosource")]
+        except Exception as _e:
+            m("NODE-CLASS skipped: %s" % _e)
+        m("ORIGINAL-WALKABLE oracle: nodes=%d no-floor=%d in-author-hazard=%d no-floor-in-source=%d" % (nodes, len(node_fail), len(node_hazard), len(node_nosrc)))
+        for nm, x, y, z in node_hazard[:40]:
+            m("NODE-HAZARD %s (%.0f,%.0f,%.0f) - in an author hazard volume (death fan / kill / pain): no floor expected" % (nm, x, y, z))
+        for nm, x, y, z in node_nosrc[:40]:
+            m("NODE-NOSOURCE %s (%.0f,%.0f,%.0f) - the SOURCE has no floor here either (no BSP polygon within reach, no author mesh)" % (nm, x, y, z))
         for nm, x, y, z in node_fail[:40]:
             m("NODE-FAIL %s (%.0f,%.0f,%.0f) - original walkable spot has NO pawn floor" % (nm, x, y, z))
 
@@ -687,8 +702,8 @@ def run_probes():
         pass_through = _hard
     fails = (len(client_bad) + len(stair_fail) + len(pass_through) + len(node_fail)
              + len(hover_hard) + len(reach_fail))
-    m("QA-COLLISION: %s client_passthrough_meshes=%d stairs_fail=%d grid_passthrough=%d grid_hover=%d nodes_nofloor=%d/%d reach_fail=%d/%d (allowed %d)"
-      % ("PASS" if fails <= MAXFAIL else "FAIL", len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(reach_fail), reach_edges, MAXFAIL))
+    m("QA-COLLISION: %s client_passthrough_meshes=%d stairs_fail=%d grid_passthrough=%d grid_hover=%d nodes_nofloor=%d/%d nodes_hazard=%d nodes_nosource=%d reach_fail=%d/%d (allowed %d)"
+      % ("PASS" if fails <= MAXFAIL else "FAIL", len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(node_hazard), len(node_nosrc), len(reach_fail), reach_edges, MAXFAIL))
     m("done")
 
 

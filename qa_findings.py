@@ -64,6 +64,10 @@ def findings(W, M):
     if mo:
         n, N = int(mo.group(1)), int(mo.group(2))
         names = []
+        mh = re.search(r"nodes_hazard=(\d+) nodes_nosource=(\d+)", q)
+        extra = ""
+        if mh and (int(mh.group(1)) or int(mh.group(2))):      # counted apart, never failed (source_floor.py)
+            extra = " (in author hazard %s, no floor in the source %s: not counted)" % (mh.group(1), mh.group(2))
         for line in open(cqa, errors="ignore"):
             m2 = re.match(r"NODE-FAIL (\S+) \((-?\d+),\s*(-?\d+),\s*(-?\d+)\)", line)
             if m2: names.append("%s(%s,%s,%s)" % (m2.group(1).replace("UTPathNode_", "n"), m2.group(2), m2.group(3), m2.group(4)))
@@ -73,9 +77,9 @@ def findings(W, M):
         else:
             tail = ""
         if n > 0:
-            out.append("FLOORNODE-CHECK FAIL %d of %d author path nodes have no pawn floor: %s%s" % (n, N, " ".join(names[:3]), tail))
+            out.append("FLOORNODE-CHECK FAIL %d of %d author path nodes have no pawn floor: %s%s%s" % (n, N, " ".join(names[:3]), tail, extra))
         else:
-            out.append("FLOORNODE-CHECK OK 0 of %d author path nodes without pawn floor" % N)
+            out.append("FLOORNODE-CHECK OK 0 of %d author path nodes without pawn floor%s" % (N, extra))
     elif os.path.exists(cqa):
         out.append("FLOORNODE-CHECK NA %s_cqa.txt has no QA-COLLISION verdict line" % M)
     if placed and not removed:
