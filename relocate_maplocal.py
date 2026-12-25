@@ -65,17 +65,21 @@ def matfix_copy(src):
     """Duplicate a /Game/Maps asset into MatFix; memoized. Returns dst pkg."""
     if src in _redirect:
         return _redirect[src]
-    if not EAL.does_asset_exist(src) and unreal.load_asset(src) is None:
+    if not ue.asset_exists(src) and unreal.load_asset(src) is None:
         _redirect[src] = None
         m("FAIL not loadable %s" % src)
         return None
     dst = MATFIX + "/" + src.rsplit("/", 1)[-1]
-    if not EAL.does_asset_exist(dst):
+    if not ue.asset_exists(dst):
         EAL.make_directory(MATFIX)
         if not EAL.duplicate_asset(src, dst):
             _redirect[src] = None
             m("FAIL duplicate %s" % src)
             return None
+        # a copy that needs no internal repoint was never saved (fix_asset_internal_refs saves only what it changed): the
+        # map was then saved pointing at a package that is not on disk and lost the reference at its next load
+        try: EAL.save_asset(dst)
+        except Exception as ex: m("save %s raised %r" % (dst, ex))
         created.append(dst)
         m("relocated %s -> %s" % (src, dst))
     _redirect[src] = dst
@@ -302,7 +306,7 @@ for mesh_name, mesh_dst in mesh_by_name.items():
     mat_asset = None
     for mcand in ("M_%s_Inst" % core, "M_%s" % core):
         mp = MATFIX + "/" + mcand
-        if EAL.does_asset_exist(mp):
+        if ue.asset_exists(mp):
             mat_asset = unreal.load_asset(mp)
             break
     for host in hosts:
@@ -339,5 +343,15 @@ if CREATED_OUT and created:
     with open(CREATED_OUT, "a") as f:
         f.write("\n".join(created) + "\n")
     m("appended %d created pkgs -> %s" % (len(created), CREATED_OUT))
-m("relocated=%d created=%d" % (len([v for v in _redirect.values() if v]), len(created)))
+# every copy this run points the map at must be a file on disk
+not_saved = 0
+for _dst in sorted({v for v in _redirect.values() if v}):
+    try:
+        if ue._disk_file(_dst) is None:
+            EAL.save_asset(_dst)
+        if ue._disk_file(_dst) is None:
+            not_saved += 1; m("FAIL not saved %s" % _dst)
+    except Exception as ex:
+        not_saved += 1; m("FAIL not saved %s (%r)" % (_dst, ex))
+m("relocated=%d created=%d not_saved=%d" % (len([v for v in _redirect.values() if v]), len(created), not_saved))
 m("done")
