@@ -387,6 +387,39 @@ Schwanstein), in build 5, unbuilt 35.
 user's rules; then the inherited open lines of the brief (D-Day proof -> install 9b0f43d, CelticCaves, City/Double_Loh,
 BrokenStreet, Face2 CTF decision).
 
+## Coordinator 5th shift (from 15:58Z 2026-12-25, worktree `ut4-mc-wt/coord5`; state 16:30Z)
+
+**The 4th shift's stall diagnosis was wrong; causes and fixes (all installed on node2, node3 AND nixtop):**
+| class | symptom | cause | fix / guard | proof |
+|---|---|---|---|---|
+| light with attenuation radius 0 (FR-MeltDown family, FR-Meltup) | bake never ends; `Assertion failed: IntFitsIn ... In = -2147483519` after `EmitDirectPhotons`; editor spins, Lightmass 0 % | `FPointLight::Power()` = I / 0 * 0 = NaN for an inverse-squared light of radius 0 (TeamDeco lights the mapper switched off) -> NaN light CDF -> `FLinearColor::ToRGBE` asserts; the crashed UnrealLightmass never exits, the editor waits for ever | ae0222e: `rebake_prep.py` sets bAffectsWorld=False on lights with radius <= 0 or a non-finite value (`LIGHT-CHECK OK/FAIL`); `lights_fix.py` no longer lights them with the default radius | FR-MeltDown_wip2 baked in 254 s, 1190/1190 mappings, REBAKE OK |
+| endless bake holds the bake lock | hours of idle host | no limit in rebake.sh | `bake_watchdog.sh` (started by rebake.sh d91a106): stops exactly that container on crash lines (+180 s), Lightmass < 30 s CPU in 1200 s, or 6 h; `BAKE-CHECK FAIL bake stopped by the watchdog` | 5 simulated cases on node2 |
+| O(n^4) hull faces in the BlockingVolume leg | FR-Downtown-v02 15 h in `rebuild_bv_from_hulls.py` | own copy of the triple test; hull of 1238 vertices | ae0222e: uses `hull_geom.py` (0.6 s); `BVHULL-CHECK FAIL` when a hull gives no faces | offline on the dump; leg passed in the re-convert |
+| BSP floors dropped by the stair rule | holes near stairs | see floor3 | 9b0f43d INSTALLED 16:15Z | FR-D-Day-v3: client run f3-dd1 stands at armor/n1/n2, nav 18/18, check PASS, `route=yes`; the test pawn dies at the red starts because they lie in the author's team-safe volumes (TeamIndex 0) and it is a defender: correct |
+| QA reads before mesh bodies exist | 58 false floorless nodes (FR-DormantCoast) | no flush | 181504e INSTALLED 16:23Z | DormantCoast 58 -> 0, control FR-Fallen-v13 keeps its 5 |
+
+- **rebake.sh live = d91a106 on all three hosts** = 4ae640f + watchdog + LIGHT-CHECK + MAPPORT_COOK_GPU, made on top of the
+  LIVE version and merged, because the tip carries unproven hunks (dec4a23 collision step, floor check). Install later
+  live-only fixes the same way: commit on the live parent, merge, install that commit.
+- **install_legs.sh knows `nixtop`** (the pushed branch goes there as a git bundle, `state/legs-git`). INSTALL_ACK takes commas.
+- **PAKSTEM:** stage_handoff.sh 8772f3a in the work dir and the clone of node2/node3 (almost every caller runs the CLONE's
+  copy); 74 folders backfilled from the real Linux pak names.
+- **nixtop's lost exports:** unattended-upgrades replaced libc6 at 06:25:54 local, needrestart restarted nfs-server. Now
+  persistent on node2: `/etc/exports.d/ut4-nixtop.exports` (ro, 192.168.68.158, ue59 + mapport-w/Content). The preflight
+  names a missing export and writes one line per failure streak to node3 `batch59/host_alerts.tsv` (RL_ALERT_* in
+  `rootless_host.env`): read that file at every status.
+- **framepick:** does not answer ssh or ping; nothing created there; the main session asks the user.
+- **Pull:** FR-Ashes01 (published; hold + record pending): 133 BSP triangles gone round the stairs, client pawn falls from
+  z 1500 to 510 (run f5-ash1). Re-convert first in node3 slot 2; then drop at the same points (`verify59-n3/floor3/tools/gv3.sh`).
+- **CTF-Face2-UT99_metal-4: not publishable yet.** Bright enough, scores, but 3 of 4 matches on its pak crash the client
+  (`!bPostEvaluatingAnimation`, SkeletalMeshComponent.cpp:3195, on DefaultCharacter's mesh; also once on
+  FR-Foundry-WIP6): client bug, stack unsymbolized (no UnrealTournament.sym with the checker's client).
+- **Objective passes read** (`navobjpass/navpass.tsv` node2, `objpass/navpass.tsv` node3; the .out files are empty by
+  design): 50 REPAIRED, 13 SKIP-OK, NAVFAIL FR-CWLv9d (0/18, open) and FR-D-Day-v3 (old build, fixed since). node2's
+  floor-guard job did nothing: its `job_floor.sh` ignores FLOOR_PY (node3's copy knows it); put the script there as
+  `floor_check.py` in its own FLOOR_DIR instead.
+- **MeltDown holds stay** until a finished bake AND a Linux check PASS per map.
+
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
