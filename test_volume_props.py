@@ -12,6 +12,9 @@ E = json.load(open(os.path.join(HERE, "testdata", "volumes_chocolate.json")))
 by = {e["Name"]: e for e in E}
 pv = by["UTPainVolume_2"]
 w = vp.wanted(pv)
+ok(vp.class_path({"ObjectName": "BlueprintGeneratedClass'UTDmg_FellNoGib_C'", "ObjectPath": "UnrealTournament/Content/tidu/FR_ForestRuins/UTDmg_FellNoGib.1"})
+   == "/Game/tidu/FR_ForestRuins/UTDmg_FellNoGib.UTDmg_FellNoGib_C", "FR-Gardens01: damage type path of the dump -> loadable class path")
+ok(vp.class_path({"ObjectName": "Class'UTDmgType_Drown'", "ObjectPath": "/Script/UnrealTournament"}) == "/Script/UnrealTournament.UTDmgType_Drown", "native class path stays")
 ok(w["DamagePerSec"] == 75.0 and w["bEntryPain"] is True and w["PainInterval"] == 0.25 and "DamageType" in w, "UTPainVolume_2: 75 damage/s, entry pain, 0.25 s interval, damage type are the author's")
 ok(vp.py_names("bEntryPain") == ["entry_pain", "bEntryPain"] and vp.py_names("DamagePerSec")[0] == "damage_per_sec" and vp.py_names("bIsTeamSafeVolume")[0] == "is_team_safe_volume", "python property names")
 # the brush fallback of reconstruct_volumes.py: damage only, 25 by default

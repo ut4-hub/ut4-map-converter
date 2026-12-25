@@ -63,6 +63,13 @@ def compare(want, got):
         if norm(w) != norm(got[k]): diff.append((k, w, got[k]))
     return diff, unread
 
+def class_path(w):
+    """class reference of the dump -> loadable path.  'UnrealTournament/Content/a/B.1' + "BlueprintGeneratedClass'B_C'" -> '/Game/a/B.B_C'
+    (FR-Gardens01: the raw path never loaded, so DamageType stayed on the default); '/Script/X' and '/Game/..' paths stay."""
+    op = re.sub(r"\.\d+$", "", str(w.get("ObjectPath", ""))); op = re.sub(r"^/?UnrealTournament/Content/", "/Game/", op)
+    op = re.sub(r"^/?Engine/Content/", "/Engine/", op)
+    return "%s.%s" % (op, norm(w))
+
 CRITICAL = ("DamagePerSec", "bEntryPain", "TeamIndex", "bIsTeamSafeVolume")     # unreadable on a volume that has them in the dump = FAIL
 
 def verdict(volumes, with_want, props, differ_before, set_ok, still, unreadable, missing=()):
