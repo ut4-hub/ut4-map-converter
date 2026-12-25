@@ -17,6 +17,8 @@
 #                       materials that lack the StaticLighting usage flag
 #   3. LIGHTING         CPU Lightmass + reflection captures
 #                       (ResavePackages -buildlighting -buildreflectioncaptures)
+#                       uvwarn_check.py: per-mesh Lightmass UV warnings against the
+#                       map's last good bake ("BAKE-CHECK FAIL UV-REGRESSION ...")
 #   4. NAV              ticking-editor nav build (skipped if the convert already
 #                       built it; MAPPORT_REBAKE_NAV=1 forces)
 #   5. closure          recursive dependency closure of the baked map
@@ -128,6 +130,14 @@ if has bake; then
   say "=== [3/7] LIGHTING: CPU Lightmass ($QUALITY) + reflection captures"
   t0=$(date +%s)
   rm -f "$BUILT"
+  # UV-warning regression check (uvwarn_check.py).  ${MAP}_uvwarn.tsv = per-mesh warning counts of the latest bake,
+  # ${MAP}_uvwarn.tsv.prev = the REFERENCE: the last bake that did not regress (it does not move while a regression
+  # stands; to accept one: cp the .tsv over the .prev).  A map baked before this check existed gets its reference
+  # from the log this bake is about to overwrite.
+  UVW="$W/${MAP}_uvwarn.tsv"
+  if [ -f "$W/uvwarn_check.py" ] && [ ! -f "$UVW.prev" ] && grep -aqE "Lightmass on .*total" "$W/${MAP}_lightmass.log" 2>/dev/null; then
+    python3 "$W/uvwarn_check.py" counts "$W/${MAP}_lightmass.log" "$UVW.prev" >/dev/null 2>&1 || rm -f "$UVW.prev"
+  fi
   # -filemapcachesize=0: on 5.9 the commandlet could not move the freshly written
   # <Map>_BuiltData temp file from Saved/ into Content/ ("MoveFile was unable to
   # move ... Error Code 2"): the Unix file layer's case-insensitive path cache
@@ -162,6 +172,16 @@ if has bake; then
     say "  $lm"
     say "  $(grep -aoE "Scene radius [0-9.]+, Importance bounds radius [0-9.]+" "$W/${MAP}_lightmass.log" | tail -1)"
     say "  UV-WARNINGS wrapping=$(grep -ac "wrapping UVs" "$W/${MAP}_lightmass.log") overlapping=$(grep -ac "overlapping UVs" "$W/${MAP}_lightmass.log")"
+    if [ -f "$W/uvwarn_check.py" ] && python3 "$W/uvwarn_check.py" counts "$W/${MAP}_lightmass.log" "$UVW" >/dev/null 2>&1; then
+      if [ -f "$UVW.prev" ]; then
+        # a mesh that gained more than a few warnings, or a total up by more than 10 %: "BAKE-CHECK FAIL UV-REGRESSION
+        # ... <mesh> +n", which goes into claims/<Map>/buildwarn like every BAKE-CHECK FAIL (the map is held as pending)
+        uvr="$(python3 "$W/uvwarn_check.py" compare "$UVW.prev" "$UVW" 2>&1)"; uvrc=$?
+        case $uvrc in 0) say "  $uvr"; cp "$UVW" "$UVW.prev";; 3) say "  $uvr";; *) say "  UV-REGRESSION check did not run (uvwarn_check.py rc=$uvrc)";; esac
+      else
+        cp "$UVW" "$UVW.prev"; say "  UV-REGRESSION none: first bake of this map with the check (reference written)"
+      fi
+    fi
     if grep -aqE "Importance bounds radius 0\.0\b" "$W/${MAP}_lightmass.log" && ! grep -aq "No importance volume found" "$W/${MAP}_lightmass.log"; then
       # Lightmass zeroes the radius when the volume's sphere is larger than the scene's (harmless: everything is inside
       # the volume, as the author made it) or when its centre lies outside the scene (a misplaced volume: a finding)
