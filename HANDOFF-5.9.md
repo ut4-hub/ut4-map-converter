@@ -1271,6 +1271,36 @@ there are alerts; the current alert lines),
   samples after the repair (stock 0), blitz gates noise on CTF, whether all 7 lifts are in the map.
   Memory trace of that run: flat 2.6 GB until 07:46:03Z, then +0.15 GB/s to 7.6 GB at the end (07:46:40Z), no other client
   on the GPU: the growth began near game second ~225, as in the Chopse (killed at 220) and andAction (230) runs.
+  **scoring2 STOPPED at its context limit 07:50Z 2026-12-25 - what a successor picks up, in order:**
+  (a) *Acting proof of the objective leg 81b95c1* - job is QUEUED (node3 `takeover/rerun.queue`, behind the floor sweep; do not
+  queue it again): result line for FR-Aquarium in node3 `takeover/scoring2/objpass/navpass.tsv` (col 3 REPAIRED, col 11
+  `OBJECTIVE-CHECK OK spawner=1 delivery=1 from=source`), leg status `takeover/scoring2/objpass/FR-Aquarium_blitzbases.txt`
+  (expect `kept delivery UTBlitzDeliveryPoint_81 ...`, `removed UTBlitzDeliveryPoint_C UTBlueFlagBase at (18748.7,-19173.9,
+  -2355.6)`), backups `takeover/scoring2/objpass/backup/FR-Aquarium/`. Then gate the new pak on node3's GPU:
+  `S=/mnt/nvme/ut4/mapport/verify59-n3/scoring; SCORE_GATE_WAIT_S=240 SCORE_DOCKER_ARGS="--memory 12g --memory-swap 12g
+  --cpu-shares 256" bash $S/gate/batch59_score_check.sh FR-Aquarium /mnt/nvme/ut4/mapport/recovered/FR-Aquarium/paks/
+  FR-Aquarium-Recovered-LinuxNoEditor.pak /mnt/nvme/ut4/checker-client-n3/Linux $S/score` -> want `SCORE-CHECK OK`,
+  `spawners=1 deliveries=1`. PASS = tell the operator: install `blitz_objectives.py fix_blitz_bases.py` @ 81b95c1, then the
+  repair lists (`objfix_node3.list`; nav-last lists with NAVPASS_OBJFIX=1). A FAILED row restores the map by itself.
+  (b) *Lifts (coordinator item 2), cause FOUND, fix written, unproven:* Face II's source has 7 `Generic_Lift_C` (Mover2_Lift
+  ..Mover7_Lift, Mover8); the built map has 7 too (labels Generic_Lift, Generic_Lift2..7, names Generic_Lift_C_0..6) - NOT
+  from a later leg: `spawn_actor_from_class` raises because the lift's construction script (`GetStops`) reads the unset
+  property `Mesh`, but the actor is already created; import_gameplay logged SPAWN-FAIL, counted it skipped and never applied
+  the label or the author's instance properties (Lift Destination, Lift Time, Lift Mesh, sounds, scale). So the lifts stand
+  at the source position with the Blueprint's DEFAULT travel. Commit "import_gameplay: ... adopted" (on fidelity-v4):
+  the orphan is adopted, configured, construction script re-run (`SPAWN-ADOPT`, `ADOPT-CHECK FAIL` if it still raises).
+  Compiles only. Proof needed: a re-convert of Face II (or FR-Cliffhanger, 3 lifts) -> `SPAWN-ADOPT` x7, props listed,
+  lift travel in the client = the author's (compare `Lift Destination` of the dump with `getall Generic_Lift_C` in a client).
+  (c) *Coordinator item 1, NOT started:* blitz gates N/A on non-FR maps + class lookup (`gates/blitz_gates_editor.py` should
+  use `blitz_objectives.objectives()`); CTF gates (exactly one red + one blue flag base, each on the nav mesh - reuse
+  `nav_probe.py`'s projection); rebake `OBJECTIVE-CHECK N/A (not Flag Run)` and the CTF form `OBJECTIVE-CHECK OK red=1
+  blue=1 on_nav=2/2` (today the rebake hunk simply does not run on a dump without Blitz objectives).
+  (d) *Coordinator item 4, NOT started:* where the bots are when "Lost" on Face II (7 of 138 samples after the repair): the
+  gate samples `UTBot Pawn` + GoalString but no positions - add `getall UTCharacter` location sampling (the predecessor's
+  `verify59/scoring/tools/carrier.py` on node2 reads positions) and project the spots with nav_probe.
+  (e) *Gate memory runaway* (numbers above): test `t.MaxFPS 30` / no `-RenderOffscreen` on an idle GPU before cbb11d8 is
+  installed. (f) node3 nav-last pass was at 6 of 17 (all REPAIRED) at 07:41Z; node2's 29-map line: ask the operator.
+  (g) Checker 880ffb3 (stem + acceptunbuilt) is ready for install; then `navlast_node3_plain.list`.
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
   whose class name contains PlayerStart/Pickup/Weapon/Ammo/Health/Armor/Powerup/FlagBase/FlagSpawner, minus 120
