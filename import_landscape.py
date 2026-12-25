@@ -33,6 +33,10 @@ _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+try:
+    import landscape_color as lcol, matcolor_landscape
+except Exception as _lex:                 # old work dir without the module: the sand stand-in as before
+    lcol = None
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
 LJ = os.environ.get("MAPPORT_LANDJSON", "/mnt/vms/work-mapport/FR-Horus_WIP03-landheights.json")
@@ -59,6 +63,7 @@ m("landscape comps=%d landheights rootLoc=%s rootScale=%s" % (len(comps), loc, s
 import landscape_xform as lx
 verdict = None
 groups = []
+ACT_MAT = {}                     # Landscape actor -> its LandscapeMaterial (from the level dump)
 DJ = os.environ.get("MAPPORT_JSON", "")
 OLD_XF = (tuple(float(v) for v in loc), (0.0, 0.0, 0.0, 1.0), tuple(float(v) for v in scl))
 if os.environ.get("MAPPORT_LAND_ONE_ROOT", "0") == "1":
@@ -72,6 +77,10 @@ else:
         mine = [(placed[i][1]["rel"], c) for i, c in enumerate(comps) if placed[i] is not None and placed[i][0] == ai]
         if not mine:
             continue
+        for i, c in enumerate(comps):
+            if placed[i] is not None and placed[i][0] == ai:
+                c["_name"] = placed[i][1]["name"]; c["_layers"] = placed[i][1].get("layers") or []
+        ACT_MAT[act["name"]] = act.get("material")
         groups.append((act["name"], act["xf"], mine))
         t, q, s = act["xf"]
         m("LANDSCAPE %s comps=%d loc=(%.1f,%.1f,%.1f) rot(pitch,yaw,roll)=(%.4f,%.4f,%.4f) scale=(%g,%g,%g)%s%s" % (
@@ -96,7 +105,7 @@ at = unreal.AssetToolsHelpers.get_asset_tools()
 eas = ue.actors()
 UVS = 1.0 / 1024.0   # world-space tiling
 
-def build_mesh(MESH, xf, mine):
+def build_mesh(MESH, xf, mine, slot_of=lambda c: "SAND"):
     """one static mesh for one Landscape actor: its components welded into a shared vertex grid (no seams or
     T-junctions), vertices in WORLD space (the actor is spawned at the origin)"""
     FULL = DIR + "/" + MESH
@@ -111,7 +120,7 @@ def build_mesh(MESH, xf, mine):
         ue.assets.delete_asset(FULL)
     sm = at.create_asset(MESH, DIR, unreal.StaticMesh, None)
     desc = sm.create_static_mesh_description()
-    grp = desc.create_polygon_group()
+    grps = {}; slot_keys = []
     vid_of = {}; pos_of = {}
     lo = [1e30] * 3; hi = [-1e30] * 3
     def vid(k):
@@ -127,6 +136,10 @@ def build_mesh(MESH, xf, mine):
     ntris = 0
     for rel, c in mine:
         bx, by, size = int(round(rel[0])), int(round(rel[1])), c["size"]
+        sk = slot_of(c)
+        if sk not in grps:
+            grps[sk] = desc.create_polygon_group(); slot_keys.append(sk)
+        grp = grps[sk]
         for y in range(size):
             for x in range(size):
                 g = [(bx + x, by + y), (bx + x + 1, by + y),
@@ -157,53 +170,119 @@ def build_mesh(MESH, xf, mine):
         bs = sm.get_editor_property("body_setup")
     bs.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
     ue.assets.save_asset(FULL)
-    m("mesh %s tris=%d verts=%d world (%.0f,%.0f,%.0f)..(%.0f,%.0f,%.0f)" % (FULL, ntris, len(vid_of), lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]))
-    return FULL
+    m("mesh %s slots=%d tris=%d verts=%d world (%.0f,%.0f,%.0f)..(%.0f,%.0f,%.0f)" % (FULL, len(slot_keys), ntris, len(vid_of), lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]))
+    return FULL, slot_keys
+
+# ---- materials -------------------------------------------------------------------------------------------------------
+mel = unreal.MaterialEditingLibrary
+PBR = DIR + "/M_RecoveredPBR"
+EAL = unreal.EditorAssetLibrary
+
+def sand_material():
+    """the old stand-in: Tuba sand on the generic PBR parent (map-pak-shipping MI)"""
+    MAT = DIR + "/MI_%s_Sand" % MAP_BASE
+    if not ue.asset_exists(MAT):
+        parent = unreal.load_asset(PBR) if ue.asset_exists(PBR) else None
+        mic = at.create_asset(MAT.rsplit("/", 1)[1], DIR, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        if parent:
+            mel.set_material_instance_parent(mic, parent)
+            td = unreal.load_asset(SAND_D); tn = unreal.load_asset(SAND_N)
+            if td: mel.set_material_instance_texture_parameter_value(mic, "BaseColor", td)
+            if tn: mel.set_material_instance_texture_parameter_value(mic, "Normal", tn)
+            m("sand MI %s base=%s(%s) normal=%s(%s)" % (MAT, SAND_D, td is not None, SAND_N, tn is not None))
+        else:
+            m("LAND-WARN %s does not exist: the sand MI has no parent and shows the default checker" % PBR)
+        ue.assets.save_asset(MAT)
+    return unreal.load_asset(MAT)
+
+# the recovered (mapsrc) material files of this map: package -> JSON (MAPPORT_RECOVER_DIR of the convert; absent = tree only)
+REC = {}
+_rd = os.environ.get("MAPPORT_RECOVER_DIR", "")
+if _rd and os.path.exists(os.path.join(_rd, "manifest.json")):
+    for e in json.load(open(os.path.join(_rd, "manifest.json"))):
+        if e.get("kind") == "material" and e.get("path") and e.get("file"):
+            try: REC[e["path"]] = json.load(open(os.path.join(_rd, e["file"])))
+            except Exception: pass
+
+def layer_material(layer, tex, nrm):
+    """MI of the generic PBR parent wearing one terrain layer's colour texture"""
+    MAT = DIR + "/MI_%s_Land_%s" % (MAP_BASE, "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in lcol.layer_key(layer) or "Layer"))
+    if ue.asset_exists(MAT): ue.assets.delete_asset(MAT)
+    parent = unreal.load_asset(PBR) if ue.asset_exists(PBR) else None
+    t = unreal.load_asset(tex) if ue.asset_exists(tex) else None
+    if parent is None or t is None:
+        m("LAND-WARN layer %s: parent %s texture %s (%s) -> not built" % (layer, parent is not None, tex, t is not None)); return None
+    mic = at.create_asset(MAT.rsplit("/", 1)[1], DIR, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    mel.set_material_instance_parent(mic, parent)
+    mel.set_material_instance_texture_parameter_value(mic, "BaseColor", t)
+    if nrm and ue.asset_exists(nrm):
+        nt = unreal.load_asset(nrm)
+        if nt: mel.set_material_instance_texture_parameter_value(mic, "Normal", nt)
+    mel.set_material_instance_scalar_parameter_value(mic, "Roughness", 0.9)
+    ue.assets.save_asset(MAT)
+    m("layer MI %s base=%s normal=%s" % (MAT, tex, nrm))
+    return unreal.load_asset(MAT)
+
+def actor_materials(gname, mine):
+    """-> (plan, {slot key: material}, slot_of(c)); a failed plan or material falls back to the sand stand-in"""
+    plan = None
+    if lcol is not None:
+        try:
+            cl = {c.get("_name") or str(i): c.get("_layers") or [] for i, (rel, c) in enumerate(mine)}
+            plan = lcol.plan(ACT_MAT.get(gname), cl, lambda p: REC.get(p), ue.asset_exists, matcolor_landscape.LAYERED)
+        except Exception as ex:
+            m("LAND-WARN material plan failed for %s: %r (sand stand-in)" % (gname, ex))
+    if plan is None or plan["kind"] == "SAND":
+        m("LANDSCAPE-MATERIAL %s kind=SAND material=%s [%s]" % (gname, ACT_MAT.get(gname), plan["why"] if plan else "no plan"))
+        return plan or {"kind": "SAND"}, {"SAND": sand_material()}, (lambda c: "SAND")
+    if plan["kind"] in ("PLAIN-TREE", "PLAIN-AUTHOR"):
+        mt = unreal.load_asset(plan["material"])
+        if mt is not None:
+            m("LANDSCAPE-MATERIAL %s kind=%s material=%s" % (gname, plan["kind"], plan["material"]))
+            return plan, {"M": mt}, (lambda c: "M")
+        m("LAND-WARN %s: %s does not load" % (gname, plan["material"]))
+        plan = dict(plan, kind="SAND"); return plan, {"SAND": sand_material()}, (lambda c: "SAND")
+    mats = {}
+    for ly, (tex, nrm) in plan["layer_tex"].items():
+        mt = layer_material(ly, tex, nrm)
+        if mt is not None: mats[ly] = mt
+    if not mats:
+        plan = dict(plan, kind="SAND"); return plan, {"SAND": sand_material()}, (lambda c: "SAND")
+    first = sorted(mats)[0]
+    m("LANDSCAPE-MATERIAL %s kind=LAYERS material=%s layers=%s [%s]" % (gname, ACT_MAT.get(gname), sorted(mats), plan["why"]))
+    return plan, mats, (lambda c: plan["comp_layer"].get(c.get("_name") or "", first) if plan["comp_layer"].get(c.get("_name") or "", first) in mats else first)
 
 # one mesh per Landscape actor: SM_<Map>_Landscape, SM_<Map>_Landscape_2, ...  (the first keeps the old name)
 built = []
 for gi, (gname, xf, mine) in enumerate(groups):
     MESH = "SM_%s_Landscape" % MAP_BASE + ("" if gi == 0 else "_%d" % (gi + 1))
-    built.append((gname, build_mesh(MESH, xf, mine)))
+    plan, mats, slot_of = actor_materials(gname, mine)
+    FULL, slot_keys = build_mesh(MESH, xf, mine, slot_of)
+    slot_mats = [mats.get(k) or next(iter(mats.values())) for k in slot_keys]
+    try:                                                   # the mesh carries its own slot materials (they survive a clone / repoint)
+        sm = unreal.load_asset(FULL)
+        for si, mt in enumerate(slot_mats): sm.set_material(si, mt)
+        ue.assets.save_asset(FULL)
+    except Exception as ex:
+        m("LAND-WARN set_material on %s: %r" % (FULL, ex))
+    built.append((gname, FULL, slot_mats, plan))
 k = len(groups) + 1
 while ue.asset_exists(DIR + "/SM_%s_Landscape_%d" % (MAP_BASE, k)):       # left over from a build with more actors
     ue.assets.delete_asset(DIR + "/SM_%s_Landscape_%d" % (MAP_BASE, k)); k += 1
-
-# ---- sand material (map-pak-shipping MI of the PBR parent) ------------------
-MAT = DIR + "/MI_%s_Sand" % MAP_BASE
-mel = unreal.MaterialEditingLibrary
-if not ue.asset_exists(MAT):
-    parent = None
-    PBR = DIR + "/M_RecoveredPBR"
-    if ue.asset_exists(PBR):
-        parent = unreal.load_asset(PBR)
-    mic = at.create_asset(MAT.rsplit("/", 1)[1], DIR, unreal.MaterialInstanceConstant,
-                          unreal.MaterialInstanceConstantFactoryNew())
-    if parent:
-        mel.set_material_instance_parent(mic, parent)
-        td = unreal.load_asset(SAND_D)
-        tn = unreal.load_asset(SAND_N)
-        if td:
-            mel.set_material_instance_texture_parameter_value(mic, "BaseColor", td)
-        if tn:
-            mel.set_material_instance_texture_parameter_value(mic, "Normal", tn)
-        m("sand MI %s base=%s(%s) normal=%s(%s)" % (MAT, SAND_D, td is not None, SAND_N, tn is not None))
-    ue.assets.save_asset(MAT)
-mat = unreal.load_asset(MAT)
 
 # ---- spawn/replace the actors ------------------------------------------------
 for a in list(eas.get_all_level_actors()):
     lb = a.get_actor_label()
     if lb == "COLLISION_Landscape" or lb.startswith("COLLISION_Landscape_"):
         eas.destroy_actor(a)
-for gi, (gname, FULL) in enumerate(built):
+for gi, (gname, FULL, slot_mats, plan) in enumerate(built):
     a = eas.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
     a.set_actor_label("COLLISION_Landscape" + ("" if gi == 0 else "_%d" % (gi + 1)))
     a.set_mobility(unreal.ComponentMobility.STATIC)
     c = a.get_editor_property("static_mesh_component")
     c.set_editor_property("static_mesh", unreal.load_asset(FULL))
-    if mat:
-        c.set_material(0, mat)
+    for si, mt in enumerate(slot_mats):
+        if mt: c.set_material(si, mt)
     try:
         c.set_editor_property("collision_enabled", unreal.CollisionEnabled.QUERY_AND_PHYSICS)
         c.set_collision_profile_name("BlockAll")
@@ -214,4 +293,10 @@ ok = ue.save_map(world, PKG)
 m("landscape actors=%d; save_map ok=%s" % (len(built), ok))
 if verdict:
     m(verdict)
+# report only: landscapes whose terrain ended on the sand stand-in (not the author's colour at all); LAYERS is the author's
+# layer textures but the weights are not in the source (dominant layer per component)
+nsand = [g for (g, _f, _s, p) in built if (p or {}).get("kind", "SAND") == "SAND"]
+nlay = [g for (g, _f, _s, p) in built if (p or {}).get("kind") == "LAYERS"]
+m("MATERIAL-COLOR-CHECK %s %d landscapes without a colour source%s%s" % ("FAIL" if nsand else "OK", len(nsand),
+  (": " + ", ".join(nsand)) if nsand else "", ("; %d with the author's layer textures, layer weights not in the source (dominant layer per component): %s" % (len(nlay), ", ".join(nlay))) if nlay else ""))
 m("done")

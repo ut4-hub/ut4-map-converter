@@ -352,7 +352,7 @@ echo "=== [11.7] landscape rebuild (terrain render + collision; sand fall-throug
 # landscape leg when the dump actually has landscape components.
 if [ -f "$W/$MAP-landheights.json" ] && \
    python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("comps") else 1)' "$W/$MAP-landheights.json"; then
-  MAPPORT_LANDJSON=$W/$MAP-landheights.json MAPPORT_STATUS=$W/${MAP}_land.txt \
+  MAPPORT_LANDJSON=$W/$MAP-landheights.json MAPPORT_RECOVER_DIR="$RDIR" MAPPORT_STATUS=$W/${MAP}_land.txt \
     bash $W/run_editor.sh $W/import_landscape.py $W/${MAP}_land.log
   grep -q "^done" $W/${MAP}_land.txt || { echo "FATAL: landscape leg failed"; exit 22; }
 else
