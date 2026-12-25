@@ -20,8 +20,8 @@ PATH_GOALS = ("Head to enemy base", "Attack enemy base", "Get inventory", "Get s
 CARRY_GOALS = ("Head to enemy base with flag", "Go to rally", "Wait for teammates")
 
 
-def digest(lines, min_path_share=0.05):
-    cur = None; scores = {}; maxscore = 0; caps = {}; held = 0; pickups = 0; last_state = {}
+def digest(lines, min_path_share=0.05, typ="FR", min_kills=3):
+    cur = None; scores = {}; maxscore = 0; caps = {}; kills = {}; held = 0; pickups = 0; last_state = {}
     goals = 0; lost = 0; pathg = 0; carry_route = 0; samples = 0; inprog = 0; hp = None; bot_pawn = {}; rounds = set()
     for line in lines:
         if "commandline=" in line:
@@ -46,6 +46,9 @@ def digest(lines, min_path_share=0.05):
         elif prop == "Score" and cls == "UTTeamInfo":
             try: scores[obj] = max(scores.get(obj, 0), int(float(val)))
             except ValueError: pass
+        elif prop == "Kills" and cls.startswith("UTPlayerState"):
+            try: kills[obj] = max(kills.get(obj, 0), int(val))
+            except ValueError: pass
         elif prop == "FlagCaptures":
             try: caps[obj] = max(caps.get(obj, 0), int(val))
             except ValueError: pass
@@ -65,14 +68,19 @@ def digest(lines, min_path_share=0.05):
             if any(val.startswith(g) for g in PATH_GOALS): pathg += 1
             if hp and bot_pawn.get(obj) == hp and any(val.startswith(g) for g in CARRY_GOALS): carry_route += 1
     ncap = sum(caps.values()); teamscore = sum(scores.values())
-    info = "captures=%d team_score=%d pickups=%d held_samples=%d/%d goals=%d lost=%d path_goals=%d carrier_route=%d rounds=%s" % (
-        ncap, teamscore, pickups, held, samples, goals, lost, pathg, carry_route, ",".join(sorted(rounds)) or "-")
+    nk = sum(kills.values())
+    info = "captures=%d team_score=%d kills=%d pickups=%d held_samples=%d/%d goals=%d lost=%d path_goals=%d carrier_route=%d rounds=%s" % (
+        ncap, teamscore, nk, pickups, held, samples, goals, lost, pathg, carry_route, ",".join(sorted(rounds)) or "-")
     if inprog == 0 or samples == 0:
         return False, "SCORE-CHECK FAIL match never in progress (no samples) " + info
-    if ncap > 0 and teamscore > 0:
+    if typ != "DM" and ncap > 0 and teamscore > 0:
         return True, "SCORE-CHECK OK " + info
     if goals and pathg < min_path_share * goals:
         return False, "SCORE-CHECK FAIL bots have no route (path-driven goals %d of %d, Lost %d): navigation data unusable " % (pathg, goals, lost) + info
+    if typ == "DM":
+        if nk >= min_kills:
+            return True, "SCORE-CHECK OK " + info
+        return False, "SCORE-CHECK FAIL bots path but only %d kills (need %d): they do not meet " % (nk, min_kills) + info
     if held == 0:
         return False, "SCORE-CHECK FAIL flag never picked up " + info
     if carry_route > 0:
@@ -82,5 +90,6 @@ def digest(lines, min_path_share=0.05):
 
 if __name__ == "__main__":
     mps = float(sys.argv[sys.argv.index("--min-path-share") + 1]) if "--min-path-share" in sys.argv else 0.05
-    ok, line = digest(open(sys.argv[1], errors="replace"), mps)
+    typ = sys.argv[sys.argv.index("--type") + 1] if "--type" in sys.argv else "FR"
+    ok, line = digest(open(sys.argv[1], errors="replace"), mps, typ)
     print(line); sys.exit(0 if ok else 3)

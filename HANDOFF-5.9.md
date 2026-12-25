@@ -804,7 +804,65 @@ there are alerts; the current alert lines),
   standing pawn's centre at -410. The earlier start lift changed nothing here (floor "(nav)" -505 came from the nav mesh,
   which exists; the collision does not). Fix belongs to the collision legs: a recovered mesh without collision under a
   PlayerStart must get one (and "NO FLOOR under a PlayerStart" should be a `-CHECK FAIL`). Not done by me.
-  Open: census result, rebake proof on Chopse, objective-leg editor proof, gate for CTF/DM, BrokenStreet collision fix (collision agent).
+  **HAND-OVER STATE (05:05Z 2026-12-25; the scoring agent is at its context limit - a successor continues from here).**
+  Commits on origin/fidelity-v4: 12ba6d8 objective leg (`fix_blitz_bases.py`, `blitz_objectives.py`,
+  `test_blitz_objectives.py`), 652655c + 4ae640f `rebake.sh` nav-after-last-save + `nav_probe.py`, 17d9a32 + the commit
+  with this bullet `batch59_score_check.sh` + `score_digest.py`. NOTHING of it is installed in a live dir.
+  *Census (which maps have dead nav):* `work-mapport/takeover/scoring/navprobe.log` on each host, one line per map
+  `<utc> <Map> <secs>s umap=<md5 before>-><md5 after> NAV-CHECK OK|FAIL|NA on_nav=a/b ...` (md5 equal = map untouched),
+  last line `CENSUS DONE`. FAIL = needs the nav-last repair; OK = nav usable (a player start off the mesh is listed after
+  "off:"); NA = probe could not run. node3: running in slot 2 since 04:50Z (job `job_navcensus.sh`, ~1 min/map; first
+  FAILs: CTF-EyeofRa58, FR-8-Ball-v02, FR-Avast, FR-Basilica-v2; OK so far: CTF-Castle, DM-*, FR-AlphainSpain,
+  FR-Aquarium, FR-Ashes01, FR-Aycombohon, ...). node2: queued in `work-mapport/rerun.queue` behind the worker job that
+  holds the slot (NAVPROBE_ID=25); not started at 05:02Z. Re-run for one map: `bash
+  work-mapport/takeover/scoring/job_navprobe.sh <Map>` inside a slot.
+  *Repair of a FAIL map (no re-convert, no bake; ~5 min for a small map):* node3 `M=<Map>; FINISH_ID=<3|4> FINISH_NAV=1
+  bash work-mapport/oracle/cal/finish_map2.sh $M nav,closure,cook,pak`; node2 `FINISH_NAV=1 bash
+  ut4-map-converter/tools/batch59/finish_map_remote.sh <Map> nav,closure,cook,pak`; backups first (pak, ready record,
+  rebake status, .umap, BuiltData: see `takeover/scoring/job_navlast.sh`). With the new rebake.sh installed, FINISH_NAV
+  and the `nav` step are no longer needed (any step list ending in closure/cook probes and repairs).
+  *rebake.sh proof still to run:* node2 queue line `bash work-mapport/takeover/scoring/job_rebake_proof.sh FR-Chopse
+  closure,cook,pak` (my rebake.sh copy + `mapport_env.sh` in `takeover/scoring/`, NAV=0, step list without nav). PASS =
+  `takeover/scoring/jobs.log` END line rc=0 with, from the rebake status, `NAV-CHECK FAIL ... on_nav=0/N`, then
+  `NAV: ticking-editor nav build (the saved map has no usable nav tiles)`, `NAV OK`, `NAV-CHECK OK on_nav=N/N`, a larger
+  .umap, a new pak md5; then `bash verify59/scoring/gate/batch59_score_check.sh FR-Chopse
+  /mnt/nvme/ut4/mapport-w/recovered/FR-Chopse/paks/FR-Chopse-Recovered-LinuxNoEditor.pak /mnt/nvme/ut4/checker-client/Linux
+  verify59/scoring/score` -> `SCORE-CHECK OK` (before: `FAIL bots have no route (path-driven goals 0 of 138, Lost 136)`).
+  The job pushes nothing to node3 and writes no record; previous files in `takeover/scoring/backup/FR-Chopse/`.
+  The "run saved the map -> nav build" branch (prep/bake in the step list) is NOT proven by me: the rebuild-prep agent's
+  whole-file proof on FR-Ashes01 covers it (expect `NAV: ticking-editor nav build (this run saved the map)` and
+  `NAV-CHECK OK`).
+  *Gate `batch59_score_check.sh <Map> <pak|-> <client dir> [out dir]`* (node2 copy under test:
+  `verify59/scoring/gate/`; runs: `verify59/scoring/score/<run>/` with stdout.log, run.txt, verdict.txt). Type from the
+  name (FR-* Flag Run, CTF-* CTF, else DM; SCORE_TYPE/SCORE_GAME override); 240 game s, 6 bots, fixed 30 fps, samples every
+  10 game s; wall time 2.5 min alone, 5-6 min when other clients run. Verdict (`score_digest.py`): FR/CTF `SCORE-CHECK OK`
+  when >= 1 capture; otherwise `FAIL bots have no route` when path-driven GoalStrings are < 5 % of the samples (the dead-nav
+  signature), `FAIL flag never picked up`, `OK route=yes` when the carrier bot had a "Head to enemy base with flag"/rally
+  goal without a capture in the time, else `FAIL ... carrier was never routed`. DM: `FAIL bots have no route` as above,
+  else OK when total kills >= 3. Tested: recorded runs (FR-andAction dead nav -> FAIL no route; nav-last -> OK captures=3;
+  FR-Fort -> OK captures=2; FR-Chopse -> FAIL no route; FR-BrokenStreet -> FAIL flag never picked up) and one live
+  standalone run (FR-Fort stock: OK captures=1, kills=18, 78 of 138 goals path-driven, 29 overlap lines). Stock FR-Fort
+  gives 1-3 captures in 240 s, so ">= 1 capture" alone would be thin; the route=yes branch is what keeps a held defence
+  from failing. NOT calibrated: CTF and DM (chain `verify59/scoring/tools/chain_e.sh` is running CTF-TitanPass and
+  DM-Outpost23 stock controls + FR-andAction new/old pak + FR-Chopse; results in `verify59/scoring/fr/chain_e.out`): the
+  path-goal list in score_digest.py (PATH_GOALS) was taken from Flag Run strings; check the CTF/DM GoalStrings of the stock
+  runs before trusting the 5 % rule there, and whether the stock map names load at all. Not wired into the checker.
+  *Objective leg (12ba6d8):* unit-tested (`python3 test_blitz_objectives.py`), compiles, NOT run in the editor. Proof job
+  queued on node3 slot 2 behind the census: `takeover/scoring/job_objfix.sh FR-andAction` (leg alone from
+  `takeover/scoring/`, then nav,closure,cook,pak; backups `takeover/scoring/backup2/FR-andAction/`; result lines `OBJFIX`
+  in `takeover/scoring/jobs.log`: expect `kept spawner ...`, `kept delivery ...`, `removed UTBlitzFlagSpawner_C ... not a
+  source position`, `removed UTBlitzDeliveryPoint_C ...`, `OBJECTIVE-CHECK OK spawner=1 delivery=1 from=source`). Then a
+  bot match on the new pak must still score. The OBJECTIVE-CHECK line is only in `<Map>_blitzbases.txt`: rebake.sh does not
+  repeat it yet (a 2-line hunk next to the NAV block, or run the leg with MAPPORT_OBJECTIVES_DRYRUN=1 as a rebake check).
+  `gates/blitz_gates_editor.py` G1/G2 still look the dump up by NAME (reports SOFT "no ground-truth transform") and check
+  only the first actor of each class: should use `blitz_objectives.objectives()` and count.
+  *Not done:* which leg after the nav build drops the tiles (a plain commandlet save does not); node2 census; rebake.sh
+  proof on Chopse; objective-leg editor proof and its rebake line; CTF/DM gate calibration; gate into the checker; the
+  FR-BrokenStreet floor (collision legs: recovered `/Game/MapTemplates/SM_Template_Map_Floor` has no collision; make
+  "NO FLOOR under a PlayerStart" a `-CHECK FAIL`); re-test of BrokenStreet/Chopse after their fixes; FR-Chopse's 28
+  unhandled BP actors were not looked at (its bots never left the bases for the nav reason alone).
+  Client-side tools: node2 `verify59/scoring/tools/` (frx.sh, carrier.py, goals.py, navgraph.py, navreach.py,
+  score_digest.py), runs `verify59/scoring/fr/`. Host-side: `work-mapport/takeover/scoring/` on both hosts.
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
   whose class name contains PlayerStart/Pickup/Weapon/Ammo/Health/Armor/Powerup/FlagBase/FlagSpawner, minus 120

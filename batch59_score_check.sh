@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # batch59_score_check.sh <Map> <pak file | -> <client dir> [out dir]      (runs on the client-check host; standalone)
-# Flag Run bot-match scoring check: can bots play the map's objective at all?  Starts the client as a spectator on
-# <Map>?Game=FlagRun?BotFill=6 with a fixed 30 fps time step for SCORE_SECS (default 240) game seconds, samples every
+# Bot-match scoring check: can bots play the map's objective at all?  Map type from the name (FR-* Flag Run, CTF-* CTF,
+# anything else DM; SCORE_TYPE / SCORE_GAME override).  Starts the client as a spectator on
+# <Map>?Game=<FlagRun|CTF|DM>?BotFill=6 with a fixed 30 fps time step for SCORE_SECS (default 240) game seconds, samples every
 # 10 game seconds (team scores, round, flag state + holding pawn, each bot's GoalString), and prints ONE line from
 # score_digest.py (next to this script):
 #   SCORE-CHECK OK captures=N ...             >= 1 capture
@@ -17,6 +18,8 @@
 set -uo pipefail
 M=${1:?map}; PAK=${2:?pak or -}; C=${3:?client dir}; OUT=${4:-$PWD/score}; HERE="$(cd "$(dirname "$0")" && pwd)"
 SECS=${SCORE_SECS:-240}; BOTS=${SCORE_BOTS:-6}; IMG=${SCORE_IMAGE:-ut4-mapport-editor:mesa24}
+case "$M" in FR-*) TYPE=FR; GAME=FlagRun;; CTF-*) TYPE=CTF; GAME=CTF;; *) TYPE=DM; GAME=DM;; esac
+TYPE=${SCORE_TYPE:-$TYPE}; GAME=${SCORE_GAME:-$GAME}
 [ "$PAK" = - ] && PAK=""; URL=${SCORE_URL:-$([ -n "$PAK" ] && echo "/Game/RecoveredMaps/$M" || echo "$M")}
 R="score-$M-$(date -u +%m%dT%H%M%S)"; MD="$OUT/$R"; mkdir -p "$MD/saved" "$MD/esaved" "$MD/home" "$MD/paks"
 for f in "$C"/UnrealTournament/Content/Paks/*; do ln "$f" "$MD/paks/" 2>/dev/null || cp "$f" "$MD/paks/"; done
@@ -24,7 +27,7 @@ for f in "$C"/UnrealTournament/Content/Paks/*; do ln "$f" "$MD/paks/" 2>/dev/nul
 chmod -R a+rwX "$MD"
 FR=$((SECS*30)); X="r100:ViewNextPlayer"; f=300
 while [ $f -lt $FR ]; do
-  X="$X,$f:getall UTGameState MatchState,$((f+1)):getall UTFlagRunGameState CTFRound,$((f+2)):getall UTTeamInfo Score,$((f+3)):getall UTCarriedObject ObjectState,$((f+4)):getall UTCarriedObject HoldingPawn,$((f+5)):getall UTPlayerState FlagCaptures,$((f+6)):getall UTBot Pawn,$((f+7)):getall UTBot GoalString"
+  X="$X,$f:getall UTGameState MatchState,$((f+1)):getall UTFlagRunGameState CTFRound,$((f+2)):getall UTTeamInfo Score,$((f+3)):getall UTCarriedObject ObjectState,$((f+4)):getall UTCarriedObject HoldingPawn,$((f+5)):getall UTPlayerState FlagCaptures,$((f+6)):getall UTBot Pawn,$((f+7)):getall UTBot GoalString,$((f+8)):getall UTPlayerState Kills"
   f=$((f+300)); done
 others() { docker ps --format "{{.Names}}" | grep -E "^ut4(view|ct)-" | grep -v "^ut4view-$R\$"; }
 if [ "${SCORE_GATE:-1}" = 1 ]; then while [ -n "$(others)" ]; do sleep 0.7; done; fi
@@ -39,12 +42,12 @@ timeout -k 15 $((SECS*3+300)) docker run --rm --network none --name "ut4view-$R"
   -u "$(id -u):$(id -g)" -e HOME=/home/ut -v "$MD/home:/home/ut" "${MNT[@]}" \
   -v "$MD/esaved:/client/Engine/Saved" -v "$MD/saved:/client/UnrealTournament/Saved" -w /client \
   "$IMG" ./UnrealTournament/Binaries/Linux/UnrealTournament UnrealTournament \
-  "$URL?Game=FlagRun?BotFill=$BOTS?SpectatorOnly=1" -windowed -ResX=1280 -ResY=720 -nosound -unattended -NOSPLASH -log \
+  "$URL?Game=$GAME?BotFill=$BOTS?SpectatorOnly=1" -windowed -ResX=1280 -ResY=720 -nosound -unattended -NOSPLASH -log \
   -nocrashreports -NoCrashReportClient -RenderOffscreen -benchmark -fps=30 -benchmarkseconds=$((SECS+12)) -csvCaptureFrames=$FR "-csvExecCmds=$X" > "$MD/stdout.log" 2>&1
 RC=$?; kill $WP 2>/dev/null; OV=$(grep -c OVERLAP "$MD/overlap.log" 2>/dev/null); OV=${OV:-0}
 echo "$(date -u +%FT%TZ) end rc=$RC overlaps=$OV" >> "$MD/run.txt"
 rm -rf "$MD/paks" "$MD/home" "$MD/esaved"
-line=$(python3 "$HERE/score_digest.py" "$MD/stdout.log"); drc=$?
+line=$(python3 "$HERE/score_digest.py" "$MD/stdout.log" --type $TYPE); drc=$?
 [ $RC != 0 ] && ! grep -aq "CsvExecCommand : getall UTTeamInfo Score" "$MD/stdout.log" && { echo "SCORE-CHECK FAIL client did not run the match (rc=$RC) map=$M run=$MD"; exit 4; }
-echo "$line map=$M secs=$SECS overlaps=$OV run=$MD" | tee "$MD/verdict.txt"
+echo "$line map=$M type=$TYPE secs=$SECS overlaps=$OV run=$MD" | tee "$MD/verdict.txt"
 exit $drc
