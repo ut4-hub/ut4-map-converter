@@ -74,6 +74,7 @@ if has lights; then
     ed "$W/faithful_restore.py" "$W/${MAP}_faithful_lights.log"
   grep -q "^done" "$W/${MAP}_faithful_lights.txt" || { say "FATAL: faithful_restore failed"; tail -5 "$W/${MAP}_faithful_lights.txt"; exit 4; }
   say "  $(grep '^summary' $W/${MAP}_faithful_lights.txt)"
+  say "  $(grep -a '^T3D-IMPORT\|^ACTOR-CHECK' $W/${MAP}_faithful_lights.txt 2>/dev/null | cut -c1-400 | tr '\n' ' ')"
   # The faithful restore re-applies the DUMPED properties, and with them the original /Game/Maps/<folder> paths the
   # early relocation leg had repointed (FR-8-Ball-v02: 30 packages relocated, 15 still missing in the client because
   # its spheres' OverrideMaterials came back).  Run the relocation's repoint pass again on the restored actors.
@@ -81,6 +82,16 @@ if has lights; then
     MAPPORT_STATUS=$W/${MAP}_reloc2.txt MAPPORT_MATFIX_DIR=/Game/RecoveredMaps/MatFix ed "$W/relocate_maplocal.py" "$W/${MAP}_reloc2.log"
     say "  relocation after restore: $(grep -E '^repointed|^relocated=' $W/${MAP}_reloc2.txt 2>/dev/null | tr '\n' ' ')"
   fi
+fi
+
+# Explicit step "volumes" (never part of the default steps): repair of a map converted before the volume-body fix.
+# Its T3D-imported volumes were saved without a collision body (a BlockingVolume did not block in the client, a game
+# volume never registered a pawn): rebuild_volumes.py builds the bodies and probes them (VOLUME-BODIES OK|FAIL).
+if has volumes; then
+  say "=== [1b/7] volume collision bodies (rebuild_volumes.py)"
+  MAPPORT_STATUS=$W/${MAP}_rebuildvols.txt ed "$W/rebuild_volumes.py" "$W/${MAP}_rebuildvols.log"
+  say "  $(grep -a '^VOLUME-BODIES' "$W/${MAP}_rebuildvols.txt" 2>/dev/null | tail -1 | cut -c1-300)"
+  grep -aq '^VOLUME-BODIES FAIL' "$W/${MAP}_rebuildvols.txt" 2>/dev/null && rc_all=9
 fi
 
 if has prep; then
