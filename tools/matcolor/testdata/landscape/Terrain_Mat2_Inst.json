@@ -1,0 +1,34 @@
+{
+  "name": "Terrain_Mat2_Inst",
+  "target": "/Game/madandy/Materials/Terrain_Mat2_Inst",
+  "type": "MaterialInstanceConstant",
+  "textureRefs": [],
+  "properties": {
+    "Type": "MaterialInstanceConstant",
+    "Name": "Terrain_Mat2_Inst",
+    "Class": "UScriptClass'MaterialInstanceConstant'",
+    "Properties": {
+      "Parent": {
+        "ObjectName": "Material'Terrain_Mat2'",
+        "ObjectPath": "UnrealTournament/Content/madandy/Materials/Terrain_Mat2.0"
+      },
+      "ScalarParameterValues": [
+        {
+          "ParameterName": "Metallic",
+          "ParameterValue": 1.0,
+          "ExpressionGUID": "CE8E1D01-4E7F731D-C911818F-B043A233"
+        },
+        {
+          "ParameterName": "Roughness Rocky01",
+          "ParameterValue": 1.0,
+          "ExpressionGUID": "44293310-4C31DCC1-88BEA684-52D2D974"
+        },
+        {
+          "ParameterName": "RefractionDepthBias",
+          "ParameterValue": 0.0,
+          "ExpressionGUID": "00000000-00000000-00000000-00000000"
+        }
+      ]
+    }
+  }
+}
