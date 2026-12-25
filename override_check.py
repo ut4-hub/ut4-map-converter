@@ -112,47 +112,56 @@ for a in ue.actors().get_all_level_actors():
     except Exception:
         pass
 
-def find(mesh, loc):
-    k = (round(loc[0] / 4.0), round(loc[1] / 4.0), round(loc[2] / 4.0)); best = None
+def find(name, mesh, loc):
+    """every component of that mesh at that position, nearest first; one whose actor carries the source name leads.
+    (authors stack copies of a mesh at one spot with different materials, e.g. an invisible blocker over a visible piece:
+    the slot is fine when ANY of them carries the recorded material)"""
+    k = (round(loc[0] / 4.0), round(loc[1] / 4.0), round(loc[2] / 4.0)); out = []
     for dx in (-1, 0, 1):
         for dy in (-1, 0, 1):
             for dz in (-1, 0, 1):
                 for c, mn, l, lab in have.get((k[0] + dx, k[1] + dy, k[2] + dz), []):
                     d = abs(l.x - loc[0]) + abs(l.y - loc[1]) + abs(l.z - loc[2])
                     # a rebuilt copy of a mesh keeps the name as a prefix (X_N, X_UV...)
-                    if d < 3.0 and (mn == mesh or mn.startswith(mesh)) and (best is None or d < best[0]):
-                        best = (d, c, lab)
-    return best
+                    if d < 3.0 and (mn == mesh or mn.startswith(mesh)):
+                        out.append((0 if (name and name in lab) else 1, d, len(out), c, lab))
+    return [(c, lab) for _a, _d, _i, c, lab in sorted(out, key=lambda x: x[:3])]
+
+def slot_state(comp, i, exp):
+    try: ov = list(comp.get_editor_property("override_materials"))
+    except Exception: ov = []
+    try: nslot = comp.get_num_materials()
+    except Exception: nslot = 999
+    cur = ov[i] if i < len(ov) else None
+    curp = cur.get_path_name().split(".")[0] if cur is not None else ""
+    if cur is not None and (base(curp) == base(exp) or base(curp).startswith(base(exp))): return "ok", curp
+    if cur is not None and "glass" in base(curp) and not any(k in base(exp) for k in GLASSY): return "glassed", curp
+    if cur is not None: return "replaced", curp
+    if i >= nslot: return "no_slot", ""
+    return "none", ""
 
 GLASSY = ("glass", "window", "windshield", "transparent", "wr_glass")     # fix_liquid_material.GLASS_KW
 cnt = {"ok": 0, "dropped": 0, "replaced": 0, "unrecovered": 0, "no_actor": 0, "no_slot": 0}
 drop = {}; repl = {}; drop_actors = {}
 for name, mesh, loc, slots in want:
-    hit = find(mesh, loc)
-    if hit is None:
+    hits = find(name, mesh, loc)
+    if not hits:
         cnt["no_actor"] += len(slots); continue
-    comp = hit[1]
-    try: ov = list(comp.get_editor_property("override_materials"))
-    except Exception: ov = []
-    try: nslot = comp.get_num_materials()
-    except Exception: nslot = 999
     for i, exp in slots.items():
-        cur = ov[i] if i < len(ov) else None
-        curp = cur.get_path_name().split(".")[0] if cur is not None else ""
-        if cur is not None and (base(curp) == base(exp) or base(curp).startswith(base(exp))):
-            cnt["ok"] += 1
-        elif cur is not None and "glass" in base(curp) and not any(k in base(exp) for k in GLASSY) and in_tree(exp):
-            # the glass rebind keys on the material it finds on the slot: a poster or wall that shows stock glass lost its
-            # override first (the mesh's own glass slot material came through) -> the same defect, counted as dropped
-            cnt["dropped"] += 1; drop[exp] = drop.get(exp, 0) + 1; drop_actors.setdefault(exp, hit[2] + ", now " + base(curp))
-        elif cur is not None:
-            cnt["replaced"] += 1; k = "%s -> %s" % (exp.rsplit("/", 1)[-1], curp); repl[k] = repl.get(k, 0) + 1
-        elif i >= nslot:
-            cnt["no_slot"] += 1          # the mesh in the tree has fewer material slots than the source's override list
-        elif in_tree(exp):
-            cnt["dropped"] += 1; drop[exp] = drop.get(exp, 0) + 1; drop_actors.setdefault(exp, hit[2])
-        else:
+        states = [slot_state(c, i, exp) + (lab,) for c, lab in hits]
+        if any(st[0] == "ok" for st in states):
+            cnt["ok"] += 1; continue
+        st, curp, lab = states[0]
+        # stock glass on a non-glass override: the glass rebind keys on the material it finds on the slot, so the override
+        # was gone first and the mesh's own glass slot material came through -> the same defect, counted as dropped
+        if st in ("none", "glassed") and in_tree(exp):
+            cnt["dropped"] += 1; drop[exp] = drop.get(exp, 0) + 1; drop_actors.setdefault(exp, lab + (", now " + base(curp) if curp else ""))
+        elif st == "none":
             cnt["unrecovered"] += 1
+        elif st == "no_slot":
+            cnt["no_slot"] += 1          # the mesh in the tree has fewer material slots than the source's override list
+        else:
+            cnt["replaced"] += 1; k = "%s -> %s" % (exp.rsplit("/", 1)[-1], curp); repl[k] = repl.get(k, 0) + 1
 for k in sorted(repl, key=lambda x: -repl[x])[:40]:
     m("  replaced %d x %s" % (repl[k], k))
 for k in sorted(drop, key=lambda x: -drop[x]):
