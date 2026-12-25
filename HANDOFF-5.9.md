@@ -526,8 +526,16 @@ BrokenStreet, Face2 CTF decision).
   result, but nothing in the log shows that the command took effect: the locked start door as the cause is NOT proven. **FR-D-Day-v3**: match on node2 OK, 1 capture; drops at n528, n529, ammo (3300,-50) open.
 - **FR-Aquarium door deaths (f5-aqw6):** `UTDmgType_FallingCrush` 999, the damage type used by the stock `BP_TeamDoor` `Box_Crush`. Team 0
   pawns (the room's own team) died 4 of 4 when teleported into door 4; a team 0 pawn walking out through it kept 100 health. Walking in
-  stopped at the door (y 2607), unharmed. Held as ordered (own team died); the main session decides. Never teleport a pawn into a door.
+  stopped at the door (y 2607), unharmed. Never teleport a pawn into a door.
 - **FR-Ashes01 rebuilt (4c607efca181):** pawns stand at all 4 lost pieces (c5e-ash2, from floor + 110), volumes 73, dead 0.
+- **Volume check live in both loops** after one real FAIL (published Aquarium, 37/37 dead) and one real PASS (Ashes01, 72 volumes, 0
+  dead), files `verify59-n3/voltest/`. Exemptions in `volumes_ok.tsv` are by sha256, so they end with the rebuild.
+- **FR-D-Day-v3 released (7bbd70fc8dff, c5f-dd):** pawn stands in storage, at n528, n529 and beside the ammo pickup. The pickup
+  `MinigunAmmoPickup_119` (3300,-50) is 74 uu inside solid BSP in the original, so floor_check's FALL there is the author's, no hole.
+  c5e-dd is void (pawn in the wall; pawn replaced during the run).
+- **FR-Coastal: dead rails, no hold.** Pawns walk off the deck through 3 dead blocking volumes and land alive on the normal ground.
+  "Dead volume, lands on normal ground" is its own class: rebuild only.
+- **FR-Aquarium hold lifted** by the main session (door deaths = test artifact). FR-Ashes01 released.
 - **Drop heights:** the pawn's CENTRE goes to the given z. A point at the floor's own z puts it halfway through the floor and it falls:
   no verdict (Ashes01 c5e-ash at z 1500). Use floor + 110 or more.
 
