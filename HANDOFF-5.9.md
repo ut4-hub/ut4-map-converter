@@ -356,6 +356,56 @@ there are alerts; the current alert lines),
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
+- **Author-UV restore wrote overlapping lightmap channels; fixed, two guards (03:46Z 2026-12-25, commit cd3eb9f).**
+  Symptom: FR-CWLv9d's tree-repair rebake (02:37Z) went from Lightmass UV warnings 2+17 to 2+142 (`CWLwoodpillar_..._N`
+  129, `CWLbridge2_N` 9; one warning per COMPONENT, the mesh is used 128 times) and the client check passed it as ready
+  (dark max 0.07 -> 0.15).
+  **Cause (observed, read-only probe `takeover/uvguard/uv_probe.py`, node2 `takeover/uvguard/probe1.txt`):** the `_N`
+  clone is innocent: original and clone agree in channel count, lightmap index and every measure. The ORIGINAL already
+  carried a wrong channel 2: woodpillar 310 triangles, bridge2 557 with other lightmap UVs than the author's, plus 129 /
+  200 corners at (0,0); 60 % / 70 % of the channel's texels covered twice (author's channel: 0.2 %). `mesh_uv_restore.py`
+  wrote it, two defects: (1) corner-by-corner matching by position + UV0 takes the FIRST source vertex with that key, and
+  at a seam of the lightmap unwrap two source vertices share position and UV0 (woodpillar 128, bridge2 192 vertices):
+  those corners got the other side's UV and counted as matched; (2) keys were rounded decimals of the JSON's doubles on
+  one side and of the asset's float32 on the other (129 / 200 "unmatched" corners, reproduced exactly offline), which the
+  leg left at (0,0). Why it showed only now: both meshes have authored index 2, an older prep had moved them to its own
+  generated unwrap (index 1), so the leg restored them again in this run (`restored=2`). CWLDoor_Blue (268 wrong
+  triangles, no unmatched corner) warned in both bakes: defect 1 alone trips the warning. CWLbridge had only defect 2 (24
+  corners at 0,0) and did NOT warn in Lightmass although the same raster measure reads 49 %: not explained; such a mesh
+  still has 20 triangles stretched to the atlas origin.
+  **Fix:** `uv_match.py` (pure Python, `python3 test_uv_match.py [mesh.json ...]`) matches TRIANGLES on float32 keys;
+  duplicates are handed out in source order. The leg also CHECKS a mesh that already has the channels and the author's
+  index against the source and restores it again where it differs (`repaired=N` in the `MESH-UV` line), so every map's
+  next rebake (prep step) repairs what the old rule wrote. Expect `restored=N repaired=N` once per map, then 0.
+  **Guard 1 (same leg):** nothing is written unless EVERY triangle is matched (`MAPPORT_UV_MAX_UNMATCHED`, share of
+  triangles, default 0; before: counted after the description had been modified, limit 2 %). `uv-restore SKIPPED <mesh>:
+  n of m triangles not matched ...`, `skipped_unmatched=N` / `skipped_uv0_differs=N`; the mesh keeps what it has. 0 and
+  not 1 % because CWLv9d's 0.2-0.3 % would pass 1 % and one unmatched corner stretches a triangle across the unwrap.
+  **Guard 2:** `uvwarn_check.py` (`python3 test_uvwarn_check.py [lightmass.log]`) + `rebake.sh`: `<Map>_uvwarn.tsv` =
+  per-mesh counts of the latest bake, `<Map>_uvwarn.tsv.prev` = the reference (last bake that did not regress; seeded from
+  the old `_lightmass.log` at a map's first bake with the check; it does not move while a regression stands; accept one
+  with `cp <Map>_uvwarn.tsv <Map>_uvwarn.tsv.prev`). A mesh gaining more than 3 warnings (`X` and `X_N` are one mesh), or a
+  total up by more than 10 % and more than 3, prints `BAKE-CHECK FAIL UV-REGRESSION total a -> b: <mesh> +n, ...`, which
+  the existing `PREP-CHECK FAIL|BAKE-CHECK FAIL` greps copy to `claims/<Map>/buildwarn` (map held as pending). Known
+  limit: those greps take the LAST fail line only (`tail -1`), so a later BSP-probe failure hides this one.
+  **Proof (node2 rerun slot, private copies in `takeover/uvguard/`, FR-CWLv9d 03:06-03:36Z):** `MESH-UV restored=10
+  already_ok=24 repaired=10` (the ten CWL meshes, unmatched=0 each), `UV-WARNINGS wrapping=2 overlapping=4`, `UV-REGRESSION
+  none: total 6 -> 6`; per mesh woodpillar_N 129 -> 0, bridge2_N 9 -> 0, CWLDoor_Blue_N 4 -> 4 (now the author's own
+  channel, components bake at an overridden 32 px), SM_MERGED_RedSideBox 2 -> 2. After-probe `probe2.txt`: 0 differing
+  triangles, 0 corners at (0,0), on original and clone of all four. Second run of the leg: `restored=0 already_ok=34`.
+  Client check 03:41Z PASS, dark 0.06/0.03, pak md5 927c4e4c. Backups: pre-regression pak + status node2
+  `restore/rebake-backup/FR-CWLv9d/`, regressed pak + logs `takeover/uvguard/backup/FR-CWLv9d/`.
+  **Installed (install_legs, cd3eb9f, both hosts, 03:45Z):** `uv_match.py`, `uvwarn_check.py`, `mesh_uv_restore.py`.
+  **NOT installed: `rebake.sh`** (guard 2 is inert until it is): the file at cd3eb9f also contains the blocking-volume
+  agent's ca10dc5 hunk (lights-step status line + explicit step `volumes`), which that entry marks "NOT installed, not yet
+  run". Whoever clears that: `tools/batch59/install_legs.sh <node3|node2> <commit> rebake.sh` (destination is right: the
+  live copy is `work-mapport/rebake.sh` on both hosts, identical to a4b21fc's).
+  **Scope elsewhere (SIMULATION, upper bound; node3 `takeover/uvguard/survey.txt`, `survey.py`):** under the old rule
+  1412 of 2447 bundle meshes with an authored lightmap channel come out different from the author's (91 of 99 bundles;
+  1036 with seam corners, 376 with rounding misses only). It counts meshes the leg never wrote (tree originals,
+  UV0-differs skips), so the real number is what `repaired=` reports at each map's next rebake.
+  FR-CWLv9d's record: pending since 03:41Z for ANOTHER guard's finding (`audit HARD: unhandled actor class
+  CWLFR_bridge30_Blueprint_C x1; UTTeamDeco x1`), not for lightmaps.
 - **Flag Run scoring (worktree `scoring`; opened 03:55Z 2026-12-25; IN PROGRESS - this bullet is updated after each finding).**
   Defect: bots never capture on converted FR maps (tester: FR-andAction, FR-Chopse, FR-BrokenStreet 0 captures; stock FR-Fort 3).
   **Finding 1 (objectives, from files, 03:50Z; OBSERVED).** `fix_blitz_bases.py` (convert leg 6) first destroys the
