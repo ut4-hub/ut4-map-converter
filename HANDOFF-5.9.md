@@ -561,6 +561,51 @@ BrokenStreet, Face2 CTF decision).
   pulled. Repeat the same walks after the repair. No case: Coastal, Ceres (normal ground), Diesel, Downtown-v01; CWLv9d data only.
 - FR-CastleRush released: KillZ -720, pawns stand and crouch at its lowest nodes (kz-crush). FR-Nexus_WIP1: node without floor is a lift.
 
+### 5th shift, 17:50Z-21:20Z 2026-12-25 (read this before the older sections)
+
+**Tools of this stretch** (all in `tools/batch59/`)
+- `burndown.sh`: state of all 124 Blitz maps; writes `batch59/burndown.tsv`; a row without a next step is printed.
+- `release_map.sh <Map> [--looked ".."] [--drop-ok ".."] [--walk-ok ".."] [--met ".."] [--do]`: the only way a hold comes off.
+  It wants, for the pak on disk now: a client check, a drop run, the repeat of the walks when `verify59-n3/volrisk/specs/<Map>.json`
+  exists, and the condition in `claims/<Map>/require` if there is one. FR-Crescendo was released by hand-knowledge at 21:05Z without
+  its walks and held again two minutes later, before the publisher took it: that is why the last two are in the tool.
+- `dropq.sh` (node3, `floor3/tools`): drops at the lowest author nodes after every client check, then the walks. `walk_judge.py` reads
+  them. Two things that look like deaths and are not: -875 health within 4 frames = the other team's `bIsTeamSafeVolume` (FR-Pits
+  low2, FR-HighRoad-UC start 10); a sample without a pawn while the same pawn id is there later = a lost log line.
+- `install_legs.sh <host> --status`: every leg and clone-run file behind the branch. `leg_drift.py`: the same at the start of every
+  convert and rebake, as DRIFT in `host_alerts.tsv` (reasons in `drift_ok.tsv`).
+- `merge_case_twins.sh`, `cook_missing.py`: next point.
+
+**Class: folders that differ only in case (closed).** The content trees had `Maps`+`maps` (all hosts) and `Textures`+`textures`
+(node2). The cook then calls packages missing that are on disk: FR-Morbias_Gothic 14, FR-LavaGiant 1. `-filemapcachesize=0` did
+not help (LavaGiant still 1). Merged, with the lower-case name as a symlink: 0 of 244 on both. Live on node2, node3, nixtop since
+21:13Z; old folders in `<content parent>/.case-twins/`. Guard: `COOK-MISSING-CHECK` in every rebake holds the map.
+
+**Class: author material with a mask as base colour (fixed; 40-odd Blitz maps, looks only).** `import_recovered.py` took the first texture
+that was not named like a mask. FR-Gardens M_Shell_Rock2 became black with white specks. `matcolor.py`: another colour texture, else
+the stock material the author had copied (same textures and parameters), else a flat mid-tone, never black. Editor run on
+FR-Gardens02: both materials hang on the stock parents. NOT seen in a client yet. A fast repair does not redo materials: maps that
+only get a repair keep the old look until a later pass (`mat_upgrade2.sh`, then a bake). Open: landscape materials (FR-Canyon_MMT).
+
+**Class: heavy level objects.** `mapsrc.py` puts an object over 400 KB in `bundle/level/bsp.json.gz`, not in `map.json`. Comparing or reading
+`map.json` alone shows a landscape as lost (FR-Mars, false alarm). Compare all three buckets (`tools/utcc/check_actors.py`).
+
+**Kill height (closed)**: rule and guard in `auto_killz.py`, gate in `ready_record.py`. **Dead volumes (closed)**: bodies are built by
+`rebuild_volumes.py`, the client check counts them (`VOLUME-CLIENT`). FR-Aquarium, Coastal, Crescendo, Chopse and nine more were
+rebuilt or are queued. `VOLUME-PROPS-CHECK` (author damage, interval, team flags; FR-ChocolateFactory UTPainVolume_2) is new and on
+nixtop only so far.
+
+**Verdicts not to repeat.** FR-MiddlePoint: the nodes without a floor have none in the source; its deaths are the author's fans. FR-Theatre:
+very bright by the author's hand (31 lights with IndirectLightingIntensity 50-800). FR-CastleTest03 n5077: the fire pit hurts. The old
+floor sweep reports falls at starts that hold a pawn in the client (FR-HighRoad-UC): a sweep line is a hint, a drop is the proof.
+FR-Morbias' bot match runs out of memory and is not repeated; FR-Mesa's memory cause is the client's, not the map's.
+
+**Names.** `DRIFT`, `COOK-MISSING-CHECK`, `MATERIAL-COLOR-CHECK` (report only), `FLOORNODE-NOSOURCE-CHECK`, `VOLUME-PROPS-CHECK` reach
+`buildwarn` through the one pattern in `buildwarn_lines.sh`, except where marked report only.
+
+**nixtop** has a repair slot of its own: `state/rerunq.sh 1`, queue `work-mapport/takeover/rerun1.queue`, stop file `RERUNQ1_STOP`;
+repairs there need `HANDOFF_DIR=/mnt/vms/ut4-edworker/handoff`.
+
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
