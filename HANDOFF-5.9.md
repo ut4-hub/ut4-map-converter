@@ -1852,6 +1852,35 @@ there are alerts; the current alert lines),
   failed: !bPostEvaluatingAnimation [SkeletalMeshComponent.cpp:3195]` - the same assertion as scoring3's two Face II
   crashes, so it is not an overlap effect; seen on no other map in ~45 gate runs. The gate kept the capture seen before
   it (`OK captures=1 ... killed=yes`). Cause not looked for (client / port side; map-specific trigger).
+  *Flag-late rule in the real loop body (scratch pass, node2 GPU, `takeover/scoring4/real2/realpass.out`, 10:45-10:55Z,
+  FR-CastleRush from scoreq, files of 0950986):* run 1 (240 s) `SCORE-CHECK NOTJUDGED flag-late: no flag until game
+  second 20 ...`, run 2 started by the loop with 540 s / step 600: `SCORE-CHECK OK captures=1` (team_score 4, kills 42,
+  rounds 1,2,3, 39 overlap lines) -> results `botmatch`, column 14 `OK captures=1`, botmatch file, note call `... bot
+  match: OK captures=1 (kills=42 path=70/162 overlaps=39); checked with client ...` with the three reviewed note parts
+  of that record kept. In this SCRATCH tree the record was then put back byte-identical by score_note.py's guard: the
+  real record lists a Mac pak that is not in the scratch tree, so the rebuilt record would have lost it - the guard
+  doing its job, not a defect (on the build host the pak is there; `test_score_note.sh` cases 9/10 cover both, 29 of 29).
+  **TASK 5, numbers at 10:55:50Z (both passes still running; nothing failed so far).** node2 combined nav+objective pass
+  (`takeover/scoring3/navobjpass/navpass.tsv`): 8 of 37 through = 8 of its 16 published maps - REPAIRED 8 (Cheops-v01,
+  Chopse, Crescendo, Diesel, District-v5, Diofra, Downtown-v01, Emberstorm), NAVFAIL 0, FAILED 0, SKIP 0; every row
+  `NAV-CHECK OK` with all starts/objectives on the mesh (12/12 .. 20/20), `FINISH OK`, `OBJECTIVE-CHECK OK spawner=1
+  delivery=1 from=source`; 8.6-25.8 min per map (two instances since ~10:05Z). node3 objective pass
+  (`takeover/scoring3/objpass/navpass.tsv`): 10 of 28 - REPAIRED 6 (8-Ball-v02, Avast, Basilica-v2, Blackstone-UC,
+  Cheops, ChurchAttackA3), SKIP-OK 4 (Ashes01, CastleRush, CelticCavesV14, Coastal: already one source pair), NAVFAIL 0,
+  FAILED 0; all `OBJECTIVE-CHECK OK spawner=1 delivery=1 from=source`. To look at: FR-ChurchAttackA3 `NAV-CHECK OK
+  on_nav=6/10` (4 starts off the mesh, e.g. UTTeamPlayerStart5/6 at (25558,1220|1070,2379); it was 7/11 before) - passes
+  the 0.5 threshold, cause not looked at. Plain-stem pair: CTF-EyeofRa58 REPAIRED (26/27; gate `OK captures=4`), FR-Fort5
+  REPAIRED 09:40Z (13/13; not gated). Gate verdicts on repaired maps so far: Cheops-v01 `OK captures=1` / `OK route=yes`,
+  8-Ball-v02 `OK route=yes`, Basilica-v2 `OK route=yes`, Avast `OK captures=1` (two rounds), CastleRush `OK captures=1`
+  (two rounds), EyeofRa58 `OK captures=4`.
+  **NOT DONE / OPEN (successor):** the passes' final tables (node2 29 maps left, node3 18) and the cause of any failure;
+  gates on Fortress-V5 / Hydrodam / Mall (prediction: flag-late, then OK over two rounds) and on node2's repaired maps;
+  why 8-Ball-v02 / Basilica-v2 never capture; FR-ChurchAttackA3's 4 off-mesh starts; D-Day-v3 (with `floor2`: BSP floor
+  -> collision; why the author's NavMeshBoundsVolume is not used); the real-rebake proof of the objective-check side
+  branch; the Face II `!bPostEvaluatingAnimation` client crash; stale `claims/<Map>/note` files on repaired maps; the
+  lift import fix's fresh-convert branch; map-local lift SoundCues. Nothing of mine is running on either host; nothing
+  was installed, no queue line was added (all my runs were client runs on node2's GPU from `verify59/scoring4/` and
+  `takeover/scoring4/`, one at a time).
   SCORING4-END
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
