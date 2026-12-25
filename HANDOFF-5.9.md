@@ -946,6 +946,23 @@ there are alerts; the current alert lines),
   *install_legs.sh:* resolves the commit locally, lists commits that ride along, refuses >1 without `INSTALL_ACK=<hashes>`.
   Test the script itself only with `INSTALL_DEST=<scratch dir>` (a test against the live dir installed a stale rebake.sh for
   14 s at 04:54Z; corrected, nothing ran).
+- **KNOWN GAP (05:10Z 2026-12-25): converted maps carry no level blueprint.** Checked on FR-Chopse's cooked map; the dumps hold the
+  level blueprint's generated class (names, bound-event names) but no function bytecode. So every scripted door, gate, button,
+  lift, timed hazard sits in its initial state on every map (Chopse: spawn-room gate buttons; Diofra: a button-raised jump pad;
+  City: generator hazard), and Matinee-driven movers are static (see the Matinee bullet). Script recovery is LOW priority, with
+  the Matinee work (needs a dumper change to export UFunction script). WANTED NOW (coordinator): an automatic check that holds
+  a map when a missing scripted or Blueprint element blocks the route or the objective, like FR-Aycombohon's delivery doors
+  (the floor under the delivery point). Inputs that exist: the author's UT path-node graph in the bundle
+  (`bundle/level/nav.json.gz`), the list of source actors not built (`audit_hard.py`, `<Map>-faithful.json`, ACTOR-CHECK), each
+  one's world transform and mesh bounds/collision from map.json. Sketch: (1) for every not-built actor with collision-bearing
+  mesh components, find path nodes / objectives / starts whose floor trace would have hit it (node within its XY bounds and
+  just above its top) -> "floor lost"; (2) remove those nodes from the graph and test start -> flag -> delivery reachability
+  per team; (3) print `ROUTE-CHECK FAIL <what>` (caught by the hold pattern) or OK. The pull-check tester's method and
+  per-map evidence: node2 `verify59/pullcheck/` (its final report: Aycombohon PULL; Chopse, ChocolateFactory, Diofra, Ceres,
+  CastleTest03 KEEP; City UNSURE). No owner yet: give it to the Blueprint-actor successor (same data).
+  *Pair check of the 16 held maps (node2 `verify59/pairs/`):* the game uses the REAL objective pair on all 16; a human capture
+  on FR-andAction works (`ChangeTeam 0` before `StartMatch`; standalone login hard-codes the defending team). Restoring them
+  is the coordinator's call; AlphainSpain (5 starts "NO FLOOR", untested) and City (possible floor gap) have other findings.
 - **Mass-pass order (user, 04:50Z 2026-12-25): 1 Blitz/Flag Run, 2 CTF, 3 DM, 4 everything else; all hosts.** It takes
   effect only when the remaining proofs have landed (scoring/objectives, bp-static, CollFix copies, rebake.sh with the UV
   guard); until then proof work keeps its order. Queue = ordered lists on node3 `work-mapport/batch59/mass/` (claims stay
