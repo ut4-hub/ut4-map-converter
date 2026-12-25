@@ -10,7 +10,8 @@
 set -uo pipefail
 LIST="${1:?list file on the batch host}"; N="${2:-6}"
 SRC="${UTCC_SRC:-pick@192.168.69.1}"; SRCDIR="${UTCC_SRCDIR:-/mnt/nvme/ut4/mapport/mapsrc-out}"
-DST="${UTCC_DST:-pick@192.168.69.3}"   # UTCC_DST=local: this script runs ON the batch host (use with MODE=pull); DSTBASE="${UTCC_DSTBASE:-/mnt/nvme/ut4/mapport}"; MODE="${MODE:-relay}"
+# UTCC_DST=local: this script runs ON the batch host (use with MODE=pull)
+DST="${UTCC_DST:-pick@192.168.69.3}"; DSTBASE="${UTCC_DSTBASE:-/mnt/nvme/ut4/mapport}"; MODE="${MODE:-relay}"
 d() { if [ "$DST" = local ]; then bash -c "$1"; else ssh -n "$DST" "$1"; fi; }
 # UTCC_NEED_RECORD=<dir on the source>: stage a map only when its mapsrc-only record exists there (a map waiting for its
 # re-dump has none yet, so the old export is never staged)
