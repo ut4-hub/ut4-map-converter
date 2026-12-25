@@ -429,9 +429,13 @@ echo "=== [11.95] auto-KillZ safety net (never trapped underneath the map)"
 # let a pawn drop through the floor.  A default/absent KillZ (blank maps ship it
 # far below, e.g. -2600) means the pawn falls a long way and SNAGS on the BSP
 # underside ABOVE the kill plane -> permanently trapped "underneath the map".
-# Pin KillZ just below the lowest walkable reference (player starts/pickups/bases)
-# so any fall-through drops <margin and respawns instead of wedging.  Universal,
-# location-independent; zero risk to legit play (nothing walkable sits that low).
+# Rule (killz_rule.py, pure Python, test_killz_rule.py): the source's own KillZ when
+# the dump has one (WorldSettings carries a KillZ property = not the engine default);
+# else pin KillZ just below the lowest walkable reference (player starts/pickups/bases)
+# so any fall-through drops <margin and respawns instead of wedging, AND below the
+# bottom of every liquid/pain/physics volume (swimming deep must not kill: the old
+# floor-only rule put KillZ inside FR-Ceres' water and FR-CastleRush's lava).
+# MAPPORT_KILLZ_DRYRUN=1 = report only, no save.
 MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_KILLZ_MARGIN=120 \
   MAPPORT_STATUS=$W/${MAP}_killz.txt bash $W/run_editor.sh $W/auto_killz.py $W/${MAP}_killz.log
 grep -q "^done" $W/${MAP}_killz.txt || echo "WARN: auto-KillZ leg produced no done marker"
