@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# lane.sh <lane id> [run|start|stop|status]      One build lane: claim a job from the queue (bq.py), run it, report, next.  Queue empty = the lane ends.
+#   start   detach (nohup setsid) and write the pid file;  stop  touch the stop file: the lane ends after its job;  status  pid + state.
+#   There is NO kill: a lane killed under its job leaves the build running with nobody to report it (stop is by the stop file, or by hand with the PID).
+# Config: lanes.conf (lane, host, kind, wid, base, bq, min_mem_gb, disk_path, min_disk_gb, finish_mem, extra).  Env: AUTO_S (state dir ON the queue host),
+#   BQ_REMOTE (path of bq.py there), LANE_JOB_CMD (test hook: replaces the job command), LANE_SLEEP (seconds between waits, default 120).
+# Jobs: first/full = work-mapport/reconvert_map.sh <Map> (a first build gets claims/<Map>/{owner,hold} first; an existing claims dir is never touched),
+#   repair = RECONVERT_MODE=repair ... ; MAPPORT_REBAKE_NAV=1 and FINISH_ID=<wid> are set; the job's own settings (FINISH_MEM=34g ...) come from the queue.
+set -u
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+LANE="${1:?lane id}"; ACT="${2:-run}"
+CONF="${AUTO_LANES_CONF:-$HERE/lanes.conf}"
+IFS=$'\t' read -r _ HOSTN KIND WID BASE BQ MINMEM DISKP MINDISK FMEM EXTRA < <(grep -v '^#' "$CONF" | awk -F'\t' -v l="$LANE" '$1==l{print; exit}')
+[ -n "${HOSTN:-}" ] || { echo "lane.sh: no lane '$LANE' in $CONF" >&2; exit 2; }
+[ "${FMEM:--}" = - ] && FMEM=""; [ "${EXTRA:--}" = - ] && EXTRA=""      # "-" = empty (tab is read as one separator)
+S="${AUTO_S:-/mnt/nvme/ut4/mapport/work-mapport/batch59/auto}"
+BQ_REMOTE="${BQ_REMOTE:-/mnt/nvme/ut4/mapport/ut4-map-converter/tools/batch59/auto/bq.py}"
+BH="${LANE_BH:-pick@192.168.69.3}"; BD="${LANE_BD:-/mnt/nvme/ut4/mapport}"           # the batch host and its mapport dir (claims, recovered, logs)
+LD="$BASE/work-mapport/batch59/auto-lanes"; mkdir -p "$LD/jobs" 2>/dev/null || { LD="${TMPDIR:-/tmp}/auto-lanes-$LANE"; mkdir -p "$LD/jobs"; }
+LOG="$LD/$LANE.log"; PIDF="$LD/$LANE.pid"; STOPF="$LD/$LANE.stop"
+SLEEP="${LANE_SLEEP:-120}"
+extra() { printf '%s' "$EXTRA" | tr ';' '\n' | sed -n "s/^$1=//p" | head -1; }
+say() { echo "$(date -u +%FT%TZ) $LANE $*" >> "$LOG"; }
+case "$ACT" in
+  start) [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null && { echo "lane $LANE already runs (pid $(cat "$PIDF"))"; exit 0; }
+         SID=""; command -v setsid >/dev/null 2>&1 && SID=setsid; rm -f "$STOPF"; nohup $SID bash "$0" "$LANE" run >> "$LOG" 2>&1 < /dev/null & sleep 1; echo "lane $LANE started"; exit 0;;
+  stop)  touch "$STOPF"; echo "stop file set: $LANE ends after its job"; exit 0;;
+  status) if [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; then echo "lane $LANE runs, pid $(cat "$PIDF")"; else echo "lane $LANE is not running"; fi; tail -3 "$LOG" 2>/dev/null; exit 0;;
+  run) :;;
+  *) echo "usage: lane.sh <lane> [run|start|stop|status]" >&2; exit 2;;
+esac
+# one lane per id: the pid file under a lock
+if command -v flock >/dev/null 2>&1; then exec 9> "$LD/$LANE.lock"; flock -n 9 || { echo "lane $LANE runs already" >> "$LOG"; exit 0; }; fi
+echo $$ > "$PIDF"
+
+bq() {
+  if [ "$BQ" = local ]; then python3 "$HERE/bq.py" --state "$S" "$@"; return $?; fi
+  local i rc=255 a=""; for x in "$@"; do a="$a $(printf '%q' "$x")"; done
+  for i in 1 2 3; do ssh -o BatchMode=yes -o ConnectTimeout=20 "$BQ" "python3 $(printf '%q' "$BQ_REMOTE") --state $(printf '%q' "$S")$a"; rc=$?; [ $rc -ne 255 ] && return $rc; sleep 10; done; return $rc
+}
+meas() { local ms; ms="$(extra MEASURE_SSH)"; if [ -n "$ms" ]; then ssh -o BatchMode=yes -o ConnectTimeout=20 "$ms" "$1"; else bash -c "$1"; fi; }
+free_gb() { [ -n "${AUTO_FREE_GB:-}" ] && { echo "$AUTO_FREE_GB"; return; }; meas "awk '/MemAvailable/{print int(\$2/1048576)}' /proc/meminfo" 2>/dev/null || echo 0; }
+free_disk_gb() { [ -n "${AUTO_FREE_DISK_GB:-}" ] && { echo "$AUTO_FREE_DISK_GB"; return; }; meas "df -Pk '$DISKP' | tail -1 | awk '{print int(\$4/1048576)}'" 2>/dev/null || echo 0; }
+guarded() { [ "$KIND" != rootless ] && return 0; local p; [ ! -e "$BASE/GUARD_TRIPPED" ] && p=$(cat "$BASE/state/guard.pid" 2>/dev/null) && [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
+container_up() { if [ -n "${LANE_CONTAINER_CMD:-}" ]; then bash -c "$LANE_CONTAINER_CMD"; else docker ps --format '{{.Names}}' 2>/dev/null | grep -qE -- "-w${WID}\$"; fi; }
+logmtime() { local m=0 t f; for f in "$BASE/work-mapport/batch59/logs/$1.log" "$BASE/work-mapport/${1}_rebake.status" "$LD/jobs/$1.out"; do t=$(stat -c %Y "$f" 2>/dev/null || echo 0); [ "$t" -gt "$m" ] && m=$t; done; echo $m; }
+hb() { local m="${1:--}" c=0; container_up && c=1; bq heartbeat "$LANE" "$HOSTN" "$$" "$m" "$([ "$m" = - ] && echo - || echo "$BASE/work-mapport/batch59/logs/$m.log")" "$([ "$m" = - ] && echo 0 || logmtime "$m")" "$c" >/dev/null 2>&1; }
+batch() { if [ "$KIND" = local ]; then bash -c "$1"; else ssh -o BatchMode=yes -o ConnectTimeout=20 "$BH" "$1"; fi; }
+sleep_hb() { local t=0; while [ $t -lt "$1" ]; do hb -; sleep 30; t=$((t+30)); [ -f "$STOPF" ] && return; done; }
+
+while :; do
+  if [ -f "$STOPF" ]; then say "stop file: ending"; bq lane-end "$LANE" "stopped by the stop file" >/dev/null 2>&1; break; fi
+  if [ -x "$BASE/mapport_mounts.sh" ] && ! ( cd "$BASE"; . ./mapport_host.env 2>/dev/null; ./mapport_mounts.sh ) >> "$LOG" 2>&1; then say "WAIT mounts not ready"; sleep_hb "$SLEEP"; continue; fi
+  if ! guarded; then say "WAIT no living guard, or GUARD_TRIPPED"; sleep_hb "$SLEEP"; continue; fi
+  disk=$(free_disk_gb); mem=$(free_gb)
+  if [ "${disk:-0}" -lt "${MINDISK:-0}" ]; then say "WAIT disk $disk GB free on $DISKP (< $MINDISK)"; sleep_hb "$SLEEP"; continue; fi
+  out=$(bq claim "$LANE" "$HOSTN" "$mem"); rc=$?
+  case $rc in
+    0) :;;
+    1) say "queue empty (no job this host can take): lane ends"; bq lane-end "$LANE" "queue empty" >/dev/null 2>&1; break;;
+    4) say "WAIT jobs wait but none fits $mem GB free memory"; sleep_hb "$SLEEP"; continue;;
+    *) say "WAIT claim rc=$rc: $out"; sleep_hb "$SLEEP"; continue;;
+  esac
+  IFS=$'\t' read -r MAP TYPE ENVS PRIO TRIES HOME <<< "$out"
+  say "JOB $MAP type=$TYPE prio=$PRIO try=$TRIES settings=$ENVS free_mem=${mem}GB"
+  T0=$(date +%s); JOUT="$LD/jobs/$MAP.out"
+  if [ "$TYPE" = first ]; then
+    # the hold keeps the map pending whoever writes the record; an existing claims dir (and its hold files) is never touched
+    batch "d='$BD/work-mapport/batch59/claims/$MAP'; mkdir -p \"\$d\" && { [ -e \"\$d/owner\" ] || echo 'auto $LANE $(date -u +%FT%TZ)' > \"\$d/owner\"; [ -e \"\$d/hold\" ] || echo 'auto pipeline: first build, release only by hand after the test' > \"\$d/hold\"; }" >> "$LOG" 2>&1 \
+      || say "WARN could not write claims/$MAP/hold"
+  fi
+  ( while :; do hb "$MAP"; sleep 60; done ) & HBP=$!
+  if [ -n "${LANE_JOB_CMD:-}" ]; then
+    MAP="$MAP" TYPE="$TYPE" ENVS="$ENVS" bash -c "$LANE_JOB_CMD" >> "$JOUT" 2>&1; JRC=$?
+  elif [ "$KIND" = push ]; then
+    ( for kv in $(printf '%s' "$ENVS" | tr ';' ' '); do [ "$kv" = - ] || export "$kv"; done
+      "$(extra PUSH_JOB)" "$MAP" "$TYPE" "$WID" ) >> "$JOUT" 2>&1; JRC=$?
+  else
+    ( cd "$BASE" || exit 2
+      export FINISH_ID="$WID" MAPPORT_REBAKE_NAV=1 HANDOFF_DIR="${HANDOFF_DIR:-$BASE/handoff}"
+      [ -n "$FMEM" ] && export FINISH_MEM="$FMEM"
+      [ "$KIND" = rootless ] && export MAPPORT_DATA="$BASE"
+      for kv in $(printf '%s' "$ENVS" | tr ';' ' '); do [ "$kv" = - ] || export "$kv"; done
+      [ "$TYPE" = repair ] && export RECONVERT_MODE=repair
+      bash work-mapport/reconvert_map.sh "$MAP" ) >> "$JOUT" 2>&1; JRC=$?
+    if [ "$KIND" = rootless ] && [ "$BASE/GUARD_TRIPPED" -nt "$JOUT" ] 2>/dev/null; then say "the guard tripped during $MAP: reported as an infrastructure failure"; JRC=143; fi
+  fi
+  kill "$HBP" 2>/dev/null; wait "$HBP" 2>/dev/null
+  PAK="$BD/recovered/$MAP/paks/$MAP-Recovered-LinuxNoEditor.pak"
+  COMMIT=$(git -C "$BASE/ut4-map-converter" rev-parse --short HEAD 2>/dev/null || echo -)
+  LOGF="$BD/work-mapport/batch59/logs/$MAP.log"; [ "$KIND" = local ] || true
+  res=$(bq done "$MAP" "$JRC" --lane "$LANE" --pak "$PAK" --commit "$COMMIT" --log "$LOGF" --secs "$(( $(date +%s)-T0 ))"); drc=$?
+  say "END $MAP rc=$JRC done_rc=$drc: $res"
+  if [ $drc -eq 255 ]; then sleep 60; res=$(bq done "$MAP" "$JRC" --lane "$LANE" --pak "$PAK" --commit "$COMMIT" --log "$LOGF" --secs "$(( $(date +%s)-T0 ))"); say "END retry: $res"; fi
+done
+rm -f "$PIDF"

@@ -1,0 +1,419 @@
+#!/usr/bin/env python3
+"""bq.py - the one build queue (S/build.queue), every access under one flock.  Run it on node3; remote lanes call it by ssh.
+
+  bq.py [--state S] add PRIO TYPE MAP HOME MINGB REASON [--env K=V;K=V] [--blocked REASON]
+        a map is in the queue (queued, running or blocked) only once: a second add is refused (exit 3)
+        PRIO: 1 no pak ever, 2 failed without pak, 3 full, 4 repair; a decimal (3.1) orders named maps inside a class
+        TYPE: first | full | repair      HOME: node3 | node2 | nixtop | node1 (repair runs only there)
+  bq.py claim LANE HOST FREE_GB      prints "MAP<TAB>TYPE<TAB>ENV<TAB>PRIO<TAB>TRIES<TAB>HOME"; exit 0 job, 1 nothing this host can ever take
+                                     (the lane ends), 4 jobs wait but none fits the free memory (the lane waits), 6 the lane has a job already
+  bq.py done MAP RC --lane L [--pak P] [--commit C] [--log F] [--secs N] [--host H]
+        rc 0 + a pak: the job leaves the queue; a new pak gets a line in S/test.queue.  rc != 0: ONE automatic retry for infrastructure causes
+        (ssh, mount, killed container), otherwise the map goes to S/trouble.tsv.  Exit 5: LANE does not own the job (it was released): nothing changes.
+  bq.py requeue-class CLASS [--type repair|full] [--prio N] [--dry]   trouble maps of the class back into the queue (2 automatic rebuilds per map and class, then mark LIMIT)
+  bq.py release-stale [--hb-max S] [--log-max S]   running jobs whose lane stopped reporting, or whose log did not change for 2 h and no container runs, go back to queued
+  bq.py heartbeat LANE HOST PID MAP|- LOG|- LOGMTIME CONTAINER(0|1)      lane liveness (S/lanes/<lane>.json)
+  bq.py lane-end LANE REASON | block MAP REASON | unblock MAP | wants HOST | list [--json]
+  bq.py rm MAP     take a queued/blocked map out (not a running one)
+Exit 2 = bad arguments.  All tables are rewritten atomically; a half-written line is ignored."""
+import json, os, re, sys, time, hashlib, subprocess
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import autolib as A
+
+COLS = ["prio", "type", "map", "home", "mingb", "reason", "tries", "added", "state", "lane", "host", "since", "env", "infra", "note"]
+TYPES = ("first", "full", "repair")
+HOSTS_NEVER_REPAIR_ELSEWHERE = True
+INFRA_RC = {3, 4, 137, 143, 255}
+INFRA_RX = re.compile(r"KILLED-LOWMEM|Connection (refused|timed out|reset)|ssh: |Input/output error|Transport endpoint|Stale file handle|mount preflight failed|"
+                      r"mapport_mounts|cannot copy|could not copy|No space left|Cannot connect to the Docker daemon|docker: Error|OOM", re.I)
+ENV_OK = re.compile(r"^(FINISH|MAPPORT|RECONVERT)_[A-Z0-9_]+=[A-Za-z0-9_./:+,=@%-]*$")
+EVENTS = "events.log"
+
+
+def load(S):
+    rows = A.table(os.path.join(S, "build.queue"), COLS, 9)
+    return rows
+
+
+def save(S, rows):
+    A.write_tsv(os.path.join(S, "build.queue"), [[r[c] for c in COLS] for r in rows], COLS)
+
+
+def event(S, msg):
+    A.append_line(os.path.join(S, EVENTS), [A.utc(), msg])
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def num(x, d=99.0):
+    try:
+        return float(x)
+    except Exception:
+        return d
+
+
+def check_env(env):
+    out = []
+    for kv in [x for x in (env or "").split(";") if x]:
+        if not ENV_OK.match(kv):
+            return None, kv
+        out.append(kv)
+    return ";".join(out), None
+
+
+def new_row(prio, typ, m, home, mingb, reason, env="", blocked=""):
+    return {"prio": str(prio), "type": typ, "map": m, "home": home, "mingb": str(mingb), "reason": reason, "tries": "0", "added": A.utc(),
+            "state": "blocked" if blocked else "queued", "lane": "", "host": "", "since": "", "env": env, "infra": "0", "note": blocked}
+
+
+def trouble_rows(S):
+    return A.table(os.path.join(S, "trouble.tsv"), TROUBLE_COLS, 3)
+
+
+TROUBLE_COLS = ["map", "sha256", "class", "reason", "log", "utc", "mark", "replay"]
+
+
+def trouble_add(S, m, sha, cls, reason, log, mark="", replay=""):
+    rows = [r for r in trouble_rows(S) if not (r["map"] == m and r["class"] == cls)]
+    rows.append({"map": m, "sha256": sha, "class": cls, "reason": reason, "log": log, "utc": A.utc(), "mark": mark, "replay": replay})
+    A.write_tsv(os.path.join(S, "trouble.tsv"), [[r[c] for c in TROUBLE_COLS] for r in rows], TROUBLE_COLS)
+
+
+def homes(S):
+    return {r[0]: r[1] for r in A.read_tsv(os.path.join(S, "homes.tsv"), 2, False)}
+
+
+def set_home(S, m, h):
+    d = homes(S)
+    d[m] = h
+    A.write_tsv(os.path.join(S, "homes.tsv"), sorted(d.items()))
+
+
+def opt(args, name, default=None, flag=False):
+    if name in args:
+        i = args.index(name)
+        if flag:
+            args.pop(i)
+            return True
+        v = args[i + 1]
+        del args[i:i + 2]
+        return v
+    return False if flag else default
+
+
+def run(S, argv, out=print):
+    """returns the exit code"""
+    if not argv:
+        out(__doc__)
+        return 2
+    cmd, args = argv[0], list(argv[1:])
+    with A.lock(S):
+        return COMMANDS[cmd](S, args, out) if cmd in COMMANDS else (out("unknown command %s" % cmd) or 2)
+
+
+def c_add(S, args, out):
+    env = opt(args, "--env", "")
+    blocked = opt(args, "--blocked", "")
+    if len(args) != 6:
+        out("usage: add PRIO TYPE MAP HOME MINGB REASON")
+        return 2
+    prio, typ, m, home, mingb, reason = args
+    if not A.MAP_RX.match(m):
+        out("REFUSED: bad map name %r" % m)
+        return 2
+    if typ not in TYPES or num(prio, None) is None or num(mingb, None) is None:
+        out("REFUSED: bad prio/type/mingb")
+        return 2
+    env, bad = check_env(env)
+    if env is None:
+        out("REFUSED: setting %r is not allowed (FINISH_/MAPPORT_/RECONVERT_ names, plain values)" % bad)
+        return 2
+    rows = load(S)
+    if any(r["map"] == m for r in rows):
+        out("REFUSED: %s is already in the queue (%s)" % (m, [r["state"] for r in rows if r["map"] == m][0]))
+        return 3
+    rows.append(new_row(prio, typ, m, home, mingb, reason, env, blocked))
+    save(S, rows)
+    out("added %s %s prio %s%s" % (m, typ, prio, " (blocked: %s)" % blocked if blocked else ""))
+    return 0
+
+
+def candidates(rows, host):
+    return [r for r in rows if r["state"] == "queued" and (r["type"] != "repair" or r["home"] == host)]
+
+
+def c_claim(S, args, out):
+    if len(args) != 3:
+        out("usage: claim LANE HOST FREE_GB")
+        return 2
+    lane, host, free = args[0], args[1], num(args[2], -1)
+    rows = load(S)
+    if any(r["state"] == "running" and r["lane"] == lane for r in rows):
+        out("lane %s has a job already" % lane)
+        return 6
+    cand = candidates(rows, host)
+    if not cand:
+        return 1
+    fits = [r for r in cand if num(r["mingb"], 0) <= free]
+    if not fits:
+        return 4
+    r = sorted(fits, key=lambda r: (num(r["prio"]), r["added"], r["map"]))[0]
+    r.update(state="running", lane=lane, host=host, since=A.utc(), tries=str(int(num(r["tries"], 0)) + 1))
+    save(S, rows)
+    event(S, "CLAIM %s %s by %s on %s (try %s)" % (r["map"], r["type"], lane, host, r["tries"]))
+    out("\t".join([r["map"], r["type"], r["env"] or "-", r["prio"], r["tries"], r["home"]]))
+    return 0
+
+
+def last_test_sha(S, m):
+    c = A.current_paks(S).get(m)
+    return c["sha256"] if c else ""
+
+
+def c_done(S, args, out):
+    lane = opt(args, "--lane", "")
+    pak = opt(args, "--pak", "")
+    commit = opt(args, "--commit", "-")
+    log = opt(args, "--log", "-")
+    secs = opt(args, "--secs", "0")
+    if len(args) != 2 or not lane:
+        out("usage: done MAP RC --lane L [--pak P] [--commit C] [--log F] [--secs N]")
+        return 2
+    m, rc = args[0], int(args[1])
+    rows = load(S)
+    row = next((r for r in rows if r["map"] == m and r["state"] == "running" and r["lane"] == lane), None)
+    if row is None:
+        out("NOT OWNER: %s is not running on lane %s (released meanwhile?); nothing changed" % (m, lane))
+        event(S, "DONE-IGNORED %s rc=%s lane=%s (not the owner)" % (m, rc, lane))
+        return 5
+    hist = os.path.join(S, "build.done.tsv")
+    ok = rc == 0 and bool(pak) and os.path.isfile(pak) and os.path.getsize(pak) > 0
+    why = ""
+    if rc == 0 and not ok:
+        why = "the job reported success but there is no pak at %s" % (pak or "(none given)")
+    tail = ""
+    if log and log != "-":
+        try:
+            tail = "".join(open(log, errors="replace").readlines()[-200:])
+        except OSError:
+            pass
+    if ok:
+        sha = sha256(pak)
+        new = sha != last_test_sha(S, m)
+        if new:
+            A.append_line(os.path.join(S, "test.queue"), [m, pak, sha, commit, A.utc()])
+            tr = [r for r in trouble_rows(S) if r["map"] != m]            # a new pak is to be tested: the old verdict is no longer the map's
+            A.write_tsv(os.path.join(S, "trouble.tsv"), [[r[c] for c in TROUBLE_COLS] for r in tr], TROUBLE_COLS)
+        set_home(S, m, row["host"] or row["home"])
+        rows.remove(row)
+        save(S, rows)
+        A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], "0", secs, sha, "new pak" if new else "same pak"])
+        event(S, "DONE %s rc=0 %s" % (m, "new pak " + sha[:12] if new else "same pak"))
+        out("ok %s %s" % (m, "new pak, test queued" if new else "pak unchanged, not queued again"))
+        return 0
+    infra = (rc in INFRA_RC) or bool(INFRA_RX.search(tail[-6000:]))
+    reason = why or "build failed rc=%d" % rc
+    A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc if rc else 1), secs, "-", "infra" if infra else "fail"])
+    if infra and row["infra"] == "0":
+        row.update(state="queued", lane="", host="", since="", infra="1", note="retry after infrastructure failure: " + reason)
+        save(S, rows)
+        event(S, "RETRY %s (infrastructure) rc=%d" % (m, rc))
+        out("requeued once: infrastructure cause")
+        return 0
+    cls = "build-infra" if infra else "build-fail"
+    rows.remove(row)
+    save(S, rows)
+    trouble_add(S, m, "-", cls, reason + (" [%s]" % INFRA_RX.search(tail).group(0) if infra and INFRA_RX.search(tail) else ""), log)
+    event(S, "TROUBLE %s %s rc=%d" % (m, cls, rc))
+    out("trouble: %s %s" % (m, cls))
+    return 0
+
+
+def c_requeue(S, args, out):
+    typ = opt(args, "--type", "")
+    prio = opt(args, "--prio", "")
+    dry = opt(args, "--dry", flag=True)
+    if len(args) != 1 or typ not in ("", "repair", "full"):
+        out("usage: requeue-class CLASS [--type repair|full] [--prio N] [--dry]")
+        return 2
+    cls = args[0]
+    tab = A.classes().get(cls)
+    if tab is None and cls not in ("build-fail", "build-infra"):
+        out("unknown class %s (classes.tsv)" % cls)
+        return 2
+    default = tab["rebuild"] if tab else "full"
+    if default == "none" and not typ:
+        out("class %s has no automatic rebuild (%s): use --type to force one" % (cls, (tab or {}).get("mark") or (tab or {}).get("note")))
+        return 0
+    rb_path = os.path.join(S, "rebuilds.tsv")
+    rb = {(r[0], r[1]): int(r[2]) for r in A.read_tsv(rb_path, 3, False) if r[2].isdigit()}
+    rows, tr, n, lim, skip = load(S), trouble_rows(S), 0, 0, 0
+    hm = homes(S)
+    keep = []
+    for t in tr:
+        if t["class"] != cls or t["mark"] == "LIMIT":
+            keep.append(t)
+            continue
+        m = t["map"]
+        if any(r["map"] == m for r in rows):
+            skip += 1
+            keep.append(t)
+            continue
+        if rb.get((m, cls), 0) >= 2:
+            t["mark"] = "LIMIT"
+            keep.append(t)
+            lim += 1
+            continue
+        want = typ or default
+        home = hm.get(m, "")
+        if want == "repair" and not home:
+            want = "full"
+        p = prio or ("4" if want == "repair" else "3")
+        if dry:
+            out("would requeue %s as %s prio %s" % (m, want, p))
+            keep.append(t)
+            continue
+        rb[(m, cls)] = rb.get((m, cls), 0) + 1
+        rows.append(new_row(p, want, m, home or "node3", 14 if want == "full" else 10, "requeue %s (rebuild %d)" % (cls, rb[(m, cls)])))
+        n += 1
+    if not dry:
+        save(S, rows)
+        A.write_tsv(os.path.join(S, "trouble.tsv"), [[t[c] for c in TROUBLE_COLS] for t in keep], TROUBLE_COLS)
+        A.write_tsv(rb_path, [[m, c, str(v)] for (m, c), v in sorted(rb.items())])
+        event(S, "REQUEUE-CLASS %s requeued=%d limit=%d already-queued=%d" % (cls, n, lim, skip))
+    out("class %s: %d requeued, %d at the rebuild limit (LIMIT), %d already in the queue" % (cls, n, lim, skip))
+    return 0
+
+
+def lanes(S):
+    d = {}
+    ld = os.path.join(S, "lanes")
+    for f in os.listdir(ld) if os.path.isdir(ld) else []:
+        if f.endswith(".json"):
+            try:
+                d[f[:-5]] = json.load(open(os.path.join(ld, f)))
+            except Exception:
+                pass
+    return d
+
+
+def c_heartbeat(S, args, out):
+    if len(args) != 7:
+        out("usage: heartbeat LANE HOST PID MAP|- LOG|- LOGMTIME CONTAINER")
+        return 2
+    lane, host, pid, m, log, lm, ct = args
+    os.makedirs(os.path.join(S, "lanes"), exist_ok=True)
+    A.write_text(os.path.join(S, "lanes", lane + ".json"), json.dumps({"lane": lane, "host": host, "pid": int(pid), "map": "" if m == "-" else m, "log": log,
+                 "logmtime": int(float(lm)), "container": ct == "1", "seen": int(time.time()), "state": "job" if m != "-" else "idle", "ended": ""}))
+    return 0
+
+
+def c_lane_end(S, args, out):
+    lane, reason = args[0], " ".join(args[1:])
+    os.makedirs(os.path.join(S, "lanes"), exist_ok=True)
+    p = os.path.join(S, "lanes", lane + ".json")
+    try:
+        d = json.load(open(p))
+    except Exception:
+        d = {"lane": lane}
+    d.update(state="ended", ended=reason, map="", seen=int(time.time()), endedat=A.utc())
+    A.write_text(p, json.dumps(d))
+    return 0
+
+
+def c_release(S, args, out):
+    hb = int(opt(args, "--hb-max", "1800"))
+    lm = int(opt(args, "--log-max", "7200"))
+    rows, ln, now, n = load(S), lanes(S), time.time(), 0
+    for r in rows:
+        if r["state"] != "running":
+            continue
+        l = ln.get(r["lane"])
+        why = ""
+        if l is None or now - l.get("seen", 0) > hb:
+            why = "owner dead: no heartbeat from lane %s for %s min" % (r["lane"], "?" if l is None else int((now - l.get("seen", 0)) / 60))
+        elif l.get("map") != r["map"]:
+            if l.get("container"):
+                out("NOT released %s: lane %s reports no such job but a container of its worker id still runs" % (r["map"], r["lane"]))
+                continue
+            why = "owner dead: lane %s works on %s now" % (r["lane"], l.get("map") or "nothing")
+        elif not l.get("container") and l.get("logmtime", 0) and now - l["logmtime"] > lm:
+            why = "log unchanged for %d min and no container runs" % int((now - l["logmtime"]) / 60)
+        if why:
+            r.update(state="queued", lane="", host="", since="", note="released: " + why)
+            n += 1
+            out("released %s: %s" % (r["map"], why))
+            event(S, "RELEASE %s: %s" % (r["map"], why))
+    if n:
+        save(S, rows)
+    return 0
+
+
+def c_block(S, args, out):
+    rows = load(S)
+    r = next((r for r in rows if r["map"] == args[0]), None)
+    if not r or r["state"] == "running":
+        out("no queued row for %s" % args[0])
+        return 1
+    r.update(state="blocked", note=" ".join(args[1:]))
+    save(S, rows)
+    return 0
+
+
+def c_unblock(S, args, out):
+    rows = load(S)
+    r = next((r for r in rows if r["map"] == args[0] and r["state"] == "blocked"), None)
+    if not r:
+        out("%s is not blocked" % args[0])
+        return 1
+    r.update(state="queued", note="")
+    save(S, rows)
+    return 0
+
+
+def c_rm(S, args, out):
+    rows = load(S)
+    r = next((r for r in rows if r["map"] == args[0]), None)
+    if not r or r["state"] == "running":
+        out("nothing to remove (or it is running)")
+        return 1
+    rows.remove(r)
+    save(S, rows)
+    return 0
+
+
+def c_wants(S, args, out):
+    return 0 if candidates(load(S), args[0]) else 1
+
+
+def c_list(S, args, out):
+    rows = load(S)
+    if "--json" in args:
+        out(json.dumps(rows))
+        return 0
+    for r in sorted(rows, key=lambda r: (r["state"] != "running", num(r["prio"]), r["added"])):
+        out("%-8s %-4s %-6s %-34s home=%-6s min=%sGB tries=%s %s %s" % (r["state"], r["prio"], r["type"], r["map"], r["home"], r["mingb"], r["tries"],
+            ("lane=%s since %s" % (r["lane"], r["since"])) if r["state"] == "running" else r["reason"], ("[blocked: %s]" % r["note"]) if r["state"] == "blocked" else r["note"]))
+    out("%d rows: %d queued, %d running, %d blocked" % (len(rows), *[sum(1 for r in rows if r["state"] == s) for s in ("queued", "running", "blocked")]))
+    return 0
+
+
+COMMANDS = {"add": c_add, "claim": c_claim, "done": c_done, "requeue-class": c_requeue, "release-stale": c_release, "heartbeat": c_heartbeat,
+            "lane-end": c_lane_end, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
+
+
+def main(argv):
+    a = list(argv)
+    S = A.state_dir(opt(a, "--state"))
+    return run(S, a)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

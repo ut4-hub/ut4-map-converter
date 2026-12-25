@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""sync_tests.py [--state S] [--once] [--interval 30]  - the push/pull loop between node3 (S) and the test runner on node1 (node1 cannot ssh to node3).
+PUSH: every S/test.queue line not yet in S/test.pushed: the pak is copied to <HL>/inbox/.tmp-<Map>-<sha12>.pak, renamed to <HL>/inbox/<Map>-<sha12>.pak, then ONE
+      O_APPEND write of {"map","pak","sha256","converter","src","ts","prio":0} to <HL>/queue/queue.jsonl.  Not while node1's /mnt/nvme has less than 25 GB free
+      (an alert in S/alerts/node1-disk, not an error; the line stays unpushed).  A pak whose sha no longer matches the line is not pushed (alert, line marked bad).
+PULL: <HL>/headless.tsv -> S/headless.tsv ... (atomic), results/*.json -> S/pull/results/, routing/phase3.tsv and trouble.tsv -> S/pull/, heartbeat/heartbeat.json
+      -> S/pull/heartbeat.json; then route.py runs.
+Transport: env HL_SSH (user@host of node1) with HL_DIR (default /mnt/nvme/ut4/gametest-srv/hl/daemon), or HL_LOCAL=1 (HL_DIR is a local directory: the tests).
+"""
+import hashlib, json, os, shlex, shutil, subprocess, sys, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import autolib as A
+import bq, route
+
+HL_DIR = os.environ.get("HL_DIR", "/mnt/nvme/ut4/gametest-srv/hl/daemon")
+MIN_FREE_GB = float(os.environ.get("HL_MIN_FREE_GB", "25"))
+
+
+class Remote:
+    def __init__(self):
+        self.local = os.environ.get("HL_LOCAL") == "1"
+        self.ssh = os.environ.get("HL_SSH", "")
+        if not self.local and not self.ssh:
+            raise SystemExit("sync_tests.py: set HL_SSH=user@node1 (or HL_LOCAL=1)")
+
+    def sh(self, cmd, inp=None):
+        if self.local:
+            return subprocess.run(["bash", "-c", cmd], input=inp, capture_output=True, text=True)
+        return subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", self.ssh, cmd], input=inp, capture_output=True, text=True)
+
+    def free_gb(self):
+        r = self.sh("df -Pk %s | tail -1 | awk '{print $4}'" % shlex.quote(os.path.dirname(HL_DIR.rstrip("/")) if False else HL_DIR))
+        try:
+            return int(r.stdout.strip()) / 1048576.0
+        except ValueError:
+            return -1.0
+
+    def put(self, src, dst):
+        if self.local:
+            shutil.copyfile(src, dst)
+            return True
+        return subprocess.run(["scp", "-q", "-o", "BatchMode=yes", src, "%s:%s" % (self.ssh, dst)]).returncode == 0
+
+    def get(self, src, dst):
+        """remote file -> local dst (atomic); False when it is not there"""
+        tmp = "%s.tmp.%d" % (dst, os.getpid())
+        if self.local:
+            if not os.path.isfile(src):
+                return False
+            shutil.copyfile(src, tmp)
+        else:
+            if subprocess.run(["scp", "-q", "-o", "BatchMode=yes", "%s:%s" % (self.ssh, src), tmp]).returncode != 0:
+                return False
+        os.rename(tmp, dst)
+        return True
+
+    def listdir(self, d):
+        r = self.sh("ls -1 %s 2>/dev/null" % shlex.quote(d))
+        return [x for x in r.stdout.split("\n") if x]
+
+    def append(self, path, line):
+        # one write: cat of a short line is a single write(2) on an O_APPEND descriptor
+        return self.sh("cat >> %s" % shlex.quote(path), inp=line + "\n").returncode == 0
+
+
+def resend(S, rem):
+    """routing/need_resend.tsv: a pak the runner deleted and needs again.  Push it and its queue line again when its sha is still the map's current pak
+    (once per distinct row of that file)."""
+    seen = {r[0] for r in A.read_tsv(os.path.join(S, "test.resent"), 1, False)}
+    cur = A.current_paks(S)
+    n = 0
+    for r in A.read_tsv(os.path.join(S, "pull", "need_resend.tsv"), 2, False):
+        key = hashlib.sha256("\t".join(r).encode()).hexdigest()[:16]
+        c = cur.get(r[0])
+        if key in seen or not c or c["sha256"] != r[1]:
+            continue
+        A.append_line(os.path.join(S, "test.resent"), [key, r[0], r[1], A.utc()])
+        pushed_lines = [x for x in A.read_tsv(os.path.join(S, "test.pushed"), 2, False) if not (x[0] == r[0] and x[1] == r[1])]
+        A.write_tsv(os.path.join(S, "test.pushed"), pushed_lines)                  # forget the push: the loop below does it again
+        n += 1
+    return n
+
+
+def push(S, rem):
+    pushed = {(r[0], r[1]) for r in A.read_tsv(os.path.join(S, "test.pushed"), 2, False)}
+    n = 0
+    os.makedirs(os.path.join(S, "alerts"), exist_ok=True)
+    for r in A.table(os.path.join(S, "test.queue"), A.TEST_COLS, 5):
+        key = (r["map"], r["sha256"])
+        if key in pushed:
+            continue
+        if not os.path.isfile(r["pak"]):
+            A.write_text(os.path.join(S, "alerts", "push-%s" % r["sha256"][:12]), "%s: the pak %s is gone; the test.queue line stays unpushed\n" % (r["map"], r["pak"]))
+            continue
+        if bq.sha256(r["pak"]) != r["sha256"]:
+            A.append_line(os.path.join(S, "test.pushed"), [r["map"], r["sha256"], "BAD-SHA", A.utc()])
+            A.write_text(os.path.join(S, "alerts", "push-%s" % r["sha256"][:12]), "%s: the pak %s no longer matches its sha256: not pushed\n" % (r["map"], r["pak"]))
+            continue
+        free = rem.free_gb()
+        if 0 <= free < MIN_FREE_GB:
+            A.write_text(os.path.join(S, "alerts", "node1-disk"), "node1 has %.1f GB free (< %.0f): pushes wait\n" % (free, MIN_FREE_GB))
+            break
+        if free < 0:
+            A.write_text(os.path.join(S, "alerts", "node1-disk"), "node1 free space unknown (no answer): pushes wait\n")
+            break
+        try:
+            os.remove(os.path.join(S, "alerts", "node1-disk"))
+        except OSError:
+            pass
+        name = "%s-%s.pak" % (r["map"], r["sha256"][:12])
+        tmp, fin = "%s/inbox/.tmp-%s" % (HL_DIR, name), "%s/inbox/%s" % (HL_DIR, name)
+        if not rem.put(r["pak"], tmp) or rem.sh("mv -f %s %s" % (shlex.quote(tmp), shlex.quote(fin))).returncode != 0:
+            continue
+        job = {"map": r["map"], "pak": fin, "sha256": r["sha256"], "converter": r["commit"], "src": "node3:" + r["pak"], "ts": r["built_utc"], "prio": 0}
+        if rem.append("%s/queue/queue.jsonl" % HL_DIR, json.dumps(job, separators=(",", ":"))):
+            A.append_line(os.path.join(S, "test.pushed"), [r["map"], r["sha256"], "pushed", A.utc()])
+            n += 1
+    return n
+
+
+def pull(S, rem):
+    P = os.path.join(S, "pull")
+    os.makedirs(os.path.join(P, "results"), exist_ok=True)
+    got = 0
+    for src, dst in (("headless.tsv", os.path.join(os.path.dirname(S), "headless.tsv")), ("routing/phase3.tsv", os.path.join(P, "phase3.tsv")),
+                     ("routing/trouble.tsv", os.path.join(P, "trouble.tsv")), ("routing/need_resend.tsv", os.path.join(P, "need_resend.tsv")), ("heartbeat/heartbeat.json", os.path.join(P, "heartbeat.json"))):
+        got += rem.get("%s/%s" % (HL_DIR, src), dst)
+    for f in rem.listdir("%s/results" % HL_DIR):
+        d = os.path.join(P, "results", f)
+        if f.endswith(".json") and not os.path.exists(d):
+            got += rem.get("%s/results/%s" % (HL_DIR, f), d)
+    return got
+
+
+def main(argv):
+    a = list(argv)
+    S = A.state_dir(bq.opt(a, "--state"))
+    once = bq.opt(a, "--once", flag=True)
+    iv = int(bq.opt(a, "--interval", "30"))
+    rem = Remote()
+    while True:
+        try:
+            g = pull(S, rem)
+            resend(S, rem)
+            n = push(S, rem)
+            with A.lock(S):
+                route.route(S)
+            A.write_text(os.path.join(S, "sync.last"), "%s pushed=%d pulled=%d\n" % (A.utc(), n, g))
+        except Exception as e:
+            sys.stderr.write("sync_tests.py: %r\n" % (e,))
+        if once:
+            return 0
+        time.sleep(iv)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
