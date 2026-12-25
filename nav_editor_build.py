@@ -69,7 +69,8 @@ def on_tick(dt):
         state["idle"] += 1
         if state["idle"] > 90 and not state["saved"]:
             state["saved"] = True
-            m("NAV-SPECS before save " + " ".join("%s=%d" % kv for kv in sorted(specs().items())))
+            try: m("NAV-SPECS before save " + " ".join("%s=%d" % kv for kv in sorted(specs().items())))
+            except Exception as ex: m("NAV-SPECS not readable %r" % ex)
             if os.environ.get("MAPPORT_NAV_NOSAVE") == "1":            # diagnosis: count, collect garbage, count again; nothing is saved
                 unreal.SystemLibrary.collect_garbage(); state["gc"] = state["ticks"]
                 return

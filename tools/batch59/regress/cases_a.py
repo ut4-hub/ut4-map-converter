@@ -317,7 +317,18 @@ def walk_judge_cut_run():
     assert "WALK-CHECK OK died=0 of 2" in run(tp(1800, 0, 180) + tp(2000, 0, 180) + tp(2200, 900, 180))
     assert "WALK-CHECK INCONCLUSIVE died=0 of 2 not_run=1" in run(tp(1800, 0, 180) + tp(2000, 0, 180))
     assert "WALK-CHECK FAIL died=1 of 2" in run(tp(1800, 0, 180) + tp(2000, 0, -400) + tp(2200, 900, 180))
-CASES = [("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def nav_links_diesel():
+    """FR-Diesel's two paks of 2026-12-25 (cooked counts) + maps without doors; a name-table read of a saved map; the build loop is wired."""
+    import nav_links_check as N, tempfile
+    c = lambda **k: dict({"doors": 0, "pads": 0, "lifts": 0, "team": 0, "pad": 0, "lift": 0, "nodes": 500}, **k)
+    assert N.verdict(c(doors=8, team=43, pads=3, pad=20, lifts=2, lift=18))[0] == "OK"
+    assert N.verdict(c(doors=8, pads=3, lifts=2))[0] == "FAIL"
+    assert N.verdict(c(doors=10, team=48, pads=2, lifts=4))[0] == "OK"          # FR-Morbias: pads no path needs
+    assert N.verdict(c(lifts=7))[0] == "INFO" and N.verdict(c(nodes=0))[0] == "FAIL"
+    f = tempfile.NamedTemporaryFile(delete=False); f.write(b"xx\0UTPathNode\0..\0BP_TeamDoor_C\0..\0UTReachSpec_HighJump\0"); f.close()
+    assert N.verdict(N.counts(f.name, False))[0] == "FAIL"
+    r = open(os.path.join(ROOT, "rebake.sh")).read(); assert "links lost, build" in r and '"$CU" --cooked' in r
+CASES = [("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),

@@ -379,6 +379,10 @@ nav_build() {
   if grep -q "done - quitting" "$W/${MAP}_naved.txt"; then echo nav_complete > "$W/${MAP}_navstatus.txt"; say "  NAV OK";
   else echo nav_incomplete > "$W/${MAP}_navstatus.txt"; say "  NAV INCOMPLETE (bots cannot path; map still playable)"; fi
   NAV_BUILT=1
+  # the saved graph must hold the team door / jump pad / lift links (nav_links_check.py); lost ones come back with a new build, at most twice
+  [ -f "$W/nav_links_check.py" ] || return 0
+  NAVL=$(python3 "$W/nav_links_check.py" "$MAPPORT_CONTENT/RecoveredMaps/$MAP.umap" | tail -1); say "  saved map: ${NAVL/NAV-LINKS-CHECK/nav links}"
+  case "$NAVL" in "NAV-LINKS-CHECK FAIL"*) NAV_TRY=$(( ${NAV_TRY:-0} + 1 )); if [ $NAV_TRY -le 2 ]; then nav_build "links lost, build $((NAV_TRY+1)) of 3"; fi;; esac
 }
 nav_probe() {
   local py="${MAPPORT_NAV_PROBE_PY:-$W/nav_probe.py}"
@@ -499,6 +503,7 @@ for line in open(sys.argv[1]):
     if not os.path.exists(d): shutil.copy2(m.group(1), d); n += 1
 print(n)
 PY
+      [ -f "$W/nav_links_check.py" ] && say "  $(python3 "$W/nav_links_check.py" "$CU" --cooked | tail -1)"      # what the game loads; FAIL holds the map
       say "  kept cooked closure: $(find "$KEEP" -type f | wc -l) files $(du -sh "$KEEP" | cut -f1) -> $KEEP"
       [ "${MAPPORT_KEEP_COOKED:-0}" = "1" ] || rm -rf "$COOKDIR"
     else
