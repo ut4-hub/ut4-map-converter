@@ -70,6 +70,7 @@ repair() {          # RECONVERT_MODE=repair, see the head
   rm -f "$w/${M}_needsbake"
   { echo "=== repair without a bake (kill height, volume bodies)"; echo "  LIGHTING KEPT OK"; echo "  $h1"; grep -a "KILLZ-CHECK" "$w/${M}_killz.txt"
     [ ! -s "$BK/${M}_rebake.status" ] || grep -aE "^ *(PREP|BAKE|LIGHT|ACTOR|T3D-IMPORT|OVERRIDE)[A-Z-]* FAIL|^ *PREP-CHECK FAIL" "$BK/${M}_rebake.status" | grep -v "stale built data"; } >> "$ST"
+  return 0          # the last grep finds nothing on a clean build: that is not a failure (FR-Loh-IV, 2026-12-25)
 }
 if [ "${RECONVERT_MODE:-full}" = repair ]; then repair > $B/logs/$M.log 2>&1; rc=$?
 elif [ $REMOTE = 1 ]; then nice -n 10 bash ut4-map-converter/build_from_mapsrc.sh "$ROOT/$M" --engine "$MAPPORT_UE" --platform Linux > $B/logs/$M.log 2>&1; rc=$?
