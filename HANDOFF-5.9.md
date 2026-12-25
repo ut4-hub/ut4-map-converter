@@ -418,14 +418,33 @@ there are alerts; the current alert lines),
   | dead nav | bots stand "Lost", no captures | nav build was not the last save of the map | 652655c + 4ae640f (NOT installed) | `NAV-CHECK FAIL` + bot-match gate (`batch59_score_check.sh`) |
   | KillZ above authored content | pawn dies on authored ground | converted KillZ derived from the lowest start, not from the source | cbc2d7a (NOT installed) | `FLOOR-CHECK` (FALL "point below KillZ") |
   | missing Blueprint floors (FR-Aycombohon doors) | pit where a Blueprint actor was the floor | Blueprint actors with mesh components are not built | `restore_bp_actors.py` (NOT installed, other agent) | `FLOOR-CHECK` at the objectives/pickups; ROUTE-CHECK (sketch in KNOWN GAP 05:10Z) |
-  | FR-BrokenStreet red-start floor | 5 red starts fall to KillZ | IN WORK (floor agent): floor actors use `/Engine/MapTemplates/SM_Template_Map_Floor` | - | `FLOOR-CHECK` |
-  | FR-City street | pawn falls at street points y = -4300 | IN WORK (floor agent) | - | `FLOOR-CHECK` |
-  **`FLOOR-CHECK` = `floor_check.py`** (read-only editor commandlet on the final saved map, NOT installed yet): sweeps
-  UTCharacter's capsule down on simple collision (the game's movement query) from every PlayerStart, objective, pickup base
-  and from grid samples of the saved nav mesh that a walking path from a start reaches; FALL / DEEP (> 1337 uu = fall damage)
-  hold the map. The author's UT path nodes (`bundle/level/nav.json.gz`) hold poly references and NO positions (377 nodes
-  FR-BrokenStreet, 477 FR-City: keys MinPolyEdgeSize, Polys, Paths, POIs, PhysicsVolume, bDestinationOnly), and the dump
-  holds no Recast tiles, so they cannot be probed; the nav-surface samples stand in for them.
+  | kill volume over a start (FR-BrokenStreet) | 5 red starts die 4 frames after spawn; the floor is there (editor sweep: Floor30 z -514, 1 convex; client stands once the volume is out of play) | = missing volume bodies: author's `KillZVolume_1` slab (z -468..-268, whole map) was rebuilt with a body, the "Attacker Base" UTGameVolume that takes the pawn in 4.15 has none | rebake from lights (volume step), queued by agent `coll`; if a tie remains: Priority +1 on a game volume that holds a start (not written) | `FLOOR-CHECK` FALL "kill volume" / TIE; `VOLUME-BODIES` |
+  | landscape root transform lost (FR-City street, FR-Double_Loh_Heaven, FR-CanyonWIP4, FR-Kingscoast01) | ground missing over part of the map (City: black void east of x=189, pawn falls to KillZ; QA `nodes_nofloor` 18/263, 276/713, 75/304) | `landscape.json` has ONE rootLoc/rootScale and no rotation: (a) a root without RelativeScale3D (= class default 128,128,256, Landscape.cpp:1769) is dumped as 100,100,100 (`dumper/Program.cs:86`): City's 12 components end at x 189 instead of 9009; (b) root rotation dropped: CanyonWIP4 Roll -2.8125, Double_Loh `Landscape2` Yaw -180; (c) several Landscape actors placed under the first one's root: Double_Loh (33+33 components), Kingscoast01 (64+64) | NOT WRITTEN: `import_landscape.py` takes each component's actor transform from map.json (Landscape actor root loc/rot/scale, default scale 128,128,256; component = SectionBase + heightmap texture), then rebuild + client drop on City (points below), Double_Loh, CanyonWIP4 | `FLOOR-CHECK`; QA `nodes_nofloor` (to become `FLOORNODE-CHECK FAIL`) |
+  | invisible hole patches | pawn stands only on 40 `HolePatch_N` cubes over a missing ground (City d/e) | `patch_nofloor.py` (leg 15.6) patches per node, silently | NOT WRITTEN (coordinator's decision): report-only by default, `HOLEPATCH-CHECK FAIL n`, old behaviour behind an env switch | that line |
+  | blind commandlet traces | legs decide on traces that return nothing | a `-run=pythonscript` commandlet never ticks: level meshes have no physics body until asset compilation is flushed (FR-BrokenStreet 0 of 400 actors answer, 396 after `AutomationLibrary.finish_loading_before_screenshot()`; a second load does not help) | `ue_compat.world_ready_for_traces(world, log)` 0aacbb8 (NOT installed); legs still to call it: `bsp_collision_probe.py` (false BAKE-CHECK FAIL possible), `snap_gameplay_actors.py` (trace path dead, navmesh fallback only), `rebuild_volumes.py` ("before=" count), `tools/batch59/ground_probe.py` (its FR-City run: no hit at 9 of 9 points); `force_collision.py` traces after save + reload (unverified); ticking legs are fine (`collision_qa.py`, `volume_contain.py`, blitz gates) | the "collision scene: a of n ... after the compile flush" line; `FLOOR-CHECK NA` when under half answer |
+  **`FLOOR-CHECK` = `floor_check.py`** (read-only pythonscript commandlet on the final saved map, about 40-110 s; origin 0d4fa7b, rebake.sh
+  hunk 65e6406, leg 11.5 wording b72c64c: NOT installed; install needs `ue_compat.py floor_check.py rebake.sh force_collision.py`
+  together). Query: UTCharacter's capsule (40 x 108) swept down on SIMPLE collision, profile Pawn, from every PlayerStart,
+  objective, pickup base and from grid samples of the saved nav mesh that a walking path from a start reaches, to KillZ;
+  physics volume by body overlap, highest Priority. FALL = nothing above KillZ or a kill volume (KillZVolume, pain >= 100/s);
+  DEEP = drop > 1337 uu (MaxSafeFallSpeed 2400, gravity 2154: first fall damage; terminal velocity 4000 never kills a 100 hp
+  pawn, so "survivable" alone would pass everything that lands); HIGH = objective > 300 uu above its ground (Aycombohon's
+  delivery point: 521 over the pit, pawn lands alive = client); HOLE (nav surface without pawn floor), TIE (kill volume tied
+  with a harmless one) are reported only. Validation against the client (published umaps): FR-City 9 of 9 tester points
+  (a,b,c,f,h,i FALL; d,e on HolePatch_35; g on the landscape), FR-ChurchAttackA3 starts OK (floor 260 below), FR-Ashes01 OK,
+  FR-andAction OK, FR-Aycombohon delivery point lands 541 lower (client -310) -> HIGH with 0d4fa7b (not yet re-run),
+  FR-BrokenStreet floor present under all starts (client agrees) - its kill-volume FALL is NOT yet observed (the volume code
+  was added after the run; re-run queued behind the map's rebake, so the pre-rebake verdict needs the backup umap).
+  Open on the guard: pickup bases over nothing fail the map (BrokenStreet ArmorBase4, Aycombohon 4, City ShockAmmoPickup5,
+  Church jump pad 1820 up): unreviewed, `MAPPORT_FLOOR_PICKUP_FAIL=0` makes them info; the 24 "fallback" flag bases fail as
+  DEEP/FALL (true defect, maps held). Author path nodes: `nav.json.gz` nodes have poly refs and no positions; only reach
+  specs carry points (`JumpStart`, what `collision_qa.py` names in NODE-FAIL lines) - not used by floor_check yet.
+  **Queued, read-only, at the END of both rerun queues:** node3 slot 1 `job_floor.sh` (BrokenStreet, Aycombohon, ChurchAttackA3,
+  tag `_v2`) then `job_sweep.sh`; node2 `job_sweep.sh` (ready maps first, marker line `SWEEP READY-DONE`). Results: one line per
+  map in `work-mapport/takeover/floor/floorcheck.log` on each host, points in `<Map>_floorcheck_sw.tsv`; stop = `touch
+  takeover/floor/STOP`. Nobody has read the sweep yet. Client tools of this agent: node2 `verify59/floor/` (run `floor-bs1`).
+  **Not done:** FLOORNODE-CHECK from the QA's `nodes_nofloor`, HOLEPATCH-CHECK, the landscape fix and its proofs, the
+  one-line `world_ready_for_traces` calls per leg, client drop on FR-Double_Loh_Heaven (file evidence says half its ground is missing).
 - **Collision leg 11.5 no longer edits tree meshes (04:55Z 12-25, commit 0f5cd87; installed on node3 and node2 with
   `install_legs.sh`: `collfix.py`, `force_collision.py`, `collision_localize.py`, in that order).**
   `force_collision.py` gave every StaticMeshActor mesh without simple collision the flag complex-as-simple ON THE MESH
