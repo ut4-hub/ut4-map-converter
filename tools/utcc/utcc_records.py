@@ -13,7 +13,8 @@ Engine-free stage (UTCC pak -> extract -> mapsrc, no editor): classify every pak
 
 A record is written only when: extract DONE, mapsrc exported, provenance audit.roundtrip_lossless is true and the
 bundle tarball on disk hashes to bundle.json's sha256.  Maps named in --exclude (converted elsewhere) get no record.
-A pak name shared by two UTCC entries with DIFFERENT content was extracted once: its record is written pending (held).
+A pak name shared by two UTCC entries with DIFFERENT content was extracted once: its record is written pending (held);
+so is a map whose mapsrc holds a text file over --max-file-mb (GitHub rejects a push with a file over 100 MB).
 Without --write nothing is written: the same classification is printed as a status summary (utcc_status.sh).
 <stage> defaults to <data dir>/utcc-stage.  Nothing here publishes anything.
 """
@@ -24,6 +25,7 @@ import manifest_tsv
 ap = argparse.ArgumentParser()
 ap.add_argument("data"); ap.add_argument("--write", action="store_true"); ap.add_argument("--host", default="")
 ap.add_argument("--exclude"); ap.add_argument("--manifest"); ap.add_argument("--paks"); ap.add_argument("--stage"); ap.add_argument("--only")
+ap.add_argument("--max-file-mb", type=float, default=95, help="a mapsrc text file larger than this holds the record (pending)")
 a = ap.parse_args()
 D = os.path.abspath(a.data); X = os.path.join(D, "extract"); O = os.path.join(D, "mapsrc-out")
 S = os.path.abspath(a.stage or os.path.join(D, "utcc-stage")); RD = os.path.join(S, "ready")
@@ -104,7 +106,11 @@ for name in names:
     env = dict(os.environ, MAPPORT_DATA=D, MAPPORT_WORK=S, MAPPORT_RECOVERED=os.path.join(S, "no-paks"), MAPPORT_UE="/nonexistent", MAPPORT_UE_VERSION="")
     cmd = [sys.executable, os.path.join(REPO, "ready_record.py"), name, "--mapsrc", o, "--origin", "utcc-extract"]
     if a.host: cmd += ["--host", a.host]
-    if other: cmd += ["--hold", "pak name shared with UTCC %s (different content, not extracted): decide which entry owns the name" % ",".join(i for i, _ in other)]
+    # GitHub rejects a push holding any file over 100 MB: such a mapsrc must not reach the publisher's commit
+    bigf = [(os.path.getsize(os.path.join(o, "mapsrc", f)), f) for f in os.listdir(os.path.join(o, "mapsrc")) if os.path.isfile(os.path.join(o, "mapsrc", f))]
+    bigf = [(n_, f) for n_, f in bigf if n_ > a.max_file_mb * 1e6]
+    if bigf: cmd += ["--hold", "mapsrc/%s is %d MB (over the %d MB git file limit): needs a split or LFS before it can be committed" % (max(bigf)[1], max(bigf)[0] / 1e6, a.max_file_mb)]
+    elif other: cmd += ["--hold", "pak name shared with UTCC %s (different content, not extracted): decide which entry owns the name" % ",".join(i for i, _ in other)]
     r = subprocess.run(cmd, env=env, capture_output=True, text=True)
     try: rec = json.load(open(rp))
     except Exception:
