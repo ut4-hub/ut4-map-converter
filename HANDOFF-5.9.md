@@ -231,6 +231,53 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
 - **Checker:** dark rule on in-map shots only (mean > 0.10, or two shots > 0.40, or one > 0.60); void-only WARN counts
   as PASS; one retry for a client startup crash or shots taken before the first teleport; `acceptdark`.
 
+## Tree guard: a pre-existing file of the content tree changed (2026-12-25)
+
+`tools/batch59/tree_guard.py` (python3, no editor) compares a host's content tree with a manifest of expected sha256
+and runs in a loop on both build hosts every 30 min. It exists because a leg rewrote 89 stock meshes in place and
+nothing noticed.
+
+| | node3 | node2 |
+|---|---|---|
+| dir `$G` | `/mnt/nvme/ut4/mapport/work-mapport/takeover/tree_guard/` | `/mnt/nvme/ut4/mapport-w/work-mapport/tree_guard/` |
+| tree | `$MAPPORT_CONTENT` | `/mnt/nvme/ut4/mapport-w/Content` |
+| loop pid at start (01:45Z) | 226425 | 1128850 |
+
+Files in `$G`: `tree_guard.py` (install by rename), `manifest.tsv` (path, size, mtime ns, sha256; 24737 files, 35.7 GB,
+built 2026-12-25 01:41Z to 01:43Z right after the restore), `manifest.tsv.new` (files that are not guarded),
+`tree_guard.log`, `tree_guard.pid`, `tree_guard.ALERT` (exists only while there are alerts; the current alert lines),
+`pristine_paths.txt` (the snapshot's file list), `snapshot_diff_n3.txt` / `snapshot_diff_n2.txt`.
+
+- **What it reports.** `ALERT CHANGED <path> size a->b mtime .. sha256 x->y` and `ALERT VANISHED <path>` for a file of
+  the manifest, repeated every pass until someone accepts or restores it; the pass line is `PASS ...` or `ALERT ...
+  changed=N vanished=M`. `NEW <path>` (once per file, never an alert) for a file the manifest does not have: map-own
+  recovered assets at their original paths. `RecoveredMaps/` is not looked at. Guarded = every file that is in node3's
+  snapshot `stock-content/` (`build --only-list pristine_paths.txt`); what was in the tree but not in the snapshot when
+  the manifest was built (node3 172 files, node2 603) is in `manifest.tsv.new` and not tracked.
+- **Cost.** A pass compares size and mtime (under a second) and hashes only files where one of them changed; a file that
+  was only touched gets its manifest time updated silently. The loop runs at nice 10 / idle I/O class.
+- **Run by hand:** `python3 $G/tree_guard.py check <tree> $G/manifest.tsv` (exit 1 = alerts; `--log F` appends instead of
+  printing). **Stop the loop:** `touch $G/TREE_GUARD_STOP` (ends within 5 s; remove the file before starting again).
+  **Start:** `rm -f $G/TREE_GUARD_STOP; (nohup python3 $G/tree_guard.py loop <tree> $G/manifest.tsv --dir $G --every 1800
+  >/dev/null 2>&1 </dev/null &)`. It does not survive a reboot.
+- **After a reviewed change or a restore:** `python3 $G/tree_guard.py accept <tree> $G/manifest.tsv <relative path>...`
+  takes the file's current state as expected. **Rebuild the manifest** (3 min node3, 1 min node2): `build <tree>
+  $G/manifest.tsv --only-list $G/pristine_paths.txt --force`. **Against the snapshot** (node3): `snapshot <tree>
+  $G/manifest.tsv /mnt/nvme/ut4/mapport/stock-content` (same inode = same; else hashes the snapshot file).
+- **The manifest is the state of 01:41Z, not the pristine tree.** Besides the 89 restored meshes, pre-existing files that
+  differ from the snapshot and are baselined AS THEY ARE: node3 234 (45 stock-looking meshes under
+  `RestrictedAssets/{Environments,Meshes,Proto,Pickups,Effects,CWL}` written 12-24 17:00Z to 23:00Z; the rest are
+  map-own folders, P4V content under `RestrictedAssets/Maps`, 4 stock map files of 07-19), node2 283 (113 under those
+  stock dirs, written 12-24 16:00Z to 12-25 01:41Z). Lists: `snapshot_diff_n3.txt` (+ `snapshot_diff_n3_times.tsv`:
+  tree mtime, snapshot mtime, path), `snapshot_diff_n2.txt`; node3's snapshot hashes for every guarded path:
+  `snapshot_sha256.tsv`. Not restored (not decided): at least part of them are the UV leg's "clean" restores (UV0
+  equal, `by_pos_only=0`), which still write the shared tree asset in place.
+- **First alert (node2, 01:41:13Z, open):** `RestrictedAssets/Environments/Industrial/Lights/SM_LightStand_01.uasset`,
+  written by `mesh_uv_restore.py` in FR-City's rebake (`uv-restore SM_LightStand_01 channels=5 lightmap_index=4 ...
+  by_pos_only=0`, `MESH-UV restored=2`). A snapshot-guarded path under a map-own folder (`0PLME/`, `madandy/`, `tidu/`,
+  ... were already in the tree at 08:50) will also alert when its own map's rebake rewrites it: read the map's
+  `_meshuv.txt` / `_rebake.status` before accepting.
+
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
