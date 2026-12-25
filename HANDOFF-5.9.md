@@ -320,6 +320,50 @@ Findings of 2026-12-24 that changed defaults (all in `rebake_prep.py` unless not
   skipped; FR-ChurchAttackA3 was built by a worker minutes before that rule and carries a harmless flagged copy of
   WorldGridMaterial (9 copies, 190 slots repointed there, including one instance chain). Components made by a
   Blueprint construction script lose an override when the script reruns (see the next entry).
+- **Author-UV leg audit (01:50Z, commits 8e22684, aba2409). OPEN: 88 damaged mesh assets to restore, then ~14 rebakes.**
+  *Idempotence (done).* `mesh_uv_restore.py` was the leg that re-zeroed FR-ChurchAttackA3's meshes at every rebake:
+  measured across that one leg, Elevator / SplineCylForLights / Box_Brush345_StaticMesh / LampStand went from lightmap
+  index 1 to 0 and the first three from 0 % to 100 % zero normals. The source names index 0 for them, prep then
+  unwraps and sets 1, and the leg did not recognise that state (17 meshes went round each time). It now counts such a
+  mesh as done. Two consecutive full rebakes: run 1 `MESH-UV restored=0 already_ok=31`, `ZN-INPLACE meshes=3
+  replaced=3` (repairing what the measurement run had undone), `PREP-CHECK OK`; run 2 `restored=0`, `lightmap UVs
+  generated=0 kept_authored=31`, no ZN-INPLACE leg at all, `PREP-CHECK OK`. Re-check 01:23Z PASS, record ready.
+  *Index 0 is not a bake defect:* it is the state between the two legs; prep sets 1 before Lightmass. Final assets
+  with index 0 exist only where the author's index is 0 and prep never touched the mesh (FR-Aycombohon 15, FR-CYA 6,
+  FR-Ceres 2, FR-BrokenStreet 1).
+  *Defect 1, large: lightmap channels written by position only.* The leg matches corners to the source by position + UV0.
+  Where the tree's asset has another UV0 than the version the map shipped, only the position matched and seam corners got
+  arbitrary UVs: an overlapping lightmap. 79 meshes on 13 maps were written that way and carry 914 of the 1999 Lightmass
+  UV warnings of the 32 maps checked (FR-DormantCoast 515 of 544, FR-CanyonWIP4 115 of 172, FR-Aquarium 90 of 166,
+  FR-City 65, FR-Ceres 37, FR-Coastal 31, FR-Diesel 28, FR-Crescendo 25). Fixed for new work: the leg counts first and
+  leaves such a mesh untouched (`uv-restore SKIPPED <mesh>: n of m corners match the source by position only`,
+  `skipped_uv0_differs=N` in the `MESH-UV` line). NOT repaired: the assets already written stay as they are ("already
+  ok" for the leg). They are shared by every later map on that host. Lists with the maps that wrote them: node3
+  `work-mapport/takeover/usage/dmg_n3.tsv` (48 assets in node3's tree; ignore its FR-Emberstorm rows, that map is
+  node2's) and `dmg_n2.tsv` (40 in node2's tree). All 88 exist, in their state from before the leg, in node3
+  `/mnt/nvme/ut4/mapport/stock-content/` (snapshot of 2026-12-24 08:50 local, hard-linked; node2 has no snapshot, its
+  tree was copied from node3 after the leg was live). Proposed repair, not started (it changes shared tree files under
+  running workers: coordinator to say when): copy each listed `.uasset` from the snapshot over the tree file by rename
+  on the host that owns it, then rebake the maps that use them: node3 FR-Aquarium, FR-CanyonWIP4, FR-CaveAssault,
+  FR-CelticCavesV14, FR-Ceres, FR-Coastal; node2 FR-City, FR-Crescendo, FR-CWLv9d, FR-Decimatus-Beta005W, FR-Diesel,
+  FR-Diofra, FR-DormantCoast, FR-Emberstorm. Other maps built since that use one of these meshes without having written
+  it are not listed: grep their `-closure.txt` for the asset paths.
+  *Defect 2, small: authored lightmap index 2 or more.* Prep's "authored channel kept" test also required the
+  generate-lightmap build flag to be off, which it never is on converter-built meshes; such a mesh fell through to the
+  unwrap, which writes channel 1 (an authored texture channel) and moves the index to 1. 12 meshes: FR-Aquarium 2
+  (SM_ParkFence02_1/_3), FR-Ceres 2, FR-CWLv9d 2, FR-DormantCoast 2, FR-City 2, FR-Canyon_MMT 1 (Cactus_c),
+  FR-AlphainSpain 1. Lighting on them is valid (a generated unwrap); the authored lightmap and UV1 are lost until the
+  next rebake: prep now keeps any index of 1 or more inside the channel count, and the UV leg restores the channels again
+  because the index differs from the source. Neither fix has been run on an affected map yet.
+  *Not a defect:* none of the bundle mesh targets is in the client base pak. But "not in the base pak list" is NOT
+  "the map's own": the list lacks many meshes of the editor tree (SM_Rock_Chunk_rk_6, SM_Fence_01_Post). `matfix_usage.py`
+  and `mesh_normals_inplace.py` use that test to decide that a mesh asset may be edited, so they can edit a shared
+  tree mesh (slot repoint; replacement by its clone); the Windows / Mac hand-off does not stage `/Game/RestrictedAssets`
+  packages, so such an edit would not reach those cooks. So far only FR-ChurchAttackA3's three root-level meshes went
+  that way. To tighten: take ownership from the map's `-recovered-created.txt` / bundle mesh list instead.
+  Probes (read-only, kept on node3 `work-mapport/takeover/usage/`): `uv_audit.py` (final asset and clone against the
+  bundle JSON; env `MAPPORT_AUDIT_MAPS`, `MAPPORT_AUDIT_ROOTS`; its `CHANNELS` / `INDEX>=channels` flags are false alarms
+  on source assets with an engine-generated lightmap: the count is of source channels), `zn_census.py`, `zn_state.py`.
 - **Zero-normal meshes a component repoint cannot reach (00:40Z, commits fb23422, 91a5341): `mesh_normals_inplace.py`.**
   `PREP-CHECK FAIL zero_normal_meshes=N` stayed on FR-ChurchAttackA3 (3) and FR-Canyon_MMT (1) although prep had rebuilt
   each mesh as `<name>_N`. Census (every user of a zero-normal mesh): ChurchAttackA3 `/Game/SplineCylForLights` 152 Static
