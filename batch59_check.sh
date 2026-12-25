@@ -151,6 +151,14 @@ PY
   dark=ok; python3 -c "import sys; sys.exit(0 if (float('$dmean') > ${DARK_MEAN:-0.10} or int('${dn:-0}') >= 2 or float('$dmax') > ${DARK_MAX_SHOT:-0.60}) else 1)" 2>/dev/null && dark=DARK
   [ "$dmax" = NA ] && dark=unknown
   bw=$(bh "cat $BD/work-mapport/batch59/claims/$M/buildwarn 2>/dev/null" | tr -d "'" | cut -c1-300)
+  # reviewed acceptance of the build's floor findings (claims/<Map>/acceptfloornodes, first line = reason): the
+  # FLOORNODE-CHECK FAIL / HOLEPATCH-CHECK FAIL items (qa_findings.py through buildwarn_lines.sh) leave the build
+  # findings, the reason and the accepted counts go into the ready note; every other finding still holds the map
+  afn=$(bh "head -1 $BD/work-mapport/batch59/claims/$M/acceptfloornodes 2>/dev/null" | tr -d "'" | cut -c1-160); fnnote=""
+  if [ -n "$afn" ] && printf '%s' "$bw" | grep -qE '(FLOORNODE|HOLEPATCH)-CHECK FAIL'; then
+    fnnote="floor findings accepted: $afn ($(printf '%s' "$bw" | grep -oE '(FLOORNODE|HOLEPATCH)-CHECK FAIL [0-9]+( of [0-9]+)?' | sed 's/-CHECK FAIL//' | tr '\n' ',' | sed 's/,$//'))"
+    bw=$(printf '%s' "$bw" | sed -E 's/(^|; )(FLOORNODE|HOLEPATCH)-CHECK FAIL[^;]*//g; s/^; //')   # FLOORACCEPT-FILTER
+  fi
   # an incomplete navmesh (bots cannot path: offline play and hubs fill with bots) holds the map, unless accepted for
   # that map with a reason in claims/<Map>/acceptnav (e.g. a deliberately bot-less map)
   nv=$(bh "head -1 $BD/work-mapport/${M}_navstatus.txt 2>/dev/null; echo; head -1 $BD/work-mapport/batch59/claims/$M/acceptnav 2>/dev/null" | tr -d "'")
@@ -237,7 +245,7 @@ sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.star
   [ "${gap:-0}" -gt 0 ] && bwgap="; known client gap: editor plugin material (not in the base pak, no effect in game)" || bwgap=""
   note="ut4view ${V:-none}, missing=$miss, unbuilt=$unbraw${unbnote:+ (accepted)}, dark max/mean=$dmax/$dmean${bw:+; build: $bw}$bwgap; client $CH; report $(hostname):$PWD/view/v1/$M/report.html"
   if [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && { [ "$dark" != ok ] || [ -n "$bw" ]; }; then st=pending; flag="--checked linux --hold 'needs a look (too dark or a build-time finding): $note'"
-  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; nt="${bwgap:+known client gap: editor plugin material}"; nt="$nt${awnote:+${nt:+; }$awnote}"; nt="$nt${stockgap:+${nt:+; }$stockgap}"; nt="$nt${navnote:+${nt:+; }$navnote}"; nt="$nt${unbnote:+${nt:+; }$unbnote}"; nt="$nt${hardnote:+${nt:+; }audit HARD accepted: $hardnote}"; nt="$nt${scnote:+${nt:+; }$scnote}"; nt="$nt${snote:+${nt:+; }$snote}"; nt="$nt${nt:+; }checked with client $CH on $LABEL"; flag="--checked linux --from-checker $adflag${nt:+ --note '$nt'}"
+  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; nt="${bwgap:+known client gap: editor plugin material}"; nt="$nt${awnote:+${nt:+; }$awnote}"; nt="$nt${stockgap:+${nt:+; }$stockgap}"; nt="$nt${navnote:+${nt:+; }$navnote}"; nt="$nt${unbnote:+${nt:+; }$unbnote}"; nt="$nt${hardnote:+${nt:+; }audit HARD accepted: $hardnote}"; nt="$nt${fnnote:+${nt:+; }$fnnote}"; nt="$nt${scnote:+${nt:+; }$scnote}"; nt="$nt${snote:+${nt:+; }$snote}"; nt="$nt${nt:+; }checked with client $CH on $LABEL"; flag="--checked linux --from-checker $adflag${nt:+ --note '$nt'}"
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = WARN ]; then st=pending; flag="--checked linux --hold '$note'"
   else st=failed; flag="--fail 'client check: $note'"; fi
   bh "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc '$RMAPSRC' --origin $RORIGIN --host $BH $flag >/dev/null && { $(qdrop); }; $(qrel)"
