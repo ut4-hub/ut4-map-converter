@@ -16,6 +16,8 @@
 #      seconds when set) and counts any that runs
 #      during the match ("overlaps=N" is appended; an overlapped FAIL should be repeated), SCORE_IMAGE (editor image),
 #      SCORE_DOCKER_ARGS (extra docker run options, e.g. "--memory 12g --memory-swap 12g --cpu-shares 256" on a build host).
+#      SCORE_XCMDS ("frame:console command,frame:command": extra one-time commands), SCORE_XEACH ("command;command": extra
+#      commands in every sample) - diagnostics only, their output is in stdout.log and does not enter the verdict.
 # Calibration and thresholds: see score_digest.py.  A 240 s match takes 2-4 min of wall time.
 set -uo pipefail
 M=${1:?map}; PAK=${2:?pak or -}; C=${3:?client dir}; OUT=${4:-$PWD/score}; HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -30,7 +32,9 @@ chmod -R a+rwX "$MD"
 FR=$((SECS*30)); X="r100:ViewNextPlayer,290:getall UTGameObjective bHidden,291:getall UTFlagRunGameState DeliveryPoint,292:getall UTFlagRunGameState FlagSpawner"; f=300
 while [ $f -lt $FR ]; do
   X="$X,$f:getall UTGameState MatchState,$((f+1)):getall UTFlagRunGameState CTFRound,$((f+2)):getall UTTeamInfo Score,$((f+3)):getall UTCarriedObject ObjectState,$((f+4)):getall UTCarriedObject HoldingPawn,$((f+5)):getall UTPlayerState FlagCaptures,$((f+6)):getall UTBot Pawn,$((f+7)):getall UTBot GoalString,$((f+8)):getall UTPlayerState Kills,$((f+9)):getall CapsuleComponent RelativeLocation"
+  [ -n "${SCORE_XEACH:-}" ] && { k=20; IFS=";"; for c in $SCORE_XEACH; do X="$X,$((f+k)):$c"; k=$((k+1)); done; unset IFS; }
   f=$((f+300)); done
+[ -n "${SCORE_XCMDS:-}" ] && X="$X,$SCORE_XCMDS"
 others() { docker ps --format "{{.Names}}" | grep -E "^ut4(view|ct)-" | grep -v "^ut4view-$R\$"; }
 # wait for a free GPU, at most SCORE_GATE_WAIT_S seconds when that is set (a check loop must not stall behind testers' runs)
 if [ "${SCORE_GATE:-1}" = 1 ]; then g0=$(date +%s); while [ -n "$(others)" ]; do [ -n "${SCORE_GATE_WAIT_S:-}" ] && [ $(( $(date +%s) - g0 )) -ge "$SCORE_GATE_WAIT_S" ] && break; sleep 0.7; done; fi
