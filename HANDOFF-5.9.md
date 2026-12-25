@@ -3899,3 +3899,25 @@ Sweep, 124 FR maps (`mapsrc-out/*/bundle/other` class dumps against `mapsrc/map.
   the front (`rootless_rerunq.sh`). **volume_props:** a DamageType class that exists only in the author's pak is named (NOCLASS), no failure.
 - **Triage of the 21 finished maps:** closed with data: Aycombohon, CastleRush, District-v5, Loh-IV (one wrong decal), Ozone, Pits. Open: the
   client runs of `/tmp/triq2.sh` on node3 (paused).
+
+### Sky actors, lit-level repair steps, Oudegracht sharks (agent/classes, 2026-12-25 night)
+- **Sky (CTF-Face2-UT99_metal-4, black sky):** the sky is one Blueprint actor `Rotating_Skybox_86` (23 meshes + RotatingMovement). Built before
+  restore_bp_actors existed. Fix for the class: a Blueprint sky actor (`bp_templates.is_sky_plan`: sky/skybox/nebula/starfield/starsphere/star/space/galaxy
+  in actor, class, component, mesh or material name, or a mesh scale >= 20000) gets every component Movable (no lightmap, no bake bounds at 650000 uu) and its
+  RotatingMovementComponent with the author's RotationRate. The timeline (no bytecode) stays out. Guard `SKY-ACTOR-CHECK OK|FAIL <actor: n of m components>`
+  (restore_bp_actors; non-Blueprint sky actors too; a stock Blueprint with no dump: presence only). Level A: `test_bp_sky.py`.
+  Repair of a built map: `REPAIR_BPACTORS=1` (reconvert_map.sh repair mode) / rebake step `bpactors`. Editor proof (node2 scratch, level_b.sh case
+  `bpactors`): 24 of 24 components, 23/23 meshes Movable at max_offset 0.0, second run no-op, live umap + _BuiltData unchanged. Not seen in a client.
+- **Repair steps (all off by default, not in LVL, no bake):** rebake `bpactors` (restore_bp_actors LIT=1: new actors' meshes Movable, _BuiltData identical
+  by builtdata_same.py; proofs Cliffhanger 21 actors, Face2) and `bplights` (repair_bp_lights.py: delete wrong `RESTORED_` SpotLight actors of Blueprint
+  owners, add Movable unitless lights at the source world position). `RESTORED_` is the prefix of EVERY placing leg: only SpotLight actors are deleted.
+  Poundhouse01: 0 of 22 -> 22 of 22 lights at the source position (off 0.0), 2nd run no-op. The delete path was not exercised on live data (Poundhouse,
+  Mall had no wrong spots left): level A and code review only. Of the six maps waiting for a 70-minute rebuild, Cliffhanger is proved; run `bpactors` for
+  CYA, ChocolateFactory, FudgeFactory, Honeycomb, LostMemories the same way (not run).
+- **Sweep** `tools/batch59/sky_actor_sweep.py`: 141 sky actors in 95 maps; Blueprint-based: CTF-Face2 Rotating_Skybox_C, FR-MoonPatrol Galaxy_C (rotating),
+  FR-Nova_CUP/Nova_WIP2 SkyboxBP_C, CTF-HillVille skysphere_C, DM-Deep-03g BP_Deep_Sky_Sphere_C; 135 stock/native (BP_Sky_Sphere x58, SM_SkyCloud, SM_SkySphere...).
+- **Oudegracht sharks (bytecode read with CUE4Parse ReadScriptData=true, own build on node1, 4 GB cap, output
+  `takeover/classes/shark/out`):** BP_SharkArea: timer 1.0 s `CheckForFood` over overlapping characters, IsSwimming -> `Shark.SetTarget(swimmer)`, else
+  `RemoveTarget`. BP_Shark (ComponentHit on its mesh): cast OtherActor to UTCharacter; on success
+  `GameplayStatics.ApplyDamage(char, 500.0, none, none, SharkDMG_C)` then `RemoveTarget`. It moves by VInterpTo/RInterpTo toward the target and roams
+  to `GetRandomLocation`. Damage 500 on contact with the mesh, no other condition.
