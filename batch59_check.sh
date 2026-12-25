@@ -72,6 +72,11 @@ PY
   dark=ok; python3 -c "import sys; sys.exit(0 if (float('$dmean') > ${DARK_MEAN:-0.10} or int('${dn:-0}') >= 2 or float('$dmax') > ${DARK_MAX_SHOT:-0.60}) else 1)" 2>/dev/null && dark=DARK
   [ "$dmax" = NA ] && dark=unknown
   bw=$(ssh -n "$BH" "cat $BD/work-mapport/batch59/claims/$M/buildwarn 2>/dev/null" | tr -d "'" | cut -c1-300)
+  # an incomplete navmesh (bots cannot path: offline play and hubs fill with bots) holds the map, unless accepted for
+  # that map with a reason in claims/<Map>/acceptnav (e.g. a deliberately bot-less map)
+  nv=$(ssh -n "$BH" "head -1 $BD/work-mapport/${M}_navstatus.txt 2>/dev/null; echo; head -1 $BD/work-mapport/batch59/claims/$M/acceptnav 2>/dev/null" | tr -d "'")
+  navst=$(printf '%s\n' "$nv" | sed -n 1p); navok=$(printf '%s\n' "$nv" | sed -n 2p | cut -c1-160); navnote=""
+  if [ "$navst" = nav_incomplete ]; then if [ -n "$navok" ]; then navnote="navmesh incomplete, accepted: $navok"; else bw="${bw:+$bw; }navmesh incomplete (bots cannot path)"; fi; fi
   # a material the game replaced by the default material (e.g. "missing usage flag StaticLighting! Default Material will
   # be used in game", or "Failed to compile Material for platform ..."): the surface renders as the grey grid.  A finding
   # unless allowlisted (a stock accessory material; materials of the client's own base pak are the client's to fix).
@@ -103,7 +108,7 @@ sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.star
   [ "${gap:-0}" -gt 0 ] && bwgap="; known client gap: editor plugin material (not in the base pak, no effect in game)" || bwgap=""
   note="ut4view ${V:-none}, missing=$miss, unbuilt=$unb, dark max/mean=$dmax/$dmean${bw:+; build: $bw}$bwgap; client $CH; report $(hostname):$PWD/view/v1/$M/report.html"
   if [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && { [ "$dark" != ok ] || [ -n "$bw" ]; }; then st=pending; flag="--checked linux --hold 'needs a look (too dark or a build-time finding): $note'"
-  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; nt="${bwgap:+known client gap: editor plugin material}"; nt="$nt${awnote:+${nt:+; }$awnote}"; nt="$nt${stockgap:+${nt:+; }$stockgap}"; nt="$nt${nt:+; }checked with client $CH"; flag="--checked linux $adflag${nt:+ --note '$nt'}"
+  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; nt="${bwgap:+known client gap: editor plugin material}"; nt="$nt${awnote:+${nt:+; }$awnote}"; nt="$nt${stockgap:+${nt:+; }$stockgap}"; nt="$nt${navnote:+${nt:+; }$navnote}"; nt="$nt${nt:+; }checked with client $CH"; flag="--checked linux $adflag${nt:+ --note '$nt'}"
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = WARN ]; then st=pending; flag="--checked linux --hold '$note'"
   else st=failed; flag="--fail 'client check: $note'"; fi
   ssh -n "$BH" "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc \$PWD/mapsrc-out/$M --host $BH $flag >/dev/null && rm -f $Q/$M"
