@@ -465,6 +465,26 @@ BrokenStreet, Face2 CTF decision).
   `floor_check.py` in its own FLOOR_DIR instead.
 - **MeltDown holds stay** until a finished bake AND a Linux check PASS per map.
 
+### 5th shift, 17:35Z-17:50Z
+
+- **Names of the duplicate utcc maps** (approved by the main session): `map_aliases.json` is the one table (public name ->
+  source name, utcc id, superseded ids). The sources are ALREADY published under the source names in `ut4-mapsrc-*`; no
+  record for a public name is written on node1. `ready_record.py` writes `public_name`, `source_name`, `utcc_id`,
+  `superseded_sources` and `level_author` (the author written in the map; `author` can be the site's uploader, e.g.
+  CTF-HillVille: BUAS Y2 D&P / MaksimY). `publish_ready.sh` does not publish the source or bundle of an aliased map. A renamed
+  source without its table entry becomes pending with `ALIAS:`.
+- The 14 renamed copies (`rename_mapsrc.py`) are staged on node3. **CTF-Utulek is first in `mass/2_ctf.txt`; the other 13 wait
+  in `mass/renamed_waiting.txt` and are in NO list.** Put them back into `2_ctf.txt`/`3_dm.txt` once Utulek's first build has
+  the right package name and in-game name, passes its bot match and runs installed beside another map.
+- **FR-Lucalis pulled/held**: stair rule loss; both upper landings of the Hall's curved stairs (nodes 867, 439, z 760) have no
+  floor, pawns fall to z -1030. Bot match and checker had passed it. Re-convert queued after Aycombohon; drop again at
+  (-717,986) (698,996) (-717,1250) (698,1250) (-717,780) (698,780), z 861.
+- **One test client at a time per host**: the gates let several waiters start in the same second (four on node3; the
+  CelticCavesV14 match died in the Intel driver: no verdict, repeated). `batch59_score_check.sh` and `ut4view.sh` now hold
+  `/tmp/ut4-client.lock`; SCORE_GATE=0 / UT4VIEW_GATE=0 skip it.
+- **Stager**: it never stopped (idle because 6 CTF maps are staged ahead; the note above is wrong). Names without a record are
+  reported and no longer take the count places (f383b7f).
+
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
