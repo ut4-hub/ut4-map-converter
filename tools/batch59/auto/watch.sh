@@ -66,7 +66,7 @@ test_slots() {
   for i in $(seq 1 "$TESTSL"); do if alive "$LD/t$i.pid"; then n=$((n+1)); elif [ -z "$free_slot" ] && [ ! -f "$LD/t$i.stop" ]; then free_slot=$i; fi; done
   [ -n "$free_slot" ] || return 0
   [ -e "$BASE/GUARD_TRIPPED" ] && return 0
-  [ -f "${GAMETEST:-$BASE/gametest/tools/gametest}/headless_daemon.py" ] || return 0        # no gametest tools on this host: no slot (tlane.sh raises the alert)
+  [ -f "${GAMETEST:-$BASE/gametest/tools/gametest}/headless_daemon.py" ] || return 0        # no gametest tools on this host: no slot (the test lane raises the alert)
   t=$(cat "$BASE/TESTS_PAUSED" 2>/dev/null || echo 0); [ $(( $(date +%s) - t )) -lt 600 ] && return 0
   bq wants-test >/dev/null 2>&1 || return 0
   cpu=$(cat "$LD/cpu.last" 2>/dev/null || echo 0); [ "${cpu%.*}" -lt 80 ] || return 0
