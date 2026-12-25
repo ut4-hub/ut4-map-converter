@@ -328,7 +328,19 @@ def nav_links_diesel():
     f = tempfile.NamedTemporaryFile(delete=False); f.write(b"xx\0UTPathNode\0..\0BP_TeamDoor_C\0..\0UTReachSpec_HighJump\0"); f.close()
     assert N.verdict(N.counts(f.name, False))[0] == "FAIL"
     r = open(os.path.join(ROOT, "rebake.sh")).read(); assert "links lost, build" in r and '"$CU" --cooked' in r
-CASES = [("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def bsp_material_by_type():
+    """FR-TheObservatory: a texture and a material share one short name; the texture was bound to the BSP and the step died"""
+    r = open(os.path.join(ROOT, "rebuild_bsp_textured.py")).read(); i = r.index("_resolved = {}"); j = r.index("# --- parse model ---", i)
+    class MI: pass
+    class T2: pass
+    kinds = {"/Game/A/Black": T2(), "/Game/MyContent/Black": MI(), "/Game/B/Wall": MI(), "/Game/C/Wall": MI(), "/Game/T/Only": T2(), "/Game/U/Only": T2()}
+    class U: MaterialInterface = MI; load_asset = staticmethod(kinds.get)
+    g = {"re": __import__("re"), "unreal": U, "m": lambda s: None, "FALLBACK": "/F", "name_index": {"Black": ["/Game/A/Black", "/Game/MyContent/Black"], "Wall": ["/Game/B/Wall", "/Game/C/Wall"], "Only": ["/Game/T/Only", "/Game/U/Only"]}}
+    exec(r[i:j], g); ref = lambda n, p: {"ObjectName": "Material'%s'" % n, "ObjectPath": p}
+    assert g["resolve"](ref("Black", "UnrealTournament/Content/X/Black.0"))[1] == "/Game/MyContent/Black"
+    assert g["resolve"](ref("Wall", "UnrealTournament/Content/C/Wall.0"))[1] == "/Game/C/Wall"          # the dump's own path beats the first of the name
+    assert g["resolve"](ref("Only", ""))[1] == "/F" and g["resolve"](None)[1] == "/F"
+CASES = [("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),

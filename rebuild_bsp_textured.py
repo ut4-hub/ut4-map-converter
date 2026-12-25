@@ -57,25 +57,35 @@ for line in open(BASEPAK, encoding="utf-8", errors="replace"):
         continue
     base = line.rsplit("/", 1)[1][:-len(".uasset")]
     if line.startswith("UnrealTournament/Content/"):
-        name_index.setdefault(base, "/Game/" + line[len("UnrealTournament/Content/"):-len(".uasset")])
+        name_index.setdefault(base, []).append("/Game/" + line[len("UnrealTournament/Content/"):-len(".uasset")])
     elif line.startswith("Engine/Content/"):
-        name_index.setdefault(base, "/Engine/" + line[len("Engine/Content/"):-len(".uasset")])
+        name_index.setdefault(base, []).append("/Engine/" + line[len("Engine/Content/"):-len(".uasset")])
 for d in MAT_DIRS:
     try:
         for ap in ue.assets.list_assets(d, recursive=True, include_folder=False):
             pkg_path = str(ap).split(".")[0]
-            name_index.setdefault(pkg_path.rsplit("/", 1)[1], pkg_path)
+            name_index.setdefault(pkg_path.rsplit("/", 1)[1], []).append(pkg_path)
     except Exception as ex:
         m("list_assets %s failed %r" % (d, ex))
 
+_resolved = {}
 def resolve(mat_ref):
     name = None
     if isinstance(mat_ref, dict):
         mm = re.search(r"'([^.']+)'$", mat_ref.get("ObjectName", ""))
         if mm:
             name = mm.group(1)
-    path = name_index.get(name) if name else None
-    return name or "None", path or FALLBACK
+    # A short name is not unique: FR-TheObservatory has a material AND a texture of one name, the texture was bound and the step died.  The dump's own path
+    # comes first, then the index in its old order; only something that loads as a material counts (one load per name, cached).
+    if name not in _resolved:
+        cand = list(name_index.get(name) or []) if name else []
+        own = str((mat_ref or {}).get("ObjectPath") or "").split(".")[0] if isinstance(mat_ref, dict) else ""
+        own = own.replace("UnrealTournament/Content/", "/Game/", 1) if own.startswith("UnrealTournament/Content/") else own.replace("Engine/Content/", "/Engine/", 1) if own.startswith("Engine/Content/") else own
+        cand.sort(key=lambda c: c != own)
+        good = [c for c in cand if len(cand) == 1 or isinstance(unreal.load_asset(c), unreal.MaterialInterface)]
+        if len(cand) > 1 and cand[0] not in good: m("material %s: %s is no material, using %s" % (name, cand[0], good[0] if good else FALLBACK))
+        _resolved[name] = good[0] if good else None
+    return name or "None", _resolved[name] or FALLBACK
 
 # --- parse model ---
 exports = json.load(open(JSON_IN, encoding="utf-8"))
@@ -319,6 +329,8 @@ for i, (mpath, polys) in enumerate(sorted(by_mat.items(), key=lambda kv: -len(kv
     c = a.get_editor_property("static_mesh_component")
     c.set_editor_property("static_mesh", sm)
     mat = unreal.load_asset(mpath)
+    if mat is not None and not isinstance(mat, unreal.MaterialInterface):
+        m("bucket %d: '%s' is a %s, not a material" % (i, mpath, mat.get_class().get_name())); mat = None
     if mat is None:
         # resolved name matched a path that does not actually load -> without a
         # material the surface renders as WorldGridMaterial (checkerboard); use
