@@ -104,7 +104,11 @@ for a in actors:
             nuv = sms.get_num_uv_channels(mesh, 0)
             lci = mesh.get_editor_property("light_map_coordinate_index")
             bs = sms.get_lod_build_settings(mesh, 0)
-            if nuv >= 2 and lci >= 1 and lci < nuv and not bs.generate_lightmap_u_vs:
+            # A mesh with a lightmap index of 1 or more inside its channels has a lightmap channel: the author's (put
+            # back by mesh_uv_restore) or ours from an earlier prep.  The build-settings flag says nothing here (it is
+            # on for every converter-built mesh), and testing it sent every mesh with an AUTHORED index of 2 or more
+            # to the unwrap below, which writes channel 1 (an authored texture channel) and moves the index to 1.
+            if nuv >= 2 and 1 <= lci < nuv:
                 kept += 1                      # authored lightmap channel survived recovery
                 raise StopIteration
             r = res_for(mesh)

@@ -31,7 +31,7 @@ sms = ue.static_mesh_lib()
 def key(p, uv):
     return (round(p[0], 2), round(p[1], 2), round(p[2], 2), round(uv[0], 4), round(uv[1], 4))
 
-done = kept = failed = absent = kept_prep = 0
+done = kept = failed = absent = kept_prep = skipped_pos = 0
 for jf in sorted(glob.glob(os.path.join(MD, "*.json"))):
     try:
         j = json.load(open(jf)); target = j.get("target"); ch = j.get("uvChannels") or []
@@ -58,6 +58,25 @@ for jf in sorted(glob.glob(os.path.join(MD, "*.json"))):
         bypos = {}
         for i, p in enumerate(pos):
             bypos.setdefault((round(p[0], 2), round(p[1], 2), round(p[2], 2)), i)
+        # Look before writing.  The channels are carried over corner by corner, matched by position + UV0.  When the
+        # asset's UV0 is not the JSON's (an asset of the editor tree in another version than the one the map shipped),
+        # only the position matches, and every corner on a UV seam gets the UVs of whichever source vertex came first:
+        # the "lightmap" then overlaps itself.  79 meshes were restored that way and carry 914 of the 1999 Lightmass UV
+        # warnings of 32 maps (FR-DormantCoast 515 of 544).  Such a mesh is left exactly as it is.
+        d0 = sm.get_static_mesh_description(0)
+        nt = d0.get_triangle_count(); t = 0; seen = 0; c_all = c_pos = 0
+        while seen < nt and t < nt * 4 + 16:
+            tid = unreal.TriangleID(t); t += 1
+            if not d0.is_triangle_valid(tid): continue
+            seen += 1
+            for vi in d0.get_triangle_vertex_instances(tid):
+                v = d0.get_vertex_position(d0.get_vertex_instance_vertex(vi)); uv = d0.get_vertex_instance_uv(vi, 0)
+                c_all += 1
+                if key((v.x, v.y, v.z), (uv.x, uv.y)) not in src: c_pos += 1
+        if c_pos > 0.02 * max(1, c_all):
+            skipped_pos += 1
+            m("uv-restore SKIPPED %s: %d of %d corners match the source by position only (UV0 differs): left as it is" % (target.rsplit("/", 1)[-1], c_pos, c_all))
+            continue
         while sms.get_num_uv_channels(sm, 0) < want:
             if not sms.add_uv_channel(sm, 0): raise RuntimeError("add_uv_channel failed")
         d = sm.get_static_mesh_description(0)
@@ -96,5 +115,5 @@ for jf in sorted(glob.glob(os.path.join(MD, "*.json"))):
     except Exception as ex:
         failed += 1
         m("uv-restore FAILED %s %r" % (os.path.basename(jf), ex))
-m("MESH-UV restored=%d already_ok=%d failed=%d asset_absent=%d%s" % (done, kept, failed, absent, " (already_ok includes %d with the lightmap channel bake prep made)" % kept_prep if kept_prep else ""))
+m("MESH-UV restored=%d already_ok=%d failed=%d asset_absent=%d%s%s" % (done, kept, failed, absent, " skipped_uv0_differs=%d" % skipped_pos if skipped_pos else "", " (already_ok includes %d with the lightmap channel bake prep made)" % kept_prep if kept_prep else ""))
 m("done")
