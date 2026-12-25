@@ -356,7 +356,7 @@ there are alerts; the current alert lines),
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
-- **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed 053af4e, NOT installed; goes in with the merged
+- **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
   whose class name contains PlayerStart/Pickup/Weapon/Ammo/Health/Armor/Powerup/FlagBase/FlagSpawner, minus 120
   (`MAPPORT_KILLZ_MARGIN`), overwriting the `fix_out_of_world.py` value (lowest geometry - 1000). Reason it exists: a pawn
