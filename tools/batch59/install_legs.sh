@@ -14,6 +14,9 @@ case "$H" in
   node2) SSH=pick@192.168.69.2; CLONE=/mnt/nvme/ut4/mapport-w/ut4-map-converter; W=/mnt/nvme/ut4/mapport-w/work-mapport;;
   *) echo "host must be node3 or node2"; exit 2;; esac
 [ -n "${INSTALL_DEST:-}" ] && W="$INSTALL_DEST"   # another live dir on that host (e.g. node2 /mnt/nvme/ut4/mapport/batch59check)
+# the commit is resolved HERE, to a full hash: a name like HEAD would otherwise be resolved by the host's clone, whose
+# HEAD is some old commit (2026-12-25: "HEAD" installed a stale rebake.sh for 14 s)
+C=$(git rev-parse --verify "$C^{commit}") || { echo "REFUSED: cannot resolve the commit locally"; exit 2; }
 WHO="${INSTALL_WHO:-$(whoami)}"
 ssh "$SSH" bash -s -- "$CLONE" "$W" "$C" "$WHO" "${INSTALL_ACK:-none}" "$@" <<'REMOTE'
 set -euo pipefail
