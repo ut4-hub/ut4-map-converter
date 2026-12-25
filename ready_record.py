@@ -187,6 +187,27 @@ def volume_gate():
             if len(g) >= 3 and g[0] == M and lin and g[1] == lin.get("sha256"): return None
     except OSError: pass
     return "VOLUMES: %s; blocking, team-safe and kill volumes may do nothing in the game (needs a rebuild with the volume step)" % why
+# KILLZ GATE (2026-12-25): 11 published maps killed players on walkable floor (kill height above the author's path nodes).  A map from an
+# extract needs a KILLZ-CHECK OK line of auto_killz.py in <Map>_killz.txt, or a line in batch59/killz_ok.tsv (as volumes_ok.tsv).
+def killz_gate():
+    lin = (rec["paks"].get("linux") or {}); f = os.path.join(W, "%s_killz.txt" % M)
+    try: t = open(f, errors="replace").read()
+    except OSError: t = ""
+    x = re.findall(r"^KILLZ-CHECK (\w+)(.*)", t, re.M); why = None
+    if not x: why = "no kill height check for this build"
+    elif x[-1][0] != "OK": why = "kill height above walkable floor:%s" % x[-1][1][:160]
+    elif "DRYRUN" in t or not re.search(r"^map saved ok=True", t, re.M): why = "the checked kill height was not saved into the map"
+    elif lin and os.path.exists(lin["path"]) and os.path.getmtime(f) > os.path.getmtime(lin["path"]): why = "the pak is older than the kill height step"
+    if not why: return None
+    try:
+        for l in open(os.path.join(W, "batch59", "killz_ok.tsv"), encoding="utf-8"):
+            g = l.rstrip("\n").split("\t")
+            if len(g) >= 3 and g[0] == M and lin and g[1] == lin.get("sha256"): return None
+    except OSError: pass
+    return "KILLZ: %s" % why
+if rec["status"] == "ready" and rec["paks"] and rec.get("origin") == "mapsrc":
+    _kt = killz_gate()
+    if _kt: rec["status"] = "pending"; rec["reason"] = _kt
 if rec["status"] == "ready" and rec["paks"] and rec.get("origin") == "mapsrc":
     _vt = volume_gate()
     if _vt: rec["status"] = "pending"; rec["reason"] = _vt

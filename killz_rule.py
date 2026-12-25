@@ -8,6 +8,10 @@ Rule (2026-12-25, coordinator's decision after FR-CastleRush / FR-Ceres killed s
      respawn instead of wedging under the map): KillZ = lowest walkable reference - margin, AND never above
      (bottom of the lowest liquid / pain / physics volume) - liquid margin.  Those volumes are playable space down to
      their floor; the old rule ignored them and killed swimmers.
+  3. (2026-12-25, FR-Ashes01 / FR-MiddlePoint / FR-CastleRush) pickups and starts are not the lowest places a player
+     walks: the walkable reference is the lowest of them, of the author's own path node positions (JumpStart / JumpEnd in
+     the dump, about 10 uu above their floor) and of the walkable BSP floors at most BSP_REACH below those two.
+check() is the build guard: KILLZ-CHECK FAIL when a computed KillZ lies above a floor a player stands on, also crouched.
 KillZVolumes and UTGameVolumes are not playable-space evidence and do not move KillZ.
 
 Offline: python3 killz_rule.py <Map-actors.json> [lowest_floor_z [margin]]
@@ -100,6 +104,83 @@ def source_killz(exports):
                 return float(v), True
             return None, False
     return None, False
+
+
+NODE_LIFT = 10.0       # a path node position lies this far above its floor
+CROUCH_HALF = 69.0     # UTCharacterMovement CrouchedHalfHeight: the pawn centre is never lower than this above its floor
+BSP_REACH = 3000.0     # BSP floors further below the lowest node / pickup are sky shells and backdrops
+BSP_MIN_AREA = 1.0e4   # uu2
+
+
+def path_node_floors(exports):
+    """[(x, y, floor z)] of every distinct JumpStart / JumpEnd position in the dump."""
+    out = set()
+    stack = [e.get("Properties") for e in exports if "JumpStart" in json.dumps(e.get("Properties") or {})] if exports else []
+    while stack:
+        o = stack.pop()
+        if isinstance(o, dict):
+            for k in ("JumpStart", "JumpEnd"):
+                v = o.get(k)
+                if isinstance(v, dict) and all(isinstance(v.get(c), (int, float)) and math.isfinite(v[c]) for c in "XYZ") and any(v[c] for c in "XYZ"):
+                    out.add((round(v["X"]), round(v["Y"]), round(v["Z"] - NODE_LIFT)))
+            stack.extend(v for v in o.values() if isinstance(v, (dict, list)))
+        elif isinstance(o, list):
+            stack.extend(v for v in o if isinstance(v, (dict, list)))
+    return sorted(out, key=lambda q: q[2])
+
+
+def bsp_floors(exports):
+    """[(x, y, z)] of the upward faces (normal z > 0.7, area >= BSP_MIN_AREA) of the level model (its biggest Model)."""
+    ms = [e for e in exports if e.get("Type") == "Model" and (e.get("VertexBuffer") or {}).get("Vertices")]
+    if not ms:
+        return []
+    wm = max(ms, key=lambda e: len(e["VertexBuffer"]["Vertices"]))
+    V = wm["VertexBuffer"]["Vertices"]
+    out, off = [], 0
+    for nd in wm.get("Nodes") or []:
+        n = nd["NumVertices"]
+        if n >= 3 and (nd.get("Plane") or {}).get("Z", 0.0) > 0.7:
+            P = [V[off + i]["Position"] for i in range(n)]
+            a = abs(sum(P[i]["X"] * P[(i + 1) % n]["Y"] - P[(i + 1) % n]["X"] * P[i]["Y"] for i in range(n))) / 2
+            z = min(p["Z"] for p in P)
+            if a >= BSP_MIN_AREA and math.isfinite(z):
+                out.append((round(sum(p["X"] for p in P) / n), round(sum(p["Y"] for p in P) / n), z))
+        off += n
+    return sorted(out, key=lambda q: q[2])
+
+
+def walkable_min(floor_min, nodes=(), floors=()):
+    """-> (lowest walkable z or None, "actor" | "node" | "bsp")."""
+    c = ([(floor_min, "actor")] if floor_min is not None else []) + ([(nodes[0][2], "node")] if nodes else [])
+    if not c:
+        return (floors[0][2], "bsp") if floors else (None, "")
+    low = min(c)
+    f = [q for q in floors if q[2] >= low[0] - BSP_REACH]
+    return min(low, (f[0][2], "bsp")) if f else low
+
+
+def kill_boxes(exports):
+    """World boxes of the author's own KillZVolumes."""
+    return [b for b in (volume_box(exports, e) for e in exports if "KillZVolume" in (e.get("Type") or "")) if b]
+
+
+def in_kill_box(q, boxes):
+    """A pawn standing at floor point q touches one of the author's kill volumes (capsule radius 40, height 216)."""
+    return any(b[0][0] - 40 <= q[0] <= b[1][0] + 40 and b[0][1] - 40 <= q[1] <= b[1][1] + 40
+               and b[0][2] - 216 <= q[2] <= b[1][2] for b in boxes)
+
+
+def check(kill_z, authored, nodes=(), floor_min=None, boxes=()):
+    """The guard line.  A player standing or crouched on an author path node (or at the lowest start / pickup / objective)
+    must live; nodes inside the author's own KillZVolumes do not count.  It fails for an authored value too (then the map
+    needs a reviewed line in batch59/killz_ok.tsv)."""
+    bad = [q for q in nodes if q[2] + CROUCH_HALF < kill_z]
+    free = [q for q in bad if not in_kill_box(q, boxes)]
+    low = floor_min is not None and floor_min + CROUCH_HALF < kill_z
+    d = "killz=%.1f source=%s nodes=%d below=%d in_author_kill_volume=%d" % (kill_z, "yes" if authored else "no", len(nodes), len(free), len(bad) - len(free))
+    if not free and not low:
+        return "KILLZ-CHECK OK " + d
+    return "KILLZ-CHECK FAIL %s first=%s%s" % (d, free[0] if free else "-", " lowest start/pickup/objective dies" if low else "")
 
 
 def decide_old(floor_min, margin):

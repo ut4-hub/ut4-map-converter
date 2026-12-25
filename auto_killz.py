@@ -29,7 +29,7 @@ def m(s):
 world=ue.load_map(MAP)
 acts=ue.actors().get_all_level_actors()
 # lowest walkable reference: PlayerStarts + pickups + weapon bases sit ON floor
-WALK=("PlayerStart","Pickup","Weapon","Ammo","Health","Armor","Powerup","FlagBase","FlagSpawner")
+WALK=("PlayerStart","Pickup","Weapon","Ammo","Health","Armor","Powerup","FlagBase","FlagSpawner","DeliveryPoint","SupplyChest","JumpPad","Rally")
 zs=[]
 for a in acts:
     n=a.get_class().get_name()
@@ -39,12 +39,13 @@ for a in acts:
 floor_min=min(zs) if zs else None
 
 # source evidence from the actor dump: the map's own KillZ + the cooked hulls of its liquid / pain / physics volumes
-src_killz=None; vols=[]
+src_killz=None; vols=[]; nodes=[]; floors=[]; boxes=[]
 if JSON_IN and os.path.exists(JSON_IN):
     try:
         exports=json.load(open(JSON_IN, encoding="utf-8"))
         src_killz, authored = killz_rule.source_killz(exports)
         vols=killz_rule.dump_volumes(exports)
+        nodes=killz_rule.path_node_floors(exports); floors=killz_rule.bsp_floors(exports); boxes=killz_rule.kill_boxes(exports)
         m("source KillZ: %s" % ("%.1f (in the dump)" % src_killz if authored else "not in the dump (engine default)"))
         del exports
     except Exception as ex:
@@ -70,6 +71,9 @@ for v in sorted(liq, key=lambda v: v["zmin"])[:6]:
     m("liquid/pain volume %s %s z %.1f..%.1f" % (v["type"], v["name"], v["zmin"], v["zmax"]))
 m("liquid/pain volumes with a box=%d (dump + live)" % len(liq))
 
+actor_min=floor_min
+floor_min, low_kind = killz_rule.walkable_min(actor_min, nodes, floors)
+m("lowest walkable: start/pickup=%s path node=%s of %d bsp floors=%d -> %s (%s)"%(actor_min, nodes[0] if nodes else None, len(nodes), len(floors), floor_min, low_kind))
 new_killz, reason, notes = killz_rule.decide(floor_min, MARGIN, src_killz, vols, LIQ_MARGIN)
 for n in notes: m("NOTE "+n)
 if new_killz is None:
@@ -78,6 +82,7 @@ ws=world.get_world_settings()
 old=ws.get_editor_property("kill_z")
 m("walkable refs=%d lowest_floor_z=%s  KillZ: %.1f -> %.1f (margin %.0f)"%(len(zs),"%.1f"%floor_min if floor_min is not None else "none",old,new_killz,MARGIN))
 m("rule=%s  old rule (floor - margin) would give %s" % (reason, "%.1f"%killz_rule.decide_old(floor_min,MARGIN) if floor_min is not None else "FATAL"))
+m(killz_rule.check(new_killz, src_killz is not None, nodes, actor_min, boxes))
 if DRY:
     m("DRYRUN: KillZ not set, map not saved")
 else:
