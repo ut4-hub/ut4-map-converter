@@ -610,7 +610,7 @@ there are alerts; the current alert lines),
   map.json.gz is 72 MB (GitHub warns over 50 MB, accepts under 100); FS-* maps are filed as CTF (manifest) though
   their game mode is `FS_Gamemode`; U1-01-VortexRikers is Misc.
   UTCC-STATE-END
-- **Blueprint actors of map-local classes / actors attached to the Landscape (worktree `bpactors`; state 03:55Z
+- **Blueprint actors of map-local classes / actors attached to the Landscape (worktree `bpactors`; state 05:45Z
   2026-12-25; NOTHING INSTALLED; a successor takes installs and the rebuild list from this entry).**
   **Commits (origin/fidelity-v4):** de9aa47 `xform_chain.py` + `tools/batch59/attach_offline.py`; f196e82
   `faithful_restore.py` attach fix; ededc51 `restore_bp_actors.py` + `bp_templates.py` + `tools/batch59/bp_actor_census.py`;
@@ -659,17 +659,22 @@ there are alerts; the current alert lines),
   fresh-editor dump (`out/_bpa/FR-Cliffhanger-built.json`) 367 -> 388 actors, pads are `BaseJumpPad_C` at the source
   location with JumpPadMesh scale 2.4 and the cone. FR-City 18/18 built, but WallClock_C's 3 meshes were at the world
   origin (root is an ArrowComponent, which the first version did not add): fixed (the root and every attach ancestor of
-  an added component are always added; an offset > 5 uu now makes the class SHORT) - **re-run is `job2.sh`, queued
-  03:46Z: its result is not read yet.** `job2.sh` also cooks and paks the two scratch maps (private cooked dir,
+  an added component are always added; an offset > 5 uu now makes the class SHORT) - **re-run is `job2.sh`: done, see below.** `job2.sh` also cooks and paks the two scratch maps (private cooked dir,
   closure from `deps_closure.py`) to `takeover/bpactors/paks/<Map>BPA-Recovered-LinuxNoEditor.pak`, map URL
   `/Game/RecoveredMaps/_bpa/<Map>`. Note `imported: ... (save=False)`: the save right after MAP IMPORTADD returns False
   but the actors are in the fresh-editor dump; the leg now saves again after the reload and stops if that fails.
-  **Client AFTER: NOT DONE.** Next step, exactly: when `timing.txt` has `job2 end` and a `pak FR-Cliffhanger` line with
-  `umap_in_rsp=1`: on node2 `cd verify59/bpactors; sed 's#/Game/RecoveredMaps/\$M#/Game/RecoveredMaps/_bpa/$M#' bp.sh >
-  bp_scratch.sh; bash bp_scratch.sh cliff-after FR-Cliffhanger <that pak> $PWD/vp/FR-Cliffhanger.json` with the six
-  teleports of `run1.sh`; expected: the pawn leaves the four pads (z rising towards the JumpTarget: +500, +1210, +1850,
-  +880) and pad meshes in shots 0-3. Bridges: no after-proof exists (FR-Chill_V2's map belongs to the `bv` work; the
-  offline writer covers its 1,401 meshes; FR-CWLv9d's bridge Blueprint, 45 meshes, is the stand-in to prove on).
+  **Client AFTER (05:41Z-05:43Z, run `cliff-after`, scratch pak md5 44a5e7b9, map URL `/Game/RecoveredMaps/_bpa/FR-Cliffhanger`,
+  `bp_scratch.sh` = `bp.sh` with that URL): all four map-local pads launch the pawn.** z after the teleport (pad top + 110
+  = rest height): pad2_8851 5210 -> 5623 (JumpTarget +500, lands at x +100 and is launched again), pad_3086 -> 6308
+  (+1210), padspot_1002 -> 6928 (+1850), pad3_10996 7810 -> 8590 (+880); MOVE_Falling, then landing away from the pad.
+  Shots 0-3 show the pad mesh, cone rings and glow; the custom weapon shield is in shot 7. Controls unchanged (stock pad,
+  lift 5277 -> 6040). Differences to note: the pads show the stock multi-colour pad material, not the author's single
+  colour (JumpPadColor is a variable of the lost class); the scratch pak logs 4 "dependent package not available" lines
+  the published pak does not (/Engine/EngineSky C_Sky_* curves of BP_Sky_Sphere, MeshModelingToolsetExp material) - my
+  scratch pak list, not looked into. Second editor run (`job2.sh`, 03:46Z-04:00Z): FR-Cliffhanger 21/21, 31/31 meshes;
+  FR-City 18/18, WallClock_C offset now 0.0; both scratch paks in `takeover/bpactors/paks/` (FR-City's not client-tested).
+  Bridges: no after-proof exists (FR-Chill_V2's map belongs to the `bv` work; the offline writer covers its 1,401
+  meshes; FR-CWLv9d's bridge Blueprint, 45 meshes, is the stand-in to prove on).
   **Hold / audit:** `audit_census.py` counts an actor as `substituted` only when the leg saw it in the map with all its
   meshes at the source place; everything else stays `UNHANDLED actor class` = the checker's HARD hold (d958045).
   FR-Cliffhanger offline with the scratch record: HARD 8 -> 1. Still HARD after the leg, by design (logic-only or lost
