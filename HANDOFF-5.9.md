@@ -613,6 +613,29 @@ there are alerts; the current alert lines),
   T3D-imported volume, i.e. all faithful maps, not only the "mesh removed" list) and of the `lights` reruns above;
   (5) asked by the gameplay-volume agent, not started: PainCausingVolume / plain PhysicsVolume / UTKillZVolume are created
   by no leg (FR-Cheops: 2 PainCausingVolumes in the source, none in the client).
+- **Lost material overrides: re-convert, not rebake (03:10Z).** Proof map FR-D-Day-v3, rebuilt in full with the new legs
+  (node3 slot 2, 02:57Z): import-time relocation `repointed override=26` and `relocated=5 created=4 not_saved=0` (the old
+  build: `override=0`, because `import_map2.apply_overrides` skipped every override whose material `does_asset_exist`
+  called absent, without a line), guard `OVERRIDE-CHECK OK dropped=0 unknown=0 ok=314 replaced_by=fix_liquid_material:glass:3`
+  (before: dropped=26), both `bk*_Emissive_Blue_Inst5` cooked as `/Game/RecoveredMaps/MatFix/...`, client PASS 0 missing,
+  0 unbuilt, dark 0.00/0.00, 0 default-material lines, UV 2/6 unchanged; the fortress towers have their lights. (That run's
+  convert-phase faithful restore failed on a missing `hull_geom` module, an install accident; the rebake's restore ran. The
+  map is re-converted again anyway for its missing sun, the T3D first-actor finding.)
+  **Rule:** the rebake's relocation (after `lights`) only sees the actors faithful_restore re-creates (12 of 26 on D-Day).
+  A map that lost overrides on `/Game/[Mm]aps` materials at import needs a RE-CONVERT with the new legs.
+  **Re-convert list (guard numbers; the coordinator schedules, nothing is queued):** node3: FR-8-Ball-v02 (19 of 58,
+  ready), FR-District-CUP (2 + 2 shown as glass, ready), FR-CanyonWIP4 and FR-Downtown-v02 (from the static audit; guard
+  numbers come with the node3 all-maps run, `takeover/realparent/ovr_all/override_check.tsv`); node2: FR-District-v5 (38 of
+  229, ready), FR-Downtown-v01 (1, ready), FR-Decimatus-Beta005W (1, pending). node2 still runs the OLD legs until the
+  install below, so every map it builds meanwhile can lose such overrides: run the guard on them.
+  **node2 install (to do, through `tools/batch59/install_legs.sh node2 <commit> ...`):** at 03:10Z node2's work dir has
+  the branch-head ue_compat, faithful_restore, matfix_usage, mesh_normals_inplace, rebake_prep (already with
+  `ue.asset_exists`), and the PRE-change copies of the other 19: apply_heal_plan, bsp_collision, collision_localize,
+  door_panel_collfix, fix_liquid_material, fix_out_of_world, import_baked_collision, import_gameplay, import_landscape,
+  import_map, import_map2, import_recovered, import_textures, matfix_apply, rebuild_bsp_textured, reconstruct_bp_gadgets,
+  reconstruct_bp_static, verify_visible, relocate_maplocal. For all but collision_localize the branch head equals my commit
+  (74a898a); collision_localize has newer changes by another agent on top (ask before installing that one).
+  `rebuild_bv_from_hulls.py` got its one line in c1c22c8 (not installed anywhere; the blocking-volume owner installs it).
 - **Existence checks, relocation save gap, override guard (02:10Z; work in progress, state for whoever continues).**
   **Rule: never call `does_asset_exist` in a leg; use `ue.asset_exists(path)`** (`ue_compat.py`). Probe on both hosts
   (`takeover/realparent/probe3.txt`; node2 `work-mapport/realparent/probe3.txt`): for an on-disk asset under `/Game/maps/...`
