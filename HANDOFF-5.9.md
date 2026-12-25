@@ -1493,6 +1493,47 @@ there are alerts; the current alert lines),
   after the FR-Aquarium gate. First node2 run: stock FR-Fort alone, `SCORE-CHECK OK captures=2`, wall 165 s, container memory
   1.7 -> 5.2 GB rising smoothly (no burst). Stock CTF-TitanPass: client crashed 5 s after start (rc 139, `Assertion failed:
   (Index >= 0) & (Index < ArrayNum) [Array.h:1311]`), re-queued.
+  **TASK 1 VERDICT 09:08Z: objective leg 81b95c1 = PASS (acting proof on FR-Aquarium).** Install set: `blitz_objectives.py
+  fix_blitz_bases.py` @ 81b95c1, module first (the proven host copies have the md5 of that commit: ffd90dc86b90 /
+  3d41a8c44f5b; HEAD's blitz_objectives.py is a superset with the CTF helpers, unproven in a convert: not this install).
+  Client evidence, node2 GPU, pak 9c9b82245941 (`verify59/scoring3/score/out_*.txt`): world census in 4 of 4 runs
+  `spawners=1 deliveries=1 flags_max=1 gs_spawner=UTBlitzFlagSpawner_C_1 gs_delivery=UTBlitzDeliveryPoint_0` (the kept
+  exact-position point); run aq-new3 (alone, 240 s) `SCORE-CHECK OK captures=1 team_score=3 kills=18 path_goals=76/138 lost=0`;
+  aquarium2 (alone) `OK route=yes` 0 captures, kills 16; aquarium (17 overlap lines) `FAIL flag never picked up`, kills 0, the
+  three attackers standing at (18792,4015,-213) by their start for the whole match with goal "Get inventory WeaponBase_C_2"
+  (NOT understood; one run); node3 run killed for memory at game s 110 (route=yes). Baseline OLD pak 4583057716a5 (two
+  delivery points, game state used the snap-LIFTED `UTBlitzDeliveryPoint_C_1`): `OK captures=1 kills=13`. So a capture
+  happens at the kept point too; capture rate old vs new is not separated by these runs (further repeats: `aq-old2`,
+  `aq-new4`, `aq-old3` in `gq.log`). `SCORE_SECS=600` crashes the client at startup (rc 139 after 14 log lines, twice:
+  the csvExecCmds string gets too long): keep 240.
+  *Repair lists (generator `tools/batch59/objfix_list.sh`; pass job = `takeover/scoring3/job_navlast_pass.sh`, the repo file):*
+  node3 `takeover/scoring3/objfix_node3_A.list` (23 `obj` lines, ready first: every node3-built FR map whose nav is fine or
+  already repaired, incl. FR-HornWood04 built after the census; without andAction and Aquarium) - queue line (slot 1):
+  `NAVPASS_OBJFIX=1 FINISH_ID=3 bash /mnt/nvme/ut4/mapport/work-mapport/takeover/scoring3/job_navlast_pass.sh
+  /mnt/nvme/ut4/mapport/work-mapport/takeover/scoring3/objfix_node3_A.list /mnt/nvme/ut4/mapport/work-mapport/takeover/scoring3/objpass
+  > /mnt/nvme/ut4/mapport/work-mapport/takeover/scoring3/job_objpass_A.out 2>&1`; the 4 maps the running nav pass had not
+  finished at 09:08Z (`objfix_node3_notyet.txt`: CaveAssault, D-Day-v3, Foundry-WIP6, Gardens02): after its PASS-END row
+  regenerate (`OBJFIX_SKIP="FR-andAction FR-Aquarium" bash takeover/scoring3/objfix_list.sh takeover/scoring2/navlast_node3.list
+  takeover/scoring2/navpass/navpass.tsv > takeover/scoring3/objfix_node3_B.list`) and queue it with the SAME out dir (maps
+  already taken are skipped through `objpass/done/`). node2 `takeover/scoring3/navobj_node2.list` (37 maps: the 29 of the
+  never-run nav-last list in the combined form + 8 maps built since as `obj`; dry run OK) - queue line:
+  `NAVPASS_OBJFIX=1 NAVPASS_REMOTE=1 FINISH_ID=25 bash work-mapport/takeover/scoring3/job_navlast_pass.sh
+  /mnt/nvme/ut4/mapport-w/work-mapport/takeover/scoring3/navobj_node2.list /mnt/nvme/ut4/mapport-w/work-mapport/takeover/scoring3/navobjpass
+  > work-mapport/takeover/scoring3/job_navobjpass.out 2>&1`. Both need the leg installed first (or NAVPASS_LEG_DIR=<dir with
+  the two files>). FR-CYA keeps its two authored delivery points (proven read-only). Until the install every NEW FR convert
+  still gets the old leg (fallback pair / snap duplicate): regenerate the lists after the install to catch those.
+  *Nav-last pass node3 at 08:57Z (11 of 17):* REPAIRED 9 (8-Ball-v02, Avast, Basilica-v2, CastleRush, CastleTest03,
+  CelticCavesV14 [18/27 starts on the mesh], Ceres, Cheops, ChocolateFactory, Coastal = 10 with Coastal), SKIP-OK 1
+  (ChurchAttackA3: rebuilt since the census, 7/11), NAVFAIL 1: **FR-D-Day-v3** `on_nav=8/20` after a nav build that
+  reported OK (12 player starts around (-668,18017,856) have no poly; its nav bounds are the DERIVED arena box, half extent
+  100,200 uu = no author volume; cause not established - the probe's text "tiles missing" is wrong for this case: the mesh
+  exists and is partial). FAILED 0.
+  *Gate on the first three repaired published node3 maps (node2 GPU, alone, 240 s):* FR-8-Ball-v02 `OK route=yes` captures 0,
+  kills 10, path goals 121/138, `spawners=2 deliveries=2 flags_max=2` (duplicate pair still in: obj repair pending), game
+  state on the real pair; FR-Basilica-v2 `OK route=yes` captures 0, kills 5, 124/138, same duplicate; **FR-Avast `FAIL flag
+  picked up but its carrier was never routed to the enemy base`** (held 8/23 samples, carrier goals "Wander to inventory
+  WeaponBase_C_2" x5, path goals 97/138, lost 1, `spawners=2 deliveries=1`, gs_delivery=UTBlitzDeliveryPoint_C_1): the
+  carrier has no route to the delivery point = next root cause on that map. None of the three captured in 240 s.
   SCORING3-END
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
