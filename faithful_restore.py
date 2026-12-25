@@ -1044,12 +1044,15 @@ def main():
             return None
     live_set = set(id(a) for a in live_of.values())
     live_names = set(path_of(a) for a in live_of.values())
-    # (a) the merged blocking-volume collision mesh is superseded by real volumes
+    # (a) the merged blocking-volume collision mesh STAYS (MAPPORT_FAITHFUL_KEEP_BVMESH=0 removes it as before).
+    # The restored BlockingVolume actors do not hold a pawn in the cooked client: dropped onto the top face of a
+    # volume (node2 verify59/bv/bvdrop.sh) the pawn falls through in FR-Chill_V2 and FR-Ceres (mesh removed here)
+    # and comes to rest on it in FR-Ashes01 (mesh kept, because one volume was missing).  The mesh is what blocks.
     n_bv_cooked = sum(1 for ai in ck.actors if ck.cls_name(ai) == "BlockingVolume" and ck.hulls_of(ai))
     n_bv_live = sum(1 for ai in ck.actors if ck.cls_name(ai) == "BlockingVolume" and ai in live_of
                     and live_of[ai].get_class().get_name() == "BlockingVolume")
     m("blocking volumes cooked(with hulls)=%d live=%d" % (n_bv_cooked, n_bv_live))
-    if n_bv_cooked and n_bv_live >= n_bv_cooked and os.environ.get("MAPPORT_FAITHFUL_KEEP_BVMESH", "0") != "1":
+    if n_bv_cooked and n_bv_live >= n_bv_cooked and os.environ.get("MAPPORT_FAITHFUL_KEEP_BVMESH", "1") != "1":
         for a in by_label.get("COLLISION_BlockingVolumes", []):
             kill(a, "merged-bv-mesh")
     # (b) rebake path: the unbaked-lighting stand-ins are replaced by the source lights
