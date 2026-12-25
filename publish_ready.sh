@@ -25,6 +25,13 @@ say() { echo "$(date +%T) $*"; }
 st_get() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2],""))' "$STATE" "$1"; }
 st_set() { [ $DRY = 1 ] && return 0; python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d[sys.argv[2]]=sys.argv[3]; json.dump(d,open(sys.argv[1],"w"),indent=1)' "$STATE" "$1" "$2"; }
 for src in "${SRCS[@]}"; do rsync -a --include="*.json" --exclude="*" "$src/" "$STAGE/records/$(echo "$src" | tr -c 'A-Za-z0-9\n' '_')/" 2>/dev/null || say "WARN: cannot read $src"; done
+# a hold file (batch59/claims/<Map>/hold beside the records) beats a ready record; fail closed when the list cannot be read
+HELD=""
+for src in "${SRCS[@]}"; do case "$src" in *:*/ready|*:*/ready/)
+  rp=${src#*:}; rp=${rp%/}; cl="${rp%/ready}/batch59/claims"
+  hl=$(ssh -n -o BatchMode=yes "${src%%:*}" "[ -d '$cl' ] || { echo LIST-OK; exit 0; }; cd '$cl' && { ls -d */hold 2>/dev/null | cut -d/ -f1; echo LIST-OK; }")
+  grep -qx LIST-OK <<<"$hl" || { say "FAIL: cannot read the hold files of $src; nothing published"; exit 1; }
+  HELD="$HELD"$'\n'"$hl";; esac; done
 if [ ! -d "$MAPSRC_REPO/.git" ] && [ $DRY = 0 ]; then
   GIT_LFS_SKIP_SMUDGE=1 git clone -q https://github.com/ut4-hub/ut4-map-sources.git "$MAPSRC_REPO"
 fi
@@ -56,6 +63,7 @@ PY
 )"
   [ -n "$ONLY" ] && case "$ONLY" in *",$MAP,"*) ;; *) continue;; esac
   if [ "$STATUS" = pending ]; then n_pend=$((n_pend+1)); continue; fi      # held: recorded in status-59 as pending, never published
+  if [ "$STATUS" = ready ] && grep -Fqx -- "$MAP" <<<"$HELD"; then say "hold $MAP: hold file present"; n_hold=$((n_hold+1)); continue; fi
   if [ "$STATUS" != ready ]; then n_fail=$((n_fail+1)); continue; fi
   # ---- paks: fetch -> verify sha -> GitHub (helper) -> master archive on $ARCHIVE_HOST -> SHA256SUMS
   for e in $PAKS; do
