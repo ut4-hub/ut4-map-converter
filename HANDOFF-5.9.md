@@ -1571,6 +1571,74 @@ there are alerts; the current alert lines),
   proven only through `job_objgates_proof.sh`); gates on node2's repaired maps (its pass has not run); `nav_probe.py`'s
   FAIL text for a partial mesh.
   SCORING3-END
+  SCORING4-BEGIN
+  Agent `scoring4` (worktree `ut4-mc-wt/scoring4`, opened 09:36Z 2026-12-25). Host dirs: node2
+  `work-mapport/takeover/scoring4/` (`t1/` = test copies of the checker files, `real/` = the scratch loop pass),
+  node2 `/mnt/nvme/ut4/mapport/verify59/scoring4/` (my client runs: `gx.sh <queue file>` serial diagnostic gate queue,
+  `gx.log`, `out_<tag>.txt`, `score/`).
+  **TASK 1: gate in the checker, REPORT-ONLY (8b49b03 + 21db681; NOT installed).** `SCORECHECK_HOLD=0` (the default) =
+  report-only, `SCORECHECK_HOLD=1` = holding (scoring3's behaviour). Report-only: the verdict is a NOTE
+  `bot match: OK captures=N | OK route=yes | OK kills=N (DM) | FAIL <reason> | NOTJUDGED <why>` + `(kills=N path=P/G
+  [overlaps=N][; accepted: <acceptscore reason>])`, never a hold; it is also results.tsv column 14 (column 13 keeps the raw
+  gate line) and `batch59/botmatch/<Map>` on the build host (`<utc> <loop> <pak sha256> <note text>`, latest only). The
+  status file shows it through the record's `reason` (a ready record's reason = its notes; `publish_ready.sh` copies
+  `reason` into status-59.json): no publisher change needed.
+  *Loop with `SCORECHECK=1` (node2), map from checkq:* check, then the bot match inline, note in the ready record (as
+  before, minus the hold). *Loop with `SCORECHECK=defer` (node3):* the map goes READY on its check verdict with the note
+  `bot match: queued (runs on another check host)` and gets a `batch59/scoreq` entry - unless `batch59/botmatch/<Map>`
+  already holds a result for this very pak (sha256 equal): then that text is the note and nothing is queued. *Loop with
+  `SCORECHECK=1` taking a scoreq entry in report-only mode:* NO second check and no record call of its own - it fetches
+  the pak, plays the match and runs `score_note.py` on the build host (fed over stdin, in the converter's env):
+  botmatch file + the note of the READY record through `ready_record.py`'s own `--note` path (plain call with the
+  record's own mapsrc / origin / host / checked platforms; the other note parts kept, an older `bot match...` part
+  replaced). The record is left byte-identical when it is not `ready` (pending / failed keep their reason), when its
+  Linux pak is another build than the one played, or when `claims/<Map>/hold` exists (a plain call would turn a ready
+  record pending: not this path's decision); after the call status, pak hashes, client_checked and the dark acceptance
+  are compared with before and the old record is put back if anything but the note changed. Results line of such a
+  pass: status column `botmatch`. Log: `<loop dir>/botnote.log`.
+  *Stuck match rule (coordinator's exception):* `score_digest.py` now reports `still=N/M` (bots that lived >= half the
+  samples, min 6, and never got 400 uu from where they were first seen) and the verdicts `FAIL attackers never leave
+  their start` (FR/CTF: kills 0, no pickup, still >= 2) / `FAIL nobody moves` (DM: kills 0, all still). Calibration on
+  the 17 recorded matches in node2 `verify59/scoring3/score/`: only the two FR-Aquarium standing matches trigger
+  (still 2/6 and 3/6); healthy matches 0-1 still, one capturing match 3/6 with kills 4 (not triggered). The loop re-runs
+  such a match once (`score_again`: also one re-run for no verdict / FAIL under overlap as before; never more than 3
+  runs); when it REPEATS the verdict is `FAIL attackers never leave their start (repeated)` and one line goes to
+  **`work-mapport/batch59/score_alerts.tsv` on node3** (utc, map, loop, pak sha256[12], verdict, run dir).
+  *Tests:* `bash test_score_decide.sh` 67 of 67 (canned gate lines: short verdicts, report-only vs holding, the re-run
+  sequences), `python3 test_score_digest.py` 9 of 9, `bash test_score_note.sh` 23 of 23 (REAL ready_record.py in a
+  scratch work dir: note reaches a ready record, dark acceptance / host / origin / client_checked kept, second result
+  replaces the first, pending / failed / rebuilt / held records byte-identical, a later plain Mac-pak call keeps the
+  note), `IDLE_PREF=0 bash tools/batch59/test_check_claims.sh <scratch> <script>` = CLAIM TEST OK in report-only (stub
+  gate with 6 canned maps: 4 went ready on the deferring loop and got their result from the other loop, alert file = the
+  one repeated-stuck map) and with `TEST_HOLD=1` (old deferral). All run on node2 too.
+  *Real pass (node2 GPU, scratch copy of the loop against a scratch build-host tree with the real pak, real client, real
+  gate, real ready_record.py on a COPY of the record; `takeover/scoring4/real/realpass.out`, 09:48-10:00Z), FR-Cheops-v01
+  (repaired by node2's combined pass 09:43Z, pak sha 8add8d829f95):* (1) `SCORECHECK=defer`: PASS -> record call
+  `--from-checker ... --note 'bot match: queued (...); <standing note>; checked with client ... on scratch-n2'`, status
+  ready, scoreq entry; (2) `SCORECHECK=1` on the scoreq entry: gate `OK route=yes` (kills 6, path 118/138, 44 overlap
+  lines: node2's own loop ran next to it), results `botmatch` / column 14 `OK route=yes`, record call = plain `--note`
+  with the queued part replaced, status still ready, scoreq empty; (3) `SCORECHECK=1` from checkq: check + match
+  `OK captures=1` (kills 13, 94/138, alone), record call `--from-checker --note 'bot match: OK captures=1 (...)...'`.
+  **INSTALL SET (operator installs; nothing is live):** commit 21db681 (origin/fidelity-v4). Into EACH loop dir (node2
+  `/mnt/nvme/ut4/mapport/batch59check/`, node3 `/mnt/nvme/ut4/mapport/batch59check-n3/`, `INSTALL_DEST=<dir>
+  tools/batch59/install_legs.sh <node> 21db681 ...`): `batch59_check.sh batch59_score_decide.sh batch59_score_check.sh
+  score_digest.py score_note.py` (`batch59_notjudged.sh` and `ut4view.sh` are unchanged since the live 61cb1ea: live md5
+  on both hosts = that commit's). Nothing goes into a converter work dir (score_note.py is fed to the build host over
+  stdin). Rides along vs live 61cb1ea, same on both loops: `batch59_check.sh` = 1762a18 (SCORECHECK=defer + scoreq) +
+  21db681; the four other files are new in the loop dirs (score gate as of 437ad2b + 8b49b03). Start settings (in each
+  `start_check.sh`, before the `exec`): node2 `export SCORECHECK=1 SCORECHECK_HOLD=0 SCORE_DOCKER_ARGS="--memory 12g
+  --memory-swap 12g"` (node2's start script sets no UT4VIEW_DOCKER_ARGS, so the bot-match container would run uncapped;
+  measured peak 3.1-5.8 GB); node3 `export SCORECHECK=defer SCORECHECK_HOLD=0`. Restart each loop at idle (children of
+  the loop pid = only `sleep`; kill that exact pid; `bash start_check.sh`). node2's loop (pid 1597920, started 06:35Z)
+  still runs the pre-61cb1ea script. Effects to expect: node2 plays a 4-8 min match after every FR/CTF/DM map that passes
+  (its check throughput drops accordingly; node3 keeps checking at full rate and only queues); maps already ready get NO
+  bot match until they are checked again (to cover them: `: > batch59/scoreq/<Map>` on node3 for each ready FR/CTF/DM
+  map - node2 drains scoreq whenever checkq is empty; not done by me). Switch to holding = `SCORECHECK_HOLD=1` on both
+  loops + restart; NOT to be done before the "carrier never routed" cause is fixed (and the coordinator is told).
+  *Seen on the way:* standing notes are stale on repaired maps (FR-Cheops-v01's `claims/<Map>/note` still says "extra
+  objective actors from a converter fallback ...; bots cannot path until nav-last" after its nav + objective repair): the
+  note files of repaired maps need removing by whoever owns them.
+  SCORING4-END
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
   whose class name contains PlayerStart/Pickup/Weapon/Ammo/Health/Armor/Powerup/FlagBase/FlagSpawner, minus 120
