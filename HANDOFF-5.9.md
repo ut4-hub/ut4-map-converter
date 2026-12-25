@@ -496,11 +496,24 @@ BrokenStreet, Face2 CTF decision).
 - **STAIR GATE** (`ready_record.py`, 0d2457b): a pak from the old stair rule (`<Map>_bsptex.txt` has boxes and no `drop=False`, or
   is newer than the pak) is never ready, not even with --from-checker/--release, without a line in `batch59/stair_ok.tsv`:
   map, sha256 of the tested linux pak (or `*` = 0 triangles lost), evidence. A new convert passes by itself.
-- **Stair-rule losses in PUBLISHED maps, by lost floor AREA** (million sq uu; judge by area, not triangles): MiddlePoint 23.1
-  (pulled), CastleTest03 6.7 (pulled: 10 of 14 drops fatal), Blackstone-UC 1.5, CanyonWIP4 0.52, Lucalis 0.41 (pulled), Grim 0.20
-  (drops OK), Crescendo 0.06, Aquarium 0.06 (floor holds, door walk open), Ceres 0.02. Zero: Ruination-Beta002, Megapheus-v01,
-  CWLv9d, Invictus. Drops: `verify59-n3/floor3/drops5.log`, `digest_c5d-*.txt`. Not published: Gardens01-03 24+, HornWood04/05
-  17-19, LavaGiant (2,969 triangles, area not measured).
+- **Stair-rule losses in PUBLISHED maps, by lost floor AREA** (million sq uu; judge by area, not triangles; drops on the published
+  Linux paks, `verify59-n3/floor3/digest_c5d-*.txt`). Holes, held and pulled: MiddlePoint 23.1 (pawn falls 850 uu through the 6.4M
+  floor, survives; the mirror floor was not hit clear of the stair mesh), CastleTest03 6.7 (10 of 14 drops fatal), Blackstone-UC 1.5
+  (3 of 4 floors are holes, fatal), CanyonWIP4 0.52 (4 of 6, falls 900 uu, survives), Lucalis 0.41. Holds: Grim 0.20, Aquarium 0.06
+  (both in stair_ok.tsv). Open: Crescendo 0.06, Ceres 0.02. Zero loss: Ruination-Beta002, Megapheus-v01, CWLv9d, Invictus.
+  Not published: Gardens01-03 24+, HornWood04/05 17-19, LavaGiant (2,969 triangles, area not measured). A drop point INSIDE the
+  stair mesh leaves the pawn hanging in MOVE_Falling at the height it was placed: no verdict, move the point.
+- **Aquarium door**: 4 pawns TELEPORTED into the doorway of team door 4 died at once; not explained. Bots stand on the strip in 3
+  matches of the same pak (z -212) and it had captures. A walk by AddMovementInput did not move the pawn there; cause not known.
+- **Attackers who never leave (Megapheus class): CLOSED as game behaviour, cause inferred.** Human test on Megapheus-v01 passes
+  (stk-att3: pawn takes the flag, the doors unlock, it walks out). Bots carry only the Enforcer (rating 0.4 < 0.5 = "needs a
+  weapon"), get inventory before the flag, and path through the locked door, whose lock `UUTReachSpec_Team::CostFor` ignores. These
+  maps' attacker rooms hold no usable weapon; stock FR-Fort's does. The test that would prove it (raising the rating) did not take
+  effect. Open: Megapheus team-1 bots "Lost" all match; three HornWood04 defenders at y -24046.
+- **Client memory runaway in bot matches: a CLIENT problem, on both hosts.** Flat at 2-4 GB, then 5-13 MB per frame until the end or
+  the container limit: node3 Celtic, D-Day, Megapheus, FaceClassic; node2 Morbias killed at 12 GB, Fort5 6.5 GB, one Face2 run 4.6 GB.
+  Killed for memory = NOTJUDGED, retried. Since ae0b021 every match writes `mem_peak_mb` / `mem_end_mb` (container anon + shmem) into
+  its verdict and `match_mem.tsv`, and keeps the CSV profile in `memprofiles/` above 5 GB. Another worker has the cause (node1).
 
 ## State at 2026-12-24 19:40Z (read this first)
 
