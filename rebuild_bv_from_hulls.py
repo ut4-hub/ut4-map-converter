@@ -172,7 +172,7 @@ DIR = PKG.rsplit("/", 1)[0]
 NAME = "SM_%s_BlockingVols" % MAP_BASE
 FULL = DIR + "/" + NAME
 
-if ue.assets.does_asset_exist(FULL):
+if ue.asset_exists(FULL):
     ue.assets.delete_asset(FULL)
 sm = at.create_asset(NAME, DIR, unreal.StaticMesh, None)
 desc = sm.create_static_mesh_description()
