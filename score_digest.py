@@ -16,8 +16,10 @@ import re, sys
 
 PATH_GOALS = ("Head to enemy base", "Attack enemy base", "Get inventory", "Get super pickup", "Go to defense point",
               "Initial rush", "Go to rally", "Get flag (via", "Find flag carrier", "Fallback to better pickup",
-              "Camp dropped flag", "Wander to inventory")
-CARRY_GOALS = ("Head to enemy base with flag", "Go to rally", "Wait for teammates")
+              "Camp dropped flag", "Wander to inventory",
+              # CTF (stock CTF-TitanPass, 2026-12-25): the squad's objective goals are routed by the path network too
+              "Attack objective", "Return to base with enemy flag", "Find friendly flag carrier")
+CARRY_GOALS = ("Head to enemy base with flag", "Go to rally", "Wait for teammates", "Return to base with enemy flag")
 
 
 def digest(lines, min_path_share=0.05, typ="FR", min_kills=3):
