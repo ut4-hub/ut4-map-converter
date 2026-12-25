@@ -1,36 +1,80 @@
 # reconvert_map.sh <Map>: FULL re-convert of one batch map by hand (a convert-leg change needs it), the way
 # batch59_worker.sh builds it, then the worker's post-build steps (results line, pending record, hand-off re-stage,
-# buildwarn, check queue).  node3 only, through a rerun slot; one line, e.g.
-#   FINISH_ID=4 bash ut4-map-converter/tools/batch59/reconvert_map.sh FR-Coastal
-# Env: FINISH_ID (worker id, default 4; never an id another running job uses), FINISH_NOQ=1 (no check queue),
+# buildwarn, check queue).  One script for every build host, through the host's rerun slot (cwd = its mapport dir):
+#   node3 (the batch host):   FINISH_ID=4 bash work-mapport/reconvert_map.sh FR-Coastal
+#   node2 (a remote host):    FINISH_ID=25 bash work-mapport/reconvert_map.sh FR-District-v5
+# Base dir = $MAPPORT_DATA, else the cwd when it holds mapport_host.env, else /mnt/nvme/ut4/mapport.  A base dir other
+# than the batch host's dir (FINISH_BD) makes this a REMOTE build host, which does what batch59_worker_remote.sh does
+# (batch59_remote_lib.sh): the mapsrc and viewpoints.json are refreshed from the batch host before the build; outputs,
+# leg logs and statuses go there after it; the results line, buildwarn, the pending record (ready_record.py) and the
+# check queue are written THERE; the hand-off is staged HERE; the claim's owner line is rewritten when it does not
+# name this host and dir (the checker reads the dir from it).  A hold (claims/<Map>/hold) is never touched: the record
+# goes through ready_record.py, which keeps a held map pending.
+# Env: FINISH_ID (worker id, default 4, remote 25; never an id another running job uses), FINISH_NOQ=1 (no check queue),
 # FINISH_KEEP_VIEWPOINTS=1 (default: put the map's previous viewpoints.json back after the build, so the client
-# check takes the same shots; 0 = keep the regenerated one).  Any MAPPORT_* variable set by the caller reaches the legs.
-# Log: $MAPPORT_WORK/batch59/logs/<Map>.log (the build), <Map>.reconvert.log (this script).
-cd /mnt/nvme/ut4/mapport && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh
+# check takes the same shots; 0 = keep the regenerated one), FINISH_MEM (container cap; default the host's, remote 16g),
+# FINISH_BH / FINISH_BD (batch host and its mapport dir, default pick@192.168.69.3 /mnt/nvme/ut4/mapport),
+# FINISH_ROOT (local mapsrc root, default <base>/mapsrc-out), FINISH_MAPSRC (remote only: the map's mapsrc dir ON THE
+# BATCH HOST, default <FINISH_BD>/mapsrc-out/<Map>).  Any MAPPORT_* variable set by the caller reaches the legs.
+# Log: $MAPPORT_WORK/batch59/logs/<Map>.log (the build), <Map>.reconvert.log (this script); a remote host copies both
+# to the batch host's batch59/logs/.
+D=${MAPPORT_DATA:-$PWD}; [ -f "$D/mapport_host.env" ] || D=/mnt/nvme/ut4/mapport
+BH=${FINISH_BH:-pick@192.168.69.3}; BD=${FINISH_BD:-/mnt/nvme/ut4/mapport}
+REMOTE=1; [ "$D" = "$BD" ] && REMOTE=0
+cd "$D" && . ./mapport_host.env || { echo "reconvert_map.sh: cannot use $D (no mapport_host.env)" >&2; exit 2; }
+MEM=${FINISH_MEM:-}; [ $REMOTE = 1 ] && MEM=${MEM:-16g}; [ -n "$MEM" ] && export MAPPORT_MEM=$MEM
+. ut4-map-converter/mapport_env.sh
 M=${1:?map}; ROOT=${FINISH_ROOT:-$PWD/mapsrc-out}; B=$MAPPORT_WORK/batch59; L=$B/logs/$M.reconvert.log
-export MAPPORT_WORKER_ID=${FINISH_ID:-4}
+DEFID=4; [ $REMOTE = 1 ] && DEFID=25
+export MAPPORT_WORKER_ID=${FINISH_ID:-$DEFID}
 export MAPPORT_BAKE_LOCK=$B/bake.lock MAPPORT_NAV_SOFT=1 MAPPORT_COLLISION_SOFT=1 MAPPORT_AUDIT_SOFT=1 MAPPORT_VISMESH_SOFT=1
 say() { echo "$(date -u +%FT%TZ) $*" >> $L; }
-[ -d "$ROOT/$M/mapsrc" ] || { say "FAILED $M: no mapsrc under $ROOT"; exit 2; }
 VP=$MAPPORT_RECOVERED/$M/viewpoints.json; VPB=$B/logs/$M.viewpoints.before-reconvert.json
+if [ $REMOTE = 1 ]; then
+  . ut4-map-converter/batch59_remote_lib.sh           # RB, rsh, rwrite, rcopy, remote_push, remote_pending
+  MS=${FINISH_MAPSRC:-$BD/mapsrc-out/$M}; HERE_LINE="built on $(hostname) in $MAPPORT_DATA"
+  [ ! -x ./mapport_mounts.sh ] || ./mapport_mounts.sh >> $L 2>&1 || { say "FAILED $M: mount preflight failed"; exit 3; }
+  # the batch host's mapsrc is the source (it is edited there), and its viewpoints.json is the one people edit
+  rsh "[ -d '$MS'/mapsrc ]" || { say "FAILED $M: no mapsrc under $BH:$MS"; exit 2; }
+  mkdir -p "$ROOT/$M" && rcopy -a --delete "$BH:$MS/" "$ROOT/$M/" || { say "FAILED $M: cannot copy its mapsrc from $BH:$MS"; exit 2; }
+  rm -f $VPB; rsh "[ -s $BD/recovered/'$M'/viewpoints.json ]" && { mkdir -p "$MAPPORT_RECOVERED/$M"; rcopy -t "$BH:$BD/recovered/$M/viewpoints.json" "$MAPPORT_RECOVERED/$M/" || { say "FAILED $M: cannot copy viewpoints.json from $BH"; exit 2; }; }
+  OWNER=$(rsh "cat $RB/claims/'$M'/owner 2>/dev/null")
+fi
+[ -d "$ROOT/$M/mapsrc" ] || { say "FAILED $M: no mapsrc under $ROOT"; exit 2; }
 [ -s $VP ] && cp -p $VP $VPB
 say "START $M id=$MAPPORT_WORKER_ID $(env | grep '^MAPPORT_FCOLL' | tr '\n' ' ')"
 t0=$(date +%s); ST=$MAPPORT_WORK/${M}_rebake.status
 rm -f $ST          # a convert that fails must not be judged by the previous build's status (rebake.sh only truncates it when it starts)
-bash ut4-map-converter/build_from_mapsrc.sh "$ROOT/$M" --engine "$MAPPORT_UE" --platform Linux > $B/logs/$M.log 2>&1; rc=$?
+if [ $REMOTE = 1 ]; then nice -n 10 bash ut4-map-converter/build_from_mapsrc.sh "$ROOT/$M" --engine "$MAPPORT_UE" --platform Linux > $B/logs/$M.log 2>&1; rc=$?
+else bash ut4-map-converter/build_from_mapsrc.sh "$ROOT/$M" --engine "$MAPPORT_UE" --platform Linux > $B/logs/$M.log 2>&1; rc=$?; fi
 g() { grep -aoE "$1" "$ST" 2>/dev/null | tail -1 | awk '{print $NF}'; }
 lit=$(g 'LIGHTING (OK|FAILED)'); cook=$(g 'COOK Linux (OK|FAILED)'); pak=$(g 'PAK Linux (OK|FAILED)')
 P=$MAPPORT_RECOVERED/$M/paks/$M-Recovered-LinuxNoEditor.pak; mb=""; [ -s $P ] && mb=$(( $(stat -c %s $P) / 1048576 ))
-printf '%s\tr%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "$MAPPORT_WORKER_ID" "$rc" "${lit:--}" "${cook:--}" "${pak:--}" "$mb" "$(( $(date +%s)-t0 ))" "$(date -u +%FT%TZ)" >> $B/results.tsv
-if [ "$lit" = OK ] && [ "$cook" = OK ] && [ "$pak" = OK ] && [ -s $P ] && [ -s $VP ]; then
-  if [ "${FINISH_KEEP_VIEWPOINTS:-1}" = 1 ] && [ -s $VPB ] && ! cmp -s $VP $VPB; then
-    cp -p $VP $B/logs/$M.viewpoints.regenerated.json; cp -p $VPB $VP.tmp && mv $VP.tmp $VP; say "viewpoints.json differed from the previous build's: previous one put back"
+line=$(printf '%s\tr%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s' "$M" "$MAPPORT_WORKER_ID" "$rc" "${lit:--}" "${cook:--}" "${pak:--}" "$mb" "$(( $(date +%s)-t0 ))" "$(date -u +%FT%TZ)")
+ok=0; [ "$lit" = OK ] && [ "$cook" = OK ] && [ "$pak" = OK ] && [ -s $P ] && [ -s $VP ] && ok=1
+[ $REMOTE = 1 ] || printf '%s\n' "$line" >> $B/results.tsv
+if [ $ok = 1 ] && [ "${FINISH_KEEP_VIEWPOINTS:-1}" = 1 ] && [ -s $VPB ] && ! cmp -s $VP $VPB; then
+  cp -p $VP $B/logs/$M.viewpoints.regenerated.json; cp -p $VPB $VP.tmp && mv $VP.tmp $VP; say "viewpoints.json differed from the previous build's: previous one put back"
+fi
+if [ $REMOTE = 1 ]; then
+  # outputs, logs and statuses to the batch host, where ready_record.py and the check loop read them.  Its
+  # viewpoints.json stays as it is when the previous one is kept (or the build failed): people add viewpoints there.
+  X=(); [ -s $VPB ] && { [ "${FINISH_KEEP_VIEWPOINTS:-1}" = 1 ] || [ $ok = 0 ]; } && X=(--exclude=/viewpoints.json)
+  up=0; remote_push "$M" "${X[@]}" || up=1; rcopy -t $B/logs/$M.log "$BH:$RB/logs/" || up=1
+  [ $up = 0 ] || { say "RECONVERT FAILED $M: could not copy the outputs to $BH (convert_rc=$rc lighting=${lit:--} cook=${cook:--} pak=${pak:--}; nothing recorded; results line not written: $line)"; exit 4; }
+  rwrite "$RB/results.tsv" "$line"$'\n' append
+fi
+if [ $ok = 1 ]; then
+  if [ $REMOTE = 1 ]; then
+    case "$OWNER" in *"$HERE_LINE"*) ;; *) rsh "mkdir -p $RB/claims/'$M'"; rwrite "$RB/claims/$M/owner" "r$MAPPORT_WORKER_ID $(date -u +%FT%TZ) $HERE_LINE"$'\n'; say "owner line rewritten (was: ${OWNER:-none})";; esac
+    REMOTE_NOQ=${FINISH_NOQ:-0} remote_pending "$M" "$MS" mapsrc "built; awaiting the client check"
+  else
+    python3 ut4-map-converter/ready_record.py $M --mapsrc $ROOT/$M --host $BH --hold "built; awaiting the client check" >/dev/null
+    bash ut4-map-converter/stage_handoff.sh $M /mnt/ut4-ddc/handoff > $B/logs/$M.handoff.log 2>&1 || true
+    mkdir -p $B/claims/$M; { bash $MAPPORT_WORK/buildwarn_lines.sh $ST || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; } > $B/claims/$M/buildwarn
+    [ "${FINISH_NOQ:-0}" = 1 ] || : > $B/checkq/$M
   fi
-  python3 ut4-map-converter/ready_record.py $M --mapsrc $ROOT/$M --host pick@192.168.69.3 --hold "built; awaiting the client check" >/dev/null
-  bash ut4-map-converter/stage_handoff.sh $M /mnt/ut4-ddc/handoff > $B/logs/$M.handoff.log 2>&1 || true
-  mkdir -p $B/claims/$M; { bash $MAPPORT_WORK/buildwarn_lines.sh $ST || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; } > $B/claims/$M/buildwarn
-  [ "${FINISH_NOQ:-0}" = 1 ] || : > $B/checkq/$M
-  say "RECONVERT OK $M rc=$rc secs=$(( $(date +%s)-t0 ))"
+  say "RECONVERT OK $M rc=$rc secs=$(( $(date +%s)-t0 ))"; [ $REMOTE = 1 ] && rcopy -t $L "$BH:$RB/logs/"; exit 0
 else
-  say "RECONVERT FAILED $M convert_rc=$rc lighting=${lit:--} cook=${cook:--} pak=${pak:--} (record NOT rewritten; previous pak may be gone: restore from the backup)"; exit 1
+  say "RECONVERT FAILED $M convert_rc=$rc lighting=${lit:--} cook=${cook:--} pak=${pak:--} (record NOT rewritten; previous pak may be gone: restore from the backup)"; [ $REMOTE = 1 ] && rcopy -t $L "$BH:$RB/logs/"; exit 1
 fi

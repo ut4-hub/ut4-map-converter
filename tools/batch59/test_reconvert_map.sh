@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# test_reconvert_map.sh [<older reconvert_map.sh to compare with>]
+# Runs tools/batch59/reconvert_map.sh in throw-away sandboxes (Linux; no editor, no docker, no real ssh): the build
+# (build_from_mapsrc.sh) and stage_handoff.sh are stubs that write what a build writes and log their arguments and
+# MAPPORT_* environment; ready_record.py, buildwarn_lines.sh, mapport_env.sh and batch59_remote_lib.sh are the real
+# files; `ssh` runs its command locally and `rsync` drops the host prefix, so the "batch host" is a second sandbox dir.
+#   batch-host mode   good build, failed convert
+#   remote mode       good build (map with a hold file, owner naming another host), failed convert, batch host unreachable
+# With an older script as argument, the batch-host cases are also run with it (its hard-wired /mnt/nvme/ut4/mapport
+# rewritten to the sandbox) and the stub trace + every resulting file are compared: prints SAME or the diff.
+# Exit 0 = every assertion held (and no difference to the older script, unless TEST_EXPECT_DIFF names the cases
+# that are meant to differ, e.g. TEST_EXPECT_DIFF=local-fail).
+set -uo pipefail
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"; NEW="$HERE/reconvert_map.sh"; OLD="${1:-}"
+T=$(mktemp -d /tmp/reconvert-test.XXXXXX); trap 'rm -rf "$T"' EXIT
+M=FR-Test; FAILS=0; RSYNC=$(command -v rsync); FAKEBH=pick@batch.invalid
+ck() { if eval "$2"; then echo "  ok   $1"; else echo "  FAIL $1   [$2]"; FAILS=$((FAILS+1)); fi; }
+mkdir -p "$T/bin"
+cat > "$T/bin/ssh" <<'EOF'
+#!/usr/bin/env bash
+n=0; while [ $# -gt 0 ]; do case "$1" in -o) shift 2;; -n) n=1; shift;; *) break;; esac; done
+h=$1; shift; echo "ssh $h $*" >> "$TRACE"
+[ -f "$SBXROOT/UNREACHABLE" ] && exit 255
+# a real ssh starts with a clean environment on the other side
+if [ $n = 1 ]; then env -i PATH="$PATH" HOME="$HOME" TRACE="$TRACE" SBXROOT="$SBXROOT" bash -c "$*" < /dev/null; else env -i PATH="$PATH" HOME="$HOME" TRACE="$TRACE" SBXROOT="$SBXROOT" bash -c "$*"; fi
+EOF
+cat > "$T/bin/rsync" <<'EOF'
+#!/usr/bin/env bash
+a=(); while [ $# -gt 0 ]; do case "$1" in -e) shift 2;; @BH@:*) a+=("${1#@BH@:}"); shift;; *) a+=("$1"); shift;; esac; done
+echo "rsync ${a[*]}" >> "$TRACE"; [ -f "$SBXROOT/UNREACHABLE" ] && exit 12
+exec @RSYNC@ "${a[@]}"
+EOF
+sed -i "s#@BH@#$FAKEBH#g; s#@RSYNC@#$RSYNC#g" "$T/bin/rsync"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$T/bin/sleep"      # the lib's retry pauses
+chmod +x "$T/bin/"*
+# mk <dir> <built 0|1>: one host's mapport dir; built=1 adds a previous build of the map
+mk() {
+  local d=$1; mkdir -p "$d"/{ut4-map-converter,work-mapport/batch59/{logs,claims,checkq},work-mapport/ready,mapsrc-out,recovered,Content/RecoveredMaps,ue,uehome,handoff}
+  printf 'export MAPPORT_DATA=%s MAPPORT_UE=%s/ue MAPPORT_CONTENT=%s/Content MAPPORT_UEHOME=%s/uehome MAPPORT_MEM=20g MAPPORT_HANDOFF=%s/handoff\n' "$d" "$d" "$d" "$d" "$d" > "$d/mapport_host.env"
+  cp "$REPO/mapport_env.sh" "$REPO/batch59_remote_lib.sh" "$REPO/ready_record.py" "$d/ut4-map-converter/"; cp "$REPO/buildwarn_lines.sh" "$d/work-mapport/"
+  cat > "$d/ut4-map-converter/build_from_mapsrc.sh" <<'EOF'
+#!/usr/bin/env bash
+. "$(dirname "$(readlink -f "$0")")/mapport_env.sh"; m=$(basename "$1")
+{ echo "build_from_mapsrc.sh $* | cwd=$PWD | status_before=$([ -f "$MAPPORT_WORK/${m}_rebake.status" ] && echo present || echo absent) | $(env | grep '^MAPPORT_' | sort | tr '\n' ' ')"; } >> "$TRACE"
+[ "${STUB_FAIL:-0}" = 1 ] && { echo "FATAL: stub convert failed"; exit 4; }
+mkdir -p "$MAPPORT_RECOVERED/$m/paks"; echo "new umap" > "$MAPPORT_CONTENT/RecoveredMaps/$m.umap"; echo "new builtdata" > "$MAPPORT_CONTENT/RecoveredMaps/${m}_BuiltData.uasset"
+printf '  PREP-CHECK FAIL synthetic finding\n  LIGHTING OK rc=1\n  COOK Linux OK rc=1\n  PAK Linux OK 1M\nREBAKE OK: %s\n' "$m" > "$MAPPORT_WORK/${m}_rebake.status"
+head -c 2097152 /dev/zero > "$MAPPORT_RECOVERED/$m/paks/$m-Recovered-LinuxNoEditor.pak"; echo '{"new": 1}' > "$MAPPORT_RECOVERED/$m/viewpoints.json"
+echo "leg log" > "$MAPPORT_WORK/${m}_faithful.txt"; echo "### build_from_mapsrc done: $m"
+EOF
+  cat > "$d/ut4-map-converter/stage_handoff.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "stage_handoff.sh $* | cwd=$PWD" >> "$TRACE"
+case "$2" in "$SBXROOT"/*) mkdir -p "$2/$1"; echo staged > "$2/$1/STAGED";; esac      # never the real hand-off folder
+EOF
+  mkdir -p "$d/mapsrc-out/$M/mapsrc"; echo '{"name": "FR-Test", "mapsrc_version": 1}' > "$d/mapsrc-out/$M/mapsrc/map.json"
+  if [ "$2" = 1 ]; then
+    mkdir -p "$d/recovered/$M/paks"; echo "old pak" > "$d/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak"; echo '{"old": 1}' > "$d/recovered/$M/viewpoints.json"
+    echo "old umap" > "$d/Content/RecoveredMaps/$M.umap"; echo "old builtdata" > "$d/Content/RecoveredMaps/${M}_BuiltData.uasset"
+    printf '  LIGHTING OK rc=1\n  COOK Linux OK rc=1\n  PAK Linux OK 1M\nREBAKE OK: %s\n' "$M" > "$d/work-mapport/${M}_rebake.status"
+  fi
+}
+# snap <dir>: every file with its content hash, times and the sandbox path normalised (two runs can be compared)
+norm() { sed -E "s#$1#@SBX@#g; s#[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z#@T@#g; s#[0-9]{8}T[0-9]{6}Z#@T@#g; s#secs=[0-9]+#secs=N#g; s#\t[0-9]+\t@T@#\tN\t@T@#g; s#\"built_utc\": \"[^\"]*\"#\"built_utc\": @T@#"; }
+snap() { ( cd "$1" && find . -type f ! -name TRACE ! -path './ut4-map-converter/*' | sort | while read -r f; do printf '%s %s\n' "$f" "$(norm "$1" < "$f" | md5sum | cut -c1-12)"; done ); echo "--- trace"; norm "$1" < "$1/TRACE"; }
+runlocal() {   # <script> <dir> <env...>: batch-host mode in <dir>
+  local s=$1 d=$2; shift 2; ( cd /; env -i PATH="$T/bin:$PATH" HOME="$HOME" TRACE="$d/TRACE" SBXROOT="$d" MAPPORT_DATA="$d" FINISH_BD="$d" FINISH_ID=4 MAPPORT_REBAKE_NAV=1 "$@" bash "$s" $M ); echo "exit=$?" >> "$d/TRACE"
+}
+for case_ in local-ok local-fail; do
+  echo "== $case_ (batch-host mode)"; d="$T/$case_/new"; mk "$d" 1; echo '{"status": "ready", "map": "FR-Test"}' > "$d/work-mapport/ready/$M.json"; : > "$d/TRACE"
+  E=(); [ $case_ = local-fail ] && E=(STUB_FAIL=1)
+  runlocal "$NEW" "$d" "${E[@]}"
+  W="$d/work-mapport"; B="$W/batch59"
+  if [ $case_ = local-ok ]; then
+    ck "exit 0" "grep -qx 'exit=0' '$d/TRACE'"
+    ck "one results line r4 rc 0 OK OK OK 2 MB" "[ \"\$(cut -f1-7 '$B/results.tsv')\" = \"\$(printf '$M\tr4\t0\tOK\tOK\tOK\t2')\" ]"
+    ck "record pending, awaiting the client check" "python3 -c \"import json,sys; r=json.load(open('$W/ready/$M.json')); sys.exit(0 if r['status']=='pending' and r['reason']=='built; awaiting the client check' and r['host']=='pick@192.168.69.3' else 1)\""
+    ck "buildwarn carries the finding" "grep -q 'PREP-CHECK FAIL synthetic finding' '$B/claims/$M/buildwarn'"
+    ck "check queue entry" "[ -f '$B/checkq/$M' ]"
+    ck "hand-off staged" "grep -q \"^stage_handoff.sh $M /mnt/ut4-ddc/handoff\" '$d/TRACE'"
+    ck "previous viewpoints.json put back, regenerated one kept aside" "grep -q old '$d/recovered/$M/viewpoints.json' && grep -q new '$B/logs/$M.viewpoints.regenerated.json'"
+    ck "no ssh / rsync in batch-host mode" "! grep -qE '^(ssh|rsync) ' '$d/TRACE'"
+  else
+    ck "exit 1" "grep -qx 'exit=1' '$d/TRACE'"
+    ck "record not rewritten" "grep -q '\"status\": \"ready\"' '$W/ready/$M.json'"
+    ck "no check queue entry" "[ ! -f '$B/checkq/$M' ]"
+    ck "log says RECONVERT FAILED" "grep -q 'RECONVERT FAILED $M' '$B/logs/$M.reconvert.log'"
+  fi
+  if [ -n "$OLD" ]; then
+    o="$T/$case_/old"; mk "$o" 1; echo '{"status": "ready", "map": "FR-Test"}' > "$o/work-mapport/ready/$M.json"; : > "$o/TRACE"
+    sed "s#/mnt/nvme/ut4/mapport#$o#g" "$OLD" > "$T/$case_/old.sh"; runlocal "$T/$case_/old.sh" "$o" "${E[@]}"
+    if diff <(snap "$o") <(snap "$d") > "$T/$case_/diff"; then echo "  SAME as the older script: stub trace (arguments, cwd, MAPPORT_* environment) and all $(snap "$d" | grep -c '^\./') resulting files"
+    else echo "  DIFFERENT from the older script (< older, > this one):"; sed 's/^/    /' "$T/$case_/diff" | cut -c1-400
+      case " ${TEST_EXPECT_DIFF:-} " in *" $case_ "*) echo "  (expected: TEST_EXPECT_DIFF)";; *) FAILS=$((FAILS+1));; esac; fi
+  fi
+done
+for case_ in remote-ok remote-fail remote-unreachable; do
+  echo "== $case_ (remote build host; the batch host is a second dir)"; b="$T/$case_/batch"; d="$T/$case_/remote"; mk "$b" 1; mk "$d" 1; : > "$d/TRACE"
+  W="$b/work-mapport"; B="$W/batch59"; mkdir -p "$B/claims/$M"
+  echo '{"status": "ready", "map": "FR-Test"}' > "$W/ready/$M.json"; cp "$W/ready/$M.json" "$T/$case_/record.before"
+  echo "n3 2026-12-24T00:00:00Z built on otherhost in /elsewhere" > "$B/claims/$M/owner"; echo "held for a reason" > "$B/claims/$M/hold"
+  echo '{"name": "FR-Test", "mapsrc_version": 1, "edited_on_batch_host": 1}' > "$b/mapsrc-out/$M/mapsrc/map.json"; echo stale > "$d/mapsrc-out/$M/mapsrc/gone.json"
+  echo '{"batch": 1}' > "$b/recovered/$M/viewpoints.json"
+  E=(); [ $case_ = remote-fail ] && E=(STUB_FAIL=1)
+  [ $case_ = remote-unreachable ] && sed -i 's|echo "### build_from_mapsrc done|touch "$SBXROOT/UNREACHABLE"; echo "### build_from_mapsrc done|' "$d/ut4-map-converter/build_from_mapsrc.sh"
+  ( cd "$d"; env -i PATH="$T/bin:$PATH" HOME="$HOME" TRACE="$d/TRACE" SBXROOT="$d" FINISH_BH=$FAKEBH FINISH_BD="$b" MAPPORT_REBAKE_NAV=1 "${E[@]}" bash "$NEW" $M ); echo "exit=$?" >> "$d/TRACE"
+  ck "hold file untouched" "[ \"\$(cat '$B/claims/$M/hold')\" = 'held for a reason' ]"
+  ck "build ran here with id 25, 16g, the batch host's mapsrc" "grep -q '^build_from_mapsrc.sh $d/mapsrc-out/$M .*MAPPORT_MEM=16g.*MAPPORT_REBAKE_NAV=1.*MAPPORT_WORKER_ID=25' '$d/TRACE' && grep -q edited_on_batch_host '$d/mapsrc-out/$M/mapsrc/map.json' && [ ! -f '$d/mapsrc-out/$M/mapsrc/gone.json' ]"
+  ck "batch host's viewpoints.json untouched" "grep -q batch '$b/recovered/$M/viewpoints.json'"
+  case $case_ in
+  remote-ok)
+    ck "exit 0" "grep -qx 'exit=0' '$d/TRACE'"
+    ck "pak, status and leg log on the batch host" "[ \$(stat -c %s '$b/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak') = 2097152 ] && grep -q 'PAK Linux OK' '$W/${M}_rebake.status' && [ -f '$W/${M}_faithful.txt' ]"
+    ck "results line on the batch host (r25), none here" "[ \"\$(cut -f1-7 '$B/results.tsv')\" = \"\$(printf '$M\tr25\t0\tOK\tOK\tOK\t2')\" ] && [ ! -f '$d/work-mapport/batch59/results.tsv' ]"
+    ck "record written on the batch host by ready_record.py: pending" "python3 -c \"import json,sys; r=json.load(open('$W/ready/$M.json')); sys.exit(0 if r['status']=='pending' and r['reason']=='built; awaiting the client check' and r['host']=='$FAKEBH' and r['paks']['linux']['size']==2097152 else 1)\" && [ ! -f '$d/work-mapport/ready/$M.json' ]"
+    ck "buildwarn on the batch host" "grep -q 'PREP-CHECK FAIL synthetic finding' '$B/claims/$M/buildwarn'"
+    ck "check queue entry on the batch host" "[ -f '$B/checkq/$M' ]"
+    ck "hand-off staged HERE" "grep -q \"^stage_handoff.sh $M $d/handoff | cwd=$d\" '$d/TRACE' && [ -f '$d/handoff/$M/STAGED' ]"
+    ck "owner line now names this host and dir" "grep -q \"^r25 .* built on \$(hostname) in $d\$\" '$B/claims/$M/owner'"
+    ck "build log and reconvert log on the batch host" "[ -s '$B/logs/$M.log' ] && grep -q 'RECONVERT OK $M' '$B/logs/$M.reconvert.log'";;
+  remote-fail)
+    ck "exit 1" "grep -qx 'exit=1' '$d/TRACE'"
+    ck "record not rewritten" "cmp -s '$W/ready/$M.json' '$T/$case_/record.before'"
+    ck "results line says rc 4" "[ \"\$(cut -f1-3 '$B/results.tsv')\" = \"\$(printf '$M\tr25\t4')\" ]"
+    ck "no check queue entry, owner unchanged" "[ ! -f '$B/checkq/$M' ] && grep -q otherhost '$B/claims/$M/owner'";;
+  remote-unreachable)
+    ck "exit 4" "grep -qx 'exit=4' '$d/TRACE'"
+    ck "nothing recorded on the batch host" "cmp -s '$W/ready/$M.json' '$T/$case_/record.before' && [ ! -f '$B/results.tsv' ] && [ ! -f '$B/checkq/$M' ] && grep -q otherhost '$B/claims/$M/owner'"
+    ck "log names the copy failure" "grep -q 'could not copy the outputs' '$d/work-mapport/batch59/logs/$M.reconvert.log'";;
+  esac
+done
+[ $FAILS = 0 ] && echo "ALL OK" || echo "$FAILS FAILED"; [ $FAILS = 0 ]
