@@ -110,6 +110,14 @@ if [ -n "${RL_NFS_DDC:-}" ]; then
     ddc_mounts="$ddc_mounts --mount type=volume,src=$RL_VOL_DDC,dst=$RL_BASE/ddc-local/$d,volume-subpath=$d,readonly"
   done
 fi
+# RL_SHADER_WORKERS: cap on ShaderCompileWorker processes (the engine starts cores-3 of them whatever --cpus says; 13
+# workers were 2 GiB on top of a 9 GiB bake editor under a 12 GiB cap).  It rides on MAPPORT_COLLISION_ARGS, the one
+# wrapper knob that reaches EVERY editor leg including the bake and the cook; the collision argument itself is kept.
+shader_line="# shader workers: engine default"
+if [ -n "${RL_SHADER_WORKERS:-}" ]; then
+  unused=$(( $(nproc) - RL_SHADER_WORKERS )); [ $unused -lt 1 ] && unused=1
+  shader_line="export MAPPORT_COLLISION_ARGS=\"-ini:Engine:[ConsoleVariables]:p.BodySetupSkipDDCThreshold=2000000000 -ini:Engine:[DevOptions.Shaders]:NumUnusedShaderCompilingThreads=$unused -ini:Engine:[DevOptions.Shaders]:PercentageUnusedShaderCompilingThreads=0\""
+fi
 cat > "$RL_BASE/$RL_HOSTENV.new" <<ENV
 # rootless worker host configuration (UE 5.9), written by rootless_worker_setup.sh $(rl_now): \`. mapport_host.env\`
 # Engine tree: READ-ONLY NFS docker volume $RL_VOL_UE (Engine/ and UnrealTournament/ mounted by sub-path); MAPPORT_UE is a
@@ -127,6 +135,7 @@ export ZLIBNG_PATH=$RL_BASE/work-mapport/libz-ng.so
 export MAPPORT_DOCKER_EXTRA="--cpu-shares ${RL_CPU_SHARES:-256} --mount type=volume,src=$RL_VOL_UE,dst=/ue/Engine,volume-subpath=Engine,readonly --mount type=volume,src=$RL_VOL_UE,dst=/ue/UnrealTournament,volume-subpath=UnrealTournament,readonly -v $S/ProjSaved:/ue/UnrealTournament/Saved -v $S/EngSaved:/ue/Engine/Saved -v $S/Int:/ue/UnrealTournament/Intermediate -v $S/Bin:/ue/Engine/Binaries/Linux -v $S/Prog:/ue/Engine/Programs -v $S/Ddc:/ue/UnrealTournament/DerivedDataCache -v $S/Udp:/ue/Engine/Plugins/Messaging/UdpMessaging$content_mounts$ddc_mounts"
 export MAPPORT_EDITOR_ARGS="-EnablePlugins=PythonScriptPlugin,EditorScriptingUtilities,GPULightmass"
 export MAPPORT_DDC=$RL_BASE/ddc-local
+$shader_line
 export MAPPORT_BASEPAK_LIST=$RL_BASE/work-mapport/basepak-linux.txt
 export MAPPORT_BASEPAK_FLOOR=$RL_BASE/work-mapport/basepak-floor-linux.list
 ENV

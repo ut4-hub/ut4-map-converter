@@ -8,8 +8,8 @@
 #   2. ends the build driver (process group in state/build.pgid, written by rootless_run_map.sh),
 #   3. stops this worker's containers by exact name (names ending -w<RL_WORKER_ID> or starting <RL_PREFIX>-),
 # GPU bake watch: while <base>/state/watch.log names a log file (rootless_run_map.sh writes it for the bake leg when the
-# bake container gets the host render node), that log silent > RL_GUARD_LOG_SILENT_S (default 900) also trips: a GPU
-# driver hang shows as a live container that stops writing.  Every sample also records GPU memory in use
+# bake container gets the host render node), that log silent > RL_GUARD_LOG_SILENT_S (default 900) while the container uses
+# < RL_GUARD_IDLE_CPU % CPU (default 25) also trips: a GPU driver hang shows as a live container that neither writes nor works.  Every sample also records GPU memory in use
 # (amdgpu mem_info_vram_used + mem_info_gtt_used from sysfs, MiB; "-" when the driver has no such files).
 # and exits.  It touches nothing else.  Stop it: touch <base>/GUARD_STOP (or kill the pid in state/guard.pid).
 set -u
@@ -53,7 +53,11 @@ while :; do
     [ -n "$hp" ] && awk -v a="$hp" -v b="$psi" 'BEGIN{exit !(a>b)}' && psi=$hp
   fi
   wl=$(cat "$RL_STATE/watch.log" 2>/dev/null || true); wa=-
-  if [ -n "$wl" ] && [ -f "$wl" ]; then wa=$(( $(date +%s) - $(stat -c %Y "$wl") )); [ "$wa" -gt "${RL_GUARD_LOG_SILENT_S:-900}" ] && why="bake log $wl silent for ${wa}s with the render node in use (GPU hang?)"; fi
+  if [ -n "$wl" ] && [ -f "$wl" ]; then wa=$(( $(date +%s) - $(stat -c %Y "$wl") )); if [ "$wa" -gt "${RL_GUARD_LOG_SILENT_S:-900}" ]; then
+      # silent AND idle = hang; silent but busy (shader compiles, Lightmass) is normal work
+      cpu=$(docker stats --no-stream --format '{{.CPUPerc}}' $(rl_containers) 2>/dev/null | tr -d '%' | awk '{s+=$1}END{print int(s)}')
+      [ "${cpu:-0}" -lt "${RL_GUARD_IDLE_CPU:-25}" ] && why="bake log $wl silent for ${wa}s and the container idle (${cpu:-0}% CPU) with the render node in use (GPU hang?)"
+    fi; fi
   echo "$(rl_now) memavail=${ma}M psi_full=$psi temp=${tc}C gpumem=$(gpumem)M bakelog_age=${wa}" >> "$RL_STATE/guard.samples"
   [ "$ma" -lt "$MINA" ] && why="memavail ${ma}M < ${MINA}M"
   awk -v a="$psi" -v b="$MAXP" 'BEGIN{exit !(a>b)}' && why="memory PSI full avg10 $psi% > $MAXP%"
