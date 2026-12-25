@@ -1630,6 +1630,33 @@ there are alerts; the current alert lines),
   waits for node2's GPU are the testers' own client runs (`verify59/pullcheck`, pairs, score checks), not this queue. Those
   can use node3's GPU the same way (`ut4view.sh` with `UT4VIEW_DOCKER_ARGS`, client `/mnt/nvme/ut4/checker-client-n3/Linux`,
   one client at a time - the loop does not know about them); nobody has moved them yet.
+- **OPERATOR STATE 09:20Z 2026-12-25 (newest).** Since 06:25Z:
+  *Installed (both hosts unless said):* checker 880ffb3 then 61cb1ea on BOTH loops (pak stem/origin from the record;
+  `acceptunbuilt`; a client killed for memory or crashing before load = NOTJUDGED + retry, pending only after 3 in a row;
+  node2's loop needs a restart at idle to load 61cb1ea); `reconvert_map.sh` c3ebb48 (host-neutral, own backups);
+  `qa_findings.py patch_nofloor.py buildwarn_lines.sh` d97f89b (FLOORNODE-CHECK / HOLEPATCH-CHECK hold; no more invisible
+  hole patches). NOT installed: objective leg 81b95c1 (Aquarium acting proof ran; gate verdict pending with `scoring3`),
+  snap leg fe2a607+d7dc827, floor_check, gate in the checker cbb11d8 (bot match must run on node2's GPU only), landscape
+  fix (proofs running), collision rebake step dec4a23 (+ its force_collision.py - never install origin's rebake.sh without it).
+  *Holds:* AlphainSpain, City, BrokenStreet, Aycombohon, Double_Loh_Heaven, D-Day-v3 (hole at the Storage armor pickup,
+  cause untraced). Held out of the BUILD queue (claims with "held" owner): Kingscoast01, MoonPatrol, U-Party, Mars
+  (landscape root transform fix pending).
+  *Time-limited acceptances `claims/<Map>/acceptfloornodes`* (old hole patches; delete when the map's rebuild lands):
+  Aquarium, Ashes01, Blackstone-UC, CastleTest03, Cheops, ChocolateFactory, Chopse, Crescendo, Diesel, Emberstorm, FFwip7.
+  Rule: only for published maps with 0 floorless nodes or client-shown non-holes; any other published map with floorless
+  nodes > 0 gets a client drop first; every NEW build stays strict. `acceptunbuilt` for the 7 found-source maps;
+  `accepthard` + note for CTF-Face2-UT99_metal-4 (first CTF map: bots capture after nav-last).
+  *Nav-last passes:* node3 13+/17 (FR-D-Day-v3 NAVFAIL: cause open), then the plain-stem list (EyeofRa58, Fort5); node2's
+  29-map pass was NOT queued until 09:01Z (operator error) - now first in its rerun slot AND a second instance takes worker
+  24's slot when that worker exits (`takeover/navpass_w24.sh`, pid file beside it; it restarts worker 24 afterwards).
+  *Client memory growth:* closed as a map finding. On node3's UHD 630 the client grows to the 12 GB cap in 2-5 min on any
+  map incl. stock, plain sessions incl.; node2's Iris Xe does not reproduce it; no malloc env setting helps. Long client runs
+  (bot matches) go on node2's GPU; node3's loop does short checks.
+  *nixtop:* ONE worker running since 07:31Z (agent `nxworker`; id 77 label nx; list `mass/1a_fr_nixtop.txt`; first map
+  FR-Station OK). The extra build host waits for the coordinator's go after 3-5 stable nixtop maps (and for its GPU decision).
+  *Agents alive:* `scoring3` (objective-leg verdict + repair lists, host-aware gate, pre-CTF items, nav-pass results),
+  `floor2` (landscape proofs City/CanyonWIP4/Double_Loh, D-Day hole cause, DormantCoast, floor_check into rebake),
+  `coll` (ChurchAttackA3 rebake-step verdict; BrokenStreet re-probe after its rebake), `nxworker`.
 - **OPERATOR STATE 06:25Z 2026-12-25 (newest; read before the 05:05Z one).**
   *Installed on both hosts since 05:05Z (all via install_legs.sh, ride-alongs acknowledged):* `xform_chain.py` +
   `faithful_restore.py` f64adea (attach fix, fast hulls) then f7d1a71 (PainCausingVolume / PhysicsVolume / UTKillZVolume
