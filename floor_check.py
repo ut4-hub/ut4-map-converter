@@ -130,6 +130,10 @@ def nav_points():
         hi = [max(p[2] for p in pts) + 3000, max(p[3] for p in pts) + 3000, max(p[4] for p in pts) + 1500]
     else:
         navinfo = "no bounds"; return []
+    if navvols and pts:   # a nav volume far larger than the play area made the grid useless (FR-City: step 11102, 0 samples)
+        plo = [min(p[2] for p in pts) - 3000, min(p[3] for p in pts) - 3000, min(p[4] for p in pts) - 1500]
+        phi = [max(p[2] for p in pts) + 3000, max(p[3] for p in pts) + 3000, max(p[4] for p in pts) + 1500]
+        lo = [max(a, b) for a, b in zip(lo, plo)]; hi = [min(a, b) for a, b in zip(hi, phi)]
     lo[2] = max(lo[2], killz)
     step, zstep = STEP, 200.0
     while ((hi[0] - lo[0]) / step + 1) * ((hi[1] - lo[1]) / step + 1) * ((hi[2] - lo[2]) / zstep + 1) > 3000000: step *= 1.25
@@ -250,12 +254,19 @@ for kind, lab, x, y, zc, actor in pts:
         for lift in (0.0, 60.0, 150.0):
             z0 = zc + lift; t = sweep(x, y, z0, killz, ign)
             if not (t and t[1]): break     # t[1] = initial overlap (the capsule starts inside something)
+        inside_of = []
+        while t and t[1] and len(inside_of) < 4:
+            # still inside something 150 uu up (FR-City point i: a 3970 uu tall BlockingVolume; the client pawn fell and
+            # died there): that body cannot be the floor.  Sweep again from the point without it.
+            if t[9] is None: break
+            inside_of.append(t[9].get_actor_label()); ign = ign + [t[9]]; z0 = zc; t = sweep(x, y, z0, killz, ign)
+        if inside_of: note = "starts inside %s (ignored)" % ",".join(inside_of)
         if t and t[1]:
             verdict, drop, fz = "OK", 0.0, zc - HH; note = "embedded (capsule starts in geometry up to +150)"
             k, tie = killed(x, y, zc, zc)
             if k: verdict = "TIE" if tie else "FALL"; note = "kill volume %s; %s" % (k, note)
         elif not t:
-            verdict, drop, fz = "FALL", "", ""; note = "nothing above KillZ %.0f" % killz
+            verdict, drop, fz = "FALL", "", ""; note = (note + "; " if note else "") + "nothing above KillZ %.0f" % killz
             k, tie = killed(x, y, zc, killz)
             if k: note += "; kill volume %s" % k
         else:
@@ -267,7 +278,7 @@ for kind, lab, x, y, zc, actor in pts:
             elif k: verdict = "TIE"; note = "kill volume %s" % k
             elif kind == "NAV" and drop > HOLE_DZ: verdict = "HOLE"
             else: verdict = "OK"
-            if z0 != zc: note = "swept from +%.0f" % (z0 - zc)
+            if z0 != zc: note = (note + "; " if note else "") + "swept from +%.0f" % (z0 - zc)
     al = cl = mesh = coll = lc = ls = ""
     if t and not t[1]: al, cl, mesh, coll = what(t)
     if verdict != "OK":

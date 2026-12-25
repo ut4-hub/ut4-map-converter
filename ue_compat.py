@@ -435,15 +435,30 @@ def world_ready_for_traces(world, log=None, sample=400):
                 hit += 1
             if n >= sample: break
         return hit, n
+    def vol_census():
+        # brush bodies (volumes): how many are found by an overlap query at their own bounds centre
+        n = hit = 0
+        ot = [unreal.ObjectTypeQuery.OBJECT_TYPE_QUERY1, unreal.ObjectTypeQuery.OBJECT_TYPE_QUERY2]
+        for a in actors().get_all_level_actors():
+            if not isinstance(a, unreal.Volume): continue
+            try:
+                o, e = a.get_actor_bounds(False)
+                got = unreal.SystemLibrary.sphere_overlap_actors(world, o, 1.0, ot, unreal.Volume, []) or []
+            except Exception:
+                continue
+            n += 1
+            if a in got: hit += 1
+        return hit, n
+    v0 = vol_census()
     h0, n0 = census()
     err = ""
     try:
         unreal.AutomationLibrary.finish_loading_before_screenshot()   # flushes async loading and FAssetCompilingManager
     except Exception as ex:
         err = " (flush failed: %r)" % (ex,)
-    h1, n1 = census()
+    h1, n1 = census(); v1 = vol_census()
     if log:
-        log("collision scene: %d of %d colliding StaticMeshActors answer a trace through their bounds after load, %d of %d after the compile flush%s" % (h0, n0, h1, n1, err))
+        log("collision scene: %d of %d colliding StaticMeshActors answer a trace through their bounds after load, %d of %d after the compile flush%s; volumes found by an overlap at their centre %d of %d -> %d of %d" % (h0, n0, h1, n1, err, v0[0], v0[1], v1[0], v1[1]))
     return h1, n1
 
 # ---- class paths ------------------------------------------------------------
