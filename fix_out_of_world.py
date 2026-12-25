@@ -51,10 +51,14 @@ for e in exports:
     if e.get("Type") == "Model" and (e.get("VertexBuffer") or {}).get("Vertices"):
         if world_model is None or len(e["VertexBuffer"]["Vertices"]) > len(world_model["VertexBuffer"]["Vertices"]):
             world_model = e
-if not world_model:
-    raise RuntimeError("no world model in dump")
-verts = world_model["VertexBuffer"]["Vertices"]
+# a map built from meshes and landscape only has no BSP polygon at all (FR-Platforms 2026-12-25; same class as FR-MoonPatrol in
+# rebuild_bsp_textured.py): there is no BSP collision to rebuild, the kill height still has to be set.  A dump without ANY
+# Model is not such a map but a broken dump.
+if not world_model and not any(e.get("Type") == "Model" for e in exports):
+    raise RuntimeError("no Model export in the dump: not a level dump")
+verts = world_model["VertexBuffer"]["Vertices"] if world_model else []
 bsp_min_z = min((v["Position"]["Z"] for v in verts), default=0.0)
+if not world_model: m("NO-BSP: the source has no BSP polygon; no BSP collision to rebuild")
 # dynamic default: keep ALL real BSP (only ever drop polys below the lowest BSP
 # vertex, i.e. nothing) unless an explicit MIN_Z was given
 if MIN_Z is None:
@@ -63,7 +67,7 @@ m("bsp_min_z=%.0f  effective MIN_Z=%.0f (%s)"
   % (bsp_min_z, MIN_Z, "env" if _min_z_env else "dynamic"))
 off = 0
 polys, dropped = [], 0
-for nd in world_model["Nodes"]:
+for nd in (world_model["Nodes"] if world_model else []):
     n = nd["NumVertices"]
     if n >= 3:
         poly = [(verts[off + i]["Position"]["X"], verts[off + i]["Position"]["Y"],
@@ -115,8 +119,10 @@ def build_sm_from_tris(tri_polys, asset_name):
     ue.assets.save_asset(COLL_DIR + "/" + asset_name)
     return sm, ntris
 
-sm, ntris = build_sm_from_tris(polys, MESH_NAME)
-m("rebuilt %s tris=%d" % (MESH_NAME, ntris))
+sm = None
+if polys:
+    sm, ntris = build_sm_from_tris(polys, MESH_NAME)
+    m("rebuilt %s tris=%d" % (MESH_NAME, ntris))
 
 # re-point the collision actor's component at the rebuilt asset (delete_asset
 # cleared the old reference) and restore its floor-material override
@@ -125,7 +131,7 @@ mat = unreal.load_asset(os.environ.get(
     "MAPPORT_BSP_MATERIAL",
     "/Game/RestrictedAssets/Environments/Liandri/Materials/RK/M_Grey_Floor2"))
 for a in eas.get_all_level_actors():
-    if a.get_actor_label() == "COLLISION_WorldBSP":
+    if a.get_actor_label() == "COLLISION_WorldBSP" and sm:
         for c in a.get_components_by_class(unreal.StaticMeshComponent):
             c.set_static_mesh(sm)
             if mat:
