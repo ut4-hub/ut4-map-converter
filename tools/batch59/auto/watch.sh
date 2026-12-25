@@ -129,5 +129,5 @@ while :; do
   hi=$(python3 "$HERE/hostinfo.py" --seconds "${WATCH_CPU_SECS:-20}" "$HOSTN" 2>/dev/null 8>&-) && [ -n "$hi" ] && { bq host-report $hi >/dev/null 2>&1; read -r _h cpu _ <<< "$hi"; echo "$cpu" > "$LD/cpu.last"; }
   date +%s > "$LD/watch.beat"
   [ "$MODE" = once ] && break
-  sleep "${WATCH_SLEEP:-60}"
+  sleep "${WATCH_SLEEP:-60}" 8>&-      # an orphaned sleep must not hold the lock either
 done
