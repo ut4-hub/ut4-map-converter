@@ -17,15 +17,17 @@ def m(s):
 state = {"phase": "load", "ticks": 0, "idle": 0, "saved": False}
 T0 = time.time()
 
+# When is UT's path graph finished?  AUTRecastNavMesh::Tick polls the number of open tile tasks.  Is it 0 for one moment before the real build has begun
+# (slow start, busy host), UT builds its node network then, clears its "user requested" flag, and the real build after it is an incremental one: jump links
+# are added for ONE node per editor tick, in two passes over all nodes, while is_navigation_being_built() already says False.  An editor without focus
+# ticks only 2-3 times a second, so FR-Basilica-v2 (1800 nodes) needed 20 minutes and was saved after 3, with half of its links (2026-12-25).  Hence:
+#   - the caller switches the editor's background throttle and its automatic navigation update off (rebake.sh, EDITOR_ARGS below: Python has neither class);
+#   - the save waits for the condition itself: 2 x nodes ticks without tile work, then unchanged link counts; never a fixed time;
+#   - a graph that is still growing at the end, or empty, is NOT saved (NAV-FAIL); nav_links_check.py then judges the saved file.
+# MAPPORT_NAV_AUTO=1 = the old way (for comparisons).
+OLD = os.environ.get("MAPPORT_NAV_AUTO", "0") == "1"
 world = ue.load_map(PKG)
 m("map loaded %s" % PKG)
-# AUTRecastNavMesh::BuildNodeNetwork creates the team door / jump pad / lift links first and keeps only WEAK pointers to them until the long
-# jump pass is over (AllReachSpecs is filled afterwards).  A garbage collection during that pass deletes them all: about half of all paks had
-# none (2026-12-25), so bots never took a door, pad or lift there.  No timed collection while the graph is built.  MAPPORT_NAV_GC=1: old way.
-if os.environ.get("MAPPORT_NAV_GC", "0") != "1":
-    for c in ("gc.TimeBetweenPurgingPendingKillObjects 360000", "gc.LowMemory.TimeBetweenPurgingPendingKillObjects 360000"):
-        unreal.SystemLibrary.execute_console_command(world, c)
-
 
 def specs():
     """Live link objects of this level by class: what the save writes."""
@@ -33,12 +35,13 @@ def specs():
     for o in unreal.ObjectIterator():
         try: c = o.get_class().get_name()
         except Exception: continue
-        if (c.startswith("UTReachSpec") or c == "UTPathNode") and "/Game/" in o.get_path_name(): n[c] = n.get(c, 0) + 1
+        if not (c.startswith("UTReachSpec") or c == "UTPathNode"): continue
+        try: live = unreal.SystemLibrary.is_valid(o.get_outer() if c != "UTPathNode" else o) and unreal.SystemLibrary.is_valid(o)      # a node of an older graph is only marked as garbage
+        except Exception: live = False
+        if live and "/Game/" in o.get_path_name(): n[c] = n.get(c, 0) + 1
     return n
 
 
-if os.environ.get("MAPPORT_NAV_GC") == "stress":
-    for c in ("gc.TimeBetweenPurgingPendingKillObjects 1", "gc.LowMemory.TimeBetweenPurgingPendingKillObjects 1"): unreal.SystemLibrary.execute_console_command(world, c)
 unreal.SystemLibrary.execute_console_command(world, "RebuildNavigation")
 m("RebuildNavigation issued t=%.0fs" % (time.time() - T0))
 
@@ -52,7 +55,7 @@ def on_tick(dt):
         w = ue.editor_world()
         ns = unreal.NavigationSystemV1.get_navigation_system(w)
         building = ns.is_navigation_being_built(w) if ns else None
-        if state["ticks"] % 30 == 0:
+        if state["ticks"] % (30 if OLD else 300) == 0:
             m("tick=%d building=%s idle=%d t=%.0fs" % (state["ticks"], building, state["idle"], time.time() - T0))
         if state["ticks"] < 60:
             return  # let the build spin up
@@ -68,6 +71,21 @@ def on_tick(dt):
             return
         state["idle"] += 1
         if state["idle"] > 90 and not state["saved"]:
+            if not OLD:
+                if "need" not in state:
+                    state["need"] = 2 * specs().get("UTPathNode", 0) + 100
+                    m("graph: waiting for %d ticks without tile work (2 passes over the nodes) t=%.0fs" % (state["need"], time.time() - T0))
+                if state["idle"] < state["need"]: return
+            if state["ticks"] % 30: return
+            n = specs()
+            if not OLD and n != state.get("n"):
+                state["n"] = n; state["grow"] = state.get("grow", 0) + 1
+                m("  graph " + " ".join("%s=%d" % kv for kv in sorted(n.items())))
+                if state["grow"] < 400: return
+            if not OLD and (state.get("grow", 0) >= 400 or not n.get("UTPathNode")):
+                m("NAV-FAIL " + ("the graph still grows after 400 looks" if n.get("UTPathNode") else "no path node was built") + ": map NOT saved")
+                state["saved"] = True; unreal.unregister_slate_post_tick_callback(state["cb"]); unreal.SystemLibrary.quit_editor()
+                return
             state["saved"] = True
             try: m("NAV-SPECS before save " + " ".join("%s=%d" % kv for kv in sorted(specs().items())))
             except Exception as ex: m("NAV-SPECS not readable %r" % ex)

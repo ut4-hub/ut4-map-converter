@@ -328,6 +328,10 @@ def nav_links_diesel():
     f = tempfile.NamedTemporaryFile(delete=False); f.write(b"xx\0UTPathNode\0..\0BP_TeamDoor_C\0..\0UTReachSpec_HighJump\0"); f.close()
     assert N.verdict(N.counts(f.name, False))[0] == "FAIL"
     r = open(os.path.join(ROOT, "rebake.sh")).read(); assert "links lost, build" in r and '"$CU" --cooked' in r
+    # the graph is finished after 2 x nodes ticks, not when the tile build reports done; an unfinished one is never saved (Basilica-v2: half of its jump links)
+    n = open(os.path.join(ROOT, "nav_editor_build.py")).read()
+    assert '2 * specs().get("UTPathNode", 0)' in n and n.index('state["idle"] < state["need"]') < n.index("ue.save_map(w, PKG)") and "map NOT saved" in n
+    assert "bThrottleCPUWhenNotForeground=False" in r and "bNavigationAutoUpdate=False" in r and '"^NAV-FAIL"' in r
 def bsp_material_by_type():
     """FR-TheObservatory: a texture and a material share one short name; the texture was bound to the BSP and the step died"""
     r = open(os.path.join(ROOT, "rebuild_bsp_textured.py")).read(); i = r.index("_resolved = {}"); j = r.index("# --- parse model ---", i)

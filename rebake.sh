@@ -379,13 +379,18 @@ fi
 # (claims/<Map>/acceptnav accepts a deliberately bot-less one).  MAPPORT_NAV_PROBE=0 switches the probe off.
 nav_build() {
   say "=== [4/7] NAV: ticking-editor nav build ($1)"
-  MAPPORT_DOCKER_NAME=ut4-rebake-loop bash "$W/run_editor_mainloop.sh" "$W/nav_editor_build.py" "$W/${MAP}_naved.log" "$W/${MAP}_naved.txt" >/dev/null
-  if grep -q "done - quitting" "$W/${MAP}_naved.txt"; then echo nav_complete > "$W/${MAP}_navstatus.txt"; say "  NAV OK";
+  # UT adds its jump links one path node per editor tick: no background throttle (2-3 ticks/s) and no automatic second build (see nav_editor_build.py)
+  MAPPORT_EDITOR_ARGS="${MAPPORT_EDITOR_ARGS:-} -ini:EditorSettings:[/Script/UnrealEd.EditorPerformanceSettings]:bThrottleCPUWhenNotForeground=False -ini:EditorPerProjectUserSettings:[/Script/UnrealEd.LevelEditorMiscSettings]:bNavigationAutoUpdate=False" \
+  MAPPORT_MAINLOOP_TIMEOUT="${MAPPORT_NAV_TIMEOUT:-3600}" MAPPORT_DOCKER_NAME=ut4-rebake-loop bash "$W/run_editor_mainloop.sh" "$W/nav_editor_build.py" "$W/${MAP}_naved.log" "$W/${MAP}_naved.txt" >/dev/null
+  # NAV-FAIL = the graph was not finished, so nothing was saved
+  NAVF=$(grep -a "^NAV-FAIL" "$W/${MAP}_naved.txt" | tail -1); [ -z "$NAVF" ] || say "  $NAVF"
+  if [ -z "$NAVF" ] && grep -q "done - quitting" "$W/${MAP}_naved.txt"; then echo nav_complete > "$W/${MAP}_navstatus.txt"; say "  NAV OK";
   else echo nav_incomplete > "$W/${MAP}_navstatus.txt"; say "  NAV INCOMPLETE (bots cannot path; map still playable)"; fi
   NAV_BUILT=1
   # the saved graph must hold the team door / jump pad / lift links (nav_links_check.py); lost ones come back with a new build, at most twice
   [ -f "$W/nav_links_check.py" ] || return 0
   NAVL=$(python3 "$W/nav_links_check.py" "$MAPPORT_CONTENT/RecoveredMaps/$MAP.umap" | tail -1); say "  saved map: ${NAVL/NAV-LINKS-CHECK/nav links}"
+  [ -z "$NAVF" ] || NAVL="NAV-LINKS-CHECK FAIL $NAVF"
   case "$NAVL" in "NAV-LINKS-CHECK FAIL"*) NAV_TRY=$(( ${NAV_TRY:-0} + 1 )); if [ $NAV_TRY -le 2 ]; then nav_build "links lost, build $((NAV_TRY+1)) of 3"; fi;; esac
 }
 nav_probe() {
