@@ -48,6 +48,13 @@ free_gb() { [ -n "${AUTO_FREE_GB:-}" ] && { echo "$AUTO_FREE_GB"; return; }; mea
 ram_gb() { [ -n "${AUTO_RAM_GB:-}" ] && { echo "$AUTO_RAM_GB"; return; }; meas "awk '/MemTotal/{print int(\$2/1048576)}' /proc/meminfo" 2>/dev/null || echo 0; }
 free_disk_gb() { [ -n "${AUTO_FREE_DISK_GB:-}" ] && { echo "$AUTO_FREE_DISK_GB"; return; }; meas "df -Pk '$DISKP' | tail -1 | awk '{print int(\$4/1048576)}'" 2>/dev/null || echo 0; }
 guarded() { [ "$KIND" != rootless ] && return 0; local p; [ ! -e "$BASE/GUARD_TRIPPED" ] && p=$(cat "$BASE/state/guard.pid" 2>/dev/null) && [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
+# S/required.tsv: files (in work-mapport) with a text they must contain = fixes without which no map may be built any more (first: the finished path graph)
+up_to_date() {
+  local f t r; r=$(bq required 2>/dev/null) || return 0
+  while IFS=$'\t' read -r f t; do [ -n "$f" ] || continue
+    meas "grep -qF -- $(printf '%q' "$t") $(printf '%q' "$(extra REQ_BASE | grep . || echo "$BASE")/work-mapport/$f")" </dev/null || { OLDF="$f"; return 1; }
+  done <<< "$r"
+  return 0; }
 container_up() { if [ -n "${LANE_CONTAINER_CMD:-}" ]; then bash -c "$LANE_CONTAINER_CMD"; else docker ps --format '{{.Names}}' 2>/dev/null | grep -qE -- "-w${WID}\$"; fi; }
 logmtime() { local m=0 t f; for f in "$BASE/work-mapport/batch59/logs/$1.log" "$BASE/work-mapport/${1}_rebake.status" "$LD/jobs/$1.out"; do t=$(stat -c %Y "$f" 2>/dev/null || echo 0); [ "$t" -gt "$m" ] && m=$t; done; echo $m; }
 hb() { local m="${1:--}" c=0; container_up && c=1; bq heartbeat "$LANE" "$HOSTN" "$$" "$m" "$([ "$m" = - ] && echo - || echo "$BASE/work-mapport/batch59/logs/$m.log")" "$([ "$m" = - ] && echo 0 || logmtime "$m")" "$c" >/dev/null 2>&1; }
@@ -58,6 +65,7 @@ while :; do
   if [ -f "$STOPF" ]; then say "stop file: ending"; bq lane-end "$LANE" "stopped by the stop file" >/dev/null 2>&1; break; fi
   if [ -x "$BASE/mapport_mounts.sh" ] && ! ( cd "$BASE"; . ./mapport_host.env 2>/dev/null; ./mapport_mounts.sh ) >> "$LOG" 2>&1; then say "WAIT mounts not ready"; sleep_hb "$SLEEP"; continue; fi
   if ! guarded; then say "WAIT no living guard, or GUARD_TRIPPED"; sleep_hb "$SLEEP"; continue; fi
+  if ! up_to_date; then say "WAIT the installed converter is older than a required fix: $OLDF (install it, then the lane goes on by itself)"; bq alert "lane-old-$HOSTN" "$HOSTN: installed $OLDF is older than a required fix (required.tsv): its lanes take no job" >/dev/null 2>&1; sleep_hb "$SLEEP"; continue; fi
   disk=$(free_disk_gb); mem=$(free_gb)
   if [ "${disk:-0}" -lt "${MINDISK:-0}" ]; then say "WAIT disk $disk GB free on $DISKP (< $MINDISK)"; sleep_hb "$SLEEP"; continue; fi
   ram=$(ram_gb)

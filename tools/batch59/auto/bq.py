@@ -492,6 +492,13 @@ def c_rm(S, args, out):
     return 0
 
 
+def c_required(S, args, out):
+    """required -> the lines of S/required.tsv: <file in work-mapport>\\t<text it must contain>.  A lane whose installed files lack one claims nothing."""
+    for r in A.read_tsv(os.path.join(S, "required.tsv"), 2, False):
+        out("\t".join(r[:2]))
+    return 0
+
+
 def c_scale(S, args, out):
     """scale HOST MAX RUNNING LAST_ACTION_EPOCH [--ram GB --step GB --bake GB --reserve GB] -> `up|down|hold <why>`
     up: a job waits for the host, RUNNING < MAX, the host was below 80 % busy for 10 minutes (samples since the last scale action only) and one more lane fits the memory rule
@@ -799,7 +806,7 @@ def c_list(S, args, out):
 
 
 COMMANDS = {"add": c_add, "claim": c_claim, "done": c_done, "requeue-class": c_requeue, "release-stale": c_release, "heartbeat": c_heartbeat,
-            "lane-end": c_lane_end, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
+            "lane-end": c_lane_end, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
 
 
 def main(argv):

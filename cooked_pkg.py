@@ -14,12 +14,16 @@ def read(path):
     b = open(path, "rb").read(); tag, legacy = struct.unpack_from("<Ii", b, 0)
     if tag != 0x9E2A83C1: raise ValueError("not a package: %s" % path)
     # the versioned head differs between engine versions: the package name (a "/..." FString or "None") ends it
-    for o in range(16, 200):
+    start, cv = 16, struct.unpack_from("<i", b, 48)[0]
+    if legacy <= -9 and 0 < cv < 400: start = 52 + 20 * cv             # saved by the editor (uncooked): tag, versions, 20 byte hash, header size, custom versions
+    for o in range(start, start + 200):
         n, = struct.unpack_from("<i", b, o)
         if 2 <= n < 1024 and b[o + 3 + n:o + 4 + n] == b"\0" and (b[o + 4:o + 5] == b"/" or b[o + 4:o + 3 + n] == b"None"): break
     else: raise ValueError("no package name in the head")
     name, o = fstring(b, o); head = struct.unpack_from("<24I", b, o); names = []
     nc, no = head[1], head[2]; p = no
+    if not head[0] & 0x80000000:                                      # not PKG_FilterEditorOnly: a localization id string stands in the middle
+        _, q = fstring(b, o + 20); head = head[:5] + struct.unpack_from("<19I", b, q)
     for _ in range(nc):
         s, p = fstring(b, p); p += 4; names.append(s)                 # 4 = the two 16-bit hashes
     for i in range(3, 20):                                            # ExportCount, ExportOffset, ImportCount, ImportOffset

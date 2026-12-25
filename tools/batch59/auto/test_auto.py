@@ -531,6 +531,26 @@ def tlane_without_tools_claims_nothing():
     assert not os.path.isdir(os.path.join(S, "tclaims")) or not os.listdir(os.path.join(S, "tclaims"))                      # nothing claimed, so no failed test
     assert "gametest" in open(os.path.join(S, "alerts", "tests-tools-nixtop")).read()
 
+@case
+def old_converter_takes_no_job():
+    """S/required.tsv: a lane whose installed files lack a required fix claims nothing and goes on by itself after the install"""
+    import signal
+    S = S_(); base = tempfile.mkdtemp(); bd = tempfile.mkdtemp(); conf = os.path.join(base, "lanes.conf")
+    put(conf, "#h\nlt5\tnode3\tlocal\t8\t%s\tlocal\t1\t/\t0\t-\t-\n" % base); put(os.path.join(base, "work-mapport", "nav_editor_build.py"), "old\n")
+    Q(S, "add", "3", "full", "FR-W", "node3", "1", "t"); put(os.path.join(S, "required.tsv"), "nav_editor_build.py\t2 * specs()\n")
+    env = dict(os.environ, AUTO_S=S, AUTO_LANES_CONF=conf, AUTO_FREE_GB="50", AUTO_FREE_DISK_GB="500", LANE_SLEEP="1", LANE_BD=bd, LANE_BH="x",
+               LANE_JOB_CMD='mkdir -p "%s/recovered/$MAP/paks"; echo x > "%s/recovered/$MAP/paks/$MAP-Recovered-LinuxNoEditor.pak"' % (bd, bd))
+    p = subprocess.Popen(["bash", os.path.join(HERE, "lane.sh"), "lt5", "run"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        f = os.path.join(S, "alerts", "lane-old-node3")
+        for _ in range(60):
+            if os.path.exists(f): break
+            time.sleep(0.5)
+        assert os.path.exists(f) and rows(S)[0]["state"] == "queued"
+    finally: os.killpg(p.pid, signal.SIGKILL)
+    put(os.path.join(base, "work-mapport", "nav_editor_build.py"), "need = 2 * specs() + 100\n")
+    subprocess.run(["bash", os.path.join(HERE, "lane.sh"), "lt5", "run"], env=env, capture_output=True, timeout=60); assert A.current_paks(S).get("FR-W")
+
 def main():
     bad = 0
     for f in CASES:

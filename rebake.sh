@@ -389,8 +389,9 @@ nav_build() {
   NAV_BUILT=1
   # the saved graph must hold the team door / jump pad / lift links (nav_links_check.py); lost ones come back with a new build, at most twice
   [ -f "$W/nav_links_check.py" ] || return 0
-  NAVL=$(python3 "$W/nav_links_check.py" "$MAPPORT_CONTENT/RecoveredMaps/$MAP.umap" | tail -1); say "  saved map: ${NAVL/NAV-LINKS-CHECK/nav links}"
+  NAVL=$(python3 "$W/nav_links_check.py" "$MAPPORT_CONTENT/RecoveredMaps/$MAP.umap" | tail -1)
   [ -z "$NAVF" ] || NAVL="NAV-LINKS-CHECK FAIL $NAVF"
+  say "  saved map: ${NAVL/NAV-LINKS-CHECK/nav links}"
   case "$NAVL" in "NAV-LINKS-CHECK FAIL"*) NAV_TRY=$(( ${NAV_TRY:-0} + 1 )); if [ $NAV_TRY -le 2 ]; then nav_build "links lost, build $((NAV_TRY+1)) of 3"; fi;; esac
 }
 nav_probe() {

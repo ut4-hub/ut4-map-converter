@@ -17,6 +17,7 @@
 # FINISH_BH / FINISH_BD (batch host and its mapport dir, default pick@192.168.69.3 /mnt/nvme/ut4/mapport),
 # FINISH_ROOT (local mapsrc root, default <base>/mapsrc-out), FINISH_MAPSRC (remote only: the map's mapsrc dir ON THE
 # BATCH HOST, default <FINISH_BD>/mapsrc-out/<Map>).  Any MAPPORT_* variable set by the caller reaches the legs.
+# REPAIR_ONLY=nav (with RECONVERT_MODE=repair): only the path graph is built again, then closure, cook, pak (about 10 minutes).
 # REPAIR_BPACTORS=1 / REPAIR_BPLIGHTS=1 (with RECONVERT_MODE=repair, both off by default): see rebake.sh steps bpactors, bplights.
 # RECONVERT_MODE=repair: NO convert and NO bake.  The existing converted and lit level (this host's Content tree) gets its
 # kill height (auto_killz.py), loses old HolePatch boxes (then the floor QA runs again) and gets volume bodies (rebake.sh step "volumes"), then nav, checks, closure, cook, pak and the
@@ -81,6 +82,17 @@ repair() {          # RECONVERT_MODE=repair, see the head
   if [ "${REPAIR_ANY_LEVEL:-0}" != 1 ]; then for f in $M.umap ${M}_BuiltData.uasset; do
     cmp -s "$ho/$f" "$(dirname "$u")/$f" || { echo "REPAIR FAILED: $f on this host is not the handed-off one ($ho): nothing changed"; return 25; }
   done; fi
+  # REPAIR_ONLY=nav: nothing but a new path graph (then closure, cook, pak): the level is otherwise the published one.  The verdict lines of the checks that
+  # do not run here are carried over from the previous build's status, so an open warning stays open.
+  if [ "${REPAIR_ONLY:-}" = nav ]; then
+    MAPPORT_REBAKE_NAV=1 MAPPORT_ALLOW_NOBAKE=1 MAPPORT_REBAKE_STEPS=nav,closure,cook,pak bash "$w/rebake.sh" "$M" Linux || return 23
+    h1=$(python3 "$w/builtdata_same.py" "$BK/${M}_BuiltData.uasset" "$bd") || { echo "REPAIR FAILED: the built lighting changed: $h1"; return 24; }
+    grep -a "saved map: nav links" "$ST" | tail -1 | grep -q "nav links \(OK\|INFO\)" || { echo "REPAIR FAILED: the new graph is not complete: $(grep -a 'nav links' "$ST" | tail -1)"; return 28; }
+    { echo "=== navigation repair only"; echo "  LIGHTING KEPT OK"; echo "  $h1"
+      [ ! -s "$BK/${M}_rebake.status" ] || grep -aE "^ *[A-Z0-9-]+-CHECK |^ *(PREP|BAKE|LIGHT|ACTOR|T3D-IMPORT|OVERRIDE)[A-Z-]* FAIL" "$BK/${M}_rebake.status" | grep -v "stale built data\|NAV-" | while IFS= read -r l; do
+        k=$(printf '%s' "$l" | grep -aoE "[A-Z0-9-]+-CHECK" | head -1); [ -n "$k" ] && grep -aq "$k" "$ST" && continue; printf '%s\n' "$l"; done; } > "$w/${M}_navcarry.txt"; cat "$w/${M}_navcarry.txt" >> "$ST"
+    return 0
+  fi
   rm -f "$w/${M}_killz.txt"
   local pn="$w/${M}_patchnf.txt" hr="$w/${M}_holepatch_rm.txt" cq="$w/${M}_cqa.txt"
   local W=$w
