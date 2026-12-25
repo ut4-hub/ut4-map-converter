@@ -471,6 +471,37 @@ there are alerts; the current alert lines),
   went into commit 4701605 and was installed without the module; module installed 02:21Z, map requeued); FR-D-Day-v3's
   faithful leg 02:18Z hit the same (its owner must rerun it); node3's `faithful_restore.py` was the older version for ~1 min
   around 02:21Z and syntax-broken on both hosts 02:32:11-19Z (no leg log shows it).
+  **SUCCESSOR STATE (agent worktree `ut4-mc-wt/bv`, branch `agent/bv`; updated 02:58Z 12-25; supersedes "Proposed fix" and
+  "Remaining steps" above where they differ).** Unproven legs run from node3 `work-mapport/takeover/bv2/` (jobs, `timing.txt`,
+  backups `bv2/backup/<Map>/`); node2 client tests in `/mnt/nvme/ut4/mapport/verify59/bv2/` (`drop.sh <run> <Map> <pak>`,
+  `results.txt`, `out_<run>.detail`). The queue lines `job_chill2.sh` / `job_canyon2.sh` were REPLACED (old-head legs;
+  saved in `bv2/rerun.queue.replaced`); do not run them.
+  *Defect 2 (first actor), root cause confirmed in source and data:* `ULevelFactory::FactoryCreateText` (EditorFactories.cpp
+  ~839): after an unnamed `Begin Map` it reads the first `Name=` (first actor's), renames the map package to it and skips
+  `5 + len(name)` characters: the first `Begin Actor` line is cut exactly when that name has >= 18 characters. Census
+  `tools/batch59/t3d_lost_census.py <work dir>` (shortfall from the `imported: actors a -> b` line + T3D names against the
+  record): node3 30 of 45 status files with shortfall 1 (2 for FR-AlphainSpain), node2 13 of 21; every kept first actor has
+  <= 17 characters (LightSource, DirectionalLight2, AmbientSound2_8). Variant A (map named with the package's own name, run
+  02:44Z on FR-CaveAssault): sun back (`T3D-IMPORT OK written=46 missing=0`, record 293 -> 294) BUT `imported: ... (save=False)`
+  = the save right after the import fails on the same-name path (cause not identified; the log has no Log-level lines):
+  REJECTED. Variant B (fixed name `MapportFaithfulT3D`, i.e. the old rename + save-as path) is in the worktree's
+  `faithful_restore.py` with two status lines: `T3D-IMPORT OK|FAIL written=N missing=K saved_and_reloaded=True|False[: names]`
+  and `ACTOR-CHECK OK|INFO|FAIL source=N true_class=N stand_in=N by_rule=N missing=K lost_in_import=K[: names]`. Proof run of B
+  = `bv2/job_cave.sh` second run (output `job_cave_v2.out`, started 02:55Z): expect `save=True`, `T3D-IMPORT OK`, then the
+  check verdict; before the fix the record said `dark max/mean=0.53/0.27` (WARN).
+  *Defect 1 (bodiless volumes), root cause confirmed in source:* the T3D object import prepares brushes but excludes volumes
+  (EditorObject.cpp ~903: `IsChildOf<ABrush>() && !IsChildOf<AVolume>()` before `FBSPOps::csgPrepMovingBrush`), so an
+  imported volume has polygons but no BSP nodes and no body. `REBUILDVOLUMES` only calls `BuildSimpleBrushCollision`, and
+  `UBodySetup::CreateFromModel` needs `Nodes > 0`: by source it leaves an EMPTY body setup (and `getall ... BrushBodySetup`
+  would then no longer say None although nothing blocks: only a drop test or an overlap probe counts). `MAP REBUILD`
+  (csgRebuild) runs `csgPrepMovingBrush` on every non-static brush; `AVolume::IsStaticBrush()` is false, so it covers ALL
+  volume classes (pain, water, kill, game, post-process, audio...). New `rebuild_volumes.py` measures: overlap probe under
+  sampled top faces (`bv_tops.py`, pure Python: flat tops of pawn-blocking volumes from the dump) before / after
+  REBUILDVOLUMES / after MAP REBUILD / after save + reload; `VOLUME-BODIES OK|FAIL ...`. First run on FR-CanyonWIP4 02:55Z:
+  the probe call had a bug (all -1), so BOTH commands ran and the map was saved (no crash, 23 s); its umap now carries
+  whatever they built; a read-only `probe` run is queued (`job_canyon3.sh probe`). FR-CanyonWIP4's pak is still the old one.
+  *Client check:* `batch59_bvdrop.sh` (one line `BV-DROP OK|FAIL|UNKNOWN samples=n held=a fell=b unknown=c`), being validated
+  on the published FR-Ceres pak (must FAIL) and FR-Ashes01 pak (must be OK); wiring into `batch59_check.sh` not done yet.
 - **Existence checks, relocation save gap, override guard (02:10Z; work in progress, state for whoever continues).**
   **Rule: never call `does_asset_exist` in a leg; use `ue.asset_exists(path)`** (`ue_compat.py`). Probe on both hosts
   (`takeover/realparent/probe3.txt`; node2 `work-mapport/realparent/probe3.txt`): for an on-disk asset under `/Game/maps/...`
