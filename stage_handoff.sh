@@ -21,6 +21,12 @@ grep -v "^/Game/RecoveredMaps/\|^/Game/RestrictedAssets/\|^/Engine/\|^/Game/Epic
 done
 [ -f "$H/Content/RecoveredMaps/$MAP.umap" ] || { echo "FATAL: $MAP.umap not staged"; exit 3; }
 NETVER=$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); print(v.get("CompatibleChangelist") or v.get("Changelist"))' "$MAPPORT_UE/Engine/Build/Build.version")
+# The pak stem every platform must use, machine-readable (PAKSTEM, one line): "<Map>" for a map built from the author's
+# own source, "<Map>-Recovered" for a reconstruction.  It is the stem of this host's Linux pak (rebake.sh:
+# MAPPORT_PAK_PLAIN), so Windows / Mac name the map as Linux does: <stem>-<Plat>NoEditor.pak, <stem>-version.txt.
+STEM="$MAP-Recovered"; [ "${MAPPORT_PAK_PLAIN:-0}" = 1 ] && STEM="$MAP"
+L=$(ls "$MAPPORT_RECOVERED/$MAP/paks/" 2>/dev/null | grep -E -- '-LinuxNoEditor\.pak$' | head -1); [ -n "$L" ] && STEM="${L%-LinuxNoEditor.pak}"
+printf '%s\n' "$STEM" > "$H/PAKSTEM"
 cat > "$H/README.txt" <<EOF
 $MAP - uncooked UE $MAPPORT_UE_VERSION map, staged $(date -u +%FT%TZ)
 Content/ here == <project>/Content/ (copy or mount RecoveredMaps/; do not write into a shared Content tree).
@@ -34,8 +40,8 @@ Cook (same flags as the Linux reference cook; set -TargetPlatform=Windows or Mac
     -DDC=(ProjectPak,EnginePak,ZenLocal,ZenShared,Shared,Cloud) -SharedDataCachePath=<shared ddc>
 Pak: every package of closure.txt that the target client's base pak does not ship (see the converter's
   mac_make_paklist.py / closure_from_cooked.py), mounted at ../../../<cooked-relative path>, plus
-  ../../../UnrealTournament/$MAP-Recovered-version.txt holding "$NETVER\\r\\n".
-Name: $MAP-Recovered-<Windows|Mac>NoEditor.pak   (the name must contain a dash)
+  ../../../UnrealTournament/$STEM-version.txt holding "$NETVER\\r\\n".
+Name: $STEM-<Windows|Mac>NoEditor.pak   (stem = the PAKSTEM file beside this README; same on every platform)
 Record the sha256 of the base-pak file list used; the publisher refuses paks built against another list.
 EOF
 ( cd "$H" && find Content closure.txt -type f | sort | xargs sha256sum > SHA256SUMS )
