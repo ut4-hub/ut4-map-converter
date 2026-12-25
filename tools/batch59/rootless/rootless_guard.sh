@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# rootless_guard.sh <base dir>      health guard of a rootless worker; start it BEFORE a build:
+#   (setsid nohup bash rootless_guard.sh <base> >> <base>/state/guard.out 2>&1 < /dev/null &)
+# Every 5 s it reads memory available, memory PSI "full" avg10 and the hottest CPU sensor (from /proc and /sys, and
+# from the newest line of the external health log when RL_HEALTH_GLOB is set).  On memavail < RL_GUARD_MIN_AVAIL_MB,
+# PSI full > RL_GUARD_MAX_PSI_FULL %, temperature > RL_GUARD_MAX_TEMP_C, or that log silent > RL_HEALTH_SILENT_S, it
+#   1. writes <base>/GUARD_TRIPPED (reason, time, the log's last 30 lines): preflight then refuses further builds,
+#   2. ends the build driver (process group in state/build.pgid, written by rootless_run_map.sh),
+#   3. stops this worker's containers by exact name (names ending -w<RL_WORKER_ID> or starting <RL_PREFIX>-),
+# and exits.  It touches nothing else.  Stop it: touch <base>/GUARD_STOP (or kill the pid in state/guard.pid).
+set -u
+RL_BASE="${1:?base dir}"; . "$(dirname "$(readlink -f "$0")")/rootless_lib.sh"
+mkdir -p "$RL_STATE"; echo $$ > "$RL_STATE/guard.pid"; rm -f "$RL_BASE/GUARD_STOP"
+MINA="${RL_GUARD_MIN_AVAIL_MB:-2000}"; MAXP="${RL_GUARD_MAX_PSI_FULL:-5}"; MAXT="${RL_GUARD_MAX_TEMP_C:-95}"; SIL="${RL_HEALTH_SILENT_S:-60}"
+hlog() { [ -n "${RL_HEALTH_GLOB:-}" ] && ls -t $RL_HEALTH_GLOB 2>/dev/null | head -1; }
+temp() {  # hottest of k10temp / coretemp / zenpower, whole degrees
+  local h n t m=0
+  for h in /sys/class/hwmon/hwmon*; do n=$(cat "$h/name" 2>/dev/null); case "$n" in k10temp|coretemp|zenpower|cpu_thermal)
+    for t in "$h"/temp*_input; do t=$(cat "$t" 2>/dev/null || echo 0); [ "$t" -gt "$m" ] && m=$t; done;; esac; done
+  echo $((m/1000))
+}
+trip() {
+  local why="$1" f n i
+  { echo "GUARD TRIPPED $(rl_now): $why"; echo "thresholds: memavail<${MINA}M psi_full>${MAXP}% temp>${MAXT}C silent>${SIL}s"
+    f=$(hlog); [ -n "$f" ] && { echo "--- last 30 lines of $f"; tail -30 "$f"; }
+    echo "--- last guard samples"; tail -12 "$RL_STATE/guard.samples" 2>/dev/null; } > "$RL_BASE/GUARD_TRIPPED"
+  if [ -s "$RL_STATE/build.pgid" ]; then n=$(cat "$RL_STATE/build.pgid"); kill -TERM -- "-$n" 2>/dev/null && echo "ended build process group $n" >> "$RL_BASE/GUARD_TRIPPED"; fi
+  for i in 1 2 3 4 5 6; do          # a leg may be starting its container right now: look again for 30 s
+    for n in $(rl_containers); do docker stop -t 5 "$n" >/dev/null 2>&1 && echo "stopped container $n $(rl_now)" >> "$RL_BASE/GUARD_TRIPPED"; done
+    sleep 5
+  done
+  echo "guard: tripped ($why)"; rm -f "$RL_STATE/guard.pid"; exit 3
+}
+echo "guard: started $(rl_now) pid $$ thresholds memavail<${MINA}M psi_full>${MAXP}% temp>${MAXT}C health=${RL_HEALTH_GLOB:-none}"
+while :; do
+  [ -f "$RL_BASE/GUARD_STOP" ] && { echo "guard: stop file, exiting $(rl_now)"; rm -f "$RL_STATE/guard.pid"; exit 0; }
+  ma=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo); psi=$(awk '/^full/{sub("avg10=","",$2); print $2}' /proc/pressure/memory 2>/dev/null); psi=${psi:-0}; tc=$(temp)
+  why=""
+  f=$(hlog)
+  if [ -n "$f" ]; then
+    age=$(( $(date +%s) - $(stat -c %Y "$f") )); [ "$age" -gt "$SIL" ] && why="health log $f silent for ${age}s"
+    l=$(tail -1 "$f"); hm=$(echo "$l" | sed -n 's/.*memavail=\([0-9]*\)M.*/\1/p'); hp=$(echo "$l" | sed -n 's/.*psi_mem_full=avg10=\([0-9.]*\).*/\1/p'); ht=$(echo "$l" | sed -n 's/.* cpu=\([0-9]*\)C.*/\1/p')
+    [ -n "$hm" ] && [ "$hm" -lt "$ma" ] && ma=$hm; [ -n "$ht" ] && [ "$ht" -gt "$tc" ] && tc=$ht
+    [ -n "$hp" ] && awk -v a="$hp" -v b="$psi" 'BEGIN{exit !(a>b)}' && psi=$hp
+  fi
+  echo "$(rl_now) memavail=${ma}M psi_full=$psi temp=${tc}C" >> "$RL_STATE/guard.samples"
+  [ "$ma" -lt "$MINA" ] && why="memavail ${ma}M < ${MINA}M"
+  awk -v a="$psi" -v b="$MAXP" 'BEGIN{exit !(a>b)}' && why="memory PSI full avg10 $psi% > $MAXP%"
+  [ "$tc" -gt "$MAXT" ] && why="CPU temperature ${tc}C > ${MAXT}C"
+  [ -n "$why" ] && trip "$why"
+  sleep 5
+done

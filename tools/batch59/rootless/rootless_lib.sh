@@ -10,7 +10,7 @@ eval "$_pre"; unset _pre
 : "${RL_PREFIX:?}" "${RL_WORKER_ID:?}" "${RL_IMAGE:?}"
 RL_S="$RL_BASE/ue59-scratch"          # local copies of the engine dirs the editor writes
 RL_STATE="$RL_BASE/state"             # before/after lists, created-object lists, pids
-RL_VOL_UE="$RL_PREFIX-ue59"; RL_VOL_CONTENT="$RL_PREFIX-content"; RL_VOL_DDC="$RL_PREFIX-ddc"
+RL_VOL_UE="$RL_PREFIX-ue59"; RL_VOL_CONTENT="$RL_PREFIX-content"
 # rl_limits: the docker limits every helper container of ours runs under
 rl_limits() { echo "--memory ${RL_MEM:-12g} --memory-swap ${RL_MEM:-12g} --cpus ${RL_CPUS:-8} --cpu-shares ${RL_CPU_SHARES:-256} --oom-score-adj 1000"; }
 # rl_containers: names of this worker's running containers (exact names; suffix -w<id> or prefix <prefix>-)
