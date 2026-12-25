@@ -140,8 +140,22 @@ existing = {a.get_actor_label() for a in eas.get_all_level_actors()}
 
 spawned, skipped = {}, {}
 adopted = []      # actors created although their construction script raised (see SPAWN-ADOPT)
+# MAPPORT_GAMEPLAY_ONLY="Generic_Lift,..." = REPAIR of an already built map: only source actors whose class name contains
+# one of the names are handled, and an actor of the class that an earlier run left at the source position without the
+# RESTORED_ label (the unconfigured orphan of a construction-script error) is adopted and configured instead of a second
+# one being spawned on top of it.  The level summary is left alone.  Unset = the normal leg.
+ONLY = [x for x in os.environ.get("MAPPORT_GAMEPLAY_ONLY", "").split(",") if x.strip()]
+def _orphan_at(cls, loc):
+    for x in eas.get_all_level_actors():
+        if x.get_class() == cls and not x.get_actor_label().startswith("RESTORED_"):
+            l = x.get_actor_location()
+            if abs(l.x - loc.x) + abs(l.y - loc.y) + abs(l.z - loc.z) <= 1.5:
+                return x
+    return None
 for e in exports:
     if e.get("Type") != "UObject" or e.get("Outer") != "PersistentLevel":
+        continue
+    if ONLY and not any(o in (e.get("ClassPath") or "").rsplit(".", 1)[-1] for o in ONLY):
         continue
     name = e.get("Name", "")
     label = "RESTORED_" + name
@@ -189,8 +203,13 @@ for e in exports:
     loc = vec(rp.get("RelativeLocation"))
     rot = rotator(rp.get("RelativeRotation"))
     _before = set(x.get_path_name() for x in eas.get_all_level_actors())
+    _old = _orphan_at(cls, loc) if ONLY else None
     try:
-        a = eas.spawn_actor_from_class(cls, loc, rot)
+        if _old is not None:
+            a = _old; adopted.append(a)
+            m("SPAWN-ADOPT %s (%s): actor %s [%s] of an earlier run found at the source position; kept and configured" % (name, b, a.get_name(), a.get_actor_label()))
+        else:
+            a = eas.spawn_actor_from_class(cls, loc, rot)
     except Exception as ex:
         # A Blueprint whose construction script reads a not-yet-set instance property raises here although the actor
         # WAS created (Generic_Lift: "Accessed None trying to read property Mesh" in GetStops).  Before, such an actor
@@ -286,7 +305,7 @@ m("SPAWNED by class: %s" % json.dumps(spawned))
 m("SKIPPED (no class): %s" % json.dumps(skipped))
 
 # --- UTLevelSummary: restore title/author/optimal players (bot auto-fill) ---
-summary_dump = next((e for e in exports if e.get("Type") == "UTLevelSummary"), None)
+summary_dump = None if ONLY else next((e for e in exports if e.get("Type") == "UTLevelSummary"), None)
 if summary_dump:
     sp = summary_dump.get("Properties", {}) or {}
     obj = unreal.load_object(None, PKG + ".LevelSummary")
@@ -344,7 +363,7 @@ if summary_dump:
             except Exception:
                 pass
         m("LevelSummary restored: title=%r optimal_team=%s" % (sp.get("Title"), sp.get("OptimalTeamPlayerCount")))
-else:
+elif not ONLY:
     m("no UTLevelSummary in dump")
 
 ok = ue.save_map(world, PKG)
