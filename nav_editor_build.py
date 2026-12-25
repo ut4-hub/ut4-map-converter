@@ -19,6 +19,26 @@ T0 = time.time()
 
 world = ue.load_map(PKG)
 m("map loaded %s" % PKG)
+# AUTRecastNavMesh::BuildNodeNetwork creates the team door / jump pad / lift links first and keeps only WEAK pointers to them until the long
+# jump pass is over (AllReachSpecs is filled afterwards).  A garbage collection during that pass deletes them all: about half of all paks had
+# none (2026-12-25), so bots never took a door, pad or lift there.  No timed collection while the graph is built.  MAPPORT_NAV_GC=1: old way.
+if os.environ.get("MAPPORT_NAV_GC", "0") != "1":
+    for c in ("gc.TimeBetweenPurgingPendingKillObjects 360000", "gc.LowMemory.TimeBetweenPurgingPendingKillObjects 360000"):
+        unreal.SystemLibrary.execute_console_command(world, c)
+
+
+def specs():
+    """Live link objects of this level by class: what the save writes."""
+    n = {}
+    for o in unreal.ObjectIterator():
+        try: c = o.get_class().get_name()
+        except Exception: continue
+        if (c.startswith("UTReachSpec") or c == "UTPathNode") and "/Game/" in o.get_path_name(): n[c] = n.get(c, 0) + 1
+    return n
+
+
+if os.environ.get("MAPPORT_NAV_GC") == "stress":
+    for c in ("gc.TimeBetweenPurgingPendingKillObjects 1", "gc.LowMemory.TimeBetweenPurgingPendingKillObjects 1"): unreal.SystemLibrary.execute_console_command(world, c)
 unreal.SystemLibrary.execute_console_command(world, "RebuildNavigation")
 m("RebuildNavigation issued t=%.0fs" % (time.time() - T0))
 
@@ -27,6 +47,7 @@ def on_tick(dt):
     if state["ticks"] <= 3:
         # UT builds its path nodes inside the first tick after the Recast build: a late first tick = that pass
         m("tick=%d t=%.0fs" % (state["ticks"], time.time() - T0))
+        if os.environ.get("MAPPORT_NAV_NOSAVE") == "1": m("  " + " ".join("%s=%d" % kv for kv in sorted(specs().items())))
     try:
         w = ue.editor_world()
         ns = unreal.NavigationSystemV1.get_navigation_system(w)
@@ -38,9 +59,20 @@ def on_tick(dt):
         if building:
             state["idle"] = 0
             return
+        if state.get("gc") and state["ticks"] > state["gc"] + 5:
+            state["gc"] = 0
+            m("NAV-SPECS after a collection " + " ".join("%s=%d" % kv for kv in sorted(specs().items())))
+            m("done - quitting")
+            unreal.unregister_slate_post_tick_callback(state["cb"])
+            unreal.SystemLibrary.quit_editor()
+            return
         state["idle"] += 1
         if state["idle"] > 90 and not state["saved"]:
             state["saved"] = True
+            m("NAV-SPECS before save " + " ".join("%s=%d" % kv for kv in sorted(specs().items())))
+            if os.environ.get("MAPPORT_NAV_NOSAVE") == "1":            # diagnosis: count, collect garbage, count again; nothing is saved
+                unreal.SystemLibrary.collect_garbage(); state["gc"] = state["ticks"]
+                return
             ok = ue.save_map(w, PKG)
             m("save_map ok=%s at tick=%d t=%.0fs" % (ok, state["ticks"], time.time() - T0))
             # report nav actors

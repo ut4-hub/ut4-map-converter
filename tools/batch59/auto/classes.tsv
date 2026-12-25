@@ -4,9 +4,9 @@ weak	phase3	none	WEAK	passed with a weak result: phase 3 carries the mark
 door	phase3	none	DOOR	door problem seen: phase 3 carries the mark
 crash-soundwave	trouble	none	waits for server	server bug, a rebuild does not help
 crash-other	trouble	full		
-no-route	trouble	full		bots found no route
-never-held	trouble	full		the flag was never held
-no-capture	trouble	full		no capture in the match
+no-route	trouble	repair		bots found no route
+never-held	trouble	repair		the flag was never held
+no-capture	trouble	repair		no capture in the match
 falls	trouble	repair		players fall through the floor: collision/volumes/kill height
 notjudged	trouble	none		the match gave no verdict (test side)
 nav-links	trouble	repair		navigation links missing: nav rebuild

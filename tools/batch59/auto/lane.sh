@@ -14,7 +14,7 @@ IFS=$'\t' read -r _ HOSTN KIND WID BASE BQ MINMEM DISKP MINDISK FMEM EXTRA < <(g
 [ -n "${HOSTN:-}" ] || { echo "lane.sh: no lane '$LANE' in $CONF" >&2; exit 2; }
 [ "${FMEM:--}" = - ] && FMEM=""; [ "${EXTRA:--}" = - ] && EXTRA=""      # "-" = empty (tab is read as one separator)
 S="${AUTO_S:-/mnt/nvme/ut4/mapport/work-mapport/batch59/auto}"
-BQ_REMOTE="${BQ_REMOTE:-/mnt/nvme/ut4/mapport/ut4-map-converter/tools/batch59/auto/bq.py}"
+BQ_REMOTE="${BQ_REMOTE:-/mnt/nvme/ut4/mapport/work-mapport/auto/bq.py}"
 BH="${LANE_BH:-pick@192.168.69.3}"; BD="${LANE_BD:-/mnt/nvme/ut4/mapport}"           # the batch host and its mapport dir (claims, recovered, logs)
 LD="$BASE/work-mapport/batch59/auto-lanes"; mkdir -p "$LD/jobs" 2>/dev/null || { LD="${TMPDIR:-/tmp}/auto-lanes-$LANE"; mkdir -p "$LD/jobs"; }
 LOG="$LD/$LANE.log"; PIDF="$LD/$LANE.pid"; STOPF="$LD/$LANE.stop"
@@ -77,7 +77,8 @@ while :; do
       "$(extra PUSH_JOB)" "$MAP" "$TYPE" "$WID" ) >> "$JOUT" 2>&1; JRC=$?
   else
     ( cd "$BASE" || exit 2
-      export FINISH_ID="$WID" MAPPORT_REBAKE_NAV=1 HANDOFF_DIR="${HANDOFF_DIR:-$BASE/handoff}"
+      export FINISH_ID="$WID" MAPPORT_REBAKE_NAV=1
+      [ "$KIND" = rootless ] && export HANDOFF_DIR="${HANDOFF_DIR:-$BASE/handoff}"      # the other hosts use the shared hand-off folder (reconvert_map.sh default)
       [ -n "$FMEM" ] && export FINISH_MEM="$FMEM"
       [ "$KIND" = rootless ] && export MAPPORT_DATA="$BASE"
       for kv in $(printf '%s' "$ENVS" | tr ';' ' '); do [ "$kv" = - ] || export "$kv"; done
@@ -87,7 +88,8 @@ while :; do
   fi
   kill "$HBP" 2>/dev/null; wait "$HBP" 2>/dev/null
   PAK="$BD/recovered/$MAP/paks/$MAP-Recovered-LinuxNoEditor.pak"
-  COMMIT=$(git -C "$BASE/ut4-map-converter" rev-parse --short HEAD 2>/dev/null || echo -)
+  # the converter version = the newest installed leg commit (install.log); the clone's checkout is old by design
+  COMMIT=$(tail -n 1 "$BASE/work-mapport/install.log" 2>/dev/null | cut -f2); COMMIT="${COMMIT:--}"
   LOGF="$BD/work-mapport/batch59/logs/$MAP.log"; [ "$KIND" = local ] || true
   res=$(bq done "$MAP" "$JRC" --lane "$LANE" --pak "$PAK" --commit "$COMMIT" --log "$LOGF" --secs "$(( $(date +%s)-T0 ))"); drc=$?
   say "END $MAP rc=$JRC done_rc=$drc: $res"

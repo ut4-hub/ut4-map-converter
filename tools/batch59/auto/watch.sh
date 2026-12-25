@@ -16,7 +16,7 @@ CONF="${AUTO_LANES_CONF:-$HERE/lanes.conf}"
 S="${AUTO_S:-/mnt/nvme/ut4/mapport/work-mapport/batch59/auto}"
 BASE="${WATCH_BASE:-$(grep -v '^#' "$CONF" | awk -F'\t' -v h="$HOSTN" '$2==h{print $5; exit}')}"
 BQ="${WATCH_BQ:-$(grep -v '^#' "$CONF" | awk -F'\t' -v h="$HOSTN" '$2==h{print $6; exit}')}"
-BQ_REMOTE="${BQ_REMOTE:-/mnt/nvme/ut4/mapport/ut4-map-converter/tools/batch59/auto/bq.py}"
+BQ_REMOTE="${BQ_REMOTE:-/mnt/nvme/ut4/mapport/work-mapport/auto/bq.py}"
 LD="$BASE/work-mapport/batch59/auto-lanes"; mkdir -p "$LD"; LOG="$LD/watch.log"
 say() { echo "$(date -u +%FT%TZ) watch $HOSTN $*" >> "$LOG"; }
 if command -v flock >/dev/null 2>&1; then exec 8> "$LD/watch.lock"; flock -n 8 || { echo "watch for $HOSTN runs already"; exit 0; }
