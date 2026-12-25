@@ -170,6 +170,7 @@ if has prep; then
   fi
   MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ed "$W/rebake_prep.py" "$W/${MAP}_rebakeprep.log"
   grep -q "^done" "$W/${MAP}_rebakeprep.txt" || { say "FATAL: rebake_prep failed"; exit 5; }
+  grep "^LIGHT-CHECK" "$W/${MAP}_rebakeprep.txt" | tail -1 | cut -c1-240 | sed 's/^/  /' | tee -a "$ST"
   say "  $(grep -E 'lightmap UVs|LightmassImportanceVolume' $W/${MAP}_rebakeprep.txt | tr '\n' ' ')"
   # zero-normal meshes still in use after prep (users a Blueprint rebuilds on load): the map's own mesh asset is
   # replaced in place by a copy of its _N clone; that leg repeats the check, and its verdict is the one shown
@@ -216,12 +217,20 @@ if has bake; then
   BAKE_NET="${MAPPORT_BAKE_NET:-bridge}"
   # Lightmass uses every core: with several workers on the host, bakes take turns (MAPPORT_BAKE_LOCK)
   if [ -n "${MAPPORT_BAKE_LOCK:-}" ]; then exec 9>"$MAPPORT_BAKE_LOCK"; flock 9; t0=$(date +%s); fi
+  # A Lightmass that crashes or stops working does not end the editor: it waits for ever and keeps the host's bake lock
+  # (MeltDown family, 2026-12-25).  bake_watchdog.sh stops THIS bake's container by its exact name when that happens.
+  BAKE_CT="ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}${MAPPORT_WORKER_ID:+-w$MAPPORT_WORKER_ID}"; rm -f "$W/${MAP}_bakestall.txt"; WD=""
+  if [ -f "$W/bake_watchdog.sh" ]; then
+    bash "$W/bake_watchdog.sh" "$BAKE_CT" "$W/${MAP}_lightmass.log" "$W/${MAP}_bakestall.txt" $$ 9>&- >/dev/null 2>&1 & WD=$!
+  fi
   MAPPORT_DOCKER_NET="$BAKE_NET" MAPPORT_DOCKER_ARGS="$GPU_ARGS --dns 127.0.0.1" mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" \
     ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
     -run=ResavePackages -buildlighting -buildreflectioncaptures -AllowCommandletRendering -RenderOffscreen \
     -Quality="$QUALITY" -MAP="$MAP" -Messaging -UDPMESSAGING_TRANSPORT_UNICAST=127.0.0.1:16665 \
     -unattended -onethread -stdout -NoLogTimes -filemapcachesize=0 $RHI_ARGS $MAPPORT_DDC_ARGS $MAPPORT_COLLISION_ARGS > "$W/${MAP}_lightmass.log" 2>&1
   rc=$?; [ -n "${MAPPORT_BAKE_LOCK:-}" ] && { flock -u 9; exec 9>&-; }
+  [ -n "$WD" ] && { kill "$WD" 2>/dev/null; wait "$WD" 2>/dev/null; }
+  [ -s "$W/${MAP}_bakestall.txt" ] && say "  BAKE-CHECK FAIL bake stopped by the watchdog: $(head -1 "$W/${MAP}_bakestall.txt")"
   : 
   lm=$(grep -aE "Lightmass on .*total" "$W/${MAP}_lightmass.log" | tail -1 | cut -c1-200)
   # A map that already had built data elsewhere (an upgraded source map whose
