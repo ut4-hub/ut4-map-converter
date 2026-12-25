@@ -66,6 +66,40 @@ class Gz(unittest.TestCase):
         r = subprocess.run(py + ["restore", O, tar, w], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr); self.assertTrue(os.path.exists(os.path.join(w, "DM-Tiny-actors.json")))
 
+class CheckActors(unittest.TestCase):
+    """tools/utcc/check_actors.py: all three buckets, heavy actors included; a lost actor is found"""
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="utcc_test_"); self.X = os.path.join(self.d, "extract", "DM-Tiny"); os.makedirs(self.X)
+        json.dump(tiny_dump(), open(os.path.join(self.X, "actors.json"), "w")); self.out = os.path.join(self.d, "out")
+        r = subprocess.run([sys.executable, os.path.join(REPO, "mapsrc.py"), "export", self.X, self.out, "--gametype", "Deathmatch"], capture_output=True, text=True)
+        if r.returncode != 0: self.skipTest("tiny dump is not exportable: " + (r.stderr or r.stdout)[-200:])
+        self.O = os.path.join(self.out, "DM-Tiny"); self.aj = os.path.join(self.X, "actors.json")
+    def tearDown(self): shutil.rmtree(self.d, ignore_errors=True)
+    def _heavy(self):
+        """what mapsrc does to a level actor over HEAVY_BYTES: it leaves map.json for bundle/level/bsp.json.gz"""
+        mp = os.path.join(self.O, "mapsrc", "map.json"); m = json.load(open(mp)); a = next(o for o in m["actors"] if o["class"].endswith("PointLight"))
+        m["actors"].remove(a); json.dump(m, open(mp, "w"))
+        bp = os.path.join(self.O, "bundle", "level", "bsp.json.gz"); b = json.loads(gzip.open(bp).read().decode()); b["objects"].append(a)
+        with gzip.GzipFile(bp, "wb", mtime=0) as f: f.write(json.dumps(b).encode())
+        return a
+    def test_ok_and_heavy_actor_in_bsp_bucket(self):
+        import check_actors
+        p, info = check_actors.check(self.aj, self.O); self.assertEqual(p, [], p); n = info["objects"]; sha = info["idsha"]
+        self._heavy()
+        p, info = check_actors.check(self.aj, self.O); self.assertEqual(p, [], p)          # moved, not lost
+        self.assertEqual((info["objects"], info["idsha"]), (n, sha))                        # the three-bucket id list is the same
+        self.assertNotIn("PointLight_1", [o["id"] for o in json.load(open(os.path.join(self.O, "mapsrc", "map.json")))["actors"]])
+    def test_lost_actor_and_tarball_only(self):
+        import check_actors
+        mp = os.path.join(self.O, "mapsrc", "map.json"); m = json.load(open(mp)); m["actors"] = [o for o in m["actors"] if not o["class"].endswith("PlayerStart")]
+        json.dump(m, open(mp, "w")); p, _ = check_actors.check(self.aj, self.O)
+        self.assertTrue(any("PlayerStart" in x for x in p), p); self.assertTrue(any("objects in the three buckets" in x for x in p), p)
+        shutil.rmtree(os.path.join(self.O, "bundle"))                                      # tarball only (no bundle/ dir): same answer
+        p2, _ = check_actors.check(self.aj, self.O); self.assertEqual(p, p2)
+        # the dumper itself dropped an actor: the export agrees with actors.json, the dumper's own count does not
+        open(os.path.join(self.X, "extract.log"), "w").write("Exports: %d\n" % (len(tiny_dump()) + 1))
+        self.assertEqual(subprocess.run([sys.executable, os.path.join(HERE, "check_actors.py"), self.X, self.O], capture_output=True).returncode, 1)
+
 class Gametype(unittest.TestCase):
     def test_table(self):
         c = gametypes.canonical

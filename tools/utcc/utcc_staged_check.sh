@@ -9,10 +9,13 @@
 set -uo pipefail
 SRC="${UTCC_SRC:-pick@192.168.69.1}"; SRCDIR="${UTCC_SRCDIR:-/mnt/nvme/ut4/mapport/mapsrc-out}"
 DST="${UTCC_DST:-pick@192.168.69.3}"; DSTBASE="${UTCC_DSTBASE:-/mnt/nvme/ut4/mapport}"; RM=0; [ "${1:-}" = --remove ] && RM=1
-sig='cat "$m/mapsrc/map.json" "$m/mapsrc/assets.json" "$m/mapsrc/bundle.json" 2>/dev/null | md5sum | cut -c1-32'
+# the signature covers everything that can differ between two exports of one map: the level (map.json, or its .gz twin), assets.json,
+# bundle.json (holds the bundle tarball's sha256 and size), landscape.json (root transform), and every material file (name + content).
+# (It used to hash map.json + assets.json + bundle.json only: a landscape-only or material-only re-export looked "not stale".)
+sig='{ for f in map.json map.json.gz assets.json bundle.json landscape.json; do cat "$m/mapsrc/$f" 2>/dev/null; done; [ -d "$m/mapsrc/materials" ] && (cd "$m/mapsrc/materials" && find . -type f | sort | xargs -r md5sum); } | md5sum | cut -c1-32'
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-ssh -n "$DST" "cd $DSTBASE/mapsrc-out && for d in */; do m=\${d%/}; [ -f \"\$m/mapsrc/map.json\" ] || continue; printf '%s\t%s\t%s\n' \"\$m\" \"\$($sig)\" \"\$([ -d ../work-mapport/batch59/claims/\"\$m\" ] && echo claimed || echo unclaimed)\"; done" > "$T/dst"
-cut -f1 "$T/dst" | ssh "$SRC" "cd $SRCDIR && while IFS= read -r m; do if [ -f \"\$m/mapsrc/map.json\" ]; then printf '%s\t%s\n' \"\$m\" \"\$($sig)\"; elif ls -d \"\$m\"__utcc* >/dev/null 2>&1; then printf '%s\tRENAMED\n' \"\$m\"; fi; done" > "$T/src"
+ssh -n "$DST" "cd $DSTBASE/mapsrc-out && for d in */; do m=\${d%/}; { [ -f \"\$m/mapsrc/map.json\" ] || [ -f \"\$m/mapsrc/map.json.gz\" ]; } || continue; printf '%s\t%s\t%s\n' \"\$m\" \"\$($sig)\" \"\$([ -d ../work-mapport/batch59/claims/\"\$m\" ] && echo claimed || echo unclaimed)\"; done" > "$T/dst"
+cut -f1 "$T/dst" | ssh "$SRC" "cd $SRCDIR && while IFS= read -r m; do if [ -f \"\$m/mapsrc/map.json\" ] || [ -f \"\$m/mapsrc/map.json.gz\" ]; then printf '%s\t%s\n' \"\$m\" \"\$($sig)\"; elif ls -d \"\$m\"__utcc* >/dev/null 2>&1; then printf '%s\tRENAMED\n' \"\$m\"; fi; done" > "$T/src"
 n=0
 while IFS=$'\t' read -r m s; do
   d=$(awk -F'\t' -v m="$m" '$1==m{print $2"\t"$3}' "$T/dst"); ds=${d%%$'\t'*}; cl=${d#*$'\t'}
