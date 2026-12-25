@@ -388,6 +388,24 @@ there are alerts; the current alert lines),
   FR-Canyon_MMT -> source -5000, FR-DormantCoast -8 -> -2497); editor dry run of FR-Ceres queued at the end of node3
   `takeover/rerun2.queue` (`takeover/killz/job_killz_dry.sh`, no save): result in `takeover/killz/FR-Ceres_killz_dry.txt`
   and `timing.txt` (expect `KillZ: -2820.0 -> -5020.0`, `rule=liquid:UTWaterVolume:UTWaterVolume13`, `DRYRUN`).
+- **Audit HARD findings hold a map (03:10Z 2026-12-25, d958045).** `batch59_check.sh` reads `recovered/<Map>/<Map>-selfaudit.json`
+  through `work-mapport/audit_hard.py` (node3) and adds every HARD finding ("unhandled actor class X xN" = source actors no
+  leg builds) as a build finding -> pending. Acceptance per map and finding: `claims/<Map>/accepthard`, lines
+  `<Class>: <reason>` (prefix match on the class). Written so far (coordinator-approved / reviewed from source): Aquarium (dev
+  tools), Crescendo (CameraClient), EternalCave-V5 (ambient sound BP), AlphainSpain (TextRender + empty Actor), citadel and
+  CastleTest03 (Matinees drive cameras only), Canyon_MMT (Matinees swing deco signs). NOT acceptable (gameplay): CanyonWIP4's
+  Matinees (one loops a mine cart, one moves a floor hatch + BoxBrush36_1), City's Matinee (Ball, Pain_ball, Pain_laser,
+  actuator groups), jump pads, team doors, rally activation, shields, health zone, bridges, trebuchet spawn. Ready maps this
+  holds at their next check (not force-flipped; they stay published): Aycombohon 60, Chopse 28, City 19, CastleTest03 5,
+  ChocolateFactory 6, Diofra 2, Ceres 1. The bp-actor agent (worktree `bpactors`) is fixing the cause.
+  Not wired yet: the audit's `collision` FAIL (23 maps) and the static gate suite's HELD (33 of 47: G4 17, G5 16, G8 21, G7 9,
+  G1/G2 on Aycombohon and CYA) - to be calibrated against the client (~3 maps per gate) after the Flag Run scoring test.
+  The check loop was restarted for this (start it only with `batch59check/start_check.sh`); the checker installs with
+  `INSTALL_DEST=/mnt/nvme/ut4/mapport/batch59check tools/batch59/install_legs.sh node2 <commit> batch59_check.sh`.
+- **auto_killz (cbc2d7a, NOT installed; goes in with the merged rebuild after the FR-Ceres dry run queued in node3 slot 2).**
+  Source KillZ wins when authored (coordinator: keep, also where the author's KillZ is above a liquid bottom); otherwise below
+  the lowest liquid/pain volume bottom. 16 built maps affected (list in the killz bullet); a rebake does not run this leg:
+  re-convert, or the leg + closure/cook/pak. Install order: `killz_rule.py auto_killz.py`. Size CTF/DM maps when they come.
 - **PROCESS RULE (02:38Z 2026-12-25, coordinator): one worktree per agent, one install path.** Nobody edits the shared Mac
   checkout `ut4-map-converter/` any more (two failed builds came from one agent's uncommitted hunk going out in another's commit).
   Each agent: `git fetch origin; git worktree add /Users/lucaspick/workspace/ut4-mc-wt/<name> -b agent/<name> origin/fidelity-v4`,
