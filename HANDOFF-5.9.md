@@ -539,6 +539,28 @@ BrokenStreet, Face2 CTF decision).
 - **Drop heights:** the pawn's CENTRE goes to the given z. A point at the floor's own z puts it halfway through the floor and it falls:
   no verdict (Ashes01 c5e-ash at z 1500). Use floor + 110 or more.
 
+- **KILL HEIGHT class (19:20Z).** Old `auto_killz.py` runs set KillZ too high: they ignored the author's value, or (no value in the
+  source) did not see BSP floors. Players standing or crouching on normal floors die. Sweep from data of the published maps, shipped /
+  author, author path nodes below: Diofra -520/-1000 68, Forever-Beta003 130/-500 49, Invictus -545/-750 47, Loh-IV -504/-1500 37,
+  citadel -45/-1000 30 (crouched), CastleRush -420/none 1 (all pulled); Sprint 100/-750 2 and Basilica-v2 -110/-1000 1 (crouched, stay
+  up); Ashes01 355/none: the z 176..220 slope is reachable from data, held again and pulled. Coastal, Fortress-V5: low nodes are in the
+  author's own kill/pain/water volumes. OPEN: City, CanyonWIP4, CTF-Castle, CTF-EyeofRa58, FR-Blackstone, Fort5, DM-EKPlayground,
+  DM-GD57_Korbin, DM-Mik14b, DM-OrbitalDebris have no recorded value; read from the levels on disk (node2 `takeover/killzread/out.txt`).
+  Fix d7379a2: author's KillZ wins; else 120 below the lowest of actors, author path nodes, BSP floors (within 3000 uu) and liquid
+  volumes. Guard `KILLZ-CHECK OK|FAIL` in the leg (author path node below KillZ + crouch height, outside the author's kill volumes).
+  Gate in `ready_record.py`: no ready without it, or a line in `batch59/killz_ok.tsv` (by sha256).
+- **FAST REPAIR: `RECONVERT_MODE=repair`** (`reconvert_map.sh`): on the host with the published LIT level: backup, kill height leg,
+  then volumes, nav, closure, cook, pak, hand-off, check queue; no convert, no bake. FAILS if the lighting data changes:
+  `builtdata_same.py` compares behind the package header (the editor re-saves `_BuiltData` with every level save: ~40 KB header
+  rewritten, payload identical). About 14 min for FR-Loh-IV. Only for maps whose faults are kill height and dead volumes. Check first
+  that the level on the host equals the hand-off (`CollFix/SM_Sheet_500_N` differs only in guids: harmless).
+  Queues: node2 `takeover/repair/list.txt`, node3 `rerun2.queue`. "WAIT (not a pull...)" holds stay until the client check AND the drop.
+  Drops: `verify59-n3/floor3/tools/dropq.sh` (list `dropq.list`, results `dropq.log`; 3 lowest author nodes, standing and crouched).
+- **Dead volumes that kill:** FR-Crescendo (BlockingVolume20 at (-328,1335), author node 180 uu away) and FR-Chopse (BlockingVolume26,
+  x 800..2500 y -26550..-26250, deck over the attackers' start, node 178 uu from the pawn's start): walked through and died; held and
+  pulled. Repeat the same walks after the repair. No case: Coastal, Ceres (normal ground), Diesel, Downtown-v01; CWLv9d data only.
+- FR-CastleRush released: KillZ -720, pawns stand and crouch at its lowest nodes (kz-crush). FR-Nexus_WIP1: node without floor is a lift.
+
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
