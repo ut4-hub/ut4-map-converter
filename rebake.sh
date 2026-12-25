@@ -96,6 +96,14 @@ if ! has lights && [ -f "$FC" ] && { [ ! -f "$W/${MAP}_faithful_lights.txt" ] ||
   grep -a '^T3D-IMPORT\|^ACTOR-CHECK' "$FC" | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"
 fi
 
+# The convert's own QA verdicts (collision QA floor nodes, hole patches, landscape leg) stand in per-leg status files
+# and no rebake repeats those legs: print them into this status too (qa_findings.py; buildwarn_lines.sh adds the same
+# lines to claims/<Map>/buildwarn whether or not they are here, so a FAIL holds the map either way).
+if [ -f "$W/qa_findings.py" ]; then
+  QF="$(python3 "$W/qa_findings.py" "$W" "$MAP" 2>/dev/null | cut -c1-400)"
+  [ -n "$QF" ] && { say "=== convert QA findings (qa_findings.py)"; printf '%s\n' "$QF" | sed 's/^/  /' | tee -a "$ST"; }
+fi
+
 if has lights; then
   say "=== [1/7] restore source lights (faithful_restore, lights on)"
   grep -q '"ClassPath"' "$MAPPORT_JSON" 2>/dev/null || { say "FATAL: $MAPPORT_JSON has no ClassPath (re-run the dump leg with the v4 dumper)"; exit 3; }
