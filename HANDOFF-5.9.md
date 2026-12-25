@@ -356,6 +356,56 @@ there are alerts; the current alert lines),
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
+- **Floor / collision gaps, third agent (worktree `ut4-mc-wt/floor3`, branch `agent/floor3`; opened 11:58Z 2026-12-25; IN PROGRESS - rewritten after each task).**
+  FLOOR3-BEGIN
+  **Host dirs.** node3 `work-mapport/takeover/floor3/` (`stage/` = unproven leg + wrappers, `job_reconv.sh` = floor2's
+  re-convert job with ONE leg replaced, `fc/` = floor_check copy + results, `src/` = offline tools, `stairsize.tsv`,
+  `reconv.log`), node3 client runs `verify59-n3/floor3/` (`tools/gv3.sh`, `digest_f3-*.txt`); node2
+  `work-mapport/takeover/floor3/` (`stairsize.tsv`). Nothing installed.
+  **Task 1, client drops on the published paks (12:00-12:06Z, node3, no overlap).**
+  *FR-CelticCavesV14: PULL* (run f3-cel1, pak md5 3c5c3b1327bd): client `UTWorldSettings.KillZ = 1442.169556`; pawn put at
+  the delivery point (5760,-21814) at z 1470 is Falling at z 1451 four frames later and gone 26 frames later
+  (`NO-UTCharacter`, respawned at a start); at z 1345 gone at the first sample; the grid sample nav2065 (5900,-23180)
+  dies too; at the flag spawner (5212,-1190) it stands, hp 100, z 5390. Source KillZ 600 (dump `UTWorldSettings.KillZ`),
+  two source UTPainVolumes of 5000/s at z 46..2046 / -1154..846 are below/elsewhere. The map cannot be won as built.
+  *FR-CastleRush: KEEP, defect noted* (f3-cr1, pak 4fa8ffdea8d5): client KillZ -420. The 5 flagged nav samples are NOT in
+  lava: the source's two pain volumes (20/s, z -600..-400) lie at y -8990..-7490, the samples at y -2600..5175, and the
+  pawn's volume is DefaultPhysicsVolume throughout. 3 of 5 (nav545, nav731, nav892) stand alive, hp 100, pawn z -420 /
+  -415 / -405 (floor about -530..-515: capsule centre 0-15 uu over the kill plane); 2 of 5 (nav641, nav517) die.
+  Source KillZ = default: nobody dies there in 4.15. 5 of 3882 reachable samples, no start / objective / pickup.
+  *FR-Garden (pending): do not publish this build.* Evidence floor2 f2-ga2 (8 pond nodes die in DefaultPhysicsVolume,
+  KillZ -70) + source (node2 dump): KillZ default, `PainCausingVolume_1` at z -1162..-998 (1000 uu under the nodes),
+  `KillZVolume_1` at -4770..-4570: the nodes are authored ground, the death is the converted KillZ.
+  All three = class "KillZ above authored content": one KillZ leg run with cbc2d7a (installed) + bake fixes each.
+  **Task 2, FR-D-Day-v3's hole: CAUSE = `rebuild_bsp_textured.py` STAIR-DECONFLICT** (leg 8). It drops every floor-like
+  BSP poly (|nz| > 0.35) whose CENTROID lies in the bounding box (z up to top + 170) of any static mesh whose asset NAME
+  contains stairs/stair/ramp/step. D-Day: `STAIR-DECONFLICT slices=23` = 23 x `SM_WR_StraightRampCap_500` (wall-run caps,
+  scaled up to 48x), one (`SM_WR_Straight_752`, loc (-2600,3250,900), scale (-6.75,1.5,2.4)) over "Storage". Offline on
+  the dump (`src/bspat.py`): the ONLY up-facing level-model polys under the three death points are node 1936 (8 verts,
+  z 1000, centroid (-1934,3061)) under ArmorBase3 and (-1485,2709), and node 1934 (4 verts, z 1000, centroid
+  (-2331,2781)) under (-2160,2709); the point where the pawn stands (-1200,3700) is node 1932 (centroid (-1096,3493)).
+  Dump level model 10324 triangles, leg built 10305: 19 dropped, no non-finite vertex, nothing below MIN_Z. So the floor
+  is in the dump and was neither rendered nor collided (the leg builds both from the same polys). The source collides
+  on every node, both sides (all 445 ModelComponent BodySetups: CTF_UseComplexAsSimple, bDoubleSidedGeometry true).
+  INFERRED until the re-convert shows it: that these 19 are the two floor nodes + 11 more triangles.
+  **Fix 9b0f43d** (origin, NOT installed): the drop is off by default (`MAPPORT_STAIR_DECONFLICT=1` opts in); in both
+  modes the leg reports the matched polys (`STAIR-DECONFLICT kept|DROPPED n floor-like polys ... largest: ...`).
+  **Proof queued** node3 slot 1 (12:07Z; the floor sweep was paused with its STOP file and re-queued behind):
+  `FINISH_ID=3 bash work-mapport/takeover/floor3/job_reconv.sh FR-D-Day-v3 "<3 points>"` = full re-convert with only that
+  leg from `floor3/stage/`, `FINISH_NOQ=1`, hold untouched, backups `floor3/backup/FR-D-Day-v3/`; result lines in
+  `floor3/reconv.log` (expect `_bsptex.txt` total tris 10324, QA nodes_nofloor 0, floor_check armor/n1/n2 OK). Then
+  the client drop (f3-dd1) at the three points and the nav probe.
+  **Class size (offline, `tools/batch59/bsp_tri_loss.py <workdir>` 6707a76, `floor3/stairsize.tsv` per host, builds as
+  of 12:05Z):** builds that lost BSP triangles to the rule: node3 16 of 37 measured (FR-Gardens02 590, CastleTest03 377,
+  HornWood04 223, Ashes01 133, MeltDown2025a 52, Heist+ 30, Aquarium 24, D-Day-v3 19, Blackstone-UC/-stock 18,
+  CanyonWIP4 17, Chill_V2 16, BrokenStreet 6, Ceres 2, Aycombohon 1), node2 15 of 46 (FR-LavaGiant 2969 of 16483,
+  Gardens03 590, Gardens01 544, HornWood05 226, Kargo-V2 172, Lifted01 84, Fallen-v14 69, Horus_WIP03 61, Fallen-v13 53,
+  MeltDown_wip2 42, MeltDownpdv2019mai24 42, EternalCave-V5 38, Grim 8, Lucalis 6, Crescendo 5). A count, not a verdict:
+  which of those triangles are play floors needs the fixed leg's report line (a re-convert) or a client look. Not in the
+  class by this measure (lost 0): the other 51. FR-Diesel / CWLv9d / Garden / CYA / Canyon_MMT: lost 0 or no bsptex
+  status on the host: their floorless nodes have another cause (not traced).
+  **Open:** tasks 3-7 not started (QA flush proof: node2 queue still holds floor2's `job_qaflush.sh FR-DormantCoast`).
+  FLOOR3-END
 - **Floor / ground gaps, successor of the floor agent (worktree `ut4-mc-wt/floor2`, branch `agent/floor2`; opened 06:20Z 2026-12-25; IN PROGRESS - this block is rewritten after each result).**
   FLOOR2-BEGIN
   **Host dirs.** node3 `work-mapport/takeover/floor2/` (`stage/` = the unproven landscape leg + wrappers, `fc2/` = floor_check copy
@@ -636,7 +686,7 @@ there are alerts; the current alert lines),
   | invisible hole patches | pawn stands only on `HolePatch_N` cubes (500 x 500 x 30, hidden, BlockAll) over missing ground (City d/e); 32 built maps carry 1-40 of them, 12 of those have a ready record (list: node3 `takeover/floor2/t2/impact_status.tsv`) | `patch_nofloor.py` (leg 15.6) patched the first 40 no-floor nodes of the collision QA, silently, at the nav-projected height (FR-Aquarium: patch 308 uu ABOVE its node) | d97f89b: the leg is report-only by default (`MAPPORT_HOLEPATCH=1` = old behaviour, `=remove` destroys the actors); existing patches stay through a rebake from lights (the restore removes only lights/fog/PPV) and go with a re-convert. NOT installed | `FLOORNODE-CHECK FAIL n of N author path nodes have no pawn floor: names` and `HOLEPATCH-CHECK FAIL k ...` (`qa_findings.py` from `<Map>_cqa.txt` / `_patchnf.txt`, added to every buildwarn by `buildwarn_lines.sh`); acceptance `claims/<Map>/acceptfloornodes` (first line = reason; `batch59_check.sh` 591051d) |
   | collision QA blind to a big mesh (FR-DormantCoast) | QA `nodes_nofloor` 58/278, 40 hole patches, `GRID line_hits=6267` of 243176, where the client pawn stands on the landscape (6 of 6 points) | INFERRED: `collision_qa.py` probes 120 ticks after the load without flushing asset compilation; the 1,016,064-triangle landscape mesh has no body yet | NOT WRITTEN: `ue.world_ready_for_traces()` at the top of `run_probes()`, then the QA once on FR-DormantCoast | `GRID line_hits` far below the landscape's cell count; `acceptfloornodes` until fixed |
   | node oracle counts points in the air | `FLOORNODE-CHECK FAIL` 1-20 on maps where the pawn lands alive 240-720 uu lower (Aquarium 1, Garden 3, Fallen-v13 5; City's 20 roof-level points and CanyonWIP4's cave node untested / false) | the oracle's points are reach-spec JumpStart/JumpEnd (cooked path nodes have no location), swept only 300 uu down; a cave under the landscape starts the sweep above the roof | NOT WRITTEN (calibration): the finding holds for a look; accept per map after a client drop | `claims/<Map>/acceptfloornodes` |
-  | floor piece missing in a room (FR-D-Day-v3) | pawn dies at the armor pickup in "Storage" and along y 2709; stands 500 uu away | NOT TRACED (BSP or a large mesh; no actor origin within 700 uu) | none | `FLOOR-CHECK FAIL ... PICKUP:RESTORED_ArmorBase3` (pickup rule 8267df3) |
+  | BSP floor dropped by the stair deconflict (FR-D-Day-v3; 31 builds lost 1-2969 BSP triangles: FLOOR3 block) | pawn dies at the armor pickup in "Storage" and along y 2709; stands 500 uu away; the floor is neither drawn nor solid | `rebuild_bsp_textured.py` STAIR-DECONFLICT drops floor-like BSP polys whose centroid is in the box of a mesh NAMED stairs/stair/ramp/step (D-Day: 23 `SM_WR_StraightRampCap_500` wall caps); the source collides on every level-model node | 9b0f43d: drop off by default, matches reported (NOT installed; D-Day re-convert queued) | leg line `STAIR-DECONFLICT kept n`; offline `tools/batch59/bsp_tri_loss.py`; `FLOORNODE-CHECK` | `FLOOR-CHECK FAIL ... PICKUP:RESTORED_ArmorBase3` (pickup rule 8267df3) |
   | KillZ above authored content, new members | FR-Garden: 8 pond nodes die (KillZ -70, source has none); FR-CelticCavesV14: delivery point z 1340 under KillZ 1442; FR-CastleRush, FR-CanyonWIP4: nav floor under KillZ | `auto_killz.py` (row above) | cbc2d7a (other agent, NOT installed) | `FLOOR-CHECK` "point below KillZ" / "nothing above KillZ" |
   | blind commandlet traces | legs decide on traces that return nothing | a `-run=pythonscript` commandlet never ticks: level meshes have no physics body until asset compilation is flushed (FR-BrokenStreet 0 of 400 actors answer, 396 after `AutomationLibrary.finish_loading_before_screenshot()`; a second load does not help) | `ue_compat.world_ready_for_traces(world, log)` 0aacbb8 (NOT installed); legs still to call it: `bsp_collision_probe.py` (false BAKE-CHECK FAIL possible), `snap_gameplay_actors.py` (trace path dead, navmesh fallback only), `rebuild_volumes.py` ("before=" count), `tools/batch59/ground_probe.py` (its FR-City run: no hit at 9 of 9 points); `force_collision.py` traces after save + reload (unverified); ticking legs are fine (`collision_qa.py`, `volume_contain.py`, blitz gates) | the "collision scene: a of n ... after the compile flush" line; `FLOOR-CHECK NA` when under half answer |
   **`FLOOR-CHECK` = `floor_check.py`** (read-only pythonscript commandlet on the final saved map, about 40-110 s; origin 0d4fa7b, rebake.sh
