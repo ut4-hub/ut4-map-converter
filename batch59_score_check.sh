@@ -8,7 +8,7 @@
 #   SCORE-CHECK OK captures=N ...             >= 1 capture
 #   SCORE-CHECK OK route=yes ...              no capture in the time, but the carrier was routed to the enemy base
 #   SCORE-CHECK FAIL <why> ...                no pickup / bots have no route (navigation data unusable) / match never ran
-# Exit 0 = OK, 3 = FAIL, 4 = the client did not run or was killed before a FAIL could be trusted ("SCORE-CHECK NA ...").  The line is a finding the checker can hold a map on
+# Exit 0 = OK, 3 = FAIL, 4 = not judged: the client did not run ("SCORE-CHECK NA ...") or died before the match was over ("SCORE-CHECK NOTJUDGED client-oom|client-crash|client-wall ...").  The line is a finding the checker can hold a map on
 # (same form as the build-side "<NAME>-CHECK FAIL" lines).  NOT wired into batch59_check.sh.
 # <pak> "-" = a map the client ships (control: `batch59_score_check.sh FR-Fort - <client>` -> captures >= 1).
 # Env: SCORE_SECS (240), SCORE_BOTS (6), SCORE_URL (map URL; default /Game/RecoveredMaps/<Map>, or <Map> with pak "-"),
@@ -46,28 +46,29 @@ MNT+=(-v "$MD/paks:/client/UnrealTournament/Content/Paks:ro")
 echo "$(date -u +%FT%TZ) start $R secs=$SECS bots=$BOTS pak=${PAK:+$(md5sum "$PAK" | cut -c1-12)}" > "$MD/run.txt"
 # shellcheck disable=SC2086  # SCORE_DOCKER_ARGS is a list of docker options, split on purpose
 T0=$(date +%s)
-timeout -k 15 $((SECS*3+300)) docker run --rm --network none --name "ut4view-$R" ${SCORE_DOCKER_ARGS:-} \
+docker rm -f "ut4view-$R" >/dev/null 2>&1
+timeout -k 15 $((SECS*3+300)) docker run --network none --name "ut4view-$R" ${SCORE_DOCKER_ARGS:-} \
   --device /dev/dri --group-add "$(getent group render | cut -d: -f3)" --group-add "$(getent group video | cut -d: -f3)" \
   -u "$(id -u):$(id -g)" -e HOME=/home/ut -v "$MD/home:/home/ut" "${MNT[@]}" \
   -v "$MD/esaved:/client/Engine/Saved" -v "$MD/saved:/client/UnrealTournament/Saved" -w /client \
   "$IMG" ./UnrealTournament/Binaries/Linux/UnrealTournament UnrealTournament \
   "$URL?Game=$GAME?BotFill=$BOTS?SpectatorOnly=1" -windowed -ResX=1280 -ResY=720 -nosound -unattended -NOSPLASH -log \
   -nocrashreports -NoCrashReportClient -RenderOffscreen -benchmark -fps=30 -benchmarkseconds=$((SECS+12)) -csvCaptureFrames=$FR "-csvExecCmds=$X" > "$MD/stdout.log" 2>&1
-RC=$?; WALL=$(( $(date +%s) - T0 )); kill $WP 2>/dev/null; OV=$(grep -c OVERLAP "$MD/overlap.log" 2>/dev/null); OV=${OV:-0}
+RC=$?; WALL=$(( $(date +%s) - T0 )); OOM=$(docker inspect -f "{{.State.OOMKilled}}" "ut4view-$R" 2>/dev/null); docker rm -f "ut4view-$R" >/dev/null 2>&1; kill $WP 2>/dev/null; OV=$(grep -c OVERLAP "$MD/overlap.log" 2>/dev/null); OV=${OV:-0}
 echo "$(date -u +%FT%TZ) end rc=$RC overlaps=$OV" >> "$MD/run.txt"
 rm -rf "$MD/paks" "$MD/home" "$MD/esaved"
 line=$(python3 "$HERE/score_digest.py" "$MD/stdout.log" --type $TYPE); drc=$?
 [ $RC != 0 ] && ! grep -aq "CsvExecCommand : getall UTTeamInfo Score" "$MD/stdout.log" && { echo "SCORE-CHECK NA client did not run the match (rc=$RC) map=$M run=$MD" | tee "$MD/verdict.txt"; exit 4; }
 # The client ended before the match was over: a FAIL from a match that was cut short is not a verdict on the map
-# ("SCORE-CHECK NA client killed (memory) ..." / "... client crashed ...", exit 4: not judged); an OK stands (the capture
-# was seen) and says so.  rc 137 = killed: by the container's memory cap when the kernel says so (memory.events oom_kill
-# cannot be read after --rm, so: no wall-limit hit = memory), else by the wall limit.  Other rc (139: the client's own crash,
-# e.g. "Assertion failed: !bPostEvaluatingAnimation" at game second 30 on CTF-Face2-UT99_metal-4, 2026-12-25) likewise.
+# ("SCORE-CHECK NOTJUDGED client-oom ..." = killed by the container's memory cap, docker's OOMKilled; "... client-crash
+# rc=N ..." = the client's own crash, e.g. rc 139 "Assertion failed: !bPostEvaluatingAnimation"; "... client-wall ..." = the
+# wall limit; exit 4), never a FAIL; an OK stands (the capture was seen) and says so.  On the check hosts' integrated
+# GPUs the client can reach the cap on any map, stock ones included: it says nothing about the map.
 ks=$(echo "$line" | sed -n 's/.* last_game_s=\([0-9]*\).*/\1/p')
-if [ $RC != 0 ] && [ "${ks:-0}" -lt $((SECS-10)) ]; then
-  case $RC in 137) if [ $WALL -ge $((SECS*3+300)) ]; then kn="client killed (wall limit)"; else kn="client killed (memory)"; fi;; 124) kn="client killed (wall limit)";; *) kn="client crashed (rc=$RC)";; esac
+if [ $RC != 0 ] && { [ "$OOM" = true ] || [ "${ks:-0}" -lt $((SECS-10)) ]; }; then
+  if [ "$OOM" = true ]; then kn="client-oom"; elif [ $RC = 124 ] || { [ $RC = 137 ] && [ $WALL -ge $((SECS*3+300)) ]; }; then kn="client-wall"; else kn="client-crash rc=$RC"; fi
   kn="$kn at game second ${ks:-?} of $SECS"
-  if [ $drc = 0 ]; then line="$line killed=yes ($kn)"; else line="SCORE-CHECK NA $kn; cut-short match said: ${line#SCORE-CHECK }"; drc=4; fi
+  if [ $drc = 0 ]; then line="$line killed=yes ($kn)"; else line="SCORE-CHECK NOTJUDGED $kn; cut-short match said: ${line#SCORE-CHECK }"; drc=4; fi
 fi
 echo "$line map=$M type=$TYPE secs=$SECS overlaps=$OV run=$MD" | tee "$MD/verdict.txt"
 exit $drc

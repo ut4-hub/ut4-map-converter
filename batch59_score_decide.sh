@@ -11,7 +11,7 @@
 #     OK                        note  "bot match OK (captures=N kills=N ...)"            -> goes into the ready note
 #     FAIL, no acceptance       hold  "bot match FAIL: <why> (...)"                      -> the map stays pending
 #     FAIL, accepted            note  "bot match FAIL accepted: <reason> (<why>)"        claims/<Map>/acceptscore, first line
-#     NA / nothing, no accept.  hold  "bot match not judged: <why>"                      silence is not a pass
+#     NA / NOTJUDGED / nothing  hold  "bot match not judged: <why>"                      silence is not a pass
 #     NA / nothing, accepted    note  "bot match not judged, accepted: <reason>"
 score_wanted() {
   case "${SCORECHECK:-1}" in 0) return 1;; all) return 0;; esac
@@ -37,7 +37,7 @@ score_decide() {
       if [ -n "$acc" ]; then printf 'note\tbot match FAIL accepted: %s (%s)\n' "$acc" "$why"
       else printf 'hold\tbot match FAIL: %s (%s)\n' "$why" "$sum"; fi;;
     *)
-      why=$(printf '%s\n' "${l#SCORE-CHECK NA }" | sed 's/; cut-short match said:.*//; s/ map=.*//' | cut -c1-160); why=${why:-the gate printed no line}
+      why=${l#SCORE-CHECK NA }; why=${why#SCORE-CHECK NOTJUDGED }; why=$(printf '%s\n' "$why" | sed 's/; cut-short match said:.*//; s/ map=.*//' | cut -c1-160); why=${why:-the gate printed no line}
       if [ -n "$acc" ]; then printf 'note\tbot match not judged, accepted: %s\n' "$acc"
       else printf 'hold\tbot match not judged: %s\n' "$why"; fi;;
   esac
