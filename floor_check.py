@@ -256,7 +256,7 @@ rows, cnt, bad = [], {}, []
 pkc = {"fail": 0, "info": 0}
 for kind, lab, x, y, zc, actor in pts:
     ign = [actor] if actor is not None else []
-    note = ""; t = None; z0 = zc
+    note = ""; t = None; z0 = zc; wall_floor = None
     if zc <= killz:
         verdict, drop, fz = "FALL", "", ""; note = "point below KillZ %.0f" % killz
     else:
@@ -278,10 +278,17 @@ for kind, lab, x, y, zc, actor in pts:
             t2 = thin(x, y, zc, killz, [actor] if actor is not None else [])
             if t2 and not t2[1]:
                 t = t2; z0 = zc; note = "by a wall of %s: floor by thin probe" % ",".join(inside_of)
+            else:
+                # the sample lies in the wall plane itself (8-Ball: 9-18 uu beyond it): a simple line from the sample
+                h = unreal.SystemLibrary.line_trace_single(world, unreal.Vector(x, y, zc), unreal.Vector(x, y, killz), TQ, False, [actor] if actor is not None else [], NONE, True)
+                if h and (zc - HH) - h.to_tuple()[4].z <= HOLE_DZ:
+                    wall_floor = h.to_tuple()[4].z; note = "in a wall of %s: floor by line" % ",".join(inside_of)
         if t and t[1]:
             verdict, drop, fz = "OK", 0.0, zc - HH; note = "embedded (capsule starts in geometry up to +150)"
             k, tie = killed(x, y, zc, zc)
             if k: verdict = "TIE" if tie else "FALL"; note = "kill volume %s; %s" % (k, note)
+        elif not t and wall_floor is not None:
+            verdict, drop, fz = "OK", 0.0, wall_floor
         elif not t:
             verdict, drop, fz = "FALL", "", ""; note = (note + "; " if note else "") + "nothing above KillZ %.0f" % killz
             k, tie = killed(x, y, zc, killz)
