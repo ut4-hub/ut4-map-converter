@@ -388,6 +388,26 @@ there are alerts; the current alert lines),
   FR-Canyon_MMT -> source -5000, FR-DormantCoast -8 -> -2497); editor dry run of FR-Ceres queued at the end of node3
   `takeover/rerun2.queue` (`takeover/killz/job_killz_dry.sh`, no save): result in `takeover/killz/FR-Ceres_killz_dry.txt`
   and `timing.txt` (expect `KillZ: -2820.0 -> -5020.0`, `rule=liquid:UTWaterVolume:UTWaterVolume13`, `DRYRUN`).
+- **TOP PRIORITY (03:50Z 2026-12-25): Flag Run scoring fails on converted maps.** Bot matches in the published client
+  (`?Game=FlagRun?BotFill=6?SpectatorOnly=1`, tools node2 `verify59/gamevol/tools/fr.sh`, `fr2.sh`, runs under `gamevol/fr/`):
+  stock FR-Fort 3 captures in 6 min; FR-andAction 0 (2 runs), FR-Chopse 0, FR-BrokenStreet 0 (attackers recycled at spawn).
+  Cause 1, read in `fix_blitz_bases.py`: objective transforms are looked up in the dump by actor NAME ("BlitzFlagSpawner" /
+  "BlitzDeliveryPoint"); in 24 built maps the author's actors have those classes but are named `UTRedFlagBase_N` /
+  `UTBlueFlagBase_N`, so the leg destroys the restored ones as "stale" and places new ones at hard-coded FR-Morbias
+  coordinates (0,9500,1500)/(0,-8400,512) ("audit fallback" in `<Map>_blitzbases.txt`). Maps: 8-Ball-v02, AlphainSpain, Avast
+  (red only), Basilica-v2, Blackstone-UC, Blackstone-stock, CanyonWIP4, Canyon_MMT, Cheops, Cheops-v01, City (red only),
+  Crescendo, D-Day-v3, Diesel, District-CUP, District-v5, Downtown-v01, EternalCave-V5, FaceClassic-v04, Fallen-v13,
+  Fallen-v14, Flux_UT4, Foundry-WIP6, andAction (16 of them ready/published; pulling is the coordinator's decision, pending a
+  human-scoring probe on andAction). Census script: `obj_census.py` in the operator scratchpad. Chopse and BrokenStreet have
+  source-derived positions and still fail: other causes (BrokenStreet hypothesis: KillZ -550 = lowest start -430 - 120 kills
+  attackers before they land; untested). Scoring agent: worktree `ut4-mc-wt/scoring`, its own HANDOFF bullet "Flag Run scoring".
+  **The merged rebuild waits for this** beyond its first proof map (FR-Ashes01, by the `rebuildprep` agent, which also adds
+  the stale-BuiltData refusal to rebake.sh and wires T3D-IMPORT / ACTOR-CHECK / VOLUME-BODIES FAIL into `buildwarn`).
+  Proven and installed so far: first-actor fix (6c5279f), volume bodies (5282295), nav bounds (e6dd59b), relocation save +
+  override guard (node3; node2 install pending), ownership-tested legs. Proven, not installed: none. Unproven: force_collision
+  copies (FR-Coastal run in node3 slot 2), bp-static / Blueprint actors (`bpactors`), PainCausingVolume classes, KillZ rule
+  (cbc2d7a; FR-Ceres dry run first in node3 slot 2 after Coastal), UV guards + CWLv9d cause (`uvguard`), pull check of 7
+  published maps with missing gameplay Blueprints (tester, node2 `verify59/pullcheck/`).
 - **Audit HARD findings hold a map (03:10Z 2026-12-25, d958045).** `batch59_check.sh` reads `recovered/<Map>/<Map>-selfaudit.json`
   through `work-mapport/audit_hard.py` (node3) and adds every HARD finding ("unhandled actor class X xN" = source actors no
   leg builds) as a build finding -> pending. Acceptance per map and finding: `claims/<Map>/accepthard`, lines
