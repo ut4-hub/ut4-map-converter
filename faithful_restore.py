@@ -177,6 +177,7 @@ def ue_text(v, asset_ok=None, depth=0):
 # O(n^4) (FR-Chill_V2: 23 minutes of this leg for two 560-vertex hulls, and 5,389 / 5,114 overlapping
 # polygons in their brushes).  MAPPORT_HULL_FACES=brute brings it back.
 import hull_geom
+import xform_chain
 # gated until the FR-Chill_V2 proof passes: the default is the old extraction (MAPPORT_HULL_FACES=fast turns the new one on)
 _HULL_BRUTE = os.environ.get("MAPPORT_HULL_FACES", "brute").lower() != "fast"
 HULL_STATS = {}
@@ -860,7 +861,7 @@ def main():
 
     # actors whose root is attached to ANOTHER actor store a parent-relative
     # transform: re-attach (keep-relative) so they sit where the source has them
-    n_att = 0
+    n_att = n_world = 0
     for ai, a in live_of.items():
         e = ck.ex[ai]
         ri = ck.ref_idx((e.get("Properties") or {}).get("RootComponent"))
@@ -874,8 +875,6 @@ def main():
             continue
         pai = name_to_ai.get(tail[0])
         pa = live_of.get(pai) if pai is not None else None
-        if pa is None:
-            continue
         try:
             if a.get_attach_parent_actor() is not None:
                 continue
@@ -883,15 +882,23 @@ def main():
             l = a.get_actor_location()
             if abs(l.x - loc[0]) + abs(l.y - loc[1]) + abs(l.z - loc[2]) > 1.5:
                 continue                  # already placed in world space by another leg
-            pc = next((c for c in pa.get_components_by_class(unreal.SceneComponent) if c.get_name() == tail[1]), None)
+            pc = None if pa is None else next((c for c in pa.get_components_by_class(unreal.SceneComponent) if c.get_name() == tail[1]), None)
             if pc is None:
+                # the attach parent is not in the map (Landscape and the other classes this leg never spawns, or
+                # an actor nothing built): the recorded transform is parent-relative, so the actor gets its SOURCE
+                # WORLD transform, composed up the cooked attach chain (xform_chain.py).  FR-DormantCoast: 46
+                # actors attached to the Landscape sat at their landscape-local numbers, up to 18,000 uu off.
+                wl, wr, ws = xform_chain.world_of(ck.ex, ri)
+                a.set_actor_transform(unreal.Transform(unreal.Vector(*wl), unreal.Rotator(roll=wr[2], pitch=wr[0], yaw=wr[1]),
+                                                       unreal.Vector(*ws)), False, True)
+                n_world += 1
                 continue
             R = unreal.AttachmentRule.KEEP_RELATIVE
             a.attach_to_component(pc, unreal.Name("None"), R, R, R, False)
             n_att += 1
         except Exception as ex:
             m("attach fail %s %r" % (e["Name"], ex))
-    m("re-attached child actors=%d" % n_att)
+    m("re-attached child actors=%d placed_by_source_world(parent not built)=%d" % (n_att, n_world))
 
     pst = {"set": 0, "same": 0, "skip": 0, "noattr": 0, "err": 0, "owned": 0}
     noattr, errs = {}, {}
