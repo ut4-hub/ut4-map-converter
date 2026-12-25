@@ -155,9 +155,9 @@ if has prep; then
   # A map converted before 0f5cd87 relies on stock tree meshes that the collision leg had flagged IN PLACE; once the
   # tree file is pristine again the cook would ship the mesh without collision.  force_collision.py in copy-only mode
   # moves such components onto /Game/RecoveredMaps/CollFix copies (no profile, liquid or in-place change; saves the map
-  # only when it repointed something; nothing to do on a map converted in copy mode).  MAPPORT_FCOLL_REBAKE=0 = off.
+  # only when it repointed something; nothing to do on a map converted in copy mode).  Off unless MAPPORT_FCOLL_REBAKE=1 (no proof run on a finished map yet, 2026-12-25).
   # A failure of the leg does not stop the rebake.
-  if [ -f "$W/collfix.py" ] && [ "${MAPPORT_FCOLL_REBAKE:-1}" = 1 ]; then
+  if [ -f "$W/collfix.py" ] && [ "${MAPPORT_FCOLL_REBAKE:-0}" = 1 ]; then
     rm -f "$W/${MAP}_fcollfix.txt"
     MAPPORT_FCOLL_COPY_ONLY=1 MAPPORT_COLLISION_MODIFIED=$W/$MAP-collision-modified.txt MAPPORT_STATUS=$W/${MAP}_fcollfix.txt \
       ed "$W/force_collision.py" "$W/${MAP}_fcollfix.log" || true
