@@ -17,6 +17,12 @@ def m(s):
 state = {"phase": "load", "ticks": 0, "idle": 0, "saved": False}
 T0 = time.time()
 
+# One build only.  With the editor's automatic navigation update on, a second rebuild starts a few seconds after ours; that one is not "user requested",
+# so UT adds its jump links one node per tick (thousands of ticks) and the save caught it half done: on a slow start the map had half of its jump links and
+# no team door / jump pad / lift link at all (FR-Basilica-v2: 5254 of 10603 jump links; 2026-12-25).  MAPPORT_NAV_AUTO=1 = the old way.
+if os.environ.get("MAPPORT_NAV_AUTO", "0") != "1":
+    try: unreal.get_default_object(unreal.LevelEditorMiscSettings).set_editor_property("navigation_auto_update", False); m("automatic navigation update off")
+    except Exception as ex: m("NAV-AUTO not switchable: %r" % ex)
 world = ue.load_map(PKG)
 m("map loaded %s" % PKG)
 # AUTRecastNavMesh::BuildNodeNetwork creates the team door / jump pad / lift links first and keeps only WEAK pointers to them until the long
@@ -33,7 +39,10 @@ def specs():
     for o in unreal.ObjectIterator():
         try: c = o.get_class().get_name()
         except Exception: continue
-        if (c.startswith("UTReachSpec") or c == "UTPathNode") and "/Game/" in o.get_path_name(): n[c] = n.get(c, 0) + 1
+        if not (c.startswith("UTReachSpec") or c == "UTPathNode"): continue
+        try: live = unreal.SystemLibrary.is_valid(o.get_outer() if c != "UTPathNode" else o) and unreal.SystemLibrary.is_valid(o)      # a node of an older graph is only marked as garbage
+        except Exception: live = False
+        if live and "/Game/" in o.get_path_name(): n[c] = n.get(c, 0) + 1
     return n
 
 
@@ -68,6 +77,14 @@ def on_tick(dt):
             return
         state["idle"] += 1
         if state["idle"] > 90 and not state["saved"]:
+            # the graph must be finished, whatever the machine's speed: the same live counts twice, 30 ticks apart (no fixed time)
+            if state["ticks"] % 30: return
+            n = specs()
+            if n != state.get("n"):
+                state["n"] = n; state["grow"] = state.get("grow", 0) + 1
+                m("  graph " + " ".join("%s=%d" % kv for kv in sorted(n.items())))
+                if state["grow"] < 400: return
+                m("NAV-SPECS still growing after 400 looks")
             state["saved"] = True
             try: m("NAV-SPECS before save " + " ".join("%s=%d" % kv for kv in sorted(specs().items())))
             except Exception as ex: m("NAV-SPECS not readable %r" % ex)
