@@ -15,9 +15,9 @@ case "$H" in
   *) echo "host must be node3 or node2"; exit 2;; esac
 [ -n "${INSTALL_DEST:-}" ] && W="$INSTALL_DEST"   # another live dir on that host (e.g. node2 /mnt/nvme/ut4/mapport/batch59check)
 WHO="${INSTALL_WHO:-$(whoami)}"
-ssh "$SSH" bash -s -- "$CLONE" "$W" "$C" "$WHO" "$@" <<'REMOTE'
+ssh "$SSH" bash -s -- "$CLONE" "$W" "$C" "$WHO" "${INSTALL_ACK:-none}" "$@" <<'REMOTE'
 set -euo pipefail
-CLONE=$1; W=$2; C=$3; WHO=$4; shift 4
+CLONE=$1; W=$2; C=$3; WHO=$4; ACK=$5; shift 5
 cd "$CLONE"; git fetch -q origin
 git merge-base --is-ancestor "$C" origin/fidelity-v4 || { echo "REFUSED: $C is not on origin/fidelity-v4 (commit and push first)"; exit 3; }
 FULL=$(git rev-parse "$C"); T=$(mktemp -d "$W/.install.XXXXXX"); trap 'rm -rf "$T"' EXIT
@@ -46,7 +46,12 @@ for f in "$@"; do
   b=$(basename "$f"); [ -f "$W/$b" ] || continue; live=$(sha1sum "$W/$b" | cut -d' ' -f1); base=""
   for c in $(git log --format=%H -40 "$FULL" -- "$f"); do [ "$(git show "$c:$f" | sha1sum | cut -d' ' -f1)" = "$live" ] && { base=$c; break; }; done
   if [ -z "$base" ]; then echo "NOTE $b: the live copy matches none of the last 40 commits of this file (hand-edited or older)";
-  elif [ "$base" != "$(git log --format=%H -1 "$FULL" -- "$f")" ]; then echo "RIDES ALONG in $b since the live version ${base:0:8}:"; git log --format='   %h %s' "$base..$FULL" -- "$f" | cut -c1-150; fi
+  elif [ "$base" != "$(git log --format=%H -1 "$FULL" -- "$f")" ]; then echo "RIDES ALONG in $b since the live version ${base:0:8}:"; git log --format='   %h %s' "$base..$FULL" -- "$f" | cut -c1-150
+    # more than one commit = somebody else's change may be in the file: the caller must name every one of them in
+    # INSTALL_ACK (comma/space separated short hashes) to show the list was read; a single commit needs no ack
+    n=0; miss=""; for h in $(git log --format=%h "$base..$FULL" -- "$f"); do n=$((n+1)); case " $(printf '%s' "$ACK" | tr ',' ' ') " in *" $h "*) ;; *) miss="$miss $h";; esac; done
+    [ $n -le 1 ] || [ -z "$miss" ] || { echo "REFUSED: $b carries $n commits since its live version; acknowledge each with INSTALL_ACK (missing:$miss)"; exit 7; }
+  fi
 done
 for f in "$@"; do
   b=$(basename "$f"); dst="$W/$b"; [ -f "$dst" ] && chmod --reference="$dst" "$T/$f" 2>/dev/null || true
