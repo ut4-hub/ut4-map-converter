@@ -535,60 +535,84 @@ there are alerts; the current alert lines),
   went into commit 4701605 and was installed without the module; module installed 02:21Z, map requeued); FR-D-Day-v3's
   faithful leg 02:18Z hit the same (its owner must rerun it); node3's `faithful_restore.py` was the older version for ~1 min
   around 02:21Z and syntax-broken on both hosts 02:32:11-19Z (no leg log shows it).
-  **SUCCESSOR STATE (agent worktree `ut4-mc-wt/bv`, branch `agent/bv`; updated 02:58Z 12-25; supersedes "Proposed fix" and
-  "Remaining steps" above where they differ).** Unproven legs run from node3 `work-mapport/takeover/bv2/` (jobs, `timing.txt`,
-  backups `bv2/backup/<Map>/`); node2 client tests in `/mnt/nvme/ut4/mapport/verify59/bv2/` (`drop.sh <run> <Map> <pak>`,
-  `results.txt`, `out_<run>.detail`). The queue lines `job_chill2.sh` / `job_canyon2.sh` were REPLACED (old-head legs;
-  saved in `bv2/rerun.queue.replaced`); do not run them.
-  *Defect 2 (first actor), root cause confirmed in source and data:* `ULevelFactory::FactoryCreateText` (EditorFactories.cpp
-  ~839): after an unnamed `Begin Map` it reads the first `Name=` (first actor's), renames the map package to it and skips
-  `5 + len(name)` characters: the first `Begin Actor` line is cut exactly when that name has >= 18 characters. Census
-  `tools/batch59/t3d_lost_census.py <work dir>` (shortfall from the `imported: actors a -> b` line + T3D names against the
-  record): node3 30 of 45 status files with shortfall 1 (2 for FR-AlphainSpain), node2 13 of 21; every kept first actor has
-  <= 17 characters (LightSource, DirectionalLight2, AmbientSound2_8). Variant A (map named with the package's own name, run
-  02:44Z on FR-CaveAssault): sun back (`T3D-IMPORT OK written=46 missing=0`, record 293 -> 294) BUT `imported: ... (save=False)`
-  = the save right after the import fails on the same-name path (cause not identified; the log has no Log-level lines):
-  REJECTED. Variant B (fixed name `MapportFaithfulT3D`, i.e. the old rename + save-as path) is in the worktree's
-  `faithful_restore.py` with two status lines: `T3D-IMPORT OK|FAIL written=N missing=K saved_and_reloaded=True|False[: names]`
-  and `ACTOR-CHECK OK|INFO|FAIL source=N true_class=N stand_in=N by_rule=N missing=K lost_in_import=K[: names]`. Proof run of B
-  = `bv2/job_cave.sh` second run (output `job_cave_v2.out`, started 02:55Z): expect `save=True`, `T3D-IMPORT OK`, then the
-  check verdict; before the fix the record said `dark max/mean=0.53/0.27` (WARN).
-  *Defect 1 (bodiless volumes), root cause confirmed in source:* the T3D object import prepares brushes but excludes volumes
-  (EditorObject.cpp ~903: `IsChildOf<ABrush>() && !IsChildOf<AVolume>()` before `FBSPOps::csgPrepMovingBrush`), so an
-  imported volume has polygons but no BSP nodes and no body. `REBUILDVOLUMES` only calls `BuildSimpleBrushCollision`, and
-  `UBodySetup::CreateFromModel` needs `Nodes > 0`: by source it leaves an EMPTY body setup (and `getall ... BrushBodySetup`
-  would then no longer say None although nothing blocks: only a drop test or an overlap probe counts). `MAP REBUILD`
-  (csgRebuild) runs `csgPrepMovingBrush` on every non-static brush; `AVolume::IsStaticBrush()` is false, so it covers ALL
-  volume classes (pain, water, kill, game, post-process, audio...). New `rebuild_volumes.py` measures: overlap probe under
-  sampled top faces (`bv_tops.py`, pure Python: flat tops of pawn-blocking volumes from the dump) before / after
-  REBUILDVOLUMES / after MAP REBUILD / after save + reload; `VOLUME-BODIES OK|FAIL ...`. First run on FR-CanyonWIP4 02:55Z:
-  the probe call had a bug (all -1), so BOTH commands ran and the map was saved (no crash, 23 s); its umap now carries
-  whatever they built; a read-only `probe` run is queued (`job_canyon3.sh probe`). FR-CanyonWIP4's pak is still the old one.
-  *Client check:* `batch59_bvdrop.sh` (one line `BV-DROP OK|FAIL|UNKNOWN samples=n held=a fell=b unknown=c`), being validated
-  on the published FR-Ceres pak (must FAIL) and FR-Ashes01 pak (must be OK); wiring into `batch59_check.sh` not done yet.
-- **Lost material overrides: re-convert, not rebake (03:10Z).** Proof map FR-D-Day-v3, rebuilt in full with the new legs
-  (node3 slot 2, 02:57Z): import-time relocation `repointed override=26` and `relocated=5 created=4 not_saved=0` (the old
-  build: `override=0`, because `import_map2.apply_overrides` skipped every override whose material `does_asset_exist`
-  called absent, without a line), guard `OVERRIDE-CHECK OK dropped=0 unknown=0 ok=314 replaced_by=fix_liquid_material:glass:3`
-  (before: dropped=26), both `bk*_Emissive_Blue_Inst5` cooked as `/Game/RecoveredMaps/MatFix/...`, client PASS 0 missing,
-  0 unbuilt, dark 0.00/0.00, 0 default-material lines, UV 2/6 unchanged; the fortress towers have their lights. (That run's
-  convert-phase faithful restore failed on a missing `hull_geom` module, an install accident; the rebake's restore ran. The
-  map is re-converted again anyway for its missing sun, the T3D first-actor finding.)
-  **Rule:** the rebake's relocation (after `lights`) only sees the actors faithful_restore re-creates (12 of 26 on D-Day).
-  A map that lost overrides on `/Game/[Mm]aps` materials at import needs a RE-CONVERT with the new legs.
-  **Re-convert list (guard numbers; the coordinator schedules, nothing is queued):** node3: FR-8-Ball-v02 (19 of 58,
-  ready), FR-District-CUP (2 + 2 shown as glass, ready), FR-CanyonWIP4 and FR-Downtown-v02 (from the static audit; guard
-  numbers come with the node3 all-maps run, `takeover/realparent/ovr_all/override_check.tsv`); node2: FR-District-v5 (38 of
-  229, ready), FR-Downtown-v01 (1, ready), FR-Decimatus-Beta005W (1, pending). node2 still runs the OLD legs until the
-  install below, so every map it builds meanwhile can lose such overrides: run the guard on them.
-  **node2 install (to do, through `tools/batch59/install_legs.sh node2 <commit> ...`):** at 03:10Z node2's work dir has
-  the branch-head ue_compat, faithful_restore, matfix_usage, mesh_normals_inplace, rebake_prep (already with
-  `ue.asset_exists`), and the PRE-change copies of the other 19: apply_heal_plan, bsp_collision, collision_localize,
-  door_panel_collfix, fix_liquid_material, fix_out_of_world, import_baked_collision, import_gameplay, import_landscape,
-  import_map, import_map2, import_recovered, import_textures, matfix_apply, rebuild_bsp_textured, reconstruct_bp_gadgets,
-  reconstruct_bp_static, verify_visible, relocate_maplocal. For all but collision_localize the branch head equals my commit
-  (74a898a); collision_localize has newer changes by another agent on top (ask before installing that one).
-  `rebuild_bv_from_hulls.py` got its one line in c1c22c8 (not installed anywhere; the blocking-volume owner installs it).
+  **SUCCESSOR STATE (worktree `ut4-mc-wt/bv`, branch `agent/bv`; updated 03:27Z 12-25; supersedes "Proposed fix" and
+  "Remaining steps" above).** Unproven legs and jobs: node3 `work-mapport/takeover/bv2/` (`timing.txt` = one line per step,
+  backups `bv2/backup/<Map>/`); client tests: node2 `/mnt/nvme/ut4/mapport/verify59/bv2/` (`drop.sh <run> <Map> <pak> [vp]`
+  = drop test behind a lock + idle gate, `results.txt`, `out_<run>.detail`; `gvrun.sh` = the gameplay-volume probe of
+  `verify59/gamevol/tools/gv.sh` behind the same gate). The old queue lines `job_chill2.sh` / `job_canyon2.sh` were replaced
+  (saved in `bv2/rerun.queue.replaced`): do not run them, and never `job_chill.sh`.
+  *Defect 2 (first actor): PROVEN, installed.* Cause (EditorFactories.cpp ~839, `ULevelFactory::FactoryCreateText`): after
+  an unnamed `Begin Map` the factory reads the first `Name=` (the first actor's), renames the map package to it and skips
+  `5 + len(name)` characters, which cuts the first `Begin Actor` line exactly when that name has >= 18 characters (every
+  kept first actor in the census has <= 17: LightSource, DirectionalLight2, AmbientSound2_8). Fix = `Begin Map
+  Name=MapportFaithfulT3D` (commit 6c5279f). Proof: FR-CaveAssault lights run twice (`bv2/job_cave.sh`): sun
+  DirectionalLight_0 back, record 293 -> 294 actors, `ACTOR-CHECK OK source=295 true_class=294 by_rule=1 missing=0`; check
+  verdict before WARN dark max/mean 0.53/0.27, after WARN 0.46/0.23 (02:58Z and 03:08Z, pak rebuilt both times; still
+  pending, the remaining dark share is not the sun). FR-Chill_V2: `blocking volumes cooked(with hulls)=913 live=913`.
+  New status lines of the leg: `T3D-IMPORT OK|FAIL written=N missing=K save=..[: names]` (every actor written into the T3D
+  is in the map as its class) and `ACTOR-CHECK OK|INFO|FAIL source=N true_class=N stand_in=N by_rule=N missing=K
+  lost_in_import=K[: names]` (FAIL = the import lost an actor; INFO = actors the leg could not write, e.g. FR-Chill_V2's 20
+  blueprint actors of unresolved classes). `rebake.sh` prints both into the rebake status (commit ca10dc5, NOT installed).
+  Not wired into the `PREP-CHECK FAIL|BAKE-CHECK FAIL` grep of the workers / finish scripts yet.
+  `imported: ... (save=False)` on an ALREADY BAKED map is not this fix and not a lost save (full log
+  `bv2/FR-Chill_V2_faithful3_full.log`): the .umap is written, then `<Map>_BuiltData` refuses to save ("does not have any of
+  the provided object flags ... would cause data loss", RF_Standalone gone after the import's package rename); the old
+  BuiltData stays on disk until the next bake. Seen on every faithful run over a baked map (Chill 02:10Z with the unnamed
+  T3D too). Open: nobody has checked whether a lights rerun WITHOUT a following bake ships stale built data.
+  *Maps that lost an actor (census `tools/batch59/t3d_lost_census.py <work dir>`; each needs a rebake from step `lights`
+  with the installed leg, then a bake):* node3-built: FR-8-Ball-v02 (BoxReflectionCapture_2), FR-AlphainSpain (Actor2_5,
+  Actor_1: class Actor, shortfall 2, check separately), FR-Aquarium (AmbientSound A_Water_Shallow02_16), FR-Ashes01
+  (BlockingVolume10_7), FR-Aycombohon (BP_TeamDeco_LightDetail10), FR-CanyonWIP4 (BP_FloorLight_BT_02_2026), FR-Canyon_MMT
+  (BP_FloorLight_BT_4), FR-CelticCavesV14 (BlockingVolume10_3), FR-Ceres (BP_TeamDeco_LightDetail23_1088), FR-Cheops
+  (BoxReflectionCapture_0), FR-ChocolateFactory (LightningAmmoPickup2_428), FR-D-Day-v3 (sun DirectionalLight2_0),
+  FR-District-CUP (BoxReflectionCapture_2), FR-FaceClassic-v04 (BoxReflectionCapture_2), FR-andAction
+  (BoxReflectionCapture2); done: FR-CaveAssault, FR-Chill_V2 (its BoxReflectionCapture3 too, bake queued). node2-built:
+  FR-Cheops-v01 (BoxReflectionCapture_0), FR-City (AmbientSound A_Elevator_Stone_Loop02_Cue_2), FR-Cliffhanger
+  (BP_TeamDeco_LightDetail_310), FR-Crescendo (sun DirectionalLight_0), FR-Decimatus-Beta005W (sun DirectionalLight_1),
+  FR-Diofra (BP_FloorLight_BT_10), FR-District-v5 (BoxReflectionCapture_2), FR-Downtown-v01 (BoxReflectionCapture_2),
+  FR-Emberstorm (sun DirectionalLight2_9), FR-EternalCave-V5 (AmbientSound0_AmbientSound), FR-Fallen-v13 / -v14
+  (BoxReflectionCapture2_5), FR-citadel (BoxReflectionCapture3). No loss (first name <= 17 chars): node3 Avast,
+  Basilica-v2, Blackstone-UC, Blackstone-stock, BrokenStreet, CastleRush, CastleTest03, ChurchAttackA3, Coastal; node2
+  CWLv9d, CYA, Chopse, Diesel, DormantCoast, Double_Loh_Heaven, FFwip7, Forever-Beta003. Maps built after 03:26Z use the fix.
+  *Defect 1 (bodiless volumes): PROVEN for BlockingVolume, legs installed, not yet applied to the built maps.* Cause
+  (EditorObject.cpp ~903): the T3D object import prepares brushes but excludes volumes (`IsChildOf<ABrush>() &&
+  !IsChildOf<AVolume>()` before `csgPrepMovingBrush`), so no imported volume of ANY class gets a body. `rebuild_volumes.py`
+  (+ `bv_tops.py`, commit 4b80288) runs `REBUILDVOLUMES` and MEASURES: overlap probe under sampled flat top faces of the
+  dump's pawn-blocking BlockingVolumes, before / after / after save + reload: `VOLUME-BODIES OK|FAIL mode=.. samples=N
+  before=a after_rebuildvolumes=b after_reload=c`. FR-Chill_V2 03:20Z: before=0 of 60, after REBUILDVOLUMES 60 of 60, after
+  reload 60 of 60 (the command alone is enough; `MAP REBUILD` is only the leg's fallback and was not needed; my reading of
+  the source that the brush models have no BSP nodes was wrong). FR-CanyonWIP4 (both commands ran at 02:55Z because of a
+  probe bug, then nav,closure,cook,pak; NO merged mesh): client drop test old pak de588842 `BV-DROP FAIL held=0 fell=4`,
+  rebuilt pak 5c1367de `BV-DROP OK held=4 fell=0` (rest at top + 110), nav `nav_complete` (was nav_incomplete); queued for
+  the normal check 03:23Z. `REBUILDVOLUMES` covers every AVolume class (UTGameVolume, pain, water, kill, audio,
+  post-process); the gameplay-volume agent found UTGameVolume / TriggerVolume bodiless the same way: probe of a UTGameVolume
+  on the Canyon paks = `verify59/gamevol/digest_bv-canyon-old.txt` / `-new.txt` (`lastGameVol` must be set on the new pak).
+  How a built map gets repaired: `rebake.sh` step `volumes` (explicit only, commit ca10dc5, NOT installed, not yet run in
+  place), or directly `MAPPORT_STATUS=.. run_editor.sh work-mapport/rebuild_volumes.py` then `closure,cook,pak`. New
+  conversions: `faithful_restore.py` has the same command behind `MAPPORT_FAITHFUL_REBUILDVOLUMES=1` (commit d16a167, gated
+  OFF: one run of the leg with it + a probe is still owed, then flip the default in its own commit). The merged mesh
+  (`MAPPORT_FAITHFUL_KEEP_BVMESH`, `rebuild_bv_from_hulls.py` respawn) is not needed and was not touched; the
+  predecessor's staged `rebuild_bv_from_hulls.py` changes (pawn_passes, respawn) are NOT committed.
+  *Client check:* `batch59_bvdrop.sh` + the hunk in `batch59_check.sh` (commit 5282295; NOT installed: the check loop's dir
+  node2 `/mnt/nvme/ut4/mapport/batch59check/` is outside `install_legs.sh`; it needs `batch59_check.sh`,
+  `batch59_bvdrop.sh`, `bv_tops.py` there and a loop restart). One line `BV-DROP OK|FAIL|UNKNOWN samples=n held=a fell=b
+  unknown=c`; FAIL becomes a build finding (record pending) unless `claims/<Map>/acceptbvdrop`. Validated by hand: FR-Ceres
+  published pak FAIL (2 of 4 fell; the other 2 rest on geometry at the same height), FR-Ashes01 OK 4 of 4, Canyon as above.
+  Limit: a volume top that coincides with a floor mesh passes either way. It does not sample a game volume yet.
+  *Installed (install.log, both hosts, 03:26Z, commit 5282295):* `bv_tops.py`, `rebuild_volumes.py`, `faithful_restore.py`.
+  *Running / queued (node3 slot 1):* `bv2/job_chill4.sh` (FR-Chill_V2: nav bounds from the 5 source volumes, nav build,
+  collision QA, then prep,bake,closure,cook,pak; record pending with a hold note, NOT in the check queue). When it ends:
+  read `timing.txt` (navbounds / naved quit=1 / cqa vs before `stairs_fail=3 reach_fail=4/548` / finish), run on node2
+  `bash drop.sh chill_new FR-Chill_V2 <new pak> <viewpoints>` (samples `FR-Chill_V2-bvtops.json`; expect held 4 of 4;
+  the IgnoreOnlyPawn volume BlockingVolume646 at 875 1175 top 2370 must NOT hold), then `: > batch59/checkq/FR-Chill_V2` on
+  node3. If it fails: restore from `takeover/bv/backup/FR-Chill_V2/`.
+  *Still open after that:* (1) commit `build_navmesh.py` / `nav_editor_build.py` (nav bounds from the author's volumes; in
+  the worktree, uncommitted; proven on Canyon, Chill pending) and install; (2) flip `MAPPORT_HULL_FACES` to fast in its own
+  commit once Chill passes (its faithful run with `fast` took 388 s, bvh leg not needed any more); (3) prove + flip
+  `MAPPORT_FAITHFUL_REBUILDVOLUMES`; (4) coordinator: order of the `volumes` repair over the built maps (every map with a
+  T3D-imported volume, i.e. all faithful maps, not only the "mesh removed" list) and of the `lights` reruns above;
+  (5) asked by the gameplay-volume agent, not started: PainCausingVolume / plain PhysicsVolume / UTKillZVolume are created
+  by no leg (FR-Cheops: 2 PainCausingVolumes in the source, none in the client).
 - **Existence checks, relocation save gap, override guard (02:10Z; work in progress, state for whoever continues).**
   **Rule: never call `does_asset_exist` in a leg; use `ue.asset_exists(path)`** (`ue_compat.py`). Probe on both hosts
   (`takeover/realparent/probe3.txt`; node2 `work-mapport/realparent/probe3.txt`): for an on-disk asset under `/Game/maps/...`
