@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install_legs.sh <node3|node2> <commit> <file> [file...]
+# install_legs.sh <node3|node2|nixtop> <commit> <file> [file...]
 # THE ONLY WAY a leg reaches a live work dir (coordinator's rule, 2026-12-25): from a commit that is pushed to
 # origin/fidelity-v4, never from a working tree.  For each file it takes the file's content AT THAT COMMIT on the host's
 # clone, compiles it, import-tests it when it is pure Python (no `import unreal`), installs it into the host's work dir by
@@ -8,16 +8,23 @@
 # A dependency goes BEFORE its importer on the command line (files are installed in the order given); if any file fails
 # its checks NOTHING is installed.  Run it from the Mac; it does everything on the host over ssh.
 set -euo pipefail
-H="${1:?node3|node2}"; C="${2:?commit}"; shift 2; [ $# -ge 1 ] || { echo "no files"; exit 2; }
+H="${1:?node3|node2|nixtop}"; C="${2:?commit}"; shift 2; [ $# -ge 1 ] || { echo "no files"; exit 2; }
 case "$H" in
   node3) SSH=pick@192.168.69.3; CLONE=/mnt/nvme/ut4/mapport/ut4-map-converter; W=/mnt/nvme/ut4/mapport/work-mapport;;
   node2) SSH=pick@192.168.69.2; CLONE=/mnt/nvme/ut4/mapport-w/ut4-map-converter; W=/mnt/nvme/ut4/mapport-w/work-mapport;;
-  *) echo "host must be node3 or node2"; exit 2;; esac
+  nixtop) SSH=nixtop; CLONE=/mnt/vms/ut4-edworker/state/legs-git; W=/mnt/vms/ut4-edworker/work-mapport;;   # rootless worker 77
+  *) echo "host must be node3, node2 or nixtop"; exit 2;; esac
 [ -n "${INSTALL_DEST:-}" ] && W="$INSTALL_DEST"   # another live dir on that host (e.g. node2 /mnt/nvme/ut4/mapport/batch59check)
 # the commit is resolved HERE, to a full hash: a name like HEAD would otherwise be resolved by the host's clone, whose
 # HEAD is some old commit (2026-12-25: "HEAD" installed a stale rebake.sh for 14 s)
 C=$(git rev-parse --verify "$C^{commit}") || { echo "REFUSED: cannot resolve the commit locally"; exit 2; }
 WHO="${INSTALL_WHO:-$(whoami)}"
+# nixtop has no clone with access to the repository: the pushed branch travels as a git bundle into a private repository
+# there (its "origin"), so that the checks below run on the same history as on the other hosts
+if [ "$H" = nixtop ]; then
+  git fetch -q origin; BT=$(mktemp -d); git bundle create -q "$BT/b" refs/remotes/origin/fidelity-v4
+  ssh "$SSH" "bash -c 'set -e; mkdir -p $CLONE; cd $CLONE; [ -d .git ] || { git init -q; git remote add origin $CLONE/origin.bundle; git config remote.origin.fetch +refs/remotes/origin/fidelity-v4:refs/remotes/origin/fidelity-v4; }; cat > origin.bundle.new; mv origin.bundle.new origin.bundle'" < "$BT/b"; rm -rf "$BT"
+fi
 ssh "$SSH" bash -s -- "$CLONE" "$W" "$C" "$WHO" "${INSTALL_ACK:-none}" "$@" <<'REMOTE'
 set -euo pipefail
 CLONE=$1; W=$2; C=$3; WHO=$4; ACK=$5; shift 5
