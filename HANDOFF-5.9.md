@@ -356,6 +356,58 @@ there are alerts; the current alert lines),
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
+- **FR-BrokenStreet: the attackers die in a KillZVolume, the floor is fine (06:20Z 12-25, agent `coll`; client-proven,
+  pak 5b6bf67c, node2 `verify59/gamevol` runs `coll-bs1`, `coll-bs2`, `coll-bs3`: `digest_<run>.txt`).**
+  The three floor actors (Floor25, Floor26, Floor30) use `/Engine/MapTemplates/SM_Template_Map_Floor`, the 5.9 engine
+  mesh, which has one convex prim (so leg 11.5 rightly "kept authored simple"); the pak ships that engine package. A pawn
+  dropped on Floor25/26 (z 20) walks. At a red start or on Floor30 (z -514) it is dead 4 frames after the teleport; with
+  the single console change `set KillZVolume Priority -2000000` it stands there (z -403, MOVE_Walking, hp 100). The
+  killer is the author's `KillZVolume_1`, a slab z -468..-268 over the whole map (centre (15400,12015,-368), brush
+  56680 x 31145 x 200, scale 1.5 x 2.75); a standing pawn's centre in the red room is inside it. The author's
+  `UTGameVolume11` "Attacker Base" (team 0, team-safe, z -619..1368) contains the five red starts, both volumes have
+  Priority 0. In this build the pawn's volume there is DefaultPhysicsVolume and `lastGameVol=None` even with the kill
+  volume out of play, and `KillZVolume Priority -5` (game volumes 0) still kills: the game volume does not register a
+  pawn there. **Open (coordinator queued a rebake from lights for the volume bodies; then repeat `coll-bs1`'s points):**
+  if the pawn still dies with `lastGameVol` set, it is the equal-priority tie: rule proposed = Priority +1 on a
+  UTGameVolume that overlaps a KillZVolume and contains a PlayerStart (volume leg; not written).
+  **For the floor-guard agent (worktree `floor`): what each query said on this map.**
+  `<Map>_fcoll.txt` ray check (plain commandlet, leg 11.5, complex line trace 120 above to 250 below each start): first
+  convert "MISS" x5 at the red starts, where the floor exists and collides in the client. Probe today (plain commandlet,
+  `line_trace_single`, 120 above to 2000 below, complex and simple): red starts HIT Floor30 at z -514 in both modes;
+  the six blue starts at (-7168..-4960, 21713, 137) NO HIT in either mode, where the client's blue team stands and plays
+  (their ground is not a static mesh actor; the commandlet does not see it). FR-ChurchAttackA3: 4 "MISS" starts stand in
+  the client (floor 260 uu below the authored height). So a commandlet trace is wrong in both directions and a fixed
+  250 uu window is wrong too. What I had in mind: run under the ticking editor (`run_editor_mainloop.sh`, as
+  `collision_qa.py` does; its sweeps work there), on the FINAL map (after landscape 11.7 and the volume bodies), for
+  every PlayerStart and objective: capsule sweep from the start down to KillZ; FAIL when nothing is hit above KillZ; and
+  separately FAIL when the start or the landing point lies inside a KillZVolume / pain volume and no team game volume
+  (UTGameVolume with a body) of at least that priority contains it: that second test is the one that would have caught
+  this map, the first would not. The editor still is not the client (cooked collision), so a client drop is the proof.
+  Scripts (read-only editor probes, write only their status file): repo `tools/batch59/ground_probe.py` (env
+  `MAPPORT_PROBE_POINTS="x,y,z;..."`, `MAPPORT_PROBE_STARTS=1`: multi-hit trace complex / simple per point, actor, mesh,
+  prims, flag, profile, and every static mesh whose bounds cover the point), node3
+  `work-mapport/takeover/fcoll/floor_probe.py` + `floor_probe.txt` (the BrokenStreet run), node2
+  `mapport-w/work-mapport/fcoll/ground_FR-City.txt` (FR-City's dying points; queued, see below). Client side:
+  `gamevol/tools/gv.sh <run> <Map> <pak> "label:x y z"...` with `PRE="set KillZVolume Priority -2000000"`.
+  **Sweep of all `_fcoll.txt` for MISS lines (starts only; treat as hints, see above):** node3 FR-AlphainSpain 5/14,
+  FR-Ashes01 1/21, FR-BrokenStreet 5/11, FR-Canyon_MMT 6/14, FR-ChurchAttackA3 4/8 (false), FR-Cliffhanger 3/10,
+  FR-DormantCoast 1/11; node2 FR-Gardens01 1/21 (+ the same Cliffhanger / DormantCoast logs).
+- **Collision copies at rebake time (dec4a23, pushed, NOT installed; proof running on FR-ChurchAttackA3, node3 slot 2).**
+  A map converted before 0f5cd87 references stock mesh paths and relies on the tree file carrying the flag; rebake.sh
+  runs no collision leg, so once a tree file is restored a rebake cooks the mesh without collision (confirmed:
+  FR-ChurchAttackA3's 3 flagged meshes are in its closure and pak at their stock paths). `force_collision.py` with
+  `MAPPORT_FCOLL_COPY_ONLY=1` does only copy + repoint for StaticMeshActors on a stock mesh that has neither simple
+  collision nor the flag (no profile, no liquid change, no in-place edit; list extended; map saved only when
+  repointed); rebake.sh calls it at the top of the prep step (`MAPPORT_FCOLL_REBAKE=0` = off; a failure does not stop
+  the rebake; status line `FORCE-COLLISION copies= reused= ... mode=copy-only`, statuses `<Map>_fcollfix.txt`). While
+  the tree file is still edited the step finds nothing; after the restore it moves the map onto copies. Order:
+  install, then restore. First result on FR-ChurchAttackA3 (its 3 tree files restored 04:58Z, staged leg from
+  `takeover/fcoll/stage/`): `copies=3 reused=0 not_fixed=0 repointed_components=15`. Verdict (QA before/after, tree
+  hashes, client) pending: `takeover/fcoll/job_migrate_FR-ChurchAttackA3.out`, `FR-ChurchAttackA3_cqa_after.txt`;
+  backup `takeover/fcoll/backup/FR-ChurchAttackA3/`. At risk until installed + rebaked (stock meshes that ship in
+  the pak): node3 FR-ChurchAttackA3 (+ verify FR-District-CUP, FR-Foundry-WIP6, FR-Gardens02); node2 FR-City 19,
+  FR-Emberstorm 10, FR-CWLv9d 8, FR-Crescendo 5, FR-Diesel 4, FR-DormantCoast 2, FR-Downtown-v01 1, FR-EternalCave-V5 1,
+  FR-Fortress-V5 1, FR-Fallen-v13 1, FR-Fallen-v14 1. Do not restore the remaining category (d) files before that.
 - **Gap classes (floor/collision): symptom, converter cause, fix, guard** (standing rule, user via coordinator 05:40Z
   2026-12-25: a gap or floor/collision bug found in ONE map is traced to its CONVERTER cause and fixed there for every map;
   one row per class here; owner of the table = the floor agent, worktree `ut4-mc-wt/floor`, host dir `takeover/floor/`).
