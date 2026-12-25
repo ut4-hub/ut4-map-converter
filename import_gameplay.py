@@ -139,6 +139,7 @@ eas = ue.actors()
 existing = {a.get_actor_label() for a in eas.get_all_level_actors()}
 
 spawned, skipped = {}, {}
+adopted = []      # actors created although their construction script raised (see SPAWN-ADOPT)
 for e in exports:
     if e.get("Type") != "UObject" or e.get("Outer") != "PersistentLevel":
         continue
@@ -187,12 +188,25 @@ for e in exports:
     rp = (root or {}).get("Properties", {}) or {}
     loc = vec(rp.get("RelativeLocation"))
     rot = rotator(rp.get("RelativeRotation"))
+    _before = set(x.get_path_name() for x in eas.get_all_level_actors())
     try:
         a = eas.spawn_actor_from_class(cls, loc, rot)
     except Exception as ex:
-        m("SPAWN-FAIL %s (%s): %r" % (name, b, ex))
-        skipped[b] = skipped.get(b, 0) + 1
-        continue
+        # A Blueprint whose construction script reads a not-yet-set instance property raises here although the actor
+        # WAS created (Generic_Lift: "Accessed None trying to read property Mesh" in GetStops).  Before, such an actor
+        # stayed in the map unlabelled and with none of the author's properties (CTF-Face2-UT99_metal-4: 7 lifts at
+        # the source transform with the Blueprint's default travel) and was counted as skipped.  It is adopted: labelled,
+        # given the instance properties below, and its construction script is run again with them set.
+        a = None
+        for x in eas.get_all_level_actors():
+            if x.get_path_name() not in _before and x.get_class() == cls:
+                a = x; break
+        if a is None:
+            m("SPAWN-FAIL %s (%s): %r" % (name, b, ex))
+            skipped[b] = skipped.get(b, 0) + 1
+            continue
+        m("SPAWN-ADOPT %s (%s): construction script raised (%s); actor %s kept and configured" % (name, b, str(ex)[:120], a.get_name()))
+        adopted.append(a)
     if a is None:
         m("SPAWN-NONE %s (%s)" % (name, b))
         skipped[b] = skipped.get(b, 0) + 1
@@ -260,7 +274,14 @@ for e in exports:
     spawned[b] = spawned.get(b, 0) + 1
     if applied:
         m("spawned %s (%s) props=%s" % (name, b, applied))
+    if adopted and adopted[-1] is a:
+        try:
+            a.rerun_construction_scripts()
+            m("  construction script of %s re-run with the instance properties: ok" % label)
+        except Exception as ex2:
+            m("  ADOPT-CHECK FAIL %s (%s): construction script still raises with the instance properties set: %s" % (label, b, str(ex2)[:160]))
 
+if adopted: m("ADOPTED after a construction-script error: %d" % len(adopted))
 m("SPAWNED by class: %s" % json.dumps(spawned))
 m("SKIPPED (no class): %s" % json.dumps(skipped))
 
