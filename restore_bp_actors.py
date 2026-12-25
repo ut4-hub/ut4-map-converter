@@ -34,6 +34,7 @@ for _p in (os.path.dirname(os.path.abspath(_f)) if _f else "", os.environ.get("M
     if _p and _p not in sys.path: sys.path.append(_p)
 import ue_compat as ue
 import bp_templates as bt
+import bp_ignore
 import xform_chain as xc
 
 PKG = os.environ["MAPPORT_OUTPKG"]
@@ -79,8 +80,14 @@ def main():
                 c = None
             _cls[cp] = c
         return _cls[cp]
+    ign = {}                           # class path -> [kind, reason, n actors]: bp_ignore.py (authoring helpers, cosmetic-only graphs)
+    lvl_i = next((i for i, e in enumerate(exports) if e.get("Type") == "Level" and e.get("Name") == "PersistentLevel"), None)
+    for e in exports:
+        cp_ = e.get("ClassPath") or ""
+        if cp_ and bp_ignore.ignored(cp_) and e.get("OuterIdx") == lvl_i and isinstance(e.get("Properties"), dict):
+            ign.setdefault(cp_, list(bp_ignore.ignored(cp_)) + [0])[2] += 1
     def wanted(cp):
-        return cd.get(cp) is not None and bt.leaf(cp) not in SKIP and load_cls(cp) is None
+        return cd.get(cp) is not None and bt.leaf(cp) not in SKIP and not bp_ignore.ignored(cp) and load_cls(cp) is None
     plan = bt.plan_actors(exports, cd, wanted)
     world = ue.load_map(PKG)
     if not world:
@@ -163,6 +170,7 @@ def main():
         return res
 
     blocks, expect, stats = [], {}, {}
+    dropped = {}                       # class path -> [(component, component class, property, missing asset)]
     PAYLOAD = ("MeshComponent", "ParticleSystemComponent", "TextRenderComponent", "DecalComponent", "AudioComponent")
     nojunk = 0
     for a in todo:
@@ -172,15 +180,31 @@ def main():
             continue
         try:
             t, exp = bt.actor_t3d(a, sp, names, root, asset_ok, with_actor_props=True, stats=stats)
+            dropped.setdefault(a["class"], []).extend(a.get("dropped") or [])
         except Exception as ex:
             m("t3d fail %s %r" % (a["name"], ex)); continue
         blocks.append(t); expect[a["name"]] = exp
+    # the assets a class needs that the tree does not have are named whether or not this run built the actor
+    # (a re-run finds the actors in the map and builds nothing): a dry render of the first actor of each class
+    _seen = set(a["class"] for a in todo)
+    for a in plan:
+        if a["class"] in _seen:
+            continue
+        _seen.add(a["class"])
+        try:
+            bt.actor_t3d(a, "/Script/Engine.Actor", set(), None, asset_ok, with_actor_props=False, stats={})
+            dropped.setdefault(a["class"], []).extend(a.get("dropped") or [])
+        except Exception as ex:
+            m("dry render fail %s %r" % (a["name"], ex))
     if nojunk:
         m("not built (logic only, nothing to show or hear without the graph): %d actors" % nojunk)
     for k in sorted(k for k in stats if k != "mesh_missing"):
         m("t3d %s=%d" % (k, stats[k]))
     for x in stats.get("mesh_missing", [])[:40]:
         m("MESH-ASSET-MISSING %s" % x)
+    for cp_, ds in sorted(dropped.items()):
+        for (cn, ccl, key, asset) in sorted(set(ds))[:12]:
+            m("ASSET-MISSING %s %s(%s).%s %s" % (bt.leaf(cp_), cn, ccl, key, asset))
     if blocks and not DRY:
         # a named map: without a name the level factory takes the first actor's name as the map name and cuts
         # into the first "Begin Actor" line (the first actor of the import is dropped); see faithful_restore.
@@ -224,18 +248,26 @@ def main():
     for a in plan:
         la = live.get(a["name"])
         kind, sp = (choice.get(a["class"]) or ("existing", None))[:2]
-        st = per.setdefault(a["class"], {"n": 0, "built": 0, "exp": 0, "got": 0, "kind": kind, "as": sp, "timeline": a["timeline"], "off": 0.0})
+        st = per.setdefault(a["class"], {"n": 0, "built": 0, "exp": 0, "got": 0, "kind": kind, "as": sp, "timeline": a["timeline"], "off": 0.0, "lexp": 0, "lgot": 0})
         st["n"] += 1
         want = sum(1 for c in a["comps"] if c.get("mesh") and c["method"] != "UserConstructionScript")
         if la is None:
             rec["missing"].append({"name": a["name"], "class": a["class"], "mesh_expected": want})
             st["exp"] += want
             continue
-        got, worst = 0, 0.0
+        got, worst, lgot, loff = 0, 0.0, 0, 0.0
+        lwant = sum(1 for c in a["comps"] if bt.leaf(c["class"]) in bt.LIGHT_ADD and c["method"] != "UserConstructionScript")
         src = dict((bt.safe_name(c["name"]), c) for c in a["comps"])
         src.update(dict((c["name"], c) for c in a["comps"]))
         try:
             for c in la.get_components_by_class(unreal.SceneComponent):
+                if isinstance(c, (unreal.PointLightComponent, unreal.SpotLightComponent)):
+                    sc = src.get(c.get_name())
+                    if sc is not None:
+                        lgot += 1
+                        w = c.get_world_location()
+                        loff = max(loff, abs(w.x - sc["world"]["loc"][0]) + abs(w.y - sc["world"]["loc"][1]) + abs(w.z - sc["world"]["loc"][2]))
+                    continue
                 has = False
                 if isinstance(c, unreal.StaticMeshComponent):
                     has = c.get_editor_property("static_mesh") is not None
@@ -246,28 +278,45 @@ def main():
                     continue
                 got += 1
                 sc = src.get(c.get_name())
-                if sc is not None:
+                if sc is not None and not sc.get("stock_inherited"):      # a stock parent's own relative transform is in no dump: nothing to compare
                     w = c.get_world_location()
                     worst = max(worst, abs(w.x - sc["world"]["loc"][0]) + abs(w.y - sc["world"]["loc"][1]) + abs(w.z - sc["world"]["loc"][2]))
         except Exception as ex:
             m("verify fail %s %r" % (a["name"], ex))
         if worst > 5.0:
             got = min(got, max(0, want - 1))      # a mesh that is not where the source has it does not count as built
+        if loff > 5.0:
+            lgot = max(0, lgot - 1)
         rec["built"][a["name"]] = {"class": a["class"], "as": la.get_class().get_path_name(), "kind": kind,
-                                   "mesh_expected": want, "mesh_built": got, "timeline": a["timeline"], "max_offset": round(worst, 2)}
+                                   "mesh_expected": want, "mesh_built": got, "timeline": a["timeline"], "max_offset": round(worst, 2),
+                                   "light_expected": lwant, "light_built": lgot}
         st["built"] += 1; st["exp"] += want; st["got"] += got; st["off"] = max(st["off"], worst)
+        st["lexp"] += lwant; st["lgot"] += lgot
         if kind == "existing":
             st["as"] = la.get_class().get_path_name()
     short = 0
     for cp, st in per.items():
-        bad = st["built"] < st["n"] or st["got"] < st["exp"] or st["off"] > 5.0
+        # what is missing from a class that was built, by name: mesh / light counts, and the assets the tree does not have
+        # (a skeletal mesh or a particle system is not imported by any leg: no geometry in the bundle, see HANDOFF)
+        lost = sorted(set("%s.%s" % (c_, k_) for (c_, _cl, k_, _a) in dropped.get(cp, []) if k_ in ("SkeletalMesh", "StaticMesh", "Template")))
+        bad = st["built"] < st["n"] or st["got"] < st["exp"] or st["off"] > 5.0 or st["lgot"] < st["lexp"] or bool(lost)
         short += 1 if bad else 0
+        st["assets_missing"] = lost
         rec["classes"][cp] = st
-        m("BP-ACTOR %s %s x%d built=%d as=%s kind=%s meshes=%d/%d max_offset=%.1f timeline=%s" % (
-            "SHORT" if bad else "ok", cp, st["n"], st["built"], st["as"], st["kind"], st["got"], st["exp"], st["off"], st["timeline"]))
+        m("BP-ACTOR %s %s x%d built=%d as=%s kind=%s meshes=%d/%d lights=%d/%d max_offset=%.1f timeline=%s%s" % (
+            "SHORT" if bad else "ok", cp, st["n"], st["built"], st["as"], st["kind"], st["got"], st["exp"], st["lgot"], st["lexp"], st["off"],
+            st["timeline"], (" assets_missing=" + ",".join(lost)) if lost else ""))
+    rec["ignored"] = dict((bt.leaf(c), {"kind": v[0], "reason": v[1], "n": v[2]}) for c, v in ign.items())
+    for c, v in sorted(ign.items()):
+        m("BP-ACTOR ignored %s x%d (%s: %s)" % (bt.leaf(c), v[2], v[0], v[1][:120]))
     json.dump(rec, open(REC, "w"), indent=1)
     m("BP-ACTORS %s classes=%d actors=%d built=%d missing=%d classes_short=%d record=%s" % (
         "FAIL" if (rec["missing"] or short) else "OK", len(per), len(plan), len(rec["built"]), len(rec["missing"]), short, REC))
+    # the build guard line (buildwarn_lines.sh picks "<NAME>-CHECK FAIL"): the classes that are still short, by name
+    bad_cls = ["%s x%d" % (bt.leaf(c), st["n"]) for c, st in sorted(per.items()) if c in rec["classes"] and (
+        st["built"] < st["n"] or st["got"] < st["exp"] or st["off"] > 5.0 or st["lgot"] < st["lexp"] or st.get("assets_missing"))]
+    m("BP-ACTOR-CHECK %s %s" % ("FAIL" if bad_cls else "OK", ("%d class(es) short: %s" % (len(bad_cls), ", ".join(bad_cls))) if bad_cls
+                                else "every Blueprint actor class built with its meshes and lights"))
     m("done")
 
 try:

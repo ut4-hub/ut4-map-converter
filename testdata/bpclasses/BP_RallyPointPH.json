@@ -1,0 +1,658 @@
+[
+  {
+    "Type": "BoolProperty",
+    "Name": "bDynamicLight",
+    "Outer": "BP_RallyPointPH_C",
+    "Class": "UScriptClass'BoolProperty'",
+    "PropertyFlags": "Edit | BlueprintVisible",
+    "BoolSize": 1,
+    "bIsNativeBool": true
+  },
+  {
+    "Type": "FloatProperty",
+    "Name": "CoalsIntensity",
+    "Outer": "BP_RallyPointPH_C",
+    "Class": "UScriptClass'FloatProperty'",
+    "Next": {
+      "ObjectName": "BoolProperty'BP_RallyPointPH_C:bDynamicLight'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.0"
+    },
+    "PropertyFlags": "Edit | BlueprintVisible | DisableEditOnInstance | HasGetValueTypeHash"
+  },
+  {
+    "Type": "ObjectProperty",
+    "Name": "CoalsMaterial",
+    "Outer": "BP_RallyPointPH_C",
+    "Class": "UScriptClass'ObjectProperty'",
+    "Next": {
+      "ObjectName": "FloatProperty'BP_RallyPointPH_C:CoalsIntensity'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.1"
+    },
+    "PropertyFlags": "Edit | BlueprintVisible | DisableEditOnInstance | HasGetValueTypeHash",
+    "PropertyClass": {
+      "ObjectName": "Class'MaterialInstanceDynamic'",
+      "ObjectPath": "/Script/Engine"
+    }
+  },
+  {
+    "Type": "FloatProperty",
+    "Name": "GlowIntensity",
+    "Outer": "BP_RallyPointPH_C",
+    "Class": "UScriptClass'FloatProperty'",
+    "Next": {
+      "ObjectName": "ObjectProperty'BP_RallyPointPH_C:CoalsMaterial'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.2"
+    },
+    "PropertyFlags": "Edit | BlueprintVisible | DisableEditOnInstance | HasGetValueTypeHash"
+  },
+  {
+    "Type": "ObjectProperty",
+    "Name": "P_PH_rallyfire",
+    "Outer": "BP_RallyPointPH_C",
+    "Class": "UScriptClass'ObjectProperty'",
+    "Next": {
+      "ObjectName": "FloatProperty'BP_RallyPointPH_C:GlowIntensity'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.3"
+    },
+    "PropertyFlags": "BlueprintVisible | NonTransactional | HasGetValueTypeHash",
+    "PropertyClass": {
+      "ObjectName": "Class'ParticleSystemComponent'",
+      "ObjectPath": "/Script/Engine"
+    }
+  },
+  {
+    "Type": "ObjectProperty",
+    "Name": "DynamicLight",
+    "Outer": "BP_RallyPointPH_C",
+    "Class": "UScriptClass'ObjectProperty'",
+    "Next": {
+      "ObjectName": "ObjectProperty'BP_RallyPointPH_C:P_PH_rallyfire'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.4"
+    },
+    "PropertyFlags": "BlueprintVisible | NonTransactional | HasGetValueTypeHash",
+    "PropertyClass": {
+      "ObjectName": "Class'PointLightComponent'",
+      "ObjectPath": "/Script/Engine"
+    }
+  },
+  {
+    "Type": "BoolProperty",
+    "Name": "CallFunc_GreaterEqual_FloatFloat_ReturnValue",
+    "Outer": "ExecuteUbergraph_BP_RallyPointPH",
+    "Class": "UScriptClass'BoolProperty'",
+    "BoolSize": 1,
+    "bIsNativeBool": true
+  },
+  {
+    "Type": "FloatProperty",
+    "Name": "CallFunc_Multiply_FloatFloat_ReturnValue",
+    "Outer": "ExecuteUbergraph_BP_RallyPointPH",
+    "Class": "UScriptClass'FloatProperty'",
+    "Next": {
+      "ObjectName": "BoolProperty'BP_RallyPointPH_C:ExecuteUbergraph_BP_RallyPointPH.CallFunc_GreaterEqual_FloatFloat_ReturnValue'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.6"
+    },
+    "PropertyFlags": "HasGetValueTypeHash"
+  },
+  {
+    "Type": "BoolProperty",
+    "Name": "CallFunc_EqualEqual_FloatFloat_ReturnValue",
+    "Outer": "ExecuteUbergraph_BP_RallyPointPH",
+    "Class": "UScriptClass'BoolProperty'",
+    "Next": {
+      "ObjectName": "FloatProperty'BP_RallyPointPH_C:ExecuteUbergraph_BP_RallyPointPH.CallFunc_Multiply_FloatFloat_ReturnValue'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.7"
+    },
+    "BoolSize": 1,
+    "bIsNativeBool": true
+  },
+  {
+    "Type": "BoolProperty",
+    "Name": "Temp_bool_IsClosed_Variable",
+    "Outer": "ExecuteUbergraph_BP_RallyPointPH",
+    "Class": "UScriptClass'BoolProperty'",
+    "Next": {
+      "ObjectName": "BoolProperty'BP_RallyPointPH_C:ExecuteUbergraph_BP_RallyPointPH.CallFunc_EqualEqual_FloatFloat_ReturnValue'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.8"
+    },
+    "BoolSize": 1,
+    "bIsNativeBool": true
+  },
+  {
+    "Type": "BoolProperty",
+    "Name": "Temp_bool_Has_Been_Initd_Variable",
+    "Outer": "ExecuteUbergraph_BP_RallyPointPH",
+    "Class": "UScriptClass'BoolProperty'",
+    "Next": {
+      "ObjectName": "BoolProperty'BP_RallyPointPH_C:ExecuteUbergraph_BP_RallyPointPH.Temp_bool_IsClosed_Variable'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.9"
+    },
+    "BoolSize": 1,
+    "bIsNativeBool": true
+  },
+  {
+    "Type": "IntProperty",
+    "Name": "EntryPoint",
+    "Outer": "ExecuteUbergraph_BP_RallyPointPH",
+    "Class": "UScriptClass'IntProperty'",
+    "Next": {
+      "ObjectName": "BoolProperty'BP_RallyPointPH_C:ExecuteUbergraph_BP_RallyPointPH.Temp_bool_Has_Been_Initd_Variable'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.10"
+    },
+    "PropertyFlags": "Parm | HasGetValueTypeHash"
+  },
+  {
+    "Type": "Function",
+    "Name": "ExecuteUbergraph_BP_RallyPointPH",
+    "Outer": "BP_RallyPointPH_C",
+    "Class": "UScriptClass'Function'",
+    "Next": {
+      "ObjectName": "ObjectProperty'BP_RallyPointPH_C:DynamicLight'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.5"
+    },
+    "Children": [
+      {
+        "ObjectName": "IntProperty'BP_RallyPointPH_C:ExecuteUbergraph_BP_RallyPointPH.EntryPoint'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.11"
+      }
+    ],
+    "FunctionFlags": "FUNC_None"
+  },
+  {
+    "Type": "Function",
+    "Name": "OnRallyStateChanged",
+    "Outer": "BP_RallyPointPH_C",
+    "Class": "UScriptClass'Function'",
+    "Next": {
+      "ObjectName": "Function'BP_RallyPointPH_C:ExecuteUbergraph_BP_RallyPointPH'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.12"
+    },
+    "SuperStruct": {
+      "ObjectName": "Function'BP_RallyPoint_C:OnRallyStateChanged'",
+      "ObjectPath": "/Game/RestrictedAssets/Blueprints/FlagRunBPs/BP_RallyPoint"
+    },
+    "FunctionFlags": "FUNC_Event | FUNC_Public | FUNC_BlueprintEvent"
+  },
+  {
+    "Type": "Function",
+    "Name": "OnRep_RallyPointActive",
+    "Outer": "BP_RallyPointPH_C",
+    "Class": "UScriptClass'Function'",
+    "Next": {
+      "ObjectName": "Function'BP_RallyPointPH_C:OnRallyStateChanged'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.13"
+    },
+    "SuperStruct": {
+      "ObjectName": "Function'BP_RallyPoint_C:OnRep_RallyPointActive'",
+      "ObjectPath": "/Game/RestrictedAssets/Blueprints/FlagRunBPs/BP_RallyPoint"
+    },
+    "FunctionFlags": "FUNC_BlueprintCallable | FUNC_BlueprintEvent"
+  },
+  {
+    "Type": "Function",
+    "Name": "OnRep_RallyProgress",
+    "Outer": "BP_RallyPointPH_C",
+    "Class": "UScriptClass'Function'",
+    "Next": {
+      "ObjectName": "Function'BP_RallyPointPH_C:OnRep_RallyPointActive'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.14"
+    },
+    "SuperStruct": {
+      "ObjectName": "Function'BP_RallyPoint_C:OnRep_RallyProgress'",
+      "ObjectPath": "/Game/RestrictedAssets/Blueprints/FlagRunBPs/BP_RallyPoint"
+    },
+    "FunctionFlags": "FUNC_BlueprintCallable | FUNC_BlueprintEvent"
+  },
+  {
+    "Type": "ObjectProperty",
+    "Name": "CallFunc_CreateDynamicMaterialInstance_ReturnValue",
+    "Outer": "UserConstructionScript",
+    "Class": "UScriptClass'ObjectProperty'",
+    "PropertyFlags": "HasGetValueTypeHash",
+    "PropertyClass": {
+      "ObjectName": "Class'MaterialInstanceDynamic'",
+      "ObjectPath": "/Script/Engine"
+    }
+  },
+  {
+    "Type": "Function",
+    "Name": "UserConstructionScript",
+    "Outer": "BP_RallyPointPH_C",
+    "Class": "UScriptClass'Function'",
+    "Next": {
+      "ObjectName": "Function'BP_RallyPointPH_C:OnRep_RallyProgress'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.15"
+    },
+    "SuperStruct": {
+      "ObjectName": "Function'BP_RallyPoint_C:UserConstructionScript'",
+      "ObjectPath": "/Game/RestrictedAssets/Blueprints/FlagRunBPs/BP_RallyPoint"
+    },
+    "Children": [
+      {
+        "ObjectName": "ObjectProperty'BP_RallyPointPH_C:UserConstructionScript.CallFunc_CreateDynamicMaterialInstance_ReturnValue'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.16"
+      }
+    ],
+    "FunctionFlags": "FUNC_Event | FUNC_Public | FUNC_BlueprintCallable | FUNC_BlueprintEvent"
+  },
+  {
+    "Type": "ByteProperty",
+    "Name": "ReturnValue",
+    "Outer": "ScriptGetTeamNum",
+    "Class": "UScriptClass'ByteProperty'",
+    "PropertyFlags": "Parm | OutParm | ReturnParm | HasGetValueTypeHash",
+    "Enum": null
+  },
+  {
+    "Type": "Function",
+    "Name": "ScriptGetTeamNum",
+    "Outer": "BP_RallyPointPH_C",
+    "Class": "UScriptClass'Function'",
+    "Next": {
+      "ObjectName": "Function'BP_RallyPointPH_C:UserConstructionScript'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.17"
+    },
+    "SuperStruct": {
+      "ObjectName": "Function'UTTeamInterface:ScriptGetTeamNum'",
+      "ObjectPath": "/Script/UnrealTournament"
+    },
+    "Children": [
+      {
+        "ObjectName": "ByteProperty'BP_RallyPointPH_C:ScriptGetTeamNum.ReturnValue'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.18"
+      }
+    ],
+    "FunctionFlags": "FUNC_Event | FUNC_Public | FUNC_HasOutParms | FUNC_BlueprintCallable | FUNC_BlueprintEvent"
+  },
+  {
+    "Type": "StructProperty",
+    "Name": "UberGraphFrame",
+    "Outer": "BP_RallyPointPH_C",
+    "Class": "UScriptClass'StructProperty'",
+    "Next": {
+      "ObjectName": "Function'BP_RallyPointPH_C:ScriptGetTeamNum'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.19"
+    },
+    "PropertyFlags": "Transient | DuplicateTransient",
+    "Struct": {
+      "ObjectName": "ScriptStruct'PointerToUberGraphFrame'",
+      "ObjectPath": "/Script/Engine"
+    }
+  },
+  {
+    "Type": "BlueprintGeneratedClass",
+    "Name": "BP_RallyPointPH_C",
+    "Class": "UScriptClass'BlueprintGeneratedClass'",
+    "Properties": {
+      "SimpleConstructionScript": {
+        "ObjectName": "SimpleConstructionScript'BP_RallyPointPH_C:SimpleConstructionScript_0'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.32"
+      },
+      "InheritableComponentHandler": {
+        "ObjectName": "InheritableComponentHandler'BP_RallyPointPH_C:InheritableComponentHandler'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.25"
+      },
+      "UberGraphFramePointerProperty": {
+        "ObjectName": "StructProperty'BP_RallyPointPH_C:UberGraphFrame'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.20"
+      },
+      "UberGraphFunction": {
+        "ObjectName": "Function'BP_RallyPointPH_C:ExecuteUbergraph_BP_RallyPointPH'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.12"
+      }
+    },
+    "SuperStruct": {
+      "ObjectName": "BlueprintGeneratedClass'BP_RallyPoint_C'",
+      "ObjectPath": "/Game/RestrictedAssets/Blueprints/FlagRunBPs/BP_RallyPoint"
+    },
+    "Children": [
+      {
+        "ObjectName": "StructProperty'BP_RallyPointPH_C:UberGraphFrame'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.20"
+      }
+    ],
+    "FuncMap": {
+      "ExecuteUbergraph_BP_RallyPointPH": {
+        "ObjectName": "Function'BP_RallyPointPH_C:ExecuteUbergraph_BP_RallyPointPH'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.12"
+      },
+      "OnRallyStateChanged": {
+        "ObjectName": "Function'BP_RallyPointPH_C:OnRallyStateChanged'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.13"
+      },
+      "OnRep_RallyPointActive": {
+        "ObjectName": "Function'BP_RallyPointPH_C:OnRep_RallyPointActive'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.14"
+      },
+      "OnRep_RallyProgress": {
+        "ObjectName": "Function'BP_RallyPointPH_C:OnRep_RallyProgress'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.15"
+      },
+      "UserConstructionScript": {
+        "ObjectName": "Function'BP_RallyPointPH_C:UserConstructionScript'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.17"
+      },
+      "ScriptGetTeamNum": {
+        "ObjectName": "Function'BP_RallyPointPH_C:ScriptGetTeamNum'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.19"
+      }
+    },
+    "ClassFlags": "CLASS_Optional | CLASS_CompiledFromBlueprint | CLASS_HasInstancedReference",
+    "ClassWithin": {
+      "ObjectName": "Class'Object'",
+      "ObjectPath": "/Script/CoreUObject"
+    },
+    "ClassConfigName": "Engine",
+    "bCooked": true,
+    "ClassDefaultObject": {
+      "ObjectName": "BP_RallyPointPH_C'Default__BP_RallyPointPH_C'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.22"
+    }
+  },
+  {
+    "Type": "BP_RallyPointPH_C",
+    "Name": "Default__BP_RallyPointPH_C",
+    "Class": "BlueprintGeneratedClass'UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.BP_RallyPointPH_C'",
+    "Properties": {
+      "UberGraphFrame": {},
+      "GlowIntensity": 100.0,
+      "CoalsIntensity": 30.0,
+      "bDynamicLight": true,
+      "Capsule": {
+        "ObjectName": "CapsuleComponent'Default__BP_RallyPointPH_C:CollisionCylinder'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.23"
+      },
+      "AvailableEffect": {
+        "ObjectName": "ParticleSystem'PS_GlowySphere_Poof3'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/PS_GlowySphere_Poof3.13"
+      },
+      "FullyPoweredSound": {
+        "ObjectName": "SoundCue'energy38_Cue2'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR_ForestRuins/energy38_Cue2.0"
+      },
+      "GlowDecalMaterial": {
+        "ObjectName": "Material'Decal_WetStain_WIP_RK'",
+        "ObjectPath": "UnrealTournament/Content/RestrictedAssets/Environments/Industrial/Decals/Decal_WetStain_WIP_RK.0"
+      },
+      "RootComponent": {
+        "ObjectName": "CapsuleComponent'Default__BP_RallyPointPH_C:CollisionCylinder'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.23"
+      }
+    }
+  },
+  {
+    "Type": "CapsuleComponent",
+    "Name": "CollisionCylinder",
+    "Outer": "Default__BP_RallyPointPH_C",
+    "Class": "UScriptClass'CapsuleComponent'",
+    "Properties": {
+      "OnComponentBeginOverlap": {
+        "InvocationList": [
+          {
+            "Object": {
+              "ObjectName": "BP_RallyPointPH_C'Default__BP_RallyPointPH_C'",
+              "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.22"
+            },
+            "FunctionName": "OnOverlapBegin"
+          }
+        ]
+      },
+      "OnComponentEndOverlap": {
+        "InvocationList": [
+          {
+            "Object": {
+              "ObjectName": "BP_RallyPointPH_C'Default__BP_RallyPointPH_C'",
+              "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.22"
+            },
+            "FunctionName": "OnOverlapEnd"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "Type": "DecalComponent",
+    "Name": "Decal_GEN_VARIABLE",
+    "Outer": "BP_RallyPointPH_C",
+    "Class": "UScriptClass'DecalComponent'",
+    "Properties": {
+      "bVisible": false,
+      "bHiddenInGame": true
+    }
+  },
+  {
+    "Type": "InheritableComponentHandler",
+    "Name": "InheritableComponentHandler",
+    "Outer": "BP_RallyPointPH_C",
+    "Class": "UScriptClass'InheritableComponentHandler'",
+    "Properties": {
+      "Records": [
+        {
+          "ComponentClass": {
+            "ObjectName": "Class'StaticMeshComponent'",
+            "ObjectPath": "/Script/Engine"
+          },
+          "ComponentTemplate": {
+            "ObjectName": "StaticMeshComponent'BP_RallyPointPH_C:SM_RallyPad_GEN_VARIABLE'",
+            "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.33"
+          },
+          "ComponentKey": {
+            "OwnerClass": {
+              "ObjectName": "BlueprintGeneratedClass'BP_RallyPoint_C'",
+              "ObjectPath": "/Game/RestrictedAssets/Blueprints/FlagRunBPs/BP_RallyPoint"
+            },
+            "SCSVariableName": "SM_RallyPad",
+            "AssociatedGuid": "BA3DDBC6-49D0FE97-1B611D9A-05295121"
+          },
+          "CookedComponentInstancingData": {
+            "bIsValid": false,
+            "ChangedPropertyList": []
+          }
+        },
+        {
+          "ComponentClass": {
+            "ObjectName": "Class'DecalComponent'",
+            "ObjectPath": "/Script/Engine"
+          },
+          "ComponentTemplate": {
+            "ObjectName": "DecalComponent'BP_RallyPointPH_C:Decal_GEN_VARIABLE'",
+            "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.24"
+          },
+          "ComponentKey": {
+            "OwnerClass": {
+              "ObjectName": "BlueprintGeneratedClass'RallyPoint_C'",
+              "ObjectPath": "/Game/RestrictedAssets/Blueprints/FlagRunBPs/RallyPoint"
+            },
+            "SCSVariableName": "Decal",
+            "AssociatedGuid": "0A663940-438790A8-2F046AA2-08AA25A8"
+          },
+          "CookedComponentInstancingData": {
+            "bIsValid": false,
+            "ChangedPropertyList": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "Type": "ParticleSystemComponent",
+    "Name": "P_PH_rallyfire_GEN_VARIABLE",
+    "Outer": "BP_RallyPointPH_C",
+    "Class": "UScriptClass'ParticleSystemComponent'",
+    "Properties": {
+      "Template": {
+        "ObjectName": "ParticleSystem'P_PH_rallyfire'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/P_PH_rallyfire.52"
+      },
+      "RelativeLocation": {
+        "X": 0.0,
+        "Y": 6.1035156E-05,
+        "Z": -259.4971
+      },
+      "RelativeRotation": {
+        "Pitch": 0.0,
+        "Yaw": -179.99998,
+        "Roll": 0.0
+      },
+      "bAutoActivate": false
+    }
+  },
+  {
+    "Type": "PointLightComponent",
+    "Name": "DynamicLight_GEN_VARIABLE",
+    "Outer": "BP_RallyPointPH_C",
+    "Class": "UScriptClass'PointLightComponent'",
+    "Properties": {
+      "AttenuationRadius": 1612.762,
+      "bUseInverseSquaredFalloff": false,
+      "LightFalloffExponent": 4.0,
+      "Temperature": 2329.9692,
+      "MaxDrawDistance": 8000.0,
+      "MaxDistanceFadeRange": 4000.0,
+      "bUseTemperature": true,
+      "LightFunctionMaterial": {
+        "ObjectName": "Material'Flicker_Var2'",
+        "ObjectPath": "UnrealTournament/Content/raster/goat/Materials/Flicker_Var2.0"
+      },
+      "LightGuid": "9CC77968-4CDDCE98-956DFB8A-D51035FB",
+      "Intensity": 0.0,
+      "CastShadows": false,
+      "CastStaticShadows": false,
+      "CastDynamicShadows": false,
+      "RelativeLocation": {
+        "X": -0.00062609336,
+        "Y": -9.399516E-07,
+        "Z": -226.72403
+      },
+      "RelativeRotation": {
+        "Pitch": 0.0,
+        "Yaw": 1.02452805E-05,
+        "Roll": 0.0
+      },
+      "RelativeScale3D": {
+        "X": 0.8,
+        "Y": 0.8,
+        "Z": 0.8
+      },
+      "Mobility": "EComponentMobility::Stationary"
+    }
+  },
+  {
+    "Type": "SceneComponent",
+    "Name": "DefaultSceneRoot_GEN_VARIABLE",
+    "Outer": "BP_RallyPointPH_C",
+    "Class": "UScriptClass'SceneComponent'"
+  },
+  {
+    "Type": "SCS_Node",
+    "Name": "SCS_Node_0",
+    "Outer": "SimpleConstructionScript_0",
+    "Class": "UScriptClass'SCS_Node'",
+    "Properties": {
+      "ComponentClass": {
+        "ObjectName": "Class'SceneComponent'",
+        "ObjectPath": "/Script/Engine"
+      },
+      "ComponentTemplate": {
+        "ObjectName": "SceneComponent'BP_RallyPointPH_C:DefaultSceneRoot_GEN_VARIABLE'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.28"
+      },
+      "VariableGuid": "553A3106-4469C91C-878DEDB8-B80550AD",
+      "InternalVariableName": "DefaultSceneRoot"
+    }
+  },
+  {
+    "Type": "SCS_Node",
+    "Name": "SCS_Node_1",
+    "Outer": "SimpleConstructionScript_0",
+    "Class": "UScriptClass'SCS_Node'",
+    "Properties": {
+      "ComponentClass": {
+        "ObjectName": "Class'ParticleSystemComponent'",
+        "ObjectPath": "/Script/Engine"
+      },
+      "ComponentTemplate": {
+        "ObjectName": "ParticleSystemComponent'BP_RallyPointPH_C:P_PH_rallyfire_GEN_VARIABLE'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.26"
+      },
+      "ParentComponentOrVariableName": "CollisionCylinder",
+      "bIsParentComponentNative": true,
+      "VariableGuid": "A2F01C80-41D47D02-D99BFFA3-8AEF61C4",
+      "InternalVariableName": "P_PH_rallyfire"
+    }
+  },
+  {
+    "Type": "SCS_Node",
+    "Name": "SCS_Node_3",
+    "Outer": "SimpleConstructionScript_0",
+    "Class": "UScriptClass'SCS_Node'",
+    "Properties": {
+      "ComponentClass": {
+        "ObjectName": "Class'PointLightComponent'",
+        "ObjectPath": "/Script/Engine"
+      },
+      "ComponentTemplate": {
+        "ObjectName": "PointLightComponent'BP_RallyPointPH_C:DynamicLight_GEN_VARIABLE'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.27"
+      },
+      "ParentComponentOrVariableName": "CollisionCylinder",
+      "bIsParentComponentNative": true,
+      "VariableGuid": "BCD78F82-473F90FE-6C5A72BF-C874F0A6",
+      "InternalVariableName": "DynamicLight"
+    }
+  },
+  {
+    "Type": "SimpleConstructionScript",
+    "Name": "SimpleConstructionScript_0",
+    "Outer": "BP_RallyPointPH_C",
+    "Class": "UScriptClass'SimpleConstructionScript'",
+    "Properties": {
+      "RootNodes": [
+        {
+          "ObjectName": "SCS_Node'BP_RallyPointPH_C:SimpleConstructionScript_0.SCS_Node_1'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.30"
+        },
+        {
+          "ObjectName": "SCS_Node'BP_RallyPointPH_C:SimpleConstructionScript_0.SCS_Node_3'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.31"
+        }
+      ],
+      "AllNodes": [
+        {
+          "ObjectName": "SCS_Node'BP_RallyPointPH_C:SimpleConstructionScript_0.SCS_Node_1'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.30"
+        },
+        {
+          "ObjectName": "SCS_Node'BP_RallyPointPH_C:SimpleConstructionScript_0.SCS_Node_3'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.31"
+        }
+      ],
+      "DefaultSceneRootNode": {
+        "ObjectName": "SCS_Node'BP_RallyPointPH_C:SimpleConstructionScript_0.SCS_Node_0'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/BP_RallyPointPH.29"
+      }
+    }
+  },
+  {
+    "Type": "StaticMeshComponent",
+    "Name": "SM_RallyPad_GEN_VARIABLE",
+    "Outer": "BP_RallyPointPH_C",
+    "Class": "UScriptClass'StaticMeshComponent'",
+    "Properties": {
+      "StaticMesh": {
+        "ObjectName": "StaticMesh'PH_RallyPoint'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/PH_RallyPoint.2"
+      },
+      "RelativeRotation": {
+        "Pitch": 0.0,
+        "Yaw": 1.0245282E-05,
+        "Roll": 0.0
+      },
+      "RelativeScale3D": {
+        "X": 0.8,
+        "Y": 0.8,
+        "Z": 0.8
+      }
+    }
+  }
+]

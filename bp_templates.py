@@ -122,6 +122,18 @@ class ClassDumps(object):
             cd = self.get(cd.super)
         return out
 
+    def declared(self, class_path, comp_name):
+        """a dumped class of the chain declares the component (SCS node or native CDO subobject)"""
+        for cp in self.chain(class_path):
+            cd = self.get(cp)
+            if cd is not None and (comp_name in cd.scs or comp_name in cd.native):
+                return True
+        return False
+
+    def overridden(self, class_path, comp_name):
+        """a dumped class of the chain carries an InheritableComponentHandler record for the component"""
+        return any(self.get(cp) is not None and comp_name in self.get(cp).ich for cp in self.chain(class_path))
+
     def template(self, class_path, comp_name):
         """(props, scs parent name, known) of a component: base class first, overrides on top"""
         props, parent, known = {}, None, False
@@ -135,6 +147,19 @@ class ClassDumps(object):
             if comp_name in cd.scs and cd.scs[comp_name][1]:
                 parent = cd.scs[comp_name][1]
         return props, parent, known
+
+def level_actor_classes(exports):
+    """actor name -> ClassPath of every level actor of a dump"""
+    out = {}
+    for a in exports:
+        if a.get("ClassPath") and a.get("Name") and a.get("Outer") in ("PersistentLevel", None):
+            out.setdefault(a["Name"], str(a["ClassPath"]))
+    return out
+
+def blueprint_owned(actor_classes, actor_name):
+    """True when the actor is not of a native class (a Blueprint, stock or map-local): its components' relative
+    transforms are relative to ITS root and its class template, so a light made from one needs the attach chain"""
+    return not actor_classes.get(actor_name, "/Script/").startswith("/Script/")
 
 MESH_KEYS = ("StaticMesh", "SkeletalMesh")
 
@@ -192,7 +217,10 @@ def plan_actors(exports, cd, wanted):
                 "name": c.get("Name"), "index": ci, "class": c.get("ClassPath") or ("/Script/Engine." + (c.get("Type") or "")),
                 "parent": parent, "props": p, "template_known": known,
                 "method": str((c.get("Properties") or {}).get("CreationMethod", "Native")).split("::")[-1],
-                "mesh": mesh, "world": {"loc": loc, "rot": rot, "scale": sc}})
+                "mesh": mesh, "world": {"loc": loc, "rot": rot, "scale": sc},
+                # declared by a STOCK ancestor (not in the dumps) and only overridden here: the parent's own relative
+                # transform is not in any dump, so "world" is the attach parent's origin plus the override's numbers only
+                "stock_inherited": bool(cd.overridden(cp, c.get("Name")) and not cd.declared(cp, c.get("Name")))})
         out.append(rec)
     return out
 
@@ -214,6 +242,13 @@ COMP_SKIP = {"AttachParent", "AttachSocketName", "AttachChildren", "bNetAddressa
 NO_ADD = ("LightComponent", "TimelineComponent", "MovementComponent", "ArrowComponent", "BillboardComponent",
           "RadialForceComponent", "ChildActorComponent")
 NO_PROPS = ("LightComponent", "TimelineComponent")
+# point and spot lights of a Blueprint are added to the stand-in (the lights leg cannot: it knows a light only by its
+# actor's name and takes the component's RELATIVE location for a world one; lights_fix.py skips such actors)
+LIGHT_ADD = ("PointLightComponent", "SpotLightComponent")
+LIGHT_KEYS = ("Intensity", "LightColor", "AttenuationRadius", "SourceRadius", "SourceLength", "InnerConeAngle", "OuterConeAngle",
+              "bUseInverseSquaredFalloff", "LightFalloffExponent", "bUseTemperature", "Temperature", "MaxDrawDistance",
+              "MaxDistanceFadeRange", "RelativeLocation", "RelativeRotation", "RelativeScale3D")
+LIGHT_FORCE = ("CastShadows=False", "Mobility=EComponentMobility::Movable", "IntensityUnits=ELightUnits::Unitless")
 
 class Unwritable(Exception):
     pass
@@ -304,7 +339,7 @@ def actor_t3d(a, subst_class, live_names, live_root, asset_ok=None, with_actor_p
     comp_by_name = dict((c["name"], c) for c in a["comps"])
     def payload(c):
         cl = leaf(c["class"])
-        return c["method"] != "UserConstructionScript" and not any(h in cl for h in NO_ADD)
+        return c["method"] != "UserConstructionScript" and (cl in LIGHT_ADD or not any(h in cl for h in NO_ADD))
     # the source root and every attach ancestor of a component that is added are added too, whatever their class
     # (FR-City WallClock_C: the root is an ArrowComponent; without it the three hands sat at the world origin)
     needed = set()
@@ -340,7 +375,21 @@ def actor_t3d(a, subst_class, live_names, live_root, asset_ok=None, with_actor_p
                 lines.append("            AttachParent=%s" % out_name(par))
             elif c["name"] != a.get("root") and live_root:
                 lines.append("            AttachParent=%s" % live_root)
-        if not any(h in cl for h in NO_PROPS):
+        if cl in LIGHT_ADD and not exists:
+            for k in LIGHT_KEYS:
+                if k in c["props"]:
+                    try: lines.append("            %s=%s" % (k, ue_text(c["props"][k], asset_ok)))
+                    except Unwritable: pass
+            lines += ["            " + f for f in LIGHT_FORCE]
+            stats["light_added"] = stats.get("light_added", 0) + 1
+        elif cl in LIGHT_ADD:
+            # a light the stand-in class already has (a stock twin's DynamicLight): its brightness belongs to the lost graph,
+            # but where the source put it does not
+            for k in ("RelativeLocation", "RelativeRotation", "RelativeScale3D"):
+                if k in c["props"]:
+                    try: lines.append("            %s=%s" % (k, ue_text(c["props"][k], asset_ok)))
+                    except Unwritable: pass
+        elif not any(h in cl for h in NO_PROPS):
             for k, v in c["props"].items():
                 if k in COMP_SKIP or _is_delegate(v):
                     continue
@@ -352,6 +401,9 @@ def actor_t3d(a, subst_class, live_names, live_root, asset_ok=None, with_actor_p
                     stats["dropped:" + k] = stats.get("dropped:" + k, 0) + 1
                     if k in MESH_KEYS:
                         stats.setdefault("mesh_missing", []).append("%s.%s %s" % (a["name"], c["name"], c.get("mesh")))
+                    if str(ex).startswith("missing asset"):
+                        # every property whose asset is not in the tree, per actor (the visible ones are what the leg reports)
+                        a.setdefault("dropped", []).append((c["name"], cl, k, str(ex)[len("missing asset "):]))
         if c.get("mesh") and any(l.lstrip().startswith(("StaticMesh=", "SkeletalMesh=")) for l in lines):
             expected.append(name)
         if lines:

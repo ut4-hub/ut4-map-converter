@@ -1,0 +1,363 @@
+[
+  {
+    "Type": "ObjectProperty",
+    "Name": "DefaultSceneRoot",
+    "Outer": "WindyLightBP_C",
+    "Class": "UScriptClass'ObjectProperty'",
+    "PropertyFlags": "BlueprintVisible | NonTransactional | HasGetValueTypeHash",
+    "PropertyClass": {
+      "ObjectName": "Class'SceneComponent'",
+      "ObjectPath": "/Script/Engine"
+    }
+  },
+  {
+    "Type": "ObjectProperty",
+    "Name": "bouncingstreetlight_skel",
+    "Outer": "WindyLightBP_C",
+    "Class": "UScriptClass'ObjectProperty'",
+    "Next": {
+      "ObjectName": "ObjectProperty'WindyLightBP_C:DefaultSceneRoot'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.0"
+    },
+    "PropertyFlags": "BlueprintVisible | NonTransactional | HasGetValueTypeHash",
+    "PropertyClass": {
+      "ObjectName": "Class'SkeletalMeshComponent'",
+      "ObjectPath": "/Script/Engine"
+    }
+  },
+  {
+    "Type": "ObjectProperty",
+    "Name": "SpotLight",
+    "Outer": "WindyLightBP_C",
+    "Class": "UScriptClass'ObjectProperty'",
+    "Next": {
+      "ObjectName": "ObjectProperty'WindyLightBP_C:bouncingstreetlight_skel'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.1"
+    },
+    "PropertyFlags": "BlueprintVisible | NonTransactional | HasGetValueTypeHash",
+    "PropertyClass": {
+      "ObjectName": "Class'SpotLightComponent'",
+      "ObjectPath": "/Script/Engine"
+    }
+  },
+  {
+    "Type": "BoolProperty",
+    "Name": "CallFunc_K2_AttachToComponent_ReturnValue",
+    "Outer": "ExecuteUbergraph_WindyLightBP",
+    "Class": "UScriptClass'BoolProperty'",
+    "BoolSize": 1,
+    "bIsNativeBool": true
+  },
+  {
+    "Type": "IntProperty",
+    "Name": "EntryPoint",
+    "Outer": "ExecuteUbergraph_WindyLightBP",
+    "Class": "UScriptClass'IntProperty'",
+    "Next": {
+      "ObjectName": "BoolProperty'WindyLightBP_C:ExecuteUbergraph_WindyLightBP.CallFunc_K2_AttachToComponent_ReturnValue'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.3"
+    },
+    "PropertyFlags": "Parm | HasGetValueTypeHash"
+  },
+  {
+    "Type": "Function",
+    "Name": "ExecuteUbergraph_WindyLightBP",
+    "Outer": "WindyLightBP_C",
+    "Class": "UScriptClass'Function'",
+    "Next": {
+      "ObjectName": "ObjectProperty'WindyLightBP_C:SpotLight'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.2"
+    },
+    "Children": [
+      {
+        "ObjectName": "IntProperty'WindyLightBP_C:ExecuteUbergraph_WindyLightBP.EntryPoint'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.4"
+      }
+    ],
+    "FunctionFlags": "FUNC_None"
+  },
+  {
+    "Type": "Function",
+    "Name": "ReceiveBeginPlay",
+    "Outer": "WindyLightBP_C",
+    "Class": "UScriptClass'Function'",
+    "Next": {
+      "ObjectName": "Function'WindyLightBP_C:ExecuteUbergraph_WindyLightBP'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.5"
+    },
+    "SuperStruct": {
+      "ObjectName": "Function'Actor:ReceiveBeginPlay'",
+      "ObjectPath": "/Script/Engine"
+    },
+    "FunctionFlags": "FUNC_Event | FUNC_Public | FUNC_BlueprintEvent"
+  },
+  {
+    "Type": "Function",
+    "Name": "UserConstructionScript",
+    "Outer": "WindyLightBP_C",
+    "Class": "UScriptClass'Function'",
+    "Next": {
+      "ObjectName": "Function'WindyLightBP_C:ReceiveBeginPlay'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.6"
+    },
+    "SuperStruct": {
+      "ObjectName": "Function'Actor:UserConstructionScript'",
+      "ObjectPath": "/Script/Engine"
+    },
+    "FunctionFlags": "FUNC_Event | FUNC_Public | FUNC_BlueprintCallable | FUNC_BlueprintEvent"
+  },
+  {
+    "Type": "StructProperty",
+    "Name": "UberGraphFrame",
+    "Outer": "WindyLightBP_C",
+    "Class": "UScriptClass'StructProperty'",
+    "Next": {
+      "ObjectName": "Function'WindyLightBP_C:UserConstructionScript'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.7"
+    },
+    "PropertyFlags": "Transient | DuplicateTransient",
+    "Struct": {
+      "ObjectName": "ScriptStruct'PointerToUberGraphFrame'",
+      "ObjectPath": "/Script/Engine"
+    }
+  },
+  {
+    "Type": "BlueprintGeneratedClass",
+    "Name": "WindyLightBP_C",
+    "Class": "UScriptClass'BlueprintGeneratedClass'",
+    "Properties": {
+      "SimpleConstructionScript": {
+        "ObjectName": "SimpleConstructionScript'WindyLightBP_C:SimpleConstructionScript_0'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.15"
+      },
+      "UberGraphFramePointerProperty": {
+        "ObjectName": "StructProperty'WindyLightBP_C:UberGraphFrame'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.8"
+      },
+      "UberGraphFunction": {
+        "ObjectName": "Function'WindyLightBP_C:ExecuteUbergraph_WindyLightBP'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.5"
+      }
+    },
+    "SuperStruct": {
+      "ObjectName": "Class'Actor'",
+      "ObjectPath": "/Script/Engine"
+    },
+    "Children": [
+      {
+        "ObjectName": "StructProperty'WindyLightBP_C:UberGraphFrame'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.8"
+      }
+    ],
+    "FuncMap": {
+      "ExecuteUbergraph_WindyLightBP": {
+        "ObjectName": "Function'WindyLightBP_C:ExecuteUbergraph_WindyLightBP'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.5"
+      },
+      "ReceiveBeginPlay": {
+        "ObjectName": "Function'WindyLightBP_C:ReceiveBeginPlay'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.6"
+      },
+      "UserConstructionScript": {
+        "ObjectName": "Function'WindyLightBP_C:UserConstructionScript'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.7"
+      }
+    },
+    "ClassFlags": "CLASS_Optional | CLASS_CompiledFromBlueprint | CLASS_HasInstancedReference",
+    "ClassWithin": {
+      "ObjectName": "Class'Object'",
+      "ObjectPath": "/Script/CoreUObject"
+    },
+    "ClassConfigName": "Engine",
+    "bCooked": true,
+    "ClassDefaultObject": {
+      "ObjectName": "WindyLightBP_C'Default__WindyLightBP_C'",
+      "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.10"
+    }
+  },
+  {
+    "Type": "WindyLightBP_C",
+    "Name": "Default__WindyLightBP_C",
+    "Class": "BlueprintGeneratedClass'UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.WindyLightBP_C'",
+    "Properties": {
+      "UberGraphFrame": {}
+    }
+  },
+  {
+    "Type": "SceneComponent",
+    "Name": "DefaultSceneRoot_GEN_VARIABLE",
+    "Outer": "WindyLightBP_C",
+    "Class": "UScriptClass'SceneComponent'"
+  },
+  {
+    "Type": "SCS_Node",
+    "Name": "SCS_Node_0",
+    "Outer": "SimpleConstructionScript_0",
+    "Class": "UScriptClass'SCS_Node'",
+    "Properties": {
+      "ComponentClass": {
+        "ObjectName": "Class'SceneComponent'",
+        "ObjectPath": "/Script/Engine"
+      },
+      "ComponentTemplate": {
+        "ObjectName": "SceneComponent'WindyLightBP_C:DefaultSceneRoot_GEN_VARIABLE'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.11"
+      },
+      "ChildNodes": [
+        {
+          "ObjectName": "SCS_Node'WindyLightBP_C:SimpleConstructionScript_0.SCS_Node_1'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.13"
+        },
+        {
+          "ObjectName": "SCS_Node'WindyLightBP_C:SimpleConstructionScript_0.SCS_Node_2'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.14"
+        }
+      ],
+      "VariableGuid": "310A1A86-4CD8C62C-D64AC0B6-C0B7C6C1",
+      "InternalVariableName": "DefaultSceneRoot"
+    }
+  },
+  {
+    "Type": "SCS_Node",
+    "Name": "SCS_Node_1",
+    "Outer": "SimpleConstructionScript_0",
+    "Class": "UScriptClass'SCS_Node'",
+    "Properties": {
+      "ComponentClass": {
+        "ObjectName": "Class'SkeletalMeshComponent'",
+        "ObjectPath": "/Script/Engine"
+      },
+      "ComponentTemplate": {
+        "ObjectName": "SkeletalMeshComponent'WindyLightBP_C:bouncingstreetlight_skel_GEN_VARIABLE'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.16"
+      },
+      "VariableGuid": "8F43BDCF-45D0993C-E7F107AB-F9832957",
+      "InternalVariableName": "bouncingstreetlight_skel"
+    }
+  },
+  {
+    "Type": "SCS_Node",
+    "Name": "SCS_Node_2",
+    "Outer": "SimpleConstructionScript_0",
+    "Class": "UScriptClass'SCS_Node'",
+    "Properties": {
+      "ComponentClass": {
+        "ObjectName": "Class'SpotLightComponent'",
+        "ObjectPath": "/Script/Engine"
+      },
+      "ComponentTemplate": {
+        "ObjectName": "SpotLightComponent'WindyLightBP_C:SpotLight_GEN_VARIABLE'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.17"
+      },
+      "VariableGuid": "DAF6DE10-4FEA5022-8E4D4391-B76AABAA",
+      "InternalVariableName": "SpotLight"
+    }
+  },
+  {
+    "Type": "SimpleConstructionScript",
+    "Name": "SimpleConstructionScript_0",
+    "Outer": "WindyLightBP_C",
+    "Class": "UScriptClass'SimpleConstructionScript'",
+    "Properties": {
+      "RootNodes": [
+        {
+          "ObjectName": "SCS_Node'WindyLightBP_C:SimpleConstructionScript_0.SCS_Node_0'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.12"
+        }
+      ],
+      "AllNodes": [
+        {
+          "ObjectName": "SCS_Node'WindyLightBP_C:SimpleConstructionScript_0.SCS_Node_0'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.12"
+        },
+        {
+          "ObjectName": "SCS_Node'WindyLightBP_C:SimpleConstructionScript_0.SCS_Node_1'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.13"
+        },
+        {
+          "ObjectName": "SCS_Node'WindyLightBP_C:SimpleConstructionScript_0.SCS_Node_2'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.14"
+        }
+      ],
+      "DefaultSceneRootNode": {
+        "ObjectName": "SCS_Node'WindyLightBP_C:SimpleConstructionScript_0.SCS_Node_0'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/WindyLightBP.12"
+      }
+    }
+  },
+  {
+    "Type": "SkeletalMeshComponent",
+    "Name": "bouncingstreetlight_skel_GEN_VARIABLE",
+    "Outer": "WindyLightBP_C",
+    "Class": "UScriptClass'SkeletalMeshComponent'",
+    "Properties": {
+      "AnimationMode": "EAnimationMode::AnimationSingleNode",
+      "AnimClass": {
+        "ObjectName": "AnimBlueprintGeneratedClass'windylightanims_C'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/windylightanims.4"
+      },
+      "AnimationData": {
+        "AnimToPlay": {
+          "ObjectName": "AnimSequence'bouncingstreetlight_skel_Anim_ArmatureAction'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/bouncingstreetlight_skel_Anim_ArmatureAction.0"
+        },
+        "SavedPlayRate": 1.5
+      },
+      "SkeletalMesh": {
+        "ObjectName": "SkeletalMesh'bouncingstreetlight_skel'",
+        "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/skeletalmesh/bouncingstreetlight_skel.0"
+      },
+      "OverrideMaterials": [
+        null,
+        {
+          "ObjectName": "MaterialInstanceConstant'OrangeGlow_Inst2'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/OrangeGlow_Inst2.0"
+        }
+      ],
+      "RelativeLocation": {
+        "X": 625.63354,
+        "Y": 6.1035156E-05,
+        "Z": 0.0
+      },
+      "RelativeScale3D": {
+        "X": 1.5,
+        "Y": 1.5,
+        "Z": 1.5
+      }
+    }
+  },
+  {
+    "Type": "SpotLightComponent",
+    "Name": "SpotLight_GEN_VARIABLE",
+    "Outer": "WindyLightBP_C",
+    "Class": "UScriptClass'SpotLightComponent'",
+    "Properties": {
+      "InnerConeAngle": 17.911312,
+      "OuterConeAngle": 32.88684,
+      "AttenuationRadius": 3928.0557,
+      "bUseInverseSquaredFalloff": false,
+      "LightFalloffExponent": 4.146788,
+      "MaxDrawDistance": 10000.0,
+      "MaxDistanceFadeRange": 2000.0,
+      "LightGuid": "F9C04430-43214972-E68F2094-C6E341D0",
+      "Intensity": 60.0,
+      "LightColor": {
+        "B": 191,
+        "G": 242,
+        "R": 255,
+        "A": 255,
+        "Hex": "FFF2BF"
+      },
+      "RelativeLocation": {
+        "X": 633.8277,
+        "Y": 0.001087761,
+        "Z": -121.57243
+      },
+      "RelativeRotation": {
+        "Pitch": -90.0,
+        "Yaw": 0.0,
+        "Roll": 3.2035397E-05
+      }
+    }
+  }
+]
