@@ -1476,6 +1476,50 @@ there are alerts; the current alert lines),
   `takeover/realparent/job_rebuild*.sh`, `takeover/fcoll/reconvert_map.sh`, `oracle/cal/finish_map3.sh` / `finish_map.sh`.
   Unit test: 57 + 23 real status files give no finding (same as the old grep); a real status with 4 synthetic FAIL
   lines appended gives all 4 joined; a file with an earlier run's FAIL before a `REBAKE OK` line does not report it.
+  *Proof + install (04:43Z).* FR-Ashes01, node3 slot 1 04:27-04:43Z, `takeover/rebuildprep/job_ashes.sh` (rebake.sh
+  ed6848e from that dir, live legs; backup `takeover/rebuildprep/backup/FR-Ashes01/`; `timing.txt`): guard for real
+  (`lights,closure,cook,pak` -> rc 14 in 0 s, umap untouched); `NAV-BOUNDS source volumes=1` (half 10250 x 10000 x 1600,
+  arena box was 40566 x 39755 x 10973); `T3D-IMPORT OK written=27 missing=0 save=False`; `ACTOR-CHECK INFO source=506
+  true_class=492 by_rule=3 missing=11 lost_in_import=0` (11 Emitters with missing assets; BlockingVolume live 58 -> 59);
+  `VOLUME-BODIES OK volumes=137 samples=29 before=0 after_rebuildvolumes=29 after_reload=29`; `MESH-UV restored=2
+  already_ok=5 failed=0 repaired=2`; `LIGHTING OK secs=229`; `UV-REGRESSION none: total 0 -> 0`; `NAV OK` (forced, last
+  save of the umap; tile count not measured); pak 2b06cadb, `FINISH OK`, buildwarn empty; the normal check then set the
+  record `ready` again. Client by hand: published pak `BV-DROP FAIL held=4 gamevol=none(UTGameVolume11_3)`, new pak
+  `BV-DROP OK held=4 fell=0 gamevol=set(UTGameVolume11_3)`.
+  INSTALLED at ed6848e (who `agent-rebuildprep`): node3 work dir `buildwarn_lines.sh`, `rebake.sh`, `reconvert_map.sh`
+  (new place: `bash work-mapport/reconvert_map.sh <Map>`); node3 `work-mapport/oracle/cal/finish_map2.sh`; node3 clone
+  `batch59_worker.sh`; node2 work dir `buildwarn_lines.sh`, `rebake.sh`; node2 clone `batch59_remote_lib.sh`. The clones
+  now have modified tracked files (a `git pull` there needs `git checkout -- <file>` first). Workers running since
+  before 04:43Z (node3 worker 1, node2 workers 22-24) keep the old buildwarn grep until restarted; they do call the new
+  `rebake.sh`. `finish_map3.sh` was not replaced (use `finish_map2.sh`, it has FINISH_PLAIN). node2 work-dir
+  `batch59_worker_remote.sh` (5ab3ae40) matches no commit; untouched (the workers run the clone's copy).
+  *Queue lines (slot cwd = the host's mapport dir).* node3 rebake from lights (proven as a whole on Ashes01):
+  `M=<Map>; . ./mapport_host.env; . ut4-map-converter/mapport_env.sh; BK=work-mapport/takeover/rebuildprep/rebake-backup/$M; mkdir -p $BK; cp -p recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak work-mapport/ready/$M.json work-mapport/${M}_rebake.status $MAPPORT_CONTENT/RecoveredMaps/$M.umap $MAPPORT_CONTENT/RecoveredMaps/${M}_BuiltData.uasset $BK/; MAPPORT_WORKER_ID=3 MAPPORT_OUTPKG=/Game/RecoveredMaps/$M MAPPORT_JSON=$MAPPORT_WORK/$M-actors.json MAPPORT_STATUS=$MAPPORT_WORK/${M}_navbounds.txt bash work-mapport/run_editor.sh work-mapport/build_navmesh.py work-mapport/${M}_navbounds.log > /dev/null; FINISH_ID=3 FINISH_NAV=1 bash work-mapport/oracle/cal/finish_map2.sh $M lights,prep,bake,nav,closure,cook,pak`
+  (id 4 in slot 2). node3 re-convert (not run by me):
+  `M=<Map>; BK=work-mapport/takeover/rebuildprep/reconvert-backup/$M; . ./mapport_host.env; mkdir -p $BK; cp -p recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak work-mapport/ready/$M.json work-mapport/${M}_rebake.status $BK/; MAPPORT_FCOLL_INPLACE=0 MAPPORT_REBAKE_NAV=1 FINISH_ID=3 bash work-mapport/reconvert_map.sh $M`
+  node2 rebake from lights (not run on node2): the node3 line with `export MAPPORT_MEM=16g` before `mapport_env.sh`,
+  `BK=work-mapport/restore/rebake-backup/$M`, no ready json in the `cp` (the record is on node3), `MAPPORT_WORKER_ID=25`,
+  and `FINISH_NAV=1 bash ut4-map-converter/tools/batch59/finish_map_remote.sh $M lights,prep,bake,nav,closure,cook,pak`.
+  node2 re-convert: none exists. A rebake from lights does NOT bring back lost material overrides (re-convert).
+  node2 still lacks the force_collision copy mode (`collfix.py`, `force_collision.py` / `collision_localize.py` 0f5cd87).
+  *Uncreated volume classes (commit on fidelity-v4, NOT installed):* `faithful_restore.py` no longer skips
+  PainCausingVolume / PhysicsVolume / UTKillZVolume (`MAPPORT_FAITHFUL_PHYSVOLS=none` = old skip): they come in through
+  the T3D import with their dumped properties and get a body from the volume step, so a rebake from `lights` adds them
+  to a built map. FR-Cheops proof (`takeover/rebuildprep/job_cheops.sh`, the installed d16a167 leg + this hunk, private
+  pak, map restored: md5 before = after): 2 PainCausingVolumes in the T3D, `ACTOR-CHECK OK source=313 missing=0`,
+  `VOLUME-BODIES OK 13 of 13`; client `verify59/gamevol/digest_rp-cheops1.txt`: health 100 -> 97 94 91 85 82 in
+  PainCausingVolume2 and 76 73 70 64 60 in PainCausingVolume3, capsule PhysicsVolume = the volume (published pak: 100
+  throughout, DefaultPhysicsVolume). Plain PhysicsVolume and UTKillZVolume: no map run.
+  *Client check (3ba7315, NOT installed):* `bv_tops.py` adds `"gamevol"` (centroid of the largest UTGameVolume hull),
+  `batch59_bvdrop.sh` teleports the pawn there after the drops and reads capsule PhysicsVolume / LastGameVolume 3 times:
+  `gamevol=set|none|unknown(<name>)` in the BV-DROP line, `none` = FAIL (names compared without the trailing `_<n>`, the
+  import renames). By hand (node2 `verify59/rebuildprep/results.txt`): Canyon old pak none, rebuilt pak set; Ashes01
+  as above. Wiring: the committed `batch59_check.sh` hunk needs no new call (it runs the script whenever bvtops.json has a
+  `"name"`, which a gamevol-only map has too; finding text now "volumes without a collision body: ..."); install =
+  `INSTALL_DEST=/mnt/nvme/ut4/mapport/batch59check install_legs.sh node2 <commit> bv_tops.py batch59_bvdrop.sh
+  batch59_check.sh` + a check-loop restart; `bv_tops.py` in the work dirs can stay (the new key is ignored there).
+  *Open:* the coordinator asked for a `NAV-CHECK` refusal in `rebake.sh` and for me to install the scoring agent's
+  `nav_probe.py rebake.sh` (652655c + 4ae640f): neither done (outside the operator's brief for this line).
 - **Lost material overrides: re-convert, not rebake (03:10Z).** Proof map FR-D-Day-v3, rebuilt in full with the new legs
   (node3 slot 2, 02:57Z): import-time relocation `repointed override=26` and `relocated=5 created=4 not_saved=0` (the old
   build: `override=0`, because `import_map2.apply_overrides` skipped every override whose material `does_asset_exist`
