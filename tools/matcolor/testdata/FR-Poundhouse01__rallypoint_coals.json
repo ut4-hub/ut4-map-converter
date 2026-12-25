@@ -1,0 +1,187 @@
+{
+  "name": "rallypoint_coals",
+  "target": "/Game/tidu/FR-Poundhouse/rallypoint_coals",
+  "type": "Material",
+  "textureRefs": [
+    "/Game/RestrictedAssets/Environments/Outside/FX/Textures/T_BrazierCoals_D.T_BrazierCoals_D",
+    "/Game/RestrictedAssets/Environments/Outside/FX/Textures/T_BrazierCoals_N.T_BrazierCoals_N",
+    "/Game/RestrictedAssets/Environments/Outside/Textures/Decals/T_DecalMask_Noise05.T_DecalMask_Noise05",
+    "/Game/RestrictedAssets/Environments/Outside/Textures/T_TilingNoise06.T_TilingNoise06"
+  ],
+  "properties": {
+    "Type": "Material",
+    "Name": "rallypoint_coals",
+    "Class": "UScriptClass'Material'",
+    "Properties": {
+      "BaseColor": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionMultiply_0",
+        "UseConstant": false,
+        "Constant": {
+          "B": 128,
+          "G": 128,
+          "R": 128,
+          "A": 255,
+          "Hex": "808080"
+        }
+      },
+      "Specular": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionPower_1",
+        "UseConstant": false,
+        "Constant": 0.5
+      },
+      "Roughness": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionConstant_6",
+        "UseConstant": false,
+        "Constant": 0.5
+      },
+      "Normal": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionMaterialFunctionCall_1",
+        "UseConstant": false,
+        "Constant": {
+          "X": 0.0,
+          "Y": 0.0,
+          "Z": 0.0
+        }
+      },
+      "EmissiveColor": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionLinearInterpolate_0",
+        "UseConstant": false,
+        "Constant": {
+          "B": 0,
+          "G": 0,
+          "R": 0,
+          "A": 0,
+          "Hex": "000000"
+        }
+      },
+      "WorldPositionOffset": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 1,
+        "MaskR": 1,
+        "MaskG": 1,
+        "MaskB": 1,
+        "MaskA": 0,
+        "ExpressionName": "None",
+        "UseConstant": false,
+        "Constant": {
+          "X": 0.0,
+          "Y": 0.0,
+          "Z": 0.0
+        }
+      },
+      "PixelDepthOffset": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 1,
+        "MaskR": 1,
+        "MaskG": 1,
+        "MaskB": 1,
+        "MaskA": 0,
+        "ExpressionName": "None",
+        "UseConstant": false,
+        "Constant": 0.0
+      },
+      "bUsedWithStaticLighting": true,
+      "EditorX": 176,
+      "EditorY": -16,
+      "Expressions": [
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'rallypoint_coals:MaterialExpressionMaterialFunctionCall_1'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/rallypoint_coals.1"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureSample'rallypoint_coals:MaterialExpressionTextureSample_0'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/rallypoint_coals.3"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSample'rallypoint_coals:MaterialExpressionTextureSample_1'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/rallypoint_coals.4"
+        },
+        null,
+        null,
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureSample'rallypoint_coals:MaterialExpressionTextureSample_6'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/rallypoint_coals.5"
+        },
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'rallypoint_coals:MaterialExpressionScalarParameter_0'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/rallypoint_coals.2"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureSample'rallypoint_coals:MaterialExpressionTextureSample_7'",
+          "ObjectPath": "UnrealTournament/Content/tidu/FR-Poundhouse/rallypoint_coals.6"
+        },
+        null,
+        null
+      ],
+      "MaterialFunctionInfos": [
+        {
+          "StateId": "8889FBD6-41B2CC46-BEF5AA84-C3E308A4",
+          "Function": {
+            "ObjectName": "MaterialFunction'NormalIntensity'",
+            "ObjectPath": "/Game/RestrictedAssets/Environments/Substance/SubstancePainter_MaterialLayering_Shader/Function/NormalIntensity"
+          }
+        }
+      ],
+      "bCanMaskedBeAssumedOpaque": true,
+      "StateId": "C47EED50-4A1B2854-C1591AA1-0A2B609F"
+    }
+  }
+}

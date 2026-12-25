@@ -1,0 +1,94 @@
+{
+  "name": "whitePaintedWood_Master",
+  "target": "/Game/RestrictedAssets/mmMeshes/oldCity/material/otherWall/whitePaintedWood_Master",
+  "type": "Material",
+  "textureRefs": [
+    "/Game/RestrictedAssets/Environments/Outside/Textures/Wood/T_Castle_Plank_Tiling_A.T_Castle_Plank_Tiling_A",
+    "/Game/RestrictedAssets/Environments/Outside/Textures/Wood/T_Castle_Planks_N.T_Castle_Planks_N"
+  ],
+  "properties": {
+    "Type": "Material",
+    "Name": "whitePaintedWood_Master",
+    "Class": "UScriptClass'Material'",
+    "Properties": {
+      "BaseColor": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionPower_0",
+        "UseConstant": false,
+        "Constant": {
+          "B": 128,
+          "G": 128,
+          "R": 128,
+          "A": 255,
+          "Hex": "808080"
+        }
+      },
+      "Normal": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 1,
+        "MaskR": 1,
+        "MaskG": 1,
+        "MaskB": 1,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionTextureSampleParameter2D_2",
+        "UseConstant": false,
+        "Constant": {
+          "X": 0.0,
+          "Y": 0.0,
+          "Z": 0.0
+        }
+      },
+      "bUsedWithStaticLighting": true,
+      "Expressions": [
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureSampleParameter2D'whitePaintedWood_Master:MaterialExpressionTextureSampleParameter2D_2'",
+          "ObjectPath": "UnrealTournament/Content/RestrictedAssets/mmMeshes/oldCity/material/otherWall/whitePaintedWood_Master.5"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSampleParameter2D'whitePaintedWood_Master:MaterialExpressionTextureSampleParameter2D_5'",
+          "ObjectPath": "UnrealTournament/Content/RestrictedAssets/mmMeshes/oldCity/material/otherWall/whitePaintedWood_Master.6"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'whitePaintedWood_Master:MaterialExpressionVectorParameter_2'",
+          "ObjectPath": "UnrealTournament/Content/RestrictedAssets/mmMeshes/oldCity/material/otherWall/whitePaintedWood_Master.7"
+        },
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'whitePaintedWood_Master:MaterialExpressionScalarParameter_4'",
+          "ObjectPath": "UnrealTournament/Content/RestrictedAssets/mmMeshes/oldCity/material/otherWall/whitePaintedWood_Master.1"
+        },
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'whitePaintedWood_Master:MaterialExpressionScalarParameter_5'",
+          "ObjectPath": "UnrealTournament/Content/RestrictedAssets/mmMeshes/oldCity/material/otherWall/whitePaintedWood_Master.2"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionStaticComponentMaskParameter'whitePaintedWood_Master:MaterialExpressionStaticComponentMaskParameter_4'",
+          "ObjectPath": "UnrealTournament/Content/RestrictedAssets/mmMeshes/oldCity/material/otherWall/whitePaintedWood_Master.3"
+        },
+        {
+          "ObjectName": "MaterialExpressionStaticComponentMaskParameter'whitePaintedWood_Master:MaterialExpressionStaticComponentMaskParameter_5'",
+          "ObjectPath": "UnrealTournament/Content/RestrictedAssets/mmMeshes/oldCity/material/otherWall/whitePaintedWood_Master.4"
+        }
+      ],
+      "bCanMaskedBeAssumedOpaque": true,
+      "StateId": "ACBF1BD6-43601262-A2F9E48C-9C2E072F"
+    }
+  }
+}
