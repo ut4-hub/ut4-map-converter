@@ -671,8 +671,28 @@ def cmd_restore(a):
 def cmd_verify(a):
     S = a.mapsrc.rstrip("/")
     S = os.path.join(S, "mapsrc") if os.path.isdir(os.path.join(S, "mapsrc")) else S
-    B = open_bundle(a.bundle, "/tmp/_mapsrc_verify_%d" % os.getpid())
-    m, bk = load_buckets(S, B)
+    # Only level/ of the bundle is read here.  The scratch dir goes next to the bundle (the data volume) unless
+    # MAPPORT_TMP names another place, and is always removed: the old fixed /tmp/_mapsrc_verify_<pid> was never
+    # deleted, and on a host whose /tmp is a quota'd tmpfs 3,500 of them (12 GB of RAM) made every later verify die
+    # with "Disk quota exceeded", which the batch then reported as MISMATCH.
+    tmp = None
+    if os.path.isdir(a.bundle):
+        B = a.bundle
+    else:
+        import tempfile
+        tmp = B = tempfile.mkdtemp(prefix="_mapsrc_verify_", dir=os.environ.get("MAPPORT_TMP") or os.path.dirname(os.path.abspath(a.bundle)))
+    try:
+        if tmp:
+            with tarfile.open(a.bundle) as tf:
+                for ti in tf:
+                    if ti.isfile() and ti.name.lstrip("./").startswith("level/") and ".." not in ti.name:
+                        dst = os.path.join(tmp, ti.name.lstrip("./")); os.makedirs(os.path.dirname(dst), exist_ok=True)
+                        with tf.extractfile(ti) as src, open(dst, "wb") as out:
+                            shutil.copyfileobj(src, out)
+        m, bk = load_buckets(S, B)
+    finally:
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
     orig = json.load(open(a.actors, encoding="utf-8"))
     p1, c1 = canon(orig)
     rb = rebuild_exports(bk, m["package"], m.get("$order"))

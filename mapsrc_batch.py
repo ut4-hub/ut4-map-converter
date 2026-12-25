@@ -66,18 +66,31 @@ for name in sorted(os.listdir(a.extract)):
            "--converter-commit", a.commit]
     if author: cmd += ["--author", author]
     if url: cmd += ["--utcc", url]
-    r = subprocess.run(cmd, capture_output=True, text=True)
     O = os.path.join(a.out, name)
     tar = os.path.join(O, "%s.mapsrc-bundle.tar.gz" % name)
-    if r.returncode != 0 or not os.path.exists(tar):
+    # --skip-done: an export that is complete on disk (bundle tar of the recorded size) but has no verdict yet (the
+    # verify crashed, or was interrupted) is only verified again, not exported again
+    have = False
+    if a.skip_done:
+        try:
+            _b = json.load(open(os.path.join(O, "mapsrc", "bundle.json")))
+            _pv = json.load(open(os.path.join(O, "mapsrc", "provenance.json")))
+            have = os.path.getsize(tar) == _b["size"] and _pv["audit"]["roundtrip_lossless"] is None \
+                and _pv["source_pak"]["md5"] == open(md5p).read().strip().lower()
+        except Exception:
+            have = False
+    r = None if have else subprocess.run(cmd, capture_output=True, text=True)
+    if r is not None and (r.returncode != 0 or not os.path.exists(tar)):
         rows.append([name, "EXPORT-FAIL", "", "", "", (r.stderr or r.stdout).strip().splitlines()[-1][:120] if (r.stderr or r.stdout) else ""])
         continue
     v = subprocess.run([sys.executable, os.path.join(HERE, "mapsrc.py"), "verify", os.path.join(X, "actors.json"), O, tar, "--record"],
                        capture_output=True, text=True)
     b = json.load(open(os.path.join(O, "mapsrc", "bundle.json")))
     git_mb = sum(os.path.getsize(os.path.join(rt, f)) for rt, _d, fs in os.walk(os.path.join(O, "mapsrc")) for f in fs) / 1e6
-    rows.append([name, "LOSSLESS" if v.returncode == 0 else "MISMATCH", "%.1f" % git_mb, "%.1f" % (b["size"] / 1e6), b["sha256"],
-                 author or ""])
+    # a verify that printed no verdict crashed (disk full, unreadable bundle): that is not a MISMATCH of the map
+    verdict = "LOSSLESS" if v.returncode == 0 else ("MISMATCH" if "-> MISMATCH" in v.stdout else "VERIFY-ERROR")
+    rows.append([name, verdict, "%.1f" % git_mb, "%.1f" % (b["size"] / 1e6), b["sha256"],
+                 (author or "") if verdict != "VERIFY-ERROR" else ((v.stderr or v.stdout).strip().splitlines() or [""])[-1][:120]])
     pub.append('oras push %s --artifact-type application/vnd.ut4.mapsrc.v1 "%s/%s:%s"' % (
         b["oci"]["ref"], name, b["file"], b["media_type"]))
     print(rows[-1][0], rows[-1][1], "git=%sMB bundle=%sMB" % (rows[-1][2], rows[-1][3]), flush=True)
