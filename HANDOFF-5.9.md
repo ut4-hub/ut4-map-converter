@@ -672,8 +672,22 @@ there are alerts; the current alert lines),
   `/Game/RecoveredMaps/`, or without an import source file (measured: every original of the editor tree checked has an
   FBX path in its import data, every converter-built mesh of any date has none); an original is skipped and reported.
   The three node2 meshes edited in place before this (`SM_FlamingTorch`, `SM_VentGenerator`, `linkprimary`) are plain
-  StaticMeshActor users: after the restore they get overrides. Proof pending on the restore job below: one of
-  FR-Crescendo / FR-Decimatus-Beta005W / FR-Downtown-v01 rebaked on node2 once that entry says "restore verified".
+  StaticMeshActor users: after the restore they get overrides. 
+  Since 0373432 both legs take the test from `ue_compat.converter_built` (stock package list + import source; d1416c0)
+  instead of their own; `matfix_usage.py` still also requires the mesh to be in THIS map's created lists.
+  **Proven on FR-Crescendo (node2 rerun slot, 02:42Z-03:04Z)** after the tree restore: `MATFIX-USAGE copied=0
+  repointed=12 mesh_slots=0 already=0` (4 torch actors x 3 slots as component overrides; before: `mesh_slots=3` on the
+  tree mesh); the pak (221 entries) carries `MatFix/FR-Crescendo/M_TorchFlame_01`, `M_TorchFlame_01_Inst`,
+  `M_TorchSkin_01`; node2's `Content/RestrictedAssets/Meshes/SM_FlamingTorch.uasset` has sha1 ed3ae6271635 before and
+  after, the snapshot's; client re-check PASS, 0 "missing usage flag" lines, 0 unbuilt, record ready (the one
+  default-material line left is the allowlisted M_City_Statue_Master). Same rebake, author-UV leg with the tree guard:
+  `MESH-UV restored=0 already_ok=3 skipped_tree=5`, `UV-WARNINGS overlapping=6` (was 40). FR-Decimatus-Beta005W and
+  FR-Downtown-v01 were not rebaked (held for a re-convert). Backup of FR-Crescendo's previous pak and record: node3
+  `work-mapport/takeover/usage_backup/own-FR-Crescendo/`.
+  State of this line of work at 03:10Z: nothing queued, nothing running, nothing uncommitted. Not done: the
+  `MATFIX-USAGE-BSP` case (BSP surfaces, report only); a construction-script component on a mesh that is not the
+  map's own (`NOT FIXED`, none seen since the rule); SM_LightStand_01 of FR-City read back with 4 channels / index 3
+  against an authored 5 / 4 after a restore (not explained, see the audit entry).
 - **RESTORE JOB for the next agent (GO from the coordinator, 02:10Z): 89 tree meshes back from the snapshot, then rebakes.**
   **restore verified 2026-12-25T01:37Z, 48 files node3, 41 files node2** (89 of 89; rebakes follow, see the table below
   this entry's list when they are done). Every tree file now has the snapshot's sha256; no file was missing or already
