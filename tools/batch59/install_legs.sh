@@ -41,9 +41,9 @@ if [ "$H" = nixtop ]; then
   ssh "$SSH" "bash -c 'set -e; mkdir -p $CLONE; cd $CLONE; [ -d .git ] || { git init -q; git remote add origin $CLONE/origin.bundle; git config remote.origin.fetch +refs/remotes/origin/fidelity-v4:refs/remotes/origin/fidelity-v4; }; cat > origin.bundle.new; mv origin.bundle.new origin.bundle'" < "$BT/b"; rm -rf "$BT"
 fi
 if [ "$MODE" = status ]; then
-ssh "$SSH" bash -s -- "$CLONE" "$W" "$C" "$CLONE_RUN_DEST" <<'STATUS'
+ssh "$SSH" bash -s -- "$CLONE" "$W" "$C" "${CLONE_RUN_DEST:--}" <<'STATUS'
 set -uo pipefail
-CLONE=$1; W=$2; C=$3; CD=$4
+CLONE=$1; W=$2; C=$3; CD=$4; [ "$CD" = - ] && CD=""      # ssh drops an empty argument
 cd "$CLONE"; git fetch -q origin 2>/dev/null; FULL=$(git rev-parse "$C" 2>/dev/null) || { echo "the host's clone does not know ${C:0:10}: run an install first (it fetches)"; exit 3; }
 CRL="ready_record.py batch59_worker.sh batch59_worker_remote.sh build_from_mapsrc.sh mapsrc.py stage_handoff.sh map_aliases.json map_name_ok.sh"
 cmpone() {  # $1 repo path  $2 live path  $3 label
@@ -74,9 +74,9 @@ echo "== $nd file(s) differ from the tip, $nm referenced script(s) missing"
 STATUS
 exit 0
 fi
-ssh "$SSH" bash -s -- "$CLONE" "$W" "$C" "$WHO" "${INSTALL_ACK:-none}" "$CLONE_RUN_DEST" "$@" <<'REMOTE'
+ssh "$SSH" bash -s -- "$CLONE" "$W" "$C" "$WHO" "${INSTALL_ACK:-none}" "${CLONE_RUN_DEST:--}" "$@" <<'REMOTE'
 set -euo pipefail
-CLONE=$1; W=$2; C=$3; WHO=$4; ACK=$5; CD=$6; shift 6
+CLONE=$1; W=$2; C=$3; WHO=$4; ACK=$5; CD=$6; [ "$CD" = - ] && CD=""; shift 6
 cd "$CLONE"; git fetch -q origin
 git merge-base --is-ancestor "$C" origin/fidelity-v4 || { echo "REFUSED: $C is not on origin/fidelity-v4 (commit and push first)"; exit 3; }
 FULL=$(git rev-parse "$C"); T=$(mktemp -d "$W/.install.XXXXXX"); trap 'rm -rf "$T"' EXIT
