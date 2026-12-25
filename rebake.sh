@@ -295,6 +295,20 @@ if { has closure || has cook; } && [ "${MAPPORT_NAV_PROBE:-1}" = 1 ]; then
   say "  $NAVP"
 fi
 
+# FLOOR (floor_check.py, read-only, on the saved map as it will be cooked): the pawn's capsule swept down on simple
+# collision from every PlayerStart, objective, pickup base and from the reachable nav surface, kill volumes resolved by
+# Priority.  "FLOOR-CHECK FAIL ..." holds the map (buildwarn_lines.sh); all points in <Map>_floorcheck.tsv.
+# MAPPORT_FLOOR_CHECK=0 switches it off; MAPPORT_FLOOR_CHECK_PY runs a copy from an agent dir (proofs).
+if { has closure || has cook; } && [ "${MAPPORT_FLOOR_CHECK:-1}" = 1 ]; then
+  FLOOR_PY="${MAPPORT_FLOOR_CHECK_PY:-$W/floor_check.py}"
+  if [ -f "$FLOOR_PY" ]; then
+    : > "$W/${MAP}_floorcheck.txt"
+    MAPPORT_STATUS=$W/${MAP}_floorcheck.txt MAPPORT_FLOOR_TSV=$W/${MAP}_floorcheck.tsv ed "$FLOOR_PY" "$W/${MAP}_floorcheck.log"
+    FLOORP=$(grep -a '^FLOOR-CHECK' "$W/${MAP}_floorcheck.txt" 2>/dev/null | tail -1 | cut -c1-700)
+    say "  ${FLOORP:-FLOOR-CHECK NA the check wrote no verdict (see $W/${MAP}_floorcheck.log)}"
+  else say "  FLOOR-CHECK NA floor_check.py not installed"; fi
+fi
+
 # OBJECTIVES (Flag Run).  The saved map must hold exactly the source's flag spawner and delivery point, at the source
 # transform (24 maps were built with a second pair at another map's coordinates, or a spawner there only).  Read-only run
 # of the objective leg (MAPPORT_OBJECTIVES_CHECK=1: nothing is changed or saved) on a map whose dump has Blitz objectives:
