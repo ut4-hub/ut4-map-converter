@@ -613,6 +613,20 @@ there are alerts; the current alert lines),
   FR-Canyon_MMT -> source -5000, FR-DormantCoast -8 -> -2497); editor dry run of FR-Ceres queued at the end of node3
   `takeover/rerun2.queue` (`takeover/killz/job_killz_dry.sh`, no save): result in `takeover/killz/FR-Ceres_killz_dry.txt`
   and `timing.txt` (expect `KillZ: -2820.0 -> -5020.0`, `rule=liquid:UTWaterVolume:UTWaterVolume13`, `DRYRUN`).
+- **More hosts (04:20Z 2026-12-25).** (a) nixtop editor-worker test with ONE map: agent worktree `ut4-mc-wt/nixtop`, its own
+  HANDOFF bullet "nixtop editor-worker test"; rootless (no host sudo), 5.9 tree read-only over a Docker NFS volume from
+  node2/node3, one container at 12 GB / no swap / low cpu-shares, health guard on `~/ut4-health/health-YYYYMMDD.log` (abort
+  on memavail < 2 GB, PSI full > a few %, CPU > 95 C); comparison build only (writes no record/claim/hand-off). Never touch,
+  inspect or mention non-UT workloads there. (b) PLANNED, start ONLY after (a) passes and the operator says go: "an extra
+  build host" lent by the user (address NOT in git; ask the coordinator). User's rules: everything under ONE folder in the
+  lender's Downloads dir (`ut4-build/`), nothing anywhere else, no packages/services/timers/system changes; engine + content
+  read-only over NFS from node3/node2; one map per worker at a time, results (outputs, record inputs, hand-off) shipped to
+  node3 immediately and local scratch deleted; a hard folder cap set from the measured per-map need (number to be reported to
+  the coordinator before start); 2-3 workers, each <= 16 GB no swap, low priority; editor image loaded once and `docker rmi`
+  at the end with before/after `docker images`, `du`, `df`; mount preflight + install-script discipline as on node2;
+  clean-up commands written down at start. Reusable scripts for both: `tools/batch59/rootless/` (setup, teardown, per-map
+  wrapper), being written by the nixtop agent. Earlier, for the engine-free stage, the same lent machine was offered and NOT
+  used (the stage had already run on node1).
 - **TOP PRIORITY (03:50Z 2026-12-25): Flag Run scoring fails on converted maps.** Bot matches in the published client
   (`?Game=FlagRun?BotFill=6?SpectatorOnly=1`, tools node2 `verify59/gamevol/tools/fr.sh`, `fr2.sh`, runs under `gamevol/fr/`):
   stock FR-Fort 3 captures in 6 min; FR-andAction 0 (2 runs), FR-Chopse 0, FR-BrokenStreet 0 (attackers recycled at spawn).
