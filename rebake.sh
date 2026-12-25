@@ -31,7 +31,12 @@
 # Everything host-specific comes from mapport_env.sh (env-overridable).
 #   MAPPORT_LM_QUALITY   Preview|Medium|High|Production   (default Medium)
 #   MAPPORT_REBAKE_STEPS subset of "lights,prep,bake,nav,closure,cook,pak" (+ "volumes": volume bodies without the
-#                        lights step; with lights they are always rebuilt)
+#                        lights step; with lights they are always rebuilt), "bpactors" (restore_bp_actors.py with
+#                        MAPPORT_BPACTORS_LIT=1 on an already lit level: the actors of map-local Blueprint classes that the
+#                        convert did not build, mesh components Movable, the _BuiltData is not touched) and "bplights"
+#                        (repair_bp_lights.py: wrong RESTORED_ spots of Blueprint actors deleted, missing Blueprint lights added
+#                        as Movable lights).  Both are off unless named, change no lighting file, need no bake (not in LVL below)
+#                        and make the nav step rebuild (new actors can collide).  Order: bpactors, then bplights.
 #   MAPPORT_ALLOW_NOBAKE 1 = allow lights/volumes/prep followed by cook/pak without a bake (default: refused, rc 14)
 #   MAPPORT_NETVERSION   network version for the pak version file (default: the engine tree's compatible changelist)
 #   MAPPORT_REBAKE_OUT   pak output dir (default $MAPPORT_RECOVERED/<Map>/paks)
@@ -200,6 +205,28 @@ if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
   [ -n "$VP" ] && say "  $VP"                      # the author's gameplay properties of every volume (volume_props.py); FAIL holds the map
 fi
 
+if has bpactors; then
+  say "=== [1c/7] Blueprint actors on a lit level (restore_bp_actors.py, LIT)"
+  rm -f "$W/${MAP}_bpactors.txt"
+  if [ -f "$W/restore_bp_actors.py" ]; then
+    MAPPORT_BPACTORS_LIT=1 MAPPORT_BPCLASS_DIRS="$W/${MAP}-bpdump:$MAPPORT_DATA/mapsrc-out/$MAP/bundle/other" MAPPORT_STATUS=$W/${MAP}_bpactors.txt \
+      MAPPORT_BPACTORS_JSON=$W/${MAP}-bpactors.json MAPPORT_BPACTORS_T3D=$W/${MAP}-bpactors.t3d \
+      ed "$W/restore_bp_actors.py" "$W/${MAP}_bpactors.log"
+  fi
+  grep -aq '^done' "$W/${MAP}_bpactors.txt" 2>/dev/null || say "  BP-ACTOR-CHECK FAIL the leg did not finish (see ${MAP}_bpactors.log)"
+  grep -a '^BP-ACTORS\|^BP-ACTOR-CHECK\|^SKY-ACTOR-CHECK\|^LIT ' "$W/${MAP}_bpactors.txt" 2>/dev/null | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"
+fi
+if has bplights; then
+  say "=== [1d/7] Blueprint lights (repair_bp_lights.py)"
+  rm -f "$W/${MAP}_bplights.txt"
+  if [ -f "$W/repair_bp_lights.py" ]; then
+    MAPPORT_BPCLASS_DIRS="$W/${MAP}-bpdump:$MAPPORT_DATA/mapsrc-out/$MAP/bundle/other" MAPPORT_STATUS=$W/${MAP}_bplights.txt \
+      ed "$W/repair_bp_lights.py" "$W/${MAP}_bplights.log"
+  fi
+  grep -aq '^done' "$W/${MAP}_bplights.txt" 2>/dev/null || say "  BP-LIGHT-CHECK FAIL the leg did not finish (see ${MAP}_bplights.log)"
+  grep -a '^BP-LIGHTS\|^BP-LIGHT-CHECK' "$W/${MAP}_bplights.txt" 2>/dev/null | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"
+fi
+
 if has prep; then
   say "=== [2/7] bake prep (lightmap UVs, importance volume)"
   # A map converted before 0f5cd87 relies on stock tree meshes that the collision leg had flagged IN PLACE; once the
@@ -360,7 +387,7 @@ nav_probe() {
   NAVP=$(grep -a '^NAV-CHECK' "$W/${MAP}_navprobe.txt" 2>/dev/null | tail -1); NAVP=${NAVP:-NAV-CHECK NA the probe wrote no verdict}
 }
 NAV_BUILT=0; NAV_WHY=""
-if has lights || has volumes || has prep || has bake || [ "${FAITHFUL_RAN:-0}" = 1 ]; then NAV_WHY="this run saved the map"
+if has lights || has volumes || has prep || has bake || has bpactors || has bplights || [ "${FAITHFUL_RAN:-0}" = 1 ]; then NAV_WHY="this run saved the map"
 elif has nav && [ "${MAPPORT_REBAKE_NAV:-0}" = "1" ]; then NAV_WHY="MAPPORT_REBAKE_NAV=1"
 elif has nav && ! grep -q "nav_complete" "$W/${MAP}_navstatus.txt" 2>/dev/null; then NAV_WHY="no complete nav build on record"; fi
 if [ -n "$NAV_WHY" ]; then nav_build "$NAV_WHY"; elif has nav; then say "=== [4/7] NAV: nav_complete on record and no map save in this run -- kept"; fi

@@ -30,11 +30,13 @@ names, comma separated), MAPPORT_BPACTORS_NOTWIN=1 (never substitute a twin), MA
 import os, json, re, sys
 import unreal
 _f = globals().get("__file__") or ""
-for _p in (os.path.dirname(os.path.abspath(_f)) if _f else "", os.environ.get("MAPPORT_WORK", "")):
-    if _p and _p not in sys.path: sys.path.append(_p)
+# MAPPORT_LEGS_DIR (staged legs, level_b.sh LEGS=) first, then this script's dir, then the work dir: __file__ is not set in the commandlet
+for _p in reversed((os.environ.get("MAPPORT_LEGS_DIR", ""), os.path.dirname(os.path.abspath(_f)) if _f else "", os.environ.get("MAPPORT_WORK", ""))):
+    if _p and _p not in sys.path: sys.path.insert(0, _p)
 import ue_compat as ue
 import bp_templates as bt
 import bp_ignore
+assert hasattr(bt, "LIGHT_ADD") and hasattr(bt, "blueprint_owned"), "old bp_templates.py on the path: " + str(getattr(bt, "__file__", "?"))
 import xform_chain as xc
 
 PKG = os.environ["MAPPORT_OUTPKG"]
@@ -48,6 +50,10 @@ T3D = os.environ.get("MAPPORT_BPACTORS_T3D", os.path.join(os.path.dirname(SF), M
 SKIP = set(x for x in os.environ.get("MAPPORT_BPACTORS_SKIP", "").split(",") if x)
 NOTWIN = os.environ.get("MAPPORT_BPACTORS_NOTWIN", "0") == "1"
 DRY = os.environ.get("MAPPORT_BPACTORS_DRY", "0") == "1"
+# LIT=1: the level is already baked (repair mode, step "bpactors"): the new actors have no lightmap and the _BuiltData is not
+# written, so every mesh component of an actor built by this run is made Movable (lit by the dynamic lights and the sky, no
+# lightmap needed), and the level is saved only when something was imported
+LIT = os.environ.get("MAPPORT_BPACTORS_LIT", "0") == "1"
 open(SF, "w").close()
 def m(s):
     with open(SF, "a") as fh: fh.write(str(s) + "\n")
@@ -170,6 +176,7 @@ def main():
         return res
 
     blocks, expect, stats = [], {}, {}
+    light_debug = []
     dropped = {}                       # class path -> [(component, component class, property, missing asset)]
     PAYLOAD = ("MeshComponent", "ParticleSystemComponent", "TextRenderComponent", "DecalComponent", "AudioComponent")
     nojunk = 0
@@ -216,6 +223,19 @@ def main():
         world = ue.load_map(PKG)
         live = labels()
         m("imported: labels %d -> %d (save=%s)" % (n0, len(live), ok))
+        if LIT:
+            nmov = ntot = 0
+            for a in todo:
+                la = live.get(a["name"])
+                if la is None: continue
+                for c in la.get_components_by_class(unreal.PrimitiveComponent):
+                    if isinstance(c, (unreal.StaticMeshComponent, unreal.SkeletalMeshComponent)):
+                        ntot += 1
+                        try:
+                            c.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE); nmov += 1
+                        except Exception as ex:
+                            m("mobility %s.%s failed %r" % (a["name"], c.get_name(), ex))
+            m("LIT mesh components made Movable: %d of %d" % (nmov, ntot))
         # source world transform (the text import leaves an actor whose root was attached to another actor at
         # its parent-relative numbers; and a root that was renamed onto the class's own root is checked here)
         nfix = 0
@@ -256,17 +276,15 @@ def main():
             st["exp"] += want
             continue
         got, worst, lgot, loff = 0, 0.0, 0, 0.0
-        lwant = sum(1 for c in a["comps"] if bt.leaf(c["class"]) in bt.LIGHT_ADD and c["method"] != "UserConstructionScript")
+        live_lights = []
+        lwant = sum(1 for c in a["comps"] if bt.leaf(c["class"]) in bt.LIGHT_ADD and c["method"] != "UserConstructionScript" and not c.get("stock_inherited"))
         src = dict((bt.safe_name(c["name"]), c) for c in a["comps"])
         src.update(dict((c["name"], c) for c in a["comps"]))
         try:
             for c in la.get_components_by_class(unreal.SceneComponent):
                 if isinstance(c, (unreal.PointLightComponent, unreal.SpotLightComponent)):
-                    sc = src.get(c.get_name())
-                    if sc is not None:
-                        lgot += 1
-                        w = c.get_world_location()
-                        loff = max(loff, abs(w.x - sc["world"]["loc"][0]) + abs(w.y - sc["world"]["loc"][1]) + abs(w.z - sc["world"]["loc"][2]))
+                    w = c.get_world_location()
+                    live_lights.append((c.get_name(), w.x, w.y, w.z))
                     continue
                 has = False
                 if isinstance(c, unreal.StaticMeshComponent):
@@ -283,10 +301,22 @@ def main():
                     worst = max(worst, abs(w.x - sc["world"]["loc"][0]) + abs(w.y - sc["world"]["loc"][1]) + abs(w.z - sc["world"]["loc"][2]))
         except Exception as ex:
             m("verify fail %s %r" % (a["name"], ex))
+        # lights: one live light per source light within 5 uu, whatever its name (a stock twin names its own)
+        pool = list(live_lights)
+        for c in a["comps"]:
+            if bt.leaf(c["class"]) in bt.LIGHT_ADD and c["method"] != "UserConstructionScript" and not c.get("stock_inherited"):
+                wl = c["world"]["loc"]
+                best = min(pool, key=lambda t: abs(t[1] - wl[0]) + abs(t[2] - wl[1]) + abs(t[3] - wl[2]), default=None)
+                d_ = abs(best[1] - wl[0]) + abs(best[2] - wl[1]) + abs(best[3] - wl[2]) if best else 1e9
+                if best is not None and d_ <= 5.0:
+                    pool.remove(best); lgot += 1
+                else:
+                    loff = max(loff, min(d_, 1e6))
+                    if len(light_debug) < 4:
+                        light_debug.append("%s.%s (%s) want=(%.0f %.0f %.0f) live=%s" % (a["name"], c["name"], bt.leaf(c["class"]), wl[0], wl[1], wl[2],
+                                           ["%s(%.0f %.0f %.0f)" % (n_, x_, y_, z_) for n_, x_, y_, z_ in live_lights][:4]))
         if worst > 5.0:
             got = min(got, max(0, want - 1))      # a mesh that is not where the source has it does not count as built
-        if loff > 5.0:
-            lgot = max(0, lgot - 1)
         rec["built"][a["name"]] = {"class": a["class"], "as": la.get_class().get_path_name(), "kind": kind,
                                    "mesh_expected": want, "mesh_built": got, "timeline": a["timeline"], "max_offset": round(worst, 2),
                                    "light_expected": lwant, "light_built": lgot}
@@ -306,6 +336,8 @@ def main():
         m("BP-ACTOR %s %s x%d built=%d as=%s kind=%s meshes=%d/%d lights=%d/%d max_offset=%.1f timeline=%s%s" % (
             "SHORT" if bad else "ok", cp, st["n"], st["built"], st["as"], st["kind"], st["got"], st["exp"], st["lgot"], st["lexp"], st["off"],
             st["timeline"], (" assets_missing=" + ",".join(lost)) if lost else ""))
+    for x in light_debug:
+        m("LIGHT-MISSING " + x)
     rec["ignored"] = dict((bt.leaf(c), {"kind": v[0], "reason": v[1], "n": v[2]}) for c, v in ign.items())
     for c, v in sorted(ign.items()):
         m("BP-ACTOR ignored %s x%d (%s: %s)" % (bt.leaf(c), v[2], v[0], v[1][:120]))
@@ -317,6 +349,26 @@ def main():
         st["built"] < st["n"] or st["got"] < st["exp"] or st["off"] > 5.0 or st["lgot"] < st["lexp"] or st.get("assets_missing"))]
     m("BP-ACTOR-CHECK %s %s" % ("FAIL" if bad_cls else "OK", ("%d class(es) short: %s" % (len(bad_cls), ", ".join(bad_cls))) if bad_cls
                                 else "every Blueprint actor class built with its meshes and lights"))
+    # the sky: an actor of the source level that makes it (a Blueprint with a star sphere and planes, a skybox mesh ...) must be in
+    # the level with its meshes, Movable (a static 650000 uu sphere would stretch the bake), and its rotation if it had one
+    sky_bad = 0
+    for sk in bt.sky_sources(exports, cd):
+        la = live.get(sk["actor"]) or live.get("RESTORED_" + sk["actor"])        # the placing legs label a stock Blueprint actor RESTORED_<name>
+        comps, mover = None, False
+        if la is not None:
+            comps = []
+            for c in la.get_components_by_class(unreal.StaticMeshComponent):
+                try:
+                    sm = c.get_editor_property("static_mesh")
+                    if sm is not None:
+                        comps.append((sm.get_name(), c.get_editor_property("mobility") == unreal.ComponentMobility.MOVABLE))
+                except Exception:
+                    pass
+            mover = any(True for _c in la.get_components_by_class(unreal.RotatingMovementComponent))
+        n, mt, ok_ = bt.sky_count(sk, comps, mover)
+        sky_bad += 0 if ok_ else 1
+        m("SKY-ACTOR-CHECK %s %s: %d of %d components (%s)" % ("OK" if ok_ else "FAIL", sk["actor"], n, mt,
+                                                               ("Blueprint " if sk["bp"] else "") + bt.leaf(sk["class"])))
     m("done")
 
 try:

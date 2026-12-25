@@ -17,6 +17,7 @@
 # FINISH_BH / FINISH_BD (batch host and its mapport dir, default pick@192.168.69.3 /mnt/nvme/ut4/mapport),
 # FINISH_ROOT (local mapsrc root, default <base>/mapsrc-out), FINISH_MAPSRC (remote only: the map's mapsrc dir ON THE
 # BATCH HOST, default <FINISH_BD>/mapsrc-out/<Map>).  Any MAPPORT_* variable set by the caller reaches the legs.
+# REPAIR_BPACTORS=1 / REPAIR_BPLIGHTS=1 (with RECONVERT_MODE=repair, both off by default): see rebake.sh steps bpactors, bplights.
 # RECONVERT_MODE=repair: NO convert and NO bake.  The existing converted and lit level (this host's Content tree) gets its
 # kill height (auto_killz.py), loses old HolePatch boxes (then the floor QA runs again) and gets volume bodies (rebake.sh step "volumes"), then nav, checks, closure, cook, pak and the
 # same post-build steps.  The built lighting must stay the same data (builtdata_same.py: identical behind the package header, else FAILED); "LIGHTING KEPT OK" stands in the
@@ -106,7 +107,11 @@ repair() {          # RECONVERT_MODE=repair, see the head
     MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_BASEPAK_LIST="$w/basepak-mac.list" MAPPORT_TRUTH_DIR="$w/truth415/$M" MAPPORT_MAINLOOP=1 MAPPORT_STATUS="$cq.new" bash "$w/run_editor_mainloop.sh" "$w/collision_qa.py" "$w/${M}_cqa.log" "$cq.new" > /dev/null
     grep -a "^QA-COLLISION:" "$cq.new" && mv "$cq.new" "$cq" || { echo "REPAIR FAILED: floor QA after the hole patch removal gave no verdict"; return 27; }
   fi
-  MAPPORT_ALLOW_NOBAKE=1 MAPPORT_REBAKE_STEPS=volumes,nav,closure,cook,pak bash "$w/rebake.sh" "$M" Linux || return 23
+  # REPAIR_BPACTORS=1: also the actors of map-local Blueprint classes the convert did not build (restore_bp_actors.py LIT, mesh components
+  # Movable, no bake needed) and REPAIR_BPLIGHTS=1: wrong RESTORED_ spots of Blueprint actors deleted + their lights added.  Off by default;
+  # both leave the _BuiltData as it is (builtdata_same.py below stays the judge) and make the nav step rebuild.
+  local steps=volumes; [ "${REPAIR_BPACTORS:-0}" = 1 ] && steps=$steps,bpactors; [ "${REPAIR_BPLIGHTS:-0}" = 1 ] && steps=$steps,bplights
+  MAPPORT_ALLOW_NOBAKE=1 MAPPORT_REBAKE_STEPS=$steps,nav,closure,cook,pak bash "$w/rebake.sh" "$M" Linux || return 23
   h1=$(python3 "$w/builtdata_same.py" "$BK/${M}_BuiltData.uasset" "$bd") || { echo "REPAIR FAILED: the built lighting changed: $h1"; return 24; }
   rm -f "$w/${M}_needsbake"
   { echo "=== repair without a bake (kill height, volume bodies)"; echo "  LIGHTING KEPT OK"; echo "  $h1"; grep -a "KILLZ-CHECK" "$w/${M}_killz.txt"

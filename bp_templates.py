@@ -218,9 +218,10 @@ def plan_actors(exports, cd, wanted):
                 "parent": parent, "props": p, "template_known": known,
                 "method": str((c.get("Properties") or {}).get("CreationMethod", "Native")).split("::")[-1],
                 "mesh": mesh, "world": {"loc": loc, "rot": rot, "scale": sc},
-                # declared by a STOCK ancestor (not in the dumps) and only overridden here: the parent's own relative
-                # transform is not in any dump, so "world" is the attach parent's origin plus the override's numbers only
-                "stock_inherited": bool(cd.overridden(cp, c.get("Name")) and not cd.declared(cp, c.get("Name")))})
+                # declared by an ancestor that is NOT in the dumps (a stock Blueprint or a native class): its own relative
+                # transform / properties are in no dump, so "world" is the attach parent's origin plus the instance's numbers
+                # only.  The stock class supplies the component (a stock twin's Light, a pad mesh override ...)
+                "stock_inherited": not cd.declared(cp, c.get("Name"))})
         out.append(rec)
     return out
 
@@ -249,6 +250,100 @@ LIGHT_KEYS = ("Intensity", "LightColor", "AttenuationRadius", "SourceRadius", "S
               "bUseInverseSquaredFalloff", "LightFalloffExponent", "bUseTemperature", "Temperature", "MaxDrawDistance",
               "MaxDistanceFadeRange", "RelativeLocation", "RelativeRotation", "RelativeScale3D")
 LIGHT_FORCE = ("CastShadows=False", "Mobility=EComponentMobility::Movable", "IntensityUnits=ELightUnits::Unitless")
+# the sky of a map is a Blueprint actor in some maps (CTF-Face2: Rotating_Skybox, a star sphere, planes with unlit materials,
+# a RotatingMovementComponent).  Its components are render-only decor of enormous size: they are added Movable (no lightmap, no
+# Lightmass scene bounds stretched to 650000 uu, nothing for the bake to fail on) and its RotatingMovementComponent is added
+# with the author's rotation (the one movement component this leg adds; the others are driven by the lost graph).
+SKY_WORDS = {"sky", "skybox", "skydome", "skysphere", "nebula", "starfield", "starsphere", "star", "stars", "space", "galaxy", "cosmos"}
+SKY_BIG = 20000.0                       # a mesh component this large (scale, uu) is a sky or a backdrop, not a prop
+SKY_MOVE_ADD = ("RotatingMovementComponent",)
+SKY_MOVE_KEYS = ("RotationRate", "PivotTranslation", "bRotationInLocalSpace")
+SKY_COMP_FORCE = ("Mobility=EComponentMobility::Movable",)
+SKY_MESH_FORCE = ("bAffectDynamicIndirectLighting=False", "bAffectDistanceFieldLighting=False")
+
+SKY_NOT = ("SkyLight", "SkyAtmosphere", "AtmosphericFog", "ExponentialHeightFog", "PostProcessVolume", "SkyLightComponent")
+
+def sky_tokens(name):
+    """lower-case words of a CamelCase / snake_case / digit-separated name: 'Rotating_Skybox_Face2' -> rotating skybox face 2"""
+    n = (name or "").rsplit("/", 1)[-1].split(".")[0]          # the asset's own name: not the folders it lies in (Environments/Space/...)
+    n = re.sub(r"([a-z])([A-Z])", r"\1_\2", n)
+    n = re.sub(r"([A-Za-z])(\d)", r"\1_\2", n)
+    return [t for t in re.split(r"[^A-Za-z0-9]+", n.lower()) if t]
+
+def sky_named(*names):
+    return any(t in SKY_WORDS for n in names for t in sky_tokens(n))
+
+def _mat_leaves(p):
+    return [(asset_of(m) or "") for m in (p.get("OverrideMaterials") or []) if isinstance(m, dict) and asset_of(m)]
+
+def is_sky_plan(a):
+    """a planned Blueprint actor that makes (part of) the sky: its class, a component's name, mesh or material says so,
+    or one of its mesh components is far bigger than a prop"""
+    names = [a.get("class") or "", a.get("name") or ""]
+    big = False
+    for c in a["comps"]:
+        names.append(c["name"])
+        if c.get("mesh"): names.append(c["mesh"])
+        names += _mat_leaves(c.get("props") or {})
+        if "MeshComponent" in c["class"] and max(abs(x) for x in (c["world"]["scale"] or (1, 1, 1))) >= SKY_BIG:
+            big = True
+    return sky_named(*names) or big
+
+def sky_count(sk, comps, has_mover):
+    """(n, m, ok) of a sky source `sk` (sky_sources) against what the level has: comps = [(mesh asset name, movable)] of the live
+    actor's static mesh components (None for an actor that is not in the level).  A mesh counts when the source has one of that
+    name left; a Blueprint's mesh must be Movable; the source's RotatingMovementComponent counts once."""
+    want = list(sk["meshes"])
+    m = len(want) + (1 if sk.get("movers") else 0)
+    if comps is None:
+        return 0, max(m, 1), False
+    n = 0
+    for nm, movable in comps:
+        if nm in want and (movable or not sk["bp"]):
+            want.remove(nm); n += 1
+    if sk.get("movers") and has_mover:
+        n += 1
+    if not m:
+        return 1, 1, True
+    return n, m, n >= m
+
+def sky_sources(exports, cd):
+    """Every actor of the SOURCE level that is part of its sky, Blueprint or not.  [{actor, class, bp, meshes: [mesh leaf per component]}].
+    A Blueprint actor is judged by is_sky_plan (components from the class dump), any other actor by its name, its class name,
+    its meshes' names or a huge mesh scale."""
+    out, done = [], set()
+    for a in plan_actors(exports, cd, lambda cp: cd.get(cp) is not None):
+        if is_sky_plan(a):
+            out.append({"actor": a["name"], "class": a["class"], "bp": True,
+                        "meshes": sorted(c["mesh"].rsplit("/", 1)[-1].split(".")[0] for c in a["comps"] if c.get("mesh") and c["method"] != "UserConstructionScript"),
+                        "movers": sum(1 for c in a["comps"] if leaf(c["class"]) in SKY_MOVE_ADD)})
+            done.add(a["name"])
+    lvl = next((i for i, e in enumerate(exports) if e.get("Type") == "Level" and e.get("Name") == "PersistentLevel"), None)
+    kids = {}
+    for i, e in enumerate(exports):
+        kids.setdefault(e.get("OuterIdx", -1), []).append(i)
+    for ai in kids.get(lvl, []):
+        e = exports[ai]
+        cp = e.get("ClassPath") or ""
+        if not cp or e.get("Name") in done or not isinstance(e.get("Properties"), dict) or "Volume" in leaf(cp) or leaf(cp) in SKY_NOT:
+            continue
+        ms, big = [], False
+        for ci in kids.get(ai, []):
+            c = exports[ci]
+            if not (c.get("ClassPath") or c.get("Type") or "").endswith("StaticMeshComponent"):
+                continue
+            pr = c.get("Properties") or {}
+            mp = asset_of(pr.get("StaticMesh"))
+            if mp: ms.append(mp.rsplit("/", 1)[-1].split(".")[0])
+            sc = pr.get("RelativeScale3D") or {}
+            if isinstance(sc, dict) and max([abs(float(sc.get(k, 1) or 1)) for k in ("X", "Y", "Z")] or [1]) >= SKY_BIG:
+                big = True
+        if sky_named(e.get("Name"), cp, *ms) or (big and ms):
+            out.append({"actor": e["Name"], "class": cp, "bp": False, "meshes": sorted(ms), "movers": 0})
+    return out
+
+def issubclass_scene(cl):
+    return cl.endswith(("SceneComponent", "MeshComponent", "StaticMeshComponent", "ArrowComponent", "BillboardComponent"))
 
 class Unwritable(Exception):
     pass
@@ -337,9 +432,10 @@ def actor_t3d(a, subst_class, live_names, live_root, asset_ok=None, with_actor_p
         return rename.get(n, n if n in live_names else safe_name(n))
     decl, blocks, expected, added = [], [], [], []
     comp_by_name = dict((c["name"], c) for c in a["comps"])
+    sky = is_sky_plan(a)
     def payload(c):
         cl = leaf(c["class"])
-        return c["method"] != "UserConstructionScript" and (cl in LIGHT_ADD or not any(h in cl for h in NO_ADD))
+        return c["method"] != "UserConstructionScript" and (cl in LIGHT_ADD or (sky and cl in SKY_MOVE_ADD) or not any(h in cl for h in NO_ADD))
     # the source root and every attach ancestor of a component that is added are added too, whatever their class
     # (FR-City WallClock_C: the root is an ArrowComponent; without it the three hands sat at the world origin)
     needed = set()
@@ -389,6 +485,12 @@ def actor_t3d(a, subst_class, live_names, live_root, asset_ok=None, with_actor_p
                 if k in c["props"]:
                     try: lines.append("            %s=%s" % (k, ue_text(c["props"][k], asset_ok)))
                     except Unwritable: pass
+        elif sky and cl in SKY_MOVE_ADD:
+            for k in SKY_MOVE_KEYS:
+                if k in c["props"]:
+                    try: lines.append("            %s=%s" % (k, ue_text(c["props"][k], asset_ok)))
+                    except Unwritable: pass
+            stats["sky_move_added"] = stats.get("sky_move_added", 0) + 1
         elif not any(h in cl for h in NO_PROPS):
             for k, v in c["props"].items():
                 if k in COMP_SKIP or _is_delegate(v):
@@ -404,6 +506,12 @@ def actor_t3d(a, subst_class, live_names, live_root, asset_ok=None, with_actor_p
                     if str(ex).startswith("missing asset"):
                         # every property whose asset is not in the tree, per actor (the visible ones are what the leg reports)
                         a.setdefault("dropped", []).append((c["name"], cl, k, str(ex)[len("missing asset "):]))
+        if sky and not exists and cl not in SKY_MOVE_ADD and issubclass_scene(cl):
+            lines = [l for l in lines if not l.lstrip().startswith(("Mobility=", "bAffectDynamicIndirectLighting=", "bAffectDistanceFieldLighting="))]
+            lines += ["            " + f for f in SKY_COMP_FORCE]
+            if "MeshComponent" in cl:
+                lines += ["            " + f for f in SKY_MESH_FORCE]
+            stats["sky_comp_movable"] = stats.get("sky_comp_movable", 0) + 1
         if c.get("mesh") and any(l.lstrip().startswith(("StaticMesh=", "SkeletalMesh=")) for l in lines):
             expected.append(name)
         if lines:

@@ -589,7 +589,7 @@ if [ "${MAPPORT_BPACTORS:-1}" = 1 ] && [ ! -f "$W/${MAP}_bpstatic.txt" ]; then
   ml_ran G4 bpactors || MAPPORT_BPCLASS_DIRS="$W/${MAP}-bpdump:$MAPPORT_DATA/mapsrc-out/$MAP/bundle/other" MAPPORT_STATUS=$W/${MAP}_bpactors.txt \
     MAPPORT_BPACTORS_JSON=$W/${MAP}-bpactors.json MAPPORT_BPACTORS_T3D=$W/${MAP}-bpactors.t3d \
     bash $W/run_editor.sh $W/restore_bp_actors.py $W/${MAP}_bpactors.log
-  grep -a "^BP-ACTOR" $W/${MAP}_bpactors.txt | cut -c1-300
+  grep -a "^BP-ACTOR\|^SKY-ACTOR-CHECK" $W/${MAP}_bpactors.txt | cut -c1-300
   grep -q "^done" $W/${MAP}_bpactors.txt || echo "WARN: restore_bp_actors leg produced no done marker (Blueprint actors of map-local classes are not in the map)"
 fi
 

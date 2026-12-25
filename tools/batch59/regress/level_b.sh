@@ -9,11 +9,19 @@
 #   nosave    fix_blitz_bases.py on an unchanged copy   expect: no save_map line, the copy's sha256 unchanged (FR-Coastal class)
 #   nobsp     fix_out_of_world.py on the copy       expect NO-BSP line and "done" for a map without BSP (FR-Platforms), no traceback
 #   collision collision_qa.py (ticking editor) on the copy   expect QA-COLLISION line with nodes_hazard / nodes_nosource, lift column lines
+#   bpactors  restore_bp_actors.py on the copy of a LIT level (LIT=1 default: new mesh components Movable), twice.  Expect: the
+#             live _BuiltData cmp-identical (builtdata_same.py) after the run, the second run imports nothing and leaves the copy
+#             byte-identical.  Prints the BP-ACTOR-CHECK line of the first run.  Not in the default set: name it.
+#   bplights  repair_bp_lights.py on the copy: check (before), repair, repair again (no change, copy byte-identical), check (after:
+#             BP-LIGHT-CHECK OK, no RESTORED_ spot of a Blueprint actor left).  Not in the default set.
 #   landscape import_landscape.py on the copy with MAPPORT_RECOVER_DIR from a fresh mapsrc restore (env MAPSRC_ROOT = the mapsrc-out dir,
 #             default $(dirname work dir)/mapsrc-out); every new asset gets a scratch name (SM_<Map>_rg_*, MI_<Map>_rg_*, ML_<Map>_rg_* in
 #             _Regress, never the live names).  After save and RELOAD (landscape_check.py in a second editor): every material slot of the
 #             terrain mesh set, none the engine default, each with bUsedWithStaticLighting, and the collision mesh unchanged (same triangle
 #             count and bounds as before).  The scratch assets are deleted at the end unless KEEP=1.  Needs <Map>-landheights.json.
+# LEGS=<dir>: take the Blueprint legs (restore_bp_actors.py bp_templates.py bp_ignore.py xform_chain.py ue_compat.py repair_bp_lights.py)
+# from that dir instead of the work dir (staged, not installed).  LB_MIN_GB (default 18): an editor is started only when `free -g`
+# shows that much available; the case waits (up to LB_WAIT_S, default 1800) otherwise.  The container is capped at MAPPORT_MEM (14g here).
 # Needs: <work dir>/run_editor.sh, run_editor_mainloop.sh, the legs installed, <Map>-actors.json, mapport_env.sh (MAPPORT_CONTENT).
 # Prints one line per case: LEVEL-B <case> PASS|FAIL <reason>; exit 0 when every case passed.
 set -uo pipefail
@@ -36,7 +44,9 @@ live_back() { local f k; for f in "$SRC" "$LBD"; do k="$KEEPD/$(basename "$f")";
 trap live_back EXIT; trap 'exit 130' INT TERM
 rc=0; res() { live_back; echo "LEVEL-B $1 $2 $3"; [ "$2" = PASS ] || rc=1; }
 fresh() { cp "$SRC" "$DEST"; }
-ed() { MAPPORT_DOCKER_NAME=ut4-regress-b MAPPORT_OUTPKG="$PKG" MAPPORT_JSON="$W/$M-actors.json" "$@"; }
+wait_mem() { command -v free >/dev/null 2>&1 || return 0; local t=0 a; while :; do a=$(free -g | awk '/^Mem:/{print $7}'); [ "${a:-0}" -ge "${LB_MIN_GB:-18}" ] && return 0
+    [ $t -ge "${LB_WAIT_S:-1800}" ] && { echo "LEVEL-B: only ${a}G available after ${t}s: not started"; return 1; }; sleep 30; t=$((t+30)); done; }
+ed() { wait_mem || { rc=1; return 1; }; MAPPORT_MEM="${MAPPORT_MEM:-14g}" MAPPORT_DOCKER_NAME=ut4-regress-b MAPPORT_OUTPKG="$PKG" MAPPORT_JSON="$W/$M-actors.json" "$@"; }
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 for c in $CASES; do
   fresh; ST="$OUT/$c.status"; : > "$ST"
@@ -56,6 +66,35 @@ for c in $CASES; do
       ed env MAPPORT_BASEPAK_LIST="$W/basepak-mac.list" MAPPORT_TRUTH_DIR="$W/truth415/$M" MAPPORT_MAINLOOP=1 MAPPORT_STATUS="$ST" bash "$W/run_editor_mainloop.sh" "$W/collision_qa.py" "$OUT/$c.log" "$ST" >/dev/null
       if grep -q '^QA-COLLISION:.*nodes_hazard=[0-9]* nodes_nosource=[0-9]*' "$ST" && ! grep -qi 'traceback' "$OUT/$c.log"; then res $c PASS "$(grep -a '^QA-COLLISION' "$ST" | cut -c1-200)"
       else res $c FAIL "$(grep -a '^QA-COLLISION' "$ST" | cut -c1-200) (no verdict with the hazard / nosource counts, or a traceback)"; fi;;
+    bpactors|bplights)
+      L="${LEGS:-$W}"; MS="${MAPSRC_ROOT:-$(dirname "$W")/mapsrc-out}"; BDS="$KEEPD/$(basename "$LBD")"
+      bpenv() { env MAPPORT_LEGS_DIR="$L" MAPPORT_BPCLASS_DIRS="$W/$M-bpdump:$MS/$M/bundle/other" MAPPORT_BASEPAK_LIST="$W/basepak-mac.list" MAPPORT_BPACTORS_LIT="${LIT:-1}" "$@"; }
+      builtok() { [ ! -f "$BDS" ] && return 0; cmp -s "$BDS" "$LBD" || python3 "$W/builtdata_same.py" "$BDS" "$LBD" >/dev/null 2>&1; }
+      S1="$OUT/$c.run1.status"; S2="$OUT/$c.run2.status"; S0="$OUT/$c.before.status"; S3="$OUT/$c.after.status"; : > "$S1"; : > "$S2"
+      if [ "$c" = bpactors ]; then
+        ed bpenv env MAPPORT_BPACTORS_JSON="$OUT/$c.rec1.json" MAPPORT_BPACTORS_T3D="$OUT/$c.t3d" MAPPORT_STATUS="$S1" bash "$W/run_editor.sh" "$L/restore_bp_actors.py" "$OUT/$c.run1.log" >/dev/null
+        a1=$(sha "$DEST"); bok1=0; builtok && bok1=1
+        ed bpenv env MAPPORT_BPACTORS_JSON="$OUT/$c.rec2.json" MAPPORT_BPACTORS_T3D="$OUT/$c.t3d2" MAPPORT_STATUS="$S2" bash "$W/run_editor.sh" "$L/restore_bp_actors.py" "$OUT/$c.run2.log" >/dev/null
+        a2=$(sha "$DEST"); sum1="$(grep -aE '^(source actors|imported|LIT|BP-ACTOR-CHECK|SKY-ACTOR-CHECK)' "$S1" | cut -c1-230 | tr '\n' '|')"
+        if ! grep -q '^done' "$S1" || ! grep -q '^done' "$S2" || grep -qi traceback "$OUT/$c.run1.log" "$OUT/$c.run2.log"; then res $c FAIL "a run did not finish: $(tail -2 "$S1" | tr '\n' ' ' | cut -c1-200)"
+        elif [ "$bok1" != 1 ]; then res $c FAIL "the live _BuiltData changed (builtdata_same.py): $sum1"
+        elif grep -qE '^(SKY-ACTOR|BP-ACTOR)-CHECK FAIL' "$S1" "$S2"; then res $c FAIL "guard line failed: $(grep -ahE '^(SKY-ACTOR|BP-ACTOR)-CHECK FAIL' "$S1" "$S2" | head -2 | cut -c1-200 | tr '\n' ' ')"
+        elif grep -q '^imported' "$S2" || [ "$a1" != "$a2" ]; then res $c FAIL "the second run changed the copy ($a1 -> $a2): $(grep -a '^imported' "$S2" | head -1)"
+        else res $c PASS "$sum1 second run: $(grep -a '^source actors' "$S2" | cut -c1-120)|$(grep -a '^SKY-ACTOR-CHECK' "$S2" | cut -c1-120 | tr '\n' '|'); live _BuiltData identical; copy sha unchanged by run 2"; fi
+      else
+        ed bpenv env MAPPORT_BPLIGHTS_MODE=check MAPPORT_STATUS="$S0" bash "$W/run_editor.sh" "$L/repair_bp_lights.py" "$OUT/$c.before.log" >/dev/null
+        ed bpenv env MAPPORT_STATUS="$S1" bash "$W/run_editor.sh" "$L/repair_bp_lights.py" "$OUT/$c.run1.log" >/dev/null
+        a1=$(sha "$DEST"); bok1=0; builtok && bok1=1
+        ed bpenv env MAPPORT_STATUS="$S2" bash "$W/run_editor.sh" "$L/repair_bp_lights.py" "$OUT/$c.run2.log" >/dev/null
+        a2=$(sha "$DEST")
+        ed bpenv env MAPPORT_BPLIGHTS_MODE=check MAPPORT_STATUS="$S3" bash "$W/run_editor.sh" "$L/repair_bp_lights.py" "$OUT/$c.after.log" >/dev/null
+        sum1="before: $(grep -a '^BP-LIGHT-CHECK' "$S0" | cut -c1-160) | repair: $(grep -a '^BP-LIGHTS' "$S1" | cut -c1-160) | after: $(grep -a '^BP-LIGHT-CHECK' "$S3" | cut -c1-160) | $(grep -a '^LIGHT ' "$S3" | head -3 | cut -c1-160 | tr '\n' '|')"
+        if ! grep -q '^done' "$S1" || ! grep -q '^done' "$S3" || grep -qi traceback "$OUT/$c".*.log; then res $c FAIL "a run did not finish"
+        elif [ "$bok1" != 1 ]; then res $c FAIL "the live _BuiltData changed: $sum1"
+        elif [ "$a1" != "$a2" ] || ! grep -q 'changed=False' "$S2"; then res $c FAIL "the second repair changed the copy ($a1 -> $a2): $sum1"
+        elif ! grep -q '^BP-LIGHT-CHECK OK' "$S3"; then res $c FAIL "$sum1"
+        else res $c PASS "$sum1"; fi
+      fi;;
     landscape)
       LH="$W/$M-landheights.json"; MSR="${MAPSRC_ROOT:-$(dirname "$W")/mapsrc-out}"; RT="$OUT/landscape-restore"
       if ! python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("comps") else 1)' "$LH" 2>/dev/null; then res $c PASS "map has no landscape: case not applicable (run it on FR-Canyon_MMT or FR-City)"; continue; fi
