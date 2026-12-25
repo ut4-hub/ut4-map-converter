@@ -69,6 +69,11 @@ set -euo pipefail
 # so the pipeline ports to another build host without editing any script).
 . "$(dirname "$(readlink -f "$0")")/mapport_env.sh"
 cd "$MAPPORT_WORK"
+# MAPPORT_MULTI_LEGS=1 or "G1,G2,G3,G4": groups of legs run as ONE editor start (multi_legs.py); default off.  A leg a group ran is not
+# launched again below (ml_ran G <leg> ||); the greps after each leg stay where they were.  Groups: G1 import..gameplay(+blitz),
+# G2 bsp..force_collision, G3 collision_localize..verify_visible, G4 liquid..navmesh bounds.
+if [ -f "$MAPPORT_WORK/multi_legs.sh" ] && [ -f "$MAPPORT_WORK/multi_legs.py" ] && [ -f "$MAPPORT_WORK/run_editor_multi.sh" ]; then . "$MAPPORT_WORK/multi_legs.sh"
+else ml_on() { return 1; }; ml_ran() { return 1; }; fi
 
 MAP="${1:?usage: convert_map.sh <MapName> [pak]}"
 PAK="${2:-$( (ls "$MAPPORT_PAKS"/${MAP}-*.pak 2>/dev/null || true) | head -1)}"
@@ -161,8 +166,27 @@ else
   echo "no missing source-pak assets to recover"
 fi
 
+# ---- group G1 (MAPPORT_MULTI_LEGS): [3] import, [3.4] reloc, [3.45] volumes, [3.5] bv hulls, [4] gameplay and, on FR/Blitz maps, [5] [6] [7]
+# in one editor start.  Legs 5-7 stay out when the legacy bp-static leg (between [4] and [5]) is on.  The checks below run as before.
+if ml_on G1; then
+  ml_open G1 $W/${MAP}_G1.plan
+  MAPPORT_STATUS=$W/${MAP}_import.txt ml_add import $W/import_map2.py $W/${MAP}_import.log "@stop=$W/${MAP}_import.txt::done"
+  MAPPORT_MATFIX_DIR="/Game/RecoveredMaps/MatFix" MAPPORT_CREATED_OUT=$W/$MAP-recovered-created.txt \
+    MAPPORT_STATUS=$W/${MAP}_reloc.txt ml_add reloc $W/relocate_maplocal.py $W/${MAP}_reloc.log
+  MAPPORT_STATUS=$W/${MAP}_volrec.txt ml_add volrec $W/reconstruct_volumes.py $W/${MAP}_volrec.log
+  MAPPORT_STATUS=$W/${MAP}_bvh.txt ml_add bvh $W/rebuild_bv_from_hulls.py $W/${MAP}_bvh.log "@stop=$W/${MAP}_bvh.txt::^done"
+  MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_STATUS=$W/${MAP}_gameplay.txt \
+    ml_add gameplay $W/import_gameplay.py $W/${MAP}_gameplay.log "@stop=$W/${MAP}_gameplay.txt::^done"
+  case "$MAP" in FR-*|*Blitz*|*FlagRun*) if [ "${MAPPORT_BPSTATIC_LEGACY:-0}" != 1 ]; then
+    MAPPORT_STATUS=$W/${MAP}_blitz.txt ml_add blitz $W/fix_blitz.py $W/${MAP}_blitz.log "@stop=$W/${MAP}_blitz.txt::^done"
+    MAPPORT_STATUS=$W/${MAP}_blitzbases.txt ml_add blitzbases $W/fix_blitz_bases.py $W/${MAP}_blitzbases.log "@stop=$W/${MAP}_blitzbases.txt::^done"
+    MAPPORT_STATUS=$W/${MAP}_blitzdoors.txt ml_add blitzdoors $W/fix_blitz_doors.py $W/${MAP}_blitzdoors.log
+  fi;; esac
+  echo "=== [3-7] group G1: one editor start"; ml_run G1 $W/${MAP}_G1.plan $W/${MAP}_G1.log
+fi
+
 echo "=== [3/16] import actors + collision"
-MAPPORT_STATUS=$W/${MAP}_import.txt bash $W/run_editor.sh $W/import_map2.py $W/${MAP}_import.log
+ml_ran G1 import || MAPPORT_STATUS=$W/${MAP}_import.txt bash $W/run_editor.sh $W/import_map2.py $W/${MAP}_import.log
 grep -q "done" $W/${MAP}_import.txt || { echo "FATAL: import leg failed"; exit 3; }
 
 echo "=== [3.4] relocate map-local /Game/Maps/<Map> assets -> shippable MatFix + repoint"
@@ -172,7 +196,7 @@ echo "=== [3.4] relocate map-local /Game/Maps/<Map> assets -> shippable MatFix +
 # Relocate them into MatFix + repoint placed-actor refs here (BEFORE bsp_textured,
 # so leg 8 can resolve M_Chocolate by name from the MatFix copy via
 # MAPPORT_MATERIAL_DIRS).  Generic; no-op on maps with no /Game/Maps/<Map> assets.
-MAPPORT_MATFIX_DIR="/Game/RecoveredMaps/MatFix" \
+ml_ran G1 reloc || MAPPORT_MATFIX_DIR="/Game/RecoveredMaps/MatFix" \
   MAPPORT_CREATED_OUT=$W/$MAP-recovered-created.txt \
   MAPPORT_STATUS=$W/${MAP}_reloc.txt bash $W/run_editor.sh $W/relocate_maplocal.py $W/${MAP}_reloc.log
 grep -q "^done" $W/${MAP}_reloc.txt || echo "WARN: relocate_maplocal leg produced no done marker"
@@ -184,7 +208,7 @@ echo "=== [3.45] reconstruct gameplay physics volumes (water/pain/killz)"
 # volume's baked BrushBodySetup ConvexElems give a world AABB; spawn the volume
 # CLASS, size its brush to that box, copy gameplay props.  Generic; no-op when
 # the dump has no such volumes.
-MAPPORT_STATUS=$W/${MAP}_volrec.txt bash $W/run_editor.sh $W/reconstruct_volumes.py $W/${MAP}_volrec.log
+ml_ran G1 volrec || MAPPORT_STATUS=$W/${MAP}_volrec.txt bash $W/run_editor.sh $W/reconstruct_volumes.py $W/${MAP}_volrec.log
 grep -q "^done" $W/${MAP}_volrec.txt || echo "WARN: reconstruct_volumes leg produced no done marker"
 
 # NOTE: BP gadget reconstruction (elevators/lifts) is handled by import_gameplay,
@@ -206,11 +230,11 @@ echo "=== [3.5] BlockingVolumes from BAKED convex hulls (phantom-face fix)"
 # cooked BodySetup names collide across brushes (Horus: 74/157 BVs previously
 # got another brush's hulls = invisible walls on walk routes).  Any map whose
 # BlockingVols were built before this fix must re-run this leg.
-MAPPORT_STATUS=$W/${MAP}_bvh.txt bash $W/run_editor.sh $W/rebuild_bv_from_hulls.py $W/${MAP}_bvh.log
+ml_ran G1 bvh || MAPPORT_STATUS=$W/${MAP}_bvh.txt bash $W/run_editor.sh $W/rebuild_bv_from_hulls.py $W/${MAP}_bvh.log
 grep -q "^done" $W/${MAP}_bvh.txt || { echo "FATAL: BV hull rebuild failed"; exit 23; }
 
 echo "=== [4/16] gameplay actors (pickups/jumppads/lifts/doors/flagbases + LevelSummary)"
-MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_STATUS=$W/${MAP}_gameplay.txt \
+ml_ran G1 gameplay || MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_STATUS=$W/${MAP}_gameplay.txt \
   bash $W/run_editor.sh $W/import_gameplay.py $W/${MAP}_gameplay.log
 grep -q "^done" $W/${MAP}_gameplay.txt || { echo "FATAL: gameplay leg failed"; exit 4; }
 
@@ -259,18 +283,33 @@ if [ -n "$BPCLASSES" ] && [ -n "$PAK" ]; then
 fi
 
   echo "=== [5/16] blitz starts (team IDs on PlayerStarts + DefaultGameMode=UTFlagRunGame)"
-  MAPPORT_STATUS=$W/${MAP}_blitz.txt bash $W/run_editor.sh $W/fix_blitz.py $W/${MAP}_blitz.log
+  ml_ran G1 blitz || MAPPORT_STATUS=$W/${MAP}_blitz.txt bash $W/run_editor.sh $W/fix_blitz.py $W/${MAP}_blitz.log
   grep -q "^done" $W/${MAP}_blitz.txt || { echo "FATAL: fix_blitz leg failed"; exit 5; }
 
   echo "=== [6/16] blitz bases (FLAG: spawner team 0 / delivery team 1)"
-  MAPPORT_STATUS=$W/${MAP}_blitzbases.txt bash $W/run_editor.sh $W/fix_blitz_bases.py $W/${MAP}_blitzbases.log
+  ml_ran G1 blitzbases || MAPPORT_STATUS=$W/${MAP}_blitzbases.txt bash $W/run_editor.sh $W/fix_blitz_bases.py $W/${MAP}_blitzbases.log
   grep -q "^done" $W/${MAP}_blitzbases.txt || { echo "FATAL: fix_blitz_bases leg failed"; exit 6; }
 
   echo "=== [7/16] blitz doors (rally-point -> team-door ControlledActors link)"
-  MAPPORT_STATUS=$W/${MAP}_blitzdoors.txt bash $W/run_editor.sh $W/fix_blitz_doors.py $W/${MAP}_blitzdoors.log
+  ml_ran G1 blitzdoors || MAPPORT_STATUS=$W/${MAP}_blitzdoors.txt bash $W/run_editor.sh $W/fix_blitz_doors.py $W/${MAP}_blitzdoors.log
   grep -q "^done" $W/${MAP}_blitzdoors.txt || echo "WARN: blitz-doors leg produced no done marker"
   ;;
 esac
+
+# ---- group G2 (MAPPORT_MULTI_LEGS): [8] bsp, [9] sheets, [10] lineups, [10b] spectator camera (run rule), [11] out-of-world, [11.5] force collision
+if ml_on G2; then
+  ml_open G2 $W/${MAP}_G2.plan
+  MAPPORT_MATERIAL_DIRS="/Game/RecoveredMaps/MatFix:${MAPPORT_MATERIAL_DIRS:-/Game/RestrictedAssets/Environments/Liandri/Materials/RK}" \
+    MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_STATUS=$W/${MAP}_bsptex.txt \
+    ml_add bsptex $W/rebuild_bsp_textured.py $W/${MAP}_bsptex.log "@stop=$W/${MAP}_bsptex.txt::^done"
+  MAPPORT_STATUS=$W/${MAP}_sheets.txt ml_add sheets $W/restore_sheets.py $W/${MAP}_sheets.log "@stop=$W/${MAP}_sheets.txt::^done"
+  MAPPORT_STATUS=$W/${MAP}_lineups.txt ml_add lineups $W/restore_lineups.py $W/${MAP}_lineups.log "@stop=$W/${MAP}_lineups.txt::^done"
+  MAPPORT_STATUS=$W/${MAP}_spectcam.txt ml_add spectcam $W/add_spectator_camera.py $W/${MAP}_spectcam.log "@runif=$W/${MAP}_lineups.txt::^loading_cam=NONE"
+  MAPPORT_STATUS=$W/${MAP}_oow.txt ml_add oow $W/fix_out_of_world.py $W/${MAP}_oow.log "@stop=$W/${MAP}_oow.txt::^done"
+  MAPPORT_STATUS=$W/${MAP}_fcoll.txt MAPPORT_COLLISION_MODIFIED=$W/$MAP-collision-modified.txt \
+    ml_add fcoll $W/force_collision.py $W/${MAP}_fcoll.log
+  echo "=== [8-11.5] group G2: one editor start"; ml_run G2 $W/${MAP}_G2.plan $W/${MAP}_G2.log
+fi
 
 echo "=== [8/16] BSP shell rebuild (per-surface materials, DOUBLE-SIDED)"
 # per-map knobs (optional): MAPPORT_BSP_MATERIAL (fallback material),
@@ -279,26 +318,26 @@ echo "=== [8/16] BSP shell rebuild (per-surface materials, DOUBLE-SIDED)"
 # single-material bsp_override.py stand-in.
 # MatFix FIRST in MATERIAL_DIRS so map-local surface materials relocated in leg
 # [3.4] (e.g. M_Chocolate) resolve by name here instead of the grey fallback.
-MAPPORT_MATERIAL_DIRS="/Game/RecoveredMaps/MatFix:${MAPPORT_MATERIAL_DIRS:-/Game/RestrictedAssets/Environments/Liandri/Materials/RK}" \
+ml_ran G2 bsptex || MAPPORT_MATERIAL_DIRS="/Game/RecoveredMaps/MatFix:${MAPPORT_MATERIAL_DIRS:-/Game/RestrictedAssets/Environments/Liandri/Materials/RK}" \
   MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_STATUS=$W/${MAP}_bsptex.txt \
   bash $W/run_editor.sh $W/rebuild_bsp_textured.py $W/${MAP}_bsptex.log
 grep -q "^done" $W/${MAP}_bsptex.txt || { echo "FATAL: bsp-textured leg failed"; exit 8; }
 
 echo "=== [9/16] restore glass sheets (EditorCube windows + glass floors)"
-MAPPORT_STATUS=$W/${MAP}_sheets.txt bash $W/run_editor.sh $W/restore_sheets.py $W/${MAP}_sheets.log
+ml_ran G2 sheets || MAPPORT_STATUS=$W/${MAP}_sheets.txt bash $W/run_editor.sh $W/restore_sheets.py $W/${MAP}_sheets.log
 grep -q "^done" $W/${MAP}_sheets.txt || { echo "FATAL: restore_sheets leg failed"; exit 9; }
 
 echo "=== [10/16] restore lineups (LineUpZone intro cameras)"
-MAPPORT_STATUS=$W/${MAP}_lineups.txt bash $W/run_editor.sh $W/restore_lineups.py $W/${MAP}_lineups.log
+ml_ran G2 lineups || MAPPORT_STATUS=$W/${MAP}_lineups.txt bash $W/run_editor.sh $W/restore_lineups.py $W/${MAP}_lineups.log
 grep -q "^done" $W/${MAP}_lineups.txt || { echo "FATAL: restore_lineups leg failed"; exit 10; }
 if grep -q "^loading_cam=NONE" $W/${MAP}_lineups.txt; then
   echo "=== [10b] no authentic pre-game camera source in dump; adding synthetic spectator camera"
-  MAPPORT_STATUS=$W/${MAP}_spectcam.txt bash $W/run_editor.sh $W/add_spectator_camera.py $W/${MAP}_spectcam.log
+  ml_ran G2 spectcam || MAPPORT_STATUS=$W/${MAP}_spectcam.txt bash $W/run_editor.sh $W/add_spectator_camera.py $W/${MAP}_spectcam.log
   grep -q "^done" $W/${MAP}_spectcam.txt || echo "WARN: synthetic spectator camera leg failed (pre-game cam will fall back to origin)"
 fi
 
 echo "=== [11/16] out-of-world (z-filter sub-floor + KillZ=0 safety net)"
-MAPPORT_STATUS=$W/${MAP}_oow.txt bash $W/run_editor.sh $W/fix_out_of_world.py $W/${MAP}_oow.log
+ml_ran G2 oow || MAPPORT_STATUS=$W/${MAP}_oow.txt bash $W/run_editor.sh $W/fix_out_of_world.py $W/${MAP}_oow.log
 grep -q "^done" $W/${MAP}_oow.txt || { echo "FATAL: fix_out_of_world leg failed"; exit 11; }
 
 echo "=== [11.5] force walkable collision on all placed static-mesh geometry"
@@ -307,7 +346,7 @@ echo "=== [11.5] force walkable collision on all placed static-mesh geometry"
 # collision often doesn't cover the walking surface -> fall-through.  Switch every
 # placed mesh to complex-as-simple so its render geometry IS its collision, and
 # raycast-verify.  Records modified packages so the Mac pak re-ships them.
-MAPPORT_STATUS=$W/${MAP}_fcoll.txt MAPPORT_COLLISION_MODIFIED=$W/$MAP-collision-modified.txt \
+ml_ran G2 fcoll || MAPPORT_STATUS=$W/${MAP}_fcoll.txt MAPPORT_COLLISION_MODIFIED=$W/$MAP-collision-modified.txt \
   bash $W/run_editor.sh $W/force_collision.py $W/${MAP}_fcoll.log
 grep -q "^done" $W/${MAP}_fcoll.txt || echo "WARN: force_collision leg produced no done marker"
 
@@ -331,13 +370,49 @@ echo "=== [11.6] client-side collision localize (base-pak skew fix)"
 # simple and repoint the map (self-contained: clones ship in the map pak).
 # Authenticity: meshes the ORIGINAL 4.15 pak carried WITHOUT collision stay
 # pass-through (matches the original game) unless walk-critical.
+truth_extract() {
 python3 $W/refs_from_dump.py "$MAPPORT_JSON" $W/$MAP-meshrefs.txt || true
 if [ -s "$W/$MAP-meshrefs.txt" ] && [ -n "$PAK" ]; then
   (cd $W/dumper && nix-shell -p dotnet-sdk_9 --run \
     "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release --no-build dumppkg '$PAKDIR' '$W/truth415/$MAP' $(tr '\n' ' ' < $W/$MAP-meshrefs.txt)") \
     >/dev/null 2>&1 || echo "WARN: dumppkg truth extraction returned nonzero"
 fi
-MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_TRUTH_DIR=$W/truth415/$MAP \
+}
+matfix_scan() {
+  BASE415=${MAPPORT_BASE415_DIR:-$MAPPORT_DATA/ut4-archive/base415}
+  if ls "$BASE415"/*.pak >/dev/null 2>&1; then
+    python3 $W/stock_matfix.py "$MAPPORT_JSON" "$PROJ_CONTENT" "$BASE415" \
+      $W/dumper $W/recovered-stock/$MAP $W/$MAP-matfix.json \
+      2>&1 | tee $W/${MAP}_matfix_scan.log | grep -E "DIVERGED|DROP|WARN|wrote" || true
+  fi
+}
+# ---- group G3 (MAPPORT_MULTI_LEGS): [11.6] collision localize, [11.7] landscape, [11.8] era fix, [11.9] visible-mesh check in one editor start.
+# The truth extraction and the era-fix scan run first (they read the dump, the paks and the content tree, none of it written by a leg of
+# G1-G3 outside /Game/RecoveredMaps); the greps / FATAL exits below stay in their order.
+if ml_on G3; then
+  truth_extract; TRUTH_DONE=1
+  BASE415=${MAPPORT_BASE415_DIR:-$MAPPORT_DATA/ut4-archive/base415}
+  matfix_scan; MATFIX_SCANNED=1
+  ml_open G3 $W/${MAP}_G3.plan
+  MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_TRUTH_DIR=$W/truth415/$MAP MAPPORT_COLLFIX_CREATED=$W/$MAP-collfix-created.txt \
+    MAPPORT_STATUS=$W/${MAP}_cloc.txt ml_add cloc $W/collision_localize.py $W/${MAP}_cloc.log "@stop=$W/${MAP}_cloc.txt::^done"
+  if [ -f "$W/$MAP-landheights.json" ] && \
+     python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("comps") else 1)' "$W/$MAP-landheights.json"; then
+    MAPPORT_LANDJSON=$W/$MAP-landheights.json MAPPORT_RECOVER_DIR="$RDIR" MAPPORT_STATUS=$W/${MAP}_land.txt \
+      ml_add land $W/import_landscape.py $W/${MAP}_land.log "@stop=$W/${MAP}_land.txt::^done"
+  fi
+  if ls "$BASE415"/*.pak >/dev/null 2>&1 && [ -s "$W/$MAP-matfix.json" ] && [ "$(cat $W/$MAP-matfix.json)" != "{}" ]; then
+    MAPPORT_MATFIX_JSON=$W/$MAP-matfix.json MAPPORT_MATFIX_CREATED=$W/$MAP-material-modified.txt MAPPORT_STATUS=$W/${MAP}_matfix.txt \
+      ml_add matfix $W/matfix_apply.py $W/${MAP}_matfix.log "@stop=$W/${MAP}_matfix.txt::^done"
+  fi
+  MAPPORT_FIX=1 MAPPORT_REPORT=$W/${MAP}_vismesh.tsv MAPPORT_PAKLISTS="$W/basepak-mac.list:$W/${MAP}-closure.txt" \
+    MAPPORT_CREATED_OUT=$W/$MAP-recovered-created.txt MAPPORT_STATUS=$W/${MAP}_vismesh.txt \
+    ml_add vismesh $W/verify_visible.py $W/${MAP}_vismesh.log
+  echo "=== [11.6-11.9] group G3: one editor start"; ml_run G3 $W/${MAP}_G3.plan $W/${MAP}_G3.log
+fi
+# the old place of the two steps (a group that is off, or a leg it did not reach)
+[ "${TRUTH_DONE:-0}" = 1 ] || truth_extract
+ml_ran G3 cloc || MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_TRUTH_DIR=$W/truth415/$MAP \
   MAPPORT_COLLFIX_CREATED=$W/$MAP-collfix-created.txt \
   MAPPORT_STATUS=$W/${MAP}_cloc.txt bash $W/run_editor.sh $W/collision_localize.py $W/${MAP}_cloc.log
 grep -q "^done" $W/${MAP}_cloc.txt || { echo "FATAL: collision_localize leg failed"; exit 20; }
@@ -352,7 +427,7 @@ echo "=== [11.7] landscape rebuild (terrain render + collision; sand fall-throug
 # landscape leg when the dump actually has landscape components.
 if [ -f "$W/$MAP-landheights.json" ] && \
    python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("comps") else 1)' "$W/$MAP-landheights.json"; then
-  MAPPORT_LANDJSON=$W/$MAP-landheights.json MAPPORT_RECOVER_DIR="$RDIR" MAPPORT_STATUS=$W/${MAP}_land.txt \
+  ml_ran G3 land || MAPPORT_LANDJSON=$W/$MAP-landheights.json MAPPORT_RECOVER_DIR="$RDIR" MAPPORT_STATUS=$W/${MAP}_land.txt \
     bash $W/run_editor.sh $W/import_landscape.py $W/${MAP}_land.log
   grep -q "^done" $W/${MAP}_land.txt || { echo "FATAL: landscape leg failed"; exit 22; }
 else
@@ -370,11 +445,9 @@ echo "=== [11.8] stock-material era fix (4.15 base-pak originals vs repurposed t
 # assets are never modified.  No-op if the base pak dir is absent.
 BASE415=${MAPPORT_BASE415_DIR:-$MAPPORT_DATA/ut4-archive/base415}
 if ls "$BASE415"/*.pak >/dev/null 2>&1; then
-  python3 $W/stock_matfix.py "$MAPPORT_JSON" "$PROJ_CONTENT" "$BASE415" \
-    $W/dumper $W/recovered-stock/$MAP $W/$MAP-matfix.json \
-    2>&1 | tee $W/${MAP}_matfix_scan.log | grep -E "DIVERGED|DROP|WARN|wrote" || true
+  [ "${MATFIX_SCANNED:-0}" = 1 ] || matfix_scan
   if [ -s "$W/$MAP-matfix.json" ] && [ "$(cat $W/$MAP-matfix.json)" != "{}" ]; then
-    MAPPORT_MATFIX_JSON=$W/$MAP-matfix.json \
+    ml_ran G3 matfix || MAPPORT_MATFIX_JSON=$W/$MAP-matfix.json \
       MAPPORT_MATFIX_CREATED=$W/$MAP-material-modified.txt \
       MAPPORT_STATUS=$W/${MAP}_matfix.txt \
       bash $W/run_editor.sh $W/matfix_apply.py $W/${MAP}_matfix.log
@@ -399,7 +472,7 @@ echo "=== [11.9] visible-mesh self-check (invisible/grey-mesh guard, auto-fix)"
 #   * None/unresolvable slot+override materials -> TAN sandstone fallback (a
 #     visible approximate surface beats an invisible or grey one; never grey)
 # HARD GATE: fails>0 after auto-fix = the map would ship invisible meshes.
-MAPPORT_FIX=1 \
+ml_ran G3 vismesh || MAPPORT_FIX=1 \
   MAPPORT_REPORT=$W/${MAP}_vismesh.tsv \
   MAPPORT_PAKLISTS="$W/basepak-mac.list:$W/${MAP}-closure.txt" \
   MAPPORT_CREATED_OUT=$W/$MAP-recovered-created.txt \
@@ -421,13 +494,34 @@ if ! grep -q "^done fails=0" $W/${MAP}_vismesh.txt; then
   fi
 fi
 
+# ---- group G4 (MAPPORT_MULTI_LEGS): [11.92] liquid material, [11.95] kill height, [12] lights, [12.5] sky, [12.7] reflection captures,
+# [12.8] faithful restore, [12.9] map-local Blueprint actors, [13] navmesh bounds in one editor start (the ticking nav build follows outside).
+if ml_on G4; then
+  rm -f $W/${MAP}-glassbind.tsv
+  ml_open G4 $W/${MAP}_G4.plan
+  MAPPORT_MATFIX_DIR="/Game/RecoveredMaps/MatFix" MAPPORT_CREATED_OUT=$W/$MAP-recovered-created.txt \
+    MAPPORT_GLASS_MANIFEST=$W/${MAP}-glassbind.tsv MAPPORT_STATUS=$W/${MAP}_liqmat.txt ml_add liqmat $W/fix_liquid_material.py $W/${MAP}_liqmat.log
+  MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS=$W/${MAP}_killz.txt ml_add killz $W/auto_killz.py $W/${MAP}_killz.log
+  MAPPORT_STATUS=$W/${MAP}_lights.txt ml_add lights $W/lights_fix.py $W/${MAP}_lights.log "@stop=$W/${MAP}_lights.txt::^done"
+  MAPPORT_SKY_EXPOSURE_BIAS=-1.5 MAPPORT_SKY_EXPOSURE_MAX=1.0 MAPPORT_STATUS=$W/${MAP}_sky.txt ml_add sky $W/restore_sky.py $W/${MAP}_sky.log
+  MAPPORT_STATUS=$W/${MAP}_refl.txt ml_add refl $W/restore_reflection.py $W/${MAP}_refl.log
+  MAPPORT_FAITHFUL_LIGHTS=${MAPPORT_FAITHFUL_LIGHTS:-0} MAPPORT_FAITHFUL_T3D=$W/${MAP}-faithful.t3d MAPPORT_STATUS=$W/${MAP}_faithful.txt \
+    ml_add faithful $W/faithful_restore.py $W/${MAP}_faithful.log
+  if [ "${MAPPORT_BPACTORS:-1}" = 1 ] && [ ! -f "$W/${MAP}_bpstatic.txt" ]; then
+    MAPPORT_BPCLASS_DIRS="$W/${MAP}-bpdump:$MAPPORT_DATA/mapsrc-out/$MAP/bundle/other" MAPPORT_STATUS=$W/${MAP}_bpactors.txt \
+      MAPPORT_BPACTORS_JSON=$W/${MAP}-bpactors.json MAPPORT_BPACTORS_T3D=$W/${MAP}-bpactors.t3d ml_add bpactors $W/restore_bp_actors.py $W/${MAP}_bpactors.log
+  fi
+  MAPPORT_STATUS=$W/${MAP}_navbounds.txt ml_add navbounds $W/build_navmesh.py $W/${MAP}_navbounds.log
+  echo "=== [11.92-13] group G4: one editor start"; ml_run G4 $W/${MAP}_G4.plan $W/${MAP}_G4.log
+fi
+
 echo "=== [11.92] liquid-surface material (brown chocolate; TubaWater fails on Metal -> grey)"
 # Rebind pool/waterfall meshes to a real BROWN opaque material that cooks on Metal
 # (stock MI_TubaWater fails SF_METAL_SM5 -> grey; relocated M_Chocolate is a
 # textureless stub -> also grey).  Pool = static brown, waterfall = Panner-animated
 # flow.  Runs AFTER verify_visible so its new materials are the final word.
-rm -f $W/${MAP}-glassbind.tsv
-MAPPORT_MATFIX_DIR="/Game/RecoveredMaps/MatFix" \
+ml_ran G4 liqmat || rm -f $W/${MAP}-glassbind.tsv
+ml_ran G4 liqmat || MAPPORT_MATFIX_DIR="/Game/RecoveredMaps/MatFix" \
   MAPPORT_CREATED_OUT=$W/$MAP-recovered-created.txt \
   MAPPORT_GLASS_MANIFEST=$W/${MAP}-glassbind.tsv \
   MAPPORT_STATUS=$W/${MAP}_liqmat.txt bash $W/run_editor.sh $W/fix_liquid_material.py $W/${MAP}_liqmat.log
@@ -445,13 +539,13 @@ echo "=== [11.95] auto-KillZ safety net (never trapped underneath the map)"
 # bottom of every liquid/pain/physics volume (swimming deep must not kill: the old
 # floor-only rule put KillZ inside FR-Ceres' water and FR-CastleRush's lava).
 # MAPPORT_KILLZ_DRYRUN=1 = report only, no save.
-MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_KILLZ_MARGIN=120 \
+ml_ran G4 killz || MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_KILLZ_MARGIN=120 \
   MAPPORT_STATUS=$W/${MAP}_killz.txt bash $W/run_editor.sh $W/auto_killz.py $W/${MAP}_killz.log
 grep -q "^done" $W/${MAP}_killz.txt || echo "WARN: auto-KillZ leg produced no done marker"
 
 echo "=== [12/16] lights"
 # MAPPORT_CENTER_DAMP is per-map Morbias tuning - intentionally left UNSET here.
-MAPPORT_STATUS=$W/${MAP}_lights.txt bash $W/run_editor.sh $W/lights_fix.py $W/${MAP}_lights.log
+ml_ran G4 lights || MAPPORT_STATUS=$W/${MAP}_lights.txt bash $W/run_editor.sh $W/lights_fix.py $W/${MAP}_lights.log
 grep -q "^done" $W/${MAP}_lights.txt || { echo "FATAL: lights leg failed"; exit 12; }
 
 echo "=== [12.5] sky (SkyAtmosphere + reconstructed sun + captured skylight)"
@@ -459,7 +553,7 @@ echo "=== [12.5] sky (SkyAtmosphere + reconstructed sun + captured skylight)"
 # + a captured SkyLight, none of which import_map2 restores; without this leg the
 # sky is a black void and the ground light is flat.  Runs AFTER lights so it owns
 # the sun/sky.  No-op on maps with no sky signature in the dump.
-MAPPORT_SKY_EXPOSURE_BIAS=-1.5 MAPPORT_SKY_EXPOSURE_MAX=1.0 MAPPORT_STATUS=$W/${MAP}_sky.txt bash $W/run_editor.sh $W/restore_sky.py $W/${MAP}_sky.log
+ml_ran G4 sky || MAPPORT_SKY_EXPOSURE_BIAS=-1.5 MAPPORT_SKY_EXPOSURE_MAX=1.0 MAPPORT_STATUS=$W/${MAP}_sky.txt bash $W/run_editor.sh $W/restore_sky.py $W/${MAP}_sky.log
 grep -q "^done" $W/${MAP}_sky.txt || echo "WARN: sky leg produced no done marker"
 
 echo "=== [12.7] reflection captures (authored Sphere/Box probes from the dump)"
@@ -467,7 +561,7 @@ echo "=== [12.7] reflection captures (authored Sphere/Box probes from the dump)"
 # reconstruction dropped them all.  Respawn with authored transform/influence/
 # brightness.  Probes' HDR data still needs a real-RHI build (GPU rebake leg)
 # to contribute on desktop clients -- placement is the data-fix prerequisite.
-MAPPORT_STATUS=$W/${MAP}_refl.txt bash $W/run_editor.sh $W/restore_reflection.py $W/${MAP}_refl.log
+ml_ran G4 refl || MAPPORT_STATUS=$W/${MAP}_refl.txt bash $W/run_editor.sh $W/restore_reflection.py $W/${MAP}_refl.log
 grep -q "^done" $W/${MAP}_refl.txt || echo "WARN: reflection-capture leg produced no done marker"
 
 echo "=== [12.8] FAITHFUL RESTORE (generic cooked-export -> source actors + properties)"
@@ -481,7 +575,7 @@ echo "=== [12.8] FAITHFUL RESTORE (generic cooked-export -> source actors + prop
 # those gates verify.  Lights stay on the unbaked stand-ins here unless
 # MAPPORT_FAITHFUL_LIGHTS=1; rebake.sh restores source lights + bakes them.
 # Measured against real uncooked source by oracle/oracle_diff.py.
-MAPPORT_FAITHFUL_LIGHTS=${MAPPORT_FAITHFUL_LIGHTS:-0} MAPPORT_FAITHFUL_T3D=$W/${MAP}-faithful.t3d \
+ml_ran G4 faithful || MAPPORT_FAITHFUL_LIGHTS=${MAPPORT_FAITHFUL_LIGHTS:-0} MAPPORT_FAITHFUL_T3D=$W/${MAP}-faithful.t3d \
   MAPPORT_STATUS=$W/${MAP}_faithful.txt bash $W/run_editor.sh $W/faithful_restore.py $W/${MAP}_faithful.log
 grep -q "^done" $W/${MAP}_faithful.txt && grep "^summary" $W/${MAP}_faithful.txt \
   || echo "WARN: faithful_restore leg produced no done marker (map keeps the per-class reconstruction)"
@@ -492,7 +586,7 @@ echo "=== [12.9] actors of map-local Blueprint classes (class templates + instan
 # component at its source transform).  Its record <Map>-bpactors.json is what the audit census counts as built;
 # an actor it could not build stays "UNHANDLED actor class" (HARD: the checker holds the map).
 if [ "${MAPPORT_BPACTORS:-1}" = 1 ] && [ ! -f "$W/${MAP}_bpstatic.txt" ]; then
-  MAPPORT_BPCLASS_DIRS="$W/${MAP}-bpdump:$MAPPORT_DATA/mapsrc-out/$MAP/bundle/other" MAPPORT_STATUS=$W/${MAP}_bpactors.txt \
+  ml_ran G4 bpactors || MAPPORT_BPCLASS_DIRS="$W/${MAP}-bpdump:$MAPPORT_DATA/mapsrc-out/$MAP/bundle/other" MAPPORT_STATUS=$W/${MAP}_bpactors.txt \
     MAPPORT_BPACTORS_JSON=$W/${MAP}-bpactors.json MAPPORT_BPACTORS_T3D=$W/${MAP}-bpactors.t3d \
     bash $W/run_editor.sh $W/restore_bp_actors.py $W/${MAP}_bpactors.log
   grep -a "^BP-ACTOR" $W/${MAP}_bpactors.txt | cut -c1-300
@@ -500,7 +594,7 @@ if [ "${MAPPORT_BPACTORS:-1}" = 1 ] && [ ! -f "$W/${MAP}_bpstatic.txt" ]; then
 fi
 
 echo "=== [13/16] navmesh (bounds + ticking-editor build)"
-MAPPORT_STATUS=$W/${MAP}_navbounds.txt bash $W/run_editor.sh $W/build_navmesh.py $W/${MAP}_navbounds.log
+ml_ran G4 navbounds || MAPPORT_STATUS=$W/${MAP}_navbounds.txt bash $W/run_editor.sh $W/build_navmesh.py $W/${MAP}_navbounds.log
 bash $W/run_editor_mainloop.sh $W/nav_editor_build.py $W/${MAP}_naved.log $W/${MAP}_naved.txt
 if grep -q "done - quitting" $W/${MAP}_naved.txt; then
   echo "nav_complete" > $W/${MAP}_navstatus.txt

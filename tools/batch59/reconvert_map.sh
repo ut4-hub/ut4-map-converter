@@ -29,6 +29,9 @@ REMOTE=1; [ "$D" = "$BD" ] && REMOTE=0
 cd "$D" && . ./mapport_host.env || { echo "reconvert_map.sh: cannot use $D (no mapport_host.env)" >&2; exit 2; }
 MEM=${FINISH_MEM:-}; [ $REMOTE = 1 ] && MEM=${MEM:-16g}; [ -n "$MEM" ] && export MAPPORT_MEM=$MEM
 . ut4-map-converter/mapport_env.sh
+# MAPPORT_MULTI_LEGS=1 or "RP1": in repair mode the kill height leg and the hole patch removal are ONE editor start (multi_legs.py)
+if [ -f "$MAPPORT_WORK/multi_legs.sh" ] && [ -f "$MAPPORT_WORK/multi_legs.py" ] && [ -f "$MAPPORT_WORK/run_editor_multi.sh" ]; then . "$MAPPORT_WORK/multi_legs.sh"
+else ml_on() { return 1; }; ml_ran() { return 1; }; fi
 M=${1:?map}; . ut4-map-converter/map_name_ok.sh; map_name_ok "$M" || exit 2      # the one name rule, before anything is touched
 ROOT=${FINISH_ROOT:-$PWD/mapsrc-out}; B=$MAPPORT_WORK/batch59; L=$B/logs/$M.reconvert.log
 DEFID=4; [ $REMOTE = 1 ] && DEFID=25
@@ -69,15 +72,26 @@ repair() {          # RECONVERT_MODE=repair, see the head
     cmp -s "$ho/$f" "$(dirname "$u")/$f" || { echo "REPAIR FAILED: $f on this host is not the handed-off one ($ho): nothing changed"; return 25; }
   done; fi
   rm -f "$w/${M}_killz.txt"
-  MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS="$w/${M}_killz.txt" bash "$w/run_editor.sh" "$w/auto_killz.py" "$w/${M}_killz.log" > /dev/null
+  local pn="$w/${M}_patchnf.txt" hr="$w/${M}_holepatch_rm.txt" cq="$w/${M}_cqa.txt"
+  local W=$w
+  if ml_on RP1; then          # kill height + (when the old patches are still in the level) the hole patch removal: one start; the checks below stay
+    ml_open RP1 "$w/${M}_RP1.plan"
+    MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS="$w/${M}_killz.txt" \
+      ml_add killz "$w/auto_killz.py" "$w/${M}_killz.log" "@stop=$w/${M}_killz.txt::^KILLZ-CHECK OK"
+    if grep -aqE "^placed [1-9][0-9]* patches" "$pn" 2>/dev/null && ! { [ "$hr" -nt "$pn" ] && [ "$cq" -nt "$hr" ]; }; then
+      rm -f "$hr"
+      MAPPORT_HOLEPATCH=remove MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_STATUS="$hr" ml_add hole "$w/patch_nofloor.py" "$w/${M}_holepatch_rm.log"
+    fi
+    ml_run RP1 "$w/${M}_RP1.plan" "$w/${M}_RP1.log" | sed 's/^  /  repair group: /'
+  fi
+  ml_ran RP1 killz || MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS="$w/${M}_killz.txt" bash "$w/run_editor.sh" "$w/auto_killz.py" "$w/${M}_killz.log" > /dev/null
   grep -a "^KILLZ-CHECK\|^walkable refs\|^map saved" "$w/${M}_killz.txt"
   grep -aq "^KILLZ-CHECK OK" "$w/${M}_killz.txt" && grep -aq "^map saved ok=True" "$w/${M}_killz.txt" || { echo "REPAIR FAILED: kill height leg"; return 22; }
   # old invisible HolePatch boxes (convert leg 15.6 before 2026-12-25): out, and the floor QA again without them.  One of them closed
   # the top of FR-Crescendo's lift shaft.  Nodes that really have no floor then count in FLOORNODE-CHECK, which holds the map.
-  local pn="$w/${M}_patchnf.txt" hr="$w/${M}_holepatch_rm.txt" cq="$w/${M}_cqa.txt"
   if grep -aqE "^placed [1-9][0-9]* patches" "$pn" 2>/dev/null && ! { [ "$hr" -nt "$pn" ] && [ "$cq" -nt "$hr" ]; }; then
-    rm -f "$hr"
-    MAPPORT_HOLEPATCH=remove MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_STATUS="$hr" bash "$w/run_editor.sh" "$w/patch_nofloor.py" "$w/${M}_holepatch_rm.log" > /dev/null
+    ml_ran RP1 hole || rm -f "$hr"
+    ml_ran RP1 hole || MAPPORT_HOLEPATCH=remove MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_STATUS="$hr" bash "$w/run_editor.sh" "$w/patch_nofloor.py" "$w/${M}_holepatch_rm.log" > /dev/null
     grep -a "^HOLEPATCH removed" "$hr"
     grep -aqE "^HOLEPATCH removed=([1-9][0-9]* saved=True|0 saved=False)" "$hr" || { echo "REPAIR FAILED: hole patch removal"; return 26; }
     sleep 1; rm -f "$cq.new"
