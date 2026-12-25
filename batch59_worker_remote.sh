@@ -48,7 +48,8 @@ while read -r M <&3; do
   SZ=""; [ -n "${MAPPORT_MAX_BUNDLE_MB:-}" ] && SZ="s=\$(stat -c %s $BD/mapsrc-out/'$M'/'$M'.mapsrc-bundle.tar.gz 2>/dev/null) || { echo NOBUNDLE; exit; }; [ \$s -le $((MAPPORT_MAX_BUNDLE_MB * 1048576)) ] || { echo TOOBIG \$((s / 1048576)) MiB; exit; }; "
   # one round trip: stop file, source present, atomic claim (mkdir fails = someone else has it, or it is done)
   r=$(rsh "[ -f $BD/BATCH_STOP ] && { echo STOP; exit; }; [ -d $BD/mapsrc-out/'$M'/mapsrc ] || { echo NOSRC; exit; }; ${SZ}mkdir $RB/claims/'$M' 2>/dev/null && echo '$LBL $(date -u +%FT%TZ) built on $(hostname) in $MAPPORT_DATA' > $RB/claims/'$M'/owner && echo CLAIMED || echo TAKEN") || { echo "batch host unreachable - stopping before $M"; break; }
-  case "$r" in STOP) echo "BATCH_STOP seen on $BH"; break;; NOSRC) echo "skip $M: no mapsrc under $BH:$BD/mapsrc-out"; continue;; TOOBIG*|NOBUNDLE) echo "skip $M: bundle $r, limit ${MAPPORT_MAX_BUNDLE_MB:-} MiB (MAPPORT_MAX_BUNDLE_MB) - not claimed"; continue;; CLAIMED) ;; *) continue;; esac
+  case "$r" in STOP) echo "BATCH_STOP seen on $BH"; break;; NOSRC) echo "ERROR $M: listed in $RL but no mapsrc under $BH:$BD/mapsrc-out"
+    rsh "cut -f3 $RB/nosrc.tsv 2>/dev/null | grep -qxF -- '$M' || printf '%s\\t%s\\t%s\\t%s\\n' '$(date -u +%FT%TZ)' '$LBL' '$M' '$RL' >> $RB/nosrc.tsv"; continue;; TOOBIG*|NOBUNDLE) echo "skip $M: bundle $r, limit ${MAPPORT_MAX_BUNDLE_MB:-} MiB (MAPPORT_MAX_BUNDLE_MB) - not claimed"; continue;; CLAIMED) ;; *) continue;; esac
   # the batch host's mapsrc is the source (it is edited there); without a fresh copy the claim is given back
   rcopy -a --delete "$BH:$BD/mapsrc-out/$M/" "$ROOT/$M/" && [ -d "$ROOT/$M/mapsrc" ] || { echo "skip $M: cannot copy its mapsrc - claim released"; rsh "rm -rf $RB/claims/'$M'"; continue; }
   # viewpoints.py merges hand-added viewpoints from the existing file: the batch host's copy is the one people edit

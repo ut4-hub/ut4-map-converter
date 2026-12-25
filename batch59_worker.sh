@@ -19,7 +19,10 @@ HAND="${MAPPORT_HANDOFF:-/mnt/ut4-ddc/handoff}"
 while read -r M; do
   [ -n "$M" ] || continue
   [ -f "$MAPPORT_DATA/BATCH_STOP" ] && { echo "BATCH_STOP seen"; break; }
-  [ -d "$ROOT/$M/mapsrc" ] || { echo "skip $M: no mapsrc under $ROOT"; continue; }
+  # never silent: a listed name without a folder is an ERROR here and one line per name in batch59/nosrc.tsv (a map the
+  # stager has not brought yet shows up too; utcc_stage.sh says which names have no source at all)
+  [ -d "$ROOT/$M/mapsrc" ] || { echo "ERROR $M: listed in $LIST but no mapsrc under $ROOT"
+    cut -f3 "$B/nosrc.tsv" 2>/dev/null | grep -qxF -- "$M" || printf '%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "w$MAPPORT_WORKER_ID" "$M" "$LIST" >> "$B/nosrc.tsv"; continue; }
   mkdir "$B/claims/$M" 2>/dev/null || continue            # someone else has it (or it is done)
   echo "w$MAPPORT_WORKER_ID $(date -u +%FT%TZ)" > "$B/claims/$M/owner"
   t0=$(date +%s)

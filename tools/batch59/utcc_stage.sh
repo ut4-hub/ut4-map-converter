@@ -15,7 +15,19 @@ DST="${UTCC_DST:-pick@192.168.69.3}"; DSTBASE="${UTCC_DSTBASE:-/mnt/nvme/ut4/map
 d() { if [ "$DST" = local ]; then bash -c "$1"; else ssh -n "$DST" "$1"; fi; }
 # UTCC_NEED_RECORD=<dir on the source>: stage a map only when its mapsrc-only record exists there (a map waiting for its
 # re-dump has none yet, so the old export is never staged)
-todo=$(d "cd $DSTBASE && n=0; while read -r M; do [ -n \"\$M\" ] || continue; [ -d work-mapport/batch59/claims/\"\$M\" ] && continue; [ -d mapsrc-out/\"\$M\"/mapsrc ] && continue; echo \"\$M\"; n=\$((n+1)); [ \$n -ge $N ] && break; done < '$LIST'")
+# names that have no bundle on the source never get staged: say so every time, write one alert line per name on the batch
+# host (batch59/host_alerts.tsv) and leave them out, or they take the <count> places of maps that could be staged
+have=$(ssh -n "$SRC" "cd $SRCDIR && for d in *; do [ -f \"\$d/\$d.mapsrc-bundle.tar.gz\" ] && echo \"\$d\"; done") || have=""
+[ -n "$have" ] || { echo "FATAL: cannot list the bundles on $SRC:$SRCDIR"; exit 1; }
+missing=$(d "cat '$LIST'" | grep -v '^$' | grep -vxF -f <(printf '%s\n' "$have") || true)
+[ -n "$missing" ] && missing=$(printf '%s\n' "$missing" | while IFS= read -r M; do d "[ -d $DSTBASE/mapsrc-out/$(printf '%q' "$M")/mapsrc ]" || echo "$M"; done)
+[ -n "$missing" ] && printf '%s\n' "$missing" | while IFS= read -r M; do
+  echo "ERROR $M: listed in $LIST but no bundle on $SRC and no mapsrc on the batch host"
+  A="$DSTBASE/work-mapport/batch59/host_alerts.tsv"; T="LISTED MAP HAS NO SOURCE: $M"
+  d "grep -qF -- $(printf '%q' "$T") $A 2>/dev/null || printf '%s\\t%s\\t%s\\t%s\\n' '$(date -u +%FT%TZ)' stager $(printf '%q' "$T") $(printf '%q' "$LIST") >> $A"
+done
+MISS64=$(printf '%s\n' "$missing" | base64 | tr -d '\n')
+todo=$(d "cd $DSTBASE && n=0; while read -r M; do [ -n \"\$M\" ] || continue; echo $MISS64 | base64 -d | grep -qxF -- \"\$M\" && continue; [ -d work-mapport/batch59/claims/\"\$M\" ] && continue; [ -d mapsrc-out/\"\$M\"/mapsrc ] && continue; echo \"\$M\"; n=\$((n+1)); [ \$n -ge $N ] && break; done < '$LIST'")
 [ -n "${UTCC_NEED_RECORD:-}" ] && [ -n "$todo" ] && todo=$(printf '%s\n' "$todo" | while IFS= read -r M; do ssh -n "$SRC" "[ -f $UTCC_NEED_RECORD/$(printf '%q' "$M").json ]" && echo "$M"; done)
 [ -n "$todo" ] || { echo "nothing to stage from $LIST"; exit 0; }
 printf '%s\n' "$todo" | while IFS= read -r M; do
