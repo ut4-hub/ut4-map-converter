@@ -1,31 +1,30 @@
-"""Blitz (Flag Run) flag-base leg.
+"""Blitz (Flag Run) objective leg.
 
-Places the two actors UTFlagRunGame requires, matching the SHIPPED FR-* map
-convention exactly (verified against FR-Fort / FR-MeltDown):
+Makes the built map hold exactly the source's Flag Run objectives:
 
-  * UTBlitzFlagSpawner  -> TeamNum 0 (RED side).  This is the offense flag
-    source.  Its carried_object_class (UTRedFlag) is what actually spawns the
-    visible, pickup-able flag.
-  * UTBlitzDeliveryPoint -> TeamNum 1 (BLUE side). The capture/delivery goal.
+  * UTBlitzFlagSpawner   (offense flag source; TeamNum 0 unless the source says otherwise)
+  * UTBlitzDeliveryPoint (capture goal; TeamNum 1 unless the source says otherwise)
 
-WHY THE TEAMS MATTER (root cause of "flag doesn't show up"):
-  UTFlagRunGame::InitFlagForRound() DESTROYS the round flag unless
-  IsTeamOnOffense(Flag->GetTeamNum()) is true, where
-  IsTeamOnOffense(T) == (bRedToCap == (T==0)).  bRedToCap starts false and is
-  flipped to TRUE at the start of round 1, so round 1 requires a TEAM-0 flag.
-  The flag inherits the spawner's TeamNum, therefore the spawner MUST be team 0
-  or the very first round's flag is silently Destroy()'d (== invisible, nobody
-  can pick it up, bots have no objective).  A previous version of this leg had
-  the spawner on team 1 (and delivery on team 0) -> that was the bug.
+Ground truth is the source dump (MAPPORT_JSON), looked up BY CLASS (blitz_objectives.py): the author's actor names are
+free (24 of the first 50 sources call them UTRedFlagBase_N / UTBlueFlagBase_N).  An objective that import_gameplay
+already restored at the source transform is KEPT (only its team is made canonical); one missing is spawned at the
+source transform; a Blitz objective actor at no source position is removed.  There is no fallback position: when the
+dump gives no spawner or no delivery point (and the map holds no generic UTRedFlagBase/UTBlueFlagBase to convert),
+the leg writes "OBJECTIVE-CHECK FAIL ..." and no "done" (convert_map.sh stops; rebake.sh repeats the line).
+
+WHY THE TEAMS MATTER: UTFlagRunGame::InitFlagForRound() destroys the round flag unless
+IsTeamOnOffense(Flag->GetTeamNum()); round 1 has red (team 0) on offense and the flag inherits the spawner's TeamNum.
 """
-import unreal, os
+import unreal, os, json
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+import blitz_objectives as bo
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/blitz_bases_status.txt")
+DRY = os.environ.get("MAPPORT_OBJECTIVES_DRYRUN", "") == "1"
 open(SF, "w").close()
 def m(s):
     with open(SF, "a") as f: f.write(str(s) + "\n"); f.flush()
@@ -34,105 +33,78 @@ def m(s):
 world = ue.load_map(PKG)
 eas = ue.actors()
 
-# red_t = the offense (flag spawner / "UTRedFlagBase") transform.
-# blue_t = the defense (delivery point / "UTBlueFlagBase") transform.
-# Derive ONLY from the original generic red/blue flag bases (import_gameplay
-# imports them at the source-dump transforms).  Do NOT trust the positions of
-# any already-placed Blitz actors -- a prior run may have mis-placed them.
-red_t = blue_t = None
+try:
+    truth = bo.objectives(json.load(open(os.environ.get("MAPPORT_JSON", ""), encoding="utf-8")))
+except Exception as ex:
+    truth = {"spawner": [], "delivery": []}
+    m("dump not readable (%r)" % (ex,))
+for k in ("spawner", "delivery"):
+    for t in truth[k]:
+        m("source %s %s (%s) at (%.1f,%.1f,%.1f) team=%s" % (k, t["name"], t["class"], t["loc"][0], t["loc"][1], t["loc"][2], t["team"]))
+
+def vec(a):
+    l = a.get_actor_location(); return (l.x, l.y, l.z)
+
+# A map whose source has no Blitz objective but generic CTF bases: those give the transforms (and are replaced).
+generic = {}
+live, by_id = [], {}
 for a in list(eas.get_all_level_actors()):
     n = a.get_class().get_name()
-    lbl = a.get_actor_label()
-    if n == "UTRedFlagBase_C":
-        red_t = (a.get_actor_location(), a.get_actor_rotation())
-        eas.destroy_actor(a); m("captured+removed generic red base (%s)" % lbl)
-    elif n == "UTBlueFlagBase_C":
-        blue_t = (a.get_actor_location(), a.get_actor_rotation())
-        eas.destroy_actor(a); m("captured+removed generic blue base (%s)" % lbl)
-    elif ("BlitzFlagSpawner" in n) or ("BlitzDeliveryPoint" in n):
-        # Prior (possibly mis-placed) blitz actors -- discard, position untrusted.
-        eas.destroy_actor(a); m("removed stale blitz actor %s (%s)" % (n, lbl))
+    if n in ("UTRedFlagBase_C", "UTBlueFlagBase_C"):
+        generic["spawner" if n == "UTRedFlagBase_C" else "delivery"] = a
+    kind = bo.kind_of_class(n)
+    if kind:
+        i = a.get_path_name(); by_id[i] = a
+        live.append({"id": i, "kind": kind, "loc": vec(a)})
+for kind, a in generic.items():
+    if not truth[kind]:
+        l, r = vec(a), a.get_actor_rotation()
+        truth[kind].append({"name": a.get_actor_label(), "class": a.get_class().get_name(), "loc": l,
+                            "rot": (r.pitch, r.yaw, r.roll), "team": None})
+        m("source has no %s: transform from the generic base %s" % (kind, a.get_actor_label()))
+        if not DRY: eas.destroy_actor(a)
 
-# HIGHEST PRIORITY: the map's OWN UTBlitzFlagSpawner / UTBlitzDeliveryPoint
-# transforms straight from the source dump.  Maps that ship the Blitz actors
-# directly (FR-ChocolateFactory) have NO generic UTRedFlagBase/UTBlueFlagBase for
-# the scan above to capture, so without this we fell through to the hardcoded
-# Morbias coords below = "flag object start in the wrong place".  The dump is
-# authoritative and immune to a prior run's mis-placement.
-import json
-_JSON = os.environ.get("MAPPORT_JSON", "")
-def _dump_transform(name_substr):
+PROTO = {"spawner": "/Game/RestrictedAssets/Proto/UT3_Pickups/Flag/UTBlitzFlagSpawner",
+         "delivery": "/Game/RestrictedAssets/Proto/UT3_Pickups/Flag/UTBlitzDeliveryPoint"}
+def set_team(act, kind, t):
+    team = t["team"] if t["team"] is not None else bo.DEFAULT_TEAM[kind]
     try:
-        _exp = json.load(open(_JSON, encoding="utf-8"))
-    except Exception:
-        return None
-    def _resolve(ref):
-        if not isinstance(ref, dict):
-            return None
-        p = ref.get("ObjectPath", "") or ""
-        if "." in p:
-            try:
-                i = int(p.rsplit(".", 1)[1])
-            except ValueError:
-                return None
-            if 0 <= i < len(_exp):
-                return _exp[i]
-        return None
-    for e in _exp:
-        if name_substr in str(e.get("Name", "")):
-            rc = _resolve((e.get("Properties", {}) or {}).get("RootComponent"))
-            rcp = (rc.get("Properties", {}) if rc else {}) or {}
-            L = rcp.get("RelativeLocation")
-            if isinstance(L, dict):
-                R = rcp.get("RelativeRotation") or {}
-                return (unreal.Vector(L.get("X", 0.0), L.get("Y", 0.0), L.get("Z", 0.0)),
-                        unreal.Rotator(roll=R.get("Roll", 0.0), pitch=R.get("Pitch", 0.0),
-                                       yaw=R.get("Yaw", 0.0)))
-    return None
-_sp = _dump_transform("BlitzFlagSpawner")
-_dp = _dump_transform("BlitzDeliveryPoint")
-if _sp is not None:
-    red_t = _sp
-    m("offense(red) from dump UTBlitzFlagSpawner %s" % (red_t[0],))
-if _dp is not None:
-    blue_t = _dp
-    m("defense(blue) from dump UTBlitzDeliveryPoint %s" % (blue_t[0],))
-
-# Morbias fidelity-audit transforms (LAST-RESORT fallback: no dump actor + no
-# generic base -- e.g. FR-Morbias, whose bases were already stripped):
-#   RED (UTRedFlagBase)  = (0, 9500, 1500)   -> offense flag spawner, team 0
-#   BLUE (UTBlueFlagBase) = (0, -8400, 512)  -> delivery point, team 1
-if red_t is None:
-    red_t = (unreal.Vector(0, 9500, 1500), unreal.Rotator(roll=0, pitch=0, yaw=-90))
-    m("red/offense transform from audit fallback")
-if blue_t is None:
-    blue_t = (unreal.Vector(0, -8400, 512), unreal.Rotator(roll=0, pitch=0, yaw=90))
-    m("blue/defense transform from audit fallback")
-m("offense(red) at %s / defense(blue) at %s" % (red_t[0], blue_t[0]))
-
-sp_cls = ue.assets.load_blueprint_class("/Game/RestrictedAssets/Proto/UT3_Pickups/Flag/UTBlitzFlagSpawner")
-dp_cls = ue.assets.load_blueprint_class("/Game/RestrictedAssets/Proto/UT3_Pickups/Flag/UTBlitzDeliveryPoint")
-m("proto classes: spawner=%s delivery=%s" % (sp_cls is not None, dp_cls is not None))
-
-def place(cls, t, team, label):
-    act = eas.spawn_actor_from_class(cls, t[0], t[1])
-    act.set_actor_label(label)
-    try:
-        act.set_editor_property("team_num", team)
+        if act.get_editor_property("team_num") != team:
+            if not DRY: act.set_editor_property("team_num", team)
+            m("  team_num -> %d on %s" % (team, act.get_actor_label()))
     except Exception as ex:
-        m("  set team_num %r" % ex)
-    coc = None
-    try: coc = act.get_editor_property("carried_object_class")
-    except Exception: pass
-    m("placed %s team=%d at (%.0f,%.0f,%.0f) carried_object_class=%s"
-      % (label, team, t[0].x, t[0].y, t[0].z, coc.get_name() if coc else None))
-    return act
+        m("  team_num %r" % (ex,))
+    return team
 
-# CANONICAL: spawner = team 0 at RED side; delivery = team 1 at BLUE side.
-if sp_cls:
-    place(sp_cls, red_t, 0, "UTRedFlagBase")
-if dp_cls:
-    place(dp_cls, blue_t, 1, "UTBlueFlagBase")
-
-m("save_map ok=%s" % ue.save_map(world, PKG))
-m("done")
+ok0, why0 = bo.verdict(truth, {"spawner": len(truth["spawner"]), "delivery": len(truth["delivery"])})
+if not ok0:
+    m("OBJECTIVE-CHECK FAIL " + why0)
+else:
+    keep, spawn, remove = bo.plan(truth, live)
+    for t, i in keep:
+        a = by_id[i]; kind = bo.kind_of_class(a.get_class().get_name())
+        m("kept %s %s at the source transform (%.1f,%.1f,%.1f) team=%d" % (kind, a.get_actor_label(), t["loc"][0], t["loc"][1], t["loc"][2], set_team(a, kind, t)))
+    for i in remove:
+        a = by_id[i]; l = vec(a)
+        m("removed %s %s at (%.1f,%.1f,%.1f): not a source position" % (a.get_class().get_name(), a.get_actor_label(), l[0], l[1], l[2]))
+        if not DRY: eas.destroy_actor(a)
+    for kind, t in spawn:
+        cls = ue.assets.load_blueprint_class(PROTO[kind])
+        if cls is None:
+            m("class %s did not load" % PROTO[kind]); continue
+        if DRY:
+            m("would place %s %s at (%.1f,%.1f,%.1f)" % (kind, t["name"], t["loc"][0], t["loc"][1], t["loc"][2])); continue
+        act = eas.spawn_actor_from_class(cls, unreal.Vector(*t["loc"]), unreal.Rotator(roll=t["rot"][2], pitch=t["rot"][0], yaw=t["rot"][1]))
+        act.set_actor_label("RESTORED_" + t["name"])
+        m("placed %s %s at (%.1f,%.1f,%.1f) team=%d" % (kind, act.get_actor_label(), t["loc"][0], t["loc"][1], t["loc"][2], set_team(act, kind, t)))
+    n = {"spawner": 0, "delivery": 0}
+    for a in eas.get_all_level_actors():
+        k = bo.kind_of_class(a.get_class().get_name())
+        if k: n[k] += 1
+    ok, why = bo.verdict(truth, n) if not DRY else (True, "DRYRUN " + why0)
+    if ok:
+        if not DRY: m("save_map ok=%s" % ue.save_map(world, PKG))
+        m("OBJECTIVE-CHECK OK " + why)
+        m("done")
+    else:
+        m("OBJECTIVE-CHECK FAIL " + why)
