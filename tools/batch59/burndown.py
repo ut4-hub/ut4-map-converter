@@ -20,7 +20,7 @@ q = {}                                              # map -> (host, position (0 
 for host, v in inp["queues"].items():
     for i, l in enumerate([v.get("running") or ""] + (v.get("queue") or "").splitlines()):
         if l.lstrip().startswith("#"): continue
-        x = re.search(r"(?:reconvert_map\.sh |^\S*Z START )(FR-[^ >]+)", l)
+        x = re.search(r"(?:reconvert_map\.sh |^\S*Z START )(FR-[^ >\n]+)", l)
         if x: q.setdefault(x[1], (host, i, "repair" if "MODE=repair" in l else "check legs" if "MODE=finish" in l else "rebuild"))
 listed = rd(B + "/list.txt").split(); built = {l.split("\t")[0] for l in rd(B + "/results.tsv").splitlines()}
 hand = {}
@@ -40,6 +40,8 @@ for m in maps:
         x = re.findall(r"^KILLZ-CHECK (\w+)", rd("%s/%s_killz.txt" % (W, m)), re.M); miss += [] if x and x[-1] == "OK" else ["killz"]
         x = re.findall(r"^VOLUME-BODIES (\w+)", rd("%s/%s_rebuildvols.txt" % (W, m)), re.M); miss += [] if x and x[-1] in ("OK", "INFO") else ["volumes"]
         x = re.search(r"STAIR-DECONFLICT slices=(\d+)( drop=False)?", rd("%s/%s_bsptex.txt" % (W, m))); miss += ["stairs"] if x and x[1] != "0" and not x[2] else []
+        for k, f in (("killz", "killz_ok"), ("volumes", "volumes_ok"), ("stairs", "stair_ok")):
+            if k in miss and any(l.startswith(m + "\t") and l.split("\t")[1] in ("*", lin.get("sha256")) for l in rd("%s/%s.tsv" % (B, f)).splitlines()): miss.remove(k)
         if "unhandled actor class" in rd("%s/claims/%s/buildwarn" % (B, m)): miss.append("actors")
     if m in TEST_ONLY: state, nxt, host, blk = "not for release", "-", "-", "stock map, converter test"
     else:
