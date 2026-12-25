@@ -9,7 +9,7 @@ map using them inherited it).  This compares the tree with a manifest of expecte
                                                 F = relative paths of the pristine tree (e.g. `find . -type f` of a
                                                 snapshot): only those are guarded; any other file already present is a
                                                 map-own asset the legs may rewrite and goes to <manifest>.new
-  check    <content> <manifest> [--log F]       one pass: size+mtime first, sha256 only where one of them differs
+  check    <content> <manifest> [--log F] [--known-glob G]   one pass: size+mtime first, sha256 only where one of them differs
   loop     <content> <manifest> --dir D [--every 1800]
                                                 check forever; D/tree_guard.pid, D/tree_guard.log, D/TREE_GUARD_STOP
                                                 (touch it to end the loop), D/tree_guard.ALERT (current alerts)
@@ -24,6 +24,13 @@ Results of a pass:
   NEW <path>              a file the manifest does not have (map-own recovered asset at its original path):
                           reported once, remembered in <manifest>.new, never an alert, later changes not tracked
   a file whose mtime changed but whose content did not gets its manifest time updated silently (counted as touched)
+  RESTORED <path>         a changed file now has the hash of the pristine snapshot (<manifest>.pristine, lines
+                          path<TAB>sha256): logged once, the manifest takes the pristine state, not an alert
+  KNOWN <label> <path>    a changed file is on a list of known, accepted in-place edits: <manifest>.known (lines
+                          path<TAB>label) or a package named in a file matching --known-glob (label force_collision;
+                          lines /Game/X/Y, e.g. work-mapport/*-collision-modified.txt).  Logged once per change, the
+                          manifest takes the new state, not an alert.  Caveat: any other edit of such a file is
+                          reported under the same label.
 Excluded: RecoveredMaps/ (the converter's output) plus every --exclude PREFIX; *.restore-tmp / *.new temp names.
 Exit code of check: 0 clean, 1 alerts.  Manifest lines: path<TAB>size<TAB>mtime_ns<TAB>sha256.
 """
@@ -109,8 +116,33 @@ def cmd_build(a):
     print("%s BUILT files=%d GB=%.1f not_guarded_map_own=%d secs=%d manifest=%s" % (utc(), len(m), nb / 1e9, len(own), time.time() - t0, a.manifest))
 
 
-def one_pass(content, mf, excl, log):
+def side(f):
+    d = {}
+    try:
+        with open(f) as fh:
+            for l in fh:
+                a = l.rstrip("\n").split("\t")
+                if len(a) >= 2: d[a[0]] = a[1]
+    except OSError: pass
+    return d
+
+
+def known_from_glob(pattern):
+    import glob
+    k = set()
+    for f in glob.glob(pattern or ""):
+        try:
+            with open(f) as fh:
+                for l in fh:
+                    l = l.strip()
+                    if l.startswith("/Game/"): k.add(l[6:])
+        except OSError: pass
+    return k
+
+
+def one_pass(content, mf, excl, log, known_glob=None):
     t0 = time.time(); m = load(mf); cur = walk(content, excl)
+    pristine = side(mf + ".pristine"); known = side(mf + ".known"); kglob = known_from_glob(known_glob); notes = []
     newf = mf + ".new"; known_new = set()
     if os.path.exists(newf):
         with open(newf) as f: known_new = set(l.split("\t")[0] for l in f if l.strip())
@@ -125,6 +157,11 @@ def one_pass(content, mf, excl, log):
         except OSError: vanished.append(k); continue
         if h2 == h and c[0] == sz:
             m[k] = (sz, c[1], h); touched += 1; dirty = True
+        elif pristine.get(k) == h2:
+            m[k] = (c[0], c[1], h2); dirty = True; notes.append("RESTORED %s sha256 %s->%s (the snapshot's)" % (k, h[:16], h2[:16]))
+        elif k in known or k.rsplit(".", 1)[0] in kglob:
+            m[k] = (c[0], c[1], h2); dirty = True
+            notes.append("KNOWN %s %s size %d->%d sha256 %s->%s" % (known.get(k, "force_collision"), k, sz, c[0], h[:16], h2[:16]))
         else:
             changed.append((k, "size %d->%d mtime %s sha256 %s->%s" % (
                 sz, c[0], time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(c[1] / 1e9)), h[:16], h2[:16])))
@@ -136,11 +173,13 @@ def one_pass(content, mf, excl, log):
             for k in sorted(new): f.write("%s\t%d\t%d\t%s\n" % (k, cur[k][0], cur[k][1], utc()))
     lines = []
     for k in sorted(new): lines.append("%s NEW %s" % (utc(), k))
+    for n in notes: lines.append("%s %s" % (utc(), n))
     for k, d in sorted(changed): lines.append("%s ALERT CHANGED %s %s" % (utc(), k, d))
     for k in sorted(vanished): lines.append("%s ALERT VANISHED %s" % (utc(), k))
-    lines.append("%s %s files=%d manifest=%d changed=%d vanished=%d new=%d new_total=%d touched=%d hashed=%d secs=%d" % (
+    lines.append("%s %s files=%d manifest=%d changed=%d vanished=%d new=%d new_total=%d touched=%d restored=%d known=%d hashed=%d secs=%d" % (
         utc(), "ALERT" if (changed or vanished) else "PASS", len(cur), len(m), len(changed), len(vanished), len(new),
-        len(known_new) + len(new), touched, hashed, time.time() - t0))
+        len(known_new) + len(new), touched, len([n for n in notes if n.startswith("RESTORED")]),
+        len([n for n in notes if n.startswith("KNOWN")]), hashed, time.time() - t0))
     txt = "\n".join(lines) + "\n"
     if log:
         with open(log, "a") as f: f.write(txt)
@@ -151,7 +190,7 @@ def one_pass(content, mf, excl, log):
 
 def cmd_check(a):
     be_nice()
-    sys.exit(1 if one_pass(a.content, a.manifest, excludes(a), a.log) else 0)
+    sys.exit(1 if one_pass(a.content, a.manifest, excludes(a), a.log, a.known_glob) else 0)
 
 
 def cmd_loop(a):
@@ -162,7 +201,7 @@ def cmd_loop(a):
     with open(log, "a") as f: f.write("%s LOOP START pid=%d every=%ds content=%s manifest=%s\n" % (utc(), os.getpid(), a.every, a.content, a.manifest))
     while not os.path.exists(stop):
         try:
-            al = one_pass(a.content, a.manifest, excludes(a), log)
+            al = one_pass(a.content, a.manifest, excludes(a), log, a.known_glob)
             if al:
                 with open(alertf + ".writing", "w") as f: f.write("\n".join(al) + "\n")
                 os.replace(alertf + ".writing", alertf)
@@ -212,6 +251,7 @@ for name, fn in (("build", cmd_build), ("check", cmd_check), ("loop", cmd_loop),
     p = sub.add_parser(name); p.set_defaults(fn=fn)
     p.add_argument("content"); p.add_argument("manifest"); p.add_argument("--exclude", action="append")
     if name == "build": p.add_argument("--force", action="store_true"); p.add_argument("--only-list")
+    if name in ("check", "loop"): p.add_argument("--known-glob")
     if name == "check": p.add_argument("--log")
     if name == "loop": p.add_argument("--dir", required=True); p.add_argument("--every", type=int, default=1800)
     if name == "accept": p.add_argument("paths", nargs="+")

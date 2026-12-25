@@ -58,6 +58,7 @@ for a in actors:
             pass
 if unclone: m("components pointed back from _N clones to their source mesh: %d" % unclone)
 seen, fixed, kept, hidden, nouv, zeron, ownpath = set(), 0, 0, 0, 0, 0, 0
+skipped_tree = 0
 REPLACED = {}   # old mesh path -> rebuilt mesh (see ue.clone_with_normals)
 lo = [1e18, 1e18, 1e18]; hi = [-1e18, -1e18, -1e18]; nb = 0
 for a in actors:
@@ -98,6 +99,15 @@ for a in actors:
                 if ue.zero_normal_fraction(mesh) <= 0.5:      # movable components too: zero normals are black under dynamic light as well
                     continue
             except Exception:
+                continue
+            # Zero normals are NOT proof of ownership: an original of the shared editor tree has them too once a leg
+            # rebuilt it from its description (the author-UV leg did, 2026-12-24), and the unwrap + save below then
+            # rewrote the tree file for every map on the host.  Only a converter-built mesh is written, here and as
+            # an "_N" clone beside it (ue.converter_built).  Follow-up, not built: a map-local copy under
+            # /Game/RecoveredMaps/ with the components repointed.
+            if not ue.converter_built(p, mesh):
+                skipped_tree += 1
+                m("prep SKIPPED tree asset %s (zero normals; no lightmap UVs authored, no _N clone, not written)" % p.split(".")[0])
                 continue
             ownpath += 1
         try:
@@ -171,7 +181,7 @@ if nb:
                     m("sky dome %s (%s): static shadow casting off" % (a.get_actor_label(), c.static_mesh.get_name()))
         except Exception as ex:
             m("sky dome check error %s %r" % (a.get_actor_label(), ex))
-m("recovered meshes: own_path_meshes=%d sky_domes_noshadow=%d lightmap UVs generated=%d kept_authored=%d hidden_noshadow=%d FAILED_no_uv=%d zero_normal_meshes_fixed=%d" % (ownpath, domes, fixed, kept, hidden, nouv, zeron))
+m("recovered meshes: own_path_meshes=%d sky_domes_noshadow=%d lightmap UVs generated=%d kept_authored=%d hidden_noshadow=%d FAILED_no_uv=%d zero_normal_meshes_fixed=%d%s" % (ownpath, domes, fixed, kept, hidden, nouv, zeron, " skipped_tree=%d" % skipped_tree if skipped_tree else ""))
 
 try:
     ws = world.get_world_settings()
