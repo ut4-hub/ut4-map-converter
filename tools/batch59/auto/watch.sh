@@ -65,6 +65,8 @@ while :; do
   if [ "${WATCH_STATUS:-0}" = 1 ] && [ $((now-last_status)) -ge 600 ]; then python3 "$HERE/status.py" --state "$S" >> "$LOG" 2>&1; last_status=$now; fi
   if [ "${WATCH_STATUS:-0}" != 1 ] && [ "$BQ" = local ]; then :; fi
   if st=$(python3 "$HERE/status.py" --state "$S" --check 2>&1); then rm -f "$S/alerts/status-stale" 2>/dev/null; else mkdir -p "$S/alerts" 2>/dev/null; echo "$st" > "$S/alerts/status-stale" 2>/dev/null; fi
+  # this host's load: 20 s of /proc/stat, free RAM, lanes, tests -> S/hosts/<host>.json (status.py: the 10-minute rules)
+  hi=$(python3 "$HERE/hostinfo.py" --seconds "${WATCH_CPU_SECS:-20}" "$HOSTN" 2>/dev/null) && [ -n "$hi" ] && bq host-report $hi >/dev/null 2>&1
   date +%s > "$LD/watch.beat"
   [ "$MODE" = once ] && break
   sleep "${WATCH_SLEEP:-60}"

@@ -331,6 +331,30 @@ def watch_children_do_not_keep_its_lock():
     for l in t.splitlines():
         if ('"$lane" start' in l or "sync_tests.py" in l and "nohup" in l or 'bash -c "$HL_START_CMD"' in l) and not l.lstrip().startswith("#"): assert "8>&-" in l, l
 
+def host_report_and_cpu_alerts():
+    import status, time as _t
+    S = S_(); now = int(_t.time())
+    Q(S, "add", "3", "full", "FR-W", "node3", "99", "t")                                                                     # a job waits (nobody can take it: 99 GB)
+    def put_hist(host, vals, lanes=(2, 4)):
+        os.makedirs(os.path.join(S, "hosts"), exist_ok=True)
+        hist = [[now - 60 * (len(vals) - 1 - i), v] for i, v in enumerate(vals)]
+        json.dump({"host": host, "seen": now - 30, "cpu": vals[-1], "free_gb": 12.5, "lanes_run": lanes[0], "lanes_conf": lanes[1], "tests": 1, "hist": hist}, open(os.path.join(S, "hosts", host + ".json"), "w"))
+    put_hist("node3", [20] * 11); put_hist("node2", [98] * 11); put_hist("nixtop", [20, 99, 20, 99, 50, 60, 50, 60, 50, 60, 50])
+    put_hist("node1", [10, 10])                                                                                              # only 2 samples: no verdict yet
+    txt, _a = status.build(S, now)
+    al = txt[txt.index("## Alerts"):]
+    assert "host node3 is 20 % busy" in al and "host node2 is 98 % busy" in al, al
+    assert "nixtop" not in al and "node1 is" not in al, al                                                                   # a single spike is no alert; too few samples neither
+    assert "| node3 | 20 %" in txt and "12.5 GB" in txt and "2 / 4" in txt
+    for f in os.listdir(os.path.join(S, "hosts")): pass
+    Q(S, "claim", "x", "node3", "200")                                                                                       # (nothing waits for a host that cannot take it: still queued)
+    rc, o = Q(S, "host-report", "node3", "55", "11.0", "2", "4", "0"); assert rc == 0
+    d = json.load(open(os.path.join(S, "hosts", "node3.json"))); assert d["cpu"] == 55 and len(d["hist"]) == 12 and d["free_gb"] == 11.0
+    import hostinfo
+    assert abs(hostinfo.busy((100, 1000), (190, 1100)) - 10.0) < 1e-6 and hostinfo.busy((0, 0), (0, 0)) == 0.0
+    sp = os.path.join(tempfile.mkdtemp(), "stat"); open(sp, "w").write("cpu  10 0 10 80 0 0 0 0 0 0\n"); a = hostinfo.read_stat(sp)
+    open(sp, "w").write("cpu  60 0 10 130 0 0 0 0 0 0\n"); assert abs(hostinfo.busy(a, hostinfo.read_stat(sp)) - 50.0) < 1e-6
+
 def main():
     bad = 0
     for f in CASES:

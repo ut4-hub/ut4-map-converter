@@ -11,6 +11,8 @@ import bq
 DISK_MIN_GB = float(os.environ.get("AUTO_DISK_MIN_GB", "40"))
 MEM_MIN_GB = float(os.environ.get("AUTO_MEM_MIN_GB", "6"))
 HB_MAX = 120
+CPU_LOW = int(os.environ.get("AUTO_CPU_LOW", "40"))
+CPU_HIGH = int(os.environ.get("AUTO_CPU_HIGH", "95"))
 STALE = 20 * 60
 
 
@@ -22,6 +24,38 @@ def meminfo_gb():
     except OSError:
         pass
     return None
+
+
+def host_section(S, q, now, alerts):
+    """per host: CPU busy % (20 s samples of /proc/stat, reported by the host's watch), free RAM, lanes running / configured, tests running;
+    alerts while jobs wait: the mean of the last 10 minutes (needs samples over at least 9 minutes) below LOW % or above HIGH %"""
+    L = ["", "## Hosts", "", "| host | cpu busy | cpu 10 min | free RAM | lanes | tests | seen |", "|---|---|---|---|---|---|---|"]
+    waiting = any(r["state"] == "queued" for r in q)
+    hd = os.path.join(S, "hosts")
+    for f in sorted(os.listdir(hd)) if os.path.isdir(hd) else []:
+        try:
+            d = json.load(open(os.path.join(hd, f)))
+        except Exception:
+            continue
+        m10 = mean10(d.get("hist", []), now)
+        age = now - d.get("seen", 0)
+        L.append("| %s | %.0f %% | %s | %.1f GB | %d / %d | %d | %d s ago |" % (d["host"], d.get("cpu", 0), "%.0f %%" % m10 if m10 is not None else "-", d.get("free_gb", -1),
+                 d.get("lanes_run", 0), d.get("lanes_conf", 0), d.get("tests", 0), age))
+        if age > 600:
+            alerts.append("host %s: no report for %d min (its watch is not running?)" % (d["host"], age / 60))
+        if waiting and m10 is not None and d.get("lanes_conf", 0):
+            if m10 < CPU_LOW:
+                alerts.append("host %s is %.0f %% busy (10 min mean, < %d %%) while jobs wait" % (d["host"], m10, CPU_LOW))
+            elif m10 > CPU_HIGH:
+                alerts.append("host %s is %.0f %% busy (10 min mean, > %d %%) while jobs wait" % (d["host"], m10, CPU_HIGH))
+    return L
+
+
+def mean10(hist, now):
+    w = [x for x in hist if now - x[0] <= 600]
+    if len(w) < 3 or now - min(x[0] for x in w) < 540:
+        return None
+    return sum(x[1] for x in w) / len(w)
 
 
 def build(S, now=None):
@@ -104,7 +138,9 @@ def build(S, now=None):
     L += ["", "## Queues", "", "- build queue: %d queued, %d running, %d blocked" % (c["queued"], c["running"], c["blocked"]),
           "- test queue: %d paks, %d not yet pushed to node1" % (len(tq), unp), "- phase3.list: %d maps; trouble.tsv: %d maps" % (len(p3), len(tr))]
     recent = [h for h in hist if h[5] == "0" and now - A.parse_utc(h[0]) <= 6 * 3600]
-    L.append("- maps per hour (last 6 h): %.2f (%d built)" % (len(recent) / 6.0, len(recent)))
+    last1 = [h for h in recent if now - A.parse_utc(h[0]) <= 3600]
+    L.append("- maps per hour: last 1 h %.2f (%d built); last 6 h %.2f (%d built)" % (len(last1), len(last1), len(recent) / 6.0, len(recent)))
+    L += host_section(S, q, now, alerts)
     # test runner
     hb = None
     try:

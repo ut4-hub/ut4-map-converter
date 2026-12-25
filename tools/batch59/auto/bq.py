@@ -399,6 +399,25 @@ def c_alert_clear(S, args, out):
     return 0
 
 
+def c_host_report(S, args, out):
+    """host-report HOST CPU_PCT FREE_GB LANES_RUNNING LANES_CONFIGURED TESTS: S/hosts/<host>.json, with the last 30 minutes of cpu samples (for the 10-minute rules)"""
+    if len(args) != 6:
+        out("usage: host-report HOST CPU FREE_GB LANES_RUN LANES_CONF TESTS")
+        return 2
+    h = args[0]
+    os.makedirs(os.path.join(S, "hosts"), exist_ok=True)
+    p = os.path.join(S, "hosts", h + ".json")
+    try:
+        d = json.load(open(p))
+    except Exception:
+        d = {}
+    now = int(time.time())
+    hist = [x for x in d.get("hist", []) if now - x[0] <= 1800] + [[now, float(args[1])]]
+    d = {"host": h, "seen": now, "cpu": float(args[1]), "free_gb": float(args[2]), "lanes_run": int(args[3]), "lanes_conf": int(args[4]), "tests": int(args[5]), "hist": hist}
+    A.write_text(p, json.dumps(d))
+    return 0
+
+
 def c_lane_end(S, args, out):
     lane, reason = args[0], " ".join(args[1:])
     os.makedirs(os.path.join(S, "lanes"), exist_ok=True)
@@ -490,7 +509,7 @@ def c_list(S, args, out):
 
 
 COMMANDS = {"add": c_add, "claim": c_claim, "done": c_done, "requeue-class": c_requeue, "release-stale": c_release, "heartbeat": c_heartbeat,
-            "lane-end": c_lane_end, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
+            "lane-end": c_lane_end, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
 
 
 def main(argv):
