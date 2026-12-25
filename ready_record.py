@@ -88,6 +88,14 @@ elif a.pak and not rec["paks"]:
     rec["status"] = "failed"; rec["reason"] = "--pak given but no usable <Map>-...-(Linux|Windows|Mac)NoEditor.pak"
 elif not rec["paks"] and not rec["mapsrc"]:
     rec["status"] = "failed"; rec["reason"] = "nothing publishable (no pak, no mapsrc)"
+# an explicit hold (batch59/claims/<Map>/hold = reason) keeps the record pending whoever writes it (checker, Mac/Windows
+# pak legs): only removing the file releases the map
+try:
+    _hold = open(os.path.join(W, "batch59", "claims", M, "hold")).readline().strip()
+except Exception:
+    _hold = ""
+if _hold and rec["status"] == "ready":
+    rec["status"] = "pending"; rec["reason"] = "HOLD: " + _hold
 # a reviewed "dark as authored" acceptance stays with the record across reruns (Mac/Windows paks are added later by other hosts)
 _out = os.path.join(W, "ready", "%s%s.json" % (M, a.suffix))
 if a.accept_dark == "none": a.accept_dark = None          # a fresh check that needs no acceptance clears an old one
