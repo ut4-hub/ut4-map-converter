@@ -29,6 +29,7 @@ BH="$1"; BD="$2"; C="$3"; PREV="${4:-}"; HERE="$(cd "$(dirname "$0")" && pwd)"; 
 KNOWN_GAPS="${KNOWN_GAPS:-/MeshModelingToolsetExp/Materials/GetDisplacementVectorForDepthBias}"
 LABEL="${CHECK_LABEL:-$(hostname)}"; CL="$BD/work-mapport/batch59/checkclaims"
 # bot-match decision functions (score_wanted / score_retry / score_decide); without the file no map gets a bot match
+if [ -f "$HERE/batch59_notjudged.sh" ]; then . "$HERE/batch59_notjudged.sh"; else notjudged_kind() { :; }; fi
 if [ -f "$HERE/batch59_score_decide.sh" ]; then . "$HERE/batch59_score_decide.sh"; else score_wanted() { return 1; }; fi
 # the build host: over ssh, or this host itself (BH_LOCAL=1).  bh "<command>" runs it there without stdin; BHP prefixes a path for rsync/scp
 if [ "${BH_LOCAL:-0}" = 1 ]; then bh() { bash -c "$1" < /dev/null; }; BHP=""; else bh() { ssh -n "$BH" "$1"; }; BHP="$BH:"; fi
@@ -114,6 +115,23 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
   done
   L="view/v1/$M/stdout.log"; V=$(grep -oE ": (PASS|WARN|FAIL) " view.log | tail -1 | tr -d ': ')
   loaded=$(grep -c "map loaded=True" view.log); miss=$(grep -a "a dependent package" "$L" 2>/dev/null | grep -a -c -v -E "$KNOWN_GAPS"); gap=$(grep -a "a dependent package" "$L" 2>/dev/null | grep -a -c -E "$KNOWN_GAPS"); unb=$(grep -a "Primitives with unbuilt" "$L" 2>/dev/null | grep -o "[0-9]*$" | tail -1)
+  # NOT JUDGED (batch59_notjudged.sh): the client was killed by the container's memory cap (ut4view.sh "oom=true"), or it
+  # crashed before the map loaded even on the second try.  Neither is a verdict on the map (the client reaches the cap on
+  # stock maps too on these GPUs): no record is written and the queue entry STAYS (only the claim is released), with a
+  # count in batch59/checknotjudged/<Map> on the build host and a results line "NOTJUDGED client-oom|client-crash"; the
+  # NOTJUDGED_MAX-th (3) such run in a row makes the map pending with a reason that says so.  A judged check clears the count.
+  NJF="$BD/work-mapport/batch59/checknotjudged/$M"; njk=$(notjudged_kind view.log "$loaded")
+  if [ -n "$njk" ]; then
+    IFS=$'\t' read -r nja njt <<<"$(notjudged_decide "$njk" "$(bh "cat $NJF 2>/dev/null" | head -1)")"
+    if [ "$nja" = retry ]; then
+      bh "mkdir -p $BD/work-mapport/batch59/checknotjudged && echo $njt > $NJF; $(qrel)"; njs="NOTJUDGED $njk"
+    else
+      bh "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc '$RMAPSRC' --origin $RORIGIN --host $BH --hold '$njt; client $CH; report $(hostname):$PWD/view.log' >/dev/null && { rm -f $NJF; $(qdrop); }; $(qrel)"; njs=pending
+    fi
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" NOTJUDGED "$loaded" - - - - "$njs" "$(date -u +%FT%TZ)" "$CH" - "$LABEL" "$njk ${njt}" >> "$RES"
+    rm -f "$PAKF"; rm -rf view/v1/$M/paks view/v1/$M/saved view/v1/$M/esaved view/v1/$M/home 2>/dev/null
+    cd "$OUT"; continue
+  fi
   # the client's "Primitives with unbuilt interactions: N" line can be split by another thread's output
   # (FR-CWLv9d: "Primitives with unbuilUE_PROFILER!BUGIT:..." and later "t interactions: 0"): take the tail fragment then
   if [ -z "$unb" ] && grep -a -q "Primitives with unbuil" "$L" 2>/dev/null; then unb=$(grep -a -oE "(^|[a-z])t interactions: [0-9]+$" "$L" | grep -o "[0-9]*$" | tail -1); fi
@@ -255,7 +273,7 @@ sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.star
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; nt="${bwgap:+known client gap: editor plugin material}"; nt="$nt${awnote:+${nt:+; }$awnote}"; nt="$nt${stockgap:+${nt:+; }$stockgap}"; nt="$nt${navnote:+${nt:+; }$navnote}"; nt="$nt${unbnote:+${nt:+; }$unbnote}"; nt="$nt${hardnote:+${nt:+; }audit HARD accepted: $hardnote}"; nt="$nt${fnnote:+${nt:+; }$fnnote}"; nt="$nt${scnote:+${nt:+; }$scnote}"; nt="$nt${snote:+${nt:+; }$snote}"; nt="$nt${nt:+; }checked with client $CH on $LABEL"; flag="--checked linux --from-checker $adflag${nt:+ --note '$nt'}"
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = WARN ]; then st=pending; flag="--checked linux --hold '$note'"
   else st=failed; flag="--fail 'client check: $note'"; fi
-  bh "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc '$RMAPSRC' --origin $RORIGIN --host $BH $flag >/dev/null && { $(qdrop); }; $(qrel)"
+  bh "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc '$RMAPSRC' --origin $RORIGIN --host $BH $flag >/dev/null && { rm -f $NJF; $(qdrop); }; $(qrel)"
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unbraw" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" "$CH" "${bvline:--}" "$LABEL" "$(printf '%s' "${scline:--}" | sed 's/ run=.*//' | cut -c1-300)" >> "$RES"
   rm -f "$PAKF"; rm -rf view/v1/$M/paks view/v1/$M/saved view/v1/$M/esaved view/v1/$M/home 2>/dev/null
   cd "$OUT"

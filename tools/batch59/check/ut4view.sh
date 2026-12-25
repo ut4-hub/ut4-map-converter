@@ -16,6 +16,7 @@
 #   -S FRAMES  frames to wait after teleporting before the shot (default 45 at 30 fps: streaming + exposure)
 #   -w SECS    wall-clock limit (default 900)
 #   -i IMAGE   docker image with Mesa/Vulkan (default ut4-mapport-editor:mesa24)
+# Env UT4VIEW_ENV: "NAME=value NAME2=value" set in the client container (e.g. malloc settings); no spaces in a value.
 # Env UT4VIEW_DOCKER_ARGS: extra docker run options (a shared host caps the client: --memory 8g --memory-swap 8g --cpu-shares 256).
 # No bots, no network (docker --network none), crash reporter off. Output per map: shots/*.png, contact.png,
 # index.json (gallery data for the map site) and report.html (preview beside the converted shots).
@@ -75,14 +76,18 @@ ARGS=("${UT4VIEW_MAPURL:-$MAP}?Game=${MODE}?BotFill=0?ForceNoBots=1?ForceRespawn
 echo "[ut4view] $MAP mode=$MODE viewpoints=$NVP res=$RES frames=$FRAMES"
 START=$(date +%s)
 docker rm -f "ut4view-$RUN-$MAP" >/dev/null 2>&1
-timeout -k 15 "$WALL" docker run --rm --network none ${UT4VIEW_DOCKER_ARGS:-} --name "ut4view-$RUN-$MAP" \
+ENVA=(); for kv in ${UT4VIEW_ENV:-}; do ENVA+=(-e "$kv"); done
+timeout -k 15 "$WALL" docker run --network none ${UT4VIEW_DOCKER_ARGS:-} ${ENVA[@]+"${ENVA[@]}"} --name "ut4view-$RUN-$MAP" \
   --device /dev/dri --group-add "$(getent group render | cut -d: -f3)" --group-add "$(getent group video | cut -d: -f3)" \
   -u "$(id -u):$(id -g)" -e HOME=/home/ut -v "$MD/home:/home/ut" "${MNT[@]}" \
   -v "$MD/esaved:/client/Engine/Saved" -v "$MD/saved:/client/UnrealTournament/Saved" -w /client \
   "$IMAGE" ./UnrealTournament/Binaries/Linux/UnrealTournament UnrealTournament "${ARGS[@]}" >"$MD/stdout.log" 2>&1
 RC=$?
+# killed by the container's memory cap?  (docker's OOMKilled, read before the container is removed: the checker must not
+# take such a run for a verdict on the map)
+OOM=$(docker inspect -f '{{.State.OOMKilled}}' "ut4view-$RUN-$MAP" 2>/dev/null); OOM=${OOM:-unknown}
 docker rm -f "ut4view-$RUN-$MAP" >/dev/null 2>&1
-echo "[ut4view] client rc=$RC wall=$(( $(date +%s)-START ))s"
+echo "[ut4view] client rc=$RC oom=$OOM wall=$(( $(date +%s)-START ))s"
 python3 -I "$HERE/view_report.py" --map "$MAP" --dir "$MD" --viewpoints "$VPS" ${PREVIEW:+--preview "$PREVIEW"} --rc "$RC" --res "$RES"
 RC2=$?
 echo "[ut4view] report: $MD/report.html"

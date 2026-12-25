@@ -27,7 +27,8 @@ if m == "T-RecFail" and not os.path.exists(d + "/recfail.once"):
     open(d + "/recfail.once", "w").close(); sys.exit(3)          # first record write of this map fails
 open(d + "/records.log", "a").write("%s\t%.3f\t%s\n" % (m, time.time(), " ".join(sys.argv[2:])))
 PY
-for d in loopA loopB; do cp "$SCRIPT" "$S/$d/batch59_check.sh"
+NJ=0; [ -f "$(dirname "$SCRIPT")/batch59_notjudged.sh" ] && NJ=1      # the not-judged cases run when the script has its helper beside it
+for d in loopA loopB; do cp "$SCRIPT" "$S/$d/batch59_check.sh"; [ $NJ = 1 ] && cp "$(dirname "$SCRIPT")/batch59_notjudged.sh" "$S/$d/"
 cat > "$S/$d/ut4view.sh" <<'STUB'
 #!/usr/bin/env bash
 # stub client: a passing run of random length; T-Requeue queues itself again once, mid-check
@@ -36,6 +37,10 @@ mkdir -p "$OUT/$RUN/$M"; sleep "0.$((RANDOM % 9))"
 [ -n "${STUB_LOG:-}" ] && echo "$M $(hostname) $$ $(date +%s.%N)" >> "$STUB_LOG"
 [ "$M" = T-Requeue ] && eval "${STUB_REQUEUE:-}"
 echo "LogX: Primitives with unbuilt interactions: 0" > "$OUT/$RUN/$M/stdout.log"
+# T-Oom: the client is killed by the memory cap in every run; T-Crash: it crashes before the map loads in its first two runs
+if [ "$M" = T-Oom ]; then echo "[ut4view] client rc=137 oom=true wall=1s"; echo "$M: FAIL (0/1 shots, map loaded=True, crashed=True)"; exit 1; fi
+if [ "$M" = T-Crash ] && [ "$(grep -c "^T-Crash " "${STUB_LOG:-/dev/null}")" -le 2 ]; then echo "[ut4view] client rc=139 oom=false wall=1s"; echo "$M: FAIL (0/1 shots, map loaded=False, crashed=True)"; exit 1; fi
+echo "[ut4view] client rc=0 oom=false wall=1s"
 echo '{"viewpoints":[{"name":"a","index":0,"metrics":{"dark_frac":0.01},"problems":[],"warnings":[]}]}' > "$OUT/$RUN/$M/index.json"
 echo "$M: PASS (1/1 shots, map loaded=True, crashed=False)"
 STUB
@@ -43,6 +48,7 @@ done
 mk() { mkdir -p "$BD/recovered/$1/paks"; echo pak > "$BD/recovered/$1/paks/$1-Recovered-LinuxNoEditor.pak"; echo '[{"name":"a","loc":[0,0,0]}]' > "$BD/recovered/$1/viewpoints.json"; : > "$Q/$1"; }
 for i in $(seq 1 "$N"); do mk "T-Map$i"; done
 mk T-Requeue; mk T-RecFail; mk T-Young; mk T-DeadA
+[ $NJ = 1 ] && { mk T-Oom; mk T-Crash; }
 : > "$Q/T-NoPak"                                                                   # queued, nothing to fetch
 STALE="${TEST_STALE_S:-25}"
 echo "[ -f $B/requeue.once ] || { : > $B/requeue.once; sleep 1.1; : > $Q/T-Requeue; }" > "$S/requeue.cmd"
@@ -73,9 +79,22 @@ grep -q "^.* A pid [0-9]* takes over the claim of T-DeadA .*is gone" "$B/checkcl
 grep -q "B pid [0-9]* takes over the claim of T-DeadA" "$B/checkclaims/takeover.log" && say "B took over A's young claim"
 a=$(awk -F'\t' '$12 == "A"' "$S/loopA/results.tsv" | wc -l); b=$(awk -F'\t' '$12 == "B"' "$S/loopB/results.tsv" | wc -l)   # label = column 12 (13 = bot match)
 [ "$a" -ge 1 ] && [ "$b" -ge 1 ] || say "one loop did nothing (A=$a B=$b)"
-tot=$(grep -c . "$BD/records.log"); [ $((a + b)) = $((tot + 1)) ] || say "results lines A+B=$((a + b)) vs records $tot + 1 failed write"
+# not judged: T-Oom = 2 results lines "NOTJUDGED client-oom" without a record, the 3rd run makes it pending with the reason;
+# T-Crash = 1 line "NOTJUDGED client-crash" (after the in-check retry: 2 client runs), then a normal check; counts cleared
+xr=0; xc=0
+if [ $NJ = 1 ]; then xr=3; xc=4
+  c=$(grep -c "^T-Oom	" "$BD/records.log"); [ "$c" = 1 ] || say "T-Oom has $c records (1 expected: pending after 3 not-judged runs)"
+  grep "^T-Oom	" "$BD/records.log" | grep -q -- "--hold client killed for memory during the check, 3 times in a row (not a map verdict)" || say "T-Oom record is not the not-a-map-verdict hold: $(grep "^T-Oom	" "$BD/records.log" | cut -f3 | cut -c1-120)"
+  grep "^T-Oom	" "$BD/records.log" | grep -q -- "--fail\|--from-checker\|--checked" && say "T-Oom was failed or passed"
+  c=$(cat "$S"/loop?/results.tsv | awk -F'\t' '$1 == "T-Oom" && $8 == "NOTJUDGED client-oom"' | wc -l); [ "$c" = 2 ] || say "T-Oom has $c NOTJUDGED client-oom results lines (2 expected)"
+  c=$(cat "$S"/loop?/results.tsv | awk -F'\t' '$1 == "T-Crash" && $8 == "NOTJUDGED client-crash"' | wc -l); [ "$c" = 1 ] || say "T-Crash has $c NOTJUDGED client-crash results lines (1 expected)"
+  c=$(grep -c "^T-Crash	" "$BD/records.log"); [ "$c" = 1 ] || say "T-Crash has $c records (1 expected, from its second check)"
+  grep "^T-Crash	" "$BD/records.log" | grep -q -- "--fail" && say "T-Crash was failed"
+  [ -z "$(ls "$B/checknotjudged" 2>/dev/null)" ] || say "not-judged counts left: $(ls "$B/checknotjudged" | tr '\n' ' ')"
+fi
+tot=$(grep -c . "$BD/records.log"); [ $((a + b)) = $((tot + 1 + xr)) ] || say "results lines A+B=$((a + b)) vs records $tot + 1 failed write + $xr not judged"
 # the stub ran once per record (+1 for the failed write): no map was ever in two clients
-if [ "${TEST_B_EXTERNAL:-0}" != 1 ]; then r=$(grep -c . "$S/stub.log"); [ "$r" = $((tot + 1)) ] || say "client runs $r vs records $tot + 1"; fi
+if [ "${TEST_B_EXTERNAL:-0}" != 1 ]; then r=$(grep -c . "$S/stub.log"); [ "$r" = $((tot + 1 + xc)) ] || say "client runs $r vs records $tot + 1 + $xc not judged"; fi
 echo "records=$tot loopA=$a loopB=$b young_early=$young_early; takeover.log:"; cat "$B/checkclaims/takeover.log"
 [ $fail = 0 ] && echo "CLAIM TEST OK" || echo "CLAIM TEST FAILED"
 exit $fail
