@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""release_map.py <Map> [--do] [--looked "<verdict on the build findings / darkness>"] [--drop-ok "<why a failed drop is fine>"]
+
+One place for "client check + drop passed -> hold off, record ready".  It refuses unless, for the pak that is on disk NOW:
+  - the newest check row (either loop) is PASS or WARN, missing=0, and was written after the pak;
+  - dropq.log has a run of this very pak with VOLUME-CLIENT OK and every pawn alive and in place at the three lowest author nodes;
+  - build findings (buildwarn, a WARN verdict) were looked at: --looked says what was found.
+A stair_ok.tsv line bound to an older pak is renewed when the level kept its geometry (repair: the status file says so).
+Without --do it only prints the verdict.  ready_record.py's own gates still apply afterwards.
+"""
+import sys, os, re, json, glob, hashlib, subprocess, time, argparse
+ap = argparse.ArgumentParser(); ap.add_argument("map"); ap.add_argument("--do", action="store_true"); ap.add_argument("--rows", action="store_true", help="stdin has the check rows of the other loop"); ap.add_argument("--looked"); ap.add_argument("--drop-ok", dest="drop_ok")
+a = ap.parse_args(); M = a.map; D = os.environ.get("MAPPORT_DATA", "/mnt/nvme/ut4/mapport"); W = D + "/work-mapport"; B = W + "/batch59"
+P = "%s/recovered/%s/paks/%s-Recovered-LinuxNoEditor.pak" % (D, M, M); raw = open(P, "rb").read(); sha = hashlib.sha256(raw).hexdigest(); md5 = hashlib.md5(raw).hexdigest(); del raw
+rec = json.load(open("%s/ready/%s.json" % (W, M))); bad = []; note = []
+def rd(p):
+    try: return open(p, encoding="utf-8", errors="replace").read()
+    except OSError: return ""
+if ((rec.get("paks") or {}).get("linux") or {}).get("sha256") != sha: bad.append("the record is about another pak")
+rows = [l.split("\t") for l in rd(D + "/batch59check-n3/results.tsv").splitlines() if l.startswith(M + "\t")]
+if a.rows: rows += [l.split("\t") for l in sys.stdin.read().splitlines() if l.startswith(M + "\t")]          # the other loop's rows
+rows = [r for r in rows if len(r) > 8]; rows.sort(key=lambda r: r[8]); pt = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(os.path.getmtime(P)))
+r = rows[-1] if rows else None
+if not r or r[8] < pt: bad.append("no client check since the pak (%s)" % pt)
+elif r[1] not in ("PASS", "WARN") or r[3] not in ("0", "-"): bad.append("client check: %s missing=%s" % (r[1], r[3]))
+bw = re.sub(r"HOLD: [^;]*(;|$)", "", rd("%s/claims/%s/buildwarn" % (B, M)).replace("\n", "; ")).strip("; ")
+if ((r and r[1] == "WARN") or bw) and not a.looked: bad.append("needs a look: %s %s" % (r[1] if r else "", bw[:300]))
+blk = [b for b in re.split(r"(?m)^(?=== )", rd(D + "/verify59-n3/floor3/dropq.log")) if (" %s " % M) in b.split("\n")[0] and "pak=" + md5[:12] in b.split("\n")[0]]
+if not blk: bad.append("no drop run of this pak")
+else:
+    b = blk[-1]; run = b.split("\n")[0].split()[3]; d = [l for l in b.split("\n") if "pose=" in l]
+    pts = re.split(r"(?m)^-- ", b)[1:]; dead = [p.split("\n")[0] for p in pts if p.startswith("low") and ("NO-UTCharacter" in p or re.search(r"=-\d", p) or "MOVE_None" in p)]
+    if "VOLUME-CLIENT OK" not in b: bad.append("volumes: " + (re.findall(r"VOLUME-CLIENT.*", b) or ["no line"])[0])
+    if (dead or len(d) < 6) and not a.drop_ok: bad.append("drop %s: died or vanished at %s (%d samples)" % (run, dead, len(d)))
+    note.append("drop %s, %s" % (run, (re.findall(r"KillZ = \S+", b) or ["KillZ ?"])[0]))
+print("%s pak=%s check=%s %s" % (M, sha[:12], r[1] if r else "-", "; ".join(note)))
+for x in bad: print("  NOT READY: " + x)
+if bad: sys.exit(1)
+if not a.do: print("  evidence complete"); sys.exit(0)
+so = B + "/stair_ok.tsv"; L = [l.split("\t") for l in rd(so).splitlines() if l.startswith(M + "\t")]
+if L and not any(l[1] in ("*", sha) for l in L) and "repair without a bake" in rd("%s/%s_rebake.status" % (W, M)):
+    open(so, "a").write("%s\t%s\tsame geometry (repair without convert) as the pak tested before: %s\n" % (M, sha, L[-1][2]))
+h = "%s/claims/%s/hold" % (B, M)
+if os.path.exists(h): os.rename(h, h + ".released-" + time.strftime("%H%MZ", time.gmtime()))
+why = "client check %s %s; %s; volumes 0 dead%s%s" % (r[1], r[8], "; ".join(note), "; looked at: " + a.looked if a.looked else "", "; drop: " + a.drop_ok if a.drop_ok else "")
+sys.exit(subprocess.call([sys.executable, D + "/ut4-map-converter/ready_record.py", M, "--checked", "linux", "--release", why], cwd=D))
