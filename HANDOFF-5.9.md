@@ -392,29 +392,49 @@ there are alerts; the current alert lines),
   FLOOR2-END
 - **FR-Chopse client memory growth (worktree `chopsemem`; opened 06:15Z 2026-12-25; IN PROGRESS - updated after each finding).**
   CHOPSEMEM-BEGIN
-  Defect as reported: bot-match client on FR-Chopse grows to the 12 GB container cap (scoring bullet, "OPEN FINDING").
-  Harness: node3 `/mnt/nvme/ut4/mapport/verify59-n3/chopsemem/` (`mem.sh` / `mem2.sh` = the score-gate client line + cap 12g / no
-  swap / cpu-shares 256 / `--network none`, gate on other `ut4view-`/`ut4ct-` containers, cgroup `memory.current` + `memory.stat`
-  every 5 s in `runs/<run>/mem.log`, a frame marker every 150 frames; `dig2.py` = one table row; `pace.py` = wall fps per 5 game
-  s). Paks (md5 checked): PUBLISHED 960e7a8efbb0 (sha256 aa51bf03... = the ready record), PROOF d84bb7c095b9 (nav-last).
-  **Step-1 table so far (OBSERVED; MB = cgroup memory.current at game s 10/60/120/180/235; all with `-benchmark -fps=30
-  -csvCaptureFrames`):**
-  | run | pak | setup | 10 | 60 | 120 | 180 | 235 | result |
-  |---|---|---|---|---|---|---|---|---|
-  | P-d 06:21Z | proof | 6 bots, spectator, alone on the GPU | 2454 | 2682 | 4034 | 10786 | 11822 | flat to game s ~105, then up to 250 MB/s wall; rc=0, peak 11854 of 12288 |
-  | P-a 06:25Z | proof | human pawn, no bots, 3 teleports, no capture (71 overlap lines) | 2382 | 2697 | 3366 | 3471 | 3479 | flat (+650 MB step at the first teleport) |
-  | U-cap 06:33Z | published | human pawn, no bots, flag carried to the delivery point at game s 50 | 2068 | 2610 | 2744 | 2821 | 6775 | flat through capture, intermission and 135 s of round 2; +3.9 GB in 20 s wall at game s ~205-225, then flat |
-  | U-d 06:25Z | published | 6 bots | - | - | - | - | - | client crashed at startup (rc 139 after 12 s); repeated below |
-  So the growth is NOT bot-only and NOT proof-pak-only: it happened with a human alone on the published pak. It is not a log
-  flood (stdout 330 KB for the whole match) and not a UObject/actor leak (`obj list` at game s 50 and 200 in P-d: 70,458 ->
-  70,626 objects, 41.1 MB both times; no class grows). What grows is anon memory plus shmem (GPU buffers of the integrated
-  GPU) in bursts, ~3:1. In both growing runs the burst starts when the client's wall frame rate reaches its highest values
-  (P-d: 15-33 fps before, 46-54 fps during; U-cap: 36-56 fps flat, 59-77 fps during; P-a never above 31 fps, flat) - no game
-  event at the U-cap burst (pawn standing in round 2). HYPOTHESIS under test (not shown yet): with `-RenderOffscreen
-  -benchmark` nothing paces the game to the GPU (no present, no frame cap in fixed-timestep mode), so when the game outruns
-  the integrated GPU the submitted frames and their resources pile up; that would make it a harness effect (any map, worse
-  with a second client on the GPU), not a map defect and not a player risk. Test queued: same match with
-  `r.Vulkan.WaitForIdleOnSubmit 1`; plain sessions without benchmark/csv flags; stock FR-Fort; FR-andAction.
+  **VERDICT so far (07:30Z): NOT a FR-Chopse defect, not bot-related, not a converter matter - no reason from this to pull
+  Chopse.** The same growth kills the client on STOCK FR-Fort (no pak, spectator, no bots, alone on the GPU) and in a plain
+  session without `-benchmark/-fps/-csv*` flags and without console commands. It is a client-on-this-driver effect (node3:
+  Intel UHD 630, Mesa 25.2.8 ANV, `-RenderOffscreen`, container cap 12 GB): about 2-3 minutes of wall time after start the
+  process gains 4-9 GB in 20-50 s. A windowed client on a player's machine is NOT covered by anything run here.
+  Harness: node3 `/mnt/nvme/ut4/mapport/verify59-n3/chopsemem/` (`mem2.sh` = the score-gate client line + cap 12g / no swap /
+  cpu-shares 256 / `--network none`, gate on other `ut4view-`/`ut4ct-` containers before the start, cgroup `memory.current` +
+  `memory.stat` every 5 s in `runs/<run>/mem.log`, a frame marker every 150 frames; `NORMAL=1` = plain session stopped by name
+  after SECS+25 s wall, `NOMARK=1` = no console commands; `dig2.py` = one row; `pace.py` = wall fps per 5 game s; `procw2.py`
+  = read-only /proc watcher: anon regions by size, busiest threads, per-thread minor faults -> `runs/<run>/procw2.log`). Paks
+  (md5): PUBLISHED 960e7a8efbb0 (sha256 aa51bf03... = the ready record), PROOF d84bb7c095b9 (nav-last).
+  **Table (OBSERVED; MB = cgroup memory.current at game s 10/60/120/180/235 - for the two `normal` rows wall s; "ovl" = 5 s
+  samples with another client on the GPU):**
+  | run (start Z) | map / pak | setup | 10 | 60 | 120 | 180 | 235 | peak | wall s | ovl | killed |
+  |---|---|---|---|---|---|---|---|---|---|---|---|
+  | P-d 06:21 | Chopse proof | 6 bots, spectator, harness | 2454 | 2682 | 4034 | 10786 | 11822 | 11854 | 244 | 0 | no (433 MB under the cap) |
+  | P-a 06:25 | Chopse proof | human pawn, no bots, 3 teleports | 2382 | 2697 | 3366 | 3471 | 3479 | 3480 | 415 | 71 | no |
+  | U-cap 06:33 | Chopse published | human pawn, no bots, capture at game s 50 | 2068 | 2610 | 2744 | 2821 | 6775 | 6829 | 225 | 0 | no |
+  | P-d-llm 06:42 | Chopse proof | 6 bots + `-LLM` + 2 memreports | 2147 | 2489 | 2715 | 3107 | 3394 | 3434 | 603 | 107 | no |
+  | P-d-mr 07:01 | Chopse proof | 6 bots + 2 memreports | 1920 | 2624 | 2896 | 3194 | 5889 | 6194 | 515 | 84 | no |
+  | Fort-heavy 07:09 | STOCK FR-Fort | spectator, no bots, harness | 3071 | 3617 | - | - | - | 12287 | 203 | 0 | YES at game s 90 |
+  | Fort-heavy-wait 07:13 | STOCK FR-Fort | same (repeat) | 4229 | 7324 | - | - | - | 12287 | 267 | 33 | YES at game s 90 |
+  | Fort-wait 07:17 | STOCK FR-Fort | same + `r.Vulkan.WaitForIdleOnSubmit 1` (frame 20) | 3313 | 4471 | - | - | - | 12287 | 149 | 0 | YES at game s 75 |
+  | Fort-normal 07:20 | STOCK FR-Fort | PLAIN session, spectator, no bots | 1561 | 3286 | 3444 | - | - | 12244 | 170 | 0 | YES at wall 170 s |
+  | U-b-normal 07:23 | Chopse published | PLAIN session, spectator, no bots | 1210 | 2108 | 2351 | 4974 | 10359 | 12287 | 251 | 2 | YES at wall 251 s |
+  (U-d 06:25, published 6 bots: client crashed at startup, rc 139 after 12 s, not repeated yet. Fort-heavy / Fort-heavy-wait:
+  their frame-1/2 console commands were never executed - first executed frame is 20 - so both are plain stock harness runs.)
+  **What grows (OBSERVED).** Not the log (stdout 330 KB per match). Not UObjects (`obj list` at game s 50 / 200 in P-d: 70,458
+  -> 70,626 objects, 41.1 MB). Not UE's heap and not UE-tracked GPU memory: P-d-mr `memreport -full` before / during a burst
+  (07:03:36Z / 07:09:36Z): process physical 1910 -> 3929 MB, FMallocBinned2 "Total allocated from OS" 656 -> 700 MB, RHI
+  Vulkan allocations 526 -> 814 MB; at exit the RHI reports 0.9-1.1 GB device memory in every run (container at 3.4 or 11.8
+  GB). The growth is glibc-malloc memory: 64 MB anon regions (malloc arenas) 61 x 759 MB -> 97 x 3409 MB in 45 s (U-b-normal
+  `procw2.log`), plus shmem (+1.5-2 GB) - i.e. memory allocated by non-UE code in the process: the Vulkan driver.
+  **When (OBSERVED).** For the whole first part of every run the eight `PSOPrec-Pool` threads (UE PSO precaching: pipelines
+  compiled through the driver) are the busiest threads and memory is flat; the burst starts within ~10 s of those threads
+  going idle (U-b-normal: busy until 07:25:32Z, idle at 07:25:41Z, +1.1 GB by 07:25:51Z), and the threads that then fault the
+  new memory in are the task-graph `Foreground Worker` threads (60-97 k minor faults per 4 s each), then Background workers.
+  Runs slowed by other clients reach that point later or not at all within the match (P-d-llm, P-d-mr) - that, not bots and
+  not the map, is why some runs stayed flat. REFUTED: "frames pile up behind a slow GPU" (`r.Vulkan.WaitForIdleOnSubmit 1` =
+  vkDeviceWaitIdle after every submit: Fort-wait still killed); "harness/CSV profiler" (plain sessions killed); "bots" (no
+  bots in 5 of the killed/growing runs). INFERRED, not shown: what the Foreground Workers do after precaching ends
+  (run-time pipeline creation / pipeline-library linking in the driver are the candidates); no debugger or perf on the host
+  (no sudo, image has no gdb), client has no symbols. Test queued: plain stock session with `-dpcvars=r.PSOPrecaching=0`.
   CHOPSEMEM-END
 - **FR-BrokenStreet: the attackers die in a KillZVolume, the floor is fine (06:20Z 12-25, agent `coll`; client-proven,
   pak 5b6bf67c, node2 `verify59/gamevol` runs `coll-bs1`, `coll-bs2`, `coll-bs3`: `digest_<run>.txt`).**
