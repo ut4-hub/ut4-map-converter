@@ -356,6 +356,53 @@ there are alerts; the current alert lines),
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
+- **Blueprint actors of map-local classes / actors attached to the Landscape (worktree `bpactors`; 03:30Z 2026-12-25, IN
+  PROGRESS: code written, offline parts proven, editor proofs queued on node2's slot; nothing installed).**
+  **Defect A (Blueprint actors never created).** A level actor whose class is one of the map's own Blueprints (cooked
+  BlueprintGeneratedClass in the map pak) cannot be loaded by the editor: `faithful_restore.py` logs it under `unresolved
+  classes` and no leg builds it. The old stand-in leg (`reconstruct_bp_static.py`, convert step 4.6) needs class dumps made
+  from the SOURCE PAK (`dumppkg`), so it never ran in a mapsrc build. The dumps are in every mapsrc bundle
+  (`mapsrc-out/<Map>/bundle/other/*.json`, one per class package: SCS node templates, CDO subobjects, inheritable-component
+  overrides), and with them every mesh component of every such actor resolves offline (`bp_templates.py`: 0 unresolved
+  meshes on all 9 maps). Census (`tools/batch59/bp_actor_census.py <work dir> <mapsrc-out>`; actors / with meshes / mesh
+  components): node2 FR-CYA 55/44/80, FR-Chopse 28/28/34, FR-Cliffhanger 21/21/31, FR-City 18/15/63, FR-Diofra 2/1/2,
+  FR-CWLv9d 1/1/45, FR-Crescendo 1/0/0, FR-EternalCave-V5 2/0/0; node3 FR-Aycombohon 60/53/73, FR-Chill_V2 20/20/1401,
+  FR-ChocolateFactory 6/5/7, FR-CastleTest03 5/0/0, FR-Aquarium 4/0/0, FR-Ceres 1/0/0, FR-Foundry-WIP6 1/0/0.
+  Client before (node2 `verify59/bpactors/`, `bp.sh` = `gv.sh` with own viewpoints and a wait for the GPU; pak md5
+  3a724b54): FR-Cliffhanger, pawn put on 4 map-local jump pads stands there for 5.5 s (`pad2_8851` z 5210 = pad + 110,
+  MOVE_Walking, same for `pad_3086`, `padspot_1002`, `pad3_10996`); no pad mesh in the 4 shots; the stock lift
+  (`Generic_Lift_530`) carries the pawn 5277 -> 6040 (lifts are in the map: the `SPAWN-FAIL Generic_Lift` lines of the
+  gameplay leg are made good by the faithful leg).
+  **New leg `restore_bp_actors.py`** (+ `bp_templates.py`, `xform_chain.py`; convert step 12.9 after the faithful leg, and
+  in `rebake.sh`'s lights step for maps converted earlier; idempotent by label = source name). Per class, first that
+  applies: `twin` = stock Blueprint the class is a variant of (same native ancestor / stock parent, name is the head of
+  the map-local name, or contained in it under a gameplay native class: BaseJumpPad for JumpPad1color, BP_TeamDoor for
+  BP_TeamDoor_Ctru, Generic_Lift for Generic_Lift_1200, BP_Generic_Button for BP_Generic_Button_*, Health_Small for
+  Health_Small_honey ...), with the map-local class defaults + instance values on top; `ancestor` = the stock Blueprint
+  parent (BP_TeamDeco_C ...); `native` = the native parent (UTJumpPad, UTLift, UTPickupHealth, UTHat ...) with the
+  Blueprint's components added; `actor` = plain Actor carrying the components at source transform with source collision
+  (graph logic lost; classes with a timeline are flagged `timeline=True` in `<Map>_bpactors.txt`). Record
+  `<Map>-bpactors.json`; `audit_census.py` counts an actor as `substituted` only when the leg saw it in the map with all
+  its meshes, so anything it could not build stays `UNHANDLED actor class` (HARD, the checker's hold since d958045).
+  `mapsrc.py restore` lays the class dumps into `<Map>-bpdump/`; the old bp-static leg now needs `MAPPORT_BPSTATIC_LEGACY=1`.
+  **Defect B (actors attached to an actor that is not built).** The faithful leg's re-attach skipped a child whose
+  parent actor is not in the map (`Landscape` is in its NEVER list), leaving the parent-relative transform as world
+  transform. `tools/batch59/attach_offline.py <actors.json> [built.json]`: FR-DormantCoast 46 Landscape children + 2
+  grandchildren, up to 12,925 uu off (DoorArch10 at (149, 332, 0), source world (-10252, 8004, 93)); FR-Aycombohon 3
+  (parent is a map-local Blueprint actor). Fix in `faithful_restore.py`: no live parent component -> the actor gets its
+  source world transform composed up the cooked attach chain (`xform_chain.py`, FTransform arithmetic; checked against
+  310 actors the editor attached itself on four maps: 0 uu). **`xform_chain.py` must be installed next to
+  `faithful_restore.py`** (it imports it).
+  **Matinee (analysis only).** FR-CanyonWIP4 `MatineeActor3` (looping, play on load: SM_Shell_MineCart3, 14 move keys
+  over 49 s), `MatineeActor_0` (floor hatch + BlockingVolume BoxBrush36_1, 5 s), FR-City `MatineeActor_1` (90 s: 12 groups,
+  laser / ball / mirror / actuator / two PainCausingVolumes, sound, two visibility tracks). Group actors and all
+  `InterpTrackMove` keys (world frame) are in map.json (`GroupActorInfos`, `InterpData` -> `InterpGroup` ->
+  `InterpTrackMove.PosTrack/EulerTrack`). Every moved actor is built and sits at its key-0 pose (within 35 uu): cart at
+  the track start, hatch closed, lasers retracted; nothing moves. A stand-in needs either a LevelSequence built from the
+  keys (3D transform sections; the trigger that plays it is level-script logic the cook dropped, except `bPlayOnLevelLoad`)
+  or, for the looping cart only, a small mover; not started.
+  **Where things are:** node2 `work-mapport/takeover/bpactors/` (private copies of the legs, `job1.sh` = proofs on scratch
+  copies `Content/RecoveredMaps/_bpa/<Map>.umap`, `out/`, `timing.txt`), node2 `verify59/bpactors/` (client runs).
 - **Author-UV restore wrote overlapping lightmap channels; fixed, two guards (03:46Z 2026-12-25, commit cd3eb9f).**
   Symptom: FR-CWLv9d's tree-repair rebake (02:37Z) went from Lightmass UV warnings 2+17 to 2+142 (`CWLwoodpillar_..._N`
   129, `CWLbridge2_N` 9; one warning per COMPONENT, the mesh is used 128 times) and the client check passed it as ready
