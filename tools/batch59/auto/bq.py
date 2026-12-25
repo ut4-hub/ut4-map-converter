@@ -9,7 +9,7 @@
                                      (the lane ends), 4 jobs wait but none fits the free memory (the lane waits), 6 the lane has a job already
   bq.py done MAP RC --lane L [--pak P] [--commit C] [--log F] [--secs N] [--host H]
         rc 0 + a pak: the job leaves the queue; a new pak gets a line in S/test.queue.  rc != 0: ONE automatic retry for infrastructure causes
-        (ssh, mount, killed container), otherwise the map goes to S/trouble.tsv.  Exit 5: LANE does not own the job (it was released): nothing changes.
+        (ssh, mount, killed container; rc 254 = the build host vanished: requeued every time, no retry used), otherwise the map goes to S/trouble.tsv.  Exit 5: LANE does not own the job (it was released): nothing changes.
   bq.py requeue-class CLASS [--type repair|full] [--prio N] [--dry]   trouble maps of the class back into the queue (2 automatic rebuilds per map and class, then mark LIMIT)
   bq.py release-stale [--hb-max S] [--log-max S]   running jobs whose lane stopped reporting, or whose log did not change for 2 h and no container runs, go back to queued
   bq.py heartbeat LANE HOST PID MAP|- LOG|- LOGMTIME CONTAINER(0|1)      lane liveness (S/lanes/<lane>.json)
@@ -25,6 +25,7 @@ COLS = ["prio", "type", "map", "home", "mingb", "reason", "tries", "added", "sta
 TYPES = ("first", "full", "repair")
 HOSTS_NEVER_REPAIR_ELSEWHERE = True
 INFRA_RC = {3, 4, 137, 143, 255}
+AWAY_RC = 254        # a push lane's job ends with it when its build host vanished: requeued WITHOUT using the infrastructure retry
 INFRA_RX = re.compile(r"KILLED-LOWMEM|Connection (refused|timed out|reset)|ssh: |Input/output error|Transport endpoint|Stale file handle|mount preflight failed|"
                       r"mapport_mounts|cannot copy|could not copy|No space left|Cannot connect to the Docker daemon|docker: Error|OOM", re.I)
 ENV_OK = re.compile(r"^(FINISH|MAPPORT|RECONVERT|REPAIR)_[A-Z0-9_]+=[A-Za-z0-9_./:+,=@%-]*$")
@@ -217,6 +218,13 @@ def c_done(S, args, out):
         A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], "0", secs, sha, "new pak" if new else "same pak"])
         event(S, "DONE %s rc=0 %s" % (m, "new pak " + sha[:12] if new else "same pak"))
         out("ok %s %s" % (m, "new pak, test queued" if new else "pak unchanged, not queued again"))
+        return 0
+    if rc == AWAY_RC:          # the build host vanished (laptop taken away): not the map's fault and not the retry's either
+        row.update(state="queued", lane="", host="", since="", note="host away (rc %d): back in the queue" % AWAY_RC)
+        save(S, rows)
+        A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc), secs, "-", "away"])
+        event(S, "AWAY %s back in the queue (build host vanished; no retry counted)" % m)
+        out("requeued: build host away, no retry consumed")
         return 0
     infra = (rc in INFRA_RC) or bool(INFRA_RX.search(tail[-6000:]))
     reason = why or "build failed rc=%d" % rc

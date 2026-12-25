@@ -71,6 +71,12 @@ def done_new_pak_retry_trouble():
     assert Q(S, "done", "FR-B", "4", "--lane", "l1", "--log", log)[0] == 0 and rows(S)[0]["state"] == "queued" and rows(S)[0]["infra"] == "1"    # ONE retry for infrastructure
     Q(S, "claim", "l1", "node3", "9"); Q(S, "done", "FR-B", "4", "--lane", "l1", "--log", log)
     t = bq.trouble_rows(S); assert [x["class"] for x in t] == ["build-infra"] and not rows(S), t
+    Q(S, "add", "3", "full", "FR-AW", "node3", "1", "t")
+    for _ in range(3):          # a vanished build host (rc 254) is requeued every time and never becomes trouble
+        Q(S, "claim", "l1", "node3", "9"); assert Q(S, "done", "FR-AW", "254", "--lane", "l1")[0] == 0
+        r = [x for x in rows(S) if x["map"] == "FR-AW"]; assert r and r[0]["state"] == "queued" and r[0]["infra"] == "0", r
+    assert "FR-AW" not in [x["map"] for x in bq.trouble_rows(S)]
+    Q(S, "rm", "FR-AW")
     Q(S, "add", "3", "full", "FR-C", "node3", "1", "t"); Q(S, "claim", "l1", "node3", "9"); put(log, "FATAL: QA GATE FAILED\n")
     Q(S, "done", "FR-C", "1", "--lane", "l1", "--log", log); assert not rows(S) and "build-fail" in [x["class"] for x in bq.trouble_rows(S)]    # no retry for a real failure
     Q(S, "add", "3", "full", "FR-D", "node3", "1", "t"); Q(S, "claim", "l1", "node3", "9")
