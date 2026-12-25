@@ -18,13 +18,18 @@
 # predecessor (same label, pid not running here).  A map queued again WHILE it is being checked stays queued.
 # Env: CHECK_LABEL (default: hostname) names this loop in the claim, the 12th results column and the record note;
 #      BH_LOCAL=1 when this loop runs ON the build host (no ssh to itself); CHECK_PAUSE_LOCK=<file>: take no new map
-#      while somebody holds a flock on that file (the Lightmass bake lock on a build host).
+#      while somebody holds a flock on that file (the Lightmass bake lock on a build host);
+#      SCORECHECK=1 (default) bot match for FR-/CTF-/DM- maps after a passed check, 0 = off, all = every map (see the
+#      "bot match" block below); IDLE_PREF=1 (default): a loop whose host already runs a UT client container waits
+#      20-40 s before it claims, so a loop on an idle GPU takes the map first.
 set -uo pipefail
 BH="$1"; BD="$2"; C="$3"; PREV="${4:-}"; HERE="$(cd "$(dirname "$0")" && pwd)"; OUT="$PWD"
 # packages the BASE pak itself lacks and the release gate (ut4-install tests/client/check-map-paks.sh) allowlists too:
 # an editor-only modeling-tools plugin material behind the engine's debug-line material; no visible effect in game
 KNOWN_GAPS="${KNOWN_GAPS:-/MeshModelingToolsetExp/Materials/GetDisplacementVectorForDepthBias}"
 LABEL="${CHECK_LABEL:-$(hostname)}"; CL="$BD/work-mapport/batch59/checkclaims"
+# bot-match decision functions (score_wanted / score_retry / score_decide); without the file no map gets a bot match
+if [ -f "$HERE/batch59_score_decide.sh" ]; then . "$HERE/batch59_score_decide.sh"; else score_wanted() { return 1; }; fi
 # the build host: over ssh, or this host itself (BH_LOCAL=1).  bh "<command>" runs it there without stdin; BHP prefixes a path for rsync/scp
 if [ "${BH_LOCAL:-0}" = 1 ]; then bh() { bash -c "$1" < /dev/null; }; BHP=""; else bh() { ssh -n "$BH" "$1"; }; BHP="$BH:"; fi
 Q="$BD/work-mapport/batch59/checkq"; RES="$OUT/results.tsv"; [ -f "$RES" ] || printf 'map\tverdict\tloaded\tmissing\tunbuilt\tdark_max\tdark_mean\tstatus\tchecked_utc\n' > "$RES"
@@ -89,6 +94,10 @@ lock_held() { read -r d i <<<"$(stat -c '%D %i' "$1" 2>/dev/null)"; [ -n "${i:-}
 while [ ! -f "$OUT/CHECK_STOP" ]; do
   client_sync; CH=$(client_hash)
   if [ -n "${CHECK_PAUSE_LOCK:-}" ] && lock_held "$CHECK_PAUSE_LOCK"; then sleep 30; continue; fi
+  # idle preference: the loop that holds a map's claim also runs its bot match, which doubles the client time per map;
+  # a loop that sees another UT client container on its OWN host (a tester's run, another loop's) lets the other loops
+  # claim first by waiting a short random time.  No cross-host coordination beyond the claim itself.
+  if [ "${IDLE_PREF:-1}" = 1 ] && docker ps --format '{{.Names}}' 2>/dev/null | grep -qE '^ut4(view|ct)-'; then sleep $((20 + RANDOM % 21)); fi
   IFS=$'\t' read -r M QM <<<"$(bh "$(qclaim "$(pgrep -f "bash batch59_chec[k].sh" | tr '\n' ' ')")" | head -1)"
   if [ -z "$M" ]; then sleep "${CHECK_IDLE_S:-60}"; continue; fi
   mkdir -p "$OUT/$M"; cd "$OUT/$M"
@@ -208,14 +217,31 @@ sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.star
   # reviewed acceptance of a dark scene (claims/<Map>/acceptdark holds the reason): bypasses the dark rule only
   ad=$(bh "cat $BD/work-mapport/batch59/claims/$M/acceptdark 2>/dev/null" | tr -d "'" | head -1 | cut -c1-300); adflag="--accept-dark none"
   if [ "$dark" = DARK ] && [ -n "$ad" ]; then adflag="--accept-dark '$ad (dark share max/mean $dmax/$dmean)'"; dark=ok; [ "$V" = WARN ] && [ "${vout:-}" = darkonly ] && V=PASS; fi
+  # bot match (batch59_score_check.sh, 240 game seconds, 6 bots): can bots play the map's objective at all?  Run after
+  # the map passed the client check proper, by the loop that holds its claim, on FR-/CTF-/DM- maps (score_wanted,
+  # SCORECHECK).  FR/CTF: a flag capture (or a routed carrier); DM: kills; "bots have no route" = dead navigation data.
+  # A FAIL holds the map (pending) unless claims/<Map>/acceptscore gives a reason (a map its author made bot-less);
+  # a run without a verdict (client killed, did not start) or a FAIL under GPU overlap is repeated once; no verdict
+  # after that holds too.  Output next to the check's: score/<run>/{stdout.log,run.txt,verdict.txt}, score.line.
+  scline=""; scnote=""
+  if [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && [ -f "$HERE/batch59_score_check.sh" ] && score_wanted "$M"; then
+    for _st in 1 2; do
+      scline=$(SCORE_GATE_WAIT_S="${SCORE_GATE_WAIT_S:-300}" SCORE_DOCKER_ARGS="${SCORE_DOCKER_ARGS:-${UT4VIEW_DOCKER_ARGS:-}}" bash "$HERE/batch59_score_check.sh" "$M" "$PWD/$PAKF" "$C" "$PWD/score" 2>> score.detail | tail -1 | tr -d "'" | cut -c1-600)
+      echo "$scline" >> score.line; score_retry "$scline" || break
+    done
+    rm -rf score/*/saved 2>/dev/null
+    asc=$(bh "head -1 $BD/work-mapport/batch59/claims/$M/acceptscore 2>/dev/null" | tr -d "'" | cut -c1-160)
+    IFS=$'\t' read -r sck sct <<<"$(score_decide "$scline" "$asc")"
+    case "$sck" in hold) bw="${bw:+$bw; }$sct";; note) scnote="$sct";; esac
+  fi
   [ "${gap:-0}" -gt 0 ] && bwgap="; known client gap: editor plugin material (not in the base pak, no effect in game)" || bwgap=""
   note="ut4view ${V:-none}, missing=$miss, unbuilt=$unbraw${unbnote:+ (accepted)}, dark max/mean=$dmax/$dmean${bw:+; build: $bw}$bwgap; client $CH; report $(hostname):$PWD/view/v1/$M/report.html"
   if [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && { [ "$dark" != ok ] || [ -n "$bw" ]; }; then st=pending; flag="--checked linux --hold 'needs a look (too dark or a build-time finding): $note'"
-  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; nt="${bwgap:+known client gap: editor plugin material}"; nt="$nt${awnote:+${nt:+; }$awnote}"; nt="$nt${stockgap:+${nt:+; }$stockgap}"; nt="$nt${navnote:+${nt:+; }$navnote}"; nt="$nt${unbnote:+${nt:+; }$unbnote}"; nt="$nt${hardnote:+${nt:+; }audit HARD accepted: $hardnote}"; nt="$nt${snote:+${nt:+; }$snote}"; nt="$nt${nt:+; }checked with client $CH on $LABEL"; flag="--checked linux --from-checker $adflag${nt:+ --note '$nt'}"
+  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then st=ready; nt="${bwgap:+known client gap: editor plugin material}"; nt="$nt${awnote:+${nt:+; }$awnote}"; nt="$nt${stockgap:+${nt:+; }$stockgap}"; nt="$nt${navnote:+${nt:+; }$navnote}"; nt="$nt${unbnote:+${nt:+; }$unbnote}"; nt="$nt${hardnote:+${nt:+; }audit HARD accepted: $hardnote}"; nt="$nt${scnote:+${nt:+; }$scnote}"; nt="$nt${snote:+${nt:+; }$snote}"; nt="$nt${nt:+; }checked with client $CH on $LABEL"; flag="--checked linux --from-checker $adflag${nt:+ --note '$nt'}"
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = WARN ]; then st=pending; flag="--checked linux --hold '$note'"
   else st=failed; flag="--fail 'client check: $note'"; fi
   bh "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc '$RMAPSRC' --origin $RORIGIN --host $BH $flag >/dev/null && { $(qdrop); }; $(qrel)"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unbraw" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" "$CH" "${bvline:--}" "$LABEL" >> "$RES"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unbraw" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" "$CH" "${bvline:--}" "$LABEL" "$(printf '%s' "${scline:--}" | sed 's/ run=.*//' | cut -c1-300)" >> "$RES"
   rm -f "$PAKF"; rm -rf view/v1/$M/paks view/v1/$M/saved view/v1/$M/esaved view/v1/$M/home 2>/dev/null
   cd "$OUT"
 done

@@ -71,7 +71,7 @@ c=$(grep -c "^T-Young	" "$BD/records.log"); [ "$c" = 1 ] || say "T-Young has $c 
 grep -q "takes over the claim of T-Young (ghost pid 1 since $now): older than" "$B/checkclaims/takeover.log" || say "no takeover line for T-Young"
 grep -q "^.* A pid [0-9]* takes over the claim of T-DeadA .*is gone" "$B/checkclaims/takeover.log" || say "T-DeadA not taken over by A as a dead predecessor"
 grep -q "B pid [0-9]* takes over the claim of T-DeadA" "$B/checkclaims/takeover.log" && say "B took over A's young claim"
-a=$(grep -c "	A$" "$S/loopA/results.tsv"); b=$(grep -c "	B$" "$S/loopB/results.tsv")
+a=$(awk -F'\t' '$12 == "A"' "$S/loopA/results.tsv" | wc -l); b=$(awk -F'\t' '$12 == "B"' "$S/loopB/results.tsv" | wc -l)   # label = column 12 (13 = bot match)
 [ "$a" -ge 1 ] && [ "$b" -ge 1 ] || say "one loop did nothing (A=$a B=$b)"
 tot=$(grep -c . "$BD/records.log"); [ $((a + b)) = $((tot + 1)) ] || say "results lines A+B=$((a + b)) vs records $tot + 1 failed write"
 # the stub ran once per record (+1 for the failed write): no map was ever in two clients

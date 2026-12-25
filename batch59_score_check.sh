@@ -12,7 +12,8 @@
 # (same form as the build-side "<NAME>-CHECK FAIL" lines).  NOT wired into batch59_check.sh.
 # <pak> "-" = a map the client ships (control: `batch59_score_check.sh FR-Fort - <client>` -> captures >= 1).
 # Env: SCORE_SECS (240), SCORE_BOTS (6), SCORE_URL (map URL; default /Game/RecoveredMaps/<Map>, or <Map> with pak "-"),
-#      SCORE_GATE=1 (default) waits until no other ut4view-/ut4ct- client container runs and counts any that starts
+#      SCORE_GATE=1 (default) waits until no other ut4view-/ut4ct- client container runs (for ever, or SCORE_GATE_WAIT_S
+#      seconds when set) and counts any that runs
 #      during the match ("overlaps=N" is appended; an overlapped FAIL should be repeated), SCORE_IMAGE (editor image),
 #      SCORE_DOCKER_ARGS (extra docker run options, e.g. "--memory 12g --memory-swap 12g --cpu-shares 256" on a build host).
 # Calibration and thresholds: see score_digest.py.  A 240 s match takes 2-4 min of wall time.
@@ -24,14 +25,15 @@ TYPE=${SCORE_TYPE:-$TYPE}; GAME=${SCORE_GAME:-$GAME}
 [ "$PAK" = - ] && PAK=""; URL=${SCORE_URL:-$([ -n "$PAK" ] && echo "/Game/RecoveredMaps/$M" || echo "$M")}
 R="score-$M-$(date -u +%m%dT%H%M%S)"; MD="$OUT/$R"; mkdir -p "$MD/saved" "$MD/esaved" "$MD/home" "$MD/paks"
 for f in "$C"/UnrealTournament/Content/Paks/*; do ln "$f" "$MD/paks/" 2>/dev/null || cp "$f" "$MD/paks/"; done
-[ -n "$PAK" ] && { [ -s "$PAK" ] || { echo "SCORE-CHECK FAIL pak $PAK not found"; exit 4; }; ln "$PAK" "$MD/paks/" 2>/dev/null || cp "$PAK" "$MD/paks/"; }
+[ -n "$PAK" ] && { [ -s "$PAK" ] || { echo "SCORE-CHECK NA pak $PAK not found"; exit 4; }; ln "$PAK" "$MD/paks/" 2>/dev/null || cp "$PAK" "$MD/paks/"; }
 chmod -R a+rwX "$MD"
-FR=$((SECS*30)); X="r100:ViewNextPlayer,290:getall UTGameObjective bHidden"; f=300
+FR=$((SECS*30)); X="r100:ViewNextPlayer,290:getall UTGameObjective bHidden,291:getall UTFlagRunGameState DeliveryPoint,292:getall UTFlagRunGameState FlagSpawner"; f=300
 while [ $f -lt $FR ]; do
   X="$X,$f:getall UTGameState MatchState,$((f+1)):getall UTFlagRunGameState CTFRound,$((f+2)):getall UTTeamInfo Score,$((f+3)):getall UTCarriedObject ObjectState,$((f+4)):getall UTCarriedObject HoldingPawn,$((f+5)):getall UTPlayerState FlagCaptures,$((f+6)):getall UTBot Pawn,$((f+7)):getall UTBot GoalString,$((f+8)):getall UTPlayerState Kills"
   f=$((f+300)); done
 others() { docker ps --format "{{.Names}}" | grep -E "^ut4(view|ct)-" | grep -v "^ut4view-$R\$"; }
-if [ "${SCORE_GATE:-1}" = 1 ]; then while [ -n "$(others)" ]; do sleep 0.7; done; fi
+# wait for a free GPU, at most SCORE_GATE_WAIT_S seconds when that is set (a check loop must not stall behind testers' runs)
+if [ "${SCORE_GATE:-1}" = 1 ]; then g0=$(date +%s); while [ -n "$(others)" ]; do [ -n "${SCORE_GATE_WAIT_S:-}" ] && [ $(( $(date +%s) - g0 )) -ge "$SCORE_GATE_WAIT_S" ] && break; sleep 0.7; done; fi
 ( while sleep 5; do o=$(others | tr "\n" " "); [ -n "$o" ] && echo "$(date -u +%FT%TZ) OVERLAP $o"; done ) > "$MD/overlap.log" 2>&1 & WP=$!
 MNT=(); for d in "$C"/Engine/*; do b=$(basename "$d"); [ "$b" = Saved ] || MNT+=(-v "$d:/client/Engine/$b:ro"); done
 for d in "$C"/UnrealTournament/*; do b=$(basename "$d"); [ "$b" = Saved ] || [ "$b" = Content ] || MNT+=(-v "$d:/client/UnrealTournament/$b:ro"); done
@@ -50,7 +52,7 @@ RC=$?; kill $WP 2>/dev/null; OV=$(grep -c OVERLAP "$MD/overlap.log" 2>/dev/null)
 echo "$(date -u +%FT%TZ) end rc=$RC overlaps=$OV" >> "$MD/run.txt"
 rm -rf "$MD/paks" "$MD/home" "$MD/esaved"
 line=$(python3 "$HERE/score_digest.py" "$MD/stdout.log" --type $TYPE); drc=$?
-[ $RC != 0 ] && ! grep -aq "CsvExecCommand : getall UTTeamInfo Score" "$MD/stdout.log" && { echo "SCORE-CHECK FAIL client did not run the match (rc=$RC) map=$M run=$MD"; exit 4; }
+[ $RC != 0 ] && ! grep -aq "CsvExecCommand : getall UTTeamInfo Score" "$MD/stdout.log" && { echo "SCORE-CHECK NA client did not run the match (rc=$RC) map=$M run=$MD" | tee "$MD/verdict.txt"; exit 4; }
 # rc 137 = the client was killed (the container's memory cap, or the wall limit): a FAIL from a match that was cut short
 # is not a verdict on the map ("SCORE-CHECK NA client killed ...", exit 4); an OK stands (the capture was seen) and says so
 if [ $RC = 137 ]; then

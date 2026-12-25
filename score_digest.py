@@ -23,7 +23,7 @@ CARRY_GOALS = ("Head to enemy base with flag", "Go to rally", "Wait for teammate
 def digest(lines, min_path_share=0.05, typ="FR", min_kills=3):
     cur = None; scores = {}; maxscore = 0; caps = {}; kills = {}; held = 0; pickups = 0; last_state = {}
     goals = 0; lost = 0; pathg = 0; carry_route = 0; samples = 0; inprog = 0; hp = None; bot_pawn = {}; rounds = set()
-    objs = {"spawner": set(), "delivery": set(), "base": set()}; flags = set(); lastframe = 0
+    objs = {"spawner": set(), "delivery": set(), "base": set()}; flags = set(); lastframe = 0; gs = {}
     for line in lines:
         if "commandline=" in line:
             continue
@@ -56,6 +56,8 @@ def digest(lines, min_path_share=0.05, typ="FR", min_kills=3):
         elif prop == "bHidden":          # one-time `getall UTGameObjective bHidden`: which objective actors the world holds
             k = "spawner" if "BlitzFlagSpawner" in cls else "delivery" if "BlitzDeliveryPoint" in cls else "base" if "FlagBase" in cls else None
             if k: objs[k].add(obj)
+        elif prop in ("DeliveryPoint", "FlagSpawner") and "GameState" in cls:   # the pair the Flag Run game state uses
+            gs[prop] = ref
         elif prop == "ObjectState":
             flags.add(obj)
             if val == "Held":
@@ -76,8 +78,10 @@ def digest(lines, min_path_share=0.05, typ="FR", min_kills=3):
     nk = sum(kills.values())
     info = "captures=%d team_score=%d kills=%d pickups=%d held_samples=%d/%d goals=%d lost=%d path_goals=%d carrier_route=%d rounds=%s" % (
         ncap, teamscore, nk, pickups, held, samples, goals, lost, pathg, carry_route, ",".join(sorted(rounds)) or "-")
-    if any(objs.values()) or flags:      # world census (diagnostic): Flag Run = 1 spawner + 1 delivery + 1 flag, CTF = 2 bases + 2 flags
-        info += " spawners=%d deliveries=%d bases=%d flags=%d" % (len(objs["spawner"]), len(objs["delivery"]), len(objs["base"]), len(flags))
+    if any(objs.values()) or flags:      # world census (diagnostic): Flag Run = 1 spawner + 1 delivery, CTF = 2 bases; flags_seen = distinct flag objects over the match (Flag Run makes a new one per round)
+        info += " spawners=%d deliveries=%d bases=%d flags_seen=%d" % (len(objs["spawner"]), len(objs["delivery"]), len(objs["base"]), len(flags))
+    if gs:
+        info += " gs_spawner=%s gs_delivery=%s" % (gs.get("FlagSpawner", "-"), gs.get("DeliveryPoint", "-"))
     info += " last_game_s=%d" % (lastframe // 30)
     if inprog == 0 or samples == 0:
         return False, "SCORE-CHECK FAIL match never in progress (no samples) " + info
