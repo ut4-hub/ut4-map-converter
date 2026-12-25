@@ -53,6 +53,12 @@ open(os.path.join(T, "FR-Aquarium_holepatch_rm.txt"), "w").write("HOLEPATCH remo
 f = qf.findings(T, "FR-Aquarium")
 ok(len(f) == 1 and f[0].startswith("FLOORNODE-CHECK FAIL 1 of 256"), "removal leg found no patch in the map: no HOLEPATCH item")
 
+# repair mode: patches removed AND the floor QA repeated after it: the new QA speaks for itself, no double count
+open(os.path.join(T, "FR-Aquarium_holepatch_rm.txt"), "w").write("HOLEPATCH removed=4 saved=True\ndone\n")
+_c = os.path.join(T, "FR-Aquarium_cqa.txt"); os.utime(_c, (time.time() + 60, time.time() + 60))
+f = qf.findings(T, "FR-Aquarium")
+ok(len(f) == 1 and f[0].startswith("FLOORNODE-CHECK FAIL 1 of 256") and "carried" not in f[0], "QA repeated after the removal: its own count only")
+
 # landscape verdict repeated
 open(os.path.join(T, "FR-Coastal_land.txt"), "w").write("LANDSCAPE-CHECK FAIL 2 of 12 height grids belong to no LandscapeComponent of the dump (placed under the landheights root)\ndone\n")
 ok("LANDSCAPE-CHECK FAIL 2 of 12" in bw("FR-Coastal"), "LANDSCAPE-CHECK FAIL reaches the buildwarn line")

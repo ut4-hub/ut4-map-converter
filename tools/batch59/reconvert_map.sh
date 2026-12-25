@@ -18,7 +18,7 @@
 # FINISH_ROOT (local mapsrc root, default <base>/mapsrc-out), FINISH_MAPSRC (remote only: the map's mapsrc dir ON THE
 # BATCH HOST, default <FINISH_BD>/mapsrc-out/<Map>).  Any MAPPORT_* variable set by the caller reaches the legs.
 # RECONVERT_MODE=repair: NO convert and NO bake.  The existing converted and lit level (this host's Content tree) gets its
-# kill height (auto_killz.py) and volume bodies (rebake.sh step "volumes"), then nav, checks, closure, cook, pak and the
+# kill height (auto_killz.py), loses old HolePatch boxes (then the floor QA runs again) and gets volume bodies (rebake.sh step "volumes"), then nav, checks, closure, cook, pak and the
 # same post-build steps.  The built lighting must stay the same data (builtdata_same.py: identical behind the package header, else FAILED); "LIGHTING KEPT OK" stands in the
 # status, with the FAIL lines the last full build's lights / prep / bake steps left there.
 # Log: $MAPPORT_WORK/batch59/logs/<Map>.log (the build), <Map>.reconvert.log (this script); a remote host copies both
@@ -72,6 +72,18 @@ repair() {          # RECONVERT_MODE=repair, see the head
   MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS="$w/${M}_killz.txt" bash "$w/run_editor.sh" "$w/auto_killz.py" "$w/${M}_killz.log" > /dev/null
   grep -a "^KILLZ-CHECK\|^walkable refs\|^map saved" "$w/${M}_killz.txt"
   grep -aq "^KILLZ-CHECK OK" "$w/${M}_killz.txt" && grep -aq "^map saved ok=True" "$w/${M}_killz.txt" || { echo "REPAIR FAILED: kill height leg"; return 22; }
+  # old invisible HolePatch boxes (convert leg 15.6 before 2026-12-25): out, and the floor QA again without them.  One of them closed
+  # the top of FR-Crescendo's lift shaft.  Nodes that really have no floor then count in FLOORNODE-CHECK, which holds the map.
+  local pn="$w/${M}_patchnf.txt" hr="$w/${M}_holepatch_rm.txt" cq="$w/${M}_cqa.txt"
+  if grep -aqE "^placed [1-9][0-9]* patches" "$pn" 2>/dev/null && ! { [ "$hr" -nt "$pn" ] && [ "$cq" -nt "$hr" ]; }; then
+    rm -f "$hr"
+    MAPPORT_HOLEPATCH=remove MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_STATUS="$hr" bash "$w/run_editor.sh" "$w/patch_nofloor.py" "$w/${M}_holepatch_rm.log" > /dev/null
+    grep -a "^HOLEPATCH removed" "$hr"
+    grep -aqE "^HOLEPATCH removed=([1-9][0-9]* saved=True|0 saved=False)" "$hr" || { echo "REPAIR FAILED: hole patch removal"; return 26; }
+    sleep 1; rm -f "$cq.new"
+    MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_BASEPAK_LIST="$w/basepak-mac.list" MAPPORT_TRUTH_DIR="$w/truth415/$M" MAPPORT_MAINLOOP=1 MAPPORT_STATUS="$cq.new" bash "$w/run_editor_mainloop.sh" "$w/collision_qa.py" "$w/${M}_cqa.log" "$cq.new" > /dev/null
+    grep -a "^QA-COLLISION:" "$cq.new" && mv "$cq.new" "$cq" || { echo "REPAIR FAILED: floor QA after the hole patch removal gave no verdict"; return 27; }
+  fi
   MAPPORT_ALLOW_NOBAKE=1 MAPPORT_REBAKE_STEPS=volumes,nav,closure,cook,pak bash "$w/rebake.sh" "$M" Linux || return 23
   h1=$(python3 "$w/builtdata_same.py" "$BK/${M}_BuiltData.uasset" "$bd") || { echo "REPAIR FAILED: the built lighting changed: $h1"; return 24; }
   rm -f "$w/${M}_needsbake"

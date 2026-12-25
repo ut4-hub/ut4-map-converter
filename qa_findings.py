@@ -58,6 +58,8 @@ def findings(W, M):
             placed = 0; patched = []           # the removal leg looked: the map holds no patch
         elif r and r.group(2) == "True":
             removed = True; placed = int(r.group(1))
+            if os.path.exists(cqa) and os.path.getmtime(cqa) > os.path.getmtime(rm):
+                placed = 0; patched = []; removed = False      # the floor QA ran again after the removal (repair mode): it speaks for itself
     # ---- author path nodes without pawn floor
     q = last(cqa, r"^QA-COLLISION:") if os.path.exists(cqa) else None
     mo = re.search(r"nodes_nofloor=(\d+)/(\d+)", q or "")
