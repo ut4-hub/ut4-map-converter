@@ -327,6 +327,21 @@ there are alerts; the current alert lines),
 ## State at 2026-12-24 19:40Z (read this first)
 
 **Latest (19:40Z), newest first; the 19:10Z notes below still hold unless contradicted here.**
+- **PROCESS RULE (02:38Z 2026-12-25, coordinator): one worktree per agent, one install path.** Nobody edits the shared Mac
+  checkout `ut4-map-converter/` any more (two failed builds came from one agent's uncommitted hunk going out in another's commit).
+  Each agent: `git fetch origin; git worktree add /Users/lucaspick/workspace/ut4-mc-wt/<name> -b agent/<name> origin/fidelity-v4`,
+  commits with explicit paths after reading `git diff --cached`, `git pull --rebase origin fidelity-v4`,
+  `git push origin HEAD:fidelity-v4`. A leg reaches a live work dir ONLY through
+  `tools/batch59/install_legs.sh <node3|node2> <commit> <file>...` (commit must be on origin; compile + import checks on the
+  host; rename; one line per file in `<work dir>/install.log`). Unproven code runs from the agent's own `takeover/<dir>/`, not
+  under a live name. Worktrees: `operator`, `bv`, `coll`, `override`, `treerestore`.
+  **Queue order (coordinator):** proofs of the new fixes go before routine rebakes; a map is rebuilt ONCE with all fixes
+  (first-actor, volume bodies, saved relocations, ownership-tested legs). The tree-repair rebakes that had not started were
+  moved unchanged to `rerun.queue.deferred-treerepair` (node3 `takeover/`: Ceres, AlphainSpain, CaveAssault, Canyon_MMT; node2
+  work dir: Diesel, Diofra, Emberstorm, DormantCoast, CYA, Cliffhanger). Rebuild order once fixes are proven: gameplay-volume
+  breakage if confirmed -> missing sun (D-Day-v3, Crescendo, Emberstorm, Decimatus-Beta005W) -> bodiless blocking volumes ->
+  dropped overrides -> tree-repair / material rebakes. Published maps stay up meanwhile.
+  FR-D-Day-v3's first rebuild (02:18Z) is NOT a proof (faithful leg failed on a missing module); run 2 is queued in node3 slot 2.
 - **Blocking volumes, nav bounds, T3D import (02:40Z 2026-12-25; IN PROGRESS, proof not finished; a successor can finish from
   this entry).** Task: maps with hundreds of blocking volumes take hours and end `nav_incomplete` (FR-Chill_V2, FR-CanyonWIP4).
   **Corrected premise.** The 1.79 M-triangle merged mesh `SM_FR_Chill_V2_BlockingVols` is NOT in the final map and is not what
