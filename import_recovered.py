@@ -25,7 +25,7 @@ env: MAPPORT_RECOVER_DIR   recovered-assets/<Map> dir (has manifest.json)
      MAPPORT_STATUS        status file
      MAPPORT_RECOVER_CREATED  (optional) path to write created-package list
      MAPPORT_DEFAULT_MESH_MAT  (optional) stock material for recovered mesh slots
-     MAPPORT_MAT_REALPARENT  1 = a recovered MaterialInstanceConstant whose parent is in the tree is rebuilt on that parent
+     MAPPORT_MAT_REALPARENT  0 = off; default: a recovered MaterialInstanceConstant whose parent is in the tree is rebuilt on that parent
 """
 import unreal, os, json, math
 import sys as _sys, os as _os
@@ -415,7 +415,8 @@ def classify_textures(refs):
 # before it) is rebuilt as an instance of THAT parent with its recorded parameter values: the parent's graph does the
 # work, so the surface looks as authored (FR-City's background buildings are instances of the stock Building_01_Mat with
 # a mask texture; as an M_RecoveredPBR stand-in the mask was the base colour).  MAPPORT_MAT_REALPARENT=0 turns it off.
-MAT_REALPARENT = os.environ.get("MAPPORT_MAT_REALPARENT", "0") == "1"
+MAT_REALPARENT = os.environ.get("MAPPORT_MAT_REALPARENT", "1") == "1"
+MAT_CHAIN_STANDIN = os.environ.get("MAPPORT_MAT_CHAIN_STANDIN", "1") == "1"   # 0: an instance of one of our stand-ins is an independent stand-in, as before
 REAL_TAG = "MapportRealParent"       # metadata tag on every instance made here (value = its parent): how an upgrade run knows it is ours
 EAL = unreal.EditorAssetLibrary
 MAT_FILES = {}                       # manifest material target -> its JSON (filled before the manifest loop; parents are built first)
@@ -514,6 +515,8 @@ def make_instance(target, j):
         if is_standin_instance(q): on_standin = True; break
         q = q.get_editor_property("parent"); hops += 1
     if q is not None and q.get_path_name().split(".")[0] in (list(MASTERS.values()) + [DEFAULT_MESH_MAT]): on_standin = True
+    if on_standin and not MAT_CHAIN_STANDIN:
+        m("mat INSTANCE-FALLBACK %s parent=%s is one of our stand-ins (MAPPORT_MAT_CHAIN_STANDIN=0) -> stand-in" % (target, par)); return False
     d, name = split(target); mel = unreal.MaterialEditingLibrary
     sn = _names(mel.get_scalar_parameter_names, pa); vn = _names(mel.get_vector_parameter_names, pa); tn = _names(mel.get_texture_parameter_names, pa)
     tps = [game_path(v.get("ObjectPath")) for v in [e.get("ParameterValue") for e in P.get("TextureParameterValues") or []] if isinstance(v, dict)]
