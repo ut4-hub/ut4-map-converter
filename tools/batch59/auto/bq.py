@@ -133,7 +133,7 @@ def c_add(S, args, out):
         return 2
     env, bad = check_env(env)
     if env is None:
-        out("REFUSED: setting %r is not allowed (FINISH_/MAPPORT_/RECONVERT_ names, plain values)" % bad)
+        out("REFUSED: setting %r is not allowed (FINISH_/MAPPORT_/RECONVERT_/REPAIR_ names, plain values)" % bad)
         return 2
     rows = load(S)
     if any(r["map"] == m for r in rows):
