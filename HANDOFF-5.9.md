@@ -386,55 +386,96 @@ there are alerts; the current alert lines),
   `ut4-mapport-editor:latest`), then the two `exportfs -u` on node2 and `rmdir` of `verify59/nixtop-test`.
   **Before-state on nixtop (04:28:30Z):** /mnt/vms 566 G free, / 308 G free; 27 images, of ours only
   `ut4-mapport-editor:latest 3129a6fc9536` (kept); 19 volumes, none named `ut4nx-*`; no container named `*-w77`/`ut4nx-*`.
-- **UTCC engine-free extraction (worktree `utcc`; state 04:10Z 2026-12-25; NOTHING PUBLISHED, publishing is the
-  coordinator's loop).** UTCC-STATE-BEGIN
-  **Finding: the stage had already run** on node1 on 2026-12-23 (commits 012d277..745ee38): 1,123 paks in
+- **UTCC engine-free extraction (worktree `utcc`; state 04:45Z 2026-12-25; NOTHING PUBLISHED, publishing is the
+  coordinator's loop; a successor takes over from this entry).** UTCC-STATE-BEGIN
+  **Finding: the stage had already run** on node1 on 2026-12-23 (012d277..745ee38): 1,123 paks in
   `/mnt/nvme/ut4/utcc/paks/<utcc id>/` (manifest `/mnt/nvme/ut4/utcc/manifest.tsv`, 1,119 rows `ok`), 1,087 extracted and
   exported, but only 258 recorded LOSSLESS. The other 829 were NOT mismatches: `mapsrc.py verify` unpacked every bundle
-  into `/tmp/_mapsrc_verify_<pid>` and never removed it; node1's `/tmp` is a 16 GB tmpfs with a user quota, 3,543 dead
-  dirs (12.1 GB of RAM) filled it and every later verify died with `OSError: Disk quota exceeded`, which
-  `mapsrc_batch.py` reported as MISMATCH; the worker then re-exported the same 829 maps every pass (50 min each) until
-  it was stopped. That tmpfs leak is also why node1 showed only 9 GB free (18 GB available after the cleanup).
-  **Fix (fdc444a):** verify reads only `level/` of the tarball into a scratch dir next to the bundle (or `$MAPPORT_TMP`)
-  and always removes it; a verify with no verdict is `VERIFY-ERROR`, not MISMATCH; `--skip-done` only re-verifies a
-  complete export that has no verdict (no re-export). Export output is unchanged since 745ee38 (bundles are
-  deterministic), so the existing exports stand. The dead `/tmp/_mapsrc_verify_*` dirs on node1 were removed (owner
-  pick, no live pid).
+  into `/tmp/_mapsrc_verify_<pid>` and never removed it; node1's `/tmp` is a 16 GB tmpfs with a user quota; 3,543 dead
+  dirs (12.1 GB of RAM) filled it, every later verify died with `Disk quota exceeded` and `mapsrc_batch.py` reported that
+  as MISMATCH; the worker re-exported the same 829 maps every pass until stopped. **Fix fdc444a:** verify extracts only
+  `level/` into a scratch dir next to the bundle (or `$MAPPORT_TMP`) and removes it; no verdict = `VERIFY-ERROR`;
+  `--skip-done` re-verifies a complete export instead of re-exporting. The dead `/tmp` dirs were removed (node1 went from
+  9 to 18 GB available). Re-verify 04:28Z: **all 838 LOSSLESS**; 10 OOM maps retried one at a time (12g, then 15g): 9 OK.
+  **Now: 1,097 of 1,123 paks extracted + exported + LOSSLESS.** Without a result (`utcc-stage/failures.tsv`):
+  OOM 1 (CTF-Hex-V6-3: 9,826 exports, `Out of memory.` even at 15g, so a parser allocation, not map size); not a map 2
+  (DM-Goop!.pak is a UT3 package renamed .pak; Movements_Elite is a mutator); manifest md5-mismatch 4 (never dumped);
+  same pak name with different content 10 pairs (second member never dumped, list in failures.tsv); no download 49 and
+  downloader error 1 map (manifest rows without a pak).
   **Host / dirs:** node1 `pick@192.168.69.1`, `$MAPPORT_DATA=/mnt/nvme/ut4/mapport` (`. ./mapport_host.env`), clone
-  `ut4-map-converter/` (detached at the commit named in `utcc-stage/COMMIT`), `extract/<Map>/` (160 GB),
-  `mapsrc-out/<Map>/{mapsrc/,bundle/,<Map>.mapsrc-bundle.tar.gz}` (208 GB; `bundle/` duplicates the tarball), 236 GB
-  free. Stage dir `utcc-stage/`: logs (`reverify.log`, `retry_oom.log`), pid files, `done_elsewhere.txt` (137 names
-  converted on node2/node3 or already in ut4-map-sources: 0 overlap with the UTCC set), `ready/`, `index.tsv`,
-  `failures.tsv`. **nixtop: not used** (nothing left to shard; its relay clone `/mnt/vms/ut4-worker` from 12-23 is idle,
-  no worker running, untouched). node1 `WORKER_STOP` is still present and the worker loop is NOT running on purpose: the
-  queue is empty, and a looping worker re-dumps the not-a-map paks every 2 minutes.
-  **Status:** `bash /mnt/nvme/ut4/mapport/ut4-map-converter/tools/utcc/utcc_status.sh` (writes nothing: done / failed by
-  class / last-hour rate / workers / memory / disk). `... utcc_status.sh records` also writes records for newly verified
-  maps (idempotent).
-  **Records (mapsrc-only, drainable by `publish_ready.sh` as it is):** `utcc-stage/ready/<Map>.json`, written by
-  `tools/utcc/utcc_records.py` through `ready_record.py`: `status` ready, `paks` {} (never a playable map), `origin`
-  `utcc-extract`, `record_type` `mapsrc-only`, `engine` null, `mapsrc` dir, `bundle` {path, sha256, size, ref
-  `ghcr.io/ut4-hub/mapsrc:<map>-v1`}, `utcc_url`, `utcc_ids`, `author`, `gametype`, `source_pak` {name, sha256, md5},
-  `roundtrip_lossless` true. Written only when the export is LOSSLESS and the tarball on disk hashes to `bundle.json`.
-  One line per record in `utcc-stage/index.tsv`; everything without a ready record is in `utcc-stage/failures.tsv` with
-  its class. Drain: `publish_ready.sh pick@192.168.69.1:/mnt/nvme/ut4/mapport/utcc-stage/ready`. Dry run with an
-  isolated `STAGE`/`STATE` on 3 records: `DRY bundle` + `DRY mapsrc` per ready record, status `converted`, the pending
-  one held. A pak name used by two UTCC entries with different content was extracted once: that record is `pending`
-  (reason names the other UTCC id).
-  **Restart a worker** (only when new paks arrive): `cd /mnt/nvme/ut4/mapport && . ./mapport_host.env && rm WORKER_STOP &&
-  MAPPORT_DUMPER_MEM=5g MAPPORT_DUMPER_MEM_BIG=12g setsid nohup bash ut4-map-converter/utcc_worker.sh -j 2 >>
-  utcc_worker.log 2>&1 < /dev/null &`; stop: `touch /mnt/nvme/ut4/mapport/WORKER_STOP`. OOM maps one at a time:
-  `utcc-stage/retry_oom.sh` (12g then 15g; stop `touch utcc-stage/RETRY_STOP`).
-  **Dumper improvements: SKIPPED, re-dump later.** A dumper build needs the CUE4Parse checkout (only on node2
-  `work-mapport/CUE4Parse` @57e6351) and a NuGet restore; no package cache exists on any host and package downloads were
-  outside what this stage was allowed to fetch. Both changes are small in `dumper/Program.cs`: (a) cubemaps: `Recover`
-  and `extractall` only handle `UTexture2D`; `TextureDecoder.Decode(this UTexture, mip, platform, zLayer)` exists at
-  57e6351, so a `UTextureCube` case can write one PNG per face; (b) static switches: `UMaterialInstance.StaticParameters`
-  is parsed (4.15 native serialization after the properties) but its `WriteJson` does not emit it; `ExportMaterial` can
-  add `staticSwitches`/`componentMasks` beside `properties`. Maps to re-dump once built: `utcc-stage/cubemap_maps.txt`
-  (168 maps, 265 TextureCube packages) and `utcc-stage/static_switch_maps.txt` (625 maps, 3,513 instances with
-  `bHasStaticPermutationResource`). A re-dump changes `bundle/` content (new files), so bundle sha256 and records of
-  those maps change: re-dump BEFORE their bundles are published, or bump the bundle version.
+  `ut4-map-converter/` detached at the commit in `utcc-stage/COMMIT`, `extract/<Map>/` (160 GB), `mapsrc-out/<Map>/
+  {mapsrc/,bundle/,<Map>.mapsrc-bundle.tar.gz}` (208 GB; `bundle/` duplicates the tarball), 229 GB free. Stage dir
+  `utcc-stage/`: logs, pid files, `done_elsewhere.txt` (137 names on node2/node3/ut4-map-sources; 0 overlap), `ready/`,
+  `index.tsv`, `failures.tsv`, `redump_maps.txt`, `dumper-build/`, `fr-redump/`. **nixtop and the extra extraction host
+  were never used or touched** (no queue to shard; nothing to clean up on either). node1 `WORKER_STOP` stays and
+  `utcc_worker.sh` is NOT running on purpose: the queue is empty and the loop re-dumps the two not-a-map paks every pass.
+  **Status (one command):** `bash /mnt/nvme/ut4/mapport/ut4-map-converter/tools/utcc/utcc_status.sh` (writes nothing);
+  `... utcc_status.sh records` also writes records for newly verified maps (idempotent, ~1 min).
+  **Records (mapsrc-only):** `utcc-stage/ready/<Map>.json` by `tools/utcc/utcc_records.py` through `ready_record.py`:
+  `status` ready, `paks` {}, `origin` `utcc-extract`, `record_type` `mapsrc-only`, `engine` null, `mapsrc`, `bundle`
+  {path, sha256, size, ref `ghcr.io/ut4-hub/mapsrc:<lowercased map>-v1` (same naming as the FR set)}, `utcc_url`,
+  `utcc_ids`, `author`, `gametype`, `source_pak`, `roundtrip_lossless`, `mapsrc_assets_sha256` (changes with any change
+  of the export; a static-switch-only re-dump leaves the bundle sha256 as it was), `dump_version` 1|2. Written only when
+  LOSSLESS and the tarball hashes to `bundle.json`. Held as `pending`: a mapsrc text file over 95 MB (GitHub limit:
+  CTF-SANCTUM map.json 226 MB, CTF-High-UT99_metal-4 ~290 MB, CTF-Terra-v1 103 MB), a pak name shared with another UTCC
+  entry of different content, an unclean name (`CTF-Utulek-WindowsNoEditor (1)`). `publish_ready.sh --dry-run` against
+  the dir (private `STAGE`/`STATE`, stub `gh`): one `DRY bundle` + `DRY mapsrc` per ready record, no pak lines, status
+  `converted`. At 04:30Z: 417 ready + 9 pending; the 671 re-dump maps get theirs as they finish. **The coordinator has
+  NOT switched its loop on for this dir yet** (see open items).
+  **Dumper (0a8a66e), both improvements done:** cube textures -> `cubemaps/<Name>.raw` (first mip as cooked, six faces
+  consecutive, engine pixel format, mostly PF_FloatRGBA half floats) + `.png` (8-bit preview, faces stacked) + `.json`,
+  manifest kinds `texturecube-raw|-meta|texturecube` with an empty `path` (old readers skip them; `external.json`
+  unchanged); material instances -> `"staticParameters": {switches:[{name,value,overridden,guid}], componentMasks}`
+  appended to `materials/<Name>.json` only when the instance has a set. Every other output is byte-identical (an
+  unaffected map re-dumps to the same bundle sha256). Consuming these in the converter is NOT part of this work.
+  **Build:** node1 `utcc-stage/dumper-build/` = CUE4Parse @57e6351 copied from node2 (with its `Build-Natives
+  Condition="false"` csproj edit) + `dumper/`; `docker run --rm -e HOME=/b/home -v $B:/b -v
+  $B/CUE4Parse:/mnt/vms/work-mapport/CUE4Parse -w /b/dumper mcr.microsoft.com/dotnet/sdk:8.0 sh -c "dotnet publish -c
+  Release -o /b/publish; chown -R <uid>:<gid> /b"` (as container root: the SDK's first-run mutex fails for a bare uid;
+  NuGet restore from nuget.org was approved for this build only). New build `utcc-stage/dumper-build/publish/
+  umapdump.dll` sha256 ab8d0af9...; the old build in `work-mapport/dumper/publish` is untouched.
+  **Re-dump (RUNNING on node1 since 04:38Z):** `tools/utcc/utcc_redump.sh -j 3 -b 12` (3 dumpers x 4g, no swap, nice 10;
+  a map that fails at 4g is retried alone at 12g then 15g), in place, for the 671 maps of `utcc-stage/redump_maps.txt`
+  (168 with a TextureCube package, 625 with static-permutation instances). PID `utcc-stage/redump.pid`, log
+  `utcc-stage/redump.log`, stop `touch utcc-stage/REDUMP_STOP`, restart = same command (resumable). A map is finished
+  when `extract/<Map>/REDUMP_V2` exists (written only after the new export is LOSSLESS at the running commit); until
+  then it has no record, so nothing is published twice. `REDUMP_FAILED` marks a map to look at (delete it to retry).
+  The re-export also fixes the gametype of maps whose manifest lists several (6825c32: one gametype from the name
+  prefix, else the first listed; before, the dir was the joined string, e.g. `ELITDMDM`). **The 426 maps that are not
+  re-dumped still carry the joined gametype in `map.json` where the manifest listed several: re-export those
+  (`mapsrc_batch.py extract mapsrc-out --only <names> ...`, no `--skip-done`) and rewrite their records before draining.**
+  **Already-built FR maps (no records, separate dir):** `tools/utcc/fr_redump.sh` writes
+  `utcc-stage/fr-redump/{extract,mapsrc-out}` and `fr_redump.tsv` (map, lossless, new and build-host bundle sha256,
+  cubemaps added, instances with static parameters) from the paks in node1 `/mnt/nvme/ut4/archive/ut4-archive/
+  blitz-maps/paks` (md5 checked against node2's first dump). FR-Canyon_MMT and FR-Flux_UT4 done, LOSSLESS: sky cubemaps
+  present (`MorbiasRenderTargetCube_Tex`, `OceanicRenderTargetCube_Tex2`: 256x256 x6 PF_FloatRGBA, raw 3,145,728 bytes,
+  non-blank; PNG 256x1536). The other 88 start by themselves when the UTCC re-dump exits (PID `fr-redump/pid`, stop
+  `touch utcc-stage/fr-redump/STOP`). **Adopting one on a build host:** in `mapsrc-out/<Map>/` the changed files are
+  `mapsrc/materials/<instance>.json` (one added key), `mapsrc/assets.json`, `mapsrc/provenance.json`, and, when a
+  cubemap was added, `mapsrc/bundle.json` + the tarball + `bundle/cubemaps/`; `map.json`, `external.json`, `index.json`,
+  `landscape.json` and `bundle/level/` are unchanged, so copying the whole `<Map>/` dir over is safe for a build that
+  reads only those.
+  Affected FR maps, cubemap (23): FR-8-Ball-v02 FR-AlphainSpain FR-Aquarium FR-Canyon_MMT FR-CaveAssault FR-City FR-
+  Flux_UT4 FR-HornWood04 FR-HornWood05 FR-LostMemories FR-Mars FR-Meltup FR-MoonPatrol FR-Nova_CUP FR-Nova_WIP2 FR-
+  Oudegracht FR-Platforms FR-Scrapyard FR-Serenity_UT4 FR-Thatcher_003 FR-TheObservatory FR-U-Party FR-Villa.
+  Static-permutation instances only (67): FR-Aycombohon FR-Basilica-v2 FR-Blackstone-UC FR-Blackstone-stock FR-
+  BrokenStreet FR-CWLv9d FR-CYA FR-CanyonWIP4 FR-CelticCavesV14 FR-Ceres FR-Chill_V2 FR-ChocolateFactory FR-
+  ChurchAttackA3 FR-Cliffhanger FR-Crescendo FR-Diesel FR-District-CUP FR-District-v5 FR-DormantCoast FR-Downtown-v01
+  FR-Downtown-v02 FR-Emberstorm FR-FFwip7 FR-Forever-Beta003 FR-Fortress-V5 FR-Foundry-WIP6 FR-FudgeFactory FR-
+  Gardens01 FR-Gardens02 FR-Gardens03 FR-HighRoad-UC FR-Hill FR-Honeycomb FR-Horus_WIP03 FR-Invictus-Beta009W FR-
+  Kargo-V2 FR-Kingscoast01 FR-Library FR-Lifted01 FR-Loh-IV FR-LostTree_Test FR-Lucalis FR-MeltDown2025a FR-
+  MeltDown_wip2 FR-MeltDownpdv2019mai24 FR-MeltNite FR-MiddlePoint FR-Morbias_Gothic FR-Morphine-Beta006 FR-
+  NecrisLohBeta FR-Nemphis-V5 FR-Nexus_WIP1 FR-Ozone FR-Pits FR-Poundhouse01 FR-Process FR-Quarry FR-RAILROADS FR-
+  RicSim_Bathroom-v01 FR-RiverCity FR-Rooftops FR-Ruination-Beta002 FR-Spacecadet_01 FR-Sprint FR-SteakIsland FR-
+  Theatre FR-citadel.
+  **Open items handed over (coordinator's publishing plan, none started):** (1) mapsrc text is 6.1 GB working tree for
+  the 1,092 exported maps (sample of 30: packed git = 10% of the working tree): it goes to per-gametype repos, not
+  ut4-map-sources; by name family: ctf 273 maps 2.28 GB, dm 708 maps 3.36 GB, other 107 maps 0.47 GB. (2) files over
+  50 MB stored as deterministic `map.json.gz`, read transparently by `mapsrc.py` (CTF-SANCTUM map.json gzips 226 -> 42
+  MB, CTF-Terra-v1 103 -> 8 MB); then the 3 held maps can leave pending. (3) the 10 same-name pairs: name both
+  `<Map>__utcc<id>` (valid lower-case OCI tag) and dump the skipped member; same for unclean names. (4) a sibling
+  `publish_utcc.sh` keyed on `record_type == "mapsrc-only"` (gametype -> repo table, index entry in ut4-map-sources),
+  dry-run only. (5) CTF-Hex-V6-3 parser OOM. (6) 32 exports have the placeholder author "—".
   UTCC-STATE-END
 - **Blueprint actors of map-local classes / actors attached to the Landscape (worktree `bpactors`; state 03:55Z
   2026-12-25; NOTHING INSTALLED; a successor takes installs and the rebuild list from this entry).**
