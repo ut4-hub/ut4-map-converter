@@ -493,8 +493,14 @@ BrokenStreet, Face2 CTF decision).
   for /Game/RestrictedAssets/... and /Game/StarterContent/...): 119 of 1,110 extracts. If their content differs, one is lost;
   the LOSSLESS audit compares objects, not these files. Meshes and textures not looked at.
 - The renamed copies on node1 are in `mapport/mapsrc-renamed/`, NOT in `mapsrc-out` (the record writer scans that folder).
-- **Stair-rule losses in PUBLISHED maps**: Lucalis 6, CastleTest03 377, Aquarium 24, Blackstone-UC 18, CanyonWIP4 17, Grim 8,
-  Crescendo 5, Ceres 2; MiddlePoint (7 boxes) and Ruination-Beta002 (1 box) not counted yet. Drops: `floor3/drops5.log`.
+- **STAIR GATE** (`ready_record.py`, 0d2457b): a pak from the old stair rule (`<Map>_bsptex.txt` has boxes and no `drop=False`, or
+  is newer than the pak) is never ready, not even with --from-checker/--release, without a line in `batch59/stair_ok.tsv`:
+  map, sha256 of the tested linux pak (or `*` = 0 triangles lost), evidence. A new convert passes by itself.
+- **Stair-rule losses in PUBLISHED maps, by lost floor AREA** (million sq uu; judge by area, not triangles): MiddlePoint 23.1
+  (pulled), CastleTest03 6.7 (pulled: 10 of 14 drops fatal), Blackstone-UC 1.5, CanyonWIP4 0.52, Lucalis 0.41 (pulled), Grim 0.20
+  (drops OK), Crescendo 0.06, Aquarium 0.06 (floor holds, door walk open), Ceres 0.02. Zero: Ruination-Beta002, Megapheus-v01,
+  CWLv9d, Invictus. Drops: `verify59-n3/floor3/drops5.log`, `digest_c5d-*.txt`. Not published: Gardens01-03 24+, HornWood04/05
+  17-19, LavaGiant (2,969 triangles, area not measured).
 
 ## State at 2026-12-24 19:40Z (read this first)
 
