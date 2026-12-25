@@ -682,7 +682,14 @@ def main():
         m("unresolved classes (not in the 5.8 tree; left to bp-static/known-gap): %s" % unresolved)
     m("t3d stats=%s hull_faces=%s" % (stats, HULL_STATS))
     if blocks:
-        t3d_text, moved = ue.fix_t3d_classes("Begin Map\n   Begin Level\n" + "\n".join(blocks) + "\n   End Level\nBegin Surface\nEnd Surface\nEnd Map\n")
+        # "Begin Map" needs a name of its own.  Without one the level factory (ULevelFactory::FactoryCreateText)
+        # takes the first "Name=" in the text - the first ACTOR's - as the map name, renames the map package to it
+        # and skips 5 + len(name) characters after "Begin Map": with an actor name of 18 characters or more that
+        # cuts into the first "Begin Actor" line and the first actor of the import is silently dropped
+        # (FR-CaveAssault: its sun DirectionalLight_0; 30 of 45 node3 maps and 13 of 21 node2 maps lost one actor).
+        # The name is a fixed one, not the package's own: the package is renamed for the length of the import as
+        # it always was, and the save below renames it back (the save-as path every map was built through).
+        t3d_text, moved = ue.fix_t3d_classes("Begin Map Name=MapportFaithfulT3D\n   Begin Level\n" + "\n".join(blocks) + "\n   End Level\nBegin Surface\nEnd Surface\nEnd Map\n")
         if moved:
             m("class paths remapped for this engine: %s" % moved)
         with open(T3D_OUT, "w") as f:
@@ -695,12 +702,33 @@ def main():
         world = ue.load_map(PKG)
         acts, by_label, by_cls = live_index()
         m("imported: actors %d -> %d (save=%s)" % (n0, len(acts), ok))
+        # save=False here does not mean the map was not saved: on a map that already has built lighting the .umap
+        # is written and the <Map>_BuiltData package then refuses to save (its registry has lost RF_Standalone:
+        # "saving the package would cause data loss"); the old BuiltData stays on disk until the next bake.
+        import_saved = bool(ok)
 
     # ---------------- phase 2: PATCH every matched actor by reflection ----------------
     live_of = match_all(by_label, by_cls)      # cooked actor index -> live actor
     name_to_ai = {}
     for ai in ck.actors:
         name_to_ai.setdefault(ck.ex[ai]["Name"], ai)
+
+    # guard: every actor written into the T3D must be in the map after the import (as its own class)
+    if blocks:
+        lost = []
+        for ai in ck.actors:
+            nm = ck.ex[ai]["Name"]
+            if nm in spawned_names and name_to_ai.get(nm) == ai:
+                a = live_of.get(ai)
+                try:
+                    okc = a is not None and a.get_class().get_name() == ck.cls_name(ai)
+                except Exception:
+                    okc = False
+                if not okc:
+                    lost.append("%s %s" % (ck.cls_name(ai), nm))
+        m("T3D-IMPORT %s written=%d missing=%d save=%s%s" % (
+            "FAIL" if lost else "OK", len(spawned_names), len(lost), import_saved,
+            (": " + ", ".join(lost[:40])) if lost else ""))
 
     _names = {}
     def pyname(obj, key):
@@ -1092,6 +1120,37 @@ def main():
         m("restoration record: %d actors -> %s" % (len(rec["restored"]), jf))
     except Exception as ex:
         m("record err %r" % ex)
+    # guard: the source's actors against the built map.  true class = in the map as its own class; stand_in = in
+    # the map as another class (per-class reconstruction); by_rule = classes this leg never restores (NEVER, UT
+    # content classes, the level script); missing = no actor in the map.  FAIL when a missing actor had been
+    # written into this run's T3D (the import lost it), INFO when the leg could not write it at all.
+    try:
+        n_true = n_stand = n_rule = 0
+        missing, lost_t3d = [], 0
+        for ai in ck.actors:
+            cn = ck.cls_name(ai)
+            a = live_of.get(ai)
+            if a is not None:
+                try:
+                    same = a.get_class().get_name() == cn
+                except Exception:
+                    same = False
+                if same: n_true += 1
+                else: n_stand += 1
+                continue
+            base = cn[:-2] if cn.endswith("_C") else cn
+            if cn in NEVER or base in NEVER or ck.ex[ai].get("Type") == "LevelScriptActor" or \
+               (ck.ex[ai].get("ClassPath") or "").startswith("/UnrealTournament/Content/"):
+                n_rule += 1
+                continue
+            missing.append("%s %s" % (cn, ck.ex[ai]["Name"]))
+            if ck.ex[ai]["Name"] in spawned_names:
+                lost_t3d += 1
+        m("ACTOR-CHECK %s source=%d true_class=%d stand_in=%d by_rule=%d missing=%d lost_in_import=%d%s" % (
+            "FAIL" if lost_t3d else ("INFO" if missing else "OK"), len(ck.actors), n_true, n_stand, n_rule,
+            len(missing), lost_t3d, (": " + ", ".join(missing[:40])) if missing else ""))
+    except Exception as ex:
+        m("actor check err %r" % ex)
     m("summary spawned=%d patched=%d props_set=%d props_same=%d unresolved_classes=%d lights=%s" % (
         len(blocks), patched, pst["set"], pst["same"], len(unresolved), LIGHTS))
     m("done")
