@@ -702,7 +702,37 @@ there are alerts; the current alert lines),
   FR-andAction state now: pak 2d0c8b266dd8 in `recovered/`, ready record rewritten by finish_map2 with hold text
   "scoring experiment build (nav rebuilt last); not for publish", `claims/FR-andAction/hold` untouched, no check-queue
   entry; backups of the previous pak/record/status/umap/BuiltData in `takeover/scoring/backup/FR-andAction/`.
-  Open: save test result, rebake.sh fix (nav always after the last save), Chopse, BrokenStreet spawn, objective-leg proof, gate.
+  **Finding 5 (04:50Z; OBSERVED): not every map is affected; a read-only probe tells which.** `job_savetest.sh`: one
+  unchanged load+save of FR-andAction in the commandlet editor shrinks the .umap by 13 KB only (1,076,845 -> 1,063,727; map
+  restored) - a plain save does NOT drop the tiles, so a SPECIFIC later leg does (not identified). `nav_probe.py`
+  (read-only commandlet, ~1 min/map: every PlayerStart and Flag Run objective projected onto the saved map's nav mesh):
+  FR-andAction OLD map file (from the backup, swapped in and back) `NAV-CHECK FAIL on_nav=0/15`; nav-last file `OK 15/15`;
+  FR-BrokenStreet `OK 13/13` (client agrees: its blue bots path, 26 of 66 goals path-driven, pickups are POIs);
+  FR-Ashes01 `OK 22/23`. FR-Chopse in the client (`ch-car1`): Lost 136 of 138 goal samples, 0 path-driven, no pickup POI,
+  teams stay at their bases = the same nav defect. Census of every built map with a pak, both hosts, is running in my
+  slots: `work-mapport/takeover/scoring/navprobe.log` (node3 slot 2; node2 behind the worker job in its slot).
+  **Fix 1 (committed 652655c + 4ae640f, NOT installed; the rebuild-prep agent installs rebake.sh as one piece):**
+  `rebake.sh` - the nav build ALWAYS runs when the run saved the map (lights/volumes/prep/bake), whatever the step list or
+  MAPPORT_REBAKE_NAV say; before closure/cook `nav_probe.py` runs and its line goes into the rebake status
+  (`NAV-CHECK OK on_nav=a/b` / `NAV-CHECK FAIL (navigation tiles missing from the saved map: bots cannot path) ...`, caught
+  by the `-CHECK FAIL` hold pattern); a FAIL in a run that built no nav triggers one nav build and a second probe.
+  Install set: `nav_probe.py rebake.sh`. Proof queued on node2: `takeover/scoring/job_rebake_proof.sh FR-Chopse
+  closure,cook,pak` (my rebake.sh copy, step list WITHOUT nav, NAV=0; expect FAIL -> build -> OK, then captures).
+  Repair of an already built map (no re-convert, no bake): node3 `FINISH_NAV=1 FINISH_ID=<3|4> bash
+  work-mapport/oracle/cal/finish_map2.sh <Map> nav,closure,cook,pak`; node2 `FINISH_NAV=1 bash
+  ut4-map-converter/tools/batch59/finish_map_remote.sh <Map> nav,closure,cook,pak` (backups first).
+  **FR-BrokenStreet cause (OBSERVED, `bs-car1` 04:40Z, no overlap): no floor collision under the 5 red starts.** Red pawns
+  appear at z -410 (start lifted to -413), are sampled falling at -435 / -482 in WaitForLanding, and are replaced by new pawns
+  every sample (KillZ -550, `getall UTWorldSettings KillZ`); blue plays normally; the flag is never picked up. The floor
+  there is 3 actors of the engine mesh `/Engine/MapTemplates/SM_Template_Map_Floor` (Floor30 at (2193,-571,-514), scale
+  2.25x1.5x1.75), which the converter RECOVERED to `/Game/MapTemplates/SM_Template_Map_Floor` (`_recovered.txt`: "mesh OK
+  ... verts=90 tris=96") - without collision: the build's own `FR-BrokenStreet_fcoll.txt` has "MISS UTTeamPlayerStart
+  (1289|1400|2675|2703|3056, -1110, -430) -> NO FLOOR within 250 below" and "RAYCAST floor coverage: hits=6 misses=5 of 11",
+  and nothing holds a map on those lines. KillZ (-550 = lowest start - 120) is NOT the cause: the floor top is at -505, a
+  standing pawn's centre at -410. The earlier start lift changed nothing here (floor "(nav)" -505 came from the nav mesh,
+  which exists; the collision does not). Fix belongs to the collision legs: a recovered mesh without collision under a
+  PlayerStart must get one (and "NO FLOOR under a PlayerStart" should be a `-CHECK FAIL`). Not done by me.
+  Open: census result, rebake proof on Chopse, objective-leg editor proof, gate for CTF/DM, BrokenStreet collision fix (collision agent).
 - **auto_killz raised KillZ into liquid volumes (03:10Z 2026-12-25; fix committed cbc2d7a, NOT installed; goes in with the merged
   rebuild).** Worktree `killz`. **Old rule** (`auto_killz.py`, convert leg 11.95, since 5c1326f): KillZ = lowest live actor
   whose class name contains PlayerStart/Pickup/Weapon/Ammo/Health/Armor/Powerup/FlagBase/FlagSpawner, minus 120
