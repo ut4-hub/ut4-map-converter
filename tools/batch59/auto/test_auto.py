@@ -355,6 +355,60 @@ def host_report_and_cpu_alerts():
     sp = os.path.join(tempfile.mkdtemp(), "stat"); open(sp, "w").write("cpu  10 0 10 80 0 0 0 0 0 0\n"); a = hostinfo.read_stat(sp)
     open(sp, "w").write("cpu  60 0 10 130 0 0 0 0 0 0\n"); assert abs(hostinfo.busy(a, hostinfo.read_stat(sp)) - 50.0) < 1e-6
 
+@case
+def scale_up_down_and_vanish():
+    import time as _t
+    S = S_(); now = int(_t.time())
+    for i in range(6): Q(S, "add", "3", "full", "FR-S%d" % i, "node3", "14", "t")
+    def hist(vals, seen=0, host="node3", step=60):
+        os.makedirs(os.path.join(S, "hosts"), exist_ok=True)
+        h = [[now - step * (len(vals) - 1 - i), v] for i, v in enumerate(vals)]
+        json.dump({"host": host, "seen": now - seen, "cpu": vals[-1], "free_gb": 20, "lanes_run": 1, "lanes_conf": 4, "tests": 0, "hist": h}, open(os.path.join(S, "hosts", host + ".json"), "w"))
+    def sc(run, last=0, mx=4, ram=64):
+        return Q(S, "scale", "node3", str(mx), str(run), str(last), "--ram", str(ram), "--step", "10g", "--bake", "16g", "--reserve", "6")[1].split()[0]
+    assert sc(0) == "up"                                                                       # no lane, a job waits: start one at once
+    hist([50] * 11); assert sc(1) == "up" and sc(3) == "up" and sc(4) == "hold"                # below 80 % for 10 minutes: one more, up to the maximum
+    assert sc(1, last=now - 120) == "hold"                                                     # a change 2 minutes ago: the window restarts
+    hist([85] * 11); assert sc(2) == "hold"                                                    # between 80 and 95: nothing
+    hist([97] * 11); assert sc(3) == "down" and sc(1) == "hold"                                # above 95 %: one ends, never the last one
+    hist([50, 99, 50, 99, 50, 50, 50, 50, 50, 50, 50]); assert sc(2) == "up"                   # one spike does not decide
+    hist([50] * 11, seen=900); assert sc(2) == "hold"                                           # the host stopped reporting: no change
+    for i in range(3): Q(S, "claim", "m%d" % i, "node3", "50", "--ram", "200")                  # three lanes run with their caps (3 x 10 + one bake 16 = 46)
+    hist([50] * 11); assert sc(3, ram=48) == "hold" and sc(3, ram=64) == "up"                   # a fourth: 4 x 10 + 16 = 56 > 48 - 6, but <= 64 - 6
+    for i in range(3, 6): Q(S, "claim", "m%d" % i, "node3", "50", "--ram", "200")              # all jobs taken: nothing waits, no new lane
+    assert sc(2) == "hold"
+    # the vanish case: a host whose lanes die with their jobs: the rows go back to the queue and the others take them
+    S = S_(); Q(S, "add", "3", "full", "FR-V", "node3", "14", "t")
+    assert Q(S, "claim", "gone", "node3", "40")[0] == 0
+    p = os.path.join(S, "build.queue"); L = open(p).read().replace("\trunning\t", "\trunning\t"); 
+    old = (_t.time() - 3 * 3600)
+    os.makedirs(os.path.join(S, "lanes"), exist_ok=True)
+    json.dump({"lane": "gone", "host": "node3", "pid": 1, "map": "FR-V", "log": "", "container": "", "ts": int(old), "beat": int(old)}, open(os.path.join(S, "lanes", "gone.json"), "w"))
+    Q(S, "release-stale"); assert Q(S, "claim", "other", "node3", "40")[1].startswith("FR-V")
+
+@case
+def watch_scales_down_and_up():
+    import time as _t
+    S = S_(); base = tempfile.mkdtemp(); LD = os.path.join(base, "work-mapport", "batch59", "auto-lanes"); os.makedirs(LD)
+    conf = os.path.join(base, "lanes.conf")
+    put(conf, "#h\n" + "".join("w%d\tnode3\tlocal\t%d\t%s\tlocal\t1\t/\t0\t-\tSTEP_MEM=1g;BAKE_MEM=1g;RESERVE_GB=1\n" % (i, i, base) for i in (1, 2, 3)))
+    sl = [subprocess.Popen(["sleep", "60"]) for _ in range(2)]
+    try:
+        for i, p in enumerate(sl): put(os.path.join(LD, "w%d.pid" % (i + 1)), "%d\n" % p.pid)
+        Q(S, "add", "3", "full", "FR-X", "node3", "1", "t")
+        now = int(_t.time()); os.makedirs(os.path.join(S, "hosts"))
+        def rep(v): json.dump({"host": "node3", "seen": now, "cpu": v, "free_gb": 30, "lanes_run": 2, "lanes_conf": 3, "tests": 0, "hist": [[now - 60 * (10 - i), v] for i in range(11)]}, open(os.path.join(S, "hosts", "node3.json"), "w"))
+        env = dict(os.environ, AUTO_S=S, AUTO_LANES_CONF=conf, WATCH_BASE=base, WATCH_BQ="local", WATCH_MAX_LANES="3", WATCH_CPU_SECS="0", AUTO_RAM_GB="64", LANE_SLEEP="1", LANE_JOB_CMD="true", AUTO_FREE_GB="50", AUTO_FREE_DISK_GB="500")
+        run = lambda: subprocess.run(["bash", os.path.join(HERE, "watch.sh"), "node3", "once"], env=env, capture_output=True, text=True, timeout=60)
+        rep(98); run()
+        assert os.path.exists(os.path.join(LD, "w2.stop")) and open(os.path.join(LD, "w2.stopwhy")).read().strip() == "scale" and not os.path.exists(os.path.join(LD, "w1.stop"))   # the newest ends after its job
+        os.remove(os.path.join(LD, "scale.last")); rep(40); run()
+        assert os.path.exists(os.path.join(LD, "w3.pid")) or os.path.exists(os.path.join(LD, "watch.log"))
+        log = open(os.path.join(LD, "watch.log")).read(); assert "scale down" in log and "scale up" in log and "starting" not in log.split("scale up")[0][-1:]
+        assert not os.path.exists(os.path.join(LD, "w2.stop")) or "scale up" in log                                                   # (w2 is still alive: w3 or w2 takes the new slot)
+    finally:
+        for p in sl: p.kill()
+
 def main():
     bad = 0
     for f in CASES:

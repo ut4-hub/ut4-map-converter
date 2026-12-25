@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # watch.sh <host name> [once]     one per host, single instance by lock.  Every minute:
 #   - mounts: while the host's mapport_mounts.sh fails (after a reboot) no lane is started; the check repeats every minute
-#   - lanes of this host (lanes.conf): a lane that is not running and was not stopped is restarted when the queue has a job this host can take
+#   - lanes of this host (lanes.conf): the first starts when the queue has a job this host can take; more up to hosts.conf max by measurement (10 min < 80 % busy, memory rule), one ends after its job above 95 %
 #   - stale claims: bq.py release-stale (heartbeats + container + log times; a live build is never touched, only the queue row is released)
 #   - node3 (WATCH_SYNC=1): keeps sync_tests.py (push to / pull from the test runner) running;  WATCH_STATUS=1: status.py every 10 minutes
 #   - every host: status.py --check, a stale STATUS.md becomes S/alerts/status-stale
@@ -29,17 +29,39 @@ bq() {
   ssh -o BatchMode=yes -o ConnectTimeout=20 "$BQ" "python3 $(printf '%q' "$BQ_REMOTE") --state $(printf '%q' "$S")$a"
 }
 alive() { local p; p=$(cat "$1" 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
+running_n() { local n=0 lane h; while IFS=$'\t' read -r lane h _; do [ "$h" = "$HOSTN" ] && alive "$LD/$lane.pid" && n=$((n+1)); done < <(grep -v '^#' "$CONF"); echo $n; }
+# lanes of this host: the first one starts whenever a job waits; more lanes (up to hosts.conf max) only by measurement (bq.py scale: 10 minutes below 80 % busy,
+# memory rule holds); above 95 % busy for 10 minutes the newest lane gets the stop file and ends after its job (a scale-down stop is cleared again by a later
+# scale-up; a guard or hand stop stays).  A lane that died and is not stopped is restarted as before while it is the first one.  Nothing is killed.
+MAXL="${WATCH_MAX_LANES:-$(grep -v '^#' "${AUTO_HOSTS_CONF:-$HERE/hosts.conf}" 2>/dev/null | awk -F'\t' -v h="$HOSTN" '$1==h{print $2; exit}')}"; MAXL="${MAXL:-1}"
+scale_lanes() {
+  local run lane h last first="" newest="" x dec act why
+  run=$(running_n); last=$(cat "$LD/scale.last" 2>/dev/null || echo 0)
+  local extra; extra=$(grep -v '^#' "$CONF" | awk -F'\t' -v h="$HOSTN" '$2==h{print $11; exit}' | tr ';' '\n')
+  local step bake res ram; step=$(echo "$extra" | sed -n 's/^STEP_MEM=//p'); bake=$(echo "$extra" | sed -n 's/^BAKE_MEM=//p'); res=$(echo "$extra" | sed -n 's/^RESERVE_GB=//p')
+  ram=$(awk '/MemTotal/{print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 0)
+  dec=$(bq scale "$HOSTN" "$MAXL" "$run" "$last" --ram "${AUTO_RAM_GB:-$ram}" --step "${step:-10g}" --bake "${bake:-16g}" --reserve "${res:-6}" 2>/dev/null) || return 0
+  act="${dec%% *}"; why="${dec#* }"
+  case "$act" in
+    up)
+      while IFS=$'\t' read -r lane h _; do
+        [ "$h" = "$HOSTN" ] || continue; alive "$LD/$lane.pid" && continue
+        if [ -f "$LD/$lane.stop" ]; then [ "$(cat "$LD/$lane.stopwhy" 2>/dev/null)" = scale ] || continue; rm -f "$LD/$lane.stop" "$LD/$lane.stopwhy"; fi
+        first="$lane"; break
+      done < <(grep -v '^#' "$CONF")
+      [ -n "$first" ] || return 0
+      say "scale up ($why): starting $first"; date +%s > "$LD/scale.last"; AUTO_S="$S" bash "$HERE/lane.sh" "$first" start >> "$LOG" 2>&1 8>&-;;
+    down)
+      while IFS=$'\t' read -r lane h _; do [ "$h" = "$HOSTN" ] && alive "$LD/$lane.pid" && [ ! -f "$LD/$lane.stop" ] && newest="$lane"; done < <(grep -v '^#' "$CONF")
+      [ -n "$newest" ] || return 0
+      say "scale down ($why): $newest ends after its job"; date +%s > "$LD/scale.last"; echo scale > "$LD/$newest.stopwhy"; touch "$LD/$newest.stop";;
+  esac
+}
 last_status=0
 while :; do
   mounts_ok=1
   if [ -x "$BASE/mapport_mounts.sh" ] && ! ( cd "$BASE"; . ./mapport_host.env 2>/dev/null; ./mapport_mounts.sh ) >> "$LOG" 2>&1; then mounts_ok=0; say "mounts not ready: no lane is started"; fi
-  if [ $mounts_ok = 1 ]; then
-    while IFS=$'\t' read -r lane h _; do
-      [ "$h" = "$HOSTN" ] || continue
-      if alive "$LD/$lane.pid" || [ -f "$LD/$lane.stop" ]; then continue; fi
-      if bq wants "$HOSTN" >/dev/null 2>&1; then say "lane $lane is not running and a job waits: starting it"; AUTO_S="$S" bash "$HERE/lane.sh" "$lane" start >> "$LOG" 2>&1 8>&-; fi
-    done < <(grep -v '^#' "$CONF")
-  fi
+  [ $mounts_ok = 1 ] && scale_lanes
   # a rootless host (nixtop) runs a second builder only while its health guard has not tripped and RAM is not short: a trip, or less than the host's
   # reserve available, puts every lane but the first on its stop file (it ends AFTER its job: nothing is killed) and raises an alert
   rl=$(grep -v '^#' "$CONF" | awk -F'\t' -v h="$HOSTN" '$2==h && $3=="rootless"{print $1}')
@@ -47,7 +69,7 @@ while :; do
     avail=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 99); res=$(grep -v '^#' "$CONF" | awk -F'\t' -v h="$HOSTN" '$2==h{print $11; exit}' | tr ';' '\n' | sed -n 's/^RESERVE_GB=//p')
     why=""; [ -e "$BASE/GUARD_TRIPPED" ] && why="the health guard tripped"; [ -z "$why" ] && [ "${avail:-99}" -lt "${res:-4}" ] && why="only ${avail} GB RAM available (reserve ${res:-4})"
     if [ -n "$why" ]; then
-      for l in $(echo "$rl" | tail -n +2); do [ -f "$LD/$l.stop" ] || { touch "$LD/$l.stop"; say "$HOSTN back to one builder ($why): $l ends after its job"; }; done
+      for l in $(echo "$rl" | tail -n +2); do [ -f "$LD/$l.stop" ] || { echo guard > "$LD/$l.stopwhy"; touch "$LD/$l.stop"; say "$HOSTN back to one builder ($why): $l ends after its job"; }; done
       bq alert "$HOSTN-one-builder" "$HOSTN back to one builder: $why (start the second lane again with lane.sh <lane> start once it is clear)" >/dev/null 2>&1
     elif ! ls $(for l in $(echo "$rl" | tail -n +2); do echo "$LD/$l.stop"; done) >/dev/null 2>&1; then bq alert-clear "$HOSTN-one-builder" >/dev/null 2>&1; fi
   fi

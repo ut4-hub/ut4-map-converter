@@ -492,6 +492,55 @@ def c_rm(S, args, out):
     return 0
 
 
+def c_scale(S, args, out):
+    """scale HOST MAX RUNNING LAST_ACTION_EPOCH [--ram GB --step GB --bake GB --reserve GB] -> `up|down|hold <why>`
+    up: a job waits for the host, RUNNING < MAX, the host was below 80 % busy for 10 minutes (samples since the last scale action only) and one more lane fits the memory rule
+    (non-bake caps + one bake cap <= RAM - reserve; running lanes counted by their claimed caps, the new one by the lane caps).  RUNNING == 0 and a job waits: up.
+    down: more than one lane runs and the host was above 95 % busy for 10 minutes (same window): the caller lets the newest lane end after its job."""
+    ram = gb(opt(args, "--ram", ""), 0.0)
+    lstep = gb(opt(args, "--step", ""), 10.0)
+    lbake = gb(opt(args, "--bake", ""), 16.0)
+    reserve = gb(opt(args, "--reserve", ""), 6.0)
+    up_below = num(opt(args, "--up-below", "80"), 80)
+    down_above = num(opt(args, "--down-above", "95"), 95)
+    if len(args) != 4:
+        out("usage: scale HOST MAX RUNNING LAST_ACTION [--ram ..]")
+        return 2
+    host, mx, run, last = args[0], int(num(args[1], 1)), int(num(args[2], 0)), int(num(args[3], 0))
+    rows = load(S)
+    waits = bool(candidates(rows, host))
+    if run == 0:
+        out("up no lane runs" if waits else "hold nothing waits")
+        return 0
+    try:
+        d = json.load(open(os.path.join(S, "hosts", host + ".json")))
+    except Exception:
+        out("hold no cpu report of the host")
+        return 0
+    now = int(time.time())
+    t0 = max(now - 600, last)
+    w = [x for x in d.get("hist", []) if x[0] >= t0]
+    if now - d.get("seen", 0) > 300:
+        out("hold the cpu report is %d s old" % (now - d.get("seen", 0)))
+    elif len(w) < 3 or max(x[0] for x in w) - min(x[0] for x in w) < 540:
+        out("hold fewer than 10 minutes of samples since the last change")
+    else:
+        m = sum(x[1] for x in w) / len(w)
+        if run > 1 and m > down_above:
+            out("down host %.0f %% busy for 10 minutes (> %g)" % (m, down_above))
+        elif not waits:
+            out("hold nothing waits")
+        elif run >= mx:
+            out("hold %d of %d lanes run" % (run, mx))
+        elif m >= up_below:
+            out("hold host %.0f %% busy (>= %g)" % (m, up_below))
+        elif ram and not budget_ok(rows, host, lstep, lbake, ram, reserve)[0]:
+            out("hold one more lane does not fit the memory rule (ram %g, reserve %g)" % (ram, reserve))
+        else:
+            out("up host %.0f %% busy for 10 minutes (< %g), %d of %d lanes, memory fits" % (m, up_below, run, mx))
+    return 0
+
+
 def c_wants(S, args, out):
     return 0 if candidates(load(S), args[0]) else 1
 
@@ -509,7 +558,7 @@ def c_list(S, args, out):
 
 
 COMMANDS = {"add": c_add, "claim": c_claim, "done": c_done, "requeue-class": c_requeue, "release-stale": c_release, "heartbeat": c_heartbeat,
-            "lane-end": c_lane_end, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
+            "lane-end": c_lane_end, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
 
 
 def main(argv):
