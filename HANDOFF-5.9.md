@@ -444,6 +444,16 @@ BrokenStreet, Face2 CTF decision).
   their own locked BP_TeamDoor, which opens on the flag pickup; the flag is inside their room. Likely the bot code: weapon first
   (`UTAsymCTFSquadAI::CheckSquadObjectives`), and `UTReachSpec_Team` ignores `bIsLocked`. Observed: positions, door states, goals.
   Inferred: the code path, and that a human is not stuck (no team-0 pawn probe yet).
+- **Orders of the main session, 17:25Z:** (1) FR-Heist+ (hold): one in-game download through the hub/redirect path with "+" in the name
+  before it goes ready; GitHub asset names are fine. (2) Names: CTF-Utulek, DM-MorpheusPhoenix_UT4_vI; the 10 pairs: same map in two
+  revisions = only the newer, plain name, older stays source; different maps = both, the other as `<Map>-utcc<id>`; in-game name = published
+  name; table to main BEFORE the first is published (worker: branch agent/mapnames). Replace the 11 list lines with the final names then,
+  and start the stager (stopped since 05:50Z) before the CTF phase. (3) Stock FR-Heist: nothing built from the overwritten files
+  (06:04Z-16:33Z). (4) Megapheus: attacker-pawn test; fail = hold + tell main; team doors vs stock nav (branch agent/doornav).
+  (5) nixtop: `state/nxchain2.sh` (log `batch59/nxchain.out`) rebuilds Ruination-Beta002, Sprint, Theatre, Meltup after the current map and
+  restarts worker 77. (6) MeltDownpdv: release its hold when its check PASSES (17:24Z: WARN, overview camera only). (7) Aycombohon = first
+  full build with the Blueprint step; no wide rebuild before it.
+- node2: no extra builds or matches (load; the Face2 worker needs its GPU). Do not rebuild over node3's UnrealTournament.debug.
 - **Stair-rule losses, exact** (`floor3/sr`, node2 `floor3/srx`, triangles): CastleTest03 377, Gardens03 590, Gardens01 544, HornWood05 226,
   Ashes01 133, Aquarium 24, Grim 8, Lucalis 6. Client drops: Grim solid at all four spots (one 100 uu lower on the rock mesh).
   Never teleport the probe pawn into a closed team door or an enemy team-safe volume: it dies there, which says nothing about the floor.
