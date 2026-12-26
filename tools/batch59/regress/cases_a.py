@@ -2473,7 +2473,7 @@ def physvols_not_imported_twice_megapheus():
 def collision_qa_node_list_length_is_settable():
     """FR-TheObservatory 2026-12-26: 129 nodes without floor, the status printed only the first 40.  MAPPORT_QA_LISTMAX (default 40) sets how many NODE-FAIL / NODE-HAZARD / NODE-NOSOURCE lines are printed"""
     c = read("collision_qa.py")
-    assert 'MAPPORT_QA_LISTMAX", "40"' in c and c.count("[:LISTMAX]") == 4 and "node_fail[:40]" not in c
+    assert 'MAPPORT_QA_LISTMAX", "40"' in c and c.count("[:LISTMAX]") == 5 and "node_fail[:40]" not in c
 
 
 def check_loop_skips_noclient_maps_and_waits_for_memory():

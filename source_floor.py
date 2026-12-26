@@ -9,6 +9,8 @@ Used by collision_qa.py so FLOORNODE-CHECK tells three cases apart:
             qa_findings prints FLOORNODE-NOSOURCE-CHECK FAIL ... needs a look (reaches buildwarn).
   placeholder  the node's z is a constant the author's reach specs use where they have no z (95 nodes at z=5325 in FR-TheObservatory,
             2000..5850 below the terrain): same z to the unit, >= 20 points and >= 5 percent of all, most of them > 300 from the terrain.
+  solid     the node lies inside the author's own BSP solid (bsp_region.py: tree walk, a point in rock; FR-Process n228 at z 4924 between a
+            down face at 3162 and an up face at 5819): no floor can exist there, nothing was lost.  Counted apart (nodes_solid).
   air       only landscape under the node, and the terrain lies more than REACH below it (mid-air jump point).
             Both are counted and named in the log line, never silently OK and never a missing-floor FAIL.
   floor     anything else, including everything that cannot be determined: the node keeps failing FLOORNODE-CHECK.
@@ -166,11 +168,12 @@ def find_placeholders(points, terrain, polys=None):
         if tot and far > PH_FAR_SHARE * tot: out[zr] = len(ps)
     return out
 
-def classify(x, y, z, polys, landscape, meshes, hazards, terrain=None, placeholders=()):
+def classify(x, y, z, polys, landscape, meshes, hazards, terrain=None, placeholders=(), solid=None):
     """-> 'hazard' | 'placeholder' | 'floor' | 'air' | 'nosource'.  placeholder: z is a constant the author's data uses for "no z"
     (find_placeholders).  air: only a landscape under the node, and it lies more than REACH below it (a jump's mid-air point)."""
     if in_hazard(x, y, z, hazards): return "hazard"
     if round(z) in placeholders: return "placeholder"
+    if solid is not None and solid(x, y, z): return "solid"      # inside the author's own BSP rock (FR-Process n228): neither a missing floor nor a part we lost
     if landscape is None: return "floor"                    # landscape could not be read: undetermined
     for p, nrm in polys:
         if z - REACH <= plane_z(p, nrm, x, y) <= z + UP and _pt_in_poly(x, y, p): return "floor"
@@ -190,10 +193,10 @@ def classify(x, y, z, polys, landscape, meshes, hazards, terrain=None, placehold
             if abs(d[0] - x) <= UNKNOWN_R and abs(d[1] - y) <= UNKNOWN_R and z + UNKNOWN_DZ[0] <= d[2] <= z + UNKNOWN_DZ[1]: return "floor"
     return "air" if air else "nosource"
 
-def classify_nodes(nodes, dump, bounds=None, terrain=None, all_points=None):
-    """nodes [(name,x,y,z)] -> {name: 'hazard'|'placeholder'|'air'|'nosource'|'floor'}.  bounds: see mesh_items (None = no real
+def classify_nodes(nodes, dump, bounds=None, terrain=None, all_points=None, solid=None):
+    """nodes [(name,x,y,z)] -> {name: 'hazard'|'placeholder'|'solid'|'air'|'nosource'|'floor'}.  bounds: see mesh_items (None = no real
     bounds known).  terrain: load_terrain() (None = a landscape quad is a floor whatever its z, the old rule).  all_points: every
     reach point of the map (the share of a z is judged against them; default: nodes)."""
     polys, land, meshes, haz = up_polys(dump), landscape_quads(dump), mesh_items(dump, bounds), hazard_boxes(dump)
     ph = find_placeholders(all_points if all_points is not None else nodes, terrain, polys)
-    return {n: classify(x, y, z, polys, land, meshes, haz, terrain, ph) for n, x, y, z in nodes}
+    return {n: classify(x, y, z, polys, land, meshes, haz, terrain, ph, solid) for n, x, y, z in nodes}
