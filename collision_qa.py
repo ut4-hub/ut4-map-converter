@@ -497,7 +497,11 @@ def run_probes():
             try:
                 import bsp_region
                 _bt = bsp_region._tree(dump)
-                _solid = (lambda _x, _y, _z: bsp_region.walk(_bt, _x, _y, _z) == "solid") if _bt is not None else None
+                _boxes = [d for k_, d in source_floor.mesh_items(dump, _bnd) if k_ == "box"]
+                _anyw = any(k_ == "everywhere" for k_, d in source_floor.mesh_items(dump, _bnd))
+                # a point inside the bounds of an author static mesh is decided by that mesh, not by the BSP: never 'solid' (FR-Coastal rocks inside a BSP pocket)
+                _solid = (lambda _x, _y, _z: not _anyw and bsp_region.walk(_bt, _x, _y, _z) == "solid" and not any(
+                    lo[0] <= _x <= hi[0] and lo[1] <= _y <= hi[1] and lo[2] <= _z <= hi[2] for lo, hi in _boxes)) if _bt is not None else None
             except Exception as _e:
                 _solid = None; m("NODE-SOLID skipped: %s" % _e)
             _cls = source_floor.classify_nodes(node_fail, dump, _bnd, _terrain, all_points=pts, solid=_solid)

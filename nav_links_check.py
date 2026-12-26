@@ -12,10 +12,10 @@ def counts(path, cooked):
     if cooked:
         import cooked_pkg
         n = collections.Counter(e["class"] for e in cooked_pkg.read(path)["exports"])
-        return {"doors": sum(v for k, v in n.items() if "TeamDoor" in k), "pads": sum(v for k, v in n.items() if re.search(r"JumpPad\w*_C$", k)),
+        return {"doors": sum(v for k, v in n.items() if "TeamDoor" in k), "pads": sum(v for k, v in n.items() if re.search(r"(JumpPad\w*_C|^UTJumpPad)$", k)),
                 "lifts": sum(v for k, v in n.items() if re.search(r"Lift\w*_C$", k)), "team": n["UTReachSpec_Team"], "pad": n["UTReachSpec_JumpPad"], "lift": n["UTReachSpec_Lift"], "nodes": n["UTPathNode"]}
     b = open(path, "rb").read(); has = lambda pat: int(re.search(pat, b) is not None)
-    return {"doors": has(rb"\w*TeamDoor\w*_C\0"), "pads": has(rb"\w*JumpPad\w*_C\0"), "lifts": has(rb"\w*Lift\w*_C\0"), "team": has(rb"\0UTReachSpec_Team\0"),
+    return {"doors": has(rb"\w*TeamDoor\w*_C\0"), "pads": has(rb"(\w*JumpPad\w*_C|\0UTJumpPad)\0"), "lifts": has(rb"\w*Lift\w*_C\0"), "team": has(rb"\0UTReachSpec_Team\0"),
             "pad": has(rb"\0UTReachSpec_JumpPad\0"), "lift": has(rb"\0UTReachSpec_Lift\0"), "nodes": has(rb"\0UTPathNode\0")}
 
 
