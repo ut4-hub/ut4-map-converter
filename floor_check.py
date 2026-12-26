@@ -373,7 +373,21 @@ except Exception as _sx:
 # (relocate_maplocal.py: the dropped map-local mesh rebuilt as a separate actor at the host's transform; FR-FudgeFactory's 17 conveyor belts) stands on is covered, not counted.
 try:
     cov = [(a.get_actor_location()) for a in acts if a.get_actor_label().startswith("Recon_")]
-    nomesh, covered, nsma = [], 0, 0
+    nomesh, covered, nsma, authentic = [], 0, 0, 0
+    # actors whose SOURCE component has no StaticMesh either (the author's mesh asset was deleted: FR-Fort5 SandPDO*, FR-Oudegracht, FR-Platforms; the level is invisible and has no body there too) are authentic, not a loss
+    src_null = set()
+    try:
+        import json as _j
+        _dump = _j.load(open(os.environ["MAPPORT_JSON"], encoding="utf-8"))
+        _cm = {}
+        for _e in _dump:
+            if _e.get("Type") == "StaticMeshComponent": _cm.setdefault(_e.get("Outer"), _e)
+        for _e in _dump:
+            if _e.get("Type") == "StaticMeshActor":
+                _c = _cm.get(_e.get("Name"))
+                if _c is not None and not (_c.get("Properties") or {}).get("StaticMesh"): src_null.add(_e.get("Name"))
+    except Exception:
+        pass
     for a in acts:
         if not isinstance(a, unreal.StaticMeshActor): continue
         nsma += 1
@@ -385,11 +399,13 @@ try:
         loc = a.get_actor_location()
         if any(abs(p.x - loc.x) < 8 and abs(p.y - loc.y) < 8 and abs(p.z - loc.z) < 20 for p in cov):
             covered += 1; continue
+        if a.get_name() in src_null or a.get_actor_label() in src_null:
+            authentic += 1; continue
         nomesh.append(a.get_actor_label())
     if nomesh:
-        m("NOMESH-CHECK FAIL %d of %d StaticMeshActors have no mesh (invisible): %s%s (covered by a Recon_ proxy: %d)" % (len(nomesh), nsma, " ".join(nomesh[:8]), " ..." if len(nomesh) > 8 else "", covered))
+        m("NOMESH-CHECK FAIL %d of %d StaticMeshActors have no mesh (invisible): %s%s (covered by a Recon_ proxy: %d, no mesh in the source either: %d)" % (len(nomesh), nsma, " ".join(nomesh[:8]), " ..." if len(nomesh) > 8 else "", covered, authentic))
     else:
-        m("NOMESH-CHECK OK %d StaticMeshActors, none without a mesh (covered by a Recon_ proxy: %d)" % (nsma, covered))
+        m("NOMESH-CHECK OK %d StaticMeshActors, none without a mesh (covered by a Recon_ proxy: %d, no mesh in the source either: %d)" % (nsma, covered, authentic))
 except Exception as _nx:
     m("NOMESH-CHECK NA %r" % (_nx,))
 m("done")

@@ -1324,6 +1324,7 @@ def bp_static_mesh_bind():
         assert not Q.findings(T, "FR-X"), "FudgeFactory's belts: proxies stand on the meshless hosts"
         fc = read("floor_check.py")
         assert "NOMESH-CHECK" in fc and 'startswith("Recon_")' in fc
+        assert "src_null" in fc and "no mesh in the source either" in fc, "authentic meshless actors (source has no StaticMesh) are not a failure"
     finally:
         shutil.rmtree(T)
 
