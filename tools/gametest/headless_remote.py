@@ -51,6 +51,17 @@ def cmd_merge(a):
 
 
 # ----------------------------------------------------------------------------------------------------------- Mac side
+def max_temp(out):
+    """highest reading in degrees C of a sensor command that prints millidegrees (one or more numbers); None when nothing readable."""
+    v = [int(x) / 1000 for x in out.split() if x.strip().isdigit()]
+    return max(v) if v else None
+
+
+def may_start(avg, start_c, hold, paused, running, cap):
+    """a new container starts only with a readable temperature below start_c (None = unreadable = no start), no hold file, nothing paused, room under the cap."""
+    return avg is not None and not hold and avg < start_c and not paused and running < cap
+
+
 def sh(args, **kw):
     return subprocess.run(args, capture_output=True, text=True, **kw)
 
@@ -60,7 +71,7 @@ class Driver:
         self.a = a; self.stop = False; self.active = {}; self.lock = threading.Lock()
         self.n1 = ["ssh", "-o", "ConnectTimeout=15", a.queue_host]
         self.hh = ["ssh", "-o", "ConnectTimeout=15", a.host]
-        self.base = a.base; self.n1home = a.queue_home; self.can_start = False; self.temp_avg = 0; self.cap = a.jobs if a.no_heat else min(3, a.jobs); self.cool_since = None; self.cap_t = time.time()
+        self.base = a.base; self.n1home = a.queue_home; self.can_start = False; self.temp_avg = 0; self.cap = min(a.start_jobs, a.jobs); self.cool_since = None; self.cap_t = time.time()
 
     def log(self, *x):
         print(time.strftime("%H:%M:%S"), *x, flush=True)
@@ -80,18 +91,11 @@ class Driver:
              '[ "$(cat $t)" = cpu@4c ] && cat ${t%_label}_input; done;; k10temp) cat $z/temp1_input;; esac; done')
 
     def temp(self):
-        r = sh(self.hh + [self.SENSE])
-        v = [int(x) / 1000 for x in r.stdout.split() if x.strip().isdigit()]
-        return max(v) if v else None
+        r = sh(self.hh + [self.a.sense or self.SENSE])
+        return max_temp(r.stdout)
 
     def governor(self):
         a = self.a; hist = []
-        if a.no_heat:                                      # a host without the sensors above (a laptop): only the number of containers limits the start
-            while not self.stop:
-                n = len(sh(self.hh + ["docker ps --filter name=^ut4hl- --format '{{.Names}}'"]).stdout.split())
-                hold = sh(self.hh + ["test -e %s/STOP_TESTS" % self.base]).returncode == 0
-                self.cap = a.jobs; self.temp_avg = 1; self.can_start = not hold and n < self.cap; time.sleep(5)
-            return
         while not self.stop:
             t = self.temp()
             if t is None:                                  # no reading: be careful, start nothing
@@ -111,8 +115,8 @@ class Driver:
             elif self.cool_since is None: self.cool_since = now
             slow = self.cap >= 6 and not (self.cool_since and now - self.cool_since >= 600)      # beyond 6 only after 10 min below start-2
             if avg < a.start_c - 3 and self.cap < a.jobs and now - self.cap_t > 120 and not slow: self.cap += 1; self.cap_t = now      # start with 3, +1 per 2 min while cool
-            if avg >= a.pause_c and self.cap > 3: self.cap -= 1; self.cap_t = now
-            self.can_start = not hold and avg < a.start_c and not paused and len(running) < self.cap     # containers of an older driver count too
+            if avg >= a.pause_c and self.cap > a.start_jobs: self.cap -= 1; self.cap_t = now
+            self.can_start = may_start(avg, a.start_c, hold, paused, len(running), self.cap)     # containers of an older driver count too
             self.temp_avg = avg; time.sleep(5)
 
     def beat(self):
@@ -189,7 +193,8 @@ def main():
     d = sp.add_parser("drive")
     d.add_argument("--config", help="JSON file (not tracked) with the host settings below; command line wins")
     d.add_argument("--host", help="ssh name of the host that runs the tests"); d.add_argument("--jobs", type=int, default=6)
-    d.add_argument("--no-heat", action="store_true", help="no temperature governor (host without hwmon sensors); a file BASE/STOP_TESTS on the host stops new starts")
+    d.add_argument("--sense", help="shell command on the host that prints the CPU temperature in millidegrees (default: the build hosts' hwmon reading); no readable temperature = nothing starts")
+    d.add_argument("--start-jobs", type=int, default=3, help="containers allowed at first; +1 per 2 minutes while the mean stays 3 C below --start-c, up to --jobs")
     d.add_argument("--min-mem-gb", type=float, default=8); d.add_argument("--start-c", type=float, default=82); d.add_argument("--pause-c", type=float, default=88)
     d.add_argument("--pause-age", type=int, default=120, help="TESTS_PAUSED younger than this = start nothing")
     d.add_argument("--wall", type=int, default=2700, help="container time limit; generous because a paused container's clock runs on")
@@ -202,6 +207,7 @@ def main():
         for k in ("host", "queue_host", "base", "queue_home", "queue_root", "image"):
             if getattr(a, k) is None: setattr(a, k, cfg.get(k))
             if getattr(a, k) is None: ap.error("--%s is required (argument or --config file)" % k.replace("_", "-"))
+        if a.sense is None: a.sense = cfg.get("sense")
     {"claim": cmd_claim, "unclaim": cmd_unclaim, "merge": cmd_merge}.get(a.sub, lambda a: Driver(a).run())(a)
 
 

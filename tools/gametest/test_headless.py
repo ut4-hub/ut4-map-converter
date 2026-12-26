@@ -11,6 +11,19 @@ def log(name):
     return list(gzip.open(os.path.join(D, name + ".log.gz"), "rt"))
 
 
+class RemoteHeat(unittest.TestCase):
+    def test_max_temp(self):                                # the sensor command prints millidegrees; nothing readable = None
+        import headless_remote as R
+        self.assertEqual(R.max_temp("61000\n86500\n"), 86.5); self.assertIsNone(R.max_temp("")); self.assertIsNone(R.max_temp("n/a\n"))
+
+    def test_start_rules(self):                             # no start above the start temperature, unreadable, held, paused or at the cap
+        import headless_remote as R
+        self.assertTrue(R.may_start(80.0, 85, False, [], 1, 2))
+        self.assertFalse(R.may_start(85.0, 85, False, [], 0, 2)); self.assertFalse(R.may_start(None, 85, False, [], 0, 2))
+        self.assertFalse(R.may_start(70.0, 85, True, [], 0, 2)); self.assertFalse(R.may_start(70.0, 85, False, ["x"], 0, 2))
+        self.assertFalse(R.may_start(70.0, 85, False, [], 2, 2))
+
+
 class Roles(unittest.TestCase):
     def test_basilica_rounds(self):                         # 10 bots, 5 per team: odd rounds team 0 attacks, even rounds team 1; both leave their rooms
         import rounds
