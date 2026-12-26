@@ -187,13 +187,14 @@ def gb(x, d=0.0):
 
 
 def job_caps(r, step, bake):
-    """(step cap, bake cap) of a job in GB: its own FINISH_MEM (34g for FR-Mars) holds for every step and the bake; else the lane's caps"""
-    for kv in (r.get("env") or "").split(";"):
-        if kv.startswith("FINISH_MEM="):
-            v = gb(kv.split("=", 1)[1])
-            if v:
-                return v, v
-    return step, bake
+    """(step cap, bake cap) of a job in GB.  Its own settings win over the lane's caps: FINISH_MEM (34g for FR-Mars) holds for every step and the bake;
+    FINISH_STEP_MEM / FINISH_BAKE_MEM set one of the two (2026-12-26: TheObservatory carried FINISH_STEP_MEM=16g, the claim counted the lane's 7 GB, and it
+    went to a host where 16 GB did not fit)."""
+    kv = dict(x.split("=", 1) for x in (r.get("env") or "").split(";") if "=" in x)
+    both = gb(kv.get("FINISH_MEM", ""), 0.0)
+    st = gb(kv.get("FINISH_STEP_MEM", ""), 0.0) or both or step
+    bk = gb(kv.get("FINISH_BAKE_MEM", ""), 0.0) or both or bake
+    return st, bk
 
 
 def really_free(rows, host, step, bake, ram, reserve, free, over=1.35):
@@ -233,6 +234,8 @@ def c_claim(S, args, out):
         if not ram:                                    # the old rule: the job's minimum memory against the free memory
             return num(r["mingb"], 0) <= free
         st, bk = job_caps(r, lstep, lbake)
+        if st + bk + reserve > ram:                    # never, whatever else runs: this host's budget cannot hold the job (its step cap, one bake cap, the reserve)
+            return False
         return st <= free and (budget_ok(rows, host, st, bk, ram, reserve)[0] or really_free(rows, host, st, bk, ram, reserve, free))
     fits = [r for r in cand if fits_row(r)]
     if not fits:

@@ -38,6 +38,7 @@ if [ "${1:-}" = --sync ]; then           # script set check/sync, no job: push_j
   exec bash "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)/fp_sync.sh" "${2:?worker id}"
 fi
 M="${1:?map}"; T="${2:?type}"; WID="${3:?worker id}"
+JP="${TMPDIR:-/tmp}/fp-job-w$WID.pid"; echo $$ > "$JP"; trap 'rm -f "$JP"' EXIT      # fp_sync.sh asks this file whether a job of the worker runs (no pattern matching on process names)
 : "${FP_SSH:?FP_SSH not set}" "${FP_BASE:?FP_BASE not set}" "${BH_SSH:?BH_SSH not set}"
 BD="${BD:-/mnt/nvme/ut4/mapport}"; WB="$FP_BASE/w$WID"; LBL="${FP_LABEL:-a-fp$WID}"
 MINFREE="${FP_MIN_FREE_GB:-20}"; TTL="${FP_TTL_S:-14400}"; LEASE="${FP_LEASE_S:-900}"; POLL="${FP_POLL:-60}"; LOSTMAX="${FP_LOST_MAX:-3}"

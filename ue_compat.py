@@ -340,6 +340,36 @@ def stock_packages():
             pass
     return _stock_pkgs
 
+def visible_zero_normal_meshes(actors=None, log=None):
+    """[(package path, zero-normal share)] of every VISIBLE static mesh in use (components of the loaded level's actors) whose share of zero-length normals is above
+    25 %.  The one test of rebake_prep.py (PREP-CHECK / ZN-LEFT) and of zn_precheck.py (the early WRONG-HOST check of a host with read-only content)."""
+    out = []; seen = set()
+    for a in (actors if actors is not None else globals()["actors"]().get_all_level_actors()):
+        for c in a.get_components_by_class(unreal.StaticMeshComponent):
+            mm = c.static_mesh
+            if not mm: continue
+            pp = mm.get_path_name()
+            if pp in seen: continue
+            seen.add(pp)
+            try:
+                if not (c.is_visible() and not c.get_editor_property("hidden_in_game")): continue
+                zf = zero_normal_fraction(mm)
+                if zf > 0.25: out.append((pp.split(".")[0], zf))
+            except Exception as ex:
+                if log: log("normal check error %s %r" % (pp, ex))
+    return out
+
+def asset_unwritable(pkg):
+    """"" when the asset's file can be rewritten here, else the reason (a read-only mount accepts no write at all, not even a temporary file next to it)."""
+    import tempfile
+    f = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()), str(pkg).split(".")[0][len("/Game/"):] + ".uasset")
+    if not os.path.isfile(f): return "its file is not on disk"
+    try:
+        with tempfile.TemporaryFile(dir=os.path.dirname(f)): pass
+        with open(f, "r+b"): pass
+    except OSError as ex: return "read-only content here (%s)" % (ex.strerror or ex)
+    return ""
+
 def converter_built(pkg, asset=None):
     """May a leg write this asset in place?  True only for an asset the converter built:
       * under /Game/RecoveredMaps/, or
