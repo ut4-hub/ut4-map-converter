@@ -18,6 +18,17 @@ try: pts = json.load(open(os.environ["MAPPORT_WINDING_POINTS"]))
 except Exception as ex:
     w("WINDING-FIX NA no author points (%r)" % (ex,)); w("done"); raise SystemExit
 ue.load_map(os.environ["MAPPORT_OUTPKG"])
+V = unreal.Vector; NONE = unreal.DrawDebugTrace.NONE
+world = ue.editor_world()
+try: ue.world_ready_for_traces(world, w)
+except Exception as ex: w("  WINDING-FIX world_ready %r" % (ex,))
+def hit(x, y, z0, z1):
+    h = unreal.SystemLibrary.line_trace_single_by_profile(world, V(x, y, z0), V(x, y, z1), "Pawn", True, [], NONE, True)
+    t = h.to_tuple() if h else None
+    if not t or not t[0]: return None
+    try: lab = t[9].get_actor_label()
+    except Exception: lab = "?"
+    return (t[4].z, lab)
 CAS = unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE
 
 def local_tris(d):
@@ -31,6 +42,7 @@ def local_tris(d):
     return out
 
 done_meshes, fixed_tris, reported = set(), 0, 0
+work = {}                                             # mesh package -> {"sm": mesh, "inst": [(world transform, bad points of this instance, label)]}
 for a in ue.actors().get_all_level_actors():
     try: comps = a.get_components_by_class(unreal.StaticMeshComponent)
     except Exception: continue
@@ -42,35 +54,52 @@ for a in ue.actors().get_all_level_actors():
             ag = bs.get_editor_property("agg_geom")
             if sum(len(ag.get_editor_property(k)) for k in ("convex_elems", "box_elems", "sphere_elems", "sphyl_elems")) > 0: continue
             pkg = sm.get_path_name().split(".")[0]
-            if pkg in done_meshes: continue
             o, e, _r = unreal.SystemLibrary.get_component_bounds(comp)
             near = [p for p in pts if o.x - e.x <= p[0] <= o.x + e.x and o.y - e.y <= p[1] <= o.y + e.y and o.z - e.z - 60 <= p[2] <= o.z + e.z + 60]
             if not near: continue
+            # only the points the TRACE PAIR calls bad (winding_qa.py): nothing holds a pawn from above in [z-45, z+15] and the trace UP hits THIS instance.  A point that stands on
+            # another mesh (or on an UP face of its own) never seeds a repair (first live run: a pillar and a grass tuft got 2 triangles each from points that stand elsewhere).
+            lab = a.get_actor_label()
+            if not sm.get_editor_property("allow_cpu_access"): sm.set_editor_property("allow_cpu_access", True)    # in memory; saved only with the repair below
+            bad_pts = []
+            for p in near:
+                if hit(p[0], p[1], p[2] + 15, p[2] - 45) is not None: continue
+                u = hit(p[0], p[1], p[2] - 45, p[2] + 15)
+                if u is not None and u[1] == lab: bad_pts.append(p)
+            if not bad_pts: continue
             tf = comp.get_world_transform(); sc = tf.scale3d
             if sc.x * sc.y * sc.z <= 0:
-                w("WINDING-FIX SKIP %s mirrored instance %s" % (pkg, a.get_actor_label())); continue
-            d = sm.get_static_mesh_description(0)
-            lt = local_tris(d)
-            def tw(p):
-                v = tf.transform_location(unreal.Vector(p[0], p[1], p[2])); return (v.x, v.y, v.z)
-            wt = [(tw(t[0]), tw(t[1]), tw(t[2])) for t in lt]
-            seeds = WC.seed_triangles(near, wt)
-            if not seeds: continue
-            region = WC.region_to_mirror(wt, seeds)
-            if not ue.converter_built(pkg, sm):
-                w("WINDING-FIX STOCK %s: %d author point(s) stand on %d ceiling-wound triangles, the mesh is not ours (not written)" % (pkg, len(near), len(region))); reported += 1; continue
-            if not APPLY:
-                w("WINDING-FIX WOULD %s: mirror %d of %d triangles" % (pkg, len(region), len(lt))); continue
-            n = 0
-            for i in sorted(region):
-                _a, _b, _c, vis, g = lt[i]
-                d.create_triangle(g, [vis[2], vis[1], vis[0]]); n += 1
-            sm.build_from_static_mesh_descriptions([d], False)
-            ue.set_cas_readable(sm)
-            ue.assets.save_asset(pkg)
-            done_meshes.add(pkg); fixed_tris += n
-            w("WINDING-FIX %s: mirrored %d of %d triangles (reversed copy added, original kept)" % (pkg, n, len(lt)))
+                w("WINDING-FIX SKIP %s mirrored instance %s" % (pkg, lab)); continue
+            work.setdefault(pkg, {"sm": sm, "inst": []})["inst"].append((tf, bad_pts, lab))
         except Exception as ex:
             w("WINDING-FIX ERROR %s: %r" % (a.get_actor_label(), ex))
+for pkg, wk in sorted(work.items()):                  # one repair per mesh: the union of the regions every instance needs (a mesh placed turned over needs another face)
+    try:
+        sm = wk["sm"]
+        d = sm.get_static_mesh_description(0)
+        lt = local_tris(d)
+        region = set(); npts = 0
+        for tf, bad_pts, lab in wk["inst"]:
+            def tw(p, tf=tf):
+                v = tf.transform_location(unreal.Vector(p[0], p[1], p[2])); return (v.x, v.y, v.z)
+            wt = [(tw(t[0]), tw(t[1]), tw(t[2])) for t in lt]
+            seeds = WC.seed_triangles(bad_pts, wt)
+            region |= WC.region_to_mirror(wt, seeds); npts += len(bad_pts)
+        if not region: continue
+        if not ue.converter_built(pkg, sm):
+            w("WINDING-FIX STOCK %s: %d author point(s) stand on %d ceiling-wound triangles, the mesh is not ours (not written)" % (pkg, npts, len(region))); reported += 1; continue
+        if not APPLY:
+            w("WINDING-FIX WOULD %s: mirror %d of %d triangles (%d points, %d instances)" % (pkg, len(region), len(lt), npts, len(wk["inst"]))); continue
+        n = 0
+        for i in sorted(region):
+            _a, _b, _c, vis, g = lt[i]
+            d.create_triangle(g, [vis[2], vis[1], vis[0]]); n += 1
+        sm.build_from_static_mesh_descriptions([d], False)
+        ue.set_cas_readable(sm)
+        ue.assets.save_asset(pkg)
+        done_meshes.add(pkg); fixed_tris += n
+        w("WINDING-FIX %s: mirrored %d of %d triangles for %d point(s) on %d instance(s) (reversed copy added, original kept)" % (pkg, n, len(lt), npts, len(wk["inst"])))
+    except Exception as ex:
+        w("WINDING-FIX ERROR %s: %r" % (pkg, ex))
 w("WINDING-FIX-SUMMARY %s meshes=%d triangles=%d stock_reported=%d" % ("applied" if APPLY else "report-only", len(done_meshes), fixed_tris, reported))
 w("done")
