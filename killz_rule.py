@@ -1,5 +1,10 @@
 """killz_rule.py -- the world-KillZ decision of auto_killz.py, pure Python (no `unreal`): testable and usable offline.
 
+CURRENT RULE (2026-12-26): author_killz() + decide_author() below.  The author's KillZ (actors dump, else mapsrc/map.json) is set exactly;
+none of the two readable = KillZUnreadable (the step fails); readable and the author has none = ENGINE_DEFAULT_KILLZ.  "Lowest floor - 120" was added in
+5c1326f so a pawn falling through a BSP seam would not snag on a BSP underside above a far-away default kill plane; it is gone (it replaced author values
+and cut off floors and water).  decide() / decide_old() / the numbered rules below are the superseded rule, kept for the recorded tests.
+
 Rule (2026-12-25, coordinator's decision after FR-CastleRush / FR-Ceres killed swimmers):
   1. The source map's own KillZ wins when the source has one.  "Has one" = the WorldSettings export of the actor dump
      (<Map>-actors.json) carries a `KillZ` property.  The dump holds only properties that differ from the class default,
@@ -181,6 +186,84 @@ def check(kill_z, authored, nodes=(), floor_min=None, boxes=()):
     if not free and not low:
         return "KILLZ-CHECK OK " + d
     return "KILLZ-CHECK FAIL %s first=%s%s" % (d, free[0] if free else "-", " lowest start/pickup/objective dies" if low else "")
+
+
+ENGINE_DEFAULT_KILLZ = -1048575.0   # AWorldSettings::KillZ default (-HALF_WORLD_MAX1): no kill plane, a falling pawn is not cut off
+
+
+class KillZUnreadable(Exception):
+    """Neither the actor dump nor map.json could tell the author's kill height: the step fails, nothing is guessed."""
+
+
+def _is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def dump_killz(exports):
+    """KillZ of the WorldSettings export of the actor dump (<Map>-actors.json): float, or None when the property is absent
+    (the dump holds only properties that differ from the class default).  No WorldSettings export = unreadable."""
+    if not isinstance(exports, list):
+        raise KillZUnreadable("actor dump is not a list")
+    for e in exports:
+        if isinstance(e, dict) and (e.get("Type") or "").endswith("WorldSettings") and e.get("Outer") == "PersistentLevel":
+            v = (e.get("Properties") or {}).get("KillZ")
+            if v is None:
+                return None
+            if not _is_num(v):
+                raise KillZUnreadable("actor dump: KillZ is not a number (%r)" % (v,))
+            return float(v)
+    raise KillZUnreadable("actor dump has no WorldSettings export")
+
+
+def map_json_killz(mj):
+    """KillZ of the WorldSettings actor of mapsrc/map.json: float, or None when absent.  No WorldSettings actor = unreadable."""
+    actors = mj.get("actors") if isinstance(mj, dict) else None
+    if not isinstance(actors, list):
+        raise KillZUnreadable("map.json has no actors list")
+    for a in actors:
+        if isinstance(a, dict) and str(a.get("class", "")).rsplit(".", 1)[-1].endswith("WorldSettings"):
+            v = (a.get("props") or {}).get("KillZ")
+            if v is None:
+                return None
+            if not _is_num(v):
+                raise KillZUnreadable("map.json: KillZ is not a number (%r)" % (v,))
+            return float(v)
+    raise KillZUnreadable("map.json has no WorldSettings actor")
+
+
+def author_killz(exports=None, map_json=None):
+    """The author's own kill height.  exports = the parsed actor dump (None = missing), map_json = the parsed mapsrc/map.json
+    (None = missing).  -> (value or None, source text, [notes]).  The dump is read first; when it is missing or unreadable, map.json.
+    A value found in either one is the answer.  Value None with a readable source = the author has none (engine default).
+    Raises KillZUnreadable when neither source can be read."""
+    errs, notes, vals, readable = [], [], [], []
+    for name, fn, arg in (("actors.json", dump_killz, exports), ("map.json", map_json_killz, map_json)):
+        if arg is None:
+            errs.append("%s missing" % name)
+            continue
+        try:
+            v = fn(arg)
+        except KillZUnreadable as ex:
+            errs.append("%s unreadable: %s" % (name, ex))
+            continue
+        readable.append(name)
+        if v is not None:
+            vals.append((v, name))
+    if not readable:
+        raise KillZUnreadable("kill height of the author unknown: " + "; ".join(errs))
+    if vals:
+        if len(vals) > 1 and abs(vals[0][0] - vals[1][0]) > 1e-3:
+            notes.append("actors.json KillZ %.1f and map.json KillZ %.1f differ: actors.json is used" % (vals[0][0], vals[1][0]))
+        return vals[0][0], vals[0][1], notes
+    return None, "+".join(readable), notes
+
+
+def decide_author(author):
+    """Author's value = exactly that; none = the engine default (not 'lowest floor - margin': see decide_old).
+    -> (kill_z, reason)"""
+    if author is not None:
+        return float(author), "author"
+    return ENGINE_DEFAULT_KILLZ, "engine-default"
 
 
 def decide_old(floor_min, margin):
