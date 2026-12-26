@@ -156,6 +156,14 @@ leg_done() { grep -aq '^done' "$W/${MAP}_$1.txt" 2>/dev/null && return 0; say " 
     rm -f "$W/${MAP}_rebuildvols.txt"
     MAPPORT_STATUS=$W/${MAP}_rebuildvols.txt ml_add vols $SC/rebuild_volumes.py $W/${MAP}_rebuildvols.log
   fi
+  if { has volumes || has lights; } && [ -f "$SC/restore_ppv.py" ]; then
+    rm -f "$W/${MAP}_ppv.txt"
+    MAPPORT_STATUS=$W/${MAP}_ppv.txt ml_add ppv $SC/restore_ppv.py $W/${MAP}_ppv.log
+  fi
+  if { has volumes || has lights; } && [ -f "$SC/restore_bp_light_values.py" ]; then
+    rm -f "$W/${MAP}_bplv.txt"
+    MAPPORT_STATUS=$W/${MAP}_bplv.txt ml_add bplv $SC/restore_bp_light_values.py $W/${MAP}_bplv.log
+  fi
   if has prep; then
     if [ -f "$SC/collfix.py" ] && [ "${MAPPORT_FCOLL_REBAKE:-0}" = 1 ]; then
       rm -f "$W/${MAP}_fcollfix.txt"
@@ -226,6 +234,21 @@ if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
   VE="$(grep -a '^VOLUME-EXTENT-CHECK' "$W/${MAP}_rebuildvols.txt" 2>/dev/null | tail -1 | cut -c1-400)"
   [ -n "$VE" ] && say "  $VE"                      # a body that reaches outside its authored hull bounds (bv_tops.extent_probes); FAIL holds the map
   grep -a '^VOLUME-PRIORITY' "$W/${MAP}_rebuildvols.txt" 2>/dev/null | cut -c1-300 | while IFS= read -r L_; do say "  $L_"; done      # a team volume raised over an author kill slab (volume_priority.py): one line per change, for the release note
+  # every PostProcessVolume of the source is in the level with its brush, priority, blend and every overridden setting (ppv_fidelity.py); a level
+  # that differs is repaired by respawning the source volumes, then checked again.  FAIL holds the map (buildwarn).
+  if [ -f "$SC/restore_ppv.py" ]; then
+    ml_ran R1 ppv || { rm -f "$W/${MAP}_ppv.txt"; MAPPORT_STATUS=$W/${MAP}_ppv.txt ed "$SC/restore_ppv.py" "$W/${MAP}_ppv.log"; }
+    PPVL="$(grep -a '^PPV-CHECK' "$W/${MAP}_ppv.txt" 2>/dev/null | tail -1 | cut -c1-400)"
+    say "  ${PPVL:-PPV-CHECK FAIL the leg did not finish (see $W/${MAP}_ppv.log)}"
+    grep -a '^PPV-SETTINGS-NO-COUNTERPART' "$W/${MAP}_ppv.txt" 2>/dev/null | tail -1 | cut -c1-300 | sed 's/^/  /' | tee -a "$ST"
+  fi
+  # the author's per-instance light values of stock Blueprint actors (BP_WallTorch intensity / radius, bp_light_values.py): written, the script run again,
+  # what the construction script puts back carried by a stand-alone light.  FAIL = a lamp of the source differs in the level (buildwarn).
+  if [ -f "$SC/restore_bp_light_values.py" ]; then
+    ml_ran R1 bplv || { rm -f "$W/${MAP}_bplv.txt"; MAPPORT_STATUS=$W/${MAP}_bplv.txt ed "$SC/restore_bp_light_values.py" "$W/${MAP}_bplv.log"; }
+    BPLV="$(grep -a '^BP-LIGHT-VALUES-CHECK' "$W/${MAP}_bplv.txt" 2>/dev/null | tail -1 | cut -c1-400)"
+    say "  ${BPLV:-BP-LIGHT-VALUES-CHECK FAIL the leg did not finish (see $W/${MAP}_bplv.log)}"
+  fi
 fi
 
 if has bpactors; then
