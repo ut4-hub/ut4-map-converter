@@ -176,13 +176,15 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
   # the client sometimes dies at startup, before any map code (SIGSEGV in FSlateTextureAtlas): one retry when the map never loaded
   for _try in 1 2; do
     [ $_try = 2 ] && export UT4VIEW_WARM=1100 || unset UT4VIEW_WARM      # second try waits longer before the first teleport
-    UT4VIEW_EXTRA_CMDS="705:DumpUnbuiltLightInteractions,712:getall BrushComponent BrushBodySetup" UT4VIEW_MAPURL="/Game/RecoveredMaps/$M" bash "$HERE/ut4view.sh" -P "$PWD/$PAKF" ${P:+-p "$P"} -o "$PWD/view" -r v1 "$C" "$M" "$PWD/viewpoints.json" > view.log 2>&1
+    UT4VIEW_EXTRA_CMDS="705:DumpUnbuiltLightInteractions,712:getall BrushComponent BrushBodySetup,790:getall BrushComponent BrushBodySetup" UT4VIEW_MAPURL="/Game/RecoveredMaps/$M" bash "$HERE/ut4view.sh" -P "$PWD/$PAKF" ${P:+-p "$P"} -o "$PWD/view" -r v1 "$C" "$M" "$PWD/viewpoints.json" > view.log 2>&1
+    # one line per client START (starts.log: utc, label, map, try, exe, client rc, SIGSEGV in the log, GPU): the retry keeps only the last log, this file keeps the count (crash rate per host and chip)
+    printf '%s\t%s\t%s\ttry%s\t%s\t%s\tsigsegv=%s\t%s\n' "$(date -u +%FT%TZ)" "$LABEL" "$M" "$_try" "$CH" "$(grep -o 'client rc=[0-9]*' view.log | tail -1)" "$(grep -a -c 'Unhandled Exception: SIGSEGV' "view/v1/$M/stdout.log" 2>/dev/null)" "$(grep -a -m1 'DeviceName' "view/v1/$M/stdout.log" 2>/dev/null | sed 's/.*DeviceName: //' | cut -c1-50)" >> "$OUT/starts.log"
     # also retried: shots taken while the view was still on the map's intro camera (the teleport did not take yet)
     grep -q "map loaded=True" view.log && ! grep -q "camera ended" "view/v1/$M/index.json" 2>/dev/null && break; cp view.log view.try$_try.log; cp "view/v1/$M/stdout.log" stdout.try$_try.log 2>/dev/null
   done
   if [ "$TAILON" = 1 ] && grep -q "crashed=True" view.log; then
     cp view.log view.tailcrash.log; cp "view/v1/$M/stdout.log" stdout.tailcrash.log 2>/dev/null; TAILON=0; unset UT4VIEW_TAIL_CMDS UT4VIEW_TAIL_FRAMES
-    UT4VIEW_EXTRA_CMDS="705:DumpUnbuiltLightInteractions,712:getall BrushComponent BrushBodySetup" UT4VIEW_MAPURL="/Game/RecoveredMaps/$M" bash "$HERE/ut4view.sh" -P "$PWD/$PAKF" ${P:+-p "$P"} -o "$PWD/view" -r v1 "$C" "$M" "$PWD/viewpoints.json" > view.log 2>&1
+    UT4VIEW_EXTRA_CMDS="705:DumpUnbuiltLightInteractions,712:getall BrushComponent BrushBodySetup,790:getall BrushComponent BrushBodySetup" UT4VIEW_MAPURL="/Game/RecoveredMaps/$M" bash "$HERE/ut4view.sh" -P "$PWD/$PAKF" ${P:+-p "$P"} -o "$PWD/view" -r v1 "$C" "$M" "$PWD/viewpoints.json" > view.log 2>&1
   fi
   L="view/v1/$M/stdout.log"; V=$(grep -oE ": (PASS|WARN|FAIL) " view.log | tail -1 | tr -d ': ')
   loaded=$(grep -c "map loaded=True" view.log); miss=$(grep -a "a dependent package" "$L" 2>/dev/null | grep -a -c -v -E "$KNOWN_GAPS"); gap=$(grep -a "a dependent package" "$L" 2>/dev/null | grep -a -c -E "$KNOWN_GAPS"); unb=$(grep -a "Primitives with unbuilt" "$L" 2>/dev/null | grep -o "[0-9]*$" | tail -1)

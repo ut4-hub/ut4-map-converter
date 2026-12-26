@@ -266,7 +266,7 @@ def cmd_len(spec):
             e = f + 30 + it["n"]
             n += sum(samp_len(k) for k in range(f + 42, e + 60, 12)) + samp_len(e + 120)
         f += 200
-    return n
+    return n + len(",%d:getall BrushComponent BrushBodySetup" % (f + 20))      # the second volume list at the end (p3_mkwalk.py)
 
 
 def first_start(srcmap, bad=()):

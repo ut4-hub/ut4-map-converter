@@ -629,7 +629,7 @@ def p3spec_walk_scrapyard():
         lab = [s["l"] for s in spec[1:]]
         assert {"n44", "n134", "n110", "n48"} <= set(lab) and any(l.startswith("plug BlockingVolume_") for l in lab), lab
         assert all(s["t"] in ("drop", "walk") for s in spec[1:]) and all(len(s["p"]) == 3 for s in spec)
-        assert p3spec.cmd_len(spec) == 4025 <= p3spec.CMD_LIMIT, "same length as volrisk/mk.py makes of it on the host: %d" % p3spec.cmd_len(spec)
+        assert p3spec.cmd_len(spec) == 4025 + 42 <= p3spec.CMD_LIMIT, "same length as tools/batch59/check/p3_mkwalk.py makes of it (the host mk.py 4025 + the second volume list 42): %d" % p3spec.cmd_len(spec)
         assert json.loads(json.dumps(spec)) == spec
         for s in spec[1:]: assert s["p"][2] > -1000, s          # nothing at or under the kill height
     finally: shutil.rmtree(T)
@@ -874,7 +874,7 @@ def looks_and_drops_one_start():
         assert c.returncode == 3 and "INCOMPLETE" in c.stdout.strip().split("\n")[-1], "a client that ended early: no result"
     finally: shutil.rmtree(d)
     ck = read("batch59_check.sh")
-    assert "CHECK_DROPS" in ck and "droptail.sh" in ck and "crashed=True" in ck and ">> $DROPQ/dropq.log" in ck.replace('cat >> ', '>> ') and ck.count('bash "$HERE/ut4view.sh"') == 2, "check loop wiring: off by default, probe result into dropq.log, one run without the probe after a crash"
+    assert "CHECK_DROPS" in ck and "droptail.sh" in ck and "crashed=True" in ck and ">> $DROPQ/dropq.log" in ck.replace('cat >> ', '>> ') and ck.count('bash "$HERE/ut4view.sh"') == 2 and ">> \"$OUT/starts.log\"" in ck, "check loop wiring: off by default, probe result into dropq.log, one run without the probe after a crash"
     for n in ("p3cmds.sh", "p3cmds_rl.sh"): assert "already made the drop result" in read("tools/batch59/auto/" + n), n
 
 def sky_material_fallbacks():
@@ -968,6 +968,54 @@ def sampler_types():
     r = subprocess.run([sys.executable, os.path.join(ROOT, "test_sampler_types.py")], capture_output=True, text=True)
     return r.returncode == 0, (r.stdout + r.stderr).strip()[-200:]
 
+
+def volume_client_lost_rows():
+    """a row of the client's volume list lost to another thread's log line must never turn into OK: one list with a cut row that kept its name is read, a row lost from a single list or from every list is UNKNOWN,
+    a lost row is filled from the second list, lists that differ and a body setup that is None in one list only are UNKNOWN, a dead volume stays FAIL"""
+    import gzip, importlib.util
+    sp = importlib.util.spec_from_file_location("vc", os.path.join(ROOT, "volume_client.py")); vc = importlib.util.module_from_spec(sp); sp.loader.exec_module(vc)
+    rows = gzip.open(os.path.join(ROOT, "tools/batch59/regress/fixtures/volume_list_cut.txt.gz"), "rt").read().split("\n"); rows = [r for r in rows if "BrushBodySetup" in r]
+    d = tempfile.mkdtemp()
+    def run(text):
+        open(d + "/l", "w").write(text); import io, contextlib
+        b = io.StringIO()
+        with contextlib.redirect_stdout(b): vc.main(d + "/l")
+        return b.getvalue().strip()
+    try:
+        one = "\n".join(rows) + "\n"; assert any(not re.match(r"^\[.*\]\d+\) BrushComponent", r) for r in rows), "the fixture has a cut row"
+        a = run(one); assert a.startswith("VOLUME-CLIENT OK volumes=45 dead=0"), a                                   # the cut row kept its actor name: counted
+        gone = [r for r in rows if "UTGameVolume4_0" not in r]; assert len(gone) == len(rows) - 1
+        assert run("\n".join(gone) + "\n").startswith("VOLUME-CLIENT UNKNOWN"), "a row lost from a single list"
+        both = "\n".join(gone) + "\n" + "\n".join(r.replace("[711]", "[900]") for r in gone) + "\n"
+        assert run(both).startswith("VOLUME-CLIENT UNKNOWN"), "a row lost from every list"
+        assert run("\n".join(gone) + "\n" + one).startswith("VOLUME-CLIENT OK volumes=45"), "a row lost from one of two lists is filled from the other"
+        diff = [r.replace("UTGameVolume4_0", "UTGameVolume99_0") for r in rows]
+        assert run(one + "\n".join(diff) + "\n").startswith("VOLUME-CLIENT UNKNOWN"), "lists that differ"
+        nb = [r.replace("BrushBodySetup = /Script", "BrushBodySetup = None #", 1) if "UTGameVolume4_0" in r else r for r in rows]
+        assert run(one + "\n".join(nb) + "\n").startswith("VOLUME-CLIENT UNKNOWN"), "a body setup in one list and none in the other"
+        dead = [re.sub(r"BrushBodySetup = \S+$", "BrushBodySetup = None", r) if "UTGameVolume4_0" in r else r for r in rows]
+        assert run("\n".join(dead) + "\n").startswith("VOLUME-CLIENT FAIL volumes=45 dead=1"), run("\n".join(dead) + "\n")
+    finally: shutil.rmtree(d)
+    assert read("tools/batch59/check/droptail.sh").count("getall BrushComponent BrushBodySetup") >= 2, "the drop probe reads the list twice"
+
+def p3cmp_death_and_missing_pose():
+    """after a death the random respawn is left out (said in the output), the death itself is compared; a DIED step's last-alive position is left out; a sample without a pose line is a difference (repeat the run)"""
+    sys.path.insert(0, os.path.join(ROOT, "tools", "batch59", "check")); import p3cmp
+    d = tempfile.mkdtemp()
+    try:
+        w = lambda n, t: (open(d + "/" + n, "w").write(t), d + "/" + n)[1]
+        row = lambda f, pos, h: "   f%d  pose=(%s) health=C_1=%s move=MOVE_Walking capsulePhysVol=P_1 lastGameVol=G_1\n" % (f, pos, h)
+        a = w("a", "== h\nKillZ = -1\n-- low2\n" + row(10, "1 2 3", -875) + row(20, "50 60 70", 100))
+        b = w("b", "== h\nKillZ = -1\n-- low2\n" + row(10, "1 2 3", -875) + row(20, "900 60 70", 100))
+        assert p3cmp.compare(a, b) == [] and any("after its death" in n for n in p3cmp.NOTES), "the respawn position is not compared, and it says so"
+        c = w("c", "== h\nKillZ = -1\n-- low2\n" + row(10, "1 2 3", 100) + row(20, "50 60 70", 100))
+        assert p3cmp.compare(a, c), "the death is compared"
+        e = w("e", "== h\nKillZ = -1\n-- low2\n" + row(10, "?", 100) + row(20, "50 60 70", 100)); assert any("REPEAT" in v for v in p3cmp.compare(c, e)), "no pose line: repeat"
+        sa = w("sa", "== h\nDIED  warm      from [1, 2, 3] last alive at 1 1 1\nalive drop x from [1, 2, 3] last alive at 5 5 5\n")
+        sb = w("sb", "== h\nDIED  warm      from [1, 2, 3] last alive at 99 1 1\nalive drop x from [1, 2, 3] last alive at 5 5 5\n")
+        assert p3cmp.compare(sa, sb) == [] and any("DIED step" in n for n in p3cmp.NOTES)
+    finally: shutil.rmtree(d)
+    t = read("tools/batch59/check/droptail.sh"); assert "pose=(?)" in t and "REPEAT" not in t.split("res)")[0] and "repeat the run" in t
 
 def push_jobs_answer_the_lane():
     """2026-12-26: lane.sh asks every push job for --heat and --sync before a claim; a push job that does not know them keeps its lanes waiting for ever"""
@@ -1113,4 +1161,4 @@ CASES = [("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memo
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
          ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("sublevel_merge", sublevel_merge), ("volume_properties_chocolate", volume_properties_chocolate),
-         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("looks_and_drops_one_start", looks_and_drops_one_start)]
+         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("looks_and_drops_one_start", looks_and_drops_one_start), ("volume_client_lost_rows", volume_client_lost_rows), ("p3cmp_death_and_missing_pose", p3cmp_death_and_missing_pose)]

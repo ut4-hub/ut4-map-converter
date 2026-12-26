@@ -39,6 +39,7 @@ MAPPORT_BAKE_LOCK="${MAPPORT_BAKE_LOCK:-$B/work-mapport/batch59/bake.lock}" MAPP
 [ "$rc" = 0 ] || { echo "client run failed rc=$rc: $(tail -1 "$P3_OUT/run_client.log" | cut -c1-100)"; exit "$rc"; }
 if grep -q "oom=true" "$W/out/view_$R.log" 2>/dev/null; then echo "later: the client was killed by its memory cap (oom=true): no verdict"; exit 79; fi
 RES="$W/out/${K}_$R.res"; [ -s "$RES" ] || { echo "no result file $RES"; exit 1; }
+grep -q "^INCOMPLETE" "$RES" && { echo "later: $(grep '^INCOMPLETE' "$RES" | head -1 | cut -c1-120)"; exit 79; }
 sed -i "1s/\$/ host=$P3_HOST/" "$RES"; cp "$RES" "$P3_OUT/"
 n3 "cat >> $D/verify59-n3/floor3/$LOGF" < "$RES" || exit 1
 spot=""
