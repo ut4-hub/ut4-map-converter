@@ -374,7 +374,14 @@ def bsp_material_by_type():
     assert g["resolve"](ref("Black", "UnrealTournament/Content/X/Black.0"))[1] == "/Game/MyContent/Black"
     assert g["resolve"](ref("Wall", "UnrealTournament/Content/C/Wall.0"))[1] == "/Game/C/Wall"          # the dump's own path beats the first of the name
     assert g["resolve"](ref("Only", ""))[1] == "/F" and g["resolve"](None)[1] == "/F"
-CASES = [("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def cook_killed_retries_with_bake_cap():
+    """FR-LostMemories: the cook died at the 8 GB step cap and the whole repair was lost"""
+    import subprocess, tempfile
+    r = open(os.path.join(ROOT, "rebake.sh")).read(); i = r.index("    cook_run() {"); j = r.index('    CU=$(find "$COOKDIR"', i); d = tempfile.mkdtemp()
+    sh = 'say(){ echo "$*"; }; mapport_docker(){ echo run $MAPPORT_MEM >> %s/n; [ "$MAPPORT_MEM" = 16g ] && return 0; return 137; }\nW=%s MAP=M PLAT=Linux COOKDIR=%s/c COOK_GPU_ARGS= COOK_MAP_ARG=-Map=x MAPPORT_MEM=8g MAPPORT_BAKE_MEM=16g\n%s\necho rc=$rc mem=$MAPPORT_MEM' % (d, d, d, r[i:j])
+    o = subprocess.run(["bash", "-c", sh], capture_output=True, text=True).stdout; assert "rc=0" in o and "killed at 8g" in o, o
+    assert open(d + "/n").read().split("\n")[:2] == ["run 8g", "run 16g"]
+CASES = [("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),

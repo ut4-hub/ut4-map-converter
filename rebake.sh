@@ -476,15 +476,26 @@ for PLAT in ${PLATFORMS//,/ }; do
     COOK_MAP_ARG="-Map=$PKG"
     case "$MAP" in *+*) echo "$PKG" > "$W/${MAP}_cookmap.lst"; COOK_MAP_ARG="-PackageListFile=$W/${MAP}_cookmap.lst";; esac
     COOK_GPU_ARGS="$GPU_ARGS"; [ "${MAPPORT_COOK_GPU:-}" = none ] && COOK_GPU_ARGS=""
-    MAPPORT_DOCKER_ARGS="$COOK_GPU_ARGS" mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" \
-      ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
-      -run=Cook "$COOK_MAP_ARG" -TargetPlatform="$PLAT" -unversioned -noiostore -OutputDir="$COOKDIR" \
-      -IgnoreCookErrors -unattended -stdout -NoLogTimes -filemapcachesize=0 \
-      "-ini:Engine:[CookSettings]:MemoryMaxUsedPhysical=${MAPPORT_COOK_MAXMB:-4500}" \
-      "-ini:Engine:[CookSettings]:MemoryMinFreePhysical=${MAPPORT_COOK_MINFREEMB:-1800}" \
-      "-ini:Engine:[CookSettings]:CookProcessCount=1" $MAPPORT_DDC_ARGS $MAPPORT_COLLISION_ARGS \
-      > "$W/${MAP}_cook_$PLAT.log" 2>&1
-    rc=$?
+    cook_run() {
+      MAPPORT_DOCKER_ARGS="$COOK_GPU_ARGS" mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" \
+        ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
+        -run=Cook "$COOK_MAP_ARG" -TargetPlatform="$PLAT" -unversioned -noiostore -OutputDir="$COOKDIR" \
+        -IgnoreCookErrors -unattended -stdout -NoLogTimes -filemapcachesize=0 \
+        "-ini:Engine:[CookSettings]:MemoryMaxUsedPhysical=${MAPPORT_COOK_MAXMB:-4500}" \
+        "-ini:Engine:[CookSettings]:MemoryMinFreePhysical=${MAPPORT_COOK_MINFREEMB:-1800}" \
+        "-ini:Engine:[CookSettings]:CookProcessCount=1" $MAPPORT_DDC_ARGS $MAPPORT_COLLISION_ARGS \
+        > "$W/${MAP}_cook_$PLAT.log" 2>&1
+    }
+    cook_run; rc=$?
+    # a map with many textures the shared cache does not have yet needs more than a small step cap (FR-LostMemories: 8,828 packages, killed at 8 GB): once
+    # more with the light bake's cap, under the host's bake lock, so only one container of that size runs at a time.  The textures done so far are cached.
+    if [ $rc -eq 137 ] && [ -n "${MAPPORT_BAKE_MEM:-}" ] && [ "$MAPPORT_BAKE_MEM" != "$MAPPORT_MEM" ]; then
+      say "  COOK $PLAT killed at $MAPPORT_MEM: again with $MAPPORT_BAKE_MEM (one at a time on this host)"
+      cp "$W/${MAP}_cook_$PLAT.log" "$W/${MAP}_cook_$PLAT.killed.log"; rm -rf "$COOKDIR"; mkdir -p "$COOKDIR"
+      if [ -n "${MAPPORT_BAKE_LOCK:-}" ]; then exec 9>"$MAPPORT_BAKE_LOCK"; flock 9; fi
+      MAPPORT_MEM="$MAPPORT_BAKE_MEM" cook_run; rc=$?
+      [ -n "${MAPPORT_BAKE_LOCK:-}" ] && { flock -u 9; exec 9>&-; }
+    fi
     CU=$(find "$COOKDIR" -name "$MAP.umap" | head -1)
     say "  $(python3 "$W/cook_missing.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" 2>&1 | tail -1)"
     if [ -n "$CU" ] && [ $rc -ne 137 ] && [ $rc -ne 143 ] && grep -aq "LogCook: Display: Done\!\|Cook by the book total time\|LogCook: Display: Finishing up" "$W/${MAP}_cook_$PLAT.log"; then
