@@ -3881,3 +3881,40 @@ def actors_without_function_need_a_sentence_castletest03():
     rm = read("tools/batch59/release_map.py"); assert '"--nologic-ok"' in rm and "nologic_check.refusal(_acc, a.text, a.nologic_ok)" in rm
 
 CASES.append(("actors_without_function_need_a_sentence_castletest03", actors_without_function_need_a_sentence_castletest03))
+
+
+def level_script_calls_are_read_from_the_bytecode():
+    """lvl_calls.py: a level blueprint's bound event -> the calls it makes on named level actors, through a latent Delay and a custom event, with the conditions on the way (made-up data)"""
+    sys.path.insert(0, ROOT); import importlib, lvl_calls as lc; importlib.reload(lc)
+    ug = "ExecuteUbergraph_Map"
+    def fn(n): return {"ObjectName": "Function'Actor:%s'" % n}
+    def ref(a): return {"Inst": "EX_InstanceVariable", "Variable": {"Name": "%s_%s_RefProperty" % (a, ug)}}
+    def call(i, a, f): return {"Inst": "EX_Context", "StatementIndex": i, "ObjectExpression": ref(a), "ContextExpression": {"Inst": "EX_VirtualFunction", "Function": fn(f), "Parameters": []}}
+    def ev(name, entry): return {"Name": name, "ScriptBytecode": [{"Inst": "EX_LocalFinalFunction", "Function": {"ObjectName": "Function'%s'" % ug}, "Parameters": [{"Inst": "EX_IntConst", "Value": entry}]}]}
+    delay = {"Inst": "EX_Context", "StatementIndex": 40, "ObjectExpression": {"Inst": "EX_ObjectConst"}, "ContextExpression": {"Inst": "EX_LatentFunction", "Function": {"ObjectName": "Function'KismetSystemLibrary:Delay'"}, "Parameters": [{"Inst": "EX_FloatConst", "Value": 0.5}, {"Inst": "EX_StructConst", "Properties": [{"Inst": "EX_SkipOffsetConst", "Value": 50}]}]}}
+    stm = [
+        {"Inst": "EX_PopExecutionFlowIfNot", "StatementIndex": 0, "BooleanExpression": {"Inst": "EX_LocalVariable", "Variable": {"Name": "CallFunc_HasAuthority_ReturnValue"}}},
+        {"Inst": "EX_PopExecutionFlowIfNot", "StatementIndex": 10, "BooleanExpression": {"Inst": "EX_LocalVariable", "Variable": {"Name": "CallFunc_HasMatchStarted_ReturnValue"}}},
+        call(20, "Plate_A_5", "Activate"), {"Inst": "EX_Jump", "StatementIndex": 30, "CodeOffset": 40}, delay,
+        call(50, "Plate_B_6", "Activate"), {"Inst": "EX_PopExecutionFlow", "StatementIndex": 60},
+        # custom event 'Open' at 100: Door_C.Open Door
+        call(100, "Door_C_9", "Open Door"), {"Inst": "EX_PopExecutionFlow", "StatementIndex": 110},
+        # button 2 at 200: team test then call the custom event
+        {"Inst": "EX_PopExecutionFlowIfNot", "StatementIndex": 200, "BooleanExpression": {"Inst": "EX_LocalVariable", "Variable": {"Name": "CallFunc_EqualEqual_ByteByte_ReturnValue"}}},
+        {"Inst": "EX_Context", "StatementIndex": 210, "ObjectExpression": {"Inst": "EX_Self"}, "ContextExpression": {"Inst": "EX_LocalFinalFunction", "Function": {"ObjectName": "Function'Open'"}, "Parameters": []}},
+        {"Inst": "EX_PopExecutionFlow", "StatementIndex": 220},
+        # button 3 at 300: a call on an object this reader cannot name
+        {"Inst": "EX_Context", "StatementIndex": 300, "ObjectExpression": {"Inst": "EX_LocalVariable", "Variable": {"Name": "Temp_object_Variable"}}, "ContextExpression": {"Inst": "EX_VirtualFunction", "Function": fn("Activate"), "Parameters": []}},
+        {"Inst": "EX_PopExecutionFlow", "StatementIndex": 310}]
+    funcs = [{"Name": ug, "ScriptBytecode": stm}, ev("Open", 100),
+             ev("BndEvt__Btn_One_K2Node_ActorBoundEvent_1_ActorBeginOverlapSignature__DelegateSignature", 0),
+             ev("BndEvt__Btn_Two_K2Node_ActorBoundEvent_2_ActorBeginOverlapSignature__DelegateSignature", 200),
+             ev("BndEvt__Btn_Three_K2Node_ActorBoundEvent_3_ActorBeginOverlapSignature__DelegateSignature", 300)]
+    r = {e["volume"]: e for e in lc.read(funcs)}
+    one = r["Btn_One"]; assert [(c["target"], c["fn"], c["t"]) for c in one["calls"]] == [("Plate_A_5", "Activate", 0.0), ("Plate_B_6", "Activate", 0.5)], one
+    assert set(one["conditions"]) == {"authority", "match_started"} and not one["unreadable"], one
+    two = r["Btn_Two"]; assert [(c["target"], c["fn"], c["via"]) for c in two["calls"]] == [("Door_C_9", "Open Door", "Open")] and two["conditions"] == ["team"], two     # through a custom event, with its condition
+    three = r["Btn_Three"]; assert not three["calls"] and three["unreadable"] and "cannot name" in three["unreadable"][0], three                      # no guessed link
+    assert "lvl_calls.read(" in read("tools/levelscript/run.sh") or "lvl_calls.py" in read("tools/levelscript/run.sh")
+
+CASES.append(("level_script_calls_are_read_from_the_bytecode", level_script_calls_are_read_from_the_bytecode))
