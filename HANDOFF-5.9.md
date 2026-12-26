@@ -4053,3 +4053,16 @@ Tools: `sky_batch_check.py` (many levels, one editor, read-only; `discover` mode
 - **Landscape meshes have no material slot** (all 23 maps with a landscape): `set_material()` does nothing on a mesh without a slot. The fix sets the slots; proof, guard and a repair without a bake are in work.
 - **Look queue:** the check loop takes maps without a public version first.
 - **Lent host:** the lane compares its installed commit with the queue host's before every claim (`fp_sync.sh`). A mixed set (new `rebake.sh`, old `mapport_env.sh`) cost FR-Double_Loh_Heaven a build.
+
+### 03:00Z - 03:45Z: where the time goes, physics volume ties, look on host-a
+
+- **30 s wait at editor starts.** The 5.9 cache graph listed a Zen server on localhost. The server belongs to whichever container started it first, the lock file lies in the shared home, so other containers
+  could neither reach nor restart it and gave up after 30 s. Two hours of logs: host-a 339 of 774 starts, host-b 141 of 216, host-c 27 of 172, host-d 38 of 161. The graph is now `(ProjectPak,EnginePak,Shared)`,
+  or `(...,Local,Shared)` where the share is read-only (`mapport_env.sh`, regression case `no_zen_wait`). A job that already runs keeps its exported settings; only new jobs change.
+- **Most steps use one core.** Only light bake, shader compile and parts of the cook use more. More lanes help until memory ends: editor and cook peaks are 5.6 to 8.7 GB, more for big terrain. host-a has 4 lanes
+  plus one look; host-c has 3 lanes. `mapport_wait_mem` waits silently for free memory (`MAPPORT_MIN_AVAIL_MB`, 9000 on host-c): check it first when a step does not start.
+- **Physics volume tie (FR-BrokenStreet, being proven).** A pawn is in ONE physics volume; `UpdatePhysicsVolume` takes a hit only when its priority is higher than the current one. A `UTGameVolume` and a
+  `KillZVolume` both have priority 0, so the first overlap wins and that order is not defined. Red starts lie in both.
+- **Sky cube legs** (a59f82c, a0199d1) were merged but never installed on the build hosts: the FR-8-Ball repair ran the old import. `REPAIR_SKYCUBE` now stops at the start when a leg is missing.
+- **Look on host-a:** four maps compared with host-b (Scrapyard, Spacecadet_01, Pits, Aquarium), same verdict, picture difference at noise level. "missing usage flag SplineMeshes" in the client log varies from
+  run to run on every host, so one clean log does not prove a map free of it.

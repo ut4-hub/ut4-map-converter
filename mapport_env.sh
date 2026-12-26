@@ -96,7 +96,7 @@ mapport_wait_mem() {
   local t=0 a want="${1:-$MAPPORT_MIN_AVAIL_MB}"
   while :; do
     a=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
-    [ "${a:-0}" -ge "$want" ] && return 0
+    [ "${a:-0}" -ge "$want" ] && { [ $t -gt 0 ] && echo "mapport: waited ${t}s for ${want}MB free memory" >&2; return 0; }
     [ $t -ge "$MAPPORT_MEM_WAIT_S" ] && { echo "mapport: only ${a}MB available after ${t}s wait - launching anyway" >&2; return 1; }
     sync; sleep 20; t=$((t+20))
   done
