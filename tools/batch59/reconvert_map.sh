@@ -109,6 +109,12 @@ repair() {          # RECONVERT_MODE=repair, see the head
   if [ "${REPAIR_ANY_LEVEL:-0}" != 1 ]; then for f in $M.umap ${M}_BuiltData.uasset; do
     cmp -s "$ho/$f" "$(dirname "$u")/$f" || { echo "REPAIR FAILED: $f on this host is not the handed-off one ($ho): nothing changed"; return 25; }
   done; fi
+  # the map's own meshes and materials in the tree the editor loads must be the hand-off's too (handoff_files_check.py; CollFix, level and BuiltData not compared, nothing
+  # copied).  HERE, before a step touches them: a full build and the materials/slots repairs change these files on purpose, so rebake.sh must not ask.  MAPPORT_HANDOFF_CHECK=0 = off.
+  if [ "${MAPPORT_HANDOFF_CHECK:-1}" != 0 ] && [ -f "$SC/handoff_files_check.py" ]; then
+    local hfc; hfc=$(python3 "$SC/handoff_files_check.py" "$M" "$MAPPORT_CONTENT/RecoveredMaps" "${HANDOFF_DIR:-/mnt/ut4-ddc/handoff}" 2>&1 | tail -1); echo "  $hfc"
+    case "$hfc" in "HANDOFF-FILES OK"*|"HANDOFF-FILES SKIP"*) ;; *) echo "REPAIR FAILED: own files on this host are not the hand-off's, nothing changed: $hfc"; return 25;; esac
+  fi
   # REPAIR_ONLY=nav: nothing but a new path graph (then closure, cook, pak): the level is otherwise the published one.  The verdict lines of the checks that
   # do not run here are carried over from the previous build's status, so an open warning stays open.
   if [ "${REPAIR_ONLY:-}" = nav ]; then

@@ -2721,7 +2721,7 @@ def p3_done_needs_a_block_of_this_pak_in_the_log():
 
 def handoff_files_before_a_repair():
     """The map's own meshes in the editor's tree must be the hand-off's before a repair (FR-LavaGiant 2026-12-26: BSP_5_N old in the staging copy, new in the
-    editor tree): one outdated mesh = FAIL with its name and rebake.sh refuses; CollFix, the level and its BuiltData are not compared; a map never
+    editor tree): one outdated mesh = FAIL with its name and the repair refuses; CollFix, the level and its BuiltData are not compared; a map never
     handed off = SKIP; nothing is copied."""
     import handoff_files_check as H
     T = tempfile.mkdtemp()
@@ -2739,8 +2739,9 @@ def handoff_files_before_a_repair():
         v, why, bad = H.check("FR-X", os.path.join(T, "ed"), os.path.join(T, "ho")); assert v == "FAIL" and "missing in the editor tree" in why, (v, why)
         assert open(os.path.join(T, "ed", "SM_FR_X_BSP_5_N.uasset"), "rb").read() == b"old"                    # nothing was copied
         assert H.check("FR-Never", os.path.join(T, "ed"), os.path.join(T, "ho"))[0] == "SKIP"
-        rb = open(os.path.join(os.path.dirname(os.path.abspath(H.__file__)), "rebake.sh")).read()
-        assert "handoff_files_check.py" in rb and "REFUSED" in rb and "exit 6" in rb
+        d = os.path.dirname(os.path.abspath(H.__file__)); rc = open(os.path.join(d, "tools/batch59/reconvert_map.sh")).read()
+        q = rc.index('hfc=$(python3 "$SC/handoff_files_check.py"'); assert rc.index("\nrepair() {") < q < rc.index('if [ "${REPAIR_ONLY:-}" = nav ]; then')   # only a repair asks, before its first step
+        assert "handoff_files_check.py" not in open(os.path.join(d, "rebake.sh")).read()      # a full build has just converted these files anew: it must not be refused
     finally:
         shutil.rmtree(T, ignore_errors=True)
 
