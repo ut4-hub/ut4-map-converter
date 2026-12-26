@@ -155,6 +155,7 @@ repair() {          # RECONVERT_MODE=repair, see the head
     tar -tzf "$ROOT/$M/$M.mapsrc-bundle.tar.gz" 2>/dev/null | grep -q '^\(\./\)\?cubemaps/.*\.raw$' || ls "$ROOT/$M/bundle/cubemaps"/*.raw >/dev/null 2>&1 || { echo "REPAIR FAILED: the bundle of $M has no cubemaps/ (re-dump it with the present dumper first)"; return 28; }
     # the legs of the cube path must be installed in this job's script copy (2026-12-26: a host without them, the material came out kind=unlit texture=None)
     for _f in import_cubemaps.py cube_dds.py repair_sky_material.py; do [ -f "$SC/$_f" ] || { echo "REPAIR FAILED: leg $_f is not installed here (install_legs.sh: import_cubemaps.py cube_dds.py import_recovered.py mapsrc.py repair_sky_material.py rebake.sh)"; return 28; }; done
+    grep -q 'cubemaps' "$CL/mapsrc.py" 2>/dev/null || { echo "REPAIR FAILED: mapsrc.py of the clone ($CL) has no cube copy (it is clone-run: install_legs.sh mapsrc.py), the bundle's cubemaps/ would not reach the import"; return 28; }
     grep -q unlit_cube "$SC/import_recovered.py" 2>/dev/null || { echo "REPAIR FAILED: import_recovered.py here has no unlit_cube kind (install the cube legs first)"; return 28; }
     bash "$SC/mat_upgrade2.sh" "$M" "$ROOT" 2>&1 | tail -n 30
     grep -aq "CUBEMAP-CHECK OK" "$MAPPORT_WORK/takeover/mat/$M/recovered.txt" 2>/dev/null || { echo "REPAIR FAILED: CUBEMAP-CHECK did not pass (takeover/mat/$M/recovered.txt)"; return 29; }

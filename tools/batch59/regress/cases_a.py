@@ -1199,7 +1199,7 @@ def skycube_legs_guard():
     t = read("tools/batch59/reconvert_map.sh")
     i = t.index("REPAIR_SKYCUBE:-0}\" = 1 ]; then")
     blk = t[i:i + 2500]
-    for f in ("import_cubemaps.py", "cube_dds.py", "repair_sky_material.py", "unlit_cube"):
+    for f in ("import_cubemaps.py", "cube_dds.py", "repair_sky_material.py", "unlit_cube", "mapsrc.py"):
         assert f in blk, f
     assert blk.index("unlit_cube") < blk.index("mat_upgrade2.sh"), "guard must come before the material step"
 
