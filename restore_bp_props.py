@@ -275,7 +275,7 @@ def same(a, b):
         return False
 
 changed = [0]
-def put(obj, cls, comp, key, v):
+def put(obj, cls, comp, key, v, quiet=False):
     """one property: read, convert, compare, set; every way out is counted"""
     if key in USER_SKIP:
         return
@@ -294,12 +294,18 @@ def put(obj, cls, comp, key, v):
     if nv is SKIP:
         T.skip("unconvertible", cls, comp, key); return
     if same(before, nv):
-        T.ok("same"); return
+        if not quiet:
+            T.ok("same")
+        return
     if DRY:
         T.ok("would-set"); m("  WOULD-SET %s %s.%s" % (cls, comp, key)); return
     try:
         obj.set_editor_property(n, nv)
         changed[0] += 1; T.ok("set"); m("  SET %s %s.%s" % (cls, comp, key))
+        # read it back: a construction script / setter of the class that puts its own value back is named, not assumed
+        after = obj.get_editor_property(n)
+        if not same(after, nv):
+            T.skip("reverted", cls, comp, key); m("  REVERTED %s %s.%s: wanted %s, the class keeps %s" % (cls, comp, key, str(nv)[:60], str(after)[:60]))
     except Exception as ex:
         T.skip("set-failed", cls, comp, key); m("  set failed %s %s.%s: %s" % (cls, comp, key, str(ex)[:100]))
 
@@ -308,8 +314,11 @@ def put_body(lc, cls, comp, v):
     if not isinstance(v, dict) or not isinstance(lc, unreal.PrimitiveComponent):
         return put(lc, cls, comp, "BodyInstance", v)
     prof = v.get("CollisionProfileName"); ce = v.get("CollisionEnabled")
+    n0 = changed[0]
+    if prof == "Custom":                           # the per-channel responses of a Custom profile live in the struct itself
+        put(lc, cls, comp, "BodyInstance", v)
     try:
-        did = False
+        did = changed[0] != n0
         if isinstance(prof, str) and prof and prof != "Custom" and str(lc.get_collision_profile_name()) != prof:
             if not DRY: lc.set_collision_profile_name(prof)
             did = True
@@ -447,6 +456,8 @@ for ai in ck.actors:
         if isinstance(v, list) and v and all(fr.is_level_ref(x) for x in v):
             if all(fr.ref_parts(x)[1].split(":PersistentLevel.", 1)[-1].split(".")[0] == e.get("Name") for x in v):
                 continue
+        if bp.script_owned(cls, "-", k):
+            continue
         put(a, cls, "-", k, v)
     # components
     for ci in ck.comps_of(ai):
@@ -468,7 +479,8 @@ for ai in ck.actors:
                     for k, v in own:
                         T.skip("no-live-comp", cls, c["Name"], k)
                 continue
-        own.sort(key=lambda kv: kv[0] != "BodyInstance")        # the collision profile first: setting it re-derives the per-flag collision values
+        own.sort(key=lambda kv: {"StaticMesh": 0, "BodyInstance": 1}.get(kv[0], 2))   # mesh, then the collision profile (setting it re-derives the per-flag values), then the rest
+        own = [(k, v) for k, v in own if not bp.script_owned(cls, c["Name"], k)]
         for k, v in own:
             if k == "StaticMesh":
                 put_mesh(lc, cls + "/" + ccn, c["Name"], v)
@@ -478,6 +490,10 @@ for ai in ck.actors:
                 put_body(lc, cls + "/" + ccn, c["Name"], v)
             else:
                 put(lc, cls + "/" + ccn, c["Name"], k, v)
+        # settle: a later setter of this component can re-derive an earlier value (collision flags); a value that is already right is not counted
+        for k, v in own:
+            if k not in ("StaticMesh", "OverrideMaterials", "BodyInstance"):
+                put(lc, cls + "/" + ccn, c["Name"], k, v, quiet=True)
 
 m("BPPROPS-SUMMARY source_bp_actors=%d changed=%d %s dry=%s" % (n_actors, changed[0], dict(T.done), DRY))
 for line in T.lines():

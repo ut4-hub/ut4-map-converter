@@ -15,6 +15,7 @@ Every property that is NOT put back is counted with a reason, so that nothing is
   unconvertible    the cooked value cannot be turned into a value of the live property's type
   asset-not-shipped the value names an asset that is not in the content tree (nothing to point at)
   set-failed       the editor refused the value
+  reverted         the value was set and read back as something else (the class's own script or setter puts its value back)
 
 Play relevance decides the verdict line: a skipped property of a lift, door, jump pad, teleporter, mover, volume or hazard
 that is not purely cosmetic is BPPROPS-CHECK FAIL (the build check holds the map); everything else is a counted warning.
@@ -29,7 +30,24 @@ COSMETIC_PROP_RE = re.compile(
     r"Sound|Audio|Particle|Emitter|Material|Color|Colour|Light|Shadow|Glow|Mobility|LightMap|Text|Label|Decal|Tag|Visib|"
     r"Indicator|Preview|Billboard|Icon|Sprite|Intensity|Opacity|Fog|Reflection|Streaming|InstanceParameters|Layers",
     re.I)
-HARD_REASONS = ("no-live-actor", "no-live-comp", "unreadable", "unconvertible", "set-failed")
+HARD_REASONS = ("no-live-actor", "no-live-comp", "unreadable", "unconvertible", "set-failed", "reverted")
+
+# Components whose placement the class's own scripts write again at every load: setting the author's value is pointless (the next
+# load puts the script's back, the second run of the leg would set it again).  Found by running the leg twice (FR-Platforms, FR-Flux_UT4).
+#   (class, component name) -> properties; "*" = every property.  A whole class: component "*".
+SCRIPT_OWNED = {
+    ("BaseJumpPad_C", "SM_Indicator"): ("RelativeLocation", "RelativeRotation", "RelativeScale3D"),   # ConeLength / JumpTarget drive the cone
+    ("Generic_Lift_C", "Top Preview"): ("*",),           # the editor preview of the lift's top stop: the lift script places it from Lift Destination
+    ("LineUpZone_C", "*"): ("*",),                       # restore_lineups.py owns the line-up camera and spawn poses
+}
+
+def script_owned(cls, comp, prop):
+    """cls: Blueprint class name (a '/Component' suffix is ignored), comp: component name or '-'"""
+    cls = str(cls).split("/")[0]
+    for (c, k), props in SCRIPT_OWNED.items():
+        if c == cls and k in ("*", comp) and ("*" in props or prop in props):
+            return True
+    return False
 
 def play_class(cls):
     """cls: Blueprint class name (BP_TeamDoor_C) or native class name"""

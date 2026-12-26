@@ -52,6 +52,13 @@ ROOT_XF = {"RelativeLocation", "RelativeRotation", "RelativeScale3D"}   # the ro
 LIGHT_COMP = ("LightComponent",)
 # owned by another leg: restore_lineups.py regenerates the line-up camera / spawn poses (not play)
 OWNED = {("LineUpZone_C", "SpawnLocations"), ("LineUpZone_C", "CameraLocation")}
+SCRIPT_OWNED = {("BaseJumpPad_C", "SM_Indicator"): ROOT_XF, ("Generic_Lift_C", "Top Preview"): None, ("LineUpZone_C", "*"): None}   # same list as bp_props.SCRIPT_OWNED
+def script_owned(cls, comp, prop):
+    cls = str(cls).split("/")[0]
+    for (c, k), props in SCRIPT_OWNED.items():
+        if c == cls and k in ("*", comp) and (props is None or prop in props):
+            return True
+    return False
 
 def snake(name):
     s1 = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", name)
@@ -308,7 +315,7 @@ for sa in d.get("actors", []):
     for p, v in (sa.get("props") or {}).items():
         if p in BOOK or isref(v) or (isinstance(v, list) and v and all(isref(x) for x in v)):
             continue
-        if (cls, p) in OWNED:
+        if (cls, p) in OWNED or script_owned(cls, "-", p):
             continue
         check(la, cls, "-", p, v)
     comps = {}
@@ -336,6 +343,8 @@ for sa in d.get("actors", []):
                 note("NOCOMP", cls, s.get("name"), p, json.dumps(v)[:60])
             continue
         for p, v in own:
+            if script_owned(cls, s.get("name"), p):
+                continue
             check(lc, cls + "/" + k, s.get("name"), p, v)
 
 m("BPPROP-SUMMARY map=%s source_bp_actors=%d checked=%d same=%d lost=%d noasset=%d remap=%d noactor=%d nocomp=%d unread=%d unchecked=%d" % (
