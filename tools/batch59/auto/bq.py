@@ -873,7 +873,8 @@ def p3_fill(S, rows):
     A queued row whose map left phase3.list, went into build.queue or has a new pak is dropped; running and finished rows stay."""
     cur = A.current_paks(S)
     p3 = [r[0] for r in A.read_tsv(os.path.join(S, "phase3.list"), 4, False)]
-    inq = {r["map"] for r in load(S)}
+    first = {r[0] for r in A.read_tsv(os.path.join(S, "p3first.list"), 1, False)}
+    inq = {r["map"] for r in load(S) if not (r["state"] == "blocked" and r["map"] in first)}        # a held map (blocked row) gets no job, unless a reviewer named it in p3first.list
     pub = published_maps(S)
     want = {m for m in p3 if m not in inq and m in cur and not released(S, m, cur[m]["sha256"])}
     rows = [r for r in rows if r["state"] != "queued" or (r["map"] in want and r["sha256"] == cur[r["map"]]["sha256"])]
@@ -967,6 +968,12 @@ def c_p3_done(S, args, out):
     return 1
 
 
+def c_event(S, args, out):
+    """event TEXT... : one line in the event log (a lane that stops itself says why)"""
+    event(S, " ".join(args)[:300])
+    return 0
+
+
 def c_p3_first(S, args, out):
     """p3-first MAP ... : these maps, in this order, come before every other phase 3 job (also with a later pak); replaces the list.  "none" empties it, no argument shows it."""
     p = os.path.join(S, "p3first.list")
@@ -1017,7 +1024,7 @@ def c_list(S, args, out):
 
 
 COMMANDS = {"add": c_add, "claim": c_claim, "done": c_done, "requeue-class": c_requeue, "release-stale": c_release, "heartbeat": c_heartbeat,
-            "not-on": c_not_on, "lane-end": c_lane_end, "lane-why": c_lane_why, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "p3-first": c_p3_first, "p3-requeue": c_p3_requeue, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
+            "not-on": c_not_on, "lane-end": c_lane_end, "lane-why": c_lane_why, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "p3-first": c_p3_first, "event": c_event, "p3-requeue": c_p3_requeue, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
 
 
 def main(argv):

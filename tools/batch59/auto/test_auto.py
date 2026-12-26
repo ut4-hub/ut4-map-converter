@@ -671,7 +671,7 @@ def phase3_prep_queue_and_lane():
         A.append_line(os.path.join(S2, "test.queue"), ["FR-New", p, "%064x" % 1, "c0", "2026-12-25T10:00:00Z"]); A.write_tsv(os.path.join(S2, "phase3.list"), [["FR-New", "%064x" % 1, "pass", "t"]])
         conf = os.path.join(base, "lanes.conf"); hc = os.path.join(base, "hosts.conf"); pc = os.path.join(base, "p3.conf")
         put(conf, "#h\nn3\thost-a\tlocal\t1\t%s\tlocal\t1\t/\t0\t-\t-\n" % base); put(hc, "host-a\t4\t0\t1\tlook,drop\t85\n"); put(pc, "look\techo look-$P3_MAP-$P3_EVIDENCE > $P3_OUT/pic.txt\ndrop\texit 3\n")
-        env = dict(os.environ, AUTO_S=S2, AUTO_LANES_CONF=conf, AUTO_HOSTS_CONF=hc, AUTO_P3_CONF=pc, BASE=base, BQ="local")
+        env = dict(os.environ, AUTO_S=S2, AUTO_LANES_CONF=conf, AUTO_HOSTS_CONF=hc, AUTO_P3_CONF=pc, BASE=base, BQ="local", P3_FAST_S="0")
         subprocess.run(["bash", os.path.join(HERE, "p3lane.sh"), "host-a", "1", "run"], env=env, capture_output=True, text=True, timeout=60)
         out = os.path.join(base, "work-mapport", "batch59", "p3prep", "FR-New-%s" % ("%064x" % 1)[:12])
         assert open(os.path.join(out, "look", "pic.txt")).read().strip() == "look-FR-New-looks-only"
@@ -842,6 +842,38 @@ def p3_found_look_settles_the_row_and_status_counts_everything():
         assert "| host-a | look | 2 | 2 |" in L
     finally:
         for k in ("CHECK_RESULTS", "CHECK_DROPQ", "CHECK_WALKQ"): os.environ.pop(k, None)
+
+
+@case
+def p3lane_stops_after_three_fast_failures():
+    S = S_(); base = tempfile.mkdtemp(); d = tempfile.mkdtemp(); ms = ("FR-A1", "FR-A2", "FR-A3", "FR-A4")
+    for i, m in enumerate(ms):
+        A.append_line(os.path.join(S, "test.queue"), [m, os.path.join(d, m + ".pak"), "%064x" % i, "c0", "2026-12-25T10:00:0%dZ" % i])
+    A.write_tsv(os.path.join(S, "phase3.list"), [[m, "%064x" % i, "pass", "t"] for i, m in enumerate(ms)])
+    conf = os.path.join(base, "lanes.conf"); hc = os.path.join(base, "hosts.conf"); pc = os.path.join(base, "p3.conf")
+    put(conf, "#h\nn3\thost-b\tlocal\t1\t%s\tlocal\t1\t/\t0\t-\t-\n" % base); put(hc, "host-b\t4\t0\t1\tdrop\t100\n"); put(pc, "drop\techo 'unbound variable' >&2; exit 1\n")
+    env = dict(os.environ, AUTO_S=S, AUTO_LANES_CONF=conf, AUTO_HOSTS_CONF=hc, AUTO_P3_CONF=pc, BASE=base, BQ="local")
+    subprocess.run(["bash", os.path.join(HERE, "p3lane.sh"), "host-b", "1", "run"], env=env, capture_output=True, text=True, timeout=60)
+    rows = [r for r in bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5) if r["kind"] == "drop"]
+    assert sum(1 for r in rows if r["state"] == "failed") == 0 and all(r["tries"] == "0" for r in rows if r["state"] == "queued"), rows       # no try burnt, nothing failed
+    assert sum(1 for r in rows if r["state"] == "queued") == 4, rows
+    assert "P3-LANE-STOP" in open(os.path.join(S, "events.log")).read()
+    assert os.path.exists(os.path.join(base, "work-mapport", "batch59", "auto-lanes", "p1.stop"))                                            # stays off until somebody looks
+    # a swapped script ends a running lane: the signature of p3lane.sh / p3.conf / p3cmds*.sh is compared before every claim
+    t = open(os.path.join(HERE, "p3lane.sh")).read(); assert 'SIG0=$(sig)' in t and '"$(sig)" = "$SIG0"' in t
+
+
+@case
+def p3_held_map_gets_no_job_unless_named():
+    S = S_(); d = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = tempfile.mkdtemp()
+    for i, m in enumerate(("FR-Held", "FR-Free")):
+        A.append_line(os.path.join(S, "test.queue"), [m, os.path.join(d, m + ".pak"), "%064x" % i, "c0", "2026-12-25T10:00:0%dZ" % i])
+    A.write_tsv(os.path.join(S, "phase3.list"), [[m, "%064x" % i, "pass", "t"] for i, m in enumerate(("FR-Held", "FR-Free"))])
+    bq.save(S, [bq.new_row(1, "full", "FR-Held", "n3", 10, "held", "", "held for a fault")])
+    assert Q(S, "p3-claim", "host-b-p1", "look")[1].split("\t")[:2] == ["FR-Free", "look"]
+    rows = bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5); assert not [r for r in rows if r["map"] == "FR-Held"], rows
+    A.write_tsv(os.path.join(S, "p3first.list"), [["FR-Held"]])                                                          # a reviewer asks for it by name
+    assert Q(S, "p3-claim", "host-b-p2", "look")[1].split("\t")[:2] == ["FR-Held", "look"]
 
 
 @case
