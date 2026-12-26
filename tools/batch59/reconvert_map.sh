@@ -189,7 +189,18 @@ repair() {          # RECONVERT_MODE=repair, see the head
     [ ! -s "$BK/${M}_rebake.status" ] || grep -aE "^ *(PREP|BAKE|LIGHT|ACTOR|T3D-IMPORT|OVERRIDE)[A-Z-]* FAIL|^ *PREP-CHECK FAIL" "$BK/${M}_rebake.status" | grep -v "stale built data"; } >> "$ST"
   return 0          # the last grep finds nothing on a clean build: that is not a failure (FR-Loh-IV, 2026-12-25)
 }
-if [ "${RECONVERT_MODE:-full}" = repair ]; then repair > $B/logs/$M.log 2>&1; rc=$?
+# a repair that ended in error after a step had saved the level (8-Ball 2026-12-26: the cube check failed after the sky step saved it): the level and its BuiltData
+# go back from this run's own backup, else the next try stops with "is not the handed-off one".  rc 21 and 25 touched nothing; a repair that worked and a full build stay as they are.
+restore_after_failed_repair() {   # $1 = rc of the repair
+  [ "$1" = 0 ] || [ "$1" = 21 ] || [ "$1" = 25 ] && return 0
+  local f d=$MAPPORT_CONTENT/RecoveredMaps back=""
+  for f in $M.umap ${M}_BuiltData.uasset; do
+    [ -s "$BK/$f" ] || continue; cmp -s "$BK/$f" "$d/$f" && continue
+    cp -p "$BK/$f" "$d/$f.tmp" && mv -f "$d/$f.tmp" "$d/$f" && back="$back $f"
+  done
+  [ -z "$back" ] || echo "REPAIR FAILED (rc=$1): level files put back from this run's backup ($BK):$back" | tee -a $B/logs/$M.log
+}
+if [ "${RECONVERT_MODE:-full}" = repair ]; then repair > $B/logs/$M.log 2>&1; rc=$?; restore_after_failed_repair $rc
 elif [ "${RECONVERT_MODE:-full}" = finish ]; then    # only the steps after a repair that built its pak (record, hand-off, check queue)
   rc=1; grep -aq "LIGHTING KEPT OK" $ST && grep -aq "^REBAKE OK" $ST && [ $P -nt $MAPPORT_CONTENT/RecoveredMaps/$M.umap ] && rc=0
 elif [ $REMOTE = 1 ]; then nice -n 10 bash "$CL/build_from_mapsrc.sh" "$ROOT/$M" --engine "$MAPPORT_UE" --platform Linux > $B/logs/$M.log 2>&1; rc=$?
