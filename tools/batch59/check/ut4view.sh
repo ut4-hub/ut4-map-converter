@@ -101,7 +101,7 @@ if [ "${UT4VIEW_GATE:-1}" = 1 ]; then exec 9>>"${UT4_CLIENT_LOCK:-/tmp/ut4-clien
 MG=""; MGPY="${MEMGATE_PY:-}"
 if [ -z "$MGPY" ]; then for _c in "$HERE/mem_gate.py" "$HERE/../mem_gate.py" "$HERE/../work-mapport/mem_gate.py" "$HERE/../../mapport-w/work-mapport/mem_gate.py" "$HERE/../../mem_gate.py"; do [ -f "$_c" ] && { MGPY="$_c"; break; }; done; fi
 if [ -n "$MGPY" ] && [ -f "$MGPY" ] && [ "${MAPPORT_MEMGATE:-1}" != 0 ] && command -v python3 >/dev/null 2>&1; then
-  _g=$(printf '%s' "${UT4VIEW_DOCKER_ARGS-}" | sed -n 's/.*--memory[ =]\([0-9]*\)g.*/\1/p'); [ -n "$_g" ] || { _g="${P3R_MEM%[gG]}"; _g="${_g%%[!0-9]*}"; }; _mb=$(( ${_g:-12} * 1024 ))
+  _g=$(printf '%s' "${UT4VIEW_DOCKER_ARGS-}" | sed -n 's/.*--memory[ =]\([0-9]*\)g.*/\1/p'); [ -n "$_g" ] || { _g="${P3R_MEM:-12g}"; _g="${_g%[gG]}"; _g="${_g%%[!0-9]*}"; }; _mb=$(( ${_g:-12} * 1024 ))
   MG=$(python3 "$MGPY" reserve --mb "$_mb" --step client --name "$CN" ${MEMGATE_JOB:+--job "$MEMGATE_JOB"} --pid $$ --wait "${UT4VIEW_MEMGATE_WAIT_S:-3600}"); _mgrc=$?
   if [ "$_mgrc" != 0 ]; then echo "[ut4view] memory gate: no start (rc $_mgrc, cap ${_g:-12} GB)"; exit 75; fi
 fi
