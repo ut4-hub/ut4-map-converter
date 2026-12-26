@@ -56,6 +56,31 @@ def sublevels(path):
         pass
     return out
 
+def standin_share(W, M):
+    """The stand-in share of a map's BSP, as a NOTE for the ready record and the release tool (never a hold): polys on the fallback (rebuild_bsp_textured.py,
+    BSP-MATERIAL-CHECK) plus polys on materials that exist under the right name but with stand-in content (matstandin.py check ... bsp_polys=a/b).  The two sets
+    cannot overlap (the fallback bucket is the grey fallback material, the matstandin ones are named author materials), so every poly counts once.  By polys, not by
+    area.  Returns None when there is no bsptex status; from 5 percent 'some', from 76 percent 'many'."""
+    bt = os.path.join(W, M + "_bsptex.txt")
+    if not os.path.exists(bt):
+        return None
+    tot = fb = 0
+    for l in open(bt, errors="ignore"):
+        g = re.match(r"materials used=\d+ dropped-below-z=\d+ polys=(\d+)", l)
+        if g and not tot: tot = int(g[1])
+        g = re.match(r"BSP-MATERIAL-CHECK \w+ (\d+) of \d+ polys", l)
+        if g: fb = int(g[1])
+    if not tot:
+        return None
+    st = 0; ms = last(os.path.join(W, M + "_matstandin.txt"), r"MATERIAL-STANDIN-CHECK")
+    g = re.search(r"bsp_polys=(\d+)/(\d+)", ms or "")
+    if g: st = int(g[1])
+    pct = 100.0 * min(tot, fb + st) / tot
+    sent = "many walls and floors show a stand-in material." if pct >= 76.0 else ("some walls and floors show a stand-in material." if pct >= 5.0 else "")
+    return {"pct": round(pct, 1), "polys": tot, "fallback_polys": fb, "stand_in_content_polys": st, "sentence": sent,
+            "basis": "BSP polys (not area); fallback by name + stand-in content under the right name, each poly once"}
+
+
 def findings(W, M):
     out = []
     p = lambda suffix: os.path.join(W, M + suffix)

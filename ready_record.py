@@ -111,6 +111,12 @@ for _plat, _e in rec["paks"].items():
     if _k: _e["pak"] = _k
 vp = os.path.join(D, "viewpoints.json")
 if os.path.exists(vp): rec["viewpoints"] = vp
+# the stand-in share of the BSP as a note (never a hold): the release tool prints it and wants the sentence in the release text from 5 percent
+try:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import qa_findings as _qf
+    _ss = _qf.standin_share(W, M)
+    if _ss: rec["standin_share"] = _ss
+except Exception: pass
 # a call without --mapsrc / --checked (--release, --hold by hand) keeps what the record knew: the source bundle, and the client
 # check of every pak whose bytes are still the checked ones (2026-12-25: five released maps lost their bundle and the mark)
 try: _prev = json.load(open(os.path.join(W, "ready", "%s%s.json" % (M, a.suffix))))
