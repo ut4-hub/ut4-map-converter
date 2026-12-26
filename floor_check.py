@@ -41,6 +41,7 @@ _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+import floor_sweep
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "")
 SF = os.environ.get("MAPPORT_STATUS", "/tmp/floor_check_status.txt")
@@ -263,15 +264,7 @@ for kind, lab, x, y, zc, actor in pts:
     if zc <= killz:
         verdict, drop, fz = "FALL", "", ""; note = "point below KillZ %.0f" % killz
     else:
-        for lift in (0.0, 60.0, 150.0):
-            z0 = zc + lift; t = sweep(x, y, z0, killz, ign)
-            if not (t and t[1]): break     # t[1] = initial overlap (the capsule starts inside something)
-        inside_of = []
-        while t and t[1] and len(inside_of) < 4:
-            # still inside something 150 uu up (FR-City point i: a 3970 uu tall BlockingVolume; the client pawn fell and
-            # died there): that body cannot be the floor.  Sweep again from the point without it.
-            if t[9] is None: break
-            inside_of.append(t[9].get_actor_label()); ign = ign + [t[9]]; z0 = zc; t = sweep(x, y, z0, killz, ign)
+        t, z0, inside_of, ign = floor_sweep.sweep_down(sweep, x, y, zc, killz, ign, lambda a: a.get_actor_label())
         if inside_of: note = "starts inside %s (ignored)" % ",".join(inside_of)
         if inside_of and not t and kind == "NAV":
             # A nav sample closer than the capsule radius to a wall of the very body it stands on: the pawn-sized
