@@ -88,6 +88,22 @@ if [ -n "${FINISH_MEM:-}" ]; then fm=${FINISH_MEM%g}; [ "$fm" -gt 40 ] 2>/dev/nu
 free=$(printf '%s\n' "$pf" | awk '/^FREE/{print $2}'); size_mb=$(bh "du -sm '$BD/mapsrc-out/$M' | cut -f1" 2>/dev/null || echo 0)
 need=$(( MINFREE + 6 + size_mb * 3 / 1024 ))
 [ "${free:-0}" -ge "$need" ] || pause_then_away "disk: ${free:-?} GB free on the laptop, need $need (floor $MINFREE + map)"
+# ---- the frozen script copy on the laptop is compared with the release in force (bq req-sums, req_sums.py check, run on the laptop) at every hand-over.  Different = no hand-over: the row goes
+# back (254, no try) with ONE SCRIPT-DRIFT event naming the files; not checkable = hand over only while required.sums has never been written (fp_drift.sh).
+. "$(dirname "$0")/fp_drift.sh"; RSEEN="${TMPDIR:-/tmp}/fp-req-seen-w$WID"; RMSG="${TMPDIR:-/tmp}/fp-req-msg-w$WID"
+sums=$(bh "python3 '$W/auto/bq.py' --state '$RB/auto' req-sums" 2>/dev/null); src=$?; [ -n "$sums" ] || src=3
+if [ $src -eq 0 ]; then
+  printf '%s\n' "$sums" | fpin "cat > '$WB/state/req.sums.new' && mv '$WB/state/req.sums.new' '$WB/state/req.sums'" && fpin "cat > '$WB/state/req_sums.py'" < "$(dirname "$0")/req_sums.py" || src=3
+fi
+if [ $src -eq 0 ]; then
+  dout=$(fp "cd '$WB' && python3 state/req_sums.py check --sums state/req.sums --work '$WB/work-mapport' --clone-run '$WB/ut4-map-converter' --host '${FP_HOST_NAME:-laptop}'" 2>&1); drc=$?
+else dout="SCRIPT-DRIFT ${FP_HOST_NAME:-laptop} NA required.sums unreadable (rc $src)"; drc=3; fi
+dline=$(printf '%s\n' "$dout" | tail -n 1 | cut -c1-400)
+if [ "$(drift_verdict "$drc" "$RSEEN")" = back ]; then
+  [ "$dline" = "$(cat "$RMSG" 2>/dev/null)" ] || { printf '%s\n' "$dline" > "$RMSG"; bh "python3 '$W/auto/bq.py' --state '$RB/auto' event '$(printf %s "$dline" | tr -d "'\\")'" >/dev/null 2>&1; }
+  say "$dline: no hand-over, the row goes back"; exit 254
+fi
+[ "$drc" = 0 ] || say "$dline: handing over (required.sums never written)"
 # ---- a repair on this host: no bake (never), and the built level must be in the hand-off on the batch host (it is what the repair starts from)
 HAND="${FP_HANDOFF_DIR:-/mnt/ut4-ddc/handoff}"
 if [ "$T" = repair ]; then

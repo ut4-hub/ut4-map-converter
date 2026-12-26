@@ -28,6 +28,11 @@ JP="${TMPDIR:-/tmp}/fp-job-w$WID.pid"; if [ -f "$JP" ] && kill -0 "$(cat "$JP")"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 FILES=$(git ls-tree --name-only "$FULL" | grep -E '\.(py|sh|json)$|^gates$')
 git archive "$FULL" $FILES | tar -x -C "$T" || { echo "git archive failed"; exit 1; }
+# a few scripts live in tools/batch59/ in the repository and sit beside the others in work-mapport/ on a host (the installer's layout); the lent worker runs them too (2026-12-26: its hand-copied
+# leg_drift.py was older than the callers and a job died on "unrecognized arguments").  Only these: LAPTOP_TOOLS.  leg_drift.py reads auto/autolib.py.
+LAPTOP_TOOLS="leg_drift.py reconvert_map.sh resume_level.sh mat_upgrade2.sh killz_reach.py"
+for f in $LAPTOP_TOOLS; do git cat-file -e "$FULL:tools/batch59/$f" 2>/dev/null && git show "$FULL:tools/batch59/$f" > "$T/$f"; done
+mkdir -p "$T/auto"; git show "$FULL:tools/batch59/auto/autolib.py" > "$T/auto/autolib.py" 2>/dev/null || rmdir "$T/auto"
 RLF=$(git ls-tree --name-only "$FULL" tools/batch59/rootless/ | grep -E '/rootless_[a-z_]+\.sh$')      # the worker's own rootless/ scripts (not the tests)
 T2=$(mktemp -d); trap 'rm -rf "$T" "$T2"' EXIT
 [ -z "$RLF" ] || git archive "$FULL" $RLF | tar -x -C "$T2" || { echo "git archive (rootless) failed"; exit 1; }

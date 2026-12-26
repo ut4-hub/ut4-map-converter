@@ -6,13 +6,13 @@ BEFORE anything goes live (2026-12: qa_gate.py imports qa_rules, the lane's copy
 import ast, importlib.util, os, sys
 d = os.path.abspath(sys.argv[1]); bad = []
 local = set()
-for base in (d, os.path.join(d, "gates")):
+for base in (d, os.path.join(d, "gates"), os.path.join(d, "auto")):
     if os.path.isdir(base):
         for f in os.listdir(base):
             if f.endswith(".py"): local.add(f[:-3])
             elif os.path.isdir(os.path.join(base, f)): local.add(f)
 std = set(getattr(sys, "stdlib_module_names", ())) | set(sys.builtin_module_names)
-sys.path[:0] = [p for p in (d, os.path.join(d, "gates")) if os.path.isdir(p)]
+sys.path[:0] = [p for p in (d, os.path.join(d, "gates"), os.path.join(d, "auto")) if os.path.isdir(p)]
 for dirpath, _, files in os.walk(d):
     for f in sorted(files):
         if not f.endswith(".py") or f.startswith(("test_", "._")): continue      # tests are not legs
