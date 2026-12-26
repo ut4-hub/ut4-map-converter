@@ -82,6 +82,25 @@ ok(sf.find_placeholders(platp, hill, sf.up_polys(plat)) == {}, "a plateau of 120
 ok(sf.find_placeholders(platp, hill, []) == {7565: 120}, "... the same nodes without a BSP floor under them are")
 ok(cls2(500, 500, 5325.0, None, allp) == "floor", "without terrain data nothing is proven: the old rule (landscape = floor) stays")
 ok(cls([(500, 500, 5325.0)][0][0], 500, 5325.0, [model([flat])]) == "nosource", "no landscape and no floor: still nosource (a really missing floor still fails)")
+# 9. a node inside the author's own BSP solid (FR-Process n228: rock between a DOWN face at 3162 and an UP face at 5819) is its own class
+import bsp_region as br
+def sq(z): return [{"Position": {"X": x, "Y": y, "Z": z}} for x, y in ((0, 0), (4000, 0), (4000, 4000), (0, 4000))]
+rock = {"Type": "Model", "Name": "Model_0", "Outer": "PersistentLevel", "VertexBuffer": {"Vertices": sq(5819) + sq(3162)},
+        "Nodes": [{"NumVertices": 4, "Plane": {"X": 0.0, "Y": 0.0, "Z": 1.0, "W": 5819.0}, "iFront": -1, "iBack": 1},
+                  {"NumVertices": 4, "Plane": {"X": 0.0, "Y": 0.0, "Z": -1.0, "W": -3162.0}, "iFront": -1, "iBack": -1}]}
+pip = lambda x, y, pts: sf._pt_in_poly(x, y, pts)
+ok(br.region([rock], 2000, 2000, 4924, pip)[0] == "solid", "bsp_region: n228-like point between the down face 3162 and the up face 5819 is solid")
+ok(br.region([rock], 2000, 2000, 6000, pip)[0] == "open" and br.region([rock], 2000, 2000, 3000, pip)[0] == "open", "... above the up face and below the down face it is open space")
+ok(br.region([rock], 2000, 2000, 5818, pip)[0] == "solid" and br.region([rock], 2000, 2000, 5820, pip)[0] == "open", "... the up face is the exact boundary")
+ok(br.region([], 0, 0, 0, pip)[0] == "unknown", "no BSP tree in the dump: unknown, never a verdict")
+ok(br.region([rock], 2000, 2000, 4924, pip, [((0, 0, 4000), (4000, 4000, 5000))])[0] == "unknown", "a point inside an author static mesh's bounds: unknown (meshes decide it)")
+sol = lambda x, y, z: br.walk(br._tree([rock]), x, y, z) == "solid"
+r = sf.classify_nodes([("n228", 2000, 2000, 4924.0), ("open", 2000, 2000, 8000.0)], [rock], None, None, None, sol)
+ok(r["n228"] == "solid", "classify_nodes: the node inside the author's solid is class 'solid' (counted apart, not a missing floor)")
+ok(r["open"] == "nosource", "... an open-space node with no floor in the source stays nosource (finding)")
+ok(sf.mesh_items([], {}) == [], "mesh_items on an empty dump: nothing")
+src = open("collision_qa.py").read()
+ok("not any(" in src and "lo[0] <= _x <= hi[0]" in src and "_anyw" in src, "collision_qa: 'solid' is never given inside the bounds of an author static mesh (meshes decide, FR-Coastal)")
 # 5. nosource is its own finding and reaches buildwarn; hazards only count
 T = tempfile.mkdtemp()
 open(os.path.join(T, "FR-X_cqa.txt"), "w").write("NODE-NOSOURCE UTPathNode_9.JumpEnd (1,2,3) - x\nNODE-HAZARD UTPathNode_1.JumpEnd (1,2,3) - x\nQA-COLLISION: PASS client_passthrough_meshes=0 stairs_fail=0 grid_passthrough=0 grid_hover=0 nodes_nofloor=0/856 nodes_hazard=3 nodes_nosource=40 reach_fail=0/10 (allowed 0)\n")

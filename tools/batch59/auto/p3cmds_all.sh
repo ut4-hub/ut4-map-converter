@@ -63,12 +63,22 @@ if has walk; then
   else sg=$(gen stale 2>&1 | tail -2 | tr '\n' ' ' | cut -c1-200); case "$sg" in *"set aside"*) echo "walk: $sg";; esac    # a spec of an older generator whose warm-up point is a red start: made again below
     n3 "test -f $D/verify59-n3/volrisk/specs/$M.json" || { g=$(gen walk 2>&1 | cut -c1-300); }
     if n3 "test -f $D/verify59-n3/volrisk/specs/$M.json"; then scp -q -o BatchMode=yes "$N3:$D/verify59-n3/volrisk/specs/$M.json" "$W/$M.spec.json" && { WARGS=("$W/$M.spec.json"); DO_W=1; } || rc_ walk 1
-    elif case "$g" in *"nothing to test"*"tsv present"*) true;; *) false;; esac; then echo "walk: nothing to walk: the floor check exists and has no findings ($g)"; rc_ walk 0
+    elif case "$g" in *"nothing to test"*"tsv present"*) true;; *) false;; esac; then echo "walk: nothing to walk: the floor check exists and has no findings ($g)"
+      # a row is "done" only with a block of this pak in walkq.log (2026-12-26 AlphainSpain: done, no block): the finding "nothing to walk" gets its own block, which release_map.py never reads as a walk
+      printf '== %s %s nowalk-%s pak=%s host=%s no-client-run\nWALK-CHECK NOTHING-TO-WALK %s\n' "$(date -u +%FT%TZ)" "$M" "$(date -u +%H%M)" "$PAKMD5" "$P3_HOST" "$(printf %s "$g" | tr '\n' ' ' | cut -c1-200)" | n3 "cat >> $D/verify59-n3/floor3/walkq.log" && rc_ walk 0 || rc_ walk 1
     elif case "${g:-}" in *"no floor check samples"*|*"tsv absent"*) true;; *) false;; esac; then echo "walk: no point list yet for $M (no floor check output): back in the queue, no try"; rc_ walk 77
     else echo "walk: skipped, no volrisk spec for $M"; rc_ walk 78; fi
   fi
 fi
-[ "$DO_D$DO_W" = 00 ] && { echo "nothing to run in one client start (look: $( [ -f "$OUTD/look.rc" ] && cat "$OUTD/look.rc" || echo -))"; exit 0; }
+# a row is "done" (rc 0) only when this pak's block is in the log (dropq.log / walkq.log): never on a missing block
+blockcheck() {
+  for k in drop walk; do
+    has $k || continue; [ "$(cat "$OUTD/$k.rc" 2>/dev/null)" = 0 ] || continue
+    LG=dropq.log; [ "$k" = walk ] && LG=walkq.log
+    n3 "grep -q '^== .* $M .*pak=$PAKMD5' $D/verify59-n3/floor3/$LG" || { echo "$k: no block of this pak ($PAKMD5) in $LG: not done"; rc_ $k 1; }
+  done
+}
+[ "$DO_D$DO_W" = 00 ] && { echo "nothing to run in one client start (look: $( [ -f "$OUTD/look.rc" ] && cat "$OUTD/look.rc" || echo -))"; blockcheck; exit 0; }
 [ "$DO_D$DO_W" = 11 ] && K=all; [ "$DO_D$DO_W" = 10 ] && K=drop; [ "$DO_D$DO_W" = 01 ] && K=walk
 R="al-$(echo "$M" | cut -d- -f2- | tr -cd 'A-Za-z0-9' | cut -c1-14)-$(date -u +%H%M)"
 PAK="$W/paks/$M-Recovered-LinuxNoEditor.pak"
@@ -116,5 +126,6 @@ for k in drop walk; do
   # a walk with falls, dead pawns or steps nobody could judge is a FINDING, not "done and fine": rc 74 (the row is done, the note says FINDING; the result is in walkq.log)
   if [ "$k" = walk ]; then wc=$(grep -m1 '^WALK-CHECK' "$RES" | cut -c1-110); case "$wc" in ""|"WALK-CHECK OK"*) ;; *) rc_ walk 74; echo "walk: FINDING: $wc";; esac; fi
 done
+blockcheck
 [ "$(cat "$OUTD/walk.rc" 2>/dev/null)" = 74 ] && case "$KS" in *,*) ;; *) exit 74;; esac    # one kind claimed: the lane takes the exit code of the script
 exit 0

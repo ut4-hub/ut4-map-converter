@@ -24,9 +24,13 @@ for M in $(ssh -n "$BH" "cd $BD/work-mapport/ready && grep -l '\"status\": \"rea
   if [ $rc = 0 ] && [ -s "$P" ]; then
     rsync -a "$P" "$P.base_sha256" $( [ -f "$P.level_sha256" ] && echo "$P.level_sha256" ) "$BH:$BD/recovered/$M/paks/" && \
     ssh -n "$BH" "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && src=\$PWD/mapsrc-out/$M; [ -d \$src ] || src=\$PWD/mapsrc-src/$M; python3 ut4-map-converter/ready_record.py $M --mapsrc \$src --host $BH --checked linux >/dev/null" && \
+    ssh -n "$BH" "cd $BD/work-mapport/batch59/auto && [ -f cookfail.tsv ] && { grep -v -P '^$M\tmac\t' cookfail.tsv > cookfail.tsv.new; mv cookfail.tsv.new cookfail.tsv; }" 2>/dev/null || :
     { printf '%s\tOK\t%s\t%s\t%s\n' "$M" "$(stat -f %z "$P")" "$(( $(date +%s)-t0 ))" "$(date -u +%FT%TZ)" >> "$LOG"; rm -f "$P" "$P.base_sha256" "$P.level_sha256"; continue; }
   fi
   FAILED="${FAILED:-} $M(rc=$rc)"
+  # a failed cook is visible on UNPUBLISHED.md (cookfail.tsv beside it: <map> TAB mac TAB <reason> TAB <time>), not only in the drain log
+  why=$(grep -a "FATAL\|REFUSED\|rc=" "$S/${M}_mac.out" 2>/dev/null | tail -n 1 | cut -c1-120 | tr '\t|' '  '); why=${why:-cook failed (rc=$rc)}
+  ssh -n "$BH" "cd $BD/work-mapport/batch59/auto && { grep -v -P '^$M\tmac\t' cookfail.tsv 2>/dev/null; printf '%s\tmac\t%s\t%s\n' '$M' '$(printf %s "$why" | tr -d "'")' '$(date -u +%FT%TZ)'; } > cookfail.tsv.new && mv cookfail.tsv.new cookfail.tsv" 2>/dev/null || :
   printf '%s\tFAILED rc=%s\t\t%s\t%s\n' "$M" "$rc" "$(( $(date +%s)-t0 ))" "$(date -u +%FT%TZ)" >> "$LOG"
 done
 echo "mac pass done $(date -u +%FT%TZ)${FAILED:+; MAC-COOK FAILED:$FAILED}"

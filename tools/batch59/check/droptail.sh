@@ -30,6 +30,18 @@ case "${1:-}" in
     GVD_TAIL=1 python3 -I "$(tool gvdigest.py)" "$L" "warm:$1" "low1:$1" "low2:$2" "low3:$3" > "$D"
     n=$(grep -c "pose=" "$D"); [ -z "${DIGEST_OUT:-}" ] || cp "$D" "$DIGEST_OUT"
     { echo "== $(date -u +%FT%TZ) $M $R pak=$(md5sum < "$PAK" | cut -c1-12)"; grep -a "KillZ = " "$L" | tail -1 | grep -o "KillZ = .*"; python3 -I "$(tool volume_client.py)" "$L"
+      # a point the pawn did not stand at: the requested place was inside geometry (or on a platform) and the pawn was moved or landed on something else, so that point tested nothing at the requested place
+      python3 -I -c 'import re,sys
+req={"low1":sys.argv[2],"low2":sys.argv[3],"low3":sys.argv[4]}; cur=None; last={}
+for l in open(sys.argv[1]).read().split("\n"):
+    m=re.match(r"-- (low\d)\b",l)
+    if m: cur=m.group(1); continue
+    if l.startswith("--"): cur=None; continue
+    m=re.search(r"pose=\((-?[\d.]+) (-?[\d.]+) (-?[\d.]+)\)",l)
+    if m and cur: last[cur]=tuple(float(x) for x in m.groups())
+for k in sorted(last):
+    r=[float(x) for x in req[k].split()]; g=last[k]
+    if abs(g[0]-r[0])>100 or abs(g[1]-r[1])>100 or g[2]-r[2]>100: print("NOTE moved by more than 100: %s requested (%g %g %g), the pawn stood at (%g %g %g): the requested place was not tested" % ((k,)+tuple(r)+g))' "$D" "$1" "$2" "$3"
       python3 -I -c 'import re,sys
 tp=[]; L=open(sys.argv[1]).read().split("\n")
 for l in L:
