@@ -111,10 +111,13 @@ def plain_flat(j):
 
 def flat_verdict(j, data):
     """FR-Process WallSimpleGray / FloorSimpleGray: the author's material is a plain grey Material, ours an instance on the textured sandstone default (brown rock
-    in the picture).  'standin' when the asset carries the sandstone and not our flat-colour tag; None when the case does not apply."""
+    in the picture).  'standin' when the asset carries the sandstone and not our flat-colour tag; ('ok', [WARN BRIGHTNESS-ASSUMED]) once it is flat (the
+    brightness is the dump's input default, not a verified author value); None when the case does not apply."""
     if data is None or (j.get("target") or "") == SANDSTONE or plain_flat(j) is None:
         return None
-    if SANDSTONE.encode() in data and b"MapportFlatColor" not in data:
+    if b"MapportFlatColor" in data:
+        return "ok", ["WARN BRIGHTNESS-ASSUMED colour %s is the dump's input default (the Constant3Vector value is not in the dump), not a verified author value" % plain_flat(j)["hex"]]
+    if SANDSTONE.encode() in data:
         return "standin", ["author's material is a plain colour %s (Material, no texture); ours is an instance on the textured %s" % (plain_flat(j)["hex"], SANDSTONE.rsplit("/", 1)[-1])]
     return None
 

@@ -2188,7 +2188,8 @@ def material_standin_check():
     brown = b"/Game/x/WallSimpleGray\x00/Game/StarterContent/Materials/M_Rock_Sandstone\x00Tint"
     flat = b"/Game/x/WallSimpleGray\x00/Game/RecoveredMaps/M_RecoveredPBR\x00MapportFlatColor\x00Tint"
     assert MS.flat_verdict(plain(), brown)[0] == "standin", "plain Material on the sandstone instance must FAIL"
-    assert MS.flat_verdict(plain(), flat) is None and MS.flat_verdict(plain(), None) is None
+    fv = MS.flat_verdict(plain(), flat)
+    assert fv[0] == "ok" and fv[1][0].startswith("WARN BRIGHTNESS-ASSUMED") and MS.flat_verdict(plain(), None) is None, fv
     assert MS.flat_verdict(plain(refs=["/Game/x/T_Wall"]), brown) is None, "a textured Material is not this case"
     assert MS.flat_verdict(plain({"EmissiveColor": {"ExpressionName": "MaterialExpressionConstant3Vector_1"}}), brown) is None, "an emissive Material stays as it is"
     assert MS.flat_verdict(plain({"Metallic": {"ExpressionName": "MaterialExpressionConstant_3", "Constant": 1.0}}), brown) is None, "metallic: not converted"
@@ -2203,7 +2204,7 @@ def material_standin_check():
         assert fail and "bad=3" in lines[-1] and lines[-1].startswith("MATERIAL-STANDIN-CHECK FAIL"), lines
         for n in ("WallSimpleGray", "FloorSimpleGray", "SimpleGray"): open(T + "/c/x/%s.uasset" % n, "wb").write(flat)
         lines, fail = MS.check_lines(T + "/ms", T + "/c")
-        assert not fail and "bad=0" in lines[-1], lines
+        assert not fail and "bad=0" in lines[-1] and "warn=3" in lines[-1] and any("BRIGHTNESS-ASSUMED" in l for l in lines), lines
         import matcolor
         d = matcolor.decide(plain(), {})
         assert d["action"] == "TINT" and abs(d["tint"][0] - 0.2195) < 1e-3 and d["rough"] == 0.5 and d["why"].startswith("plain constant colour"), d
