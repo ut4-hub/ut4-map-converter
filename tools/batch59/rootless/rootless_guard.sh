@@ -32,7 +32,7 @@ tests_running() { docker ps --format '{{.Names}}' 2>/dev/null | grep -E '^ut4hl-
 write_pb() { if [ -s "$PAUSEDL" ]; then { date +%s; cut -d' ' -f2 "$PAUSEDL" | tr '\n' ' '; echo; } > "$PB"; else rm -f "$PB"; fi; }
 pause_one_build() {   # newest container of ours that is not paused yet (docker ps lists the newest first)
   local n pn; pn=$(paused_now)
-  for n in $(rl_containers); do echo "$pn" | grep -qxF "$n" && continue
+  for n in $(rl_pausable); do echo "$pn" | grep -qxF "$n" && continue
     docker pause "$n" >/dev/null 2>&1 && { echo "$(date +%s) $n" >> "$PAUSEDL"; write_pb; echo "$(rl_now) HEAT: paused build container $n (temp=${tc}C)" >> "$RL_STATE/guard.samples"; return 0; }
   done; return 1; }
 resume_one_build() {  # the one paused LAST = the oldest container (newest were paused first)
@@ -43,7 +43,7 @@ pause_tests() { local n any=0; for n in $(tests_running); do docker ps --filter 
 resume_tests() { local n; for n in $(paused_now | grep -E '^ut4hl-' || true); do docker unpause "$n" >/dev/null 2>&1; done; rm -f "$TP" "$PF"; echo "$(rl_now) HEAT: resumed tests (temp=${tc}C)" >> "$RL_STATE/guard.samples"; }
 unpause_ours() {      # at start and at the end of the guard: nothing of ours stays frozen
   local l n; if [ -s "$PAUSEDL" ]; then while read -r l; do n=${l#* }; docker unpause "$n" >/dev/null 2>&1; done < "$PAUSEDL"; fi
-  for n in $(paused_now | grep -E -- "(-w${RL_WORKER_ID}\$|^${RL_PREFIX}-)" || true); do docker unpause "$n" >/dev/null 2>&1; done
+  for n in $(paused_now | grep -E -- "$(rl_ids_rx)" || true); do docker unpause "$n" >/dev/null 2>&1; done
   : > "$PAUSEDL"; rm -f "$PB"; [ -f "$TP" ] && resume_tests; return 0; }
 tc=0
 trap 'unpause_ours' EXIT
@@ -121,10 +121,10 @@ while :; do
   if [ "$tc" -ge "$T_BUILD" ]; then pause_tests; pause_one_build || true
   elif [ "$tc" -ge "$T_TESTS" ]; then pause_tests
   elif [ "$tc" -lt "$T_RESUME" ]; then
-    if [ -s "$PAUSEDL" ]; then resume_one_build; elif [ -f "$TP" ] || { [ -f "$PF" ] && [ -z "$(tests_running)" ]; }; then resume_tests; fi
+    if [ -s "$PAUSEDL" ]; then resume_one_build; elif [ -f "$TP" ]; then resume_tests; fi      # only what heat paused: the memory rule's TESTS_PAUSED stays and ages out
   fi
-  unp=0; for n in $(rl_containers); do paused_now | grep -qxF "$n" || unp=1; done
-  if [ "$tc" -gt "$MAXT" ] && [ $unp = 0 ] && { [ -n "$(rl_containers)" ] || [ -s "$RL_STATE/build.pgid" ]; }; then
+  unp=0; for n in $(rl_pausable); do paused_now | grep -qxF "$n" || unp=1; done
+  if [ "$tc" -gt "$MAXT" ] && [ $unp = 0 ] && { [ -n "$(rl_pausable)" ] || [ -s "$RL_STATE/build.pgid" ]; }; then
     hot_since=${hot_since:-$(date +%s)}
     [ $(( $(date +%s) - hot_since )) -ge "$KILLAFTER" ] && why="CPU temperature ${tc}C > ${MAXT}C for ${KILLAFTER} s with every container of ours paused: the heat is not ours (tests paused too)"
   else hot_since=""; fi

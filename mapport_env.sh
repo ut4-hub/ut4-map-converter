@@ -85,12 +85,28 @@ mapport_wait_mem() {
     sync; sleep 20; t=$((t+20))
   done
 }
+# mapport_wait_budget <cap>: MAPPORT_RAM_BUDGET_MB (host file; unset = off) is what the caps of ALL build containers of a host may add up to.  Every start goes through it,
+# lanes, proofs and one-off jobs alike, and waits until its own cap fits (free memory alone lied: a neighbour had not grown yet, 2026-12-26).  It never starts anyway;
+# with no other build container running it goes at once.
+mapport_mb() { echo "$1" | awk '{v=tolower($1); n=v+0; if(v~/g/)n*=1024; print int(n)}'; }
+mapport_wait_budget() {
+  [ -n "${MAPPORT_RAM_BUDGET_MB:-}" ] || return 0
+  local own used names t=0; own=$(mapport_mb "$1")
+  while :; do
+    names=$(docker ps --format '{{.Names}}' | grep -E '^ut4-(mapport|rebake)' || true); [ -n "$names" ] || return 0
+    used=$(docker inspect -f '{{.HostConfig.Memory}}' $names 2>/dev/null | awk '{s+=$1}END{print int(s/1048576)}')
+    [ $(( ${used:-0} + own )) -le "$MAPPORT_RAM_BUDGET_MB" ] && return 0
+    [ $((t % 600)) -eq 0 ] && echo "mapport: waiting, caps in use ${used} MB + own ${own} MB > budget $MAPPORT_RAM_BUDGET_MB MB" >&2
+    sleep 15; t=$((t+15))
+  done
+}
 # mapport_docker <container-name> <args...>: run something inside the editor
 # image with the engine at /ue, the uncooked content tree mounted over the
 # project Content dir, and the data volume at its host path.
 mapport_docker() {
   local name="$1${MAPPORT_WORKER_ID:+-w$MAPPORT_WORKER_ID}"; shift      # several workers on one host must not share (and kill) each other's containers
   docker rm -f "$name" >/dev/null 2>&1
+  mapport_wait_budget "$MAPPORT_MEM"
   # MAPPORT_START_GAP_S=N (default unset = off): no two container starts of this host within N seconds (an editor start is a CPU/heat burst on a small machine).
   # One stamp file + one lock per host (MAPPORT_START_LOCK, default /tmp/ut4-start.lock); the lock is held only while the gap is waited out, NOT while the container runs.
   if [ "${MAPPORT_START_GAP_S:-0}" -gt 0 ] 2>/dev/null && command -v flock >/dev/null 2>&1; then

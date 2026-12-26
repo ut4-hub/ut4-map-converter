@@ -154,6 +154,22 @@ def quick_lane(r):
     return n[3] if r["note"].startswith("quick failure on ") and len(n) > 3 else ""
 
 
+def host_lists(S):
+    """map -> host from S/hostlist.tsv (map, host, type).  A list is a reservation, not a wall: see order_key"""
+    return {r[0]: r[1] for r in A.read_tsv(os.path.join(S, "hostlist.tsv"), 2, False)}
+
+
+def order_key(r, host, hl):
+    """which job a host takes next.  A Blitz map that is on no list or on this host's own list comes first (by priority), then the Blitz maps of the other hosts' lists
+    (no Blitz map waits behind a slow host), then this host's own CTF/DM, then what is on no list, then the other hosts' CTF/DM"""
+    h = hl.get(r["map"], "")
+    if r["map"].startswith("FR-") or num(r["prio"]) < 20:
+        rank = 0 if h in ("", host) else 1
+    else:
+        rank = 2 if h == host else 3 if h == "" else 4
+    return (rank, num(r["prio"]), r["added"], r["map"])
+
+
 def candidates(rows, host, lane=None):
     return [r for r in rows if r["state"] == "queued" and (r["type"] != "repair" or r["home"] == host) and not (lane and quick_lane(r) == lane)]
 
@@ -208,7 +224,8 @@ def c_claim(S, args, out):
     fits = [r for r in cand if fits_row(r)]
     if not fits:
         return 4
-    r = sorted(fits, key=lambda r: (num(r["prio"]), r["added"], r["map"]))[0]
+    hl = host_lists(S)
+    r = sorted(fits, key=lambda r: order_key(r, host, hl))[0]
     st, bk = job_caps(r, lstep, lbake)
     r.update(state="running", lane=lane, host=host, since=A.utc(), tries=str(int(num(r["tries"], 0)) + 1), step_gb="%g" % st, bake_gb="%g" % bk)
     save(S, rows)

@@ -16,6 +16,8 @@ while kill -0 "$PP" 2>/dev/null; do
   if [ -z "$id" ]; then { [ $seen = 1 ] || [ $((now-t0)) -gt 600 ]; } && exit 0; continue; fi
   if [ $seen = 0 ]; then seen=1; id0=$id; fi
   [ "$id" = "$id0" ] || exit 0          # another container under this name is not this bake
+  # paused by the heat guard (docker pause): that time counts for no rule
+  if [ "$(docker inspect -f '{{.State.Paused}}' "$id0" 2>/dev/null)" = true ]; then t0=$((t0+P)); ti=0; [ $tc = 0 ] || tc=$((tc+P)); continue; fi
   [ $((now-t0)) -ge "$MAX" ] && stop "cap: longer than ${MAX}s"
   # the ShaderCompileWorkers write to the same log: only lines a dying UnrealLightmass prints count
   if [ $tc = 0 ]; then grep -aqE "Lightmass crashed|^Assertion failed: |^Signal 11 caught|Error reentered: " "$LOG" 2>/dev/null && tc=$now

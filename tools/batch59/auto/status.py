@@ -51,6 +51,39 @@ def host_section(S, q, now, alerts):
     return L
 
 
+def list_section(S, q, hist, tr, now):
+    """one line per host that has a list (hostlist.tsv): done X of Y, failed Z, now building, minutes per map, expected end.
+    done = the newest build of a listed map gave a new pak; failed = it gave none and the map waits in no queue.  The expected end counts this host's own rate of the last 12 hours."""
+    rows = A.read_tsv(os.path.join(S, "hostlist.tsv"), 2, False)
+    if not rows:
+        return []
+    L = ["", "## Host lists", "", "| host | list (Blitz/CTF/DM) | done | failed | blocked | now building | minutes per map | expected end |", "|---|---|---|---|---|---|---|---|"]
+    st = {r["map"]: r for r in q}
+    last = {}
+    for h in hist:
+        if h[3] != "-":
+            last[h[1]] = h
+    hosts = bq.lanes(S)
+    for host in sorted({r[1] for r in rows}):
+        ms = [r for r in rows if r[1] == host]
+        since = {r[0]: A.parse_utc(r[3]) if len(r) > 3 else 0 for r in ms}
+        ty = [sum(1 for r in ms if (r[2] if len(r) > 2 else r[0].split("-")[0]) == t) for t in ("Blitz", "CTF", "DM")]
+        new = {m: last[m] for m in since if m in last and A.parse_utc(last[m][0]) >= since[m]}
+        done = [m for m, h in new.items() if h[5] == "0"]
+        failed = [m for m, h in new.items() if h[5] != "0" and m not in st]
+        blocked = [m for m in since if m in st and st[m]["state"] == "blocked"]
+        names = {n for n, l in hosts.items() if l.get("host") == host}
+        nowb = ["%s (%s)" % (r["map"], r["lane"]) for r in q if r["state"] == "running" and r["host"] == host]
+        mine = [h for h in hist if h[3] in names and h[5] == "0" and now - A.parse_utc(h[0]) <= 12 * 3600]
+        mins = [int(h[6]) / 60 for h in mine if h[6].isdigit() and int(h[6]) >= 300]
+        per = sum(mins) / len(mins) if mins else None
+        left = len(ms) - len(done) - len(failed) - len(blocked)
+        n = max(1, len(nowb))
+        L.append("| %s | %d (%s) | %d of %d | %d | %d | %s | %s | %s |" % (host, len(ms), "/".join(map(str, ty)), len(done), len(ms), len(failed), len(blocked), ", ".join(nowb) or "-",
+                 "%.0f (last %d maps)" % (per, len(mins)) if per else "-", A.utc(now + left * per * 60 / n) + " with %d lanes" % n if per else "-"))
+    return L
+
+
 def p3_section(S):
     """phase 3 preparation (p3prep.tsv) and the tests the remote runners hold (tclaims)"""
     L = ["", "## Phase 3 preparation and remote tests", ""]
@@ -212,6 +245,7 @@ def build(S, now=None):
     last1 = [h for h in recent if now - A.parse_utc(h[0]) <= 3600]
     L.append("- maps per hour: last 1 h %.2f (%d built); last 6 h %.2f (%d built)" % (len(last1), len(last1), len(recent) / 6.0, len(recent)))
     L += host_section(S, q, now, alerts)
+    L += list_section(S, q, hist, tr, now)
     L += p3_section(S)
     # test runner
     hb = None
