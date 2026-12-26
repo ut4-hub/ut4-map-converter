@@ -60,6 +60,7 @@ m("loaded %s actors=%d" % (PKG, len(actors)))
 # (home XY, Z from home to home+LiftEndOffset) and EXCLUDE nodes inside it.
 import re as _re
 LIFT_COLS = []
+LIFT_ACT = {}          # column -> our lift actor (columns from the author's reach specs have none)
 import lift_cols as _lc
 def _chain(_a):
     _c = _a.get_class(); _n = []
@@ -79,7 +80,7 @@ for _a in actors:
     _col = _lc.actor_column((_loc.x, _loc.y, _loc.z), _chain(_a) + [_a.get_actor_label()], _prop(_a))   # the label too: a Blueprint lift whose class did not load is a plain Actor (FR-Lifted01 Generic_Lift_2way)
     if _col is None:
         continue
-    LIFT_COLS.append(_col)
+    LIFT_COLS.append(_col); LIFT_ACT[_col] = _a
     m("lift column: XY(%.0f,%.0f)->(%.0f,%.0f) Z[%.0f,%.0f] (%s)" % (_col[0], _col[1], _col[2], _col[3], _col[4], _col[5], _a.get_class().get_name()))
 # the author's own lift records (UTReachSpec_Lift) give the columns whatever the lift's class is called
 try:
@@ -91,13 +92,15 @@ except Exception as _e:
     m("lift columns from the dump skipped: %s" % _e)
 
 def in_lift_column(x, y, z, r=500.0):
-    for (x0, y0, x1, y1, zb, zt) in LIFT_COLS:
+    """-> the column (truthy) or None"""
+    for col in LIFT_COLS:
+        (x0, y0, x1, y1, zb, zt) = col
         if not (zb <= z <= zt):
             continue
         # near either end of the travel path OR anywhere along the vertical shaft
         if (abs(x - x0) <= r and abs(y - y0) <= r) or (abs(x - x1) <= r and abs(y - y1) <= r):
-            return True
-    return False
+            return col
+    return None
 
 basepak = set()
 if BASEPAK_LIST and os.path.exists(BASEPAK_LIST):
@@ -117,6 +120,38 @@ def line_complex(start, end):
 def sweep_simple(start, end, r=PAWN_R):
     return unreal.SystemLibrary.sphere_trace_single(
         world, start, end, r, TQ, False, [], unreal.DrawDebugTrace.NONE, True)
+
+_LIFT_ST = {}
+def lift_problem(col):
+    """None when the lift of this column is a working lift (a real lift class AND a pawn body), else why not.  A lift column hides 'no floor' nodes
+    (the lift is the floor): that is only true when the lift can carry a pawn.  FR-Lifted01 Generic_Lift_2way: a plain Actor (Blueprint class not
+    loaded) whose platform mesh has no simple collision - pawns fell through the column (2026-12-26)."""
+    if col in _LIFT_ST: return _LIFT_ST[col]
+    a = LIFT_ACT.get(col)
+    if a is None:                                          # a column of the author's reach specs: our lift actor near its home
+        for c2, a2 in LIFT_ACT.items():
+            if abs(c2[0] - col[0]) <= 600 and abs(c2[1] - col[1]) <= 600: a = a2; break
+        if a is None:
+            _LIFT_ST[col] = "the author's lift at (%.0f,%.0f) has no lift actor of ours near it" % (col[0], col[1]); return _LIFT_ST[col]
+    why = None
+    try:
+        cn = a.get_class().get_name(); lab = a.get_actor_label()
+        if "Exit" in cn or "Exit" in lab: _LIFT_ST[col] = None; return None            # a UTLiftExit marks the exit, it is no platform
+        if cn in ("Actor", "UObject", "StaticMeshActor"): why = "plain %s (lift class not loaded: no lift logic)" % cn
+        else:
+            o, e = a.get_actor_bounds(False); hit = 0
+            if o.z < -50000.0: _LIFT_ST[col] = None; return None        # the Blueprint's template parked far below the level (Generic_Lift at z -900000)
+            ex, ey = min(e.x, 400.0) * 0.6, min(e.y, 400.0) * 0.6
+            for i in range(3):
+                for j in range(3):
+                    px = o.x + ex * (i - 1); py = o.y + ey * (j - 1)
+                    h = sweep_simple(unreal.Vector(px, py, o.z + e.z + 300.0), unreal.Vector(px, py, o.z - e.z - 100.0), 40.0)
+                    if h and hit_actor_name(h) == a.get_name(): hit += 1
+            if hit == 0: why = "no pawn body (9 capsule sweeps over its bounds hit nothing of it)"
+    except Exception as _ex:
+        why = None                                          # unreadable: keep the old behaviour
+    _LIFT_ST[col] = ("%s: %s" % (a.get_actor_label(), why)) if why else None
+    return _LIFT_ST[col]
 
 AUTHENTIC_HOVER = ("COLLISION_BlockingVolumes", "COLLISION_BSP_", "COLLISION_Landscape")
 def hover_is_authentic(label):
@@ -473,9 +508,12 @@ def run_probes():
             nodes += 1
             sz = sweep_floor_z(sweep_simple(unreal.Vector(x, y, z + 150.0), unreal.Vector(x, y, z - 300.0)))
             if sz is None:
-                if in_lift_column(x, y, z):
+                _lc_col = in_lift_column(x, y, z)
+                if _lc_col and not lift_problem(_lc_col):
                     m("NODE-SKIP (%.0f,%.0f,%.0f) - on a lift travel column (lift is the floor)" % (x, y, z))
                     continue
+                if _lc_col:
+                    m("NODE-LIFT-BAD (%.0f,%.0f,%.0f) - on a lift column but the lift cannot carry a pawn: %s" % (x, y, z, lift_problem(_lc_col)))
                 node_fail.append((nm, x, y, z))
         # A node inside an author hazard (death fan, kill/pain volume) or with no floor in the SOURCE either is not a missing floor of
         # the conversion: counted apart, not failed (source_floor.py; FR-MiddlePoint 40 of 40).  Any error keeps the old behaviour.
@@ -519,6 +557,9 @@ def run_probes():
                     node_lip.append((_n, _info)); node_fail.remove(_n)
         except Exception as _e:
             m("NODE-LIP skipped: %s" % _e)
+        _bad = sorted(set(lift_problem(c) for c in list(LIFT_ACT) if lift_problem(c)))
+        for _w in _bad[:20]: m("LIFT-BAD %s" % _w)
+        m("LIFT-CHECK %s %d of %d lift columns of our level cannot carry a pawn%s" % ("FAIL" if _bad else "OK", len(_bad), len(LIFT_COLS), (": " + "; ".join(_bad[:3])) if _bad else ""))
         m("ORIGINAL-WALKABLE oracle: nodes=%d no-floor=%d in-author-hazard=%d no-floor-in-source=%d lip=%d" % (nodes, len(node_fail), len(node_hazard), len(node_nosrc), len(node_lip)))
         for (nm, x, y, z), inf in node_lip[:60]:
             m("NODE-LIP %s (%.0f,%.0f,%.0f) floor=(%.0f,%.0f,%.0f) d=%.0f dz=%.0f - lip of a platform: pawn floor nearby, none in the source under the point" % (nm, x, y, z, inf["floor"][0], inf["floor"][1], inf["floor"][2], inf["d"], inf["dz"]))

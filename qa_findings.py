@@ -12,6 +12,7 @@ they reach claims/<Map>/buildwarn and the map is held.
       been removed since (<Map>_holepatch_rm.txt newer than the patch run), the patched nodes count again.
       Reviewed case: claims/<Map>/acceptfloornodes (first line = reason; applied by batch59_check.sh).
   FLOORNODE-CHECK OK 0 of N author path nodes without pawn floor
+  LIFT-CHECK FAIL n of m lift columns of our level cannot carry a pawn: <lift>: <why> ...   (collision_qa.py lift_problem; holds the map)
   FLOORNODE-LIP-CHECK OK k of N author path nodes sit on the lip of a platform: <name>(x,y,z)->floor(x,y,z) ...   (information; lip_node.py)
   HOLEPATCH-CHECK FAIL k invisible HolePatch colliders in the map stand in for missing ground: (x,y) ...
       patch_nofloor.py's old behaviour (MAPPORT_HOLEPATCH=1), or a map built before the leg became report-only.
@@ -116,6 +117,8 @@ def findings(W, M):
             out.append("FLOORNODE-NOSOURCE-CHECK FAIL %d of %d author path nodes have no floor in the source either (no BSP plane, landscape or mesh bounds under them) - needs a look: %s" % (nsrc, N, " ".join(srcnames[:3])))
     elif os.path.exists(cqa):
         out.append("FLOORNODE-CHECK NA %s_cqa.txt has no QA-COLLISION verdict line" % M)
+    lc = last(cqa, r"^LIFT-CHECK FAIL") if os.path.exists(cqa) else None
+    if lc: out.append(lc[:400])             # a lift that cannot carry a pawn (plain Actor / no pawn body): collision_qa.py lift_problem
     if placed and not removed:
         out.append("HOLEPATCH-CHECK FAIL %d invisible HolePatch colliders in the map stand in for missing ground: %s" % (placed, " ".join(patched[:2])))
     # ---- landscape leg
