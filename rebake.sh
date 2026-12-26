@@ -308,6 +308,9 @@ if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
     ml_ran R1 lvc || { rm -f "$W/${MAP}_lvc.txt"; MAPPORT_STATUS=$W/${MAP}_lvc.txt ed "$SC/light_values_check.py" "$W/${MAP}_lvc.log"; }
     LVC="$(grep -a '^LIGHT-VALUES-CHECK' "$W/${MAP}_lvc.txt" 2>/dev/null | tail -1 | cut -c1-400)"
     say "  ${LVC:-LIGHT-VALUES-CHECK FAIL the leg did not finish (see $W/${MAP}_lvc.log)}"
+    lvc_guard "$LVC"      # FAIL or no line = TROUBLE "step not run: light_values_check" (mapport_env.sh)
+  else
+    lvc_guard ""
   fi
 fi
 
