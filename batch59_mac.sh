@@ -22,6 +22,7 @@ for M in $(ssh -n "$BH" "cd $BD/work-mapport/ready && grep -l '\"status\": \"rea
     ssh -n "$BH" "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && src=\$PWD/mapsrc-out/$M; [ -d \$src ] || src=\$PWD/mapsrc-src/$M; python3 ut4-map-converter/ready_record.py $M --mapsrc \$src --host $BH --checked linux >/dev/null" && \
     { printf '%s\tOK\t%s\t%s\t%s\n' "$M" "$(stat -f %z "$P")" "$(( $(date +%s)-t0 ))" "$(date -u +%FT%TZ)" >> "$LOG"; rm -f "$P" "$P.base_sha256"; continue; }
   fi
+  FAILED="${FAILED:-} $M(rc=$rc)"
   printf '%s\tFAILED rc=%s\t\t%s\t%s\n' "$M" "$rc" "$(( $(date +%s)-t0 ))" "$(date -u +%FT%TZ)" >> "$LOG"
 done
-echo "mac pass done $(date -u +%FT%TZ)"
+echo "mac pass done $(date -u +%FT%TZ)${FAILED:+; MAC-COOK FAILED:$FAILED}"
