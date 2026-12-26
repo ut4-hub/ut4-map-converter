@@ -736,9 +736,13 @@ def c_required(S, args, out):
 
 def c_req_sums(S, args, out):
     """req-sums -> the lines of S/required.sums (the release in force: commit, repository path, sha256), rc 3 when the file is missing or unreadable.
-    A lane compares its installed scripts with it before every claim (req_sums.py check); written by `req_sums.py write` after a complete install."""
+    A first line "#armed" says the file was written once (marker required.sums.written, made by req_sums.py write): from then on a missing or broken file
+    stops the lanes (no claim, one event); before that the check is off and they build on.  A lane compares its installed scripts with it before every claim."""
+    p = os.path.join(S, "required.sums")
+    if os.path.exists(p + ".written"):
+        out("#armed")
     try:
-        with open(os.path.join(S, "required.sums")) as f:
+        with open(p) as f:
             for l in f.read().splitlines():
                 out(l)
     except OSError:

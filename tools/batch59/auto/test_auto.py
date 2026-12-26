@@ -447,13 +447,14 @@ def lane_script_drift_rule():
     import hashlib, signal
     rs = os.path.join(HERE, "req_sums.py")
     def sha(t): return hashlib.sha256(t.encode()).hexdigest()
-    def setup(files, sums="ok"):
+    def setup(files, sums="ok", armed=False):
         S = S_(); base = tempfile.mkdtemp(); bd = tempfile.mkdtemp(); W = os.path.join(base, "work-mapport"); CR = os.path.join(base, "ut4-map-converter")
         os.makedirs(W); os.makedirs(CR)
         conf = os.path.join(base, "lanes.conf"); put(conf, "#h\nlt9\thost-a\tlocal\t7\t%s\tlocal\t1\t/\t0\t-\t-\n" % base)
         for n, t in files.items(): put(os.path.join(CR if n == "ready_record.py" else W, n), t)
         if sums == "ok": put(os.path.join(S, "required.sums"), "# t\n" + "".join("abc1234567\t%s\t%s\n" % (n, sha(t)) for n, t in (("leg.py", "x=1\n"), ("ready_record.py", "r=1\n"))))
         elif sums == "bad": put(os.path.join(S, "required.sums"), "nonsense\n")
+        if armed: put(os.path.join(S, "required.sums.written"), "abc1234567\n")
         Q(S, "add", "3", "full", "FR-D", "host-a", "1", "t")
         job = 'mkdir -p "%s/recovered/$MAP/paks"; echo x > "%s/recovered/$MAP/paks/$MAP-Recovered-LinuxNoEditor.pak"' % (bd, bd)
         env = dict(os.environ, AUTO_S=S, AUTO_LANES_CONF=conf, AUTO_FREE_GB="50", AUTO_FREE_DISK_GB="500", LANE_SLEEP="1", LANE_JOB_CMD=job, LANE_BD=bd, LANE_BH="x", LANE_DRIFT_SLEEP="1", LANE_HB_STEP="1")
@@ -493,6 +494,16 @@ def lane_script_drift_rule():
     for kind in ("none", "bad"):
         S, base, W, CR, env = setup(good, kind); p = start(env); p.wait(timeout=60)
         ev = events(S); assert A.current_paks(S).get("FR-D") and len(ev) == 1 and " NA " in ev[0] and "building on" in ev[0], (kind, ev)
+    # AFTER the first write the sums file is a hard rule: missing or broken = no claim and one event; back = it goes on by itself
+    for kind in ("none", "bad"):
+        S, base, W, CR, env = setup(good, kind, armed=True); p = start(env)
+        try:
+            assert wait(lambda: events(S)); time.sleep(3); ev = events(S)
+            assert p.poll() is None and [r["state"] for r in rows(S)] == ["queued"] and len(ev) == 1 and " NA " in ev[0] and "no claim" in ev[0], (kind, ev)
+            put(os.path.join(S, "required.sums"), "# t\n" + "".join("abc1234567\t%s\t%s\n" % (n, sha(t)) for n, t in (("leg.py", "x=1\n"), ("ready_record.py", "r=1\n")))); p.wait(timeout=60)
+            assert A.current_paks(S).get("FR-D") and len(events(S)) == 2 and " 0 files" in events(S)[1], events(S)
+        finally:
+            if p.poll() is None: p.terminate()
     # the list names: req_sums.py write refuses while a live file differs, and writes once the host is whole
     sub = tempfile.mkdtemp(); 
     subprocess.run("cd %s && git init -q && git config user.email t@t && git config user.name t && echo 'x=1' > leg.py && printf '#!/bin/sh\\n. ./leg.py\\n' > convert_map.sh && echo 'r=1' > ready_record.py && git add -A && git commit -qm c" % sub, shell=True, check=True)
@@ -502,7 +513,7 @@ def lane_script_drift_rule():
     for n in ("leg.py", "convert_map.sh"): shutil.copy(os.path.join(sub, n), Wd)
     shutil.copy(os.path.join(sub, "ready_record.py"), CRd)
     r = subprocess.run([sys.executable, rs, "write", "--commit", "HEAD", "--clone", sub, "--work", Wd, "--clone-run", CRd, "--out", os.path.join(sub, "o.sums")], capture_output=True, text=True)
-    assert r.returncode == 0 and "3 files" in r.stdout, r.stdout + r.stderr
+    assert r.returncode == 0 and "3 files" in r.stdout and os.path.exists(os.path.join(sub, "o.sums.written")), r.stdout + r.stderr
     r = subprocess.run([sys.executable, rs, "check", "--sums", os.path.join(sub, "o.sums"), "--work", Wd, "--clone-run", CRd, "--host", "h"], capture_output=True, text=True); assert r.returncode == 0, r.stdout
 
 @case

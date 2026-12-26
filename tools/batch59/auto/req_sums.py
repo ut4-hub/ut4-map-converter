@@ -7,7 +7,7 @@
       differs from the commit or is missing: the release in force is written only when this host is whole (--force writes anyway, --list only prints the set).
       File format: one line per file  <commit>TAB<repo path>TAB<sha256 of the content>  (lines starting with # are comments).
   req_sums.py check --sums <file|-> --work <work dir> [--clone-run <dir>] [--host <label>]
-      Compares the live files with the sums, read-only, no git needed.  Prints ONE line and exits
+      Compares the live files with the sums, read-only, no git needed (lines starting with # are skipped).  Prints ONE line and exits
         0  "SCRIPT-DRIFT <host> 0 files: in line with <commit>"
         1  "SCRIPT-DRIFT <host> <n> files: <names>"          (a missing file counts, name is followed by (missing))
         2  "SCRIPT-DRIFT <host> NA required.sums unreadable or empty: ..."   (a broken check must not stop the hosts: the caller goes on building)
@@ -122,6 +122,7 @@ def cmd_write(a):
     with open(tmp, "w") as f:
         f.write("# required.sums: the release in force, written by req_sums.py write (commit, repository path, sha256)\n" + "\n".join(rows) + "\n")
     os.replace(tmp, a.out)
+    open(a.out + ".written", "w").write("%s\n" % commit[:10])      # the marker: from the first write on, a missing or broken file stops the lanes (bq req-sums says #armed)
     print("wrote %s: %d files at %s%s" % (a.out, len(rows), commit[:10], " (forced; not whole here: %d)" % len(bad) if bad else ""))
     return 0
 
