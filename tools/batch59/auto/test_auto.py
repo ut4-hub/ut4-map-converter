@@ -937,6 +937,7 @@ def p3_hold_with_open_cause_is_not_claimed():
                                                           "FR-Emberstorm": "PULL: Remove after a repaired pak with the author kill height has a bot verdict, clean look, volume check and drop", "FR-Hand": "open cause: water volume grown"}
     for m, t in texts.items():
         os.makedirs(os.path.join(C, m), exist_ok=True); open(os.path.join(C, m, "hold"), "w").write(t)
+    pk = os.path.join(d, "FR-Emberstorm.pak"); open(pk, "wb").write(b"x"); os.utime(pk, (time.time() + 100, time.time() + 100))      # its pak is newer than the hold
     try:
         got = []
         for _ in range(4):
@@ -945,6 +946,17 @@ def p3_hold_with_open_cause_is_not_claimed():
             got.append(o.split("\t")[0])
         assert got == ["FR-Emberstorm"], got                                                       # BrokenStreet and Hand: open cause, not claimed
         assert open(os.path.join(S, "events.log")).read().count("P3-HOLD-SKIP FR-BrokenStreet") == 1, "the skip is written once"
+        # the same hold text: the old pak (the checksum it names) is skipped, a pak with another checksum is claimed
+        for m, sh in (("FR-OldPak", "a" * 64), ("FR-NewPak", "b" * 64)):
+            os.makedirs(os.path.join(C, m), exist_ok=True); open(os.path.join(C, m, "hold"), "w").write("PULL: Remove after a repaired pak (%s) has a bot verdict" % ("a" * 12))
+            A.append_line(os.path.join(S, "test.queue"), [m, os.path.join(d, m + ".pak"), sh, "c0", "2026-12-25T10:00:09Z"])
+        A.write_tsv(os.path.join(S, "phase3.list"), [[m, "%064x" % i, "pass", "t"] for i, m in enumerate(ms)] + [["FR-OldPak", "a" * 64, "pass", "t"], ["FR-NewPak", "b" * 64, "pass", "t"]])
+        got = []
+        for _ in range(4):
+            rc, o = Q(S, "p3-claim", "host-b-p1", "look")
+            if rc: break
+            got.append(o.split("\t")[0])
+        assert got == ["FR-NewPak"], got
         Q(S, "p3-first", "FR-Hand")                                                                # ordered by a reviewer
         assert Q(S, "p3-claim", "host-b-p1", "look")[1].split("\t")[0] == "FR-Hand"
     finally:

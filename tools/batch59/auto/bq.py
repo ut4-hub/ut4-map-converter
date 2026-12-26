@@ -913,17 +913,31 @@ def p3_fill(S, rows):
 
 # a map with claims/<Map>/hold (an open cause) is not claimed by the phase 3 lanes: unless a reviewer ordered it (p3first.list, p3-first --add) or the hold only says it WAITS for these checks.
 # P3_HOLD_WAIT_WORDS (regex, case-insensitive) is the list of words that count as "waits for checks"; the default covers the wordings of the 2026-12-26 holds.
-P3_HOLD_WAIT_WORDS = os.environ.get("P3_HOLD_WAIT_WORDS") or r"waits? for (its |the |these )?checks|waiting for (its |the )?checks|first build|after a (repaired|rebuilt|new) pak|new checksum|release only by hand after the test"
+P3_HOLD_WAIT_WORDS = os.environ.get("P3_HOLD_WAIT_WORDS") or r"waits? for (its |the |these )?checks|waiting for (its |the )?checks|first build|release only by hand after the test"
+# these wordings wait for a NEW pak: they count only when the current pak is newer than the hold file, or its checksum is not one the hold names (the bad old pak is not tested again)
+P3_HOLD_NEWPAK_WORDS = os.environ.get("P3_HOLD_NEWPAK_WORDS") or r"after a (repaired|rebuilt|new) pak|new checksum"
 
 
-def hold_open(S, m, first):
-    """the text of the hold of map m when it is an open cause for the phase 3 lanes (None: no hold, ordered by a reviewer, or the hold waits for checks)"""
+def hold_open(S, m, first, sha="", pak=""):
+    """the text of the hold of map m when it is an open cause for the phase 3 lanes (None: no hold, ordered by a reviewer, the hold waits for checks, or it waits for a new pak and the current pak is newer)"""
+    hp = os.path.join(os.path.dirname(S.rstrip("/")), "claims", m, "hold")
     try:
-        t = open(os.path.join(os.path.dirname(S.rstrip("/")), "claims", m, "hold"), errors="replace").read().strip()
+        t = open(hp, errors="replace").read().strip()
     except OSError:
         return None
     if not t or m in first or re.search(P3_HOLD_WAIT_WORDS, t, re.I):
         return None
+    if re.search(P3_HOLD_NEWPAK_WORDS, t, re.I):
+        named = re.findall(r"\b[0-9a-f]{12}\b", t)
+        if named and sha and sha[:12] not in named:
+            return None                                              # a pak with another checksum than the ones the hold names
+        try:
+            if not named and pak and os.path.getmtime(pak) > os.path.getmtime(hp):
+                return None                                          # the pak is newer than the hold
+        except OSError:
+            pass
+        if named and sha and sha[:12] in named:
+            return t
     return t
 
 
@@ -944,7 +958,7 @@ def c_p3_claim(S, args, out):
     host = runner.rsplit("-", 1)[0]
     looks = "look" in kinds                                          # a host that can do looks: repeats of another host's finding first, then looks, drops and walks only when no look waits
     cool = lambda r: r["note"].startswith("cool:") and time.time() - num(r["beat"], 0) < P3_COOL_S      # a job that just failed without a client start waits before anybody claims it again
-    held = {m: hold_open(S, m, first) for m in {r["map"] for r in rows if r["state"] == "queued"}}
+    held = {m: hold_open(S, m, first, r["sha256"], cur[m]["pak"] if m in cur else "") for m, r in {r["map"]: r for r in rows if r["state"] == "queued"}.items()}
     seen_p = os.path.join(S, "p3holdskip.seen"); seen = set(open(seen_p).read().split("\n")) if os.path.exists(seen_p) else set()
     for m, t in sorted(held.items()):                                # printed once per map and hold text
         key = "%s %s" % (m, hashlib.sha1(t.encode()).hexdigest()[:10]) if t else None
