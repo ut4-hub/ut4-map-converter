@@ -68,6 +68,12 @@ def _move_keys(d, matinee):
             if not te:
                 continue
             if te.get("Type") == "InterpTrackMove":
+                tp = te.get("Properties") or {}
+                if "World" not in str(tp.get("MoveFrame") or "IMF_World"):
+                    others.append("move track in frame %s (keys are not world offsets)" % tp.get("MoveFrame"))
+                rot = [_vec(q.get("OutVal")) for q in (tp.get("EulerTrack") or {}).get("Points", []) or []]
+                if rot and any(abs(r[i] - rot[0][i]) > 0.5 for r in rot for i in range(3)):
+                    others.append("the door also turns (rotation keys)")      # a hinge door: moving it without the turn leaves it in the doorway
                 pts = ((te.get("Properties") or {}).get("PosTrack") or {}).get("Points", []) or []
                 moves.append([(float(p.get("InVal", 0)), _vec(p.get("OutVal"))) for p in pts])
             else:

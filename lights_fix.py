@@ -359,6 +359,7 @@ for a in list(actors):
 ppv = eas.spawn_actor_from_class(unreal.PostProcessVolume, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
 ppv.set_actor_label("PPV_Restored")
 sset(ppv, "unbound", True)
+sset(ppv, "priority", -1000.0)   # the converter's base volume: any authored volume (restore_ppv.py) outranks it
 st = ppv.get_editor_property("settings")
 dset = (dump_ppv or {}).get("Settings", {}) if dump_ppv else {}
 def ppv_set(prop, val, flag=None):

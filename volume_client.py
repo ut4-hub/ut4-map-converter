@@ -24,6 +24,7 @@ def cls(actor):
     return m.group(0) if m else re.sub(r"[_\d]+$", "", a)
 ROWN = re.compile(r"(?:^|[^\d])(\d+)\) BrushComponent \S*?PersistentLevel\.([^.\s]+)\.\S*?BrushBodySetup = (\S*)")
 ROWU = re.compile(r"Level\.([^.\s]+)\.\S*?BrushBodySetup = (\S*)\s*$")    # a row that lost its start (number and the first letters of "PersistentLevel") to another thread's output
+ROWV = re.compile(r"BrushBodySetup = /Script/\S*?PersistentLevel\.([^.\s]+)\.BrushComponent\d*\.\S*'\s*$")
 def lists(text):
     """the console command's lists in the log, each: (highest running number + 1, {actor: has a body setup}, rows seen).  A new list starts when the running number goes down.
     A row whose line was cut (no number, or a value that is cut off) counts as a row of the list when its actor name and a complete value survived, else as a LOST row."""
@@ -39,7 +40,10 @@ def lists(text):
             else: cur["lost"] += 1
             continue
         m = ROWU.search(l)
-        if m and cur is not None and (m.group(2) == "None" or m.group(2).endswith("'")): cur["rows"][m.group(1)] = m.group(2) != "None"; cur["unnumbered"] = cur.get("unnumbered", 0) + 1
+        if m and cur is not None and (m.group(2) == "None" or m.group(2).endswith("'")): cur["rows"][m.group(1)] = m.group(2) != "None"; cur["unnumbered"] = cur.get("unnumbered", 0) + 1; continue
+        # a row cut before the actor name: a body setup that exists lives under the actor ("...PersistentLevel.<Actor>.BrushComponent0.BodySetup_0'"), so a complete value names it
+        m = ROWV.search(l)
+        if m and cur is not None: cur["rows"][m.group(1)] = True; cur["unnumbered"] = cur.get("unnumbered", 0) + 1
     return out
 def main(path):
     try: text = open(path, errors="replace").read()

@@ -1,6 +1,7 @@
 """cases_a.py - level A regression cases that need fixtures cut from real dumps (pure Python, no Unreal, no host).
 Each case is a function that raises AssertionError on failure; run_regress.py runs them (CASES) next to the existing test scripts.
 Fixtures: fixtures/ (cut read-only from the hosts' dumps, 2026-12-25).  Add a case here for every fault class a map taught us."""
+import hashlib
 import gzip, json, os, re, subprocess, sys, tempfile, shutil
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, ROOT)
@@ -478,6 +479,24 @@ def repair_after_a_failed_repair():
     assert run("t RECONVERT OK M rc=0\nt RECONVERT FAILED M convert_rc=23 x\nt RECONVERT FAILED M convert_rc=25 x\n") == "handed"
     assert run("t RECONVERT FAILED M convert_rc=23 x\nt RECONVERT OK M rc=0\n") == "other"        # somebody saved the level since: still refused
     assert run("") == "other"
+def failed_repair_puts_the_level_back():
+    """8-Ball 2026-12-26: a repair step saved the level, a later step failed; the changed umap and BuiltData stayed in Content"""
+    import subprocess, tempfile
+    d = tempfile.mkdtemp(); s = read("tools/batch59/reconvert_map.sh")
+    f = s[s.index("restore_after_failed_repair() {"):s.index('if [ "${RECONVERT_MODE:-full}" = repair ]; then repair')]
+    os.makedirs(d + "/bk"); os.makedirs(d + "/c/RecoveredMaps"); os.makedirs(d + "/b")
+    def run(rc, saved=True):
+        for n in ("M.umap", "M_BuiltData.uasset"):
+            open(d + "/bk/" + n, "w").write("published"); open(d + "/c/RecoveredMaps/" + n, "w").write("saved by the sky step" if saved else "published")
+        o = subprocess.run(["bash", "-c", "M=M B=%s/b BK=%s/bk MAPPORT_CONTENT=%s/c\n%s\nrestore_after_failed_repair %s" % (d, d, d, f, rc)], capture_output=True, text=True).stdout
+        return [open(d + "/c/RecoveredMaps/" + n).read() for n in ("M.umap", "M_BuiltData.uasset")], o
+    got, out = run(29); assert got == ["published"] * 2 and "put back" in out and out.count("\n") == 1, (got, out)
+    got, out = run(29, saved=False); assert got == ["published"] * 2 and out == "", out     # nothing changed: no line
+    for rc in (0, 21, 25):
+        got, out = run(rc); assert got == ["saved by the sky step"] * 2 and out == "", (rc, got)   # worked / refused before touching anything
+    os.system("rm -rf " + d)
+    t = read("tools/batch59/reconvert_map.sh"); i = t.index("restore_after_failed_repair() {"); j = t.index("if [ \"${RECONVERT_MODE:-full}\" = repair ]; then repair")
+    assert "cp -p" not in t[i:j] and "cp -p" not in t[t.index("level put back from the hand-off") - 700:t.index("level put back from the hand-off")], "cp -p fails with 'Operation not supported' when the source dir has ACLs (the hand-off dir; 8-Ball 2026-12-26)"
 def _fake_unreal(disk):
     """ue_compat with a tiny in-memory asset store: {package: [class, tag]}"""
     import types
@@ -997,6 +1016,8 @@ def volume_client_lost_rows():
         both = "\n".join(gone) + "\n" + "\n".join(r.replace("[711]", "[900]") for r in gone) + "\n"
         assert run(both).startswith("VOLUME-CLIENT UNKNOWN"), "a row lost from every list"
         assert run("\n".join(gone) + "\n" + one).startswith("VOLUME-CLIENT OK volumes=45"), "a row lost from one of two lists is filled from the other"
+        vcut = [re.sub(r"^.*?BrushBodySetup = ", "0.BrushBodySetup = ", r) if "UTGameVolume4_0" in r else r for r in rows]
+        assert run("\n".join(vcut) + "\n").startswith("VOLUME-CLIENT OK volumes=45 dead=0"), "a row cut before its actor name keeps the name in its value"
         diff = [r.replace("UTGameVolume4_0", "UTGameVolume99_0") for r in rows]
         assert run(one + "\n".join(diff) + "\n").startswith("VOLUME-CLIENT UNKNOWN"), "lists that differ"
         nb = [r.replace("BrushBodySetup = /Script", "BrushBodySetup = None #", 1) if "UTGameVolume4_0" in r else r for r in rows]
@@ -1019,11 +1040,12 @@ def p3cmp_death_and_missing_pose():
         c = w("c", "== h\nKillZ = -1\n-- low2\n" + row(10, "1 2 3", 100) + row(20, "50 60 70", 100))
         assert p3cmp.compare(a, c), "the death is compared"
         e = w("e", "== h\nKillZ = -1\n-- low2\n" + row(10, "?", 100) + row(20, "50 60 70", 100)); assert any("REPEAT" in v for v in p3cmp.compare(c, e)), "no pose line: repeat"
+        inc = w("inc", "== h\nKillZ = -1\n-- low2\n" + row(10, "1 2 3", 100) + "INCOMPLETE: 1 sample row(s) missing in the log (a log line was cut): repeat the run\n"); assert any("REPEAT" in v for v in p3cmp.compare(c, inc)), "an incomplete result is a repeat"
         sa = w("sa", "== h\nDIED  warm      from [1, 2, 3] last alive at 1 1 1\nalive drop x from [1, 2, 3] last alive at 5 5 5\n")
         sb = w("sb", "== h\nDIED  warm      from [1, 2, 3] last alive at 99 1 1\nalive drop x from [1, 2, 3] last alive at 5 5 5\n")
         assert p3cmp.compare(sa, sb) == [] and any("DIED step" in n for n in p3cmp.NOTES)
     finally: shutil.rmtree(d)
-    t = read("tools/batch59/check/droptail.sh"); assert "pose=(?)" in t and "REPEAT" not in t.split("res)")[0] and "repeat the run" in t
+    t = read("tools/batch59/check/droptail.sh"); assert "pose=(?)" in t and "sample row(s) missing" in t and "REPEAT" not in t.split("res)")[0] and "repeat the run" in t
 
 def push_jobs_answer_the_lane():
     """2026-12-26: lane.sh asks every push job for --heat and --sync before a claim; a push job that does not know them keeps its lanes waiting for ever"""
@@ -1148,6 +1170,88 @@ def landscape_material_slots():
         shutil.rmtree(T)
 
 
+def light_sum_bake_start():
+    """The bake must start with the authored light power (FR-LostTree_Test / FR-Schwanstein: dark rooms, the convert caps point lights at 400 and a later step
+    restores them).  light_sum.py: a level whose 13 point lights are at 400 against the source's 13 x 10000 is a WARN, the restored level is OK; a convert-added
+    directional fill light is not compared."""
+    import light_sum as L
+    pl = lambda v: {"Type": "PointLightComponent", "Properties": {"Intensity": v} if v is not None else {}}
+    src = L.source_sums([pl(10000.0) for _ in range(13)] + [{"Type": "DirectionalLightComponent", "Properties": {"Intensity": 3.14159}}, {"Type": "StaticMeshComponent"}])
+    assert src["PointLightComponent"] == (13, 130000.0) and src["DirectionalLightComponent"][0] == 1, src
+    assert L.verdict(src, {"PointLightComponent": (13, 130000.0), "DirectionalLightComponent": (2, 6.0)}).startswith("LIGHT-SUM OK"), "restored + fill light"
+    v = L.verdict(src, {"PointLightComponent": (13, 5200.0)})
+    assert v.startswith("LIGHT-SUM WARN") and "differ: PointLight" in v, v
+    assert L.verdict(src, {"PointLightComponent": (12, 120000.0)}).startswith("LIGHT-SUM WARN"), "a missing light"
+    assert L.source_sums([pl(None)])["PointLightComponent"] == (1, 5000.0), "no Intensity in the dump = the 4.15 default"
+    assert "light_sum.verdict(" in read("rebake_prep.py") and "LIGHT-SUM" in read("rebake.sh")
+
+
+def no_zen_wait():
+    """nearly every editor start waited 30 s for a cache server that lives in another container (mapport_env.sh, 5.9 cache graph)"""
+    d = tempfile.mkdtemp(); os.makedirs(d + "/ddc"); open(d + "/ddc/.ut4-ddc", "w").close(); os.makedirs(d + "/w")
+    for extra, want in (({}, "-DDC=(ProjectPak,EnginePak,Shared) "), ({"MAPPORT_DDC_LOCAL": d + "/loc"}, "-DDC=(ProjectPak,EnginePak,Local,Shared) ")):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("MAPPORT_")}
+        env.update(MAPPORT_DATA=d, MAPPORT_WORK=d + "/w", MAPPORT_DDC=d + "/ddc", MAPPORT_UE_VERSION="5.9", PATH=d + "/bin:" + env["PATH"], **extra)
+        os.makedirs(d + "/bin", exist_ok=True); open(d + "/bin/timeout", "w").write('#!/bin/bash\nshift; exec "$@"\n'); os.chmod(d + "/bin/timeout", 0o755)
+        o = subprocess.run(["bash", "-c", '. "%s/mapport_env.sh" >/dev/null 2>&1; echo "$MAPPORT_DDC_ARGS "; echo "$MAPPORT_EDITOR_ARGS"' % ROOT], env=env, capture_output=True, text=True).stdout
+        assert want in o and "Zen" not in o, o
+        env["MAPPORT_EDITOR_ARGS"] = "-EnablePlugins=X -DDC=(ProjectPak,EnginePak,ZenLocal,ZenShared,Shared,Cloud) -SharedDataCachePath=%s/ddc -LocalDataCachePath=/x -keep" % d
+        o = subprocess.run(["bash", "-c", '. "%s/mapport_env.sh" >/dev/null 2>&1; . "%s/mapport_env.sh" >/dev/null 2>&1; echo "$MAPPORT_EDITOR_ARGS "' % (ROOT, ROOT)], env=env, capture_output=True, text=True).stdout
+        assert want in o and "Zen" not in o and o.count("-DDC=") == 1 and o.count("-SharedDataCachePath=") == 1 and "-EnablePlugins=X" in o and "-keep" in o, "inherited: " + o
+
+
+def skycube_legs_guard():
+    """REPAIR_SKYCUBE stops with a clear line when the cube legs are not installed"""
+    t = read("tools/batch59/reconvert_map.sh")
+    i = t.index("REPAIR_SKYCUBE:-0}\" = 1 ]; then")
+    blk = t[i:i + 2500]
+    for f in ("import_cubemaps.py", "cube_dds.py", "repair_sky_material.py", "unlit_cube", "mapsrc.py"):
+        assert f in blk, f
+    assert blk.index("unlit_cube") < blk.index("mat_upgrade2.sh"), "guard must come before the material step"
+
+
+def publish_gate_reads_the_verdict():
+    """FR-LavaGiant (route=no in 4 of 4 runs) and FR-EternalCave-V5 (no capture) went public on 2026-12-26: a ready record alone was enough"""
+    d = tempfile.mkdtemp(); w = d + "/work-mapport"; sha = lambda c: c * 64
+    for x in ("/ready", "/batch59/claims"): os.makedirs(w + x)
+    def rec(m, s): json.dump({"map": m, "status": "ready", "host": "local", "paks": {"linux": {"path": "/x/%s-LinuxNoEditor.pak" % m, "sha256": s, "base_sha256": "b"}}}, open(w + "/ready/%s.json" % m, "w"))
+    H = "map\tsha256\tgame\tverdict\treason\ttime"; rows = []
+    for m, s, v, r in (("FR-A", "a", "PASS", ""), ("FR-B", "b", "NO-CAPTURE", "route=no"), ("FR-C", "c", "NO-CAPTURE", "route=yes"), ("FR-D", "d", "WEAK", ""), ("FR-E", "e", "STUCK", ""), ("FR-F", "1", "PASS", ""),
+                       ("FR-G", "2", "PASS", ""), ("FR-G", "2", "FAIL", "x"), ("FR-H", "3", "NO-CAPTURE", "route=no")):
+        rows.append("%s\t%s\tFlagRun\t%s\t%s\t2026-12-26T01:00:0%dZ" % (m, sha(s), v, r, len(rows))); rec(m, sha(s))
+    rec("FR-F", sha("9"))                      # the PASS belongs to another pak
+    open(w + "/batch59/headless.tsv", "w").write(H + "\n" + "\n".join(rows) + "\n")
+    open(w + "/batch59/publish_exceptions.tsv", "w").write("FR-B\t%s\t\t\t\nFR-C\t%s\tpick\t2026-12-26\tok\nFR-H\t%s\tpick\t2026-12-26\tthe flag route was walked in the client from base to base\n" % (sha("b"), sha("c"), sha("3")))
+    os.makedirs(w + "/batch59/auto/pull"); rec("FR-I", sha("4")); rec("FR-A", sha("a"))      # FR-I: tested by a helper runner only; FR-J: failed there later than its PASS
+    rec("FR-J", sha("5")); open(w + "/batch59/headless.tsv", "a").write("FR-J\t%s\tFlagRun\tPASS\t\t2026-12-26T01:00:00Z\n" % sha("5"))
+    open(w + "/batch59/auto/pull/remote_headless.tsv", "w").write("FR-I\t%s\tFlagRun\tPASS\t\t2026-12-26T01:00:00Z\nFR-J\t%s\tFlagRun\tCRASH\t\t2026-12-26T02:00:00Z\n" % (sha("4"), sha("5")))
+    os.makedirs(w + "/batch59/scoreq"); open(w + "/batch59/scoreq/FR-B", "w").close()      # an empty flag file means nothing
+    os.makedirs(d + "/bin")
+    for n, t in (("ssh", 'while [ "$1" != "${1#-}" ]; do case "$1" in -o) shift 2;; *) shift;; esac; done; shift; exec bash -c "$*"'), ("rsync", 'a=("$@"); s="${a[$#-2]}"; t="${a[$#-1]}"; mkdir -p "$t"; cp "${s#*:}"*.json "$t"'),
+                 ("gh", 'while [ $# -gt 0 ]; do [ "$1" = -O ] && echo base > "$2"; shift; done')):
+        open(d + "/bin/" + n, "w").write("#!/bin/bash\n" + t + "\n"); os.chmod(d + "/bin/" + n, 0o755)
+    os.makedirs(d + "/ui/scripts"); open(d + "/ui/scripts/publish-map-pak.sh", "w").write("#!/bin/bash\n"); os.chmod(d + "/ui/scripts/publish-map-pak.sh", 0o755)
+    base = hashlib.sha256(b"base\n").hexdigest()
+    for f in os.listdir(w + "/ready"):
+        r = json.load(open(w + "/ready/" + f)); r["paks"]["linux"]["base_sha256"] = base; json.dump(r, open(w + "/ready/" + f, "w"))
+    env = dict(os.environ, PATH=d + "/bin:" + os.environ["PATH"], SSH_BATCH="u@h", UT4_INSTALL=d + "/ui", MAPSRC_REPO=d + "/ms", STATE=d + "/state.json", STAGE=d + "/stage")
+    run = lambda: subprocess.run(["bash", os.path.join(ROOT, "publish_ready.sh"), "--dry-run", "u@h:" + w + "/ready"], env=env, capture_output=True, text=True)
+    o = run(); up = sorted(re.findall(r"DRY pak +(\S+)", o.stdout)); no = sorted(set(re.findall(r"REFUSE (\S+):", o.stdout)))
+    assert up == ["FR-A", "FR-D", "FR-H", "FR-I"] and no == ["FR-B", "FR-C", "FR-E", "FR-F", "FR-G", "FR-J"], (up, no, o.stdout[-1500:], o.stderr[-800:])
+    os.remove(w + "/batch59/headless.tsv"); o = run(); assert o.returncode != 0 and "DRY pak" not in o.stdout, "no verdict list: nothing goes out\n" + o.stdout
+
+
+def look_loop_never_sets_ready():
+    """the look loop set FR-LavaGiant and FR-EternalCave-V5 ready (= publish) on a clean picture alone, with no regard to the bots or the drops"""
+    t = read("batch59_check.sh"); i = t.index('  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then'); l = t[i:t.index("\n", i)]
+    e = 'elif false; then :; '; body = "if false; then :\n" + l + "\nfi\necho \"$st|$flag\""
+    def run(**k):
+        env = dict(os.environ, loaded="1", miss="0", unb="0", V="PASS", CH="x", LABEL="h", adflag="", scnote="bot match: queued"); env.update(k)
+        return subprocess.run(["bash", "-c", body], env=env, capture_output=True, text=True).stdout
+    o = run(); assert o.startswith("pending|") and "--hold" in o and "--from-checker" not in o, o
+    assert run(CHECK_SETS_READY="1").startswith("ready|")      # only on purpose
+
+
 def trigger_doors_proof():
     """FR-Flux_UT4: four doors that a Matinee moves out of the doorway when a trigger volume is entered stood closed (the level blueprint that played the matinee is not restored).
     lvl_triggers.py reads the cooked bytecode: an event that only Plays (and, after a Delay, Reverses) is unconditional; one with a branch is not.  door_plan.py puts a door at its
@@ -1239,44 +1343,78 @@ def bp_static_mesh_bind():
         shutil.rmtree(T)
 
 
-def light_sum_bake_start():
-    """The bake must start with the authored light power (FR-LostTree_Test / FR-Schwanstein: dark rooms, the convert caps point lights at 400 and a later step
-    restores them).  light_sum.py: a level whose 13 point lights are at 400 against the source's 13 x 10000 is a WARN, the restored level is OK; a convert-added
-    directional fill light is not compared."""
-    import light_sum as L
-    pl = lambda v: {"Type": "PointLightComponent", "Properties": {"Intensity": v} if v is not None else {}}
-    src = L.source_sums([pl(10000.0) for _ in range(13)] + [{"Type": "DirectionalLightComponent", "Properties": {"Intensity": 3.14159}}, {"Type": "StaticMeshComponent"}])
-    assert src["PointLightComponent"] == (13, 130000.0) and src["DirectionalLightComponent"][0] == 1, src
-    assert L.verdict(src, {"PointLightComponent": (13, 130000.0), "DirectionalLightComponent": (2, 6.0)}).startswith("LIGHT-SUM OK"), "restored + fill light"
-    v = L.verdict(src, {"PointLightComponent": (13, 5200.0)})
-    assert v.startswith("LIGHT-SUM WARN") and "differ: PointLight" in v, v
-    assert L.verdict(src, {"PointLightComponent": (12, 120000.0)}).startswith("LIGHT-SUM WARN"), "a missing light"
-    assert L.source_sums([pl(None)])["PointLightComponent"] == (1, 5000.0), "no Intensity in the dump = the 4.15 default"
-    assert "light_sum.verdict(" in read("rebake_prep.py") and "LIGHT-SUM" in read("rebake.sh")
+def volume_priority_brokenstreet():
+    """FR-BrokenStreet: the red spawn room (5 starts, z -430) lies inside the author's KillZVolume_1 slab AND inside UTGameVolume11 ("Attacker Base", team safe),
+    both priority 0.  A pawn is in one physics volume: a volume replaces the current one only with a STRICTLY higher priority (USceneComponent::UpdatePhysicsVolume),
+    so at equal priority the first overlap result wins and the kill volume kills on entry: 19 of 19 bot deaths.  Rule: the game volume gets kill priority + 1,
+    only where a start lies in both; nothing else changes (the slab still kills outside the game volume).  Fixture: the real dump entries (volumes, components,
+    body setups, 10 starts) of FR-BrokenStreet."""
+    import copy, volume_priority as vpri
+    ex = fx("pri_brokenstreet.json.gz")
+    pl = vpri.plan(ex)
+    assert [c["volume"] for c in pl] == ["UTGameVolume11"], pl
+    c = pl[0]
+    assert c["kill"] == "KillZVolume_1" and c["old"] == 0 and c["new"] == 1, c
+    assert c["starts"] == ["UTTeamPlayerStart12", "UTTeamPlayerStart4", "UTTeamPlayerStart6", "UTTeamPlayerStart7", "UTTeamPlayerStart9"], c["starts"]
+    assert vpri.line(c).startswith("VOLUME-PRIORITY UTGameVolume11: priority 0 -> 1 ")
+    # a game volume already above the slab, or one no start lies in (Defender Base, Alley), or starts outside the slab: nothing to change
+    e2 = copy.deepcopy(ex)
+    for e in e2:
+        if e["Name"] == "UTGameVolume11": e["Properties"]["Priority"] = 1
+    assert vpri.plan(e2) == [], vpri.plan(e2)
+    e3 = [e for e in copy.deepcopy(ex) if e["Name"] != "KillZVolume_1"]
+    assert vpri.plan(e3) == [], "no kill volume, no change"
+    # the slab keeps killing outside the game volume: a start in the slab but outside UTGameVolume11 does not raise it
+    e4 = copy.deepcopy(ex)
+    for e in e4:
+        if e.get("Type") == "CapsuleComponent" and e["Outer"] in ("UTTeamPlayerStart12", "UTTeamPlayerStart4", "UTTeamPlayerStart6", "UTTeamPlayerStart7", "UTTeamPlayerStart9"):
+            e["Properties"]["RelativeLocation"]["Y"] = -9000.0
+    assert vpri.plan(e4) == [], vpri.plan(e4)
+    rv = read("rebuild_volumes.py"); fc = read("floor_check.py")
+    assert "vpri.plan(" in rv and "VOLUME-PRIORITY-CHECK" in rv and "VOLUME-PRIORITY" in read("rebake.sh")
+    # FLOOR-CHECK: the Pawn profile sees the team volume (the object-type list did not), and a tie at a start is a FALL
+    assert "def pawn_overlaps" in fc and "ObjectTypeQuery.ECC_GAME_VOLUME" in fc and 'kind != "START"' in fc, "the object-type list must reach the game-volume channel"
 
 
-def no_zen_wait():
-    """nearly every editor start waited 30 s for a cache server that lives in another container (mapport_env.sh, 5.9 cache graph)"""
-    d = tempfile.mkdtemp(); os.makedirs(d + "/ddc"); open(d + "/ddc/.ut4-ddc", "w").close(); os.makedirs(d + "/w")
-    for extra, want in (({}, "-DDC=(ProjectPak,EnginePak,Shared) "), ({"MAPPORT_DDC_LOCAL": d + "/loc"}, "-DDC=(ProjectPak,EnginePak,Local,Shared) ")):
-        env = {k: v for k, v in os.environ.items() if not k.startswith("MAPPORT_")}
-        env.update(MAPPORT_DATA=d, MAPPORT_WORK=d + "/w", MAPPORT_DDC=d + "/ddc", MAPPORT_UE_VERSION="5.9", PATH=d + "/bin:" + env["PATH"], **extra)
-        os.makedirs(d + "/bin", exist_ok=True); open(d + "/bin/timeout", "w").write('#!/bin/bash\nshift; exec "$@"\n'); os.chmod(d + "/bin/timeout", 0o755)
-        o = subprocess.run(["bash", "-c", '. "%s/mapport_env.sh" >/dev/null 2>&1; echo "$MAPPORT_DDC_ARGS "; echo "$MAPPORT_EDITOR_ARGS"' % ROOT], env=env, capture_output=True, text=True).stdout
-        assert want in o and "Zen" not in o, o
+def matfix_usage_runtime_line():
+    t = read("matfix_usage.py"); i = t.index("if DRY:\n    cen = {}")
+    assert "MATFIX-USAGE-RUNTIME users=%d material=%s lacks=%s" in t[i:] and 'm("MATFIX-USAGE-RUNTIME users=0")' in t[i:], "the runtime census line belongs to the dry-run block only"
+    assert "ow not in actors" in t[i:] and "SplineMeshComponent" in t[i:]
 
 
-def skycube_legs_guard():
-    """REPAIR_SKYCUBE stops with a clear line when the cube legs are not installed"""
+def ppv_serenity_volumes():
+    """FR-Serenity_UT4: both PostProcessVolumes (exposure 2.0/2.0 and IndirectLightingIntensity 4.0 in the big one, priority 2 + rotated box in the small one) must be in
+    the level.  The old lights_fix.py outcome (one unbound volume, a dozen settings) is PPV-CHECK FAIL; the restored list is OK; a lost setting or a moved bound is FAIL again."""
+    import ppv_fidelity as pf
+    src = pf.source_volumes(json.load(open(os.path.join(ROOT, "testdata", "ppv_serenity.json"))))
+    old = [{"name": "PPV_Restored", "unbound": True, "priority": 0.0, "blend_radius": 100.0, "blend_weight": 1.0, "enabled": True, "box": None,
+            "over": {"AutoExposureMinBrightness": 0.35, "AutoExposureMaxBrightness": 1.0, "AutoExposureBias": -1.5, "FilmToe": 0.4}}]
+    assert pf.compare(src, old)[0] == "FAIL"
+    good = []
+    for s in src:
+        a, _n, _u = pf.plan(s); cam = {}
+        for py, ov, v in a:
+            for k in s["over"]:
+                t = pf.target_name(k)
+                if t and pf.snake(t) == py: cam[t] = v
+        c, h = pf.aabb(s["box"]); good.append(dict(s, over=cam, box={"center": c, "half": h, "rot": (0, 0, 0), "aabb": True}))
+    assert pf.compare(src, good)[0] == "OK"
+    good[0]["over"].pop("IndirectLightingIntensity")
+    assert pf.compare(src, good)[0] == "FAIL"
+    assert "PPV-CHECK" in read("restore_ppv.py") and "restore_ppv.py" in read("rebake.sh")
+
+
+
+
+
+
+def skymat_repair_flag():
     t = read("tools/batch59/reconvert_map.sh")
-    i = t.index("REPAIR_SKYCUBE:-0}\" = 1 ]; then")
-    blk = t[i:i + 2500]
-    for f in ("import_cubemaps.py", "cube_dds.py", "repair_sky_material.py", "unlit_cube"):
-        assert f in blk, f
-    assert blk.index("unlit_cube") < blk.index("mat_upgrade2.sh"), "guard must come before the material step"
+    assert 'REPAIR_SKYMAT:-0' in t and 'steps=$steps,skymat' in t
+    assert t.count("steps=$steps,skymat") == 1
 
 
-CASES = [("skycube_legs_guard", skycube_legs_guard), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("trigger_doors_proof", trigger_doors_proof), ("bp_static_mesh_bind", bp_static_mesh_bind), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+CASES = [("skymat_repair_flag", skymat_repair_flag), ("ppv_serenity_volumes", ppv_serenity_volumes), ("matfix_usage_runtime_line", matfix_usage_runtime_line), ("volume_priority_brokenstreet", volume_priority_brokenstreet), ("trigger_doors_proof", trigger_doors_proof), ("bp_static_mesh_bind", bp_static_mesh_bind), ("look_loop_never_sets_ready", look_loop_never_sets_ready), ("publish_gate_reads_the_verdict", publish_gate_reads_the_verdict), ("skycube_legs_guard", skycube_legs_guard), ("failed_repair_puts_the_level_back", failed_repair_puts_the_level_back), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),

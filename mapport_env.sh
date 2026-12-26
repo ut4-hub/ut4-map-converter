@@ -48,6 +48,8 @@ export MAPPORT_UE MAPPORT_CONTENT MAPPORT_UEHOME MAPPORT_DATA MAPPORT_WORK \
 # appended to MAPPORT_EDITOR_ARGS).  5.8's Default graph already has a filesystem Shared store; 5.9's does not.
 : "${MAPPORT_DDC:=}"
 MAPPORT_DDC_ARGS=""
+# an older copy of this file (the clone's, read first by reconvert_map.sh) may have put its cache graph into the arguments already: take it out, this file's own goes in below
+MAPPORT_EDITOR_ARGS="$(printf '%s' "${MAPPORT_EDITOR_ARGS:-}" | sed -E 's/ ?-DDC=\([^ ]*\)//g; s# ?-SharedDataCachePath=[^ ]*##g; s# ?-LocalDataCachePath=[^ ]*##g')"
 if [ -n "$MAPPORT_DDC" ]; then
   if timeout 20 test -f "$MAPPORT_DDC/.ut4-ddc" 2>/dev/null; then
     # No Zen layer (2026-12-26): the cache server of one container is invisible to the next (own process space, shared home), so nearly every editor start waited

@@ -34,6 +34,13 @@ for src in "${SRCS[@]}"; do case "$src" in *:*/ready|*:*/ready/)
   hl=$(ssh -n -o BatchMode=yes "${src%%:*}" "[ -d '$cl' ] || { echo LIST-OK; exit 0; }; cd '$cl' && { ls -d */hold 2>/dev/null | cut -d/ -f1; echo LIST-OK; }")
   grep -qx LIST-OK <<<"$hl" || { say "FAIL: cannot read the hold files of $src; nothing published"; exit 1; }
   HELD="$HELD"$'\n'"$hl";; esac; done
+# the bot verdicts and the written exceptions of the build host, read anew in every run (publish_gate.py); without them nothing is published
+GATE="$(dirname "$0")/publish_gate.py"; GD="$STAGE/gate"; rm -rf "$GD"; mkdir -p "$GD"
+[ -f "$GATE" ] || { say "FAIL: publish_gate.py is missing beside publish_ready.sh; nothing published"; exit 1; }
+for src in "${SRCS[@]}"; do case "$src" in *:*/ready|*:*/ready/)
+  rp=${src#*:}; rp=${rp%/}; ssh -n -o BatchMode=yes "${src%%:*}" "cat '${rp%/ready}/batch59/headless.tsv'" > "$GD/headless.tsv" || { say "FAIL: cannot read the bot verdicts of $src; nothing published"; exit 1; }
+  ssh -n -o BatchMode=yes "${src%%:*}" "cat '${rp%/ready}/batch59/auto/pull/remote_headless.tsv' 2>/dev/null || true" > "$GD/remote.tsv"      # verdicts of the helper test runners
+  ssh -n -o BatchMode=yes "${src%%:*}" "cat '${rp%/ready}/batch59/publish_exceptions.tsv' 2>/dev/null || true" > "$GD/exceptions.tsv";; esac; done
 if [ ! -d "$MAPSRC_REPO/.git" ] && [ $DRY = 0 ]; then
   GIT_LFS_SKIP_SMUDGE=1 git clone -q https://github.com/ut4-hub/ut4-map-sources.git "$MAPSRC_REPO"
 fi
@@ -67,6 +74,8 @@ PY
   if [ "$STATUS" = pending ]; then n_pend=$((n_pend+1)); continue; fi      # held: recorded in status-59 as pending, never published
   if [ "$STATUS" = ready ] && grep -Fqx -- "$MAP" <<<"$HELD"; then say "hold $MAP: hold file present"; n_hold=$((n_hold+1)); continue; fi
   if [ "$STATUS" != ready ]; then n_fail=$((n_fail+1)); continue; fi
+  LSHA=$(for e in $PAKS; do case "$e" in linux\|*) r=${e#*|}; r=${r#*|}; echo "${r%%|*}";; esac; done)
+  gl=$(python3 "$GATE" "$MAP" "$LSHA" --verdicts "$GD/headless.tsv,$GD/remote.tsv" --exceptions "$GD/exceptions.tsv" 2>&1) || { say "REFUSE $MAP: ${gl:-the gate gave no answer}"; n_hold=$((n_hold+1)); continue; }
   # ---- paks: fetch -> verify sha -> GitHub (helper) -> master archive on $ARCHIVE_HOST -> SHA256SUMS
   for e in $PAKS; do
     plat=${e%%|*}; rest=${e#*|}; ppath=${rest%%|*}; rest=${rest#*|}; psha=${rest%%|*}; pbase=${rest#*|}; pn=$(basename "$ppath")

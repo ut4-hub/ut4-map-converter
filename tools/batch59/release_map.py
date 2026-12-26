@@ -19,10 +19,12 @@ def rd(p):
     try: return open(p, encoding="utf-8", errors="replace").read()
     except OSError: return ""
 if ((rec.get("paks") or {}).get("linux") or {}).get("sha256") != sha: bad.append("the record is about another pak")
+N3 = set(rd(D + "/batch59check-n3/results.tsv").splitlines()); l_n3 = lambda r: "\t".join(r) in N3
 rows = [l.split("\t") for l in rd(D + "/batch59check-n3/results.tsv").splitlines() if l.startswith(M + "\t")]
 if a.rows: rows += [l.split("\t") for l in sys.stdin.read().splitlines() if l.startswith(M + "\t")]          # the other loop's rows
 rows = [r for r in rows if len(r) > 8]; rows.sort(key=lambda r: r[8]); pt = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(os.path.getmtime(P)))
 r = rows[-1] if rows else None
+if r: note.append("client check of %s on %s, pictures %s" % (r[8], r[11] if len(r) > 11 else "?", "batch59check%s/%s/view/" % ("-n3" if l_n3(r) else "", M)))
 if not r or r[8] < pt: bad.append("no client check since the pak (%s)" % pt)
 elif r[1] not in ("PASS", "WARN") or r[3] not in ("0", "-"): bad.append("client check: %s missing=%s" % (r[1], r[3]))
 bw = re.sub(r"HOLD: [^;]*(;|$)", "", rd("%s/claims/%s/buildwarn" % (B, M)).replace("\n", "; ")).strip("; ")
@@ -74,6 +76,10 @@ if L and not any(l[1] in ("*", sha) for l in L) and "repair without a bake" in r
     open(so, "a").write("%s\t%s\tsame geometry (repair without convert) as the pak tested before: %s\n" % (M, sha, L[-1][2]))
 if req: os.rename("%s/claims/%s/require" % (B, M), "%s/claims/%s/require.met-%s" % (B, M, time.strftime("%H%MZ", time.gmtime())))
 h = "%s/claims/%s/hold" % (B, M)
-if os.path.exists(h): os.rename(h, h + ".released-" + time.strftime("%H%MZ", time.gmtime()))
+h2 = h + ".released-" + time.strftime("%H%MZ", time.gmtime())
+if os.path.exists(h): os.rename(h, h2)
 why = "client check %s %s; %s; volumes 0 dead%s%s" % (r[1], r[8], "; ".join(note), "; looked at: " + a.looked if a.looked else "", "; drop: " + a.drop_ok if a.drop_ok else "") + ("; walks: " + a.walk_ok if a.walk_ok else "") + ("; condition met: " + a.met if a.met else "")
-sys.exit(subprocess.call([sys.executable, D + "/ut4-map-converter/ready_record.py", M, "--checked", "linux", "--release", why], cwd=D))
+env = dict(os.environ, MAPPORT_DATA=D, MAPPORT_WORK=W, MAPPORT_RECOVERED=D + "/recovered")
+rc = subprocess.call([sys.executable, D + "/ut4-map-converter/ready_record.py", M, "--checked", "linux", "--release", why], cwd=D, env=env)
+if rc and os.path.exists(h2) and not os.path.exists(h): os.rename(h2, h)          # not released: the hold comes back
+sys.exit(rc)

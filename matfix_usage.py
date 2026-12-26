@@ -195,7 +195,7 @@ for a in actors:
 
 # Dry run: census of EVERY user of a flagless stock material, whatever its mobility or origin (which users does the walk miss?)
 if DRY:
-    cen = {}
+    cen = {}; rt = {}
     for c in unreal.ObjectIterator(unreal.StaticMeshComponent):
         try:
             if c.get_path_name().split(".")[0] != world.get_path_name().split(".")[0] or not c.static_mesh: continue
@@ -208,12 +208,19 @@ if DRY:
                 base = base_of(mi) if mi is not None else None
                 if base is None or pkg_of(base).startswith(OURS) or special(base): continue
                 lack = [k for k in FLAGS if not base.get_editor_property(FLAGS[k])]
+                # users the walk above cannot reach (owner not in the actor list: a Blueprint component, a runtime-spawned look-alike) whose material lacks a flag this component type needs: in game the engine logs "missing usage flag ... Default Material will be used"
+                spl_ = isinstance(c, unreal.SplineMeshComponent); inst_ = isinstance(c, unreal.InstancedStaticMeshComponent)
+                rneed = [k_ for k_, on in (("StaticLighting", True), ("InstancedStaticMeshes", inst_), ("SplineMeshes", spl_)) if on and k_ in lack]
+                if rneed and ow not in actors:
+                    rt.setdefault(pkg_of(base), [0, set()]); rt[pkg_of(base)][0] += 1; rt[pkg_of(base)][1].update(rneed)
                 if "StaticLighting" not in lack: continue
                 k = (ow.get_class().get_name() if ow else "NO-OWNER", c.get_class().get_name(), str(c.mobility), cm, "override" if i < nov else "slot", pkg_of(c.static_mesh), pkg_of(base), "in-actor-list" if ow in actors else "NOT-in-actor-list")
                 cen[k] = cen.get(k, 0) + 1
         except Exception as ex:
             m("census error %r" % ex)
     for k in sorted(cen): m("CENSUS %d x %s" % (cen[k], " | ".join(k)))
+    for bp_ in sorted(rt): m("MATFIX-USAGE-RUNTIME users=%d material=%s lacks=%s (components outside the actor list: not fixed by this walk)" % (rt[bp_][0], bp_, "+".join(sorted(rt[bp_][1]))))
+    if not rt: m("MATFIX-USAGE-RUNTIME users=0")
 
 # BSP: read-only.  A ModelComponent's elements name their materials; there is no setter in Python.
 bsp = {}

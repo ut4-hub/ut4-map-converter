@@ -83,7 +83,7 @@ while :; do
   # a module the set imports but does not contain stops the lane with an alert (nothing was installed)
   if [ "$KIND" = push ] && [ -z "${LANE_JOB_CMD:-}" ]; then sout=$("$(extra PUSH_JOB)" --sync "$WID" 2>&1); src=$?
     case $src in
-      0) :;;
+      0) say "SET $(echo "$sout" | tail -n 1 | cut -c1-120)";;
       3) say "STOP the script set of worker $WID is incomplete: $(echo "$sout" | tail -n 1)"; bq alert "lane-set-$LANE" "$LANE: script set incomplete ($(echo "$sout" | tail -n 1 | cut -c1-200))" >/dev/null 2>&1; bq lane-end "$LANE" "script set incomplete" >/dev/null 2>&1; break;;
       *) say "WAIT script set sync rc=$src: $(echo "$sout" | tail -n 1)"; sleep_hb "$SLEEP"; continue;;
     esac; fi

@@ -187,13 +187,14 @@ def gb(x, d=0.0):
 
 
 def job_caps(r, step, bake):
-    """(step cap, bake cap) of a job in GB: its own FINISH_MEM (34g for FR-Mars) holds for every step and the bake; else the lane's caps"""
-    for kv in (r.get("env") or "").split(";"):
-        if kv.startswith("FINISH_MEM="):
-            v = gb(kv.split("=", 1)[1])
-            if v:
-                return v, v
-    return step, bake
+    """(step cap, bake cap) of a job in GB.  Its own settings win over the lane's caps: FINISH_MEM (34g for FR-Mars) holds for every step and the bake;
+    FINISH_STEP_MEM / FINISH_BAKE_MEM set one of the two (2026-12-26: TheObservatory carried FINISH_STEP_MEM=16g, the claim counted the lane's 7 GB, and it
+    went to a host where 16 GB did not fit)."""
+    kv = dict(x.split("=", 1) for x in (r.get("env") or "").split(";") if "=" in x)
+    both = gb(kv.get("FINISH_MEM", ""), 0.0)
+    st = gb(kv.get("FINISH_STEP_MEM", ""), 0.0) or both or step
+    bk = gb(kv.get("FINISH_BAKE_MEM", ""), 0.0) or both or bake
+    return st, bk
 
 
 def really_free(rows, host, step, bake, ram, reserve, free, over=1.35):
@@ -233,6 +234,8 @@ def c_claim(S, args, out):
         if not ram:                                    # the old rule: the job's minimum memory against the free memory
             return num(r["mingb"], 0) <= free
         st, bk = job_caps(r, lstep, lbake)
+        if st + bk + reserve > ram:                    # never, whatever else runs: this host's budget cannot hold the job (its step cap, one bake cap, the reserve)
+            return False
         return st <= free and (budget_ok(rows, host, st, bk, ram, reserve)[0] or really_free(rows, host, st, bk, ram, reserve, free))
     fits = [r for r in cand if fits_row(r)]
     if not fits:
@@ -566,6 +569,18 @@ def c_block(S, args, out):
     return 0
 
 
+def c_not_on(S, args, out):
+    """not-on MAP HOST REASON: a queued job that this host cannot do (memory, read-only content); the other hosts still take it"""
+    rows = load(S)
+    r = next((r for r in rows if len(args) > 1 and r["map"] == args[0] and r["state"] == "queued"), None)
+    if not r:
+        out("not queued, or usage: not-on MAP HOST REASON")
+        return 1
+    r["note"] = "not-on %s: %s" % (args[1], " ".join(args[2:]) or "set by hand")
+    save(S, rows)
+    return 0
+
+
 def c_unblock(S, args, out):
     rows = load(S)
     r = next((r for r in rows if r["map"] == args[0] and r["state"] == "blocked"), None)
@@ -890,7 +905,8 @@ def c_p3_claim(S, args, out):
     cur = A.current_paks(S)
     rows = p3_fill(S, p3_load(S))
     order = {m: i for i, m in enumerate(r[0] for r in A.read_tsv(os.path.join(S, "phase3.list"), 4, False))}
-    cand = sorted((r for r in rows if r["state"] == "queued" and r["kind"] in kinds and r["map"] in cur), key=lambda r: (r["prio"], order.get(r["map"], 9999), P3_KINDS.index(r["kind"])))
+    first = {m: i for i, m in enumerate(r[0] for r in A.read_tsv(os.path.join(S, "p3first.list"), 1, False))}   # p3-first: before everything else
+    cand = sorted((r for r in rows if r["state"] == "queued" and r["kind"] in kinds and r["map"] in cur), key=lambda r: (first.get(r["map"], 9999), r["prio"], r["kind"] == "walk", order.get(r["map"], 9999), P3_KINDS.index(r["kind"])))
     if not cand:
         p3_save(S, rows)
         return 1
@@ -928,6 +944,15 @@ def c_p3_done(S, args, out):
             event(S, "P3-%s %s %s by %s" % ("DONE" if ok else "FAIL", r["map"], r["kind"], args[0]))
             return 0
     return 1
+
+
+def c_p3_first(S, args, out):
+    """p3-first MAP ... : these maps, in this order, come before every other phase 3 job (also with a later pak); replaces the list.  "none" empties it, no argument shows it."""
+    p = os.path.join(S, "p3first.list")
+    if args:
+        A.write_tsv(p, [] if args == ["none"] else [[m] for m in args])
+    out(" ".join(r[0] for r in A.read_tsv(p, 1, False)) or "(empty)")
+    return 0
 
 
 def c_p3_requeue(S, args, out):
@@ -971,7 +996,7 @@ def c_list(S, args, out):
 
 
 COMMANDS = {"add": c_add, "claim": c_claim, "done": c_done, "requeue-class": c_requeue, "release-stale": c_release, "heartbeat": c_heartbeat,
-            "lane-end": c_lane_end, "lane-why": c_lane_why, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "p3-requeue": c_p3_requeue, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
+            "not-on": c_not_on, "lane-end": c_lane_end, "lane-why": c_lane_why, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "p3-first": c_p3_first, "p3-requeue": c_p3_requeue, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
 
 
 def main(argv):

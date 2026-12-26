@@ -15,9 +15,10 @@ LAST = re.compile(r"last alive at (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)")
 
 
 def parse(path):
-    d = {"killz": None, "vol": None, "check": None, "samples": [], "steps": []}; sec = None
+    d = {"incomplete": None, "killz": None, "vol": None, "check": None, "samples": [], "steps": []}; sec = None
     for l in open(path, errors="replace").read().split("\n"):
         if l.startswith("== "): continue
+        if l.startswith("INCOMPLETE"): d["incomplete"] = l.strip(); continue
         if l.startswith("KillZ = "): d["killz"] = l.strip()
         elif l.startswith("VOLUME-CLIENT"): d["vol"] = l.strip()
         elif l.startswith("WALK-CHECK"): d["check"] = l.strip()
@@ -41,6 +42,8 @@ NOTES = []
 
 def compare(A, B, tol=5.0):
     a, b = parse(A), parse(B); out = []; del NOTES[:]
+    for r_, v_ in (("A", a["incomplete"]), ("B", b["incomplete"])):
+        if v_: out.append("result %s is INCOMPLETE (%s): REPEAT the run" % (r_, v_[:80]))
     for k in ("killz", "vol", "check"):
         if a[k] is not None and b[k] is not None and a[k] != b[k]: out.append("%s differs: %r vs %r" % (k, a[k], b[k]))
     if len(a["samples"]) != len(b["samples"]): out.append("sample count %d vs %d" % (len(a["samples"]), len(b["samples"])))
