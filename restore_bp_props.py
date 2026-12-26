@@ -540,7 +540,7 @@ def _class_default_mesh(cp):
 
 _SPL_MESH = {}
 def _spline_body_copy(path):
-    """the ramp's mesh with REAL simple collision (convex pieces): a spline mesh is walked on, complex-as-simple is not trusted"""
+    """the ramp's mesh with REAL simple collision (a box from the bounds): a spline mesh is walked on, complex-as-simple is not trusted"""
     if path in _SPL_MESH:
         return _SPL_MESH[path]
     sm = unreal.load_asset(path)
@@ -550,7 +550,7 @@ def _spline_body_copy(path):
             import collfix
             pkg, asset, _made = collfix.copy_for(path, sm)
             if asset is not None:
-                ue.static_mesh_lib().set_convex_decomposition_collisions(asset, 8, 16, 100000)
+                ue.static_mesh_lib().add_simple_collisions(asset, unreal.ScriptingCollisionShapeType.BOX)   # (convex decomposition made hulls without geometry and crashed SetStartRoll); a spline mesh turns the box into a convex hull along the curve
                 asset.get_editor_property("body_setup").set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_SIMPLE_AND_COMPLEX)
                 unreal.EditorAssetLibrary.save_loaded_asset(asset)
                 out = asset if has_simple(asset) else None
