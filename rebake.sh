@@ -488,6 +488,10 @@ if has bake; then
     grep -aE "Fatal|Error: .*[Ll]ightmass|Failed to|Out of memory|Killed" "$W/${MAP}_lightmass.log" | tail -5 | cut -c1-240 | tee -a "$ST"
     echo "lighting=FAILED" > "$W/${MAP}_lightstatus.txt"
     rc_all=10
+    # no fresh light: nothing after it may be built, or a pak with stale light looks finished (FR-Forever-Beta003: Lightmass OOM-killed, 6 minutes of nav, cook and pak for nothing)
+    for _st in nav closure cook pak; do STEPS="${STEPS//,$_st,/,}"; done
+    say "  LIGHTING FAILED: nav, closure, cook and pak are skipped (no pak without fresh light)"
+    grep -aq "Out of memory\|Expected [0-9]* tasks" "$W/${MAP}_lightmass.log" && say "  (Lightmass lost tasks: look for a memory-cgroup kill; rerun the bake alone with MAPPORT_BAKE_MEM raised and no other editor on the host)"
   fi
 fi
 
