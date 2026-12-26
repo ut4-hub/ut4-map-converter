@@ -487,7 +487,7 @@ def own_step_cap_counts_in_the_claim():
 @case
 def claim_types_filter_takes_repairs_of_any_home():
     # a lent host (no content tree of its own) works a "--types repair" lane: only repairs, whatever their home host; without --types a repair stays on its home host
-    S = S_(); Q(S, "add", "3", "full", "FR-Full", "host-a", "14", "t"); Q(S, "add", "5", "repair", "FR-Rep-A", "host-b", "10", "t"); Q(S, "add", "4", "repair", "FR-Rep-B", "any", "10", "t")
+    S = S_(); Q(S, "add", "3", "full", "FR-Full", "host-a", "14", "t"); Q(S, "add", "5", "repair", "FR-Rep-A", "host-b", "10", "t"); Q(S, "add", "4", "repair", "FR-Rep-B", "host-a", "10", "t")
     assert Q(S, "claim", "l0", "host-c", "50", "--types", "repair")[1].startswith("FR-Rep-B")                 # the repair of the best priority, no matter whose home it is
     assert Q(S, "claim", "l1", "host-c", "50", "--types", "repair")[1].startswith("FR-Rep-A")
     assert Q(S, "claim", "l2", "host-c", "50", "--types", "repair")[0] == 1                                    # the full build stays: this lane never takes it
@@ -497,6 +497,20 @@ def claim_types_filter_takes_repairs_of_any_home():
     S = S_(); Q(S, "add", "3", "full", "FR-Full", "host-a", "14", "t"); assert Q(S, "claim", "l0", "host-c", "50", "--types", "bogus")[0] == 2
     S = S_(); Q(S, "add", "5", "repair", "FR-Rep-A", "host-b", "10", "t"); Q(S, "not-on", "FR-Rep-A", "host-c", "needs a bake")
     assert Q(S, "claim", "l0", "host-c", "50", "--types", "repair")[0] == 1                                    # a not-on note still holds
+
+@case
+def repair_without_home_and_no_lane_warning():
+    S = S_(); assert Q(S, "add", "1", "repair", "FR-X", "any", "10", "t")[0] == 2 and not rows(S)               # no home known: refused
+    open(os.path.join(S, "homes.tsv"), "w").write("FR-X\thost-b\n")
+    assert Q(S, "add", "1", "repair", "FR-X", "any", "10", "t")[0] == 0 and rows(S)[0]["home"] == "host-b"       # known: filled in
+    ev = lambda: open(os.path.join(S, "events.log")).read().count("NO-LANE FR-X") if os.path.exists(os.path.join(S, "events.log")) else 0
+    now = int(time.time())
+    bq.warn_no_lane(S, now); assert ev() == 0                                                                  # just added
+    os.makedirs(os.path.join(S, "lanes"), exist_ok=True); lane = os.path.join(S, "lanes", "l1.json")
+    open(lane, "w").write(json.dumps({"lane": "l1", "host": "host-b", "state": "job", "seen": now + 2000}))
+    bq.warn_no_lane(S, now + 2000); assert ev() == 0                                                           # a lane on its home lives
+    open(lane, "w").write(json.dumps({"lane": "l1", "host": "host-b", "state": "ended", "seen": now + 2000}))
+    bq.warn_no_lane(S, now + 2000); bq.warn_no_lane(S, now + 2100); assert ev() == 1                             # none: one event, not one per report
 
 @case
 def bake_caps_and_one_lock():

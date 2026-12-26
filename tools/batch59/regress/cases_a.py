@@ -1190,7 +1190,11 @@ def look_queue_order():
         with open(T + "/work-mapport/batch59/auto/build.queue", "w") as h: h.write("#prio\ttype\tmap\n2\tfull\tFR-Public\n2\tfull\tFR-New\n")
         with open(T + "/work-mapport/batch59/auto/p3first.list", "w") as h: h.write("FR-New\n")
         held = [subprocess.run(["bash", "-c", head + "LABEL=h%d;" % i + fn + '\nbash -c "$(qclaim 1)"'], capture_output=True, text=True).stdout.split("\t")[0] for i in range(4)]
-        return got == ["FR-Heist+", "FR-New", "FR-Public", "FR-Heist", ""] and plain == "FR-Public" and held == ["FR-Heist+", "FR-New", "FR-Heist", ""], "order %s, without the list %s, with build rows %s" % (got, plain, held)
+        shutil.rmtree(T + "/cl"); os.remove(T + "/work-mapport/batch59/auto/build.queue"); os.remove(T + "/work-mapport/batch59/auto/p3first.list")      # CTF maps only after every other entry
+        open(q + "/CTF-Old", "w").close(); os.utime(q + "/CTF-Old", (500, 500))
+        ctf = [subprocess.run(["bash", "-c", head + "LABEL=c%d;" % i + fn + '\nbash -c "$(qclaim 1)"'], capture_output=True, text=True).stdout.split("\t")[0] for i in range(6)]
+        assert ctf == ["FR-Public", "FR-Heist", "FR-Heist+", "FR-New", "CTF-Old", ""], ctf
+        return got == ["FR-Heist+", "FR-New", "FR-Public", "FR-Heist", ""] and plain == "FR-Public" and held == ["FR-New", "FR-Heist", "FR-Heist+", ""], "order %s, without the list %s, with build rows %s" % (got, plain, held)
     finally: shutil.rmtree(T)
 
 
@@ -2173,6 +2177,38 @@ def material_standin_check():
         assert not fail and any(l.startswith("MATERIAL-STANDIN-WARN M:") for l in lines) and "warn=1" in lines[-1] and "bad=0" in lines[-1], lines
     finally:
         shutil.rmtree(T, ignore_errors=True)
+    # FR-Process: the author's WallSimpleGray is a plain Material (Constant3Vector 808080, roughness 0.5, no texture); ours was an instance on the textured sandstone
+    # (brown rock).  red: that instance (FAIL); green: the flat rebuild (tag), a textured Material, an emissive one (stay as they are)
+    def plain(extra=None, refs=None):
+        P = {"BaseColor": {"ExpressionName": "MaterialExpressionConstant3Vector_0", "UseConstant": False, "Constant": {"R": 128, "G": 128, "B": 128, "A": 255, "Hex": "808080"}},
+             "Metallic": {"ExpressionName": "MaterialExpressionConstant_3", "Constant": 0.0}, "Roughness": {"ExpressionName": "MaterialExpressionConstant_2", "Constant": 0.5},
+             "Normal": {"ExpressionName": "None"}}
+        P.update(extra or {})
+        return {"type": "Material", "name": "WallSimpleGray", "target": "/Game/x/WallSimpleGray", "textureRefs": refs or [], "properties": {"Properties": P}}
+    brown = b"/Game/x/WallSimpleGray\x00/Game/StarterContent/Materials/M_Rock_Sandstone\x00Tint"
+    flat = b"/Game/x/WallSimpleGray\x00/Game/RecoveredMaps/M_RecoveredPBR\x00MapportFlatColor\x00Tint"
+    assert MS.flat_verdict(plain(), brown)[0] == "standin", "plain Material on the sandstone instance must FAIL"
+    assert MS.flat_verdict(plain(), flat) is None and MS.flat_verdict(plain(), None) is None
+    assert MS.flat_verdict(plain(refs=["/Game/x/T_Wall"]), brown) is None, "a textured Material is not this case"
+    assert MS.flat_verdict(plain({"EmissiveColor": {"ExpressionName": "MaterialExpressionConstant3Vector_1"}}), brown) is None, "an emissive Material stays as it is"
+    assert MS.flat_verdict(plain({"Metallic": {"ExpressionName": "MaterialExpressionConstant_3", "Constant": 1.0}}), brown) is None, "metallic: not converted"
+    T = tempfile.mkdtemp()
+    try:
+        os.makedirs(T + "/ms/materials"); os.makedirs(T + "/c/x")
+        for n in ("WallSimpleGray", "FloorSimpleGray", "SimpleGray"):
+            json.dump(dict(plain(), name=n, target="/Game/x/" + n), open(T + "/ms/materials/%s.json" % n, "w"))
+            open(T + "/c/x/%s.uasset" % n, "wb").write(brown)
+        json.dump(dict(plain(refs=["/Game/x/T_Wall"]), name="Tex", target="/Game/x/Tex"), open(T + "/ms/materials/Tex.json", "w")); open(T + "/c/x/Tex.uasset", "wb").write(brown)
+        lines, fail = MS.check_lines(T + "/ms", T + "/c")
+        assert fail and "bad=3" in lines[-1] and lines[-1].startswith("MATERIAL-STANDIN-CHECK FAIL"), lines
+        for n in ("WallSimpleGray", "FloorSimpleGray", "SimpleGray"): open(T + "/c/x/%s.uasset" % n, "wb").write(flat)
+        lines, fail = MS.check_lines(T + "/ms", T + "/c")
+        assert not fail and "bad=0" in lines[-1], lines
+        import matcolor
+        d = matcolor.decide(plain(), {})
+        assert d["action"] == "TINT" and abs(d["tint"][0] - 0.2195) < 1e-3 and d["rough"] == 0.5 and d["why"].startswith("plain constant colour"), d
+    finally:
+        shutil.rmtree(T, ignore_errors=True)
 
 
 def g7_zero_damage_pain_volume_is_harmless():
@@ -2415,7 +2451,7 @@ def physvols_not_imported_twice_megapheus():
 def collision_qa_node_list_length_is_settable():
     """FR-TheObservatory 2026-12-26: 129 nodes without floor, the status printed only the first 40.  MAPPORT_QA_LISTMAX (default 40) sets how many NODE-FAIL / NODE-HAZARD / NODE-NOSOURCE lines are printed"""
     c = read("collision_qa.py")
-    assert 'MAPPORT_QA_LISTMAX", "40"' in c and c.count("[:LISTMAX]") == 3 and "node_fail[:40]" not in c
+    assert 'MAPPORT_QA_LISTMAX", "40"' in c and c.count("[:LISTMAX]") == 4 and "node_fail[:40]" not in c
 
 
 def check_loop_skips_noclient_maps_and_waits_for_memory():
@@ -2532,7 +2568,73 @@ def volumes_repair_leaves_one_copy_nova_wip2():
     assert not V.set_problems([], set(), twin[:1], ["BoxBrush48_7"])
 
 
-CASES = [("volumes_repair_leaves_one_copy_nova_wip2", volumes_repair_leaves_one_copy_nova_wip2), ("volume_parts_exact_fudge_coastal_nemphis", volume_parts_exact_fudge_coastal_nemphis), ("pain_volume_not_water_castletest03", pain_volume_not_water_castletest03), ("client_lock_order_follows_the_p3first_line", client_lock_order_follows_the_p3first_line), ("check_loop_skips_noclient_maps_and_waits_for_memory", check_loop_skips_noclient_maps_and_waits_for_memory), ("collision_qa_node_list_length_is_settable", collision_qa_node_list_length_is_settable), ("physvols_not_imported_twice_megapheus", physvols_not_imported_twice_megapheus), ("readonly_level_stops_before_lights_and_bake", readonly_level_stops_before_lights_and_bake), ("check_loop_look_oom_repeats_once_and_says_so", check_loop_look_oom_repeats_once_and_says_so), ("p3_client_death_at_start_is_repeated_not_done", p3_client_death_at_start_is_repeated_not_done), ("p3_oom_repeats_once_with_a_higher_cap", p3_oom_repeats_once_with_a_higher_cap), ("water_stand_in_is_not_pain_causing", water_stand_in_is_not_pain_causing), ("water_standin_does_not_hurt", water_standin_does_not_hurt), ("case_fold_link_and_empty_twin", case_fold_link_and_empty_twin), ("import_folds_into_existing_spelling", import_folds_into_existing_spelling), ("volume_other_classes_cheops", volume_other_classes_cheops), ("light_fail_skips_the_rest", light_fail_skips_the_rest), ("p3spec_ceres_red_start_team_switch_and_stale_spec", p3spec_ceres_red_start_team_switch_and_stale_spec), ("cas_flags_complex_only_meshes", cas_flags_complex_only_meshes), ("g7_zero_damage_pain_volume_is_harmless", g7_zero_damage_pain_volume_is_harmless), ("material_standin_check", material_standin_check), ("volume_set_and_recon_prefix", volume_set_and_recon_prefix), ("p3_claim_of_a_gone_worker_is_ignored", p3_claim_of_a_gone_worker_is_ignored), ("p3_no_point_list_costs_no_try_and_empty_floor_check_is_done", p3_no_point_list_costs_no_try_and_empty_floor_check_is_done), ("volume_rotation_megapheus", volume_rotation_megapheus), ("buildwarn_keeps_findings_before_a_repair_block", buildwarn_keeps_findings_before_a_repair_block), ("objective_duplicate_is_removed_author_pairs_stay", objective_duplicate_is_removed_author_pairs_stay), ("nav_killed_gets_double_cap_and_is_not_no_nodes", nav_killed_gets_double_cap_and_is_not_no_nodes), ("handoff_selftest_whole_path", handoff_selftest_whole_path), ("handoff_helpers_found_from_the_clone", handoff_helpers_found_from_the_clone), ("landscape_blocks_unloaded_and_oom_retry", landscape_blocks_unloaded_and_oom_retry), ("case_fold_twins", case_fold_twins), ("prep_cap_from_landscape_block", prep_cap_from_landscape_block), ("landscape_back_vertices", landscape_back_vertices), ("repair_without_bake_keeps_exposure", repair_without_bake_keeps_exposure), ("release_drop_gate_reads_all_blocks_of_a_checksum", release_drop_gate_reads_all_blocks_of_a_checksum), ("p3_long_walk_spec_is_split_not_cut", p3_long_walk_spec_is_split_not_cut), ("leg_done_defined_outside_r1", leg_done_defined_outside_r1), ("release_reads_remote_matches_and_version_gate", release_reads_remote_matches_and_version_gate), ("ppv_check_line_is_found", ppv_check_line_is_found), ("every_script_parses", every_script_parses), ("automatic_hold_lifts_by_itself", automatic_hold_lifts_by_itself), ("mac_cook_plus_sign", mac_cook_plus_sign), ("bsp_material_stock_tree", bsp_material_stock_tree), ("mkwalk_diagonal_has_no_comma_command", mkwalk_diagonal_has_no_comma_command), ("gvdigest_pose_from_bugloc", gvdigest_pose_from_bugloc), ("bsp_material_fail_share", bsp_material_fail_share), ("liquid_keywords_are_words", liquid_keywords_are_words), ("repair_ppv_short", repair_ppv_short), ("bsp_material_own_path_and_screenshot", bsp_material_own_path_and_screenshot), ("material_step_rebuilds_on_decision_mismatch", material_step_rebuilds_on_decision_mismatch), ("mat_decision_stale_gardens", mat_decision_stale_gardens), ("team_safe_start_not_judged", team_safe_start_not_judged), ("killz_pak_matches_author_emberstorm", killz_pak_matches_author_emberstorm), ("skymat_repair_flag", skymat_repair_flag), ("ppv_serenity_volumes", ppv_serenity_volumes), ("matfix_usage_runtime_line", matfix_usage_runtime_line), ("volume_priority_brokenstreet", volume_priority_brokenstreet), ("trigger_doors_proof", trigger_doors_proof), ("bp_static_mesh_bind", bp_static_mesh_bind), ("look_loop_never_sets_ready", look_loop_never_sets_ready), ("publish_gate_reads_the_verdict", publish_gate_reads_the_verdict), ("skycube_legs_guard", skycube_legs_guard), ("failed_repair_puts_the_level_back", failed_repair_puts_the_level_back), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("prep_killed_retries_with_big_cap", prep_killed_retries_with_big_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def p3_second_slot_has_its_own_lock_cap_and_waits_for_memory():
+    """2026-12-26: a second client slot on a host: slot 2 gets its own client lock file and a 12 GB cap, and claims only while cap + 6 GB are available; slot 1 is unchanged"""
+    t = read("tools/batch59/auto/p3lane.sh")
+    assert 'UT4_CLIENT_LOCK="${UT4_CLIENT_LOCK:-/tmp/ut4-client-p$SLOT.lock}"' in t and "P3MEM2" in t and "slot_mem_wait; then" in t.replace("! slot_mem_wait", "slot_mem_wait; then"), "lock, cap and the wait before the claim"
+    fn = t[t.index("slot_mem_wait() {"):]; fn = fn[:fn.index("\n}\n") + 3]
+    def run(slot, av, cap="12g"):
+        return subprocess.run(["bash", "-c", "say() { :; }; SLOT=%s; P3R_MEM=%s; P3_MEMAVAIL_G=%s\n%s\nslot_mem_wait" % (slot, cap, av, fn)], capture_output=True, text=True).returncode
+    return run(2, 17) == 1 and run(2, 18) == 0 and run(1, 1) == 0 and run(2, 25, "20g") == 1 and run(2, 26, "20g") == 0, "17 GB: wait, 18: go, slot 1 never waits, a 20 g cap needs 26"
+
+
+def p3_client_cap_by_map_and_outside_kill_is_infrastructure():
+    """2026-12-26 10:44Z: the host ran out of memory (global oom) and killed a client (rc 137) while the lane cap was 20 GB for a client that uses 8: normal maps get 12 GB, the big maps (U-Party, Mars, TheObservatory) keep the host's 20 GB, and a client killed from outside is 'later' (rc 79), never a finding"""
+    t = read("tools/batch59/auto/p3cmds_all.sh")
+    i = t.index('case " ${P3_BIG_MAPS:-'); line = t[i:t.index("\n", i)]
+    def cap(m, c):
+        r = subprocess.run(["bash", "-c", 'P3_MAP=%s; P3R_MEM=%s\n%s\necho $P3R_MEM' % (m, c, line)], capture_output=True, text=True); return r.stdout.strip()
+    ok = cap("FR-Foo", "20g") == "12g" and cap("FR-Mars", "20g") == "20g" and cap("FR-U-Party", "20g") == "20g" and cap("FR-Foo", "8g") == "8g" and cap("FR-Foo", "12g") == "12g"
+    assert ok, [cap("FR-Foo", "20g"), cap("FR-Mars", "20g"), cap("FR-Foo", "8g")]
+    assert 'client rc=(137|9) ' in t and "killed from outside" in t, "the outside kill ends as later"
+    return subprocess.run(["bash", "-n", os.path.join(ROOT, "tools/batch59/auto/p3cmds_all.sh")]).returncode == 0, "caps by map"
+
+
+def mem_admit_gate_counts_expected_peaks_and_reservations():
+    """2026-12-26 host-wide out-of-memory: the shared start check (check/mem_admit.sh): running containers' expected peaks (cap; a client at most 8 GB) + reservations + the new start must stay below RAM minus 8 GB (draft; flock needed: skipped without it)"""
+    if not shutil.which("flock"): return True, "skipped: no flock on this host (run on a Linux host)"
+    T = tempfile.mkdtemp()
+    try:
+        dk = T + "/docker"; open(dk, "w").write("#!/bin/bash\ncase \"$1\" in ps) echo c1; echo c2;; inspect) case \"$4\" in c1) echo \"/ut4view-v1-FR-A 21474836480\";; c2) echo \"/ut4-build 17179869184\";; esac;; esac\n"); os.chmod(dk, 0o755)
+        def run(need, ram):
+            e = dict(os.environ, MEM_ADMIT_DOCKER=dk, MEM_ADMIT_RAM_G=str(ram), MEM_ADMIT_DIR=T + "/res", MEM_ADMIT_LOCK=T + "/lock", MEM_ADMIT_CUR_G="0")
+            return subprocess.run(["bash", os.path.join(ROOT, "tools/batch59/check/mem_admit.sh"), str(need), "t"], capture_output=True, text=True, env=e).returncode
+        a = run(12, 61)      # client 20g cap counts 8, build 16: 24 + 12 = 36 <= 53
+        b = run(12, 61)      # + reservation 12: 36 + 12 = 48 <= 53
+        c = run(12, 61)      # + 12 again: 60 > 53
+        return (a, b, c) == (0, 0, 1), "grants %s" % ((a, b, c),)
+    finally: shutil.rmtree(T)
+
+
+def ready_record_plain_call_never_ready():
+    """2026-12-26: ready_record.py FR-Mars without options flipped a held map to ready.  A plain call keeps a pending/failed record, and with no record at all it writes
+    pending, never ready; only --from-checker or --release turn a map ready.  The fixture passes every gate (reviewed kill height line in killz_ok.tsv), so --from-checker
+    is ready here and the plain calls are what the assertions test."""
+    import hashlib
+    sha = hashlib.sha256(b"pak").hexdigest()
+    def run(args, old=None):
+        T = tempfile.mkdtemp()
+        try:
+            os.makedirs(T + "/W/ready"); os.makedirs(T + "/W/batch59"); os.makedirs(T + "/R/FR-Held/paks")
+            open(T + "/R/FR-Held/paks/FR-Held-Recovered-LinuxNoEditor.pak", "w").write("pak"); open(T + "/R/FR-Held/FR-Held.umap", "w").write("")
+            open(T + "/W/batch59/killz_ok.tsv", "w").write("FR-Held\t%s\treviewed\n" % sha)
+            open(T + "/W/batch59/volumes_ok.tsv", "w").write("FR-Held\t%s\treviewed\n" % sha)
+            if old: json.dump(old, open(T + "/W/ready/FR-Held.json", "w"))
+            env = dict(os.environ, MAPPORT_WORK=T + "/W", MAPPORT_RECOVERED=T + "/R", MAPPORT_DATA=T)
+            subprocess.run([sys.executable, os.path.join(ROOT, "ready_record.py"), "FR-Held"] + args, env=env, capture_output=True, text=True, cwd=T)
+            return json.load(open(T + "/W/ready/FR-Held.json"))
+        finally: shutil.rmtree(T)
+    r = run(["--from-checker"])
+    assert r["status"] == "ready", "fixture: --from-checker must make this map ready (else the checks below prove nothing): %s" % r.get("reason")
+    r = run([])
+    assert r["status"] != "ready", "a plain call with no record must not be ready: %s" % r["status"]
+    r = run([], {"status": "pending", "reason": "HOLD: x"})
+    assert r["status"] == "pending" and "HOLD: x" in (r["reason"] or ""), "a plain call must keep a held record: %s" % r
+    r = run(["--hold", "y"], {"status": "ready"})
+    assert r["status"] == "pending", "--hold must hold"
+
+
+CASES = [("ready_record_plain_call_never_ready", ready_record_plain_call_never_ready), ("mem_admit_gate_counts_expected_peaks_and_reservations", mem_admit_gate_counts_expected_peaks_and_reservations), ("p3_client_cap_by_map_and_outside_kill_is_infrastructure", p3_client_cap_by_map_and_outside_kill_is_infrastructure), ("p3_second_slot_has_its_own_lock_cap_and_waits_for_memory", p3_second_slot_has_its_own_lock_cap_and_waits_for_memory), ("volumes_repair_leaves_one_copy_nova_wip2", volumes_repair_leaves_one_copy_nova_wip2), ("volume_parts_exact_fudge_coastal_nemphis", volume_parts_exact_fudge_coastal_nemphis), ("pain_volume_not_water_castletest03", pain_volume_not_water_castletest03), ("client_lock_order_follows_the_p3first_line", client_lock_order_follows_the_p3first_line), ("check_loop_skips_noclient_maps_and_waits_for_memory", check_loop_skips_noclient_maps_and_waits_for_memory), ("collision_qa_node_list_length_is_settable", collision_qa_node_list_length_is_settable), ("physvols_not_imported_twice_megapheus", physvols_not_imported_twice_megapheus), ("readonly_level_stops_before_lights_and_bake", readonly_level_stops_before_lights_and_bake), ("check_loop_look_oom_repeats_once_and_says_so", check_loop_look_oom_repeats_once_and_says_so), ("p3_client_death_at_start_is_repeated_not_done", p3_client_death_at_start_is_repeated_not_done), ("p3_oom_repeats_once_with_a_higher_cap", p3_oom_repeats_once_with_a_higher_cap), ("water_stand_in_is_not_pain_causing", water_stand_in_is_not_pain_causing), ("water_standin_does_not_hurt", water_standin_does_not_hurt), ("case_fold_link_and_empty_twin", case_fold_link_and_empty_twin), ("import_folds_into_existing_spelling", import_folds_into_existing_spelling), ("volume_other_classes_cheops", volume_other_classes_cheops), ("light_fail_skips_the_rest", light_fail_skips_the_rest), ("p3spec_ceres_red_start_team_switch_and_stale_spec", p3spec_ceres_red_start_team_switch_and_stale_spec), ("cas_flags_complex_only_meshes", cas_flags_complex_only_meshes), ("g7_zero_damage_pain_volume_is_harmless", g7_zero_damage_pain_volume_is_harmless), ("material_standin_check", material_standin_check), ("volume_set_and_recon_prefix", volume_set_and_recon_prefix), ("p3_claim_of_a_gone_worker_is_ignored", p3_claim_of_a_gone_worker_is_ignored), ("p3_no_point_list_costs_no_try_and_empty_floor_check_is_done", p3_no_point_list_costs_no_try_and_empty_floor_check_is_done), ("volume_rotation_megapheus", volume_rotation_megapheus), ("buildwarn_keeps_findings_before_a_repair_block", buildwarn_keeps_findings_before_a_repair_block), ("objective_duplicate_is_removed_author_pairs_stay", objective_duplicate_is_removed_author_pairs_stay), ("nav_killed_gets_double_cap_and_is_not_no_nodes", nav_killed_gets_double_cap_and_is_not_no_nodes), ("handoff_selftest_whole_path", handoff_selftest_whole_path), ("handoff_helpers_found_from_the_clone", handoff_helpers_found_from_the_clone), ("landscape_blocks_unloaded_and_oom_retry", landscape_blocks_unloaded_and_oom_retry), ("case_fold_twins", case_fold_twins), ("prep_cap_from_landscape_block", prep_cap_from_landscape_block), ("landscape_back_vertices", landscape_back_vertices), ("repair_without_bake_keeps_exposure", repair_without_bake_keeps_exposure), ("release_drop_gate_reads_all_blocks_of_a_checksum", release_drop_gate_reads_all_blocks_of_a_checksum), ("p3_long_walk_spec_is_split_not_cut", p3_long_walk_spec_is_split_not_cut), ("leg_done_defined_outside_r1", leg_done_defined_outside_r1), ("release_reads_remote_matches_and_version_gate", release_reads_remote_matches_and_version_gate), ("ppv_check_line_is_found", ppv_check_line_is_found), ("every_script_parses", every_script_parses), ("automatic_hold_lifts_by_itself", automatic_hold_lifts_by_itself), ("mac_cook_plus_sign", mac_cook_plus_sign), ("bsp_material_stock_tree", bsp_material_stock_tree), ("mkwalk_diagonal_has_no_comma_command", mkwalk_diagonal_has_no_comma_command), ("gvdigest_pose_from_bugloc", gvdigest_pose_from_bugloc), ("bsp_material_fail_share", bsp_material_fail_share), ("liquid_keywords_are_words", liquid_keywords_are_words), ("repair_ppv_short", repair_ppv_short), ("bsp_material_own_path_and_screenshot", bsp_material_own_path_and_screenshot), ("material_step_rebuilds_on_decision_mismatch", material_step_rebuilds_on_decision_mismatch), ("mat_decision_stale_gardens", mat_decision_stale_gardens), ("team_safe_start_not_judged", team_safe_start_not_judged), ("killz_pak_matches_author_emberstorm", killz_pak_matches_author_emberstorm), ("skymat_repair_flag", skymat_repair_flag), ("ppv_serenity_volumes", ppv_serenity_volumes), ("matfix_usage_runtime_line", matfix_usage_runtime_line), ("volume_priority_brokenstreet", volume_priority_brokenstreet), ("trigger_doors_proof", trigger_doors_proof), ("bp_static_mesh_bind", bp_static_mesh_bind), ("look_loop_never_sets_ready", look_loop_never_sets_ready), ("publish_gate_reads_the_verdict", publish_gate_reads_the_verdict), ("skycube_legs_guard", skycube_legs_guard), ("failed_repair_puts_the_level_back", failed_repair_puts_the_level_back), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("prep_killed_retries_with_big_cap", prep_killed_retries_with_big_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),

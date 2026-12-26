@@ -99,17 +99,41 @@ def verdict(j, data, parent_data=None, parent_generic=False):
 def asset_file(content_root, target):
     return os.path.join(content_root, target[len("/Game/"):] + ".uasset")
 
+SANDSTONE = "/Game/StarterContent/Materials/M_Rock_Sandstone"
+
+def plain_flat(j):
+    """the author's plain base Material (opaque, lit, BaseColor a Constant3Vector, no texture): matcolor.plain_constant, else None"""
+    try:
+        import matcolor
+        return matcolor.plain_constant(j, _props(j), j.get("textureRefs") or [])
+    except Exception:
+        return None
+
+def flat_verdict(j, data):
+    """FR-Process WallSimpleGray / FloorSimpleGray: the author's material is a plain grey Material, ours an instance on the textured sandstone default (brown rock
+    in the picture).  'standin' when the asset carries the sandstone and not our flat-colour tag; None when the case does not apply."""
+    if data is None or (j.get("target") or "") == SANDSTONE or plain_flat(j) is None:
+        return None
+    if SANDSTONE.encode() in data and b"MapportFlatColor" not in data:
+        return "standin", ["author's material is a plain colour %s (Material, no texture); ours is an instance on the textured %s" % (plain_flat(j)["hex"], SANDSTONE.rsplit("/", 1)[-1])]
+    return None
+
 def scan(mapsrc_dir, content_root):
-    """[(name, target, verdict, reasons, file)] for every material instance of the map's JSON"""
+    """[(name, target, verdict, reasons, file)] for every material instance of the map's JSON, and every plain-colour base Material that we hold as a sandstone instance"""
     out = []
     for f in sorted(glob.glob(os.path.join(mapsrc_dir, "materials", "*.json"))):
         try:
             j = json.load(open(f))
         except Exception:
             continue
+        tgt = j.get("target") or ""
+        if j.get("type") == "Material" and tgt.startswith("/Game/"):
+            fp = asset_file(content_root, tgt)
+            fv = flat_verdict(j, open(fp, "rb").read() if os.path.exists(fp) else None)
+            if fv: out.append((j.get("name"), tgt, fv[0], fv[1], fp))
+            continue
         if j.get("type") != "MaterialInstanceConstant":
             continue
-        tgt = j.get("target") or ""
         if not tgt.startswith("/Game/"):
             continue
         fp = asset_file(content_root, tgt)

@@ -90,6 +90,9 @@ def findings(W, M):
         mh = re.search(r"nodes_hazard=(\d+) nodes_nosource=(\d+)", q)
         nhaz, nsrc = (int(mh.group(1)), int(mh.group(2))) if mh else (0, 0)
         extra = " (%d more in an author hazard volume: not counted)" % nhaz if nhaz else ""
+        mp = re.search(r"nodes_placeholder=(\d+) nodes_air=(\d+)", q)
+        if mp and (int(mp.group(1)) or int(mp.group(2))):      # counted apart, never silently OK (source_floor.py)
+            extra += " (placeholder z: %d, mid-air jump points: %d: counted apart, not tested as floor)" % (int(mp.group(1)), int(mp.group(2)))
         for line in open(cqa, errors="ignore"):
             m2 = re.match(r"NODE-FAIL (\S+) \((-?\d+),\s*(-?\d+),\s*(-?\d+)\)", line)
             if m2: names.append("%s(%s,%s,%s)" % (m2.group(1).replace("UTPathNode_", "n"), m2.group(2), m2.group(3), m2.group(4)))
@@ -103,6 +106,9 @@ def findings(W, M):
             for line in open(cqa, errors="ignore"):
                 m3 = re.match(r"NODE-NOSOURCE (\S+) \((-?\d+),\s*(-?\d+),\s*(-?\d+)\)", line)
                 if m3: srcnames.append("%s(%s,%s,%s)" % (m3.group(1).replace("UTPathNode_", "n"), m3.group(2), m3.group(3), m3.group(4)))
+        rv = p("_rebuildvols.txt")      # the volume bodies step of the same repair (rebake.sh [1b/7]): a check older than it saw volumes without bodies (FR-Cheops n362 on BlockingVolume3_3: 19 bodies at the check, 21 after)
+        if n > 0 and os.path.exists(cqa) and os.path.exists(rv) and os.path.getmtime(cqa) < os.path.getmtime(rv):
+            extra += " (STALE: this collision check ran before the volume bodies step of the same repair; repeat it: rebake.sh does so after [1b/7])"
         if n > 0:
             out.append("FLOORNODE-CHECK FAIL %d of %d author path nodes have no pawn floor: %s%s%s" % (n, N, " ".join(names[:3]), tail, extra))
         else:

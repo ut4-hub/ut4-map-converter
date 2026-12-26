@@ -17,7 +17,7 @@
   bq.py rm MAP     take a queued/blocked map out (not a running one)
 Exit 2 = bad arguments.  All tables are rewritten atomically; a half-written line is ignored."""
 import calendar
-import json, os, re, sys, time, hashlib, subprocess
+import glob, json, os, re, sys, time, hashlib, subprocess
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import autolib as A
@@ -149,6 +149,11 @@ def c_add(S, args, out):
     if any(r["map"] == m for r in rows):
         out("REFUSED: %s is already in the queue (%s)" % (m, [r["state"] for r in rows if r["map"] == m][0]))
         return 3
+    if typ == "repair" and home in ("any", "-", ""):                # a repair only runs on its home host: a row without one waited for ever at the head of the queue (six rows, 2026-12-26)
+        home = homes(S).get(m, "")
+        if not home:
+            out("REFUSED: a repair needs its home host (the one that built the handed-off level); none is known for %s" % m)
+            return 2
     rows.append(new_row(prio, typ, m, home, mingb, reason, env, blocked))
     save(S, rows)
     out("added %s %s prio %s%s" % (m, typ, prio, " (blocked: %s)" % blocked if blocked else ""))
@@ -596,7 +601,26 @@ def c_host_report(S, args, out):
     hist = [x for x in d.get("hist", []) if now - x[0] <= 1800] + [[now, float(args[1])]]
     d = {"host": h, "seen": now, "cpu": float(args[1]), "free_gb": float(args[2]), "lanes_run": int(args[3]), "lanes_conf": int(args[4]), "tests": int(args[5]), "hist": hist}
     A.write_text(p, json.dumps(d))
+    warn_no_lane(S, now)
     return 0
+
+
+def warn_no_lane(S, now, wait=1200):
+    """one NO-LANE event per queued repair that waits longer than <wait> seconds although no living lane is on its home host"""
+    alive = set()
+    for f in glob.glob(os.path.join(S, "lanes", "*.json")):
+        try: d = json.load(open(f))
+        except Exception: continue
+        if d.get("state") != "ended" and now - float(d.get("seen") or 0) < 900: alive.add(d.get("host"))
+    p = os.path.join(S, "nolane.seen")
+    seen = {tuple(r[:2]) for r in A.read_tsv(p, 2, False)}
+    for r in load(S):
+        if r["state"] != "queued" or r["type"] != "repair" or r["home"] in alive or (r["map"], r["added"]) in seen: continue
+        try: age = now - calendar.timegm(time.strptime(r["added"], "%Y-%m-%dT%H:%M:%SZ"))
+        except ValueError: continue
+        if age < wait: continue
+        event(S, "NO-LANE %s repair prio %s: no running lane on its home host %s" % (r["map"], r["prio"], r["home"]))
+        A.append_line(p, [r["map"], r["added"]])
 
 
 def c_lane_end(S, args, out):
@@ -1114,7 +1138,7 @@ def c_p3_done(S, args, out):
             else:
                 r.update(state="done" if ok else ("queued" if int(num(r["tries"], 0)) < 2 else "failed"), runner=r["runner"] if ok else "", note=(" ".join(args[4:]) or "ok")[:200])
             p3_save(S, rows)
-            lab = {"74": "FINDING", "0": "DONE", "78": "HANDED-TO-LOOP" if "requested" in r["note"] else "SKIPPED", "79": "LATER", "77": "LATER", "76": "REPEAT-ELSEWHERE"}.get(args[3], "FAIL")          # 78 'look requested' is no failure: the picture loop takes it
+            lab = {"74": "FINDING", "0": "DONE", "78": "HANDED-TO-LOOP" if r["kind"] == "look" or "requested" in r["note"] else "SKIPPED", "79": "LATER", "77": "LATER", "76": "REPEAT-ELSEWHERE"}.get(args[3], "FAIL")          # 78 'look requested' is no failure: the picture loop takes it
             event(S, "P3-%s %s %s by %s" % (lab, r["map"], r["kind"], args[0]))
             return 0
     return 1
