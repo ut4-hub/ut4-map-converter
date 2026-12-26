@@ -1162,6 +1162,15 @@ def p3_fill(S, rows):
                 r.update(state="done", runner="found", beat=str(int(time.time())), note="look found: %s at %s" % (fl[r["map"]][1], fl[r["map"]][0]))
     except Exception:                                                                # no local host file or no results files: the rows stay queued
         pass
+    fdir = os.environ.get("AUTO_FLOORDIR", os.path.normpath(os.path.join(S, "..", "..")))
+    for r in rows:                                                                   # a row blocked for "no point list" is queued again by itself when a floor check table for the map appears (newer than the block)
+        if r["state"] == "blocked" and r["note"].startswith("blocked: no point list"):
+            try:
+                ft = os.path.join(fdir, r["map"] + "_floorcheck.tsv")
+                if os.path.getsize(ft) > 0 and os.path.getmtime(ft) >= num(r["beat"], 1e12):
+                    r.update(state="queued", runner="", tries="0", beat="", note="requeued: a floor check table exists now")
+            except OSError:
+                pass
     now = int(time.time())
     for r in rows:                                                                   # skipped for a reason (no picture yet, the worker has the map, no spec ...): looked at again after P3_SKIP_RETRY_S
         if r["state"] == "skipped" and now - int(num(r["beat"], 0)) >= P3_SKIP_RETRY_S:

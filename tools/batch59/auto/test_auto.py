@@ -1286,6 +1286,17 @@ def p3_rc77_no_point_list_blocks_the_row_without_retry():
     assert st("drop")["state"] == "blocked" and "no point list" in st("drop")["note"], st("drop")
     assert Q(S, "p3-claim", "host-b-p1", "drop")[0] != 0 or "FR-P" not in Q(S, "p3-claim", "host-b-p1", "drop")[1]     # not claimed again
     assert "P3-BLOCKED-NO-POINT-LIST FR-P drop" in open(os.path.join(S, "events.log")).read()
+    fd = tempfile.mkdtemp(); os.environ["AUTO_FLOORDIR"] = fd
+    Q(S, "p3-claim", "host-b-p1", "drop"); assert st("drop")["state"] == "blocked"                                                     # no table: stays blocked
+    open(os.path.join(fd, "FR-P_floorcheck.tsv"), "w").write("kind\tlabel\n")
+    os.utime(os.path.join(fd, "FR-P_floorcheck.tsv"), (time.time() + 5, time.time() + 5))
+    assert Q(S, "p3-claim", "host-b-p1", "drop")[1].split("\t")[:2] == ["FR-P", "drop"], "a table appeared: the row is queued by itself and claimed"
+    assert st("drop")["state"] == "running"; Q(S, "p3-done", "host-b-p1", "FR-P", "drop", "0", "ok")
+    os.environ.pop("AUTO_FLOORDIR", None)
+    rr = bq.p3_load(S)
+    for r in rr:
+        if r["kind"] == "drop": r.update(state="blocked", note="blocked: no point list x", beat="1")
+    bq.p3_save(S, rr)
     assert Q(S, "p3-requeue", "--state", "blocked", "--note-contains", "no point list", "--maps", "FR-P")[1].startswith("1 rows")
     assert st("drop")["state"] == "queued"
 
