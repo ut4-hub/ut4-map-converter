@@ -84,6 +84,11 @@ if [ -n "$LV" ]; then
     echo "FATAL: the level in this tree (${LV:0:12}) is not the level the Linux pak of $MAP was cooked from (${PS:0:12}): stage it on the host that built the pak (HANDOFF_ANY_LEVEL=1 = looked at)"; rm -f "$H/STAGED"; rm -rf "$H"; exit 4
   fi
 else echo "WARN: no level checksum (umap or BuiltData missing)"; fi
+# the map's own packages outside RecoveredMaps/, RestrictedAssets/ included (handoff_own_packages.py); HANDOFF_ANY_CLOSURE=1 = looked at
+_op=""; for _p in "$_sd" "$_sd/../work" "$_sd/../work-mapport" "${MAPPORT_SCRIPTS:-/nonexistent}"; do [ -f "$_p/handoff_own_packages.py" ] && { _op="$_p/handoff_own_packages.py"; break; }; done
+[ -n "$_op" ] || { echo "HANDOFF FAILED: handoff_own_packages.py is not beside stage_handoff.sh nor in the work dir"; exit 9; }
+_rc=0; python3 "$_op" "$H" "$C" "$H/closure.txt" "$MAPPORT_RECOVERED/$MAP/cooked/Linux/UnrealTournament/Content" "${MAPPORT_PRISTINE_SUMS:-$W/pristine-sums.tsv}" "${HANDOFF_LINUX_PAK:-$(ls "$MAPPORT_RECOVERED/$MAP/paks/"*LinuxNoEditor.pak 2>/dev/null | head -1)}" || _rc=$?
+[ "$_rc" = 0 ] || [ "${HANDOFF_ANY_CLOSURE:-0}" = 1 ] || { echo "FATAL: packages of $MAP are missing in the hand-off (HANDOFF_ANY_CLOSURE=1 = looked at)"; rm -f "$H/STAGED"; exit 5; }
 # empty placeholders of stock files that the container binds over this tree (handoff_fill_empty.sh); found the same way as level_sha.sh
 _fe=""; for _p in "$_sd" "$_sd/../work" "$_sd/../work-mapport" "${MAPPORT_SCRIPTS:-/nonexistent}"; do [ -f "$_p/handoff_fill_empty.sh" ] && { _fe="$_p/handoff_fill_empty.sh"; break; }; done
 [ -n "$_fe" ] || { echo "HANDOFF FAILED: handoff_fill_empty.sh is not beside stage_handoff.sh nor in the work dir"; exit 9; }
