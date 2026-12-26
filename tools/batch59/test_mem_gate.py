@@ -108,6 +108,38 @@ try:
     dead = subprocess.Popen(["sleep", "0"]); dead.wait(); os.makedirs(os.path.join(d, "wait"), exist_ok=True)
     json.dump({"pid": dead.pid, "mb": 18432, "label": "X:bake", "t": 1}, open(os.path.join(d, "wait", "1.%d.1" % dead.pid), "w"))
     check(gate(e, "reserve", "--mb", "2048", "--step", "small", "--pid", str(holder())).returncode == 0, "a ticket of a dead waiter is ignored")
+    # 16. backfill: an old waiter that cannot fit (long-running holders) does not stop smaller starts for ever, but a new start may not keep it from starting once it would fit without the backfilled ones
+    d = tempfile.mkdtemp(); e = env(d, total=30720, MEMGATE_BACKFILL_S="3")                                      # limit 22528
+    L = gate(e, "reserve", "--mb", "8000", "--step", "long", "--pid", str(holder()))
+    w = subprocess.Popen([sys.executable, GATE, "reserve", "--mb", "18432", "--step", "bake", "--job", "W", "--pid", str(os.getpid()), "--wait", "30"], env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    time.sleep(0.5)
+    s0 = gate(e, "reserve", "--mb", "1000", "--step", "small", "--pid", str(holder()), "--wait", "1")
+    check(s0.returncode == 4, "before the old waiter has waited BACKFILL_S a small start stands back (rc %d)" % s0.returncode)
+    time.sleep(1.5)
+    b1 = gate(e, "reserve", "--mb", "5000", "--step", "small", "--pid", str(holder()), "--wait", "3")
+    check(b1.returncode == 0, "after BACKFILL_S the small start that fits passes the old waiter that cannot fit (rc %d)" % b1.returncode)
+    check(json.load(open(os.path.join(d, "res", b1.stdout.strip()))).get("bf") is True, "the passing start is marked as backfill")
+    gate(e, "release", L.stdout.strip())                                                                        # now the old waiter would fit without the backfilled 5000
+    s2 = gate(e, "reserve", "--mb", "1000", "--step", "small", "--pid", str(holder()), "--wait", "2")
+    check(s2.returncode == 4, "no further start passes once the old waiter would fit without the backfilled ones (rc %d)" % s2.returncode)
+    gate(e, "release", b1.stdout.strip()); out, _ = w.communicate(timeout=30)
+    check(w.returncode == 0, "the old waiter starts when the backfilled start is gone (rc %d)" % w.returncode)
+    # 17. a long-running service counts its measured use plus a margin, not its cap
+    d = tempfile.mkdtemp(); dk = os.path.join(d, "docker.txt"); us = os.path.join(d, "usage.txt")
+    open(dk, "w").write("ut4t-hubf 8192\nut4p-mongo 1024\nut4-mapport-w1 8192\n"); open(us, "w").write("ut4t-hubf 640\nut4p-mongo 300\nut4-mapport-w1 100\n")
+    st = gate(env(d, docker=dk, MEMGATE_FAKE_USAGE=us), "status").stdout
+    check("ours hold %d of" % (640 + 512 + 300 + 512 + 8192) in st and "ut4t-hubf (service, measured + margin) 1152" in st, "services count measured use + 512, a normal container keeps its cap (%r)" % st)
+    st = gate(env(d, docker=dk), "status").stdout
+    check("ours hold %d of" % (8192 + 1024 + 8192) in st, "without a measurement a service counts its cap (%r)" % st)
+    # 18. a waiter older than ALERT_S: ALERT event, file, and a line in status
+    d = tempfile.mkdtemp(); e = env(d, total=30720, MEMGATE_ALERT_S="1")
+    big = gate(e, "reserve", "--mb", "18432", "--step", "bake", "--pid", str(holder()))
+    w = subprocess.Popen([sys.executable, GATE, "reserve", "--mb", "18432", "--step", "bake", "--job", "W", "--pid", str(os.getpid()), "--wait", "6"], env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    time.sleep(2.5)
+    st = gate(e, "status").stdout; check("ALERT" in st and "oldest waiter W:bake" in st, "status shows the ALERT of a waiter older than ALERT_S (%r)" % st)
+    check(os.path.exists(os.path.join(d, "ALERT")) and "ALERT" in open(os.path.join(d, "events.log")).read(), "ALERT file and event")
+    gate(e, "release", big.stdout.strip()); w.communicate(timeout=30)
+    gate(e, "status"); check(not os.path.exists(os.path.join(d, "ALERT")), "the ALERT file goes when nobody waits that long")
 finally:
     for p in sleepers: p.kill()
 print("PASS" if not fail else "FAILED %d" % len(fail)); sys.exit(1 if fail else 0)

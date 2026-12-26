@@ -31,6 +31,8 @@ RESERVE = int(os.environ.get("MEMGATE_RESERVE_MB", "8192")); MARGIN = int(os.env
 POLL = float(os.environ.get("MEMGATE_POLL_S", "10")); MAXWAIT = float(os.environ.get("MEMGATE_MAX_WAIT_S", "21600"))
 PENDING_S = float(os.environ.get("MEMGATE_PENDING_S", "600"))
 UNCAPPED = int(os.environ.get("MEMGATE_UNCAPPED_MB", "16384")); NAME_RX = re.compile(os.environ.get("MEMGATE_NAME_RX", "^ut4"))
+BACKFILL_S = float(os.environ.get("MEMGATE_BACKFILL_S", "600")); ALERT_S = float(os.environ.get("MEMGATE_ALERT_S", "900"))          # an older waiter that cannot fit lets smaller ones pass after BACKFILL_S; a waiter older than ALERT_S is an ALERT
+SERVICE_RX = re.compile(os.environ.get("MEMGATE_SERVICE_RX", "^ut4[a-z]-")); SERVICE_MARGIN = int(os.environ.get("MEMGATE_SERVICE_MARGIN_MB", "512"))          # long-running services (ut4t-hubf, ut4p-api, ut4p-mongo): measured use + margin, not the cap
 
 def now(): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 def event(msg):
@@ -87,6 +89,19 @@ def entries():
         e["id"] = f; out.append(e)
     return out
 
+def usage():
+    """{container name: memory in use now, MB} of our long-running services only (docker stats); tests: MEMGATE_FAKE_USAGE = file with "name mb" lines"""
+    fake = os.environ.get("MEMGATE_FAKE_USAGE")
+    if fake:
+        try: return {l.split()[0]: int(l.split()[1]) for l in open(fake).read().splitlines() if len(l.split()) == 2}
+        except OSError: return {}
+    try: out = subprocess.run(["docker", "stats", "--no-stream", "--format", "{{.Name}} {{.MemUsage}}"], capture_output=True, text=True, timeout=60).stdout.splitlines()
+    except Exception: return {}
+    u = {}
+    for l in out:
+        m = re.match(r"(\S+) ([0-9.]+)\s*([KMGT]i?B)", l)
+        if m: u[m.group(1)] = int(float(m.group(2)) * {"KB": 1 / 1024, "KiB": 1 / 1024, "MB": 1, "MiB": 1, "GB": 1024, "GiB": 1024, "TB": 1048576, "TiB": 1048576}[m.group(3)])
+    return u
 def peaks():
     t = {}
     try:
@@ -124,9 +139,12 @@ def holders(extra=None):
             g = groups.setdefault(j, {"job": 0, "steps": 0}); g["job" if e.get("kind") == "job" else "steps"] += e["mb"]
         else: solo += e["mb"]
         if e is not extra: lines.append(("%s%s" % (e.get("label", "?"), "/" + e["name"] if e.get("name") else ""), e["mb"]))
+    svc = usage() if any(SERVICE_RX.search(n) and n not in named for n in run) else {}
     for n, cap in run.items():
         if n in named: continue                      # counted by its entry
         mb = expected(re.sub(r"-w\d+$", "", n), "", cap) if cap > 0 else UNCAPPED      # WITHOUT a reservation (old frozen jobs, hand starts): its cap, or the measured peak recorded for its step name
+        if SERVICE_RX.search(n) and n in svc and cap > 0:          # a long-running service: what it uses now (or its recorded peak, the larger) plus a margin, never above its cap
+            mb = min(cap, max(svc[n], max(peaks().get((re.sub(r"-w\d+$", "", n), "-"), [0]))) + SERVICE_MARGIN); lines.append((n + " (service, measured + margin)", mb)); solo += mb; continue
         solo += mb; lines.append((n + (" (no reservation)" if cap > 0 else " (no cap, no reservation)"), mb))
     return solo + sum(max(g["job"], g["steps"]) for g in groups.values()), lines
 
@@ -143,7 +161,7 @@ def tickets():
             try: os.remove(p)
             except OSError: pass
             continue
-        out.append((f, e.get("label", "?"), e.get("mb", 0)))
+        out.append((f, e.get("label", "?"), e.get("mb", 0), e.get("t", 0)))
     return out
 
 def decide(req, rid=None):
@@ -151,8 +169,27 @@ def decide(req, rid=None):
     ok = used <= limit and av >= req["mb"] + MARGIN
     if ok and rid:                                   # whoever has waited longest gets the next free memory: a start that fits still stands back for an older waiter
         older = [t for t in tickets() if t[0] < rid]
-        if older: ok = False; lines = lines + [("behind %s (waiting, needs)" % older[0][1], older[0][2])]
+        if older:
+            w = older[0]; bf = sum(e["mb"] for e in entries() if e.get("bf"))
+            # backfill: the oldest waiter has waited BACKFILL_S and still cannot start (long-running containers hold the memory): a smaller start that fits passes, so one big waiter does not stop the host
+            # for ever.  Not once the old waiter would fit if the backfilled starts were gone: then everything drains until it goes (no starving)
+            starved = used - req["mb"] - bf + w[2] <= limit and av + bf >= w[2] + MARGIN
+            if time.time() - w[3] >= BACKFILL_S and not starved: req["bf"] = True; lines = lines + [("passes %s (waiting %d s, needs %d MB, cannot start)" % (w[1], time.time() - w[3], w[2]), 0)]
+            else: ok = False; lines = lines + [("behind %s (waiting, needs)" % w[1], w[2])]
     return ok, used, limit, av, lines
+
+def alert():
+    """a waiter older than ALERT_S: one ALERT event per ALERT_S and the file <dir>/ALERT (removed when nobody waits that long); -> text or ''"""
+    old = [t for t in tickets() if time.time() - t[3] > ALERT_S]; f = os.path.join(D, "ALERT")
+    if not old:
+        try: os.remove(f)
+        except OSError: pass
+        return ""
+    txt = "ALERT %s: oldest waiter %s needs %d MB and has waited %d s (more than %d s)" % (now(), old[0][1], old[0][2], time.time() - old[0][3], ALERT_S)
+    try:
+        if not os.path.exists(f) or time.time() - os.path.getmtime(f) >= ALERT_S: event(txt); open(f, "w").write(txt + "\n")
+    except OSError: pass
+    return txt
 
 def cmd_reserve(a, own_pid=None):
     cap = int(a.get("mb", 0) or 0)
@@ -169,9 +206,9 @@ def cmd_reserve(a, own_pid=None):
     try:
       while True:
         with Lock():
-            ok, used, limit, av, lines = decide(dict(req), rid)
+            rq = dict(req); ok, used, limit, av, lines = decide(rq, rid); alert()
             if ok:
-                json.dump(req, open(os.path.join(D, "res", rid), "w"))
+                json.dump(rq, open(os.path.join(D, "res", rid), "w"))
                 try: os.remove(tk)                    # admitted: the reservation takes the ticket's place in one step (under the lock)
                 except OSError: pass
                 print(rid); return 0, rid
@@ -214,6 +251,8 @@ def main(argv):
     if c == "status":
         with Lock():
             used, lines = holders(); print("ours hold %d of %d MB; available %d MB" % (used, total_mb() - RESERVE, avail_mb()))
+            a_ = alert()
+            if a_: print(a_)
             for l, mb in lines: print("  %s %d MB" % (l, mb))
         return 0
     print(__doc__); return 2
