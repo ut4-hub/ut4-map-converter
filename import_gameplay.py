@@ -221,7 +221,7 @@ for e in exports:
             if x.get_path_name() not in _before and x.get_class() == cls:
                 a = x; break
         if a is None:
-            m("SPAWN-FAIL %s (%s): %r" % (name, b, ex))
+            m("SPAWN-FAIL %s (%s): %r  [not final: faithful_restore tries it again, the result is in <map>-accounting.json]" % (name, b, ex))
             skipped[b] = skipped.get(b, 0) + 1
             continue
         m("SPAWN-ADOPT %s (%s): construction script raised (%s); actor %s kept and configured" % (name, b, str(ex)[:120], a.get_name()))
