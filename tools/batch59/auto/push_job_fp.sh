@@ -37,7 +37,7 @@ fi
 if [ "${1:-}" = --setcheck ]; then       # the installed script set of the worker is whole and is the commit it says: push_job_fp.sh --setcheck <worker id>  (exit 0 ok; 3 broken = the lane stops with a message, claims nothing)
   WID="${2:?worker id}"; : "${FP_SSH:?FP_SSH not set}" "${FP_BASE:?FP_BASE not set}"; WB="$FP_BASE/w$WID"
   C='cd '"$WB"'/work-mapport || { echo "no work-mapport"; exit 3; }; bad=""
-    for f in mapport_env.sh rebake.sh job_scripts.sh stage_handoff.sh push_job_leg.sh reconvert_map.sh level_sha.sh handoff_fresh.sh; do [ -f $f ] || continue
+    for f in mapport_env.sh rebake.sh job_scripts.sh stage_handoff.sh push_job_leg.sh reconvert_map.sh level_sha.sh handoff_fresh.sh handoff_fill_empty.sh; do [ -f $f ] || continue
       want=$(grep -a "	$f	" install.log | tail -n 1 | cut -f4); have=$( (sha256sum $f 2>/dev/null || shasum -a 256 $f) | cut -c1-16)
       [ -z "$want" ] || [ "$want" = "$have" ] || bad="$bad $f(installed $have, install.log says $want)"; done
     grep -q "^SC=" mapport_env.sh 2>/dev/null || bad="$bad mapport_env.sh(no SC=)"

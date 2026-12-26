@@ -5,7 +5,7 @@
 # Both ways it is called are tested: from a job's own copy of the scripts (job_scripts.sh) and from the clone.  Then the hand-off must pass handoff_fresh.sh.
 set -u
 W=$(readlink -f "$1"); C=$(readlink -f "$2"); T="$W/.handofftest.$$"; mkdir -p "$T"; trap 'rm -rf "$T"' EXIT; M=FR-HandoffSelftest
-for f in "$W/job_scripts.sh" "$W/level_sha.sh" "$W/handoff_fresh.sh" "$C/stage_handoff.sh"; do [ -f "$f" ] || { echo "HANDOFF-SELFTEST FAIL $f is missing"; exit 1; }; done
+for f in "$W/job_scripts.sh" "$W/level_sha.sh" "$W/handoff_fresh.sh" "$W/handoff_fill_empty.sh" "$C/stage_handoff.sh"; do [ -f "$f" ] || { echo "HANDOFF-SELFTEST FAIL $f is missing"; exit 1; }; done
 mkdir -p "$T/w" "$T/c/RecoveredMaps" "$T/r/$M/paks" "$T/ue/Engine/Build" "$T/scripts"
 echo '{"CompatibleChangelist": 1234, "MajorVersion": 5, "MinorVersion": 9}' > "$T/ue/Engine/Build/Build.version"
 printf '/Game/RecoveredMaps/%s\n' "$M" > "$T/w/$M-closure.txt"; echo umap > "$T/c/RecoveredMaps/$M.umap"; echo light > "$T/c/RecoveredMaps/${M}_BuiltData.uasset"
