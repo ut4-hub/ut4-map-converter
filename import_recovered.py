@@ -774,9 +774,35 @@ def make_material(target, json_file=None):
     finally:
         _mat_stack.pop()
 
+def decision_mismatch(target, json_file):
+    """the colour rule's decision (TWIN / REBASE) against the asset already in the tree: True when it is one of OUR stand-ins that the rule would build
+    differently (FR-Gardens01..03 M_Shell_Rock2: the 2026-12-24 stand-in took the mask shell_pebbles as colour and every later build kept it, 'mat exists (kept)')"""
+    if not MAT_COLOR or not json_file or not os.path.exists(json_file): return None
+    try:
+        j = json.load(open(json_file))
+        if j.get("type") != "Material" or master_kind((j.get("properties") or {}).get("Properties")) != "pbr": return None
+        d = color_decision(j)
+        if not d or d["action"] not in ("TWIN", "REBASE"): return None
+        a = unreal.load_asset(target)
+        if not isinstance(a, unreal.MaterialInstanceConstant) or real_tag(a) or not is_standin_instance(a): return None
+        if d["action"] == "TWIN": return "rule TWIN %s, asset is a stand-in instance" % d["twin"]
+        base = d.get("base")
+        for tv in a.get_editor_property("texture_parameter_values") or []:
+            if str(tv.parameter_info.name) == "BaseColor":
+                tex = tv.parameter_value.get_path_name().split(".")[0] if tv.parameter_value else ""
+                if base and tex != base: return "rule REBASE base %s, asset has %s" % (base, tex)
+        return None
+    except Exception as ex:
+        m("  decision check failed %s: %r (asset kept)" % (target, ex)); return None
+
 def _make_material(target, json_file=None):
     if exists(target) or (MAT_UPGRADE and in_tree(target)):
-        if not (MAT_UPGRADE and json_file and is_our_substitute(target)):
+        upg = bool(MAT_UPGRADE and json_file and is_our_substitute(target))
+        if not upg:
+            why = decision_mismatch(target, json_file)
+            if why:
+                upg = True; m("mat decision-rebuild %s: %s" % (target, why))
+        if not upg:
             m("mat exists (kept) %s" % target); return
         ue.assets.delete_asset(target)
         m("mat upgrade: rebuilding %s" % target)
