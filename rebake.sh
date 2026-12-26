@@ -66,6 +66,7 @@ BUILT="$MAPPORT_CONTENT/RecoveredMaps/${MAP}_BuiltData.uasset"
 COOKROOT="$W/cooked-rebake/$MAP"
 ST="$W/${MAP}_rebake.status"
 export MAPPORT_OUTPKG="$PKG" MAPPORT_JSON="$W/$MAP-actors.json"
+export MAPPORT_LOSS_OK="$W/$MAP-loss-ok.txt"; : > "$MAPPORT_LOSS_OK"      # what the steps of THIS job remove on purpose (loss_ok.py); nothing carries over
 [ -f "$UMAP" ] || { echo "FATAL: $UMAP not found (run convert_map.sh $MAP first)"; exit 2; }
 mkdir -p "$OUT"; : > "$ST"
 say() { echo "$*" | tee -a "$ST"; }

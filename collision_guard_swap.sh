@@ -13,7 +13,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; CHECK="${CC_CHECK:-python3 $HERE/cc_check
 rm -f "$FINAL.COLLISION-GUARD-FAIL" "$FINAL.UNCHECKED"
 T0=$(date +%s); CCC_TMP="${CCC_TMP:-$(dirname "$REP")}" $CHECK --map "$MAP" --pak "$NEW" --guard -v > "$REP" 2>&1; rc=$?; S=$(( $(date +%s) - T0 ))
 # loss guard: the old pak under the final name against the new one (pak_level_compare.py): a class with fewer exports, a mesh actor gone or a mesh component left without a mesh = FAIL (old pak stays, new one aside as
-# .LOSS-GUARD-FAIL); navigation counts and replaced meshes are only reported; a level that cannot be read is not judged.  <Map>-loss-ok.txt (MAPPORT_WORK) names what a repair removed on purpose.  No old pak = nothing to compare.
+# .LOSS-GUARD-FAIL); navigation counts and replaced meshes are only reported; a level that cannot be read is not judged.  <Map>-loss-ok.txt (MAPPORT_WORK, written by the repair steps through loss_ok.py, emptied at each job start) names what they removed on purpose.  No old pak = nothing to compare.
 LOSSCHK="${LOSS_CHECK:-python3 $HERE/pak_level_compare.py}"; rm -f "$FINAL.LOSS-GUARD-FAIL"; LRC=0
 if [ "${MAPPORT_LOSS_GUARD:-1}" = 1 ] && [ -s "$FINAL" ] && { [ $rc -eq 0 ] || [ $rc -eq 3 ]; }; then
   ALLOW=""; [ -f "${MAPPORT_WORK:-.}/$MAP-loss-ok.txt" ] && ALLOW="--allow ${MAPPORT_WORK:-.}/$MAP-loss-ok.txt"

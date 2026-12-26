@@ -17,6 +17,7 @@ _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+import loss_ok
 PKG = os.environ["MAPPORT_OUTPKG"]
 SF = os.environ.get("MAPPORT_STATUS", "/tmp/rebake_prep.txt")
 MAXRES = int(os.environ.get("MAPPORT_LM_MAXRES", "1024"))
@@ -282,13 +283,13 @@ if os.environ.get("MAPPORT_LIV_REPLACE", "0") == "1":
             n = eas.spawn_actor_from_class(unreal.LightmassImportanceVolume, o, unreal.Rotator(0, 0, 0))
             n.set_actor_scale3d(unreal.Vector(e.x / 100.0, e.y / 100.0, e.z / 100.0)); n.set_actor_label(a.get_actor_label() + "_Box")
             m("LightmassImportanceVolume %s replaced by a spawned box center=%s half=%s" % (a.get_actor_label(), [round(o.x), round(o.y), round(o.z)], [round(e.x), round(e.y), round(e.z)]))
-            eas.destroy_actor(a); livs.remove(a); livs.append(n)
+            loss_ok.removed(a, 'rebake_prep', 'LightmassImportanceVolume replaced by a spawned box of the same extent'); eas.destroy_actor(a); livs.remove(a); livs.append(n)
         except Exception as ex:
             m("LIV replace failed %r" % ex)
 for a in livs:
     if _liv_extent(a) < 50.0:                 # an empty brush does not count (CTF-Castle baked with importance radius 0)
         m("LightmassImportanceVolume %s has no extent -> replaced by a fitted one" % a.get_actor_label())
-        eas.destroy_actor(a)
+        loss_ok.removed(a, 'rebake_prep', 'LightmassImportanceVolume without extent replaced by a fitted one'); eas.destroy_actor(a)
 livs = [a for a in livs if _liv_extent(a) >= 50.0] if livs else []
 has_liv = bool(livs)
 ok = ue.save_map(world, PKG)
