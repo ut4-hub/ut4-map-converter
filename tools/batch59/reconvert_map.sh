@@ -220,6 +220,15 @@ repair() {          # RECONVERT_MODE=repair, see the head
     MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_BASEPAK_LIST="$w/basepak-mac.list" MAPPORT_TRUTH_DIR="$w/truth415/$M" MAPPORT_MAINLOOP=1 MAPPORT_STATUS="$cq.new" bash "$SC/run_editor_mainloop.sh" "$SC/collision_qa.py" "$w/${M}_cqa.log" "$cq.new" > /dev/null
     grep -a "^QA-COLLISION:" "$cq.new" && mv "$cq.new" "$cq" || { echo "REPAIR FAILED: floor QA after the hole patch removal gave no verdict"; return 27; }
   fi
+  # Flag Run objectives: exactly the author's flag spawners and delivery points (fix_blitz_bases.py removes a second actor at a source position; FR-Station
+  # went public with two spawners 12 uu apart, FR-NecrisLohBeta with two delivery points).  The leg saves only when it changed something; nav is not
+  # affected (objectives are not geometry).  REPAIR_OBJECTIVES=0 switches it off.  A verdict that is not OK stops the repair.
+  if [ "${REPAIR_OBJECTIVES:-1}" = 1 ] && [ -f "$SC/fix_blitz_bases.py" ] && grep -q -m1 "BlitzFlagSpawner\|BlitzDeliveryPoint" "$w/$M-actors.json" 2>/dev/null; then
+    : > "$w/${M}_objrepair.txt"
+    MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_STATUS="$w/${M}_objrepair.txt" bash "$SC/run_editor.sh" "$SC/fix_blitz_bases.py" "$w/${M}_objrepair.log" > /dev/null
+    grep -a "^removed\|^placed\|^OBJECTIVE-CHECK" "$w/${M}_objrepair.txt" | tail -n 5
+    grep -aq "^OBJECTIVE-CHECK OK" "$w/${M}_objrepair.txt" || { echo "REPAIR FAILED: objective leg gave no OK ($(grep -a '^OBJECTIVE-CHECK' "$w/${M}_objrepair.txt" | tail -1 | cut -c1-200))"; return 30; }
+  fi
   # REPAIR_BPACTORS=1: also the actors of map-local Blueprint classes the convert did not build (restore_bp_actors.py LIT, mesh components
   # Movable, no bake needed) and REPAIR_BPLIGHTS=1: wrong RESTORED_ spots of Blueprint actors deleted + their lights added.  Off by default;
   # both leave the _BuiltData as it is (builtdata_same.py below stays the judge) and make the nav step rebuild.
