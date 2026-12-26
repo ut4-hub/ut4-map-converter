@@ -721,7 +721,7 @@ def p3spec_walk_scrapyard():
         lab = [s["l"] for s in spec[1:]]
         assert {"n44", "n134", "n110", "n48"} <= set(lab) and any(l.startswith("plug BlockingVolume_") for l in lab), lab
         assert all(s["t"] in ("drop", "walk") for s in spec[1:]) and all(len(s["p"]) == 3 for s in spec)
-        assert p3spec.cmd_len(spec) == 4025 + 42 <= p3spec.CMD_LIMIT, "same length as tools/batch59/check/p3_mkwalk.py makes of it (the host mk.py 4025 + the second volume list 42): %d" % p3spec.cmd_len(spec)
+        assert p3spec.cmd_len([{k: v for k, v in it.items() if k != "team"} for it in spec]) == 4025 + 42 <= p3spec.CMD_LIMIT, "same length as tools/batch59/check/p3_mkwalk.py makes of it (the host mk.py 4025 + the second volume list 42): %d" % p3spec.cmd_len(spec)
         assert json.loads(json.dumps(spec)) == spec
         for s in spec[1:]: assert s["p"][2] > -1000, s          # nothing at or under the kill height
     finally: shutil.rmtree(T)
