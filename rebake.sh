@@ -806,5 +806,12 @@ rmdir "$COOKROOT" 2>/dev/null || true
 cp "$UMAP" "$MAPPORT_RECOVERED/$MAP/$MAP.umap" 2>/dev/null
 [ -f "$BUILT" ] && cp "$BUILT" "$MAPPORT_RECOVERED/$MAP/" 2>/dev/null
 cp "$ST" "$MAPPORT_RECOVERED/$MAP/rebake-status.txt" 2>/dev/null
+# LAST STEP: the Blitz gates on the finished level and pak (gates/gates_final.sh).  A gate FAIL does not fail this build (the pak stays held in release_map.py);
+# a gate step that did not run is a step not run (notrun.py: TROUBLE "step not run: blitz-gates").  MAPPORT_FINAL_GATES=0 = off.
+if has pak && [ $rc_all -eq 0 ] && [ "${MAPPORT_FINAL_GATES:-1}" = 1 ] && [ -f "$SC/gates/gates_final.sh" ]; then
+  say "=== [8/8] Blitz gates on the finished level and pak"
+  MAPPORT_WORKDIR="$W" MAPPORT_RECOVERED="$MAPPORT_RECOVERED" bash "$SC/gates/gates_final.sh" "$MAP" 2>&1 | tail -n 40 | tee -a "$ST"; grc=${PIPESTATUS[0]}
+  if [ "$grc" = 0 ]; then notrun_clear blitz-gates; else notrun_add blitz-gates "the gate step did not run (rc $grc), see ${MAP}_blitzgates.log"; fi
+fi
 say "REBAKE $([ $rc_all -eq 0 ] && echo OK || echo "INCOMPLETE rc=$rc_all"): $MAP"
 exit $rc_all
