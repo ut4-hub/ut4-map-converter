@@ -148,7 +148,10 @@ if _hold and rec["status"] == "ready":
 if rec["status"] == "ready" and not a.from_checker and not a.release:
     try: _old = json.load(open(os.path.join(W, "ready", "%s%s.json" % (M, a.suffix))))
     except Exception: _old = None
-    if _old and _old.get("status") in ("pending", "failed"):
+    if _old is None:
+        # no record yet and no explicit release: a plain call only recalculates, it never makes a map ready (2026-12-26: a plain call flipped a held map to ready)
+        rec["status"] = "pending"; rec["reason"] = "not released: ready only with --from-checker or --release"
+    elif _old and _old.get("status") in ("pending", "failed"):
         rec["status"] = _old["status"]; rec["reason"] = _old.get("reason")
         for _k in ("notes", "accepted_dark"):
             if _old.get(_k) and not rec.get(_k): rec[_k] = _old[_k]
