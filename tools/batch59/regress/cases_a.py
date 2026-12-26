@@ -2045,6 +2045,7 @@ def light_fail_skips_the_rest():
     st = ",lights,prep,bake,nav,closure,cook,pak,"
     for _st in "nav closure cook pak".split(): st = st.replace("," + _st + ",", ",")
     assert st == ",lights,prep,bake,", st
+    assert "lost Lightmass tasks at" in r and 'bake_run "${_g}g"; rc=$?' in r and "Expected [0-9]+ tasks" in r, "one second try at 1.5 times the cap"
 
 
 def volume_rotation_megapheus():

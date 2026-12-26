@@ -437,12 +437,27 @@ if has bake; then
   # ResavePackages splits -MAP= at "+" (FR-Heist+ baked and OVERWROTE the stock map FR-Heist); -PACKAGE= is taken whole.
   BAKE_MAP_ARG="-MAP=$MAP"; case "$MAP" in *+*) BAKE_MAP_ARG="-PACKAGE=$PKG";; esac
   # MAPPORT_BAKE_MEM (default: unset = the host cap): a host that gives the lighting container more memory than the other legs
-  MAPPORT_MEM="${MAPPORT_BAKE_MEM:-$MAPPORT_MEM}" MAPPORT_CPUS="${MAPPORT_BAKE_CPUS:-$MAPPORT_CPUS}" MAPPORT_DOCKER_NET="$BAKE_NET" MAPPORT_DOCKER_ARGS="$GPU_ARGS --dns 127.0.0.1" mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" \
+  bake_run() {  # $1 = memory cap
+  MAPPORT_MEM="$1" MAPPORT_CPUS="${MAPPORT_BAKE_CPUS:-$MAPPORT_CPUS}" MAPPORT_DOCKER_NET="$BAKE_NET" MAPPORT_DOCKER_ARGS="$GPU_ARGS --dns 127.0.0.1" mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" \
     ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
     -run=ResavePackages -buildlighting -buildreflectioncaptures -AllowCommandletRendering -RenderOffscreen \
     -Quality="$QUALITY" "$BAKE_MAP_ARG" -Messaging -UDPMESSAGING_TRANSPORT_UNICAST=127.0.0.1:16665 \
     -unattended -onethread -stdout -NoLogTimes -filemapcachesize=0 $RHI_ARGS $MAPPORT_DDC_ARGS $MAPPORT_COLLISION_ARGS > "$W/${MAP}_lightmass.log" 2>&1
-  rc=$?; bake_unlock
+  }
+  BAKE_CAP="${MAPPORT_BAKE_MEM:-$MAPPORT_MEM}"
+  bake_run "$BAKE_CAP"
+  rc=$?
+  # Lightmass killed by the memory cap (the container's kernel OOM kill takes the Lightmass child, the editor lives on): "Expected N tasks, only M were reported" or rc=137.
+  # One more try at 1.5 times the cap (24 GB at most) when the host has that much available besides the 6 GB the others need (FR-Forever-Beta003 at 12 GB).
+  if { [ $rc -eq 137 ] || grep -aqE "Expected [0-9]+ tasks, only [0-9]+ were reported|Lightmass.*(Killed|out of memory)" "$W/${MAP}_lightmass.log" 2>/dev/null; } && [ ! -s "$W/${MAP}_bakestall.txt" ]; then
+    _g=$(( ${BAKE_CAP%g} * 3 / 2 )) 2>/dev/null || _g=0; [ "$_g" -le 24 ] || _g=24; _av=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
+    if [ "$_g" -gt "${BAKE_CAP%g}" ] && [ "${_av:-0}" -ge $(( _g * 1024 + 6000 )) ]; then
+      say "  LIGHTING lost Lightmass tasks at ${BAKE_CAP} (memory cap): one more try at ${_g}g ($_av MB available)"
+      cp "$W/${MAP}_lightmass.log" "$W/${MAP}_lightmass.oom.log" 2>/dev/null || true; rm -f "$BUILT"
+      bake_run "${_g}g"; rc=$?
+    else say "  LIGHTING lost Lightmass tasks at ${BAKE_CAP} (memory cap); no second try: cap ${_g}g, $_av MB available"; fi
+  fi
+  bake_unlock
   [ -n "$WD" ] && { kill "$WD" 2>/dev/null; wait "$WD" 2>/dev/null; }
   # the commandlet must have resaved THIS map and no other one
   other=$(grep -aoE "Resaving package \[[^]]*" "$W/${MAP}_lightmass.log" | sed 's/.*\[//' | grep -vF "/RecoveredMaps/$MAP.umap" | head -1)
