@@ -975,9 +975,12 @@ def c_event(S, args, out):
 
 
 def c_p3_first(S, args, out):
-    """p3-first MAP ... : these maps, in this order, come before every other phase 3 job (also with a later pak); replaces the list.  "none" empties it, no argument shows it."""
+    """p3-first [--add] MAP ... : these maps, in this order, come before every other phase 3 job (also with a later pak); replaces the list.  "none" empties it, no argument shows it."""
     p = os.path.join(S, "p3first.list")
-    if args:
+    if args and args[0] == "--add":                                                  # --add MAP ... : these maps go to the END of the list (kept order, no duplicates); a reviewer's way to order a job
+        cur = [r[0] for r in A.read_tsv(p, 1, False)]
+        A.write_tsv(p, [[m] for m in cur + [m for m in args[1:] if m not in cur]])
+    elif args:
         A.write_tsv(p, [] if args == ["none"] else [[m] for m in args])
     out(" ".join(r[0] for r in A.read_tsv(p, 1, False)) or "(empty)")
     return 0
@@ -987,7 +990,7 @@ def c_p3_requeue(S, args, out):
     """p3-requeue [--maps A,B] [--note-contains TEXT] [--state failed] : rows of that state (default failed) whose note contains TEXT (default "skipped") go back to queued with 0 tries.
     This clears the false FAIL rows that an older p3lane.sh recorded for exit 78 (skipped): note starts with "skipped"."""
     maps = (opt(args, "--maps", "") or "").split(",") if "--maps" in args else None
-    txt = opt(args, "--note-contains", "skipped")
+    txt = "" if "--any" in args else opt(args, "--note-contains", "skipped")      # --any: every row of that state (e.g. --state done --maps FR-X: a fresh look)
     st = opt(args, "--state", "failed")
     rows = p3_load(S)
     n = 0

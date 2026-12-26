@@ -893,6 +893,19 @@ def p3lane_missing_tool_never_burns_a_job():
 
 
 @case
+def p3_first_add_and_requeue_any():
+    S = S_(); d = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = tempfile.mkdtemp()
+    for i, m in enumerate(("FR-P", "FR-Q")):
+        A.append_line(os.path.join(S, "test.queue"), [m, os.path.join(d, m + ".pak"), "%064x" % i, "c0", "2026-12-25T10:00:0%dZ" % i])
+    A.write_tsv(os.path.join(S, "phase3.list"), [[m, "%064x" % i, "pass", "t"] for i, m in enumerate(("FR-P", "FR-Q"))])
+    assert Q(S, "p3-first", "FR-Q")[1].strip() == "FR-Q" and Q(S, "p3-first", "--add", "FR-P", "FR-Q")[1].strip() == "FR-Q FR-P"       # appended, no duplicate
+    assert Q(S, "p3-claim", "host-b-p1", "look")[1].split("\t")[:2] == ["FR-Q", "look"]
+    assert Q(S, "p3-done", "host-b-p1", "FR-Q", "look", "0", "ok")[0] == 0
+    assert Q(S, "p3-requeue", "--maps", "FR-Q", "--state", "done", "--any")[1].startswith("1 rows")                                    # a fresh look on request
+    assert Q(S, "p3-claim", "host-b-p1", "look")[1].split("\t")[:2] == ["FR-Q", "look"]
+
+
+@case
 def p3_skipped_is_its_own_state_and_comes_back():
     import time as _t
     S = S_(); d = tempfile.mkdtemp(); pub = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = pub
