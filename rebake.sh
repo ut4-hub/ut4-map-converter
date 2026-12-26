@@ -580,6 +580,13 @@ nav_build() {
     rm -f "$W/${MAP}_casflags.txt"; MAPPORT_CASFLAGS=fix MAPPORT_STATUS=$W/${MAP}_casflags.txt ed "$SC/cas_flags.py" "$W/${MAP}_casflags.log"
     say "  $(grep -a '^CAS-FLAGS-CHECK' "$W/${MAP}_casflags.txt" 2>/dev/null | tail -1 || true)"
   fi
+  # a floor wound as a ceiling lets a pawn through (winding_check.py; FR-CWLv9d tower ring): the converter-owned mesh gets a reversed copy of exactly the connected
+  # ceiling-wound region under the author's reach points (winding_fix.py), before the nav build sees the mesh.  MAPPORT_WINDING_FIX=0 switches it off (report only: =report).
+  if [ "${MAPPORT_WINDING_FIX:-1}" != 0 ] && [ -f "$SC/winding_fix.py" ] && [ -s "${MAPPORT_JSON:-}" ] && python3 "$SC/winding_check.py" "$MAPPORT_JSON" "$W/${MAP}_windpts.json" >/dev/null 2>&1; then
+    rm -f "$W/${MAP}_windfix.txt"
+    MAPPORT_WINDING_FIX=$([ "${MAPPORT_WINDING_FIX:-1}" = report ] && echo 0 || echo 1) MAPPORT_WINDING_POINTS=$W/${MAP}_windpts.json MAPPORT_STATUS=$W/${MAP}_windfix.txt ed "$SC/winding_fix.py" "$W/${MAP}_windfix.log"
+    say "  $(grep -a '^WINDING-FIX' "$W/${MAP}_windfix.txt" 2>/dev/null | tail -2 | cut -c1-300 | tr '\n' ' ' || true)"
+  fi
   # UT adds its jump links one path node per editor tick: no background throttle (2-3 ticks/s) and no automatic second build (see nav_editor_build.py)
   MAPPORT_EDITOR_ARGS="${MAPPORT_EDITOR_ARGS:-} -ini:EditorSettings:[/Script/UnrealEd.EditorPerformanceSettings]:bThrottleCPUWhenNotForeground=False -ini:EditorPerProjectUserSettings:[/Script/UnrealEd.LevelEditorMiscSettings]:bNavigationAutoUpdate=False" \
   MAPPORT_NAV_MEM="${MAPPORT_NAV_MEM:-$(navmem_from_landscape "$W/${MAP}_land.txt")}" MAPPORT_MAINLOOP_TIMEOUT="${MAPPORT_NAV_TIMEOUT:-3600}" MAPPORT_DOCKER_NAME=ut4-rebake-loop bash "$SC/run_editor_mainloop.sh" "$SC/nav_editor_build.py" "$W/${MAP}_naved.log" "$W/${MAP}_naved.txt" >/dev/null
