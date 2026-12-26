@@ -24,6 +24,7 @@
 # REPAIR_ONLY=materials (with RECONVERT_MODE=repair): stand-in material instances are rebuilt from the author's JSON (repair_standin_materials.py), then closure, cook, pak; level and lighting stay.
 # REPAIR_ONLY=slots (with RECONVERT_MODE=repair): only the landscape meshes get their material slots (import_landscape.py MAPPORT_LAND_SLOTS_ONLY=1), then closure, cook, pak; level, lights and nav stay.
 # REPAIR_ONLY=doors (with RECONVERT_MODE=repair): trigger doors with proof stand open, Blueprint StaticMeshActors get their mesh (open_trigger_doors.py, fix_bp_static_meshes.py), then closure, cook, pak; lighting stays.
+# REPAIR_ONLY=unlockdoors (with RECONVERT_MODE=repair): the doors listed for the map in door_unlock.tsv start the round unlocked (door_unlock.py), then closure, cook, pak; no bake.
 # REPAIR_ONLY=ppv (with RECONVERT_MODE=repair): the PostProcessVolumes are restored from the source (restore_ppv.py), then closure, cook, pak; no bake (post-process is not lighting).
 # REPAIR_BPACTORS=1 / REPAIR_BPLIGHTS=1 (with RECONVERT_MODE=repair, both off by default): see rebake.sh steps bpactors, bplights.
 # RECONVERT_MODE=repair: NO convert and NO bake.  The existing converted and lit level (this host's Content tree) gets its
@@ -193,6 +194,19 @@ repair() {          # RECONVERT_MODE=repair, see the head
     { echo "=== door and Blueprint mesh repair only"; echo "  LIGHTING KEPT OK"; echo "  $h1"; grep -a "^DOORS-\(OPEN\|FINDING\|CHECK\)" "$w/${M}_doors.txt"; grep -a "^BPMESH-CHECK" "$w/${M}_bpmesh.txt"
       [ ! -s "$BK/${M}_rebake.status" ] || grep -aE "^ *[A-Z0-9-]+-CHECK |^ *(PREP|BAKE|LIGHT|ACTOR|T3D-IMPORT|OVERRIDE)[A-Z-]* FAIL" "$BK/${M}_rebake.status" | grep -v "stale built data\|DOORS-\|BPMESH-" | while IFS= read -r l; do
         k=$(printf '%s' "$l" | grep -aoE "[A-Z0-9-]+-CHECK" | head -1); [ -n "$k" ] && grep -aq "$k" "$ST" && continue; printf '%s\n' "$l"; done; } > "$w/${M}_doorcarry.txt"; cat "$w/${M}_doorcarry.txt" >> "$ST"
+    return 0
+  fi
+  # REPAIR_ONLY=unlockdoors: the doors listed for this map in door_unlock.tsv start the round unlocked (door_unlock.py: set, save, reload, read again; DOORUNLOCK-CHECK OK required),
+  # then closure, cook, pak.  No bake: a door flag is no lighting.  Only the maps in the list are touched.
+  if [ "${REPAIR_ONLY:-}" = unlockdoors ]; then
+    : > "$w/${M}_doorunlock.txt"
+    MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_MAPNAME="$M" MAPPORT_DOORLIST="$SC/door_unlock.tsv" MAPPORT_STATUS="$w/${M}_doorunlock.txt" \
+      bash "$SC/run_editor.sh" "$SC/door_unlock.py" "$w/${M}_doorunlock.log" > /dev/null
+    grep -a "^DOORUNLOCK" "$w/${M}_doorunlock.txt"
+    grep -aq "^DOORUNLOCK-CHECK OK" "$w/${M}_doorunlock.txt" || { echo "REPAIR FAILED: the door unlock leg"; return 33; }
+    MAPPORT_ALLOW_NOBAKE=1 MAPPORT_REBAKE_STEPS=closure,cook,pak bash "$SC/rebake.sh" "$M" Linux || return 23
+    h1=$(python3 "$SC/builtdata_same.py" "$BK/${M}_BuiltData.uasset" "$bd") || { echo "REPAIR FAILED: the built lighting changed: $h1"; return 24; }
+    { echo "=== door unlock repair only"; echo "  LIGHTING KEPT OK"; echo "  $h1"; grep -a "^DOORUNLOCK" "$w/${M}_doorunlock.txt"; } > "$w/${M}_doorunlockcarry.txt"; cat "$w/${M}_doorunlockcarry.txt" >> "$ST"
     return 0
   fi
   # REPAIR_ONLY=ppv: the PostProcessVolumes are made equal to the source (restore_ppv.py auto: check, respawn what differs, save, reload, check again), then closure, cook, pak.

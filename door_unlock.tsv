@@ -1,0 +1,8 @@
+# door_unlock.tsv - doors that start the round UNLOCKED in our level although the author's Blueprint data says bStartsGameLocked = True.
+# A door listed here is NOT a conversion fault: the level matches the author (bStartsGameLocked, MyTeam, DefenderLockTime, AlwaysOpenFromInside, Arrow1).  It is a
+# deliberate, main-approved exception per map: the bots in the locked room never go for the flag (the only thing that unlocks it), so the round stands still.
+# Columns (tab separated):  map <TAB> door label ends with <TAB> x <TAB> y <TAB> z (door location, checked within 50 uu) <TAB> reason
+FR-Morbias	BP_TeamDoor9	1000	8600	500	attackers' start doors: with DefenderLockTime 0 only the flag pickup unlocks them and the bots never take the flag from inside (round stands still)
+FR-Morbias	BP_TeamDoor10	-1000	8600	500	same
+FR-Morbias	BP_TeamDoor11	-1000	8600	1500	same
+FR-Morbias	BP_TeamDoor12	1000	8600	1500	same
