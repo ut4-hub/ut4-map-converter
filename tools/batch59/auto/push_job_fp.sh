@@ -174,10 +174,16 @@ if [ "$rc" != 0 ]; then
   bh "cd '$RB/logs' && [ -f '$M.log' ] && cp -p '$M.log' '$M.log.prev'; true" >/dev/null 2>&1
   fpin "cat '$WB/work-mapport/batch59/logs/$M.log'" | bhin "cat > '$RB/logs/$M.log.new' && mv '$RB/logs/$M.log.new' '$RB/logs/$M.log'" && say "log of the failed build delivered to the batch host" || say "WARN: the log of the failed build could not be delivered (it stays on the laptop)"
 fi
+# a build that failed before it made anything (preflight refused, rc 1 in seconds) has no results to fetch: that is a FAILURE of the job, never "host away" (a lane that kept reporting
+# it as away lost four claims in 4 minutes, 2026-12-26).  A refused preflight is 253 (the lane brake counts it), any other early failure ends with the build's own rc.
+if [ "$rc" != 0 ] && ! fp "[ -d '$WB/recovered/$M' ]"; then
+  if fp "tail -n 3 '$WB/state/run.out' 2>/dev/null | grep -q 'PREFLIGHT FAILED'"; then say "PREFLIGHT $M: the laptop refused to start the job ($(fp "grep -a 'rootless_preflight: FAIL' '$WB/state/run.out' | tail -n 1" 2>/dev/null | cut -c1-200))"; exit 253; fi
+  say "the build failed before it made any result (rc=$rc); nothing to fetch"; exit "$rc"
+fi
 # ---- results: into a temp dir on the batch host first (never straight over published files)
 TMP="$W/takeover/fp-in/$M.$$"; bh "rm -rf '$W/takeover/fp-in/$M.'* ; mkdir -p '$TMP/recovered' '$TMP/legs'" || away "cannot create the temp dir on the batch host"
 stat_ok=0
-for try in 1 2 3; do
+for try in 1 2 3 4 5 6 7 8 9; do          # "away" only after nine contacts over about 3 minutes (each one waits 20 s)
   fpin "cd '$WB' && tar cf - recovered/'$M'" | bhin "tar xf - -C '$TMP'" ; a=(${PIPESTATUS[@]})
   [ "${a[0]}" = 0 ] && [ "${a[1]}" = 0 ] || { sleep 20; continue; }
   fpin "cd '$WB/work-mapport' && ls | grep -E '^$M(_.*\.(txt|log)|_rebake\.status.*|-selfaudit\.txt|-closure\.txt)\$' | tar cf - -T - ; true" | bhin "tar xf - -C '$TMP/legs'" ; b=(${PIPESTATUS[@]})
