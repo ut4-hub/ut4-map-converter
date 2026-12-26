@@ -3835,6 +3835,7 @@ def winding_fix_mirrors_only_the_connected_ceiling_wound_region():
     fixed = tris + [(c, b, a) for (a, b, c) in [tris[i] for i in sorted(reg)]]                        # what the editor leg adds
     assert not W.judge(pts_ring, fixed)                                                              # after the fix the ring carries the point (an UP face within 25 uu)
     fx = open(os.path.join(ROOT, "winding_fix.py"), encoding="utf-8").read()
+    assert "bad_pts" in fx and "u[1] == lab" in fx and fx.index("bad_pts") < fx.index("region_to_mirror(")          # only points the trace pair calls bad seed a repair (first CWLv9d run: pillar/grass got 2 triangles from points standing elsewhere)
     assert "converter_built" in fx and "STOCK" in fx and "create_triangle(g, [vis[2], vis[1], vis[0]])" in fx
     rb = open(os.path.join(ROOT, "rebake.sh"), encoding="utf-8").read()
     assert rb.index("cas_flags.py") < rb.index("winding_fix.py") < rb.index("UT adds its jump links one path node per editor tick")
