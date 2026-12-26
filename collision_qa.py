@@ -148,6 +148,15 @@ def lift_problem(col):
                     h = sweep_simple(unreal.Vector(px, py, o.z + e.z + 300.0), unreal.Vector(px, py, o.z - e.z - 100.0), 40.0)
                     if h and hit_actor_name(h) == a.get_name(): hit += 1
             if hit == 0: why = "no pawn body (9 capsule sweeps over its bounds hit nothing of it)"
+            if why is None:                                # complex-as-simple does not count (FR-BrokenStreet Tentacle2_N: solid in the editor, pawns fall through it in the client)
+                _el = None
+                for _c in a.get_components_by_class(unreal.StaticMeshComponent):
+                    if _c.get_name() not in ("Mesh", "Lift Mesh") and len(a.get_components_by_class(unreal.StaticMeshComponent)) > 1: continue
+                    _sm = _c.get_editor_property("static_mesh"); _bs = _sm.get_editor_property("body_setup") if _sm else None
+                    if _bs is not None:
+                        _ag = _bs.get_editor_property("agg_geom")
+                        _el = sum(len(_ag.get_editor_property(_p)) for _p in ("convex_elems", "box_elems", "sphere_elems", "sphyl_elems")); break
+                if _el == 0: why = "platform mesh has no real simple collision element (box/convex/sphere/capsule; complex-as-simple does not count)"
     except Exception as _ex:
         why = None                                          # unreadable: keep the old behaviour
     _LIFT_ST[col] = ("%s: %s" % (a.get_actor_label(), why)) if why else None

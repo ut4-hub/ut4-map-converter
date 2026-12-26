@@ -546,6 +546,7 @@ def lift_check_holds():
     c = read("collision_qa.py")
     assert "def lift_problem(col)" in c and "lift_problem(_lc_col)" in c and "LIFT-CHECK %s" in c and "NODE-LIFT-BAD" in c
     assert 'cn in ("Actor", "UObject", "StaticMeshActor")' in c and "capsule sweeps" in c
+    assert "does not count" in c and '"sphyl_elems"' in c.split("def lift_problem")[1].split("AUTHENTIC_HOVER")[0]
     import tempfile, shutil, qa_findings as qf
     T = tempfile.mkdtemp()
     open(T + "/FR-X_cqa.txt", "w").write("LIFT-CHECK FAIL 1 of 4 lift columns of our level cannot carry a pawn: Generic_Lift_2way: plain Actor (lift class not loaded: no lift logic)\nNODE-FAIL UTPathNode_883.JumpStart (800,-9808,1770) - x\nQA-COLLISION: FAIL client_passthrough_meshes=0 stairs_fail=0 grid_passthrough=0 grid_hover=0 nodes_nofloor=1/174 nodes_hazard=0 nodes_nosource=0 reach_fail=0/10 nodes_lip=0 (allowed 0)\n")
