@@ -364,7 +364,9 @@ def run_g7(world, actors, pain_vols, prop, cls, lbl):
         pain_causing = prop(a, "pain_causing")
         dps = prop(a, "damage_per_sec")
         if kind in ("pain", "water"):
-            pain_on = bool(pain_causing) or (isinstance(dps, float) and dps > 0.0)
+            # a pain volume that deals no damage per second is harmless whatever its pain flag says (FR-U-Party: the reconstructed UTWaterVolumes are
+            # UTPainVolumes with pain_causing set and damage_per_sec 0.0 = pools; G7 held the map for "pain on set dressing" on that flag alone)
+            pain_on = (dps > 0.0) if isinstance(dps, float) else bool(pain_causing)
         if FORCE_PAIN:
             pain_on = True
         # footprint: native box volume exposes box_extent + location; a brush
