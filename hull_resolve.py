@@ -11,7 +11,7 @@ def key_of(asset_path):
     p = str(asset_path).split(".")[0]
     if p.startswith("/Game/"):
         p = p[len("/Game/"):]
-    return p.strip("/").replace("/", "_")
+    return p.strip("/").replace("/", "_").lower()   # package names are case-insensitive in the engine (the dump of SteakIsland says maps_, the asset lives in Maps/)
 
 
 def build_index(asset_paths):
@@ -27,7 +27,7 @@ def build_index(asset_paths):
 
 def resolve(rel, idx):
     """-> (path, why).  path is None when unresolved; why is 'ok', 'none' or 'ambiguous:<a>|<b>'."""
-    c = idx.get(rel) or []
+    c = idx.get(rel.lower()) or []
     if len(c) == 1:
         return c[0], "ok"
     if not c:
@@ -58,7 +58,7 @@ def resolve_n(rel, idx, hulls, mesh_dims_of, tol=FIT_TOL):
     p, why = resolve(rel, idx)
     if p or why != "none":
         return p, why
-    c = idx.get(rel + "_N") or []
+    c = idx.get((rel + "_N").lower()) or []
     if not c:
         return None, "none"
     if len(c) > 1:
@@ -80,7 +80,7 @@ def resolve_targets(rel, idx, hulls, mesh_dims_of, tol=FIT_TOL):
         targets.append((p, why))
     elif why != "none":
         problems.append(why)
-    c = idx.get(rel + "_N") or []
+    c = idx.get((rel + "_N").lower()) or []
     if len(c) > 1:
         problems.append("ambiguous_N:" + "|".join(sorted(c)))
     elif len(c) == 1:
@@ -90,3 +90,13 @@ def resolve_targets(rel, idx, hulls, mesh_dims_of, tol=FIT_TOL):
         else:
             problems.append("bounds_N:%s vs %s" % (tuple(round(v) for v in hd) if hd else None, tuple(round(v) for v in md) if md else None))
     return targets, problems
+
+
+def trace_flag_name(author_flag):
+    """The author's BodySetup.CollisionTraceFlag (dump text, may be missing = engine default) -> the engine enum member
+    name the asset must get.  The author's flag is kept: a mesh that was complex-as-simple in the original stays so."""
+    s = str(author_flag or "").replace("ECollisionTraceFlag::", "")
+    s = s.replace("CTF_", "").replace("_", "").lower()
+    return {"": "CTF_USE_DEFAULT", "none": "CTF_USE_DEFAULT", "usedefault": "CTF_USE_DEFAULT",
+            "usesimpleandcomplex": "CTF_USE_SIMPLE_AND_COMPLEX", "usesimpleascomplex": "CTF_USE_SIMPLE_AS_COMPLEX",
+            "usecomplexassimple": "CTF_USE_COMPLEX_AS_SIMPLE"}.get(s)

@@ -243,10 +243,14 @@ if TRUTH and os.path.isdir(TRUTH):
                 continue
             agg.set_editor_property("convex_elems", elems)
             bsx.set_editor_property("agg_geom", agg)
-            bsx.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_DEFAULT)
+            _fn = hr.trace_flag_name(flag)
+            if _fn is None:
+                m("B-FLAG %s: author flag %r not understood, flag left as it is" % (tgt, flag))
+            else:
+                bsx.set_editor_property("collision_trace_flag", getattr(unreal.CollisionTraceFlag, _fn))
             ue.assets.save_asset(tgt)
             applied += 1
-            m("B: %s <- %d authored hulls (flag=UseDefault, source-pak truth)" % (tgt, len(elems)))
+            m("B: %s <- %d authored hulls (flag=%s from the author's %r, source-pak truth)" % (tgt, len(elems), _fn, flag))
 m("authored-hull meshes applied=%d already-had-hulls=%d" % (applied, already))
 m("B-UNRESOLVED %d of %d hull files (warning; not a FAIL yet)" % (len(unresolved), n_files))
 m("done")
