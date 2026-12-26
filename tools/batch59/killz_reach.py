@@ -331,6 +331,8 @@ def bsp_floors_split(bsp):
     ms = [o for o in (bsp.get("objects") or []) if str(o.get("class", "")).endswith(".Model")
           and (o.get("data") or {}).get("VertexBuffer", {}).get("Vertices")]
     if not ms:
+        if any(str(o.get("class", "")).endswith(".Model") for o in (bsp.get("objects") or [])):
+            return [], []        # a level with Model objects but no built faces (FR-MoonPatrol): no BSP floors; its floors are meshes and landscape
         raise Unreadable("no level Model in bsp.json.gz")
     wm = max(ms, key=lambda o: len(o["data"]["Nodes"]))["data"]
     V, surfs = wm["VertexBuffer"]["Vertices"], wm.get("Surfs") or []
@@ -387,21 +389,27 @@ def nav_nodes(nav):
 
 
 def landscape_samples(mapdir, actors):
-    """-> (samples [(x, y, z)], n_comps).  World z = (H - 32768) / 128 * scale.z + loc.z."""
+    """-> (samples [(x, y, z)], n_comps, step).  World = loc + Rot(scale * (bx + i, by + j, (H - 32768) / 128)); a rotated landscape (FR-CanyonWIP4: roll -2.8)
+    is rotated like any other component; without a Landscape actor the dump's rootLoc / rootScale are used (FR-Mars)."""
     ls = load_json(os.path.join(mapdir, "mapsrc", "landscape.json"))
     comps = ls.get("components") or []
     if not comps:
         return [], 0, 100.0
     la = [a for a in actors if str(a.get("class", "")).endswith(".Landscape")]
-    if not la:
-        raise Unreadable("landscape components but no Landscape actor")
-    rc = root_component(la[0])
-    p = (rc or {}).get("props") or {}
-    if not p.get("RelativeScale3D"):
-        raise Unreadable("landscape without transform")
-    loc, sc = vec(p.get("RelativeLocation"), (0, 0, 0)), vec(p.get("RelativeScale3D"), (1, 1, 1))
-    if any(rotator(p.get("RelativeRotation"))):
-        raise Unreadable("rotated landscape")
+    rot = (0.0, 0.0, 0.0)
+    if la:
+        rc = root_component(la[0])
+        p = (rc or {}).get("props") or {}
+        if not p.get("RelativeScale3D"):
+            raise Unreadable("landscape without transform")
+        loc, sc = vec(p.get("RelativeLocation"), (0, 0, 0)), vec(p.get("RelativeScale3D"), (1, 1, 1))
+        rot = rotator(p.get("RelativeRotation"))
+    else:
+        # no Landscape actor in map.json (FR-Mars): the transform the dump stored beside the components (landscape.json rootLoc / rootScale; no rotation is stored there)
+        rl, rs = ls.get("rootLoc"), ls.get("rootScale")
+        if not (isinstance(rl, list) and isinstance(rs, list) and len(rl) == 3 and len(rs) == 3 and all(num(v) for v in rl + rs)):
+            raise Unreadable("landscape components but no Landscape actor and no rootLoc/rootScale")
+        loc, sc = [float(v) for v in rl], [float(v) for v in rs]
     out = []
     for c in comps:
         w, h, g = read_png16(os.path.join(mapdir, "bundle", c["file"]))
@@ -410,7 +418,8 @@ def landscape_samples(mapdir, actors):
             raise Unreadable("landscape component without base")
         for j in range(h):
             for i in range(w):
-                out.append((loc[0] + (bx + i) * sc[0], loc[1] + (by + j) * sc[1], (g[j][i] - 32768) / 128.0 * sc[2] + loc[2]))
+                q = rot_vec(rot[0], rot[1], rot[2], [(bx + i) * sc[0], (by + j) * sc[1], (g[j][i] - 32768) / 128.0 * sc[2]])
+                out.append((loc[0] + q[0], loc[1] + q[1], loc[2] + q[2]))
     return out, len(comps), min(sc[0], sc[1])
 
 
@@ -685,8 +694,8 @@ def check(mapdir, ours, author_override="auto"):
     elif res["unsure"]:
         res["verdict"] = "UNSURE"
         u = res["unsure"]
-        res["details"] = "unsure=%d (mesh_with_collision_unknown_geometry_in_play_box=%d, landscape=%d, bsp_or_mesh_outside_play_box=%d) first=%s %s" % (
-            len(u), len(unsure_mesh), len(unsure_land), len(unsure_out), "; ".join(_unsure_text(q, nodes) for q in u[:4]), base)
+        res["details"] = "unsure=%d (mesh_with_collision_unknown_geometry_in_play_box=%d, landscape=%d, bsp_or_mesh_outside_play_box=%d, bsp_down_solid_empty_not_provable=%d) first=%s %s" % (
+            len(u), len(unsure_mesh), len(unsure_land), sum(1 for q in unsure_out if not q[0].startswith("bsp_down")), sum(1 for q in unsure_out if q[0].startswith("bsp_down")), "; ".join(_unsure_text(q, nodes) for q in u[:4]), base)
     else:
         res["verdict"], res["details"] = "OK", base
     if unmeasured and res["verdict"] != "UNSURE":
