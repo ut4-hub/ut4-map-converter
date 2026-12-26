@@ -26,6 +26,12 @@ if [ "${MAPPORT_LOSS_GUARD:-1}" = 1 ] && [ -s "$FINAL" ] && { [ $rc -eq 0 ] || [
     mv -f "$NEW" "$FINAL.LOSS-GUARD-FAIL"; echo "LOSS-GUARD FAIL $PLAT: $(head -3 "$REP.loss" | tr '\n' ' ' | cut -c1-600) -- full list $REP.loss; the new pak is $FINAL.LOSS-GUARD-FAIL, the old pak stays"; exit 1
   elif [ $LRC -ne 0 ] && [ $rc -eq 0 ]; then rc=3; fi         # could not be read: not judged
 fi
+# account of the build (report only, never changes rc): every actor/component/mesh/script of the author's dump against the NEW pak's level -> one ACCOUNT line and <work>/<Map>-account.tsv; MAPPORT_ACCOUNT=0 off
+AW="$(dirname "$REP")"
+if [ "${MAPPORT_ACCOUNT:-1}" = 1 ] && [ "$PLAT" = Linux ] && [ -s "$AW/$MAP-actors.json" ] && [ -f "$HERE/map_account.py" ]; then
+  _lc=""; [ -s "$AW/$MAP-lvlcalls.json" ] && _lc="--lvlcalls $AW/$MAP-lvlcalls.json"
+  python3 "$HERE/map_account.py" "$MAP" --work "$AW" --pak "$NEW" --tsv "$AW/$MAP-account.tsv" $_lc 2>/dev/null | grep -a '^ACCOUNT ' || echo "ACCOUNT $MAP: NOT RUN (no readable level or dump)"
+fi
 case $rc in
   0) mv -f "$NEW" "$FINAL" && rm -f "$FINAL.collision-not-judged" && echo "COLLISION-GUARD $PLAT PASS (${S}s): $(head -1 "$REP")" || { echo "COLLISION-GUARD $PLAT DID NOT RUN: rename failed"; exit 2; }; exit 0;;
   3) : > "$FINAL.collision-not-judged" && mv -f "$NEW" "$FINAL" && echo "COLLISION-GUARD NOT-JUDGED $PLAT (${S}s): $(head -2 "$REP" | tr '\n' ' ' | cut -c1-600) -- build finished, release held (marker $FINAL.collision-not-judged)" || { echo "COLLISION-GUARD $PLAT DID NOT RUN: rename failed"; exit 2; }; exit 3;;

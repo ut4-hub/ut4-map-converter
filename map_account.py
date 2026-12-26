@@ -64,9 +64,17 @@ def author_inventory(dump):
                 if m: meshes[norm_mesh(m)] += 1
         if e.get("Outer") == "PersistentLevel" or e.get("Outer") in actors:
             settings += len([k for k in (e.get("Properties") or {}) if k not in ("RootComponent", "BlueprintCreatedComponents", "AttachParent", "CreationMethod")])
+    loc = {}
+    for e in dump:
+        pr = e.get("Properties")
+        if isinstance(pr, dict) and isinstance(pr.get("RelativeLocation"), dict): loc.setdefault(e.get("Outer"), pr["RelativeLocation"])
+    pos = collections.defaultdict(list)
+    for n, c in actors.items():
+        l = loc.get(n)
+        if l and len(pos[c]) < 3: pos[c].append("%d,%d,%d" % tuple(round(l.get(k, 0)) for k in "XYZ"))
     stream = sum(1 for e in dump if "LevelStreaming" in str(e.get("Type") or ""))
     scripts = [n for n, c in actors.items() if c.endswith("_C") and c.startswith(("FR-", "CTF-", "DM-", "LD", "DOM-", "ASR-", "BR-"))]
-    return {"actors": cls, "names": actors, "components": comp, "meshes": meshes, "streaming": stream, "scripts": scripts, "settings": settings}
+    return {"actors": cls, "names": actors, "components": comp, "meshes": meshes, "streaming": stream, "scripts": scripts, "settings": settings, "pos": pos, "script_parts": sum(1 for e in dump if e.get("Outer") in set(scripts) and not str(e.get("Name", "")).startswith("Default__"))}
 
 def level_inventory(pak, mp):
     pl = _load("pak_level_compare"); cp = _load("cooked_pkg")
@@ -149,13 +157,17 @@ def account(author, level, acc, registry, counted, lvlcalls=None):
         eff = "play" if any(w in c for w in PLAY_WORDS) else "looks"
         if have >= n: rows.append(dict(section="objects", key=c, author=n, level=have, status="converted", why="", effect=eff)); continue
         st, why = reason_for(c, byc, registry)
-        if c == author.get("map", "") + "_C": st, why = "left out", "level script class (events: see the level-script rows)"
+        if c == author.get("map", "") + "_C":
+            if lvlcalls is None: st, why = "NOT COUNTED", "level script: its events were not read (no lvlcalls): NOT called editor-only"
+            elif any(ev.get("calls") for ev in lvlcalls.get("events", [])): st, why = "UNACCOUNTED", "level script HAS events with calls (%d): not carried to the level" % sum(1 for ev in lvlcalls["events"] if ev.get("calls"))
+            elif author.get("script_parts"): st, why = "UNACCOUNTED", "level script is not empty (%d component/graph objects, e.g. timelines): not carried" % author["script_parts"]
+            else: st, why = "left out", "level script is empty (no event with a call, no component): editor-only"
         fam = family_cover(c, n - have, author, level)
         if fam and st in ("CLAIMED-NOT-IN-LEVEL", "UNACCOUNTED"): st, why = "replaced", fam
         rep = replacement_in_level(c, level, author.get("map", ""))
         if rep and st in ("CLAIMED-NOT-IN-LEVEL", "UNACCOUNTED"): st, why = "replaced", "by " + rep + " (seen in the saved level)"
         if st in ("left out", "replaced") and c in ("Model", "NavMeshBoundsVolume", "LightmassImportanceVolume", "LevelBounds"): eff = "none"
-        rows.append(dict(section="objects", key=c, author=n, level=have, status=st if not have else "partial: " + st, why=why, effect=eff))
+        rows.append(dict(section="objects", key=c, author=n, level=have, status=st if not have else "partial: " + st, why=why, effect=eff, pos=";".join(author.get("pos", {}).get(c, []))))
     for c, n in sorted(author["components"].items()):
         have = level["components"].get(c, 0)
         if have >= n: rows.append(dict(section="components", key=c, author=n, level=have, status="converted", why="", effect="looks")); continue
@@ -196,6 +208,32 @@ def starter_rows(author, lvlcalls):
         rows.append(dict(section="scripts", key=n, author=1, level=None, status="starter found" if st else "start not found",
                          why="; ".join(st) if st else "no bound event or call in the level script (may be started from outside or never)", effect="play?"))
     return rows
+
+def verdict(r):
+    """kept / replaced (rule) / LOST / NOT COUNTED for one row"""
+    st = r["status"]
+    if st == "converted": return "kept", ""
+    if st == "NOT COUNTED": return "NOT COUNTED", r["why"]
+    if st == "starter found": return "kept", r["why"]
+    if "replaced" in st: return "replaced", r["why"]
+    if st.endswith("left out") or st == "left out":
+        return ("LOST", r["why"]) if ("known gap" in r["why"] or "BP class not in" in r["why"]) else ("replaced", r["why"])
+    return "LOST", (st + ": " + r["why"]).strip(": ")
+
+def play_flag(r):
+    return "play" if r["effect"] in ("play", "play?") else ("none" if r["effect"] == "none" else "looks")
+
+def write_tsv(mp, rows, path):
+    with open(path, "w") as f:
+        f.write("map\tsection\tclass\tauthor\tlevel\tverdict\tplay_or_looks\tposition\trule_or_reason\n")
+        for r in rows:
+            v, why = verdict(r)
+            f.write("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" % (mp, r["section"], r["key"], r["author"], r["level"], v, play_flag(r), r.get("pos", ""), (why or "").replace("\t", " ")[:200]))
+
+def account_line(mp, rows):
+    c = collections.Counter(verdict(r)[0] for r in rows)
+    lost_play = sum(1 for r in rows if verdict(r)[0] == "LOST" and play_flag(r) == "play")
+    return "ACCOUNT %s: kept=%d replaced=%d LOST=%d (play-relevant %d) NOT-COUNTED=%d" % (mp, c["kept"], c["replaced"], c["LOST"], lost_play, c["NOT COUNTED"])
 
 def totals(rows):
     t = collections.Counter(); play = collections.Counter()
@@ -256,7 +294,7 @@ def every(work, out, only=None, public=None):
     return len(lines), len(skipped)
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("map", nargs="?", default=""); ap.add_argument("--work", required=True); ap.add_argument("--pak"); ap.add_argument("--out"); ap.add_argument("--dump", help="author dump (actors.json) when it is not <work>/<Map>-actors.json"); ap.add_argument("--lvlcalls", help="<Map>-lvlcalls.json (lvl_calls.py): adds starter found / start not found rows for Matinees"); ap.add_argument("--all", action="store_true"); ap.add_argument("--every", action="store_true"); ap.add_argument("--public", help="file: map<TAB>public pak sha or NOT-PUBLIC per line")
+    ap = argparse.ArgumentParser(); ap.add_argument("map", nargs="?", default=""); ap.add_argument("--work", required=True); ap.add_argument("--pak"); ap.add_argument("--out"); ap.add_argument("--dump", help="author dump (actors.json) when it is not <work>/<Map>-actors.json"); ap.add_argument("--lvlcalls", help="<Map>-lvlcalls.json (lvl_calls.py): adds starter found / start not found rows for Matinees"); ap.add_argument("--tsv", help="write the per-map tsv (class, count, position, kept/replaced/LOST, play or looks) to this file"); ap.add_argument("--all", action="store_true"); ap.add_argument("--every", action="store_true"); ap.add_argument("--public", help="file: map<TAB>public pak sha or NOT-PUBLIC per line")
     a = ap.parse_args()
     if a.every:
         pub = set(l.split("\t")[0] for l in open(a.public) if "\tNOT-PUBLIC" not in l and l.strip()) if a.public else None; n, k = every(a.work, a.out or "account-out", None, pub); print("ACCOUNT-EVERY maps=%d skipped=%d -> %s" % (n, k, a.out or "account-out")); return 0
@@ -266,6 +304,8 @@ def main():
     for r in rows:
         if r["status"] == "converted" and not a.all: continue
         print("%-10s %-44s author=%-6s level=%-6s %-34s %s [%s]" % (r["section"], r["key"][:44], r["author"], r["level"], r["status"], r["why"][:160], r["effect"]))
+    if a.tsv: write_tsv(a.map, rows, a.tsv)
+    print(account_line(a.map, rows))
     print("ACCOUNT-TOTAL %s: %s" % (a.map, ", ".join("%s=%d" % kv for kv in sorted(t.items()))))
     if a.out:
         os.makedirs(a.out, exist_ok=True)
