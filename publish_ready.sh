@@ -99,6 +99,11 @@ PY
     mkdir -p "$STAGE/paks/$plat"; f="$STAGE/paks/$plat/$pn"
     case "$HOSTN" in local|"") cp "$ppath" "$f";; *) rsync -a "$HOSTN:$ppath" "$f";; esac || { say "FAIL fetch $MAP $plat"; continue; }
     [ "$(shasum -a 256 "$f" | cut -d' ' -f1)" = "$psha" ] || { say "FAIL sha $MAP $plat (record and file differ)"; continue; }
+    # a Mac/Windows pak is checked before any upload: readable, has the .umap and (when Linux has it) BuiltData, not under half the Linux size (pak_sanity.py; FR-Heist+ Windows went public with 1 entry)
+    if [ "$plat" != linux ]; then
+      LP=$(ls "$STAGE"/paks/linux/"$MAP"-*LinuxNoEditor.pak "$STAGE"/paks/linux/"$MAP"LinuxNoEditor.pak 2>/dev/null | head -n 1)
+      san=$(python3 "$(dirname "${BASH_SOURCE[0]:-$0}")/pak_sanity.py" "$f" --linux "${LP:--}" 2>&1) || { say "$san"; n_hold=$((n_hold+1)); rm -f "$f"; continue; }
+    fi
     if [ $up_done = 0 ]; then
       if "$HELPER" "$plat" "$f"; then st_set "pak:$MAP:$plat" "$psha"; n_pak=$((n_pak+1)); say "pak  $MAP $plat published"; else say "FAIL publish $MAP $plat"; continue; fi
     fi
