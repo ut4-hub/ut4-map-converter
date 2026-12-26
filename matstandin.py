@@ -40,22 +40,61 @@ def wanted(j):
     names += [x.get("ParameterInfo", {}).get("Name") for x in (sp.get("StaticSwitchParameters") or []) if isinstance(x, dict) and x.get("ParameterInfo", {}).get("Name")]
     return par, names
 
-def verdict(j, data):
+GENERIC_MARKS = (b"M_RecoveredPBR", b"MapportRealParent", b"MapportFlatColor", b"M_Rock_Sandstone")
+
+ENGINE_DEFAULTS = {"RefractionDepthBias": 0.0}
+
+def _eq(a, b):
+    try: return float(a) == float(b)
+    except Exception: return False
+
+def param_values(j):
+    """{parameter name: author value as text} of every override the JSON carries"""
+    p = _props(j); out = {}
+    for k in ("ScalarParameterValues", "VectorParameterValues", "TextureParameterValues", "FontParameterValues"):
+        for x in (p.get(k) or []):
+            if isinstance(x, dict) and x.get("ParameterName"):
+                v = x.get("ParameterValue")
+                if isinstance(v, dict):
+                    v = v.get("Hex") or v.get("ObjectPath") or v
+                out[x["ParameterName"]] = v
+    for x in ((p.get("StaticParameters") or {}).get("StaticSwitchParameters") or []):
+        n = (x.get("ParameterInfo") or {}).get("Name") if isinstance(x, dict) else None
+        if n: out[n] = x.get("Value")
+    return out
+
+def verdict(j, data, parent_data=None, parent_generic=False):
+    """parent_data: bytes of the parent's asset in our tree (None: not known); parent_generic: the author's parent is a material of his own map that
+    we only have as our generic rebuild.  A parameter that is missing on our instance is
+      FAIL ('incomplete')  when the author's own parent is in the tree and exposes it (the repair can set it), or when the parent is wrong,
+      WARN GENERIC-PARENT  when the parent is our generic rebuild (the author's graph is lost): reasons start with 'WARN GENERIC-PARENT',
+      WARN 'parent does not expose'  when the author's own parent in the tree does not carry that name either (no effect in the original)."""
     if data is None:
         return "missing", ["no asset"]
     par, names = wanted(j)
     par_ok = (not par) or par.encode() in data
-    miss = [n for n in names if n.encode() not in data]
+    vals = param_values(j)
+    # RefractionDepthBias 0.0 is the engine default: an instance that leaves it out is the same as the author's
+    miss = [n for n in names if n.encode() not in data and not (n in ENGINE_DEFAULTS and _eq(vals.get(n), ENGINE_DEFAULTS[n]))]
     if par_ok and not miss:
         return "ok", []
-    if par_ok and (len(miss) < len(names)):
-        # the author's parent and SOME of its overrides: a parameter the instance leaves at the parent's default is not stored (RefractionDepthBias 0.0), not blocking
-        return "ok", ["partial: %s not stored" % ",".join(miss[:4])]
     if par_ok:
-        return "incomplete", ["parent is right but none of the %d parameters is in the asset" % len(names)]
+        generic = parent_generic or (parent_data is not None and any(mk in parent_data for mk in GENERIC_MARKS))
+        fail, warn = [], []
+        for n in miss:
+            if generic:
+                warn.append(n)
+            elif parent_data is not None and n.encode() not in parent_data:
+                warn.append(n)
+            else:
+                fail.append(n)
+        if fail:
+            return "incomplete", ["parameter %s=%s not set (the author's parent exposes it)" % (n, vals.get(n)) for n in fail]
+        tag = "WARN GENERIC-PARENT %s missing: " % par.rsplit("/", 1)[-1] if generic else "WARN parent %s does not expose (no effect in the original): " % par.rsplit("/", 1)[-1]
+        return "ok", [tag + ", ".join("%s=%s" % (n, vals.get(n)) for n in warn)]
     if len(miss) == len(names):
         return "standin", ["parent is not %s" % par.rsplit("/", 1)[-1]] + (["none of the %d parameters" % len(names)] if names else [])
-    return "incomplete", ["parent is not %s" % par.rsplit("/", 1)[-1]] + ["parameter %s not in the asset" % n for n in miss[:6]]
+    return "incomplete", ["parent is not %s" % par.rsplit("/", 1)[-1]] + ["parameter %s=%s not in the asset" % (n, vals.get(n)) for n in miss[:6]]
 
 def asset_file(content_root, target):
     return os.path.join(content_root, target[len("/Game/"):] + ".uasset")
@@ -75,7 +114,10 @@ def scan(mapsrc_dir, content_root):
             continue
         fp = asset_file(content_root, tgt)
         data = open(fp, "rb").read() if os.path.exists(fp) else None
-        v, why = verdict(j, data)
+        pp = wanted(j)[0]; pf = asset_file(content_root, pp) if pp.startswith("/Game/") else ""
+        pdata = open(pf, "rb").read() if pf and os.path.exists(pf) else None
+        pgen = os.path.exists(os.path.join(mapsrc_dir, "materials", pp.rsplit("/", 1)[-1] + ".json")) and pdata is not None   # the author's parent is a map material that only exists as our rebuild
+        v, why = verdict(j, data, pdata, pgen)
         out.append((j.get("name"), tgt, v, why, fp))
     return out
 
@@ -94,13 +136,16 @@ def bsp_usage(status_txt):
 def check_lines(mapsrc_dir, content_root, bsptex=None):
     res = scan(mapsrc_dir, content_root)
     bad = [r for r in res if r[2] != "ok"]
+    warn = [r for r in res if r[2] == "ok" and r[3]]
     use, tot = bsp_usage(bsptex) if bsptex else ({}, 0)
     share = sum(use.get(r[0], 0) for r in bad)
     lines = []
     for n, t, v, why, fp in bad:
         lines.append("MATERIAL-STANDIN %s %s: %s (%s)" % (n, v, t, "; ".join(why)))
+    for n, t, v, why, fp in warn:
+        lines.append("MATERIAL-STANDIN-WARN %s: %s" % (n, "; ".join(why)))
     pct = (" bsp_polys=%d/%d (%.1f%%)" % (share, tot, 100.0 * share / tot)) if tot else ""
-    lines.append("MATERIAL-STANDIN-CHECK %s materials=%d bad=%d%s" % ("FAIL" if bad else "OK", len(res), len(bad), pct))
+    lines.append("MATERIAL-STANDIN-CHECK %s materials=%d bad=%d warn=%d%s" % ("FAIL" if bad else "OK", len(res), len(bad), len(warn), pct))
     return lines, bool(bad)
 
 def sha(fp):

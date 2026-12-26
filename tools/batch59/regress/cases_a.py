@@ -1545,6 +1545,33 @@ def material_standin_check():
     assert MS.verdict(js("/Game/StarterContent/Materials/M_Rock_Sandstone", ["Tint"]), sand)[0] == "ok"
     assert MS.verdict(js(master, ["DetailScale"]), None)[0] == "missing"
     assert MS.verdict(js(master, ["DetailScale", "ColorBG"]), b"/Game/x/M\x00" + master.replace("UnrealTournament/Content", "/Game").rsplit(".", 1)[0].encode())[0] == "incomplete"
+    # parameter gaps: FAIL when the author's own parent exposes a parameter that is not set, WARN GENERIC-PARENT when the parent is our generic rebuild,
+    # WARN when the author's parent in the tree does not carry the name either, nothing for an engine default (RefractionDepthBias 0.0)
+    gen = b"/Game/x/M\x00/Game/tidu/Gardens/M_Shell_Rock2\x00DummyOther"
+    jr = js("/Game/tidu/Gardens/M_Shell_Rock2", ["Scale", "ScaleUV"])
+    v, why = MS.verdict(jr, gen, b"/Game/RecoveredMaps/M_RecoveredPBR\x00BaseColor", False)
+    assert v == "ok" and why and why[0].startswith("WARN GENERIC-PARENT M_Shell_Rock2 missing") and "Scale=1.0" in why[0] and "ScaleUV=1.0" in why[0], (v, why)
+    own = b"/Game/RestrictedAssets/Tutorials/Materials/M_Tut_Environment_Master\x00DetailScale\x00ColorBG"
+    parent_exposes = b"M_Tut_Environment_Master\x00DetailScale\x00ColorBG\x00ColorDetail"
+    two = js(master, ["DetailScale", "ColorBG"])
+    v, why = MS.verdict(two, b"/Game/x/M\x00/Game/RestrictedAssets/Tutorials/Materials/M_Tut_Environment_Master\x00ColorBG", parent_exposes, False)
+    assert v == "incomplete" and "DetailScale=1.0 not set" in why[0], (v, why)            # the author's parent exposes it: FAIL, the repair sets it
+    v, why = MS.verdict(js(master, ["ColorBG", "Gloss"]), b"/Game/x/M\x00/Game/RestrictedAssets/Tutorials/Materials/M_Tut_Environment_Master\x00ColorBG", parent_exposes, False)
+    assert v == "ok" and why[0].startswith("WARN parent M_Tut_Environment_Master does not expose") and "Gloss" in why[0], (v, why)   # the original has no effect either
+    rd = js(master, ["ColorBG", "RefractionDepthBias"]); rd["properties"]["Properties"]["ScalarParameterValues"][1]["ParameterValue"] = 0.0
+    assert MS.verdict(rd, b"/Game/x/M\x00/Game/RestrictedAssets/Tutorials/Materials/M_Tut_Environment_Master\x00ColorBG", parent_exposes, False) == ("ok", [])
+    # the check lines carry the WARN and count it separately
+    T = tempfile.mkdtemp()
+    try:
+        os.makedirs(T + "/ms/materials"); os.makedirs(T + "/c/x")
+        json.dump(dict(jr, target="/Game/x/M", name="M"), open(T + "/ms/materials/M.json", "w"))
+        json.dump({"type": "Material", "name": "M_Shell_Rock2", "target": "/Game/tidu/Gardens/M_Shell_Rock2"}, open(T + "/ms/materials/M_Shell_Rock2.json", "w"))
+        os.makedirs(T + "/c/tidu/Gardens"); open(T + "/c/tidu/Gardens/M_Shell_Rock2.uasset", "wb").write(b"M_RecoveredPBR")
+        open(T + "/c/x/M.uasset", "wb").write(gen)
+        lines, fail = MS.check_lines(T + "/ms", T + "/c")
+        assert not fail and any(l.startswith("MATERIAL-STANDIN-WARN M:") for l in lines) and "warn=1" in lines[-1] and "bad=0" in lines[-1], lines
+    finally:
+        shutil.rmtree(T, ignore_errors=True)
 
 
 def skymat_repair_flag():

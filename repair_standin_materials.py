@@ -106,6 +106,17 @@ def fix(target):
       " ".join("%s=%d/%d" % (k, v[0], v[1]) for k, v in cnt.items() if v[1]), nl, ("; " + "; ".join(notes[:4])) if notes else ""))
     if nl != 1:
         failed.append(target)
+    # content check of the saved asset: same rule as the build check (FAIL when the author's parent exposes a parameter that is not set, WARN for a generic parent)
+    try:
+        pf = ms.asset_file(CONTENT, par)
+        pd = open(pf, "rb").read() if os.path.exists(pf) else None
+        pg = os.path.exists(os.path.join(SRC, "materials", par.rsplit("/", 1)[-1] + ".json")) and pd is not None
+        v, why = ms.verdict(j, open(fp, "rb").read(), pd, pg)
+        m("MATSTANDIN-FIX %s: content %s%s" % (target.rsplit("/", 1)[-1], v, (" (" + "; ".join(why) + ")") if why else ""))
+        if v != "ok" and target not in failed:
+            failed.append(target)
+    except Exception as ex:
+        m("MATSTANDIN-FIX %s: content check failed %r" % (target, ex))
     return True
 
 for t in sorted(bad):
