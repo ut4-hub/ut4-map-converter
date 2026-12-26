@@ -169,7 +169,7 @@ def stock_twin(base, stock_names):
             return fam
     return None
 
-LIFT_RE = re.compile(r"Lift|Elevator", re.I)
+LIFT_RE = re.compile(r"Lift(?!ed)|Elevator", re.I)
 
 def lift_class(cls):
     return bool(LIFT_RE.search(str(cls or "")))

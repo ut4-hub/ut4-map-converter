@@ -165,7 +165,17 @@ for e in exports:
         continue
     name = e.get("Name", "")
     label = "RESTORED_" + name
-    if label in existing:
+    _stand_ins = []
+    if label in existing and ONLY:
+        # repair of a built map: an earlier step may have left a plain Actor under this label (no class, no logic, no body); it is
+        # replaced once the real actor exists (below), never before
+        for x in eas.get_all_level_actors():
+            try:
+                if x.get_actor_label() == label and x.get_class().get_path_name() == "/Script/Engine.Actor":
+                    _stand_ins.append(x)
+            except Exception:
+                pass
+    if label in existing and not _stand_ins:
         continue
     props = e.get("Properties", {}) or {}
     b = base_name(name)
@@ -242,6 +252,12 @@ for e in exports:
             continue
         m("SPAWN-ADOPT %s (%s): construction script raised (%s); actor %s kept and configured" % (name, b, str(ex)[:120], a.get_name()))
         adopted.append(a)
+    for x in _stand_ins:
+        if a is not None and x is not a:
+            try:
+                eas.destroy_actor(x); m("REPAIR replaced the plain stand-in %s" % label)
+            except Exception:
+                pass
     if a is not None and _twin_used:
         # an earlier step left a plain Actor of the same name at this place (no logic, no body): the twin replaces it
         for x in list(eas.get_all_level_actors()):

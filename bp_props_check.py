@@ -293,7 +293,7 @@ def find_live(sa):
             return a
     return None
 
-LIFT_RE = re.compile(r"Lift|Elevator", re.I)
+LIFT_RE = re.compile(r"Lift(?!ed)|Elevator", re.I)
 lift_bad = []; lifts_n = [0]
 def _vec(v):
     return (v.get("X", 0.0), v.get("Y", 0.0), v.get("Z", 0.0)) if isinstance(v, dict) else None

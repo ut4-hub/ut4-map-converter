@@ -21,7 +21,7 @@ for f in ue_compat.py hull_geom.py xform_chain.py; do [ -f "$H/$f" ] && cp "$H/$
 ed() { # script status log [env...]
   s=$1; st=$2; lg=$3; shift 3
   env MAPPORT_MEM=${BPP_MEM:-6g} MAPPORT_DOCKER_NAME=ut4-bpprops-$M MAPPORT_OUTPKG=/Game/RecoveredMaps/_Regress/${M}_bpp \
-    MAPPORT_SRC=$MAPPORT_DATA/mapsrc-out/$M/mapsrc/map.json MAPPORT_JSON=$MAPPORT_WORK/$M-actors.json MAPPORT_STATUS=$st MAPPORT_SCRIPTS=$OUT "$@" \
+    MAPPORT_SRC=$MAPPORT_DATA/mapsrc-out/$M/mapsrc/map.json MAPPORT_JSON=${BPP_JSON:-$MAPPORT_WORK/$M-actors.json} MAPPORT_STATUS=$st MAPPORT_SCRIPTS=$OUT "$@" \
     nice -n 15 bash $MAPPORT_WORK/run_editor.sh $OUT/$s $lg
 }
 if [ "${BPP_REPAIR:-0}" = 1 ]; then
