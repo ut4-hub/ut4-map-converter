@@ -31,7 +31,7 @@ git show HEAD:mapsrc.py > "$CL/mapsrc.py"
 echo 'old' > "$W/leg2.py"; S=$(run); echo "$S" | grep -q '^ACCEPTED leg2.py (kept back)' && echo "$S" | tail -1 | grep -q ' 0 files'; ok $? "a file of drift_ok.tsv is ACCEPTED and not counted"
 rm "$W/leg2.py"
 echo junk > "$W/leg.py.old-20261224"; echo junk > "$W/other.new"; S=$(run); echo "$S" | tail -1 | grep -q ' 0 files'; ok $? "a kept old copy (name.old-*) and a .new file are not read as scripts"
-echo 'a=1' > "$W/leg.py"; S=$(run --short); [ "$(echo "$S" | wc -l)" = 1 ] && echo "$S" | grep -q '^SCRIPT-DRIFT hx 1 files: leg.py'; ok $? "--short prints the one line"
+echo 'a=1' > "$W/leg.py"; S=$(run --short); [ "$(echo "$S" | wc -l)" -eq 1 ] && echo "$S" | grep -q '^SCRIPT-DRIFT hx 1 files: leg.py'; ok $? "--short prints the one line"
 git show HEAD:leg.py > "$W/leg.py"
 for i in $(seq 1 40); do echo "x$i=0" > "$T/R/long_script_name_number_$i.py"; done; git add -A; git commit -qm c3; git update-ref refs/remotes/origin/fidelity-v4 HEAD
 for i in $(seq 1 40); do echo "x$i=1" > "$W/long_script_name_number_$i.py"; done
