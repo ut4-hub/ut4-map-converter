@@ -126,6 +126,10 @@ TQ = unreal.TraceTypeQuery.TRACE_TYPE_QUERY1
 n_act = n_hull = 0
 fails = 0
 
+_all_actors = list(eas.get_all_level_actors())
+def _others(ba):
+    return [a for a in _all_actors if a != ba]
+
 def body_actor(label):
     return by_label.get("COLLISION_SplineBody_" + label)
 
@@ -191,7 +195,7 @@ for aname, comps in sorted(found.items()):
             if top is None:
                 m("SPLINE-BODY-CHECK FAIL %s %s hull %d: the middle point (%.0f,%.0f) is not inside the hull's own footprint" % (aname, cname, idx, cx, cy)); fails += 1; continue
             w0 = tf.transform_location(unreal.Vector(cx, cy, top + 300.0)); w1 = tf.transform_location(unreal.Vector(cx, cy, top - 300.0))
-            ign = []
+            ign = _others(ba)       # only the body is looked at: a rock or grass patch lying on the ramp is another actor's business
             h = unreal.SystemLibrary.line_trace_single(world, w0, w1, TQ, False, ign, unreal.DrawDebugTrace.NONE, True)
             ok = False; hz = None; who = "?"
             if h:
