@@ -215,7 +215,12 @@ def brush_polys(hulls):
     """hulls: list of point lists (brush-local).  Returns T3D polygon text + count.
     Faces shared by two hulls (coplanar, opposite) are interior -> dropped."""
     allf = []
+    redundant = set(hull_geom.redundant_hulls(hulls, stats=HULL_STATS))
+    if redundant:
+        HULL_STATS["redundant_dropped"] = HULL_STATS.get("redundant_dropped", 0) + len(redundant)
     for hi, pts in enumerate(hulls):
+        if hi in redundant:
+            continue               # within 32 uu of a larger hull of the same volume: overlapping polygons grew the body (SteakIsland BlockingVolume_6)
         pts = dedupe_pts([tuple(float(c) for c in p) for p in pts])
         if len(pts) < 4:
             continue

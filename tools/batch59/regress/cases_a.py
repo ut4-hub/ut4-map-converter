@@ -547,6 +547,53 @@ def no_ignored_step():
         open(d + "/stage_handoff.sh", "w").write(stage)
         return subprocess.run(["bash", "-c", "rcopy() { %s; }\n%s\nhandoff_once M %s" % (copy, fn, d)], env=dict(os.environ, MAPPORT_WORK=d + "/w", MAPPORT_HANDOFF=d + "/h", MAPPORT_HANDOFF_PUSH="u@h:/x")).returncode
     assert run("exit 0", "true") == 0 and run("exit 3", "true") != 0 and run("exit 0", "false") != 0
+def volume_extent_probes_steakisland():
+    """The build-time guard for a grown volume body (VOLUME-EXTENT-CHECK in rebuild_volumes.py): bv_tops.extent_probes gives 14 points just outside the bounds
+    of a volume's authored hulls.  With the real BlockingVolume_6 hulls (local +-1725 x +-2775 x +-875 at -27375,6225,2875) every point must lie outside the
+    authored bounds by at least the margin, and the editor guard must be wired to hold the build on a hit."""
+    import bv_tops
+    H = fx("bv6_steakisland_hulls.json.gz")
+    ex = [{"Name": "BlockingVolume_6", "Type": "BlockingVolume", "Outer": "PersistentLevel"},
+          {"Name": "BrushComponent0", "Type": "BrushComponent", "Outer": "BlockingVolume_6",
+           "Properties": {"RelativeLocation": {"X": -27375.0, "Y": 6225.0, "Z": 2875.0}, "BrushBodySetup": {"ObjectPath": "x.2"}}},
+          {"Name": "BodySetup", "Type": "BodySetup", "Outer": "BlockingVolume_6",
+           "Properties": {"AggGeom": {"ConvexElems": [{"VertexData": [{"X": p[0], "Y": p[1], "Z": p[2]} for p in h]} for h in H]}}}]
+    r = bv_tops.extent_probes(ex)
+    assert len(r) == 1 and r[0]["name"] == "BlockingVolume_6" and len(r[0]["points"]) == 14, r
+    lo, hi = r[0]["lo"], r[0]["hi"]
+    assert abs(lo[0] - (-27375 - 1724)) < 2 and abs(hi[1] - (6225 + 2775)) < 2 and abs(hi[2] - (2875 + 875)) < 2, (lo, hi)
+    for p in r[0]["points"]:
+        out = max(max(lo[i] - p[i], p[i] - hi[i]) for i in range(3))
+        assert out >= 32.0 - 1e-6, "probe point inside the authored bounds: %s" % (p,)
+    rv = read("rebuild_volumes.py")
+    assert "VOLUME-EXTENT-CHECK" in rv and "bv_tops.extent_probes" in rv and "VOLUME-EXTENT-CHECK" in read("rebake.sh")
+
+def volume_hull_sliver_steakisland():
+    """FR-SteakIsland BlockingVolume_6 = a 480-point dome + a 9-point sliver lying on its surface (14 uu proud).  Both as ONE brush gave the BSP
+    overlapping polygons: in the editor the volume's body grew to a flat top at z 3758 twenty thousand uu away and a plane through the whole
+    island (three bots stood inside it for 300 s).  The dome alone, or the sliver alone, is bounded.  The sliver is redundant (<= 32 uu outside a
+    larger hull of the same volume) and must not reach the brush; separate hulls and a far sliver are kept."""
+    import hull_geom as hg
+    H = fx("bv6_steakisland_hulls.json.gz")
+    assert len(H) == 2 and len(H[0]) > 400 and len(H[1]) < 20, "fixture shape"
+    assert hg.redundant_hulls(H) == [1], "the sliver is redundant: %s" % hg.redundant_hulls(H)
+    box = lambda x0, y0, z0, x1, y1, z1: [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+    a = box(0, 0, 0, 100, 100, 100)
+    assert hg.redundant_hulls([a, box(200, 0, 0, 300, 100, 100)]) == [], "two separate boxes are both kept"
+    assert hg.redundant_hulls([a, box(10, 10, 10, 90, 90, 90)]) == [1], "a box inside another is redundant"
+    assert hg.redundant_hulls([a, box(0, 0, 100, 100, 100, 160)]) == [], "a piece 60 uu above the first is not within 32 uu"
+    src = read("faithful_restore.py")
+    assert "hull_geom.redundant_hulls(hulls" in src, "faithful_restore.brush_polys drops redundant hulls"
+    assert "hull_geom.redundant_hulls(elems" in read("rebuild_bv_from_hulls.py"), "rebuild_bv_from_hulls drops them too"
+    # the brush the T3D import gets: 196 faces (dome) instead of 200 (dome + 4 sliver faces)
+    import math
+    a0, b0 = src.index("def hull_faces(pts):"), src.index("# cooked export graph helpers")
+    ns = {"hull_geom": hg, "HULL_STATS": {}, "_HULL_BRUTE": False, "math": math}
+    exec(src[a0:b0], ns)
+    txt, n = ns["brush_polys"](H)
+    assert n == 196, "brush of the dome only: %d polygons (200 = the sliver still in)" % n
+    assert ns["HULL_STATS"].get("redundant_dropped") == 1
+
 def floor_check_embedded_nav_sample():
     """FR-SteakIsland FLOOR-CHECK FAIL deep=39: every point sits on COLLISION_Landscape, 20-65 uu under its surface (nav mesh below the collision
     surface on a slope), inside a big BlockingVolume.  The old loop ignored the volume, swept again from the point without lifting, found the
@@ -592,7 +639,7 @@ def floor_check_embedded_nav_sample():
     t, z0, inside, ign = FS.sweep_down(sweep, 0, 0, zc, -12500.0, [], lambda a: a.name)
     assert t[9] is low and zc - t[4].z > 1337, "no floor under the point: still DEEP"
     assert "floor_sweep.sweep_down(" in read("floor_check.py") and "for lift in (0.0, 60.0, 150.0)" not in read("floor_check.py"), "floor_check uses the shared loop"
-CASES = [("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+CASES = [("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),

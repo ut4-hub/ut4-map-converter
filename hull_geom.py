@@ -214,3 +214,34 @@ def hull_faces(pts, eps=EPS, stats=None):
         return hull_faces_brute(pts, eps)
     count("failed")
     return []
+
+
+REDUNDANT_TOL = 32.0   # uu
+
+
+def _bbox_volume(pts):
+    lo = [min(p[k] for p in pts) for k in range(3)]; hi = [max(p[k] for p in pts) for k in range(3)]
+    return (hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2])
+
+
+def redundant_hulls(hulls, tol=None, stats=None):
+    """Indexes of the hulls of ONE volume that add nothing: every point lies within tol uu of a larger (kept) hull of the same volume.
+    hulls = list of point lists.  FR-SteakIsland BlockingVolume_6: a 480-point dome plus a 9-point sliver whose points lie on the dome's
+    surface (14 uu proud).  As one brush the pair gave the BSP overlapping polygons and the volume's body grew over the whole level
+    (a flat top at z 3758 twenty thousand uu away, bots stood inside it); each hull alone is bounded, and so is a brush of the dome only."""
+    tol = REDUNDANT_TOL if tol is None else tol
+    pts_of = [[tuple(float(c) for c in p) for p in h] for h in hulls]
+    order = sorted((i for i in range(len(hulls)) if len(set(pts_of[i])) >= 4), key=lambda i: -_bbox_volume(pts_of[i]))
+    kept, planes, drop = [], {}, []
+    for i in order:
+        pts = pts_of[i]
+        if any(all(max(n[0] * p[0] + n[1] * p[1] + n[2] * p[2] - w for n, w in planes[j]) <= tol for p in pts) for j in kept):
+            drop.append(i)
+            continue
+        fs = hull_faces(pts, stats=stats)
+        if not fs:
+            kept.append(i); planes[i] = [((0.0, 0.0, 1.0), 1e30)]      # no faces: cannot absorb anything
+            continue
+        planes[i] = [(n, max(n[0] * p[0] + n[1] * p[1] + n[2] * p[2] for p in poly)) for n, poly in fs]
+        kept.append(i)
+    return sorted(drop)

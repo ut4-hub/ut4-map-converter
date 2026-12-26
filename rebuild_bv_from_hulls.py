@@ -100,6 +100,7 @@ for a in exports:
         continue
     ag = (bs.get("Properties") or {}).get("AggGeom") or {}
     used = False
+    elems = []
     for ce in (ag.get("ConvexElems") or []):
         vs = ce.get("VertexData") or []
         pts = []
@@ -112,6 +113,12 @@ for a in exports:
                 ok = False; break
             pts.append((x, y, z))
         if not ok or len(pts) < 4:
+            continue
+        elems.append(pts)
+    redundant = set(hull_geom.redundant_hulls(elems, stats=HULL_STATS))      # within 32 uu of a larger hull of the same volume (see hull_geom)
+    HULL_STATS["redundant_dropped"] = HULL_STATS.get("redundant_dropped", 0) + len(redundant)
+    for ei, pts in enumerate(elems):
+        if ei in redundant:
             continue
         fs = hull_faces(pts)
         if fs:
