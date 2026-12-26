@@ -962,7 +962,7 @@ def p3_finding_of_a_provisional_host_goes_to_another():
     A.write_tsv(os.path.join(S, "phase3.list"), [["FR-Ash", "%064x" % 1, "pass", "t"]])
     assert Q(S, "p3-claim", "host-d-p1", "walk")[0] == 0 and Q(S, "p3-done", "host-d-p1", "FR-Ash", "walk", "76", "finding on host-d (walk)")[0] == 0
     assert Q(S, "p3-claim", "host-d-p2", "walk")[0] == 1 and Q(S, "p3-claim", "host-b-p1", "walk")[1].split("\t")[:2] == ["FR-Ash", "walk"]
-    t = open(os.path.join(HERE, "p3cmds_rl.sh")).read(); assert t.index("exit 76") < t.index("floor3/$LOGF\" < ") and "provisional/" in t
+    t = open(os.path.join(HERE, "p3cmds_rl.sh")).read(); assert t.index("exit 76") < t.index("floor3/$LOGF\" < ") and "host=$P3_HOST/" in t
 
 
 @case

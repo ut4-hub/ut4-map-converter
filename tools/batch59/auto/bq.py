@@ -1138,7 +1138,7 @@ def c_p3_done(S, args, out):
             ok = args[3] == "0"
             if args[3] == "78":                                                       # skipped: nothing to run for this map (the note says why); not a failure, not retried for this pak
                 r.update(state="skipped", runner="", beat=str(int(time.time())), note=(" ".join(args[4:]) or "skipped")[:200])
-            elif args[3] == "76":                                                     # a finding on a host whose results are provisional: another host runs the job again
+            elif args[3] == "76":                                                     # a finding on a lent client slot: another host runs the job again before it counts
                 r.update(state="queued", runner="", tries="0", note=("not-on:%s %s" % (args[0].rsplit("-", 1)[0], " ".join(args[4:])))[:200])
             elif args[3] == "74":                                                     # done, with a finding (a walk with falls, dead pawns or steps not judged): the row is finished, the note says so
                 r.update(state="done", runner=r["runner"], note=("FINDING: " + " ".join(args[4:]))[:200]); ok = False
