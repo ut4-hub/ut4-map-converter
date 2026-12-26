@@ -3921,3 +3921,41 @@ Sweep, 124 FR maps (`mapsrc-out/*/bundle/other` class dumps against `mapsrc/map.
   `RemoveTarget`. BP_Shark (ComponentHit on its mesh): cast OtherActor to UTCharacter; on success
   `GameplayStatics.ApplyDamage(char, 500.0, none, none, SharkDMG_C)` then `RemoveTarget`. It moves by VInterpTo/RInterpTo toward the target and roams
   to `GetRandomLocation`. Damage 500 on contact with the mesh, no other condition.
+
+## 5th shift, 22:45Z 2026-12-25 - 00:35Z 2026-12-26: hands-free pipeline, unfinished path graphs, first builds
+
+**The pipeline runs without an agent** (`tools/batch59/auto/`, installed as `<base>/work-mapport/auto` on node3, node2, nixtop). State on node3:
+`work-mapport/batch59/auto/` (`STATUS.md`, `build.queue`, `test.queue`, `phase3.list`, `trouble.tsv`, `events.log`, `alerts/`). After a reboot run
+`bash <base>/work-mapport/auto/start_auto.sh` on that host. Nothing in it publishes.
+- Lanes claim jobs by priority: 1 never built, 2 failed without a pak, 2.5 graph-only repairs, 2.6 passed but unpublished, 3 full, 4+ repairs, 20+ CTF (blocked by the gate).
+- `required.tsv`: a lane whose installed script lacks the named text takes no job (alert `lane-old-<host>`).
+- `pak_gate.py`: before a bot test, an unfinished graph queues its own repair (once), a player start with no floor at all goes to trouble. Accept: `claims/<Map>/acceptfloor`.
+- Two quick failures in a row stop a lane (exit 8): a badly set up host once sent 39 maps to trouble in 40 s.
+- Bake lock and client lock have an owner file (`<lock>.owner`). Never hold the bake lock from outside while a build waits for it.
+- Editor starts can be grouped per host: `echo 1 > <base>/work-mapport/batch59/MULTI_LEGS`; remove the file to go back. See "grouped starts" below.
+
+### New fault classes
+
+| Class | Cause | Fix | Guard | Affected |
+|---|---|---|---|---|
+| Unfinished path graph: bots don't use doors, jumps, pads | The editor's own automatic nav build ran first and ended the game's build request; links were then added one node per tick while the map was saved | 4d743d2: `nav_editor_build.py` waits for two passes over all nodes, never saves an unfinished graph; no background throttle, no automatic nav update | `nav_links_check.py` (reach of the pass), `pak_gate.py` | 52 of 107 paks. Basilica-v2: 5,254 -> 14,868 jump links |
+| Collision shells hung on decoration | `faithful_restore.py` matched `COLLISION_BSP_n` (at the origin) to attached source actors with relative location 0 | d0dd962: shells are never candidates, attached ones are put back | `SHELL-CHECK`, floor check | LostMemories (10 of 15 shells); sweep of all levels running |
+| Two bakes share shader temp files | All editors on a host used one `Intermediate/Shaders/tmp` | f9afcd1: `-ShaderWorkingDir` inside the container | `required.tsv` | Rooftops' bake crash |
+| Pak of a failed build gets tested | A failed bake still left a pak; a manual import queued it | af87b48: the record decides | `sync_tests.py` | Rooftops |
+| Cook killed at the step cap | 8 GB for 8,828 packages with many textures not in the cache | 76e34d6: once more with the bake cap, under the bake lock | status line | LostMemories |
+| Repair refused after a half-failed repair | The level was the failed run's leftover | cea5cd1: the handed-off level comes back first | regression case | LostMemories |
+| BSP-less map or late lights fail the QA gate | The gate knew only maps with BSP | 6c35a32 | `qa_rules.py` | Platforms, Serenity |
+| Objective attached to a parent in the wrong place | Attach chain was not applied | 6e3aa86 `blitz_objectives.py` | `OBJECTIVE-CHECK` | U-Party |
+| Streamed sublevel missing | The dumper reads only the persistent level | open | `SUBLEVEL-CHECK` | Only RuinCombat among 415 sources |
+| BSP material taken by short name | A texture of the same name was used | 1103c41: by own path, only a MaterialInterface | regression case | TheObservatory |
+
+### Facts worth keeping
+- **Graph-only repair:** `REPAIR_ONLY=nav` with `RECONVERT_MODE=repair`: 14.6 min on node3 (graph 6, checks 3, closure 2, cook 4), no bake.
+- **Bot proof (Basilica-v2, same host and settings):** old pak 1 of 4 runs with a capture, new pak 2 of 3 so far. A locked weapon room still holds bots (game fix, not the map).
+- **Dark maps:** read exposure and lights from the saved level (`_probe_expo.py` on node3), not from the convert logs: the sky leg's pin (-1.5) and light cap (400) are
+  replaced by the faithful restore later. FR-CaveAssault has the author's values: dark as authored.
+- **Grouped starts:** FR-Theatre restore and import 55 -> 19 min, 32 -> 9 editor starts, all 284 actors equal; the two remaining differences are in status files
+  (assets the first build had already made; a counter of re-applied transforms). Being proven on FR-Pits (nixtop) and FR-RuinCombat (node1, a known-bad map).
+- **node1 can't ssh to node3;** its files go through the Mac. framepick has no key on it.
+- **CTF gate:** open until a no-BSP map (Platforms) and a folder-case map (LavaGiant) are rebuilt, and the sky check has seen the last 8 stock maps. Left out of the CTF queue:
+  CTF-Bloxeh, HillVille, NovemberCE-Xaer0 (two versions each; after Utulek), CTF-Hex-V6-3 (dump runs out of memory), 49 entries without a download, 1 download error.
