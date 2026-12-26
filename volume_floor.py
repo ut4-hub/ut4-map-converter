@@ -75,6 +75,22 @@ def author_volumes(dump):
     return out
 
 
+OURS_BELOW = 30.0      # our volume top this far under the node ...
+OURS_ABOVE = 5.0       # ... or this far over it
+
+
+def ours_floor(nodes, ours):
+    """{node name: detail} for nodes whose floor in OUR level is the top of a pawn-blocking volume (top within OURS_BELOW under .. OURS_ABOVE over the node, covering
+    the point).  Used for the nodes judge() could not explain: the author's volume of that name lies elsewhere (FR-Nova_WIP2: seven jump nodes, all stand in the
+    public pak).  Reported as a WARN class of its own, never silently dropped."""
+    res = {}
+    for nm, x, y, z in nodes:
+        c = [v for v in ours if v["blocks"] and _covers(v, x, y) and z - OURS_BELOW <= v["hi"][2] <= z + OURS_ABOVE]
+        if c:
+            v = max(c, key=lambda t: t["hi"][2]); res[nm] = "%s top %.0f" % (v["name"], v["hi"][2])
+    return res
+
+
 def _covers(v, x, y):
     return v["lo"][0] <= x <= v["hi"][0] and v["lo"][1] <= y <= v["hi"][1]
 

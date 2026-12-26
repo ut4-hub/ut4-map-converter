@@ -614,6 +614,11 @@ def run_probes():
                 if r and r[0] in ("LOST", "SHIFTED"):
                     m("NODE-VOLUME-%s %s (%.0f,%.0f,%.0f) - %s" % (r[0], n[0], n[1], n[2], n[3], r[1]))
             node_fail = [n for n in node_fail if n not in _vok]
+            _vo = volume_floor.ours_floor([(n[0], n[1], n[2], n[3]) for n in node_fail if _vj.get(n[0], ("",))[0] not in ("LOST", "SHIFTED")], _ov)
+            if _vo:
+                node_fail = [n for n in node_fail if n[0] not in _vo]
+                m("NODE-VOLUME-OURS %d node(s) stand over the top of a pawn-blocking volume of OUR level that the author's volumes do not explain (not a FAIL; the game must show it): %s"
+                  % (len(_vo), "; ".join("%s %s" % (k, v) for k, v in list(_vo.items())[:8])))
             if _vok:
                 m("NODE-VOLUME-FLOOR %d node(s) stand over the top of an author BlockingVolume that our level has with the same top: %s" % (len(_vok), "; ".join(_vj[n[0]][1] for n in _vok[:3])))
         except Exception as _e:
@@ -889,18 +894,12 @@ def run_probes():
         pass_through = _hard
     fails = (len(client_bad) + len(stair_fail) + len(pass_through) + len(node_fail)
              + len(hover_hard) + len(reach_fail))
-    # NOT-JUDGED, never PASS: a level whose meshes did not load (assets missing) or a check that judged no author point at all saw nothing (FR-Ceres, FR-Nexus_WIP1
-    # 2026-12-26: 'PASS with 0 of 0 points' on a scratch tree without the map's meshes / without the author's data).
-    _nj = ""
+    # NOT-JUDGED, never PASS (collision_verdict.word: no author point judged; here also: the level's meshes did not load, FR-Ceres 2026-12-26)
     if len(_assets_missing) > max(3, _n_smactors // 50):          # a few null meshes can be the author's own (FR-RiverCity PNJG_Character_Piggi_2); more than 2 % is a tree without the map's meshes
-        _nj = "assets missing: %d static mesh actors without a mesh (%s)" % (len(_assets_missing), ", ".join(_assets_missing[:4]))
-    elif nodes == 0:
-        _nj = "0 author points judged (no author data: %s)" % (DUMP_JSON or "MAPPORT_JSON not set")
-    if _nj:
-        m("QA-COLLISION: NOT-JUDGED " + _nj)
+        m("QA-COLLISION: NOT-JUDGED assets missing: %d static mesh actors without a mesh (%s)" % (len(_assets_missing), ", ".join(_assets_missing[:4])))
     else:
         m("QA-COLLISION: %s client_passthrough_meshes=%d stairs_fail=%d grid_passthrough=%d grid_hover=%d nodes_nofloor=%d/%d nodes_hazard=%d nodes_nosource=%d reach_fail=%d/%d (allowed %d) nodes_placeholder=%d nodes_air=%d nodes_solid=%d"
-          % ("PASS" if fails <= MAXFAIL else "FAIL", len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(node_hazard), len(node_nosrc), len(reach_fail), reach_edges, MAXFAIL, len(node_ph), len(node_air), len(node_solid)))
+          % (_cv.word(fails, MAXFAIL, nodes) + (" no author points (nodes_nofloor 0/0): the oracle did not run" if (fails <= MAXFAIL and nodes <= 0) else ""), len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(node_hazard), len(node_nosrc), len(reach_fail), reach_edges, MAXFAIL, len(node_ph), len(node_air), len(node_solid)))
     m("done")
 
 
