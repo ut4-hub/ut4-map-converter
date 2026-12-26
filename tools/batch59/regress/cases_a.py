@@ -4263,3 +4263,17 @@ def engine_parent_and_freed_landscape_materials():
     assert t.index("get_path_name()") < t.index("collect_garbage()")
 
 CASES.append(("engine_parent_and_freed_landscape_materials", engine_parent_and_freed_landscape_materials))
+
+
+def surface_clip_keeps_the_authors_water_kingscoast01():
+    """FR-Kingscoast01: a pool is only clipped to its surface mesh when 90 percent of the author's zone stays (box_overlap_share), measured on the final box (offset, inset and top included)"""
+    import volume_box_check as V
+    f = V.box_overlap_share
+    assert f((0, 0, 0), (2000, 2000, 200), (0, 0, 0), (2000, 2000, 200)) == 1.0
+    assert abs(f((0, 0, 0), (2000, 2000, 200), (500, 0, 0), (2000, 2000, 200)) - 0.75) < 1e-9          # the surface mesh sits off-centre
+    assert f((0, 0, 0), (2000, 2000, 200), (0, 0, 0), (1480, 1480, 200)) < 0.90 and f((0, 0, 0), (2000, 2000, 200), (0, 0, 0), (1960, 1960, 200)) > 0.90
+    assert f((0, 0, 0), (100, 100, 100), (900, 0, 0), (100, 100, 100)) == 0.0
+    r = read("reconstruct_volumes.py"); i = r.index("def extend_to_surface("); b = r[i:r.index("# --- collect volume AABBs", i)]
+    assert "box_overlap_share" in b and b.index("box_overlap_share") > b.index("EDGE_INSET)") and "return nc, ns, stopz" in b
+
+CASES.append(("surface_clip_keeps_the_authors_water_kingscoast01", surface_clip_keeps_the_authors_water_kingscoast01))

@@ -92,6 +92,16 @@ def surface_clip_share(size, sex, sey):
     a = size[0] * size[1]
     return 1.0 if a <= 0 else min(1.0, (2.0 * min(sex, size[0] / 2.0)) * (2.0 * min(sey, size[1] / 2.0)) / a)
 
+def box_overlap_share(ca, sa, cb, sb):
+    """share of box a (centre, full size; axis-aligned) that lies inside box b.  FR-Kingscoast01 2026-12-26: six pools passed surface_clip_share (55 to 87 percent) and lost up to
+    45 percent of the author's water to the clip, the inset and the surface mesh's own centre; a pawn there falls onto the sea floor instead of swimming."""
+    v = 1.0
+    for k in range(3):
+        if sa[k] <= 0: continue
+        lo, hi = max(ca[k] - sa[k] / 2.0, cb[k] - sb[k] / 2.0), min(ca[k] + sa[k] / 2.0, cb[k] + sb[k] / 2.0)
+        v *= max(0.0, hi - lo) / sa[k]
+    return v
+
 def surface_clip_ok(size, sex, sey, need=MIN_SURFACE_SHARE):
     """clip to the surface only where the surface is (about) the pool: the matched mesh covers at least `need` of the volume's footprint, else the author's box stays"""
     return surface_clip_share(size, sex, sey) >= need

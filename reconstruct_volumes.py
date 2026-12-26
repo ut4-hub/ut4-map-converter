@@ -268,7 +268,15 @@ def extend_to_surface(center, size):
     hx = max(50.0, hx - EDGE_INSET)       # inset off the rim (walkway capsules out)
     hy = max(50.0, hy - EDGE_INSET)
     ncz = (top + floor) / 2.0
-    return unreal.Vector(sx, sy, ncz), (2.0 * hx, 2.0 * hy, top - floor), stopz
+    nc, ns = unreal.Vector(sx, sy, ncz), (2.0 * hx, 2.0 * hy, top - floor)
+    try:                 # the coverage check wants 90 percent of the author's zone: a clip that leaves less takes water away where the author's players swim
+        _ov = _vbc0.box_overlap_share((center.x, center.y, center.z), size, (nc.x, nc.y, nc.z), ns)
+        if _ov < 0.90:
+            m("  clip to the surface would leave %.0f percent of the author's zone: the author's box stays" % (100 * _ov))
+            return center, size, None
+    except NameError:
+        pass
+    return nc, ns, stopz
 
 # --- collect volume AABBs by class ---
 vols = {"UTWaterVolume": [], "UTPainVolume": [], "KillZVolume": []}
