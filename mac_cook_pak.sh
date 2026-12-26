@@ -22,6 +22,18 @@ fv=$(bash "$HERE/handoff_fresh.sh" "$HAND" "${LINUX_LEVEL_SHA:--}" "${LINUX_PAK_
 pgrep -f "UnrealTournamentEditor.*-run=Cook" >/dev/null && { say "FATAL: a cook is already running on this Mac; wait"; exit 3; }
 free_gb=$(df -g "$S" 2>/dev/null | tail -1 | awk '{print $4}'); [ "${free_gb:-0}" -ge 12 ] || { say "FATAL: only ${free_gb:-?} GB free on $S"; exit 3; }
 [ -d "$DDC/Buckets" ] || [ -d "$DDC/Content" ] || say "WARN: shared DDC not mounted at $DDC (cook will be cold)"
+# collision records (UT4_DDC_COLLISION=private, default; =shared = the old way).  No bind mounts here: the cook gets a job-own shared-store folder that links every top-level entry and every bucket
+# of the share EXCEPT the two collision buckets (LegacyChaosGeometryData, LegacyNavCollision), which are empty folders of the job; the graph has no Zen layer (ZenLocal and ZenShared keep records
+# fetched from the share).  Shaders, textures and mesh data still come from the share (and new ones go to it, as before); the two buckets are rebuilt by this cook and removed with the folder.
+DDC_GRAPH="(ProjectPak,EnginePak,ZenLocal,ZenShared,Shared,Cloud)"; DDC_USE="$DDC"; DDC_PRIV=""
+if [ "${UT4_DDC_COLLISION:-private}" = private ] && [ -d "$DDC/Buckets" ]; then
+  DDC_PRIV="$S/ddc-private-$MAP"; rm -rf "$DDC_PRIV"; mkdir -p "$DDC_PRIV/Buckets" || { say "FATAL: cannot make $DDC_PRIV"; exit 6; }
+  for e in "$DDC"/* "$DDC"/.ut4-ddc; do [ -e "$e" ] || continue; b=$(basename "$e"); [ "$b" = Buckets ] || ln -s "$e" "$DDC_PRIV/$b"; done
+  for e in "$DDC"/Buckets/*; do b=$(basename "$e"); case "$b" in LegacyChaosGeometryData|LegacyNavCollision) ;; *) ln -s "$e" "$DDC_PRIV/Buckets/$b";; esac; done
+  mkdir -p "$DDC_PRIV/Buckets/LegacyChaosGeometryData" "$DDC_PRIV/Buckets/LegacyNavCollision"
+  for b in LegacyChaosGeometryData LegacyNavCollision; do [ -z "$(ls -A "$DDC_PRIV/Buckets/$b")" ] && [ ! -L "$DDC_PRIV/Buckets/$b" ] || { say "FATAL: DDC-COLLISION $b is not an empty folder of the job"; rm -rf "$DDC_PRIV"; exit 6; }; done
+  DDC_GRAPH="(ProjectPak,EnginePak,Shared)"; DDC_USE="$DDC_PRIV"; say "DDC-COLLISION private $DDC_PRIV"
+else say "DDC-COLLISION shared $DDC"; fi
 # scratch project view
 PROJ="$S/proj"; rm -rf "$PROJ"; mkdir -p "$PROJ/Content"
 cp "$P/UnrealTournament.uproject" "$PROJ/"
@@ -51,9 +63,10 @@ COOK_MAP_ARG="-Map=/Game/RecoveredMaps/$MAP"
 case "$MAP" in *+*) echo "/Game/RecoveredMaps/$MAP" > "$S/${MAP}_cookmap.lst"; COOK_MAP_ARG="-PackageListFile=$S/${MAP}_cookmap.lst";; esac
 "$P/Binaries/Mac/UnrealTournamentEditor" "$PROJ/UnrealTournament.uproject" -run=Cook "$COOK_MAP_ARG" -TargetPlatform=Mac \
   -unversioned -noiostore -OutputDir="$COOK" -IgnoreCookErrors -unattended -stdout -NoLogTimes -nocrashreports \
-  "-ini:Engine:[CookSettings]:CookProcessCount=1" "-DDC=(ProjectPak,EnginePak,ZenLocal,ZenShared,Shared,Cloud)" -SharedDataCachePath="$DDC" \
+  "-ini:Engine:[CookSettings]:CookProcessCount=1" "-DDC=$DDC_GRAPH" -SharedDataCachePath="$DDC_USE" \
   > "$S/${MAP}_cook_mac.log" 2>&1
 rc=$?
+[ -z "$DDC_PRIV" ] || rm -rf "$DDC_PRIV"      # links and the two job folders only; the share itself is not touched
 CU="$COOK/UnrealTournament/Content/RecoveredMaps/$MAP.umap"
 if [ -s "$CU" ] && grep -q "Cook by the book total time" "$S/${MAP}_cook_mac.log"; then
   say "COOK Mac OK rc=$rc secs=$(( $(date +%s)-t0 )) builtdata=$(ls "${CU%.umap}_BuiltData".* 2>/dev/null | wc -l | tr -d ' ') files"

@@ -68,6 +68,10 @@ out=$(INSTALL_CHECKDIRS="$T/chk" bash "$H/install_legs.sh" host-a "$C4" ready_re
 grep -q 'twin:' "$T/work/install.log"; ok $? "twin: the replacement is logged in install.log"
 S=$(INSTALL_CHECKDIRS="$T/chk" bash "$H/install_legs.sh" host-a --status 2>&1)
 echo "$S" | grep -q 'TWIN'; [ $? != 0 ]; ok $? "twin: --status no longer lists a twin, and the kept .old copies are not read as scripts"
+# an editor leg in gates/ may import a module that lies beside it (staged with it, or live in gates/)
+mkdir -p "$T/L/gates"; printf 'import unreal\nimport gh_x as gh\n' > "$T/L/gates/ge.py"; echo 'y=1' > "$T/L/gates/gh_x.py"; git -C "$T/L" add gates; git -C "$T/L" commit -qm c5; git -C "$T/L" push -q origin fidelity-v4 2>/dev/null; C5=$(git -C "$T/L" rev-parse HEAD)
+out=$(bash "$H/install_legs.sh" host-a "$C5" gates/ge.py 2>&1); [ $? = 6 ] && echo "$out" | grep -q 'imports gh_x'; ok $? "gates: a neighbour that is nowhere is still refused"
+out=$(bash "$H/install_legs.sh" host-a "$C5" gates/ge.py gates/gh_x.py 2>&1) && [ -f "$T/work/gates/gh_x.py" ]; ok $? "gates: a neighbour staged with it is found"
 # a clone-run file the clone lacks, and a check folder that does not exist
 mv "$T/hostclone/c/batch59_worker.sh" "$T/bw.keep"; S=$(bash "$H/install_legs.sh" host-a --status 2>&1); mv "$T/bw.keep" "$T/hostclone/c/batch59_worker.sh"
 echo "$S" | grep -q '^MISSING clone/batch59_worker.sh'; ok $? "missing: a clone-run file the clone lacks is reported"

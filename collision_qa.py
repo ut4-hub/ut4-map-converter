@@ -35,6 +35,7 @@ for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK',
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 
+import collision_verdict as _cv
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
 SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/collision_qa.txt")
 BASEPAK_LIST = os.environ.get("MAPPORT_BASEPAK_LIST", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/basepak-mac.list")
@@ -52,6 +53,41 @@ world = ue.load_map(PKG)
 eas = ue.actors()
 actors = eas.get_all_level_actors()
 m("loaded %s actors=%d" % (PKG, len(actors)))
+try:
+    import collision_fingerprint as _cf
+    m("QA-FP %s" % _cf.fingerprint(_cf.collect(unreal, actors)))
+except Exception as _ex:
+    m("QA-FP none (%r)" % (_ex,))
+_n_smactors = 0
+_assets_missing = []                  # static mesh actors whose mesh did not load: the sweeps see nothing there, floor disappears without a word
+for _a in actors:
+    try:
+        if isinstance(_a, unreal.StaticMeshActor):
+            _n_smactors += 1
+            if _a.static_mesh_component.static_mesh is None:
+                _assets_missing.append(_a.get_actor_label())
+    except Exception:
+        pass
+if _assets_missing:
+    m("ASSETS-MISSING %d static mesh actors have no mesh: %s" % (len(_assets_missing), ", ".join(_assets_missing[:10])))
+# The checked level's identity (the same value as level_sha.sh / the gates' level_sha256: sha256 over "<sha256 umap>\n<sha256 BuiltData>\n"): a result
+# that does not name the level it saw, or names another one, is NOT-JUDGED for the gates (gates/blitz_gates.py, FR-Process / FR-RiverCity 2026-12-26).
+try:
+    import hashlib as _hl
+    _cd = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())
+    _lp = PKG.split("/", 2)[-1] if PKG.startswith("/Game/") else PKG
+    _u = os.path.join(_cd, _lp + ".umap"); _b = os.path.join(_cd, _lp + "_BuiltData.uasset")
+    def _sha(p):
+        h = _hl.sha256()
+        with open(p, "rb") as f:
+            for blk in iter(lambda: f.read(1 << 20), b""): h.update(blk)
+        return h.hexdigest()
+    if os.path.exists(_u) and os.path.exists(_b):
+        m("QA-LEVEL level_sha256=%s" % _hl.sha256(("%s\n%s\n" % (_sha(_u), _sha(_b))).encode()).hexdigest())
+    else:
+        m("QA-LEVEL none (level files not found under %s)" % _cd)
+except Exception as _e:
+    m("QA-LEVEL none (%s)" % _e)
 
 # --- LIFT travel columns ----------------------------------------------------
 # A node on a lift's TOP delivery point reads "no floor" when the lift is parked
@@ -478,6 +514,32 @@ def run_probes():
                     m("NODE-SKIP (%.0f,%.0f,%.0f) - on a lift travel column (lift is the floor)" % (x, y, z))
                     continue
                 node_fail.append((nm, x, y, z))
+        # The top face of an author BlockingVolume is a floor (FR-FFwip7: 4 nodes over BlockingVolume8_16, top z 4795): OK when our level has a
+        # pawn-blocking volume with the same top (25 uu) over the point; no volume of ours, or a shifted top, stays a FAIL (volume_floor.py).
+        try:
+            import volume_floor
+            _av = volume_floor.author_volumes(dump)
+            _ov = []
+            for _a in actors:
+                try:
+                    if not isinstance(_a, unreal.BlockingVolume): continue
+                    _o, _e = _a.get_actor_bounds(False)
+                    _c = _a.get_component_by_class(unreal.BrushComponent)
+                    _bl = _c is None or _c.get_collision_enabled() != unreal.CollisionEnabled.NO_COLLISION
+                    _ov.append({"name": _a.get_actor_label(), "lo": (_o.x - _e.x, _o.y - _e.y, _o.z - _e.z), "hi": (_o.x + _e.x, _o.y + _e.y, _o.z + _e.z), "blocks": _bl})
+                except Exception:
+                    pass
+            _vj = volume_floor.judge(node_fail, _av, _ov)
+            _vok = [n for n in node_fail if _vj.get(n[0], ("",))[0] == "OK"]
+            for n in node_fail:
+                r = _vj.get(n[0])
+                if r and r[0] in ("LOST", "SHIFTED"):
+                    m("NODE-VOLUME-%s %s (%.0f,%.0f,%.0f) - %s" % (r[0], n[0], n[1], n[2], n[3], r[1]))
+            node_fail = [n for n in node_fail if n not in _vok]
+            if _vok:
+                m("NODE-VOLUME-FLOOR %d node(s) stand over the top of an author BlockingVolume that our level has with the same top: %s" % (len(_vok), "; ".join(_vj[n[0]][1] for n in _vok[:3])))
+        except Exception as _e:
+            m("NODE-VOLUME skipped: %s" % _e)
         # A node inside an author hazard (death fan, kill/pain volume) or with no floor in the SOURCE either is not a missing floor of
         # the conversion: counted apart, not failed (source_floor.py; FR-MiddlePoint 40 of 40).  Any error keeps the old behaviour.
         try:
@@ -749,8 +811,18 @@ def run_probes():
         pass_through = _hard
     fails = (len(client_bad) + len(stair_fail) + len(pass_through) + len(node_fail)
              + len(hover_hard) + len(reach_fail))
-    m("QA-COLLISION: %s client_passthrough_meshes=%d stairs_fail=%d grid_passthrough=%d grid_hover=%d nodes_nofloor=%d/%d nodes_hazard=%d nodes_nosource=%d reach_fail=%d/%d (allowed %d) nodes_placeholder=%d nodes_air=%d nodes_solid=%d"
-      % ("PASS" if fails <= MAXFAIL else "FAIL", len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(node_hazard), len(node_nosrc), len(reach_fail), reach_edges, MAXFAIL, len(node_ph), len(node_air), len(node_solid)))
+    # NOT-JUDGED, never PASS: a level whose meshes did not load (assets missing) or a check that judged no author point at all saw nothing (FR-Ceres, FR-Nexus_WIP1
+    # 2026-12-26: 'PASS with 0 of 0 points' on a scratch tree without the map's meshes / without the author's data).
+    _nj = ""
+    if len(_assets_missing) > max(3, _n_smactors // 50):          # a few null meshes can be the author's own (FR-RiverCity PNJG_Character_Piggi_2); more than 2 % is a tree without the map's meshes
+        _nj = "assets missing: %d static mesh actors without a mesh (%s)" % (len(_assets_missing), ", ".join(_assets_missing[:4]))
+    elif nodes == 0:
+        _nj = "0 author points judged (no author data: %s)" % (DUMP_JSON or "MAPPORT_JSON not set")
+    if _nj:
+        m("QA-COLLISION: NOT-JUDGED " + _nj)
+    else:
+        m("QA-COLLISION: %s client_passthrough_meshes=%d stairs_fail=%d grid_passthrough=%d grid_hover=%d nodes_nofloor=%d/%d nodes_hazard=%d nodes_nosource=%d reach_fail=%d/%d (allowed %d) nodes_placeholder=%d nodes_air=%d nodes_solid=%d"
+          % ("PASS" if fails <= MAXFAIL else "FAIL", len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(node_hazard), len(node_nosrc), len(reach_fail), reach_edges, MAXFAIL, len(node_ph), len(node_air), len(node_solid)))
     m("done")
 
 

@@ -109,6 +109,16 @@ for _plat, _e in rec["paks"].items():
     if _c is None and _pp.get("sha256") == _e["sha256"] and _pp.get("cook") == "OK" and _pp.get("pak") == "OK": _c, _k = "OK", "OK"
     if _c: _e["cook"] = _c
     if _k: _e["pak"] = _k
+    # a record without the client base list of this pak (2026-12-26 FudgeFactory: the sidecar was gone after a killed repair, the status file back; the publisher refuses a pak without it):
+    # taken from the previous record of the SAME checksum, else from the pak's own <pak>.status, and only when that status names this very pak (its md5=...); a value that is there is never replaced
+    if not _e.get("base_sha256"):
+        if _pp.get("sha256") == _e["sha256"] and _pp.get("base_sha256"): _e["base_sha256"] = _pp["base_sha256"]
+        else:
+            try:
+                _t = open(_e["path"] + ".status", errors="replace").read(); _md5 = hashlib.md5(open(_e["path"], "rb").read()).hexdigest()
+                _bl = re.findall(r"PAK %s base=\S+ files=\d+ base_sha256=([0-9a-f]{64})" % _mm, _t); _mm5 = re.findall(r"PAK %s OK .*md5=([0-9a-f]{32})" % _mm, _t)
+                if _bl and _mm5 and _mm5[-1] == _md5: _e["base_sha256"] = _bl[-1]
+            except OSError: pass
 vp = os.path.join(D, "viewpoints.json")
 if os.path.exists(vp): rec["viewpoints"] = vp
 # the stand-in share of the BSP as a note (never a hold): the release tool prints it and wants the sentence in the release text from 5 percent

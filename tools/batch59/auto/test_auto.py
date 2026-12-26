@@ -214,9 +214,10 @@ def author_route_is_a_note_with_a_row_per_source():
     pak_gate_.author_route_note(S, "FR-Q"); assert len(open(os.path.join(S, "author_route.tsv")).read().splitlines()) == 3      # the source changed: a new row
     assert pak_gate_.node_ratio(80, 100) == (0.8, "") and pak_gate_.node_ratio(0, 100) == (None, "") and pak_gate_.node_ratio(5, None) == (None, "")
     r7, t7 = pak_gate_.node_ratio(70, 100); assert abs(r7 - 0.7) < 1e-9 and t7 == "NODE-RATIO 0.70 ours=70 author=100", t7
-    assert pak_gate_.node_ratio(54, 100)[1].endswith("look for ground without navmesh")
+    assert pak_gate_.node_ratio(58, 100)[1].endswith("look for ground without navmesh") and pak_gate_.node_ratio(49, 100)[1].startswith("NODE-RATIO FAIL 0.49") and pak_gate_.node_ratio(54, 100)[1].startswith("NODE-RATIO 0.54")
+    assert [pak_gate_.node_ratio_verdict(*x) for x in ((49, 1290), (274, 506), (240, 506), (499, 506), (0, 5), (5, None))] == ["FAIL", "OK", "FAIL", "OK", "NA", "NA"]      # Garden, LavaGiant shared cache, LavaGiant private buckets
     assert pak_gate_.nodes_of("NAV-LINKS-CHECK OK doors=0 team_links=0 pads=0 pad_links=0 lifts=0 lift_links=0 nodes=271") == 271 and pak_gate_.nodes_of("NAV-LINKS-CHECK OK (present=1)") is None
-    n3, rn3 = pak_gate_.author_route_note(S, "FR-Q", 1); assert rn3.startswith("NODE-RATIO 0.50") or rn3.startswith("NODE-RATIO"), rn3    # the graph here has 2 path nodes: 1/2 = 0.5
+    n3, rn3 = pak_gate_.author_route_note(S, "FR-Q", 1); assert rn3.startswith("NODE-RATIO 0.50"), rn3    # the graph here has 2 path nodes: 1/2 = 0.5
     last = open(os.path.join(S, "author_route.tsv")).read().splitlines()[-1].split("\t"); assert last[8:] == ["1", "2", "0.50"], last
     pak_gate_.author_route_note(S, "FR-Q", 1); assert len(open(os.path.join(S, "author_route.tsv")).read().splitlines()) == 4        # same source, same count: no new row
     os.environ["AUTO_NAVCHECK"] = os.path.join(d, "none.py")
@@ -581,17 +582,17 @@ def own_step_cap_counts_in_the_claim():
 
 @case
 def claim_types_filter_takes_repairs_of_any_home():
-    # a lent host (no content tree of its own) works a "--types repair" lane: only repairs, whatever their home host; without --types a repair stays on its home host
-    S = S_(); Q(S, "add", "3", "full", "FR-Full", "host-a", "14", "t"); Q(S, "add", "5", "repair", "FR-Rep-A", "host-b", "10", "t"); Q(S, "add", "4", "repair", "FR-Rep-B", "host-a", "10", "t")
-    assert Q(S, "claim", "l0", "host-c", "50", "--types", "repair")[1].startswith("FR-Rep-B")                 # the repair of the best priority, no matter whose home it is
-    assert Q(S, "claim", "l1", "host-c", "50", "--types", "repair")[1].startswith("FR-Rep-A")
-    assert Q(S, "claim", "l2", "host-c", "50", "--types", "repair")[0] == 1                                    # the full build stays: this lane never takes it
+    # (2026-12-26: only for a push lane and a row with REPAIR_ALLOW=push; see repair_is_claimed_only_by_its_home_host...) a lent host (no content tree of its own) works a "--types repair" lane: only repairs, whatever their home host; without --types a repair stays on its home host
+    S = S_(); Q(S, "add", "3", "full", "FR-Full", "host-a", "14", "t"); Q(S, "add", "5", "repair", "FR-Rep-A", "host-b", "10", "t", "--env", "REPAIR_ALLOW=push"); Q(S, "add", "4", "repair", "FR-Rep-B", "host-a", "10", "t", "--env", "REPAIR_ALLOW=push")
+    assert Q(S, "claim", "l0", "host-c", "50", "--types", "repair", "--push")[1].startswith("FR-Rep-B")                 # the repair of the best priority, no matter whose home it is
+    assert Q(S, "claim", "l1", "host-c", "50", "--types", "repair", "--push")[1].startswith("FR-Rep-A")
+    assert Q(S, "claim", "l2", "host-c", "50", "--types", "repair", "--push")[0] == 1                                    # the full build stays: this lane never takes it
     assert [r["state"] for r in rows(S) if r["map"] == "FR-Full"] == ["queued"]
     S = S_(); Q(S, "add", "5", "repair", "FR-Rep-A", "host-b", "10", "t"); assert Q(S, "claim", "l0", "host-c", "50")[0] == 1                       # no --types: not its home, not taken
     assert Q(S, "claim", "l0", "host-b", "50")[1].startswith("FR-Rep-A")                                                                         # ... its home takes it
     S = S_(); Q(S, "add", "3", "full", "FR-Full", "host-a", "14", "t"); assert Q(S, "claim", "l0", "host-c", "50", "--types", "bogus")[0] == 2
     S = S_(); Q(S, "add", "5", "repair", "FR-Rep-A", "host-b", "10", "t"); Q(S, "not-on", "FR-Rep-A", "host-c", "needs a bake")
-    assert Q(S, "claim", "l0", "host-c", "50", "--types", "repair")[0] == 1                                    # a not-on note still holds
+    assert Q(S, "claim", "l0", "host-c", "50", "--types", "repair", "--push")[0] == 1                                    # a not-on note still holds
 
 @case
 def repair_without_home_and_no_lane_warning():
@@ -1321,6 +1322,11 @@ def matfree_claim_takes_only_maps_without_new_materials():
         for m in ("FR-Need", "FR-Free", "FR-Unknown", "FR-Computed"): assert Q(S, "add", "1", "full", m, "host-a", "10", "t")[0] == 0
         put(os.path.join(S, "matfix.tsv"), "FR-Need\t4\t2026-12-26\nFR-Free\t0\t2026-12-26\n")
         os.makedirs(os.path.join(base, "mapsrc-out", "FR-Computed", "mapsrc", "materials"))             # a source with no material at all: nothing to write
+        import gzip, tarfile, io                                                                          # ... and no BSP surface on a missing material (an empty level model)
+        d = os.path.join(base, "mapsrc-out", "FR-Computed"); put(os.path.join(d, "mapsrc", "bundle.json"), json.dumps({"file": "b.tar.gz"})); raw = gzip.compress(b'{"objects": []}')
+        with tarfile.open(os.path.join(d, "b.tar.gz"), "w:gz") as t:
+            ti = tarfile.TarInfo("level/bsp.json.gz"); ti.size = len(raw); t.addfile(ti, io.BytesIO(raw))
+        put(os.path.join(base, "tree.txt"), ""); os.environ["MATFIX_TREELIST"] = os.path.join(base, "tree.txt")
         mem = ["60", "--ram", "60", "--step", "7", "--bake", "12", "--mat-free"]
         rc, o = Q(S, "claim", "l1", "host-c", *mem); assert rc == 0 and o.startswith("FR-Free"), o      # the known map without new materials
         rc, o = Q(S, "claim", "l2", "host-c", *mem); assert rc == 0 and o.startswith("FR-Computed"), o  # nothing known is left: the unchecked one is computed first (0)
@@ -1328,7 +1334,37 @@ def matfree_claim_takes_only_maps_without_new_materials():
         assert Q(S, "claim", "l4", "host-a", "60", "--ram", "60", "--step", "7", "--bake", "12")[0] == 0   # another host takes them
         import matfix_table; assert matfix_table.known(S)["FR-Computed"] == 0
     finally:
-        os.environ.pop("MATFIX_BASE", None); os.environ.pop("MATFIX_CONTENT", None)
+        os.environ.pop("MATFIX_BASE", None); os.environ.pop("MATFIX_CONTENT", None); os.environ.pop("MATFIX_TREELIST", None)
+
+@case
+def matfree_count_includes_bsp_surfaces_on_materials_the_tree_lacks():
+    """2026-12-26 CTF-Beatitude-UT99_metal-4 on the lent laptop: no stand-in material to repair, but 100 percent of its BSP surfaces named materials the tree does not have (BSP-MATERIAL-CHECK 11719 of
+    11719).  The count of a map is the stand-ins to repair PLUS 1 when more than 2 percent of its surfaces name a material that neither the tree nor the base pak has; such a map is not for the laptop (--mat-free)"""
+    import tempfile, gzip, tarfile, io
+    S = tempfile.mkdtemp(); base = tempfile.mkdtemp(); cr = os.path.join(base, "Content"); os.makedirs(cr)
+    os.environ["MATFIX_BASE"] = base; os.environ["MATFIX_CONTENT"] = cr; tl = os.path.join(base, "tree.txt"); os.environ["MATFIX_TREELIST"] = tl
+    put(tl, "/Game/Stock/M_Stone\n"); os.makedirs(os.path.join(base, "work-mapport")); put(os.path.join(base, "work-mapport", "basepak-mac.list"), "UnrealTournament/Content/Stock/M_Base.uasset\n")
+    try:
+        def mk(m, mats):
+            d = os.path.join(base, "mapsrc-out", m); os.makedirs(os.path.join(d, "mapsrc", "materials"))
+            put(os.path.join(d, "mapsrc", "bundle.json"), json.dumps({"file": m + ".tar.gz"}))
+            surfs = [{"Material": {"$asset": a + "." + a.rsplit("/", 1)[1]}} for a in mats]
+            nodes = [{"NumVertices": 4, "iSurf": k % len(surfs)} for k in range(100)]
+            raw = gzip.compress(json.dumps({"objects": [{"class": "/Script/Engine.Model", "data": {"Surfs": surfs, "Nodes": nodes}}]}).encode())
+            with tarfile.open(os.path.join(d, m + ".tar.gz"), "w:gz") as t:
+                ti = tarfile.TarInfo("level/bsp.json.gz"); ti.size = len(raw); t.addfile(ti, io.BytesIO(raw))
+        mk("CTF-Beat", ["/Game/Maps/WIP/CTF-Beat/Ancient_Mat", "/Game/Maps/WIP/CTF-Beat/Wall_Mat"])           # both surfaces on author materials nobody has
+        mk("CTF-Fine", ["/Game/Stock/M_Stone", "/Game/Stock/M_Base"])                                          # one in the tree, one in the base pak
+        import matfix_table
+        assert abs(matfix_table.bsp_share(S, "CTF-Beat") - 100.0) < 0.01 and matfix_table.bsp_share(S, "CTF-Fine") == 0.0
+        assert matfix_table.count(S, "CTF-Beat") == 1 and matfix_table.count(S, "CTF-Fine") == 0
+        for m in ("CTF-Beat", "CTF-Fine"): assert Q(S, "add", "1", "first", m, "host-a", "10", "t")[0] == 0
+        mem = ["60", "--ram", "60", "--step", "7", "--bake", "12", "--mat-free"]
+        rc, o = Q(S, "claim", "l1", "host-c", *mem); assert rc == 0 and o.startswith("CTF-Fine"), o
+        assert Q(S, "claim", "l2", "host-c", *mem)[0] == 1                                                    # CTF-Beat stays for the hosts that can write materials
+        os.environ.pop("MATFIX_TREELIST"); assert matfix_table.count(S, "CTF-Fine") is None                     # no tree list: cannot be told, not for this host
+    finally:
+        for k in ("MATFIX_BASE", "MATFIX_CONTENT", "MATFIX_TREELIST"): os.environ.pop(k, None)
 
 @case
 def catalog_columns_add_up_to_the_catalog():
@@ -1357,6 +1393,23 @@ def catalog_columns_add_up_to_the_catalog():
     md = open(os.path.join(S, "LEFTOUT.md")).read()
     assert "| DM-Gone | Deathmatch | no download |" in md and "| AS-E | Assault | game mode content missing (/Game/Assault/UTASGameMode) |" in md and "| DM-F | Deathmatch | blocked: note |" in md, md
     assert "| Assault | /Game/Assault/UTASGameMode | 1 |" in md, md
+
+@case
+def repair_is_claimed_only_by_its_home_host_unless_a_push_lane_and_the_row_allows():
+    """2026-12-26: a repair with home X is claimed only by lanes of host X.  A push lane (claim --push, --types repair) takes another home's repair only when the row's env carries REPAIR_ALLOW=push;
+    full and first builds are not bound to a host; a repair row of the lane's own host is taken as before"""
+    import tempfile
+    S = tempfile.mkdtemp()
+    assert Q(S, "add", "1", "repair", "FR-Home-A", "host-a", "10", "t", "--env", "REPAIR_ONLY=nav")[0] == 0
+    assert Q(S, "add", "2", "repair", "FR-Allow", "host-a", "10", "t", "--env", "REPAIR_ONLY=nav;REPAIR_ALLOW=push")[0] == 0
+    assert Q(S, "add", "3", "full", "FR-Any", "host-a", "10", "t")[0] == 0
+    mem = ["60", "--ram", "60", "--step", "7", "--bake", "12"]
+    rc, o = Q(S, "claim", "l1", "host-b", *mem); assert rc == 0 and o.startswith("FR-Any"), o                       # a full build of another home: as before
+    assert Q(S, "claim", "l2", "host-b", *mem)[0] == 1                                                               # both repairs belong to host-a
+    assert Q(S, "claim", "l3", "host-b", *mem, "--types", "repair")[0] == 1                                          # types alone no longer opens another home
+    rc, o = Q(S, "claim", "l4", "host-b", *mem, "--types", "repair", "--push"); assert rc == 0 and o.startswith("FR-Allow"), o   # push lane + REPAIR_ALLOW=push
+    assert Q(S, "claim", "l5", "host-b", *mem, "--types", "repair", "--push")[0] == 1                                # FR-Home-A has no REPAIR_ALLOW=push
+    rc, o = Q(S, "claim", "l6", "host-a", *mem); assert rc == 0 and o.startswith("FR-Home-A"), o                     # its own host takes it
 
 def main():
     bad = 0
