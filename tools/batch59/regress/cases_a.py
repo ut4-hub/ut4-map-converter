@@ -931,6 +931,14 @@ def cube_dds_faces():
                 assert struct.unpack("<I", d[84:88])[0] == 113, "legacy A16B16G16R16F"
             assert d[off:] == raw, "face data unchanged"
             for i in range(6): assert d[off + i * 128] == i + 1, "face %d in place" % i
+        # the Nova skies: PF_DXT1 2048x2048x6 = 6 x 2097152 bytes of blocks
+        meta = {"name": "t", "format": "PF_DXT1", "sizeX": 2048, "faceSizeY": 2048, "slices": 6, "rawBytes": 6 * 2097152}
+        raw = b"".join(bytes([i + 1]) * 2097152 for i in range(6)); open(T + "/t.raw", "wb").write(raw)
+        for variant in ("dx10", "legacy"):
+            cube_dds.write_dds(T + "/t.raw", meta, T + "/t.dds", variant)
+            d = open(T + "/t.dds", "rb").read(); off = 128 + (20 if variant == "dx10" else 0)
+            assert d[off:] == raw and (variant == "dx10" or d[84:88] == b"DXT1"), variant
+            assert struct.unpack("<I", d[20:24])[0] == 2097152 and struct.unpack("<I", d[8:12])[0] & 0x80000, "linear size of a face"
     finally: shutil.rmtree(T)
 
 def cube_master_kind():
