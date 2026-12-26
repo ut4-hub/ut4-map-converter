@@ -196,6 +196,13 @@ def job_caps(r, step, bake):
     return step, bake
 
 
+def really_free(rows, host, step, bake, ram, reserve, free, over=1.35):
+    """The caps are ceilings the jobs hardly reach (host-a 2026-12-26: four jobs with 50 GB of caps used 8 of 61 GB and two lanes stood still).  A job may also start
+    when the memory that IS free holds it, one whole bake and the reserve; the sum of the caps stays under 1.35 x RAM.  Every container keeps its own cap."""
+    ok, steps, bk = budget_ok(rows, host, step, bake, ram, reserve)
+    return free >= step + bk + reserve and steps + bk <= over * ram
+
+
 def budget_ok(rows, host, cand_step, cand_bake, ram, reserve, default_step=10.0, default_bake=16.0):
     """sum of the non-bake caps of the jobs running on the host (with the new one) + ONE bake cap (the largest) must fit RAM minus the reserve"""
     steps, bakes = [cand_step], [cand_bake]
@@ -226,7 +233,7 @@ def c_claim(S, args, out):
         if not ram:                                    # the old rule: the job's minimum memory against the free memory
             return num(r["mingb"], 0) <= free
         st, bk = job_caps(r, lstep, lbake)
-        return st <= free and budget_ok(rows, host, st, bk, ram, reserve)[0]
+        return st <= free and (budget_ok(rows, host, st, bk, ram, reserve)[0] or really_free(rows, host, st, bk, ram, reserve, free))
     fits = [r for r in cand if fits_row(r)]
     if not fits:
         return 4
