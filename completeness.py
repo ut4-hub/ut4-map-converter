@@ -22,7 +22,10 @@ def loadj(*paths):
             continue
     return {}
 
-acc = loadj(os.path.join(REC, "%s-accounting.json" % MAP), os.path.join(W, "%s-accounting.json" % MAP))
+def newest_first(*paths):
+    return sorted([x for x in paths if os.path.exists(x)], key=os.path.getmtime, reverse=True) + [x for x in paths if not os.path.exists(x)]
+# the NEWER of the two accounting files (bundle copy / work dir) is the census of this build
+acc = loadj(*newest_first(os.path.join(REC, "%s-accounting.json" % MAP), os.path.join(W, "%s-accounting.json" % MAP)))
 sa  = loadj(os.path.join(REC, "%s-selfaudit.json" % MAP),  os.path.join(W, "%s-selfaudit.json" % MAP))
 
 # ---------- (1) reconstruction parity, package level ----------
@@ -101,7 +104,11 @@ if os.path.exists(vis_p):
 nomesh_residual = 0
 vtsv = os.path.join(W, "%s_vismesh.tsv" % MAP)
 if os.path.exists(vtsv):
-    nomesh_residual = sum(1 for l in open(vtsv) if l.startswith("FAIL-COMP-NOMESH"))
+    # the table counts only when it comes from the same run as the status file (<Map>_vismesh.txt): a table that is older than the last
+    # status was left behind by an earlier run and says nothing about this level (FR-Ceres: 11 old NOMESH lines under a clean later run)
+    _stale = os.path.exists(vis_p) and os.path.getmtime(vtsv) < os.path.getmtime(vis_p) - 120
+    if not _stale:
+        nomesh_residual = sum(1 for l in open(vtsv) if l.startswith("FAIL-COMP-NOMESH"))
 has_invis = (vis_fails > 0) or (nomesh_residual > 0)
 
 # ---------- (2) packaging closure completeness ----------
