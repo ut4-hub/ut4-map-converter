@@ -195,7 +195,7 @@ repair() {          # RECONVERT_MODE=repair, see the head
   local W=$w
   if ml_on RP1; then          # kill height + (when the old patches are still in the level) the hole patch removal: one start; the checks below stay
     ml_open RP1 "$w/${M}_RP1.plan"
-    MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS="$w/${M}_killz.txt" \
+    MAPPORT_KILLZ_STORED=1 MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_KILLZ_MARGIN=120 MAPPORT_KILLZ_MAPSRC="$ROOT/$M/mapsrc" MAPPORT_STATUS="$w/${M}_killz.txt" \
       ml_add killz "$SC/auto_killz.py" "$w/${M}_killz.log" "@stop=$w/${M}_killz.txt::^KILLZ-CHECK OK"
     if grep -aqE "^placed [1-9][0-9]* patches" "$pn" 2>/dev/null && ! { [ "$hr" -nt "$pn" ] && [ "$cq" -nt "$hr" ]; }; then
       rm -f "$hr"
@@ -203,7 +203,7 @@ repair() {          # RECONVERT_MODE=repair, see the head
     fi
     ml_run RP1 "$w/${M}_RP1.plan" "$w/${M}_RP1.log" | sed 's/^  /  repair group: /'
   fi
-  ml_ran RP1 killz || MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS="$w/${M}_killz.txt" bash "$SC/run_editor.sh" "$SC/auto_killz.py" "$w/${M}_killz.log" > /dev/null
+  ml_ran RP1 killz || MAPPORT_KILLZ_STORED=1 MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_KILLZ_MARGIN=120 MAPPORT_KILLZ_MAPSRC="$ROOT/$M/mapsrc" MAPPORT_STATUS="$w/${M}_killz.txt" bash "$SC/run_editor.sh" "$SC/auto_killz.py" "$w/${M}_killz.log" > /dev/null
   grep -a "^KILLZ-CHECK\|^walkable refs\|^map saved" "$w/${M}_killz.txt"
   grep -aq "^KILLZ-CHECK OK" "$w/${M}_killz.txt" && grep -aq "^map saved ok=True" "$w/${M}_killz.txt" || { echo "REPAIR FAILED: kill height leg"; return 22; }
   # REPAIR_SKYCUBE=1 (off by default): cube textures of the map (sky cubemaps the old dump had no pixels for: FR-8-Ball billiard_hall_1k) imported at their own
