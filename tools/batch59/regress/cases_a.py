@@ -3283,7 +3283,12 @@ def release_says_what_the_publish_gate_would_refuse():
 
 def release_wrapper_ships_every_module():
     w, m = read("tools/batch59/release_map.sh"), read("tools/batch59/release_map.py")
-    need = [x for x in ("handoff_clear", "killz_reach", "gate_check", "publish_gate") if x in m]
+    # every module of this repo the tool loads, wherever the import stands on its line (nologic_check came after a semicolon and in no list: every release stopped, 2026-12-26)
+    import ast
+    names = {n.name.split(".")[0] for x in ast.walk(ast.parse(m)) if isinstance(x, ast.Import) for n in x.names} | {(x.module or "").split(".")[0] for x in ast.walk(ast.parse(m)) if isinstance(x, ast.ImportFrom)}
+    names |= set(re.findall(r"spec_from_file_location\(\"(\w+)\"", m))
+    need = sorted(x for x in names if any(os.path.isfile(os.path.join(ROOT, d, x + ".py")) for d in ("", "tools/batch59")))
+    assert {"killz_reach", "gate_check", "publish_gate", "nologic_check"} <= set(need), need
     assert need and all(x + ".py" in w for x in need), "release_map.sh copies every module release_map.py loads: %s" % need
     assert "mktemp -d" in w and "/tmp/release_map.py" not in w, "each run has its own folder"
 
