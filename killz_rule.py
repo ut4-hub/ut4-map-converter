@@ -326,21 +326,34 @@ def ghost_faces(faces, floor_ref):
     return sorted(out, reverse=True)
 
 
-def decide_final(author, faces=None, floor_ref=None, liquid_zmin=None):
+def decide_final(author, faces=None, floor_ref=None, liquid_zmin=None, floor_fallback=False, margin=120.0):
     """-> (kill_z, reason, notes).  The author's value exactly; else, when a ghost face lies below the lowest walkable floor, just above the highest
-    one but below every floor and liquid bottom; else the engine default.  faces=None means no BSP data (the ghost check was not possible)."""
+    one but below every floor and liquid bottom; else the engine default.  faces=None means no BSP data (the ghost check was not possible).
+    floor_fallback=True (MAPPORT_KILLZ_FLOOR_FALLBACK=1, off by default): where the engine default would be taken (no author value, no separable ghost
+    face), keep the old floor rule instead: lowest walkable floor - margin, capped below every liquid bottom (reason "floor-rule", logged as source=floor-rule)."""
     notes = []
+
+    def dflt(why):
+        if floor_fallback and floor_ref is not None:
+            kz = floor_ref - margin
+            if liquid_zmin is not None:
+                kz = min(kz, liquid_zmin - margin)
+            notes.append("floor fallback: lowest walkable %.1f - %.0f%s -> %.1f (was: %s)" % (
+                floor_ref, margin, ", capped below the lowest liquid bottom %.1f" % liquid_zmin if liquid_zmin is not None and liquid_zmin - margin < floor_ref - margin else "", kz, why))
+            return kz, "floor-rule", notes
+        return ENGINE_DEFAULT_KILLZ, why, notes
+
     if author is not None:
         return float(author), "author", notes
     if faces is None:
         notes.append("no BSP data: ghost-face check not done, engine default")
-        return ENGINE_DEFAULT_KILLZ, "engine-default", notes
+        return dflt("engine-default")
     if floor_ref is None:
         notes.append("no walkable reference: ghost-face check not done, engine default")
-        return ENGINE_DEFAULT_KILLZ, "engine-default", notes
+        return dflt("engine-default")
     g = ghost_faces(faces, floor_ref)
     if not g:
-        return ENGINE_DEFAULT_KILLZ, "engine-default", notes
+        return dflt("engine-default")
     top = g[0][0]
     want = top + STAND_HALF + GHOST_ABOVE
     cap = floor_ref - FLOOR_CLEAR
@@ -356,7 +369,7 @@ def decide_final(author, faces=None, floor_ref=None, liquid_zmin=None):
         notes.append("KillZ held at the cap: a pawn resting on the ghost face is still below it")
         return cap, why + "(at cap)", notes
     notes.append("the ghost face is not separable from floors / liquid: engine default (a pawn can rest on it)")
-    return ENGINE_DEFAULT_KILLZ, "engine-default(ghost not separable)", notes
+    return dflt("engine-default(ghost not separable)")
 
 
 def decide_old(floor_min, margin):

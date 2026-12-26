@@ -45,6 +45,22 @@ check(kz <= 500 - K.FLOOR_CLEAR, "KillZ never above the lowest floor - %d (%.1f)
 kz, why, _ = K.decide_final(None, [UP, face(420)], 500.0 + 0)
 check(kz == D, "ghost 80 below the floor: cannot separate -> default (%.0f)" % kz)
 
+# option MAPPORT_KILLZ_FLOOR_FALLBACK (off by default): no author value, no separable ghost -> lowest walkable - margin, capped below liquid bottoms
+kz, why, notes = K.decide_final(None, [UP], 500.0)
+check(kz == D and why == "engine-default", "fallback off (default): engine default")
+kz, why, notes = K.decide_final(None, [UP], 500.0, None, floor_fallback=True)
+check(kz == 380.0 and why == "floor-rule", "fallback on, no ghost: floor 500 - 120 = 380 (%s)" % why)
+kz, why, _ = K.decide_final(None, [UP, face(420)], 500.0, None, floor_fallback=True)
+check(kz == 380.0 and why == "floor-rule", "fallback on, ghost not separable: floor rule")
+kz, why, _ = K.decide_final(None, [UP], 500.0, 200.0, floor_fallback=True)
+check(kz == 80.0 and why == "floor-rule", "fallback on, liquid bottom 200: capped at 200 - 120 = 80")
+kz, why, _ = K.decide_final(None, [UP, face(-250)], 500.0, None, floor_fallback=True)
+check(kz == -150.0 and why == "ghost-face", "fallback on, separable ghost: the ghost value stays")
+check(K.decide_final(-1000.0, [UP], 500.0, None, floor_fallback=True)[:2] == (-1000.0, "author"), "fallback on: author value untouched")
+kz, why, _ = K.decide_final(None, None, 500.0, None, floor_fallback=True)
+check(kz == 380.0 and why == "floor-rule", "fallback on, no BSP data: floor rule")
+check(K.decide_final(None, None, None, None, floor_fallback=True)[0] == D, "fallback on without any floor: engine default")
+
 root = os.environ.get("MAPPORT_TEST_MAPSRC_OUT")
 if root:
     import killz_reach as R
