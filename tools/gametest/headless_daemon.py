@@ -17,7 +17,14 @@ Layout under DIR (created on demand):
 
 A pak is skipped when a result with the same (sha256, SAMPLE_VERSION, image id) and JUDGE_VERSION exists; with an older
 JUDGE_VERSION its saved logs are judged again (no new match); with another SAMPLE_VERSION or image id it runs again at low priority
-behind new paks.  Infrastructure errors and server crashes get ONE retry, then class error / crash-*."""
+behind new paks.  Infrastructure errors and server crashes get ONE retry, then class error / crash-*.
+
+Memory: a pak over 400 MB, or a map whose earlier run peaked near the cap, gets twice --mem (6g for 3g).  A container killed under its cap (rc 137) is
+never a verdict: the pak is run once more with twice the cap, and a second kill is INFRA (routing/oom_repeats.tsv names the repeat).
+Reconciliation (every --reconcile-secs, default 600): each `DONE <Map> rc=0 new pak <sha12>` of the events log (--events, default DIR/events.log, a copy
+of the pipeline's log) that has neither a table row nor a queue line is queued, one line in DIR/reconcile.log each.  A pak the nav-links gate kept out of
+the bot test ("GATE <Map> nav-links ... no bot test") is queued too; its row says so in the reason.  The pak is looked up in DIR/inbox and in --pak-roots;
+a pak that is not on this host is listed in routing/need_pak.tsv for relay_done.sh."""
 import argparse, calendar, concurrent.futures as cf, fcntl, glob, json, os, re, shutil, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -203,11 +210,12 @@ class Daemon:
     def finish(self, e, row, img_id):
         cls, route = classify(row)
         row.update(map=e["map"], sha256=e["sha256"])
+        if row.get("note"): row["reason"] = ("[%s] %s" % (row["note"], row.get("reason", ""))).strip()      # a pak the gates kept out of the queue: the row says so
         res = dict(map=e["map"], sha256=e["sha256"], converter=e.get("converter", ""), sample_v=H.SAMPLE_VERSION, judge_v=H.JUDGE_VERSION,
                    image_id=img_id, verdict=row["verdict"], reason=row.get("reason", ""), runs=row.get("run_verdicts", ""),
                    **{k: row.get(k) for k in ("kills", "deaths", "pickups", "captures", "rounds", "env_deaths", "env_share", "killz", "stuck",
                                               "door", "cells", "nodes", "lost_share", "speed", "secs", "pass_runs", "mem_mb", "fps", "screen", "spot_disagree", "wall_s")},
-                   **{"class": cls, "route": route}, time=now(), log=row.get("log", ""),
+                   **{"class": cls, "route": route}, note=row.get("note", ""), time=now(), log=row.get("log", ""),
                    evidence=dict(stuck=row.get("stuck"), falls_z=row.get("falls_z"), door=row.get("door"), lost_at=row.get("lost_at"),
                                  nav=[row.get("nav_team"), row.get("nav_jump"), row.get("nav_lift")], doors=row.get("doors_n"), lifts=row.get("lifts_n")))
         res["replay_cmd"] = replay_cmd(dict(row, variant_i=row.get("worst_i", 0)), self.image)
@@ -233,17 +241,17 @@ class Daemon:
         """a fixed share of the PASS maps (by pak hash, so a rerun picks the same ones) is also played at the full frame rate"""
         return self.a.spot_pct > 0 and int(e["sha256"][:6], 16) % 100 < self.a.spot_pct
 
-    def screened(self, pak, e):
+    def screened(self, pak, e, mem=None):
         """20 fps screening with the early stop; whatever is not PASS gets the full 4 runs at the normal rate and ONLY that verdict counts.
         A PASS map picked by the spot check is played at the normal rate too; if that one is not PASS the disagreement is written to
         routing/spot_disagree.tsv and the normal-rate row is the verdict."""
-        a = self.a
+        a = self.a; mem = mem or a.mem
         def play(fps, tag):
             out = self.p("res", "screen") if tag else self.p("res"); os.makedirs(out, exist_ok=True)      # screening logs do not overwrite the normal ones
-            r = H.test_pak(pak, e["map"], self.game(e), a.secs, out, a.cpus, a.mem, 128, 4, a.wall, fps, tag, self.image)
+            r = H.test_pak(pak, e["map"], self.game(e), a.secs, out, a.cpus, mem, 128, 4, a.wall, fps, tag, self.image)
             if sound_crash(r):         # a crash while reading a sound that only the map pak has is an infrastructure fault (the image / host that read it): ONE repeat; a second one stays a CRASH
                 first = r["reason"]
-                r = H.test_pak(pak, e["map"], self.game(e), a.secs, out, a.cpus, a.mem, 128, 4, a.wall, fps, tag, self.image)
+                r = H.test_pak(pak, e["map"], self.game(e), a.secs, out, a.cpus, mem, 128, 4, a.wall, fps, tag, self.image)
                 r["reason"] = ("%s [repeated once: the first run crashed reading a sound: %s]" % (r["reason"], first[:120])).strip()
             r["log"] = os.path.join(out, "%s-%s-1.log" % (e["map"], e["sha256"][:12]))
             return r
@@ -265,19 +273,45 @@ class Daemon:
         full = play(a.fps, "")
         full["screen"] = "%d:%s" % (a.screen_fps, r["verdict"]); return full
 
-    def run_pak(self, e, img_id):
+    def history_mb(self, mapname):
+        """the largest container peak of any earlier result of this map (MB; 0 when there is none)"""
+        peak = 0
+        for f in glob.glob(self.p("results", "%s-[0-9a-f]*.json" % mapname)):
+            try: peak = max(peak, int(json.load(open(f)).get("mem_mb") or 0))
+            except (OSError, ValueError): pass
+        return peak
+
+    def pak_file(self, e):
+        """the pak of a queue entry, as a file; a folder of that name (docker makes one where a mounted file was missing) is removed if empty and counts as missing"""
         pak = e["pak"]
-        if not os.path.exists(pak):
+        if os.path.isdir(pak):
+            try: os.rmdir(pak)
+            except OSError: pass
+        return pak if os.path.isfile(pak) else None
+
+    def run_pak(self, e, img_id):
+        pak = self.pak_file(e)
+        if not pak:
             append_line(self.p("routing", "need_resend.tsv"), "%s\t%s\t%s" % (e["map"], e["sha256"], now())); return
-        for attempt in (1, 2):
+        mem = H.mem_for(pak, self.a.mem, self.history_mb(e["map"])); oom = False; attempt = 0
+        while attempt < 2:
+            attempt += 1
             try:
                 if H.sha256(pak) != e["sha256"]:
                     raise RuntimeError("sha256 mismatch (copy incomplete or replaced)")
-                t0 = time.time(); row = self.screened(pak, e); row["wall_s"] = int(time.time() - t0)      # seconds of one slot for this map, retries not counted
+                t0 = time.time(); row = self.screened(pak, e, mem); row["wall_s"] = int(time.time() - t0)      # seconds of one slot for this map, retries not counted
+                if e.get("note"): row["note"] = e["note"]
                 infra = row["verdict"] == "FAIL" and row.get("game_s", 1) == 0 and row["runs"] == 1 and not row.get("reason", "").startswith("match never")
                 if (row["verdict"] == "CRASH" or infra) and attempt == 1:
                     continue                                  # one retry for a crash or an infrastructure problem
                 self.finish(e, row, img_id); break
+            except H.OomKilled as ex:                         # killed under the memory cap: never a verdict; once more with twice the cap
+                if not oom:
+                    oom = True; mem = H.double_mem(mem); attempt = 0
+                    append_line(self.p("routing", "oom_repeats.tsv"), "%s\t%s\t%s\t%s" % (e["map"], e["sha256"], mem, now())); continue
+                self.finish(e, dict(map=e["map"], sha256=e["sha256"], game=self.game(e), secs=self.a.secs, runs=0, start="INFRA",
+                                    verdict="INFRA", reason=("infrastructure: %s; repeated once with %s" % (ex, mem))[:200], kills=0, deaths=0, pickups=0,
+                                    captures=0, rounds=0, lost_share=0, speed=0, time=now()), img_id); break
             except Exception as ex:                           # host, copy or container trouble: says nothing about the map
                 if attempt == 1: time.sleep(5); continue
                 self.finish(e, dict(map=e["map"], sha256=e["sha256"], game=self.game(e), secs=self.a.secs, runs=0, start="INFRA",
@@ -303,13 +337,73 @@ class Daemon:
         self.finish(e, best, r.get("image_id", img_id))
 
     def disk_cleanup(self, just_done):
-        """Keep tested paks for later reruns while the disk allows; delete the oldest tested ones when free space nears the floor."""
+        """Keep tested paks for later reruns while the disk allows; delete the oldest tested ones when free space nears the floor.
+        One entry that cannot be removed (a folder that docker made, a file of another user) is logged and skipped: the rest is still cleaned."""
         busy = set(self.running_paks())
-        for p in sorted(glob.glob(self.p("inbox", "*.pak")), key=os.path.getmtime):
+        for p in sorted(glob.glob(self.p("inbox", "*.pak")), key=lambda x: os.path.getmtime(x) if os.path.lexists(x) else 0):
             if H.free_gb(self.home) >= self.a.floor_gb + self.a.keep_margin_gb: break
             m = re.match(r"(.+)-([0-9a-f]{12})\.pak$", os.path.basename(p))
             if m and p not in busy and os.path.exists(self.p("results", "%s-%s.json" % m.groups())):
-                os.remove(p)
+                try:
+                    if os.path.isdir(p) and not os.path.islink(p): os.rmdir(p)
+                    else: os.remove(p)
+                except OSError as ex:
+                    append_line(self.p("routing", "cleanup_errors.tsv"), "%s\t%s\t%s" % (p, str(ex)[:120], now()))
+
+    # --- reconciliation: every finished pak of the pipeline gets a row -------------------------------------
+    DONE_RX = re.compile(r"^(\S+)\tDONE (\S+) rc=0 new pak ([0-9a-f]{12})\s*$")
+    GATE_RX = re.compile(r"^(\S+)\tGATE (\S+) (nav-links.*no bot test.*)$")
+
+    def done_paks(self):
+        """events.log (a copy of the pipeline's log) -> {(map, sha12): note}.  note is set where the nav-links gate kept the pak out of the bot test."""
+        path = self.a.events or self.p("events.log"); out = {}; last = {}
+        try: lines = open(path, errors="replace").read().splitlines()
+        except FileNotFoundError: return out
+        for l in lines:
+            m = self.DONE_RX.match(l)
+            if m:
+                last[m.group(2)] = (m.group(2), m.group(3)); out.setdefault(last[m.group(2)], ""); continue
+            m = self.GATE_RX.match(l)
+            if m and m.group(2) in last:
+                out[last[m.group(2)]] = "nav-links gate: " + m.group(3).strip()[:120]
+        return out
+
+    def find_pak(self, mapname, sha12):
+        """-> (path, sha256) of the pak with that sha prefix, from the inbox or the pak roots (--pak-roots); None if no copy is here"""
+        cands = [self.p("inbox", "%s-%s.pak" % (mapname, sha12))]
+        for r in [x for x in (self.a.pak_roots or "").split(":") if x]:
+            n = "%s-Recovered-LinuxNoEditor.pak" % mapname
+            cands += [os.path.join(r, mapname, "paks", n), os.path.join(r, mapname, n), os.path.join(r, n)]
+        for c in cands:
+            if os.path.isfile(c) and os.path.getsize(c) > 0:
+                h = H.sha256(c)
+                if h.startswith(sha12): return c, h
+        return None
+
+    def reconcile(self):
+        """Every DONE pak of events.log without a table row and without a queue line goes into the queue (one log line each); one whose file is not on
+        this host is listed in routing/need_pak.tsv for the relay.  -> number of paks queued"""
+        n = 0; rows = {(m, s[:12]) for m, s in self.table_keys()}; queued = {(e["map"], e["sha256"][:12]) for e in self.entries()}
+        for (m, s12), note in sorted(self.done_paks().items()):
+            if (m, s12) in rows or (m, s12) in queued: continue
+            tag = self.p("routing", ".need-%s-%s" % (m, s12))
+            hit = self.find_pak(m, s12)
+            if not hit:
+                if not os.path.exists(tag):
+                    append_line(self.p("routing", "need_pak.tsv"), "%s\t%s\t%s" % (m, s12, now()))
+                    append_line(self.p("reconcile.log"), "%s\t%s\t%s\tneed-pak\tno copy of the pak on this host" % (now(), m, s12)); atomic_write(tag, "1")
+                continue
+            path, sha = hit; dst = self.p("inbox", "%s-%s.pak" % (m, s12))
+            if path != dst:
+                if H.free_gb(self.home) < self.a.floor_gb + os.path.getsize(path) / 1e9:
+                    append_line(self.p("reconcile.log"), "%s\t%s\t%s\tskip-disk\tnot enough free space to copy the pak" % (now(), m, s12)); continue
+                shutil.copyfile(path, dst + ".part"); os.replace(dst + ".part", dst)
+            e = dict(map=m, pak=dst, sha256=sha, converter="reconcile", src="reconcile", ts=now(), prio=3)
+            if note: e["note"] = note
+            append_line(self.p("queue", "queue.jsonl"), json.dumps(e))
+            append_line(self.p("reconcile.log"), "%s\t%s\t%s\tqueued\t%s" % (now(), m, s12, note or "DONE without a row"))
+            n += 1
+        return n
 
     def running_paks(self):
         return [e["pak"] for e in self.running.values()]
@@ -328,8 +422,12 @@ class Daemon:
         lockf = open(self.p("daemon.lock"), "w")
         try: fcntl.flock(lockf, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError: print("another instance holds the lock"); return 1
-        ex = cf.ThreadPoolExecutor(self.a.jobs); futs = {}
+        ex = cf.ThreadPoolExecutor(self.a.jobs); futs = {}; next_rec = 0
         while True:
+            if self.a.reconcile_secs and time.time() >= next_rec:
+                next_rec = time.time() + self.a.reconcile_secs
+                try: self.reconcile()
+                except Exception as exn: print("reconcile error", exn, file=sys.stderr)
             img = image_id(self.image); self.state = "idle" if not self.running else "running"
             for k, f in list(futs.items()):
                 if f.done():
@@ -365,6 +463,9 @@ def main():
     ap.add_argument("--wall", type=int, default=900); ap.add_argument("--min-mem-gb", type=float, default=6)
     ap.add_argument("--floor-gb", type=float, default=20); ap.add_argument("--keep-margin-gb", type=float, default=8)
     ap.add_argument("--poll", type=float, default=10); ap.add_argument("--once", action="store_true")
+    ap.add_argument("--events", default="", help="copy of the pipeline's events.log (default DIR/events.log): its DONE lines are compared with the table")
+    ap.add_argument("--pak-roots", default="", help="colon-separated folders holding <Map>/paks/<Map>-Recovered-LinuxNoEditor.pak of finished paks")
+    ap.add_argument("--reconcile-secs", type=int, default=600, help="compare DONE paks with table rows and queue the missing ones every N seconds; 0 = off")
     a = ap.parse_args()
     H.need_image(a.image)
     sys.exit(Daemon(a).loop())

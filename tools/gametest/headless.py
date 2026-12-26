@@ -283,6 +283,38 @@ def need_image(image):
     return image
 
 
+class OomKilled(RuntimeError):
+    """the container was killed (rc 137) while it ran under a memory cap: says nothing about the map"""
+    def __init__(self, mem, name=""):
+        RuntimeError.__init__(self, "container killed (rc 137, probably the %s memory cap)%s" % (mem, " " + name if name else "")); self.mem = mem
+
+
+BIG_PAK_BYTES = 400 * 1024 * 1024      # FR-Mars (650 MB, a landscape map) peaked at 2.7 GB of the 3 GB cap; the 20..140 MB paks of the sweep peaked at 0.3..0.4 GB
+BIG_PEAK_MB = 2500                     # a map whose earlier run came within 20% of the 3 GB cap (the table has CTF maps at 3072 MB: the cap itself)
+
+
+def mem_mb_of(mem):
+    m = re.match(r"^(\d+(?:\.\d+)?)([kmgKMG]?)$", str(mem).strip())
+    if not m: raise ValueError("memory cap not understood: %r" % (mem,))
+    return float(m.group(1)) * {"": 1 / 1048576, "k": 1 / 1024, "m": 1, "g": 1024}[m.group(2).lower()]
+
+
+def mem_str(mb):
+    return "%dg" % (mb // 1024) if mb % 1024 == 0 else "%dm" % mb
+
+
+def double_mem(mem):
+    return mem_str(int(mem_mb_of(mem) * 2))
+
+
+def mem_for(pak, base="3g", history_mb=0):
+    """memory cap of a run: the base, but twice that (6g for 3g) for a pak over BIG_PAK_BYTES or a map whose earlier run peaked near the base cap"""
+    big = bool(pak) and os.path.isfile(pak) and os.path.getsize(pak) > BIG_PAK_BYTES
+    if big or (history_mb or 0) >= BIG_PEAK_MB * mem_mb_of(base) / 3072.0:
+        return double_mem(base)
+    return base
+
+
 def run_container(name, pak, mapname, game, secs, cpus, mem, shares, logpath, wall_timeout, bots=6, fps=30, start_frame=60,
                   image=IMAGE):
     """Run the server once.  -> (rc, wall seconds, map url, peak memory MB).  The match is deterministic for fixed
@@ -333,6 +365,8 @@ def test_pak(pak, mapname, game, secs, outdir, cpus=1, mem="3g", shares=128, run
         log = os.path.join(outdir, "%s-%s-%d.log" % (mapname, sha[:12], n))
         name = "ut4hl-%s-%s-%d%s" % (re.sub(r"[^A-Za-z0-9_.-]", "_", mapname), sha[:8], n, tag)
         rc, wall, url, mb = run_container(name, pak, mapname, game, secs, cpus, mem, shares, log, wall_timeout, fps=fps, image=image, **v)
+        if rc == 137:                                     # killed from outside, most often the memory cap: no verdict, the caller repeats with twice the cap
+            raise OomKilled(mem, name)
         if rc in (125, 126, 127):                         # docker itself failed: nothing is known about the map
             raise RuntimeError("docker run failed rc=%d: %s" % (rc, open(log, errors="replace").read(200).strip()))
         r = judge(open(log, errors="replace"), typ)

@@ -1,6 +1,6 @@
 """test_headless.py: headless.judge / analysis on saved server logs (testdata/*.log.gz, trimmed to the getall samples and the
 crash lines of real matches, 2026-12-25).  `python3 -m unittest test_headless -v` in tools/gametest."""
-import gzip, os, subprocess, sys, time, unittest
+import gzip, os, shutil, subprocess, sys, time, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import analysis, headless
 
@@ -162,7 +162,7 @@ class DaemonRules(unittest.TestCase):
         import tempfile, headless_daemon
         self.D = headless_daemon; self.tmp = tempfile.mkdtemp()
         a = type("A", (), dict(home=self.tmp, image="x", jobs=1, secs=600, cpus=1, mem="3g", fps=30, screen_fps=20, spot_pct=0, wall=900, min_mem_gb=6,
-                               floor_gb=20, keep_margin_gb=8, poll=1, once=True))()
+                               floor_gb=20, keep_margin_gb=8, poll=1, once=True, events="", pak_roots="", reconcile_secs=0))()
         self.d = headless_daemon.Daemon(a)
 
     def queue(self, *es):
@@ -249,6 +249,104 @@ class DaemonRules(unittest.TestCase):
         self.assertEqual(open(self.d.p("routing", "lift_links_missing.tsv")).read().count("FR-A"), 1)
         r2 = dict(r, map="FR-B", evidence=dict(lifts=3, nav=[5, 2, 7])); self.d.route(r2)
         self.assertNotIn("FR-B", open(self.d.p("routing", "lift_links_missing.tsv")).read())
+
+    # --- memory cap by size, oom, cleanup, reconciliation -------------------------------------------------
+    def test_memory_cap_by_size_and_history(self):
+        import headless as h
+        big = os.path.join(self.tmp, "big.pak"); small = os.path.join(self.tmp, "small.pak")
+        with open(big, "wb") as f: f.truncate(h.BIG_PAK_BYTES + 1)
+        with open(small, "wb") as f: f.truncate(1000)
+        self.assertEqual(h.mem_for(big), "6g"); self.assertEqual(h.mem_for(small), "3g")
+        self.assertEqual(h.mem_for(small, "3g", 2712), "6g")              # a map whose earlier run came near the cap
+        self.assertEqual(h.mem_for(small, "3g", 431), "3g")
+        self.assertEqual((h.double_mem("3g"), h.double_mem("6g"), h.double_mem("1536m")), ("6g", "12g", "3g"))
+
+    def _fake_pak(self, name="FR-A-Recovered-LinuxNoEditor.pak", size=100):
+        path = os.path.join(self.tmp, name)
+        with open(path, "wb") as f: f.write(b"x" * size)
+        import headless as h
+        return path, h.sha256(path)
+
+    def _run_pak(self, outcomes, mem_seen):
+        import headless
+        path, sha = self._fake_pak(); e = dict(map="FR-A", sha256=sha, pak=path, ts="1")
+        calls = []
+        def fake(pak, m, g, secs, out, cpus, mem, shares, runs, wall, fps, tag, image, stop_early=True):
+            calls.append(mem); o = outcomes[len(calls) - 1]
+            if o == "oom": raise headless.OomKilled(mem)
+            return dict(o)
+        old = headless.test_pak; headless.test_pak = fake; self.d.a.screen_fps = 0
+        try: self.d.run_pak(e, "img")
+        finally: headless.test_pak = old
+        mem_seen.extend(calls); return self.d.load_result(e)
+
+    def test_an_oom_kill_is_repeated_once_with_twice_the_cap_and_is_never_a_verdict(self):
+        seen = []
+        r = self._run_pak(["oom", dict(verdict="PASS", fps=30, reason="", runs=2, game_s=600, lost_share=0, kills=1, deaths=1, pickups=1, captures=1, rounds=1, speed=1)], seen)
+        self.assertEqual(seen, ["3g", "6g"]); self.assertEqual(r["verdict"], "PASS")
+        self.assertIn("FR-A", open(self.d.p("routing", "oom_repeats.tsv")).read())
+        seen = []
+        r = self._run_pak(["oom", "oom"], seen)
+        self.assertEqual(seen, ["3g", "6g"]); self.assertEqual(r["verdict"], "INFRA"); self.assertIn("killed", r["reason"])
+        self.assertEqual(r["class"], "error")
+
+    def test_a_folder_in_the_inbox_does_not_stop_the_cleanup_or_the_run(self):
+        import headless
+        inbox = self.d.p("inbox"); names = ["FR-B-%s.pak" % ("1" * 12), "FR-C-%s.pak" % ("2" * 12), "FR-D-%s.pak" % ("3" * 12)]
+        os.mkdir(os.path.join(inbox, names[0]))                                      # docker made it where the mounted file was missing
+        for n in names[1:]:
+            open(os.path.join(inbox, n), "w").write("x")
+        for n in names: open(self.d.p("results", n[:-4] + ".json"), "w").write("{}")
+        old = headless.free_gb; headless.free_gb = lambda p: 0
+        try: self.d.disk_cleanup("x")
+        finally: headless.free_gb = old
+        self.assertEqual(os.listdir(inbox), [])                                      # the empty folder went too, the files behind it were removed
+        os.mkdir(os.path.join(inbox, names[0])); open(os.path.join(inbox, names[0], "keep"), "w").write("x")      # a folder that cannot be removed: logged, the rest goes on
+        open(os.path.join(inbox, names[1]), "w").write("x"); open(self.d.p("results", names[1][:-4] + ".json"), "w").write("{}")
+        headless.free_gb = lambda p: 0
+        try: self.d.disk_cleanup("x")
+        finally: headless.free_gb = old
+        self.assertFalse(os.path.exists(os.path.join(inbox, names[1]))); self.assertIn(names[0], open(self.d.p("routing", "cleanup_errors.tsv")).read())
+        shutil.rmtree(os.path.join(inbox, names[0]))
+
+    def test_a_pak_that_is_a_folder_counts_as_missing(self):
+        d = os.path.join(self.d.p("inbox"), "FR-A-%s.pak" % ("a" * 12)); os.mkdir(d)
+        self.assertIsNone(self.d.pak_file(dict(map="FR-A", sha256="a" * 64, pak=d))); self.assertFalse(os.path.exists(d))
+
+    def _events(self, *lines):
+        open(self.d.p("events.log"), "w").write("".join(l + "\n" for l in lines))
+
+    def test_reconcile_queues_done_paks_without_a_row(self):
+        import headless
+        root = os.path.join(self.tmp, "roots"); os.makedirs(os.path.join(root, "FR-A", "paks")); os.makedirs(os.path.join(root, "FR-B", "paks"))
+        pa = os.path.join(root, "FR-A", "paks", "FR-A-Recovered-LinuxNoEditor.pak"); pb = os.path.join(root, "FR-B", "paks", "FR-B-Recovered-LinuxNoEditor.pak")
+        open(pa, "w").write("alpha"); open(pb, "w").write("bravo")
+        sa, sb = headless.sha256(pa), headless.sha256(pb); self.d.a.pak_roots = root; self.d.a.floor_gb = 0
+        self._events("2026-12-26T09:00:00Z\tDONE FR-A rc=0 new pak " + sa[:12], "2026-12-26T09:00:01Z\tDONE FR-B rc=0 new pak " + sb[:12],
+                     "2026-12-26T09:00:02Z\tGATE FR-B nav-links: graph repair queued, no bot test", "2026-12-26T09:00:03Z\tDONE-IGNORED FR-Z rc=2 lane=x",
+                     "2026-12-26T09:00:04Z\tDONE FR-C rc=0 new pak " + "c" * 12)
+        self.assertEqual(self.d.reconcile(), 2)
+        q = {e["map"]: e for e in self.d.entries()}
+        self.assertEqual(sorted(q), ["FR-A", "FR-B"]); self.assertEqual(q["FR-A"]["sha256"], sa); self.assertNotIn("note", q["FR-A"])
+        self.assertIn("nav-links gate", q["FR-B"]["note"]); self.assertTrue(os.path.isfile(q["FR-B"]["pak"]))      # the gate skip is run, with its note
+        log = open(self.d.p("reconcile.log")).read()
+        self.assertEqual(log.count("\tqueued\t"), 2); self.assertEqual(log.count("need-pak"), 1)          # FR-C: no copy here, listed for the relay
+        self.assertIn("FR-C\t" + "c" * 12, open(self.d.p("routing", "need_pak.tsv")).read())
+        self.assertEqual(self.d.reconcile(), 0); self.assertEqual(open(self.d.p("reconcile.log")).read().count("need-pak"), 1)   # nothing twice
+        # a pak with a row is left alone
+        open(self.d.tsv, "a").write("\t".join(["FR-A", sa] + ["x"] * 14) + "\n")
+        self._events("2026-12-26T09:00:00Z\tDONE FR-A rc=0 new pak " + sa[:12]); os.remove(self.d.p("queue", "queue.jsonl"))
+        self.assertEqual(self.d.reconcile(), 0)
+
+    def test_the_note_of_a_gate_skip_reaches_result_and_row(self):
+        import headless
+        path, sha = self._fake_pak(); e = dict(map="FR-A", sha256=sha, pak=path, ts="1", note="nav-links gate: x")
+        def fake(pak, m, g, secs, out, cpus, mem, shares, runs, wall, fps, tag, image, stop_early=True):
+            return dict(verdict="PASS", fps=30, reason="", runs=2, game_s=600, lost_share=0, kills=1, deaths=1, pickups=1, captures=1, rounds=1, speed=1)
+        old = headless.test_pak; headless.test_pak = fake; self.d.a.screen_fps = 0
+        try: self.d.run_pak(e, "img")
+        finally: headless.test_pak = old
+        self.assertEqual(self.d.load_result(e)["note"], "nav-links gate: x"); self.assertIn("[nav-links gate: x]", open(self.d.tsv).read())
 
     def test_claim_is_exclusive_and_stale_claims_expire(self):
         ent = dict(map="FR-A", sha256="a" * 64, pak="/x")
