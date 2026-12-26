@@ -6,10 +6,12 @@
       found from the entry scripts at the commit; held-back files of tools/batch59/drift_ok.tsv and test files left out).  Refuses (rc 2) while a live file here
       differs from the commit or is missing: the release in force is written only when this host is whole (--force writes anyway, --list only prints the set).
       File format: one line per file  <commit>TAB<repo path>TAB<sha256 of the content>  (lines starting with # are comments).
-  req_sums.py check --sums <file|-> --work <work dir> [--clone-run <dir>] [--host <label>]
+  req_sums.py check --sums <file|-> --work <work dir> [--clone-run <dir>] [--host <label>] [--optional <repo path prefix>]... [--required <repo path>]...
       Compares the live files with the sums, read-only, no git needed (lines starting with # are skipped).  Prints ONE line and exits
         0  "SCRIPT-DRIFT <host> 0 files: in line with <commit>"
         1  "SCRIPT-DRIFT <host> <n> files: <names>"          (a missing file counts, name is followed by (missing))
+      --optional PREFIX: a host that never gets a part of the release (the lent laptop has no tools/batch59/auto/ except autolib.py): a file under PREFIX that is MISSING here is not
+      drift; one that is present is still compared.  --required PATH takes an exact path back out of an --optional prefix (a missing one counts again).
         2  "SCRIPT-DRIFT <host> NA required.sums unreadable or empty: ..."   (a broken check must not stop the hosts: the caller goes on building)
 """
 import argparse, hashlib, os, re, socket, subprocess, sys
@@ -148,6 +150,8 @@ def cmd_check(a):
         lp = live_path(p, a.work, a.clone_run)
         have = sha256_file(lp) if lp else None
         if have is None:
+            if p not in a.required and any(p.startswith(x) for x in a.optional):
+                continue                    # a part of the release this host never gets
             names.append(p + " (missing)")
         elif have != want:
             names.append(p)
@@ -164,6 +168,7 @@ def main(argv=None):
     w.add_argument("--clone-run", dest="clone_run", required=True); w.add_argument("--out"); w.add_argument("--list", action="store_true"); w.add_argument("--force", action="store_true")
     c = sp.add_parser("check"); c.add_argument("--sums", required=True); c.add_argument("--work", required=True); c.add_argument("--clone-run", dest="clone_run", default="")
     c.add_argument("--host", default=socket.gethostname())
+    c.add_argument("--optional", action="append", default=[]); c.add_argument("--required", action="append", default=[])
     a = ap.parse_args(argv)
     if a.cmd == "write" and not a.out and not a.list:
         ap.error("write needs --out (or --list)")

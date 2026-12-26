@@ -38,4 +38,12 @@ for i in $(seq 1 40); do echo "x$i=1" > "$W/long_script_name_number_$i.py"; done
 S=$(run --short); [ "$(echo "$S" | tail -1 | wc -c)" -le 302 ] && echo "$S" | tail -1 | grep -q '^SCRIPT-DRIFT hx 40 files: .*\.\.\. (head'; ok $? "--short is cut to 300 characters for the event log, the count stays"
 S=$(run --ref origin/nonexistent); echo "$S" | grep -q '^SCRIPT-DRIFT hx NA'; ok $? "an unreadable head gives an NA line, not a 0"
 rm -f "$W"/long_script_name_number_*.py "$W/leg.py.old-20261224" "$W/other.new"
+# req_sums.py check --optional / --required: a host that never gets a part of the release (the lent laptop: no tools/batch59/auto except autolib.py)
+RS="$H/auto/req_sums.py"; mkdir -p "$T/ow" "$T/oc"; echo 'a=1' > "$T/ow/leg.py"; mkdir -p "$T/ow/auto"; echo 'l=1' > "$T/ow/auto/autolib.py"
+sh1() { shasum -a 256 "$1" 2>/dev/null | cut -c1-64 || sha256sum "$1" | cut -c1-64; }
+{ printf 'c1\tleg.py\t%s\n' "$(sh1 "$T/ow/leg.py")"; printf 'c1\ttools/batch59/auto/autolib.py\t%s\n' "$(sh1 "$T/ow/auto/autolib.py")"; printf 'c1\ttools/batch59/auto/bq.py\t%s\n' "$(printf x | shasum -a 256 | cut -c1-64)"; printf 'c1\ttools/batch59/leg_drift.py\t%s\n' "$(printf y | shasum -a 256 | cut -c1-64)"; } > "$T/o.sums"
+O=$(python3 "$RS" check --sums "$T/o.sums" --work "$T/ow" --clone-run "$T/oc" --host hx); echo "$O" | grep -q ' 2 files: .*auto/bq.py (missing).*leg_drift.py (missing)'; ok $? "check: without --optional the files this host never gets count as missing"
+O=$(python3 "$RS" check --sums "$T/o.sums" --work "$T/ow" --clone-run "$T/oc" --host hx --optional tools/batch59/); rc=$?; [ $rc = 0 ] && echo "$O" | grep -q ' 0 files'; ok $? "check: --optional tools/batch59/ ignores the missing ones (rc $rc)"
+O=$(python3 "$RS" check --sums "$T/o.sums" --work "$T/ow" --clone-run "$T/oc" --host hx --optional tools/batch59/ --required tools/batch59/leg_drift.py); rc=$?; [ $rc = 1 ] && echo "$O" | grep -q ' 1 files: tools/batch59/leg_drift.py (missing)'; ok $? "check: --required takes one path back out (rc $rc)"
+echo 'l=2' > "$T/ow/auto/autolib.py"; O=$(python3 "$RS" check --sums "$T/o.sums" --work "$T/ow" --clone-run "$T/oc" --host hx --optional tools/batch59/); rc=$?; [ $rc = 1 ] && echo "$O" | grep -q 'autolib.py'; ok $? "check: an optional file that IS present and differs still counts (rc $rc)"
 echo "$fail failed"; exit $((fail>0))
