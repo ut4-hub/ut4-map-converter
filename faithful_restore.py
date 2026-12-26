@@ -1122,7 +1122,8 @@ def main():
                     S0 = rp.get("RelativeScale3D") or {}
                     loc = unreal.Vector(float(L0.get("X", 0)), float(L0.get("Y", 0)), float(L0.get("Z", 0)))
                     rot = unreal.Rotator(roll=float(R0.get("Roll", 0)), pitch=float(R0.get("Pitch", 0)), yaw=float(R0.get("Yaw", 0)))
-                    sc = unreal.Vector(float(S0.get("X", 1)), float(S0.get("Y", 1)), float(S0.get("Z", 1)))
+                    _s3 = class_rot_default.root_scale(cn, S0)          # a scale the dump omits is the Blueprint template's (BP_ROOT_SCALE), else 1
+                    sc = unreal.Vector(_s3[0], _s3[1], _s3[2])
                     cl, cr, cs = a.get_actor_location(), a.get_actor_rotation(), a.get_actor_scale3d()
                     dl = abs(cl.x - loc.x) + abs(cl.y - loc.y) + abs(cl.z - loc.z)
                     dr = max(abs(((cr.pitch - rot.pitch + 180) % 360) - 180), abs(((cr.yaw - rot.yaw + 180) % 360) - 180),

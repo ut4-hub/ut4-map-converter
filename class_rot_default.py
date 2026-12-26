@@ -10,7 +10,8 @@ DecalActor (2026-12-26): the root DecalComponent's template rotation is pitch -9
 FR-CelticCavesV14 have no rotation in the dump and a decal lying at 0/0/0 would project sideways).  The hand-off levels stored 0/0/-0.0 for all 128 checked decals
 without a dump rotation (CelticCavesV14, Loh-IV, MeltDown2025a, Crescendo, Canyon_MMT, City, Scrapyard).  Unlike a light, a decal's roll DOES matter (it turns the
 pattern: arrows), so decals are compared with rot_angle (the whole rotation), lights with deviation (the beam only).
-Blueprint component templates are a further step (bp_templates).
+Blueprint root scale: BP_ROOT_SCALE / root_scale (FR-Mall BP_StripLight_01 0.75), used by import_gameplay.py and faithful_restore.py.
+Checked on 81 public dumps: Box/Portal/AtmosphericFog roots are always stored (nothing omitted), the Landscape scale is stored except FR-City, whose landscape.json carries the template 128/128/256.
 Other non-neutral 5.9 roots, read from the editor, NOT from 4.15 (unconfirmed): DirectionalLight scale 2.5, AtmosphericFog location z -100000, Landscape scale
 (128,128,256), BoxReflectionCapture scale (1000,1000,400), LightmassPortal scale (10,100,100): see DEFAULT_SCALE / DEFAULT_LOC."""
 import math
@@ -19,6 +20,8 @@ DEFAULT_ROT = {"DirectionalLight": (-46.0, 0.0, 0.0), "SpotLight": (-90.0, 0.0, 
 DEFAULT_SCALE = {"DirectionalLight": (2.5, 2.5, 2.5), "BoxReflectionCapture": (1000.0, 1000.0, 400.0), "LightmassPortal": (10.0, 100.0, 100.0),
                  "Landscape": (128.0, 128.0, 256.0)}      # 5.9 CDO root scale, 4.15 unconfirmed; listed by default_xform_check, only the visible ones are corrected
 DEFAULT_LOC = {"AtmosphericFog": (0.0, 0.0, -100000.0)}      # 5.9 CDO root location, 4.15 unconfirmed
+BP_ROOT_SCALE = {"BP_StripLight_01": (0.75, 0.75, 0.75)}      # map-local Blueprint classes whose ORIGINAL asset (UE4 .uasset in the editor content tree) has a root component scale: read with the
+# template parser over the 81 public maps with data (68 readable classes, ~42,000 instances): only this one (FR-Mall, 5 instances, root StaticMesh scale 0.75).
 FULL_ROT = ("DecalActor",)      # classes whose roll shows (compare with rot_angle, not deviation)
 
 def base(cls):
@@ -50,3 +53,9 @@ def rot_angle(a, b):
     qa, qb = _quat(a), _quat(b)
     d = min(1.0, abs(sum(x * y for x, y in zip(qa, qb))))
     return math.degrees(2.0 * math.acos(d))
+
+def root_scale(cls, scale):
+    """the root scale an actor of class cls gets: the dump's (a dict, even partly) is the author's, a missing one is the Blueprint template's (BP_ROOT_SCALE), else 1"""
+    if scale:
+        return (float(scale.get("X", 1.0)), float(scale.get("Y", 1.0)), float(scale.get("Z", 1.0)))
+    return BP_ROOT_SCALE.get(base(cls)[:-2] if base(cls).endswith("_C") else base(cls), (1.0, 1.0, 1.0))

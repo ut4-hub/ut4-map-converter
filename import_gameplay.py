@@ -23,6 +23,7 @@ _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+import class_rot_default
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 JSON_IN = os.environ["MAPPORT_JSON"]
@@ -235,6 +236,8 @@ for e in exports:
         continue
     if rp.get("RelativeScale3D"):
         a.set_actor_scale3d(vec(rp["RelativeScale3D"], (1, 1, 1)))
+    elif b in class_rot_default.BP_ROOT_SCALE:          # a scale the dump omits is the Blueprint template's (FR-Mall BP_StripLight_01 0.75), not 1
+        a.set_actor_scale3d(vec({"X": class_rot_default.BP_ROOT_SCALE[b][0], "Y": class_rot_default.BP_ROOT_SCALE[b][1], "Z": class_rot_default.BP_ROOT_SCALE[b][2]}, (1, 1, 1)))
     a.set_actor_label(label)
     # instance property pass-through
     applied = []

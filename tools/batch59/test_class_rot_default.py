@@ -36,4 +36,9 @@ ok("decal_rotation_check.py" in rb and "notrun_add decal_rotation_check" in rb, 
 rc = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "reconvert_map.sh")).read()
 KEY = '"${REPAIR_ONLY:-}" = decals'
 ok(KEY in rc and "MAPPORT_DECAL_MODE=fix" in rc and "builtdata_same.py" in rc.split(KEY)[1].split("return 0")[0], "REPAIR_ONLY=decals: fix mode, no bake, built lighting proven equal")
+ok(C.root_scale("BP_StripLight_01_C", None) == (0.75, 0.75, 0.75) and C.root_scale("BP_StripLight_01", {}) == (0.75, 0.75, 0.75), "BP_StripLight_01 without a scale in the dump: the template's 0.75 (FR-Mall)")
+ok(C.root_scale("BP_StripLight_01_C", {"X": 2.0, "Y": 2.0, "Z": 1.0}) == (2.0, 2.0, 1.0), "a scale in the dump is the author's")
+ok(C.root_scale("BP_TeamDoor_C", None) == (1.0, 1.0, 1.0), "other classes: 1")
+ig = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "import_gameplay.py")).read()
+ok("class_rot_default.BP_ROOT_SCALE" in ig and "class_rot_default.root_scale(cn, S0)" in src, "import_gameplay.py and faithful_restore.py use the template scale")
 sys.exit(1 if fail else 0)
