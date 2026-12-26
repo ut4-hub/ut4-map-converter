@@ -191,14 +191,23 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
     fi
   fi
   # the client sometimes dies at startup, before any map code (SIGSEGV in FSlateTextureAtlas): one retry when the map never loaded
+  CLMEM=""; _OLDDA="${UT4VIEW_DOCKER_ARGS-}"; _HADDA="${UT4VIEW_DOCKER_ARGS+x}"
   for _try in 1 2; do
     [ $_try = 2 ] && export UT4VIEW_WARM=1100 || unset UT4VIEW_WARM      # second try waits longer before the first teleport
     UT4VIEW_EXTRA_CMDS="705:DumpUnbuiltLightInteractions,712:getall BrushComponent BrushBodySetup,790:getall BrushComponent BrushBodySetup" UT4VIEW_MAPURL="/Game/RecoveredMaps/$M" bash "$HERE/ut4view.sh" -P "$PWD/$PAKF" ${P:+-p "$P"} -o "$PWD/view" -r v1 "$C" "$M" "$PWD/viewpoints.json" > view.log 2>&1
     # one line per client START (starts.log: utc, label, map, try, exe, client rc, SIGSEGV in the log, GPU): the retry keeps only the last log, this file keeps the count (crash rate per host and chip)
     printf '%s\t%s\t%s\ttry%s\t%s\t%s\tsigsegv=%s\t%s\n' "$(date -u +%FT%TZ)" "$LABEL" "$M" "$_try" "$CH" "$(grep -o 'client rc=[0-9]*' view.log | tail -1)" "$(grep -a -c 'Unhandled Exception: SIGSEGV' "view/v1/$M/stdout.log" 2>/dev/null)" "$(grep -a -m1 'DeviceName' "view/v1/$M/stdout.log" 2>/dev/null | sed 's/.*DeviceName: //' | cut -c1-50)" >> "$OUT/starts.log"
+    # the client was killed by its memory cap: ONE repeat with 24 GB (CHECK_OOM_CAP_G) when the host keeps 8 GB free beyond it; the results row says "client-memory=24g" so that a look which passes only at the higher cap does not pass as clean
+    if grep -q " oom=true" view.log && [ -z "$CLMEM" ]; then
+      _AV="${CHECK_MEMAVAIL_G:-$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 0)}"; _CG="${CHECK_OOM_CAP_G:-24}"
+      if [ "${_AV:-0}" -ge $(( _CG + ${CHECK_OOM_KEEP_G:-8} )) ]; then
+        CLMEM="client-memory=${_CG}g"; cp view.log view.oom.log; export UT4VIEW_DOCKER_ARGS="--memory ${_CG}g --memory-swap ${_CG}g --cpu-shares 256"; echo "[check] $M: client killed by its memory cap, repeating once with ${_CG}g (${_AV} GB available)"; continue
+      fi
+    fi
     # also retried: shots taken while the view was still on the map's intro camera (the teleport did not take yet)
     grep -q "map loaded=True" view.log && ! grep -q "camera ended" "view/v1/$M/index.json" 2>/dev/null && break; cp view.log view.try$_try.log; cp "view/v1/$M/stdout.log" stdout.try$_try.log 2>/dev/null
   done
+  if [ -n "$_HADDA" ]; then export UT4VIEW_DOCKER_ARGS="$_OLDDA"; else unset UT4VIEW_DOCKER_ARGS; fi
   if [ "$TAILON" = 1 ] && grep -q "crashed=True" view.log; then
     cp view.log view.tailcrash.log; cp "view/v1/$M/stdout.log" stdout.tailcrash.log 2>/dev/null; TAILON=0; DROPON=0; WALKON=0; unset UT4VIEW_TAIL_CMDS UT4VIEW_TAIL_FRAMES
     UT4VIEW_EXTRA_CMDS="705:DumpUnbuiltLightInteractions,712:getall BrushComponent BrushBodySetup,790:getall BrushComponent BrushBodySetup" UT4VIEW_MAPURL="/Game/RecoveredMaps/$M" bash "$HERE/ut4view.sh" -P "$PWD/$PAKF" ${P:+-p "$P"} -o "$PWD/view" -r v1 "$C" "$M" "$PWD/viewpoints.json" > view.log 2>&1
@@ -218,7 +227,7 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
     else
       bh "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc '$RMAPSRC' --origin $RORIGIN --host $BH --hold '$njt; client $CH; report $(hostname):$PWD/view.log' >/dev/null && { rm -f $NJF; $(qdrop); }; $(qrel)"; njs=pending
     fi
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" NOTJUDGED "$loaded" - - - - "$njs" "$(date -u +%FT%TZ)" "$CH" - "$LABEL" "$njk ${njt}" >> "$RES"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" NOTJUDGED "$loaded" - - - - "$njs" "$(date -u +%FT%TZ)" "$CH" - "$LABEL${CLMEM:+ $CLMEM}" "$njk ${njt}" >> "$RES"
     rm -f "$PAKF"; rm -rf view/v1/$M/paks view/v1/$M/saved view/v1/$M/esaved view/v1/$M/home 2>/dev/null
     cd "$OUT"; continue
   fi
@@ -390,7 +399,7 @@ sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.star
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = WARN ]; then st=pending; flag="--checked linux --hold '$note'"
   else st=failed; flag="--fail 'client check: $note'"; fi
   bh "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc '$RMAPSRC' --origin $RORIGIN --host $BH $flag >/dev/null && { rm -f $NJF; ${sq:-} $(qdrop); }; $(qrel)"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unbraw" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" "$CH" "${bvline:--}" "$LABEL" "$(score_row "$scline")" "$scshort" >> "$RES"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unbraw" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" "$CH" "${bvline:--}" "$LABEL${CLMEM:+ $CLMEM}" "$(score_row "$scline")" "$scshort" >> "$RES"
   if [ "$TAILON" = 1 ] && [ "$loaded" = 1 ]; then
     GCUT=""; [ "$WALKON" = 1 ] && GCUT=$(grep -a -o 'CsvExecCommand : echo P3WALK" \[Frame [0-9]*\]' "$L" | head -1 | grep -o '[0-9]*\]' | tr -d ']')       # the drop part of the log ends where the walk part begins
     if [ "$DROPON" = 1 ]; then
