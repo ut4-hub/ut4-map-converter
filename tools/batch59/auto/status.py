@@ -195,12 +195,8 @@ def build(S, now=None):
     for r in A.read_tsv(os.path.join(S, "external.tsv"), 2, False):
         if r[1] not in lanes and maps.get(r[0], ("",))[0] != "building":
             maps[r[0]] = ("building", "old loop, lane %s follows" % r[1])
-    # S/universe.txt = every Blitz map: one that is in no list must show up, not vanish;  published = its pak is in the published archive
-    pubdir = os.environ.get("AUTO_PUBLISHED_DIR", os.path.normpath(os.path.join(S, "..", "..", "..", "..", "maps59", "linux")))
-    try:
-        pub = {re.sub(r"(-Recovered)?-LinuxNoEditor\.pak$", "", f) for f in os.listdir(pubdir)}
-    except OSError:
-        pub = set()
+    # S/universe.txt = every Blitz map: one that is in no list must show up, not vanish;  published = its pak is an asset of the Linux map release (S/release/linux.tsv, unpublished.py)
+    pub = bq.published_maps(S)
     try:
         uni = open(os.path.join(S, "universe.txt")).read().split()
     except OSError:
@@ -214,7 +210,7 @@ def build(S, now=None):
         for m in uni:
             cnt[maps[m][0]] = cnt.get(maps[m][0], 0) + 1
         L += ["## Blitz: %d maps" % len(uni), "", "- now: " + ", ".join("%s %d" % kv for kv in sorted(cnt.items(), key=lambda kv: -kv[1])),
-              "- published (some version is out): %d; not published: %d" % (sum(m in pub for m in uni), sum(m not in pub for m in uni)), ""]
+              "- public in the Linux release: %d; not public: %d (each with its next step: UNPUBLISHED.md)" % (sum(m in pub for m in uni), sum(m not in pub for m in uni)), ""]
         lost = [m for m in uni if maps[m][0] == "no list"]
         if lost:
             alerts.append("%d Blitz maps are in no list: %s" % (len(lost), " ".join(lost[:12])))
@@ -313,8 +309,12 @@ def main(argv):
         os.remove(os.path.join(S, "alerts", "status-stale"))
     except OSError:
         pass
+    import unpublished
+    if not os.environ.get("AUTO_NO_FETCH"): unpublished.fetch(S)
     text, alerts = build(S)
     A.write_text(os.path.join(S, "STATUS.md"), text)
+    try: unpublished.write(S)
+    except Exception as e: bq.main(["--state", S, "alert", "unpublished-list", "UNPUBLISHED.md could not be written: %s" % str(e)[:150]])
     print("status: %d alerts" % len(alerts))
     return 0
 

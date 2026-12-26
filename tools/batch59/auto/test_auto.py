@@ -542,6 +542,27 @@ def tlane_runs_a_test_end_to_end():
     subprocess.run(["bash", os.path.join(HERE, "tlane.sh"), "host-d", "1", "run"], env=env, capture_output=True, text=True, timeout=60)
     assert Q(S, "wants-test")[0] == 0 or not os.path.exists(os.path.join(S, "tclaims", "FR-U-%s.json" % sha[:12]))
 
+os.environ["AUTO_NO_FETCH"] = "1"      # no test asks the network
+
+
+@case
+def unpublished_counts_the_release_not_the_archive():
+    """a map pulled from the release is not public although its pak is in the archive; every map gets one line with its next step"""
+    import unpublished as U
+    S = S_(); d = tempfile.mkdtemp(); B = os.path.dirname(S.rstrip("/")); asked = []
+    def get(u):
+        asked.append(u); return {"id": 7} if "tags" in u else [{"name": "FR-Heist%s-Recovered-LinuxNoEditor.pak" % x, "digest": "sha256:aa", "updated_at": "t"} for x in ("", "+")] if "page=1" in u else []
+    U.fetch(S, get); assert set(U.public(S)) == {"FR-Heist", "FR-Heist+"} and bq.published_maps(S) == {"FR-Heist", "FR-Heist+"}
+    n = len(asked); U.fetch(S, get); assert len(asked) == n                                             # not again within 20 minutes
+    put(os.path.join(S, "universe.txt"), "FR-Heist FR-Pulled FR-Author FR-Queued FR-Stuck\n"); put(os.path.join(S, "never.tsv"), "FR-Author\tan author's test\n")
+    Q(S, "add", "1", "full", "FR-Queued", "host-a", "14", "old stair rule"); bq.trouble_add(S, "FR-Stuck", "s" * 64, "stuck", "3 bots stand", "log")
+    p = os.path.join(d, "x.pak"); put(p, "x")
+    for m, c in (("FR-Stuck", "s"), ("FR-Pulled", "p")): A.append_line(os.path.join(S, "test.queue"), [m, p, c * 64, "c0", "2026-12-25T10:00:00Z"])
+    U.write(S, handoff=d); o = open(os.path.join(S, "UNPUBLISHED.md")).read(); row = {l.split(" | ")[0][2:]: l for l in o.splitlines() if l.startswith("| FR-")}
+    assert set(row) == {"FR-Pulled", "FR-Author", "FR-Queued", "FR-Stuck"} and "Linux 1," in o and "of 4 to be published" in o, o
+    assert "nobody" in row["FR-Author"] and "old stair rule" in row["FR-Queued"] and "bot test" in row["FR-Pulled"], o
+
+
 @case
 def phase3_prep_queue_and_lane():
     import time as _t

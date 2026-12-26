@@ -809,6 +809,9 @@ P3_SKIP_RETRY_S = int(os.environ.get("AUTO_P3_SKIP_RETRY_S", "1800"))
 
 
 def published_maps(S):
+    import unpublished
+    pub = unpublished.public(S)      # the release's own asset list; the archive only until it was fetched once
+    if pub: return set(pub)
     pubdir = os.environ.get("AUTO_PUBLISHED_DIR", os.path.normpath(os.path.join(S, "..", "..", "..", "..", "maps59", "linux")))
     try:
         return {re.sub(r"(-Recovered)?-LinuxNoEditor\.pak$", "", f) for f in os.listdir(pubdir)}
