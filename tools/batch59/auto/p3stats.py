@@ -53,7 +53,7 @@ def result_rows(S, fetch=False):
             f = l.split("\t")
             if len(f) < 9 or not f[8].endswith("Z"):
                 continue
-            rows.append({"map": f[0], "verdict": f[1], "loaded": f[2], "utc": f[8], "host": (f[11] if len(f) > 11 and f[11] not in ("", "-") else label)})
+            rows.append({"map": f[0], "verdict": f[1], "loaded": f[2], "missing": f[3], "utc": f[8], "host": (f[11] if len(f) > 11 and f[11] not in ("", "-") else label)})
     return rows
 
 
@@ -73,11 +73,12 @@ def log_rows(S, kind):
 
 
 def found_looks(S, cur, fetch=False):
-    """map -> (utc, host) of a look that loaded and is newer than the map's CURRENT pak (test.queue built_utc)"""
+    """map -> (utc, host) of a look that is newer than the map's CURRENT pak (test.queue built_utc) and that release_map.py would accept as the client check:
+    loaded, verdict PASS or WARN, nothing missing (2026-12-26: Hydrodam missing=1 and RiverCity missing=8 settled a look job that the release tool then rejected)"""
     got = {}
     for r in result_rows(S, fetch):
         c = cur.get(r["map"])
-        if c and r["loaded"] == "1" and r["utc"] > c["built_utc"] and r["utc"] > got.get(r["map"], ("", ""))[0]:
+        if c and r["loaded"] == "1" and r["verdict"] in ("PASS", "WARN") and r["missing"] in ("0", "-") and r["utc"] > c["built_utc"] and r["utc"] > got.get(r["map"], ("", ""))[0]:
             got[r["map"]] = (r["utc"], r["host"])
     return got
 

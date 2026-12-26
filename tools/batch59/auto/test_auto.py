@@ -853,6 +853,9 @@ def p3_found_look_settles_the_row_and_status_counts_everything():
     open(res, "w").write(hd + "FR-Ash\tPASS\t1\t0\t0\t0\t0\tpending\t%s\tx\t-\thost-a\t-\t-\n" % u(600)          # newer than the pak: counts
                          + "FR-Oak\tPASS\t1\t0\t0\t0\t0\tpending\t2025-12-25T09:00:00Z\tx\t-\thost-a\t-\t-\n"           # older than the pak: does not
                          + "FR-Elm\tFAIL\t0\t0\t0\t0\t0\tpending\t%s\tx\t-\thost-a\t-\t-\n" % u(300))                  # did not load: does not
+    assert "FR-Oak" not in p3stats.found_looks(S, A.current_paks(S))
+    open(res, "a").write("FR-Oak\tWARN\t1\t1\t0\t0\t0\tpending\t%s\tx\t-\thost-a\t-\t-\n" % u(100))                 # newer than the pak but one thing missing: release_map would reject it, the job stays queued
+    assert "FR-Oak" not in p3stats.found_looks(S, A.current_paks(S))
     dq = os.path.join(d, "dropq.log"); wq = os.path.join(d, "walkq.log")
     open(dq, "w").write("== %s FR-Ash v1 pak=aa host=host-a looks-and-drops\nVOLUME-CLIENT OK\n== %s FR-Oak rp-1 pak=bb\n" % (u(1200), "2025-12-25T09:00:00Z"))
     open(wq, "w").write("== %s FR-Ash v1 pak=aa host=host-a looks-and-walks\n" % u(900))
@@ -863,10 +866,10 @@ def p3_found_look_settles_the_row_and_status_counts_everything():
         assert st[("FR-Ash", "look")]["state"] == "done" and "found" in st[("FR-Ash", "look")]["note"] and st[("FR-Elm", "look")]["state"] == "queued"
         cur = A.current_paks(S)
         t = p3stats.per_hour(S, now)
-        assert t[("host-a", "look")] == [2, 2] and t[("host-a", "drop")] == [1, 1] and t[("host-a", "walk")] == [1, 1], t
+        assert t[("host-a", "look")] == [3, 3] and t[("host-a", "drop")] == [1, 1] and t[("host-a", "walk")] == [1, 1], t
         L = "\n".join(p3stats.section(S, now, {"FR-Elm"}, list(ms), cur))
         assert "look: 1 of 2 lack it: FR-Oak" in L and "drop: 1 of 2 lack it: FR-Oak" in L and "walk: 1 of 2 lack it: FR-Oak" in L, L     # FR-Elm has a build queue row: left out
-        assert "| host-a | look | 2 | 2 |" in L
+        assert "| host-a | look | 3 | 3 |" in L
     finally:
         for k in ("CHECK_RESULTS", "CHECK_DROPQ", "CHECK_WALKQ"): os.environ.pop(k, None)
 
