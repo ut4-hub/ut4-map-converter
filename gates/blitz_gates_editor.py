@@ -471,7 +471,12 @@ def run_g7(world, actors, pain_vols, prop, cls, lbl):
 
 
 def finish():
-    payload = {"map_pkg": PKG, "gates": RESULTS,
+    try:
+        import collision_fingerprint as _cf
+        _fp = _cf.fingerprint(_cf.collect(unreal, list(ue.actors().get_all_level_actors())))
+    except Exception as ex:
+        m("collision fingerprint not made: %r" % (ex,)); _fp = None
+    payload = {"map_pkg": PKG, "gates": RESULTS, "collision_fp": _fp,
                "params": {"tol_xy": TOL_XY, "tol_z": TOL_Z,
                           "g7_walk_frac": WALK_FRAC, "g7_force_pain": FORCE_PAIN}}
     json.dump(payload, open(OUT, "w"), indent=1)

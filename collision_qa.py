@@ -53,6 +53,41 @@ world = ue.load_map(PKG)
 eas = ue.actors()
 actors = eas.get_all_level_actors()
 m("loaded %s actors=%d" % (PKG, len(actors)))
+try:
+    import collision_fingerprint as _cf
+    m("QA-FP %s" % _cf.fingerprint(_cf.collect(unreal, actors)))
+except Exception as _ex:
+    m("QA-FP none (%r)" % (_ex,))
+_n_smactors = 0
+_assets_missing = []                  # static mesh actors whose mesh did not load: the sweeps see nothing there, floor disappears without a word
+for _a in actors:
+    try:
+        if isinstance(_a, unreal.StaticMeshActor):
+            _n_smactors += 1
+            if _a.static_mesh_component.static_mesh is None:
+                _assets_missing.append(_a.get_actor_label())
+    except Exception:
+        pass
+if _assets_missing:
+    m("ASSETS-MISSING %d static mesh actors have no mesh: %s" % (len(_assets_missing), ", ".join(_assets_missing[:10])))
+# The checked level's identity (the same value as level_sha.sh / the gates' level_sha256: sha256 over "<sha256 umap>\n<sha256 BuiltData>\n"): a result
+# that does not name the level it saw, or names another one, is NOT-JUDGED for the gates (gates/blitz_gates.py, FR-Process / FR-RiverCity 2026-12-26).
+try:
+    import hashlib as _hl
+    _cd = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())
+    _lp = PKG.split("/", 2)[-1] if PKG.startswith("/Game/") else PKG
+    _u = os.path.join(_cd, _lp + ".umap"); _b = os.path.join(_cd, _lp + "_BuiltData.uasset")
+    def _sha(p):
+        h = _hl.sha256()
+        with open(p, "rb") as f:
+            for blk in iter(lambda: f.read(1 << 20), b""): h.update(blk)
+        return h.hexdigest()
+    if os.path.exists(_u) and os.path.exists(_b):
+        m("QA-LEVEL level_sha256=%s" % _hl.sha256(("%s\n%s\n" % (_sha(_u), _sha(_b))).encode()).hexdigest())
+    else:
+        m("QA-LEVEL none (level files not found under %s)" % _cd)
+except Exception as _e:
+    m("QA-LEVEL none (%s)" % _e)
 
 # --- LIFT travel columns ----------------------------------------------------
 # A node on a lift's TOP delivery point reads "no floor" when the lift is parked
@@ -776,8 +811,18 @@ def run_probes():
         pass_through = _hard
     fails = (len(client_bad) + len(stair_fail) + len(pass_through) + len(node_fail)
              + len(hover_hard) + len(reach_fail))
-    m("QA-COLLISION: %s client_passthrough_meshes=%d stairs_fail=%d grid_passthrough=%d grid_hover=%d nodes_nofloor=%d/%d nodes_hazard=%d nodes_nosource=%d reach_fail=%d/%d (allowed %d) nodes_placeholder=%d nodes_air=%d nodes_solid=%d"
-      % (_cv.word(fails, MAXFAIL, nodes) + (" no author points (nodes_nofloor 0/0): the oracle did not run" if (fails <= MAXFAIL and nodes <= 0) else ""), len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(node_hazard), len(node_nosrc), len(reach_fail), reach_edges, MAXFAIL, len(node_ph), len(node_air), len(node_solid)))
+    # NOT-JUDGED, never PASS: a level whose meshes did not load (assets missing) or a check that judged no author point at all saw nothing (FR-Ceres, FR-Nexus_WIP1
+    # 2026-12-26: 'PASS with 0 of 0 points' on a scratch tree without the map's meshes / without the author's data).
+    _nj = ""
+    if len(_assets_missing) > max(3, _n_smactors // 50):          # a few null meshes can be the author's own (FR-RiverCity PNJG_Character_Piggi_2); more than 2 % is a tree without the map's meshes
+        _nj = "assets missing: %d static mesh actors without a mesh (%s)" % (len(_assets_missing), ", ".join(_assets_missing[:4]))
+    elif nodes == 0:
+        _nj = "0 author points judged (no author data: %s)" % (DUMP_JSON or "MAPPORT_JSON not set")
+    if _nj:
+        m("QA-COLLISION: NOT-JUDGED " + _nj)
+    else:
+        m("QA-COLLISION: %s client_passthrough_meshes=%d stairs_fail=%d grid_passthrough=%d grid_hover=%d nodes_nofloor=%d/%d nodes_hazard=%d nodes_nosource=%d reach_fail=%d/%d (allowed %d) nodes_placeholder=%d nodes_air=%d nodes_solid=%d"
+          % ("PASS" if fails <= MAXFAIL else "FAIL", len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(node_hazard), len(node_nosrc), len(reach_fail), reach_edges, MAXFAIL, len(node_ph), len(node_air), len(node_solid)))
     m("done")
 
 
