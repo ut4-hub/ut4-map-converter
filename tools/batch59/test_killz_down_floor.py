@@ -76,5 +76,15 @@ r = reach_check(FARAGE, -70.0, author=-70.0)
 check(r["verdict"] == "OK", "an author value equal to ours: nothing changes (OK)")
 r = reach_check(NOTSOLID, -70.0)
 check(r["verdict"] == "OK", "a down-facing NOTSOLID face gives no hit")
+
+# ---- the sign: a pawn dies when its CENTRE is below the kill height (ChurchAttackA3: floor -510, standing centre -402 is 32 BELOW ours -370) ------------------------------------------------
+def up_floor(z): return [(rect(-1000, -1000, 1000, 1000, 0), 1.0, 0), (rect(-1000, -1000, 1000, 1000, z), 1.0, 0)]
+for z, dies, why in ((-510, True, "floor -510: standing centre -402 and crouched -441 are below -370"),
+                     (-440, True, "floor -440: standing -332 is above -370, crouched -371 is below: the crouched pawn dies"),
+                     (-439, False, "floor -439: crouched centre -370 is not below -370: alive both ways"),
+                     (-400, False, "floor -400: both centres above -370")):
+    r = reach_check(up_floor(z), -370.0)
+    check((r["verdict"] == "FAIL") == dies, "KILLZ-REACH at ours -370, " + why + " (%s)" % r["verdict"])
+    if dies: check(all(h[3] < -370.0 for h in r["hits"] if h[0] == "bsp"), "every hit's centre lies below the kill height")
 print("FAILED %d" % len(fail) if fail else "OK")
 sys.exit(1 if fail else 0)
