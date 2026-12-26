@@ -60,7 +60,7 @@ class Driver:
         self.a = a; self.stop = False; self.active = {}; self.lock = threading.Lock()
         self.n1 = ["ssh", "-o", "ConnectTimeout=15", a.queue_host]
         self.hh = ["ssh", "-o", "ConnectTimeout=15", a.host]
-        self.base = a.base; self.n1home = a.queue_home; self.can_start = False; self.temp_avg = 0; self.cap = min(3, a.jobs); self.cool_since = None; self.cap_t = time.time()
+        self.base = a.base; self.n1home = a.queue_home; self.can_start = False; self.temp_avg = 0; self.cap = a.jobs if a.no_heat else min(3, a.jobs); self.cool_since = None; self.cap_t = time.time()
 
     def log(self, *x):
         print(time.strftime("%H:%M:%S"), *x, flush=True)
@@ -71,7 +71,7 @@ class Driver:
 
     def setup(self):
         r = sh(self.hh + ["mkdir -p %s/tests/tools/gametest" % self.base]); assert r.returncode == 0, r.stderr
-        for f in ("headless.py", "analysis.py", "pakindex.py", "headless_daemon.py"):
+        for f in ("headless.py", "analysis.py", "pakindex.py", "headless_daemon.py", "rounds.py", "score_steps.py"):
             sh(["scp", "-q", os.path.join(HERE, f), "%s:%s/tests/tools/gametest/" % (self.a.host, self.base)])
         sh(["scp", "-q", os.path.join(HERE, "..", "..", "score_digest.py"), "%s:%s/tests/" % (self.a.host, self.base)])
 
@@ -86,6 +86,12 @@ class Driver:
 
     def governor(self):
         a = self.a; hist = []
+        if a.no_heat:                                      # a host without the sensors above (a laptop): only the number of containers limits the start
+            while not self.stop:
+                n = len(sh(self.hh + ["docker ps --filter name=^ut4hl- --format '{{.Names}}'"]).stdout.split())
+                hold = sh(self.hh + ["test -e %s/STOP_TESTS" % self.base]).returncode == 0
+                self.cap = a.jobs; self.temp_avg = 1; self.can_start = not hold and n < self.cap; time.sleep(5)
+            return
         while not self.stop:
             t = self.temp()
             if t is None:                                  # no reading: be careful, start nothing
@@ -183,6 +189,7 @@ def main():
     d = sp.add_parser("drive")
     d.add_argument("--config", help="JSON file (not tracked) with the host settings below; command line wins")
     d.add_argument("--host", help="ssh name of the host that runs the tests"); d.add_argument("--jobs", type=int, default=6)
+    d.add_argument("--no-heat", action="store_true", help="no temperature governor (host without hwmon sensors); a file BASE/STOP_TESTS on the host stops new starts")
     d.add_argument("--min-mem-gb", type=float, default=8); d.add_argument("--start-c", type=float, default=82); d.add_argument("--pause-c", type=float, default=88)
     d.add_argument("--pause-age", type=int, default=120, help="TESTS_PAUSED younger than this = start nothing")
     d.add_argument("--wall", type=int, default=2700, help="container time limit; generous because a paused container's clock runs on")
