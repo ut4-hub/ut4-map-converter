@@ -92,4 +92,4 @@ try:
 except Exception as ex:
     out.append("FAILED %r" % ex)
 out.append(verdict)
-open(SF, "w").write("\n".join(out) + "\n")
+open(SF, "w").write("\n".join(out) + "\ndone\n")      # the done marker: without it notrun.py calls the step not run

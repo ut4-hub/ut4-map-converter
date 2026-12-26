@@ -55,4 +55,12 @@ rm -f "$T/status"; MAPPORT_MEMGATE_PY="$T/none.py" bash "$R/run_editor.sh" "$T/s
 grep -q 'NRP" check' "$R/tools/batch59/reconvert_map.sh"; ok $? "reconvert_map.sh ends the build as failed on a line left (also with convert rc 0)"
 grep -q 'MAPPORT_NOTRUN_FILE="$NRF"' "$R/tools/batch59/auto/lane.sh" && grep -q -- '--notrun' "$R/tools/batch59/auto/lane.sh"; ok $? "lane.sh hands the file down and passes the names to bq done"
 ! grep -n "no done marker" "$R/gates/blitz_gates.sh" | grep -q WARN; ok $? "blitz_gates.sh no longer calls a missing done marker a WARN"
+# 8. every script the drivers start as an editor step with a status file writes a done marker (bsp_collision_probe.py did not: each full build with a bake would have ended as "not run")
+bad=""; n=0
+for s in $(cat "$R"/convert_map.sh "$R"/rebake.sh "$R"/tools/batch59/reconvert_map.sh "$R"/gates/blitz_gates.sh | grep MAPPORT_STATUS= | grep -v '^ *#' | grep -oE '[a-z_0-9]+\.py' | sort -u); do
+  f=$(find "$R" -maxdepth 3 -name "$s" -not -path '*/.git/*' | head -n 1); [ -n "$f" ] || continue
+  grep -q MAPPORT_STATUS "$f" || continue; n=$((n+1))
+  grep -qE "[\"'](\\\\n)?(done|quitting)|\\\\ndone" "$f" || bad="$bad $s"
+done
+[ $n -ge 30 ] && [ -z "$bad" ]; ok $? "every editor step ($n) writes its done marker; without:${bad:- none}"
 echo "$fail failed"; [ "$fail" = 0 ]

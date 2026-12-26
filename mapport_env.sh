@@ -151,6 +151,7 @@ _notrun_py() { local p="$MAPPORT_NOTRUN_PY"; [ -f "$p" ] || p="${SC:-${MAPPORT_W
 notrun_init() { [ -n "${MAPPORT_NOTRUN_FILE:-}" ] && return 0; MAPPORT_NOTRUN_FILE="$1"; mkdir -p "$(dirname "$1")" 2>/dev/null; : > "$1"; export MAPPORT_NOTRUN_FILE; }
 notrun_add() { [ -n "${MAPPORT_NOTRUN_FILE:-}" ] || return 0; local p; p=$(_notrun_py) || return 0; python3 "$p" add "$1" "$2" ${3:+--infra}; }
 notrun_clear() { [ -n "${MAPPORT_NOTRUN_FILE:-}" ] || return 0; local p; p=$(_notrun_py) || return 0; python3 "$p" clear "$1"; }
+_mt() { stat -c %y "$1" 2>/dev/null || stat -f %Fm "$1" 2>/dev/null; }      # a file's mtime (GNU, else BSD: the tests run on a Mac too)
 notrun_has() { [ -s "${MAPPORT_NOTRUN_FILE:-/nonexistent}" ] && awk -F'\t' -v s="$1" '$1==s{f=1}END{exit !f}' "$MAPPORT_NOTRUN_FILE"; }
 # notrun_finish <step> <status file or empty> <its mtime before the start> <rc>: after an editor leg.  A refused / not started step keeps the line the start wrote; else a leg with a status file
 # must have written its done marker (done, or quitting for the ticking-loop legs) in THIS run.
@@ -158,7 +159,7 @@ notrun_finish() { local step="$1" st="$2" m0="$3" rc="$4"
   notrun_has "$step" && return 0
   if [ -n "$st" ]; then
     if [ ! -f "$st" ]; then notrun_add "$step" "no status file was written (rc $rc)"
-    elif [ -n "$m0" ] && [ "$(stat -c %y "$st" 2>/dev/null)" = "$m0" ]; then notrun_add "$step" "its status file was not written by this run (rc $rc)"
+    elif [ -n "$m0" ] && [ "$(_mt "$st")" = "$m0" ]; then notrun_add "$step" "its status file was not written by this run (rc $rc)"
     elif ! grep -aqE '^(done|quitting)' "$st"; then notrun_add "$step" "ended without its done marker (rc $rc)"
     else notrun_clear "$step"; fi
   else notrun_clear "$step"; fi

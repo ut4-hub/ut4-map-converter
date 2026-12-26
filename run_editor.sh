@@ -9,7 +9,7 @@ SCRIPT="$1"
 LOG="${2:-$MAPPORT_WORK/run_editor.log}"
 # a step that did not run is never DONE: the start is recorded (notrun.py); a refusal or a missing done marker leaves a line, a successful run removes it
 STEP=$(basename "$SCRIPT" .py); export MAPPORT_NOTRUN_STEP="$STEP"; notrun_clear "$STEP"
-_m0=""; [ -n "${MAPPORT_STATUS:-}" ] && _m0=$(stat -c %y "$MAPPORT_STATUS" 2>/dev/null || true)
+_m0=""; [ -n "${MAPPORT_STATUS:-}" ] && _m0=$(_mt "$MAPPORT_STATUS" || true)
 launch() {
   mapport_wait_mem || true
   mapport_docker "${MAPPORT_DOCKER_NAME:-ut4-mapport}" \

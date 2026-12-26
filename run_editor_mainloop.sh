@@ -22,7 +22,7 @@ fi
 # the child shell gets ALL functions (mapport_docker calls others of mapport_env.sh; with only itself handed over the memory gate refused every start, 2026-12-26)
 # and the gate script by path (BASH_SOURCE is empty there)
 STEP=$(basename "$SCRIPT" .py); export MAPPORT_NOTRUN_STEP="$STEP"; notrun_clear "$STEP"
-_m0=$(stat -c %y "$MAPPORT_STATUS" 2>/dev/null || true)
+_m0=$(_mt "$MAPPORT_STATUS" || true)
 export MAPPORT_MEMGATE_PY="${MAPPORT_MEMGATE_PY:-$(dirname "$(readlink -f "$0")")/mem_gate.py}"
 launch() {
   mapport_wait_mem || true
