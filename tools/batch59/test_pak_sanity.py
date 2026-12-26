@@ -30,6 +30,12 @@ e = pak_list.entries(T + "/lin.pak"); check(len(e) == 4 and "unrealtournament/co
 real = os.path.join(HERE, "testdata", "heist_plus_empty_windows.pak")
 rc, o = run(real, "--linux", T + "/lin.pak"); check(rc == 1 and o.startswith("REFUSE heist_plus_empty_windows.pak: no .umap among its 1 entries"), "the real FR-Heist+ Windows file (500 bytes, 1 entry) is refused: " + o[:80])
 make(T + "/ok.pak", ["UnrealTournament/" + n for n in LIN], pad=900); rc, o = run(T + "/ok.pak", "--linux", T + "/lin.pak"); check(rc == 0 and o.startswith("OK"), "a complete platform pak passes")
+OWN = "Content/RestrictedAssets/Maps/P4V/Floorpiece_01_N.uasset"; STK = "Content/RestrictedAssets/Env/Stock.uasset"
+make(T + "/linf.pak", ["UnrealTournament/" + n for n in LIN + [OWN, STK]], pad=1000); open(T + "/stock.tsv", "w").write("RestrictedAssets/Env/Stock.uasset\tabc\n")
+rc, o = run(T + "/ok.pak", "--linux", T + "/linf.pak", "--stock", T + "/stock.tsv"); check(rc == 1 and "1 package(s) of the map are missing" in o and "floorpiece_01_n" in o, "a floor of the map that only Linux has: refused: " + o[:110])
+make(T + "/okf.pak", ["UnrealTournament/" + n for n in LIN + [OWN]], pad=1000); rc, o = run(T + "/okf.pak", "--linux", T + "/linf.pak", "--stock", T + "/stock.tsv"); check(rc == 0 and o.startswith("OK"), "a file of the original game may be missing")
+make(T + "/linm.pak", ["UnrealTournament/" + n for n in LIN + ["Content/RecoveredMaps/MatFix/M_A_Rebuilt.uasset"]], pad=1000); rc, o = run(T + "/ok.pak", "--linux", T + "/linm.pak", "--stock", T + "/stock.tsv"); check(rc == 0 and "NOTE 1 replacement" in o, "a replacement material only Linux uses: a note")
+rc, o = run(T + "/ok.pak", "--linux", T + "/linf.pak"); check(rc == 0 and "NOTE" in o, "without the list of original files: a note only")
 make(T + "/nobd.pak", ["UnrealTournament/" + n for n in LIN if "BuiltData" not in n], pad=900); rc, o = run(T + "/nobd.pak", "--linux", T + "/lin.pak"); check(rc == 1 and "no BuiltData although the Linux pak has it" in o, "BuiltData missing while Linux has it: refused")
 make(T + "/nobd2.pak", ["UnrealTournament/" + n for n in LIN if "BuiltData" not in n], pad=900); make(T + "/lin2.pak", ["UnrealTournament/" + n for n in LIN if "BuiltData" not in n], pad=900)
 rc, o = run(T + "/nobd2.pak", "--linux", T + "/lin2.pak"); check(rc == 0, "no BuiltData in Linux either: fine")

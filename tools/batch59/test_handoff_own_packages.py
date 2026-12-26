@@ -19,5 +19,11 @@ try:
     w(K + "/RestrictedAssets/mm/Gone.uasset"); r = run(); ok(r.returncode == 5 and "MISSING" in r.stdout and "Gone" in r.stdout, "a cooked package that is nowhere: exit 5")
     os.remove(K + "/RestrictedAssets/mm/Gone.uasset"); w(K + "/RestrictedAssets/mm/Empty.uasset"); ok(run().returncode == 5, "an empty file in the tree does not count")
     ok(run("10000").returncode == 7, "without a usable list of original files: exit 7")
+    # no cook folder: the Linux pak's list counts (lower case), and without a pak nothing is called complete
+    shutil.rmtree(K); shutil.rmtree(H); w(H + "/Content/RecoveredMaps/M.umap"); L = T + "/lib"; os.makedirs(L); shutil.copy(R + "/handoff_own_packages.py", L); w(T + "/x.pak")
+    w(L + "/pak_list.py", 'def entries(p): return ["../../../unrealtournament/content/restrictedassets/maps/a/floor_n.uasset", "../../../unrealtournament/content/restrictedassets/env/stock.uasset", "../../../unrealtournament/content/recoveredmaps/m.umap"]')
+    q = lambda *x: subprocess.run([sys.executable, L + "/handoff_own_packages.py", H, C, T + "/clo", K, T + "/sums"] + list(x), capture_output=True, text=True, env=dict(os.environ, HANDOFF_MIN_PRISTINE="1"))
+    r = q(T + "/x.pak"); ok(r.returncode == 0 and os.path.isfile(H + "/Content/RestrictedAssets/Maps/A/Floor_N.uasset") and "against the Linux pak" in r.stdout, "cook folder gone: read from the Linux pak, with the spelling on disk " + r.stdout[-80:] + r.stderr[-200:])
+    ok("Floor_N.uasset" in os.listdir(H + "/Content/RestrictedAssets/Maps/A"), "spelling kept"); ok(q().returncode == 8, "neither cook nor pak: exit 8")
 finally: shutil.rmtree(T)
 sys.exit(F)

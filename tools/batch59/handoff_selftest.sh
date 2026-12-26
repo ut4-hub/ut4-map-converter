@@ -10,6 +10,7 @@ mkdir -p "$T/w" "$T/c/RecoveredMaps" "$T/r/$M/paks" "$T/ue/Engine/Build" "$T/scr
 echo '{"CompatibleChangelist": 1234, "MajorVersion": 5, "MinorVersion": 9}' > "$T/ue/Engine/Build/Build.version"
 printf '/Game/RecoveredMaps/%s\n' "$M" > "$T/w/$M-closure.txt"; echo umap > "$T/c/RecoveredMaps/$M.umap"; echo light > "$T/c/RecoveredMaps/${M}_BuiltData.uasset"
 : > "$T/r/$M/paks/$M-Recovered-LinuxNoEditor.pak"
+_ck="$T/r/$M/cooked/Linux/UnrealTournament/Content/RecoveredMaps"; mkdir -p "$_ck"; echo cooked > "$_ck/$M.umap"      # the Linux cook of the fake map
 . "$W/level_sha.sh"; LV=$(level_sha256 "$T/c/RecoveredMaps/$M.umap" "$T/c/RecoveredMaps/${M}_BuiltData.uasset") || { echo "HANDOFF-SELFTEST FAIL level_sha.sh gives no value"; exit 1; }
 echo "$LV" > "$T/r/$M/paks/$M-Recovered-LinuxNoEditor.pak.level_sha256"
 . "$W/job_scripts.sh"; job_scripts_make "$W" "$C" "$T/job" || { echo "HANDOFF-SELFTEST FAIL no job copy of the scripts"; exit 1; }
