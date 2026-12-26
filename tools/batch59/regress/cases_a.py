@@ -1,7 +1,7 @@
 """cases_a.py - level A regression cases that need fixtures cut from real dumps (pure Python, no Unreal, no host).
 Each case is a function that raises AssertionError on failure; run_regress.py runs them (CASES) next to the existing test scripts.
 Fixtures: fixtures/ (cut read-only from the hosts' dumps, 2026-12-25).  Add a case here for every fault class a map taught us."""
-import hashlib
+import hashlib, time
 import gzip, json, os, re, subprocess, sys, tempfile, shutil
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, ROOT)
