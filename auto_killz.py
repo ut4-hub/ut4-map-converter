@@ -1,5 +1,7 @@
 """auto_killz.py -- world KillZ of a converted map (convert leg 11.95).  The decision is killz_rule.py (pure Python):
-the author's own KillZ (actors dump, else mapsrc/map.json) exactly; no author value = the engine default.
+the author's own KillZ (actors dump, else mapsrc/map.json) exactly; no author value = the engine default, except when a
+'ghost' BSP face lies below every walkable floor (two-sided converted collision: a pawn that falls off lands alive on a face the original lets through):
+then just above the highest ghost face, below every floor and liquid bottom.
 Neither source readable = this step FAILS (no guess).  The old 'lowest walkable reference - margin' rule is gone: it was added
 (5c1326f) so a pawn that fell through a BSP collision seam would not snag on a BSP underside far above a very low default kill
 plane; it also cut off real floors and water, and replaced author values (FR-District-v5: -819.7 for the author's -1000).
@@ -43,13 +45,21 @@ except killz_rule.KillZUnreadable as ex:
     fail("%s (MAPPORT_JSON=%r, mapsrc=%r)" % (ex, JSON_IN, MAPSRC))
 for n in notes: m("NOTE "+n)
 m("author KillZ: %s (from %s)" % ("none: engine default" if author is None else "%.1f" % author, asrc))
-new_killz, reason = killz_rule.decide_author(author)
-# evidence for the KILLZ-CHECK guard only (it does not move the value): path nodes, the author's kill volumes, lowest start / pickup
-nodes=[]; boxes=[]
+# evidence: path nodes, the author's kill volumes, BSP floors + faces, liquid / pain volume bottoms (dump hulls + live volumes below)
+nodes=[]; boxes=[]; floors=[]; faces=None; vols=[]
 if exports is not None:
-    try: nodes=killz_rule.path_node_floors(exports); boxes=killz_rule.kill_boxes(exports)
-    except Exception as ex: m("WARN guard evidence unreadable (%r)" % ex)
+    try:
+        nodes=killz_rule.path_node_floors(exports); boxes=killz_rule.kill_boxes(exports); floors=killz_rule.bsp_floors(exports)
+        vols=killz_rule.dump_volumes(exports); faces=killz_rule.dump_bsp_faces(exports) or None
+    except Exception as ex: m("WARN dump evidence unreadable (%r)" % ex)
     del exports
+if faces is None and MAPSRC:      # no model in the dump: the level model of the bundle
+    bp=os.path.join(os.path.dirname(MAPSRC),"bundle","level","bsp.json.gz")
+    if os.path.exists(bp):
+        try:
+            import gzip
+            faces=killz_rule.bsp_json_faces(json.load(gzip.open(bp,"rt",encoding="utf-8"))) or None
+        except Exception as ex: m("WARN bsp.json.gz unreadable (%r)" % ex)
 world=ue.load_map(MAP)
 acts=ue.actors().get_all_level_actors()
 WALK=("PlayerStart","Pickup","Weapon","Ammo","Health","Armor","Powerup","FlagBase","FlagSpawner","DeliveryPoint","SupplyChest","JumpPad","Rally")
@@ -58,6 +68,19 @@ zs=[z for z in zs if math.isfinite(z)]
 actor_min=min(zs) if zs else None
 ws=world.get_world_settings()
 old=ws.get_editor_property("kill_z")
+PV=getattr(unreal,"PhysicsVolume",None)
+for a_ in acts:
+    try:
+        cn=a_.get_class().get_name()
+        if ((PV is not None and isinstance(a_,PV)) or "Volume" in cn) and killz_rule.is_liquid_type(cn):
+            o,e=a_.get_actor_bounds(False)
+            if e.z>0 and math.isfinite(o.z) and math.isfinite(e.z): vols.append({"type":cn,"name":"live:"+a_.get_actor_label(),"liquid":True,"zmin":o.z-e.z,"zmax":o.z+e.z})
+    except Exception as ex: m("WARN live volume %r" % ex)
+liq=[v["zmin"] for v in vols if v.get("liquid") and v.get("zmin") is not None]
+floor_ref,low_kind=killz_rule.walkable_min(actor_min,nodes,floors)
+m("lowest walkable: start/pickup=%s path node=%s bsp floors=%d -> %s (%s); lowest liquid bottom %s" % (actor_min, nodes[0] if nodes else None, len(floors), floor_ref, low_kind, min(liq) if liq else None))
+new_killz, reason, dnotes = killz_rule.decide_final(author, faces, floor_ref, min(liq) if liq else None)
+for n in dnotes: m("NOTE "+n)
 m("KillZ: %.1f -> %.1f  rule=%s" % (old,new_killz,reason))
 m("KILLZ-SET %.1f rule=%s" % (new_killz, reason))
 if DRY:

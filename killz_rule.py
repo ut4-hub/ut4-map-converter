@@ -266,6 +266,99 @@ def decide_author(author):
     return ENGINE_DEFAULT_KILLZ, "engine-default"
 
 
+# ---- the exception for maps WITHOUT an author value: ghost faces ------------------------------------------------------------
+# The converted BSP collision is two-sided; the original lets a pawn through a face from its back.  A down-facing face (normal z < -0.7) that lies
+# wholly below the lowest walkable floor cannot be the ceiling of a room anyone plays in (every such ceiling is above its own floor); if a pawn
+# falls off the map it lands ALIVE on that face, which is wrong (FR-Morbias: ghost slab at z -250, floors at 300..500; the original falls through and dies).
+# Faces the original lets through whatever their direction (PF_NotSolid) count the same.  The kill height then goes just above the highest ghost face
+# (pawn centre rests STAND_HALF above it) and always below every floor a player can stand on and below every liquid / pain volume bottom.
+PF_NOTSOLID = 0x8
+GHOST_GAP = 20.0       # a ghost face lies at least this far below the lowest walkable floor
+GHOST_REACH = BSP_REACH  # ... and at most this far (further down: shells and backdrops, as for floors)
+STAND_HALF = 92.0      # standing pawn centre above its floor (CROUCH_HALF is the lowest it gets inside the guard)
+GHOST_ABOVE = 8.0      # KillZ = ghost top + STAND_HALF + this: a pawn resting on the ghost is below it
+FLOOR_CLEAR = 20.0     # KillZ <= lowest walkable floor - this
+LIQUID_CLEAR = 10.0    # KillZ <= lowest liquid / pain volume bottom - this (a swimmer's centre is at least 34 above the bottom)
+
+
+def model_faces(model):
+    """[(zmin, zmax, area, normal z, not_solid)] of the faces of one Model (actor dump export or bsp.json.gz object data)."""
+    V = (model.get("VertexBuffer") or {}).get("Vertices") or []
+    surfs = model.get("Surfs") or []
+    out, off = [], 0
+    for nd in model.get("Nodes") or []:
+        n = nd["NumVertices"]
+        at = nd.get("iVertexIndex", off)
+        off += n
+        if n < 3 or at < 0 or at + n > len(V):
+            continue
+        P = [V[at + i]["Position"] for i in range(n)]
+        area = abs(sum(P[i]["X"] * P[(i + 1) % n]["Y"] - P[(i + 1) % n]["X"] * P[i]["Y"] for i in range(n))) / 2
+        zs = [p["Z"] for p in P]
+        si = nd.get("iSurf", -1)
+        ns = 0 <= si < len(surfs) and bool(int(surfs[si].get("PolyFlags", 0) or 0) & PF_NOTSOLID)
+        if all(math.isfinite(z) for z in zs):
+            out.append((min(zs), max(zs), area, (nd.get("Plane") or {}).get("Z", 0.0), ns))
+    return out
+
+
+def dump_bsp_faces(exports):
+    """Faces of the level model (the Model export with the most vertices) of the actor dump; [] when the dump has none."""
+    ms = [e for e in exports if isinstance(e, dict) and e.get("Type") == "Model" and (e.get("VertexBuffer") or {}).get("Vertices")]
+    return model_faces(max(ms, key=lambda e: len(e["VertexBuffer"]["Vertices"]))) if ms else []
+
+
+def bsp_json_faces(bsp):
+    """Faces of the level model of bundle/level/bsp.json.gz (parsed); [] when it has none."""
+    ms = [o["data"] for o in (bsp.get("objects") or []) if str(o.get("class", "")).endswith(".Model")
+          and (o.get("data") or {}).get("VertexBuffer", {}).get("Vertices")]
+    return model_faces(max(ms, key=lambda d: len(d["Nodes"]))) if ms else []
+
+
+def ghost_faces(faces, floor_ref):
+    """Faces a falling pawn could land on alive that the original lets it through: [(zmax, area, kind)], highest first."""
+    out = []
+    for zmin, zmax, area, nz, ns in faces:
+        if area < BSP_MIN_AREA or not (floor_ref - GHOST_REACH <= zmax < floor_ref - GHOST_GAP):
+            continue
+        if nz < -0.7 or ns:
+            out.append((zmax, area, "notsolid" if ns else "down"))
+    return sorted(out, reverse=True)
+
+
+def decide_final(author, faces=None, floor_ref=None, liquid_zmin=None):
+    """-> (kill_z, reason, notes).  The author's value exactly; else, when a ghost face lies below the lowest walkable floor, just above the highest
+    one but below every floor and liquid bottom; else the engine default.  faces=None means no BSP data (the ghost check was not possible)."""
+    notes = []
+    if author is not None:
+        return float(author), "author", notes
+    if faces is None:
+        notes.append("no BSP data: ghost-face check not done, engine default")
+        return ENGINE_DEFAULT_KILLZ, "engine-default", notes
+    if floor_ref is None:
+        notes.append("no walkable reference: ghost-face check not done, engine default")
+        return ENGINE_DEFAULT_KILLZ, "engine-default", notes
+    g = ghost_faces(faces, floor_ref)
+    if not g:
+        return ENGINE_DEFAULT_KILLZ, "engine-default", notes
+    top = g[0][0]
+    want = top + STAND_HALF + GHOST_ABOVE
+    cap = floor_ref - FLOOR_CLEAR
+    why = "ghost-face"
+    if liquid_zmin is not None and liquid_zmin - LIQUID_CLEAR < cap:
+        cap = liquid_zmin - LIQUID_CLEAR
+        why = "ghost-face(capped by liquid)"
+    notes.append("ghost faces below the lowest walkable floor %.1f: %d, highest top %.1f (%s, area %.0f); wanted KillZ %.1f, cap %.1f"
+                 % (floor_ref, len(g), top, g[0][2], g[0][1], want, cap))
+    if want <= cap:
+        return want, why, notes
+    if cap > top + STAND_HALF:
+        notes.append("KillZ held at the cap: a pawn resting on the ghost face is still below it")
+        return cap, why + "(at cap)", notes
+    notes.append("the ghost face is not separable from floors / liquid: engine default (a pawn can rest on it)")
+    return ENGINE_DEFAULT_KILLZ, "engine-default(ghost not separable)", notes
+
+
 def decide_old(floor_min, margin):
     """The rule before 2026-12-25: lowest walkable reference - margin, nothing else."""
     return floor_min - margin

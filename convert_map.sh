@@ -559,7 +559,8 @@ grep -q "^done" $W/${MAP}_liqmat.txt || step_dead "fix_liquid_material leg produ
 echo "=== [11.95] KillZ = the author's (auto_killz.py, killz_rule.py)"
 # Rule (killz_rule.py, test_killz_author.py): the author's own KillZ exactly (<Map>-actors.json, else
 # mapsrc/map.json WorldSettings); none of either readable = this step FAILS (no guess); readable but
-# the author has none = the engine default.  History: "lowest walkable reference - 120" came in with
+# the author has none = the engine default, except when a ghost BSP face (two-sided converted collision,
+# the original lets a pawn through) lies below every walkable floor: then just above it, below all floors/water.  History: "lowest walkable reference - 120" came in with
 # 5c1326f so a pawn that fell through a BSP collision seam would not snag on a BSP underside above a
 # far-away default kill plane (trapped under the map); it also replaced author values and cut off
 # real floors and water, so it is gone.
@@ -807,8 +808,9 @@ echo "=== [15.95] KILLZ-REACH on the finished level (log only: a FAIL holds the 
 # Needs the kill height of the finished level: the KILLZ-SET line of leg 11.95 (no later leg sets KillZ).
 KR="$SC/killz_reach.py"; [ -f "$KR" ] || KR="$SC/tools/batch59/killz_reach.py"
 KZ=$(grep -a '^KILLZ-SET ' "$W/${MAP}_killz.txt" 2>/dev/null | tail -1 | awk '{print $2}')
-if [ -f "$KR" ] && [ -n "$KZ" ]; then
-  python3 -I "$KR" --src "$MAPPORT_DATA/mapsrc-out" --sha build --ours "$KZ" "$MAP" > "$W/${MAP}_killz_reach.txt" 2>&1 || true
+LVSHA=$(sha256sum "$UMAP_SRC" 2>/dev/null | cut -d" " -f1)   # the finished level (the pak does not exist yet); release_map.py judges the pak itself
+if [ -f "$KR" ] && [ -n "$KZ" ] && [ -n "$LVSHA" ]; then
+  python3 -I "$KR" --src "$MAPPORT_DATA/mapsrc-out" --sha "$LVSHA" --ours "$KZ" "$MAP" > "$W/${MAP}_killz_reach.txt" 2>&1 || true
   cat "$W/${MAP}_killz_reach.txt"
 else
   echo "  KILLZ-REACH not run (killz_reach.py: $([ -f "$KR" ] && echo found || echo missing), kill height: ${KZ:-unknown})"
