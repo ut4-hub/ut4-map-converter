@@ -26,6 +26,12 @@ chmod 755 "$T/a" "$T/b"
 export MAPPORT_WRITE_PROBE_DIRS="$T/new/deeper"; out=$(mapport_write_probe); rc=$?; [ $rc = 0 ] && [ -d "$T/new/deeper" ]; ok $? "probe: a folder that does not exist yet is made and written ($rc)"
 export MAPPORT_WRITE_PROBE_DIRS="$T/a"; out=$(FAKE_DOCKER_RC=125 mapport_write_probe); rc=$?; [ $rc = 1 ] && echo "$out" | grep -q 'WRITE-PROBE FAIL the probe container did not run'; ok $? "probe: a container that does not run is a failure with a reason, not a pass ($rc)"
 out=$(MAPPORT_WRITE_PROBE=0 FAKE_DOCKER_RC=125 mapport_write_probe); rc=$?; [ $rc = 0 ]; ok $? "probe: MAPPORT_WRITE_PROBE=0 switches it off"
+# a NEW folder under a read-only parent (the laptop's Content/MyContent): an existing folder that is read-only is exactly the failing case; a new one is made and removed again
+mkdir -p "$T/cont/MyContent" "$T/cont/Maps"; export MAPPORT_WRITE_PROBE_DIRS="$T/cont/MyContent/+ $T/cont/Maps/+"
+out=$(mapport_write_probe); rc=$?; [ $rc = 0 ] && [ -z "$(ls -A "$T/cont/MyContent" "$T/cont/Maps" | grep -v ':$')" ]; ok $? "probe: a new folder under Content/MyContent and Maps is made, written and removed again ($rc)"
+chmod 555 "$T/cont/MyContent"; out=$(mapport_write_probe); rc=$?; [ $rc = 1 ] && [ "$out" = "WRITE-PROBE FAIL $T/cont/MyContent" ]; ok $? "probe: a read-only Content/MyContent is named, Maps (writable) is not ($rc: $out)"
+chmod 755 "$T/cont/MyContent"
+grep -q 'MyContent/+' "$R/mapport_env.sh" && grep -q 'CONTENT_RO:-0}" = 1 \] || dirs="$dirs /ue/UnrealTournament/Content/MyContent' "$R/mapport_env.sh"; ok $? "the default list probes MyContent and Maps unless the content is read-only by design; RecoveredMaps always"
 # mapport_rw: the mode of a copied level
 mkdir -p "$T/c/sub"; echo l > "$T/c/L.umap"; echo m > "$T/c/sub/M.uasset"; chmod 444 "$T/c/L.umap" "$T/c/sub/M.uasset"; chmod 555 "$T/c/sub"
 mapport_rw "$T/c" "$T/does-not-exist"; echo more >> "$T/c/L.umap" && echo more >> "$T/c/sub/M.uasset" && : > "$T/c/sub/new"; ok $? "mapport_rw: files and folders of a restored tree are writable again, a missing path is no error"

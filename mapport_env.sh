@@ -123,18 +123,21 @@ mapport_wait_budget() {
 mapport_rw() { local p; for p in "$@"; do [ -e "$p" ] && chmod -R u+w "$p" 2>/dev/null; done; return 0; }
 # mapport_write_probe: before a build, in a one-second container with the editor's own mounts, every folder the build writes to takes a file.  0 = all writable;
 # 1 = one line "WRITE-PROBE FAIL <folder>..." on stdout (the caller ends the build with exit 29 WRONG-HOST: the queue gives the map to another host, no try used).
-# Folders (inside the container): the content folder RecoveredMaps (not on a host with MAPPORT_CONTENT_RO=1: read-only content by design), the project Saved folder, /uehome,
-# the recovered and work folders, the local DDC layer.  MAPPORT_WRITE_PROBE_DIRS replaces the list (tests), MAPPORT_WRITE_PROBE=0 switches it off.
+# Folders (inside the container): Content/RecoveredMaps (writable on every host, also the lent ones), the project Saved folder, /uehome, the recovered and work folders, the local DDC
+# layer; and unless the host's content is read-only by design (MAPPORT_CONTENT_RO=1): a NEW folder under Content/MyContent and under Content/Maps (the recover steps save map-own
+# assets there; on 2026-12-26 six recover steps of the lent laptop failed on exactly these, every top-level Content folder but RecoveredMaps being a read-only mount there).
+# An entry ending in /+ means "make a new folder in it, write, remove it again".  MAPPORT_WRITE_PROBE_DIRS replaces the list (tests), MAPPORT_WRITE_PROBE=0 switches it off.
 mapport_write_probe() {
   [ "${MAPPORT_WRITE_PROBE:-1}" = 0 ] && return 0
   local dirs out rc
   if [ -n "${MAPPORT_WRITE_PROBE_DIRS:-}" ]; then dirs="$MAPPORT_WRITE_PROBE_DIRS"
-  else dirs="/ue/UnrealTournament/Saved /uehome $MAPPORT_RECOVERED $MAPPORT_WORK${MAPPORT_DDC_LOCAL:+ $MAPPORT_DDC_LOCAL}"
-    [ "${MAPPORT_CONTENT_RO:-0}" = 1 ] || dirs="/ue/UnrealTournament/Content/RecoveredMaps $dirs"; fi
+  else dirs="/ue/UnrealTournament/Content/RecoveredMaps /ue/UnrealTournament/Saved /uehome $MAPPORT_RECOVERED $MAPPORT_WORK${MAPPORT_DDC_LOCAL:+ $MAPPORT_DDC_LOCAL}"
+    [ "${MAPPORT_CONTENT_RO:-0}" = 1 ] || dirs="$dirs /ue/UnrealTournament/Content/MyContent/+ /ue/UnrealTournament/Content/Maps/+"; fi
   out=$(timeout "${MAPPORT_WRITE_PROBE_SECS:-90}" docker run --rm --network none --memory 256m --cpus 1 \
     -v "$MAPPORT_UE:/ue" -v "$MAPPORT_CONTENT:/ue/UnrealTournament/Content" -v "$MAPPORT_DATA:$MAPPORT_DATA" -v "$MAPPORT_UEHOME:/uehome" -w /ue -u "$(id -u):$(id -g)" -e HOME=/uehome \
     ${MAPPORT_DOCKER_ARGS:-} ${MAPPORT_DOCKER_EXTRA:-} --entrypoint sh "$MAPPORT_EDITOR_IMAGE" \
-    -c 'bad=""; for d in "$@"; do mkdir -p "$d" 2>/dev/null; t="$d/.wprobe.$$"; if ( : > "$t" ) 2>/dev/null; then rm -f "$t"; else bad="$bad $d"; fi; done; [ -z "$bad" ] || { echo "WRITE-PROBE FAIL$bad"; exit 1; }' _ $dirs 2>&1); rc=$?
+    -c 'bad=""; for d in "$@"; do case "$d" in */+) n="${d%/+}/_wprobe.$$"; if mkdir -p "$n" 2>/dev/null && ( : > "$n/f" ) 2>/dev/null; then rm -rf "$n"; else rm -rf "$n" 2>/dev/null; bad="$bad ${d%/+}"; fi;;
+      *) mkdir -p "$d" 2>/dev/null; t="$d/.wprobe.$$"; if ( : > "$t" ) 2>/dev/null; then rm -f "$t"; else bad="$bad $d"; fi;; esac; done; [ -z "$bad" ] || { echo "WRITE-PROBE FAIL$bad"; exit 1; }' _ $dirs 2>&1); rc=$?
   if [ $rc != 0 ]; then echo "${out:-WRITE-PROBE FAIL the probe container did not run (rc $rc)}" | tail -n 1; return 1; fi
   return 0
 }
