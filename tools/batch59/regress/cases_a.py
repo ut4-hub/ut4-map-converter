@@ -2010,19 +2010,33 @@ def ready_record_plain_call_never_ready():
 
 def volume_doubles_are_removed():
     """FR-Megapheus-v01: 22 PhysicsVolume / UTCustomPhysicsVolume were in the level twice (Recon_Vol_<name> from the volume leg and <name>_0 from the T3D import).
-    The copy that is not ours goes when a Recon_Vol_ copy stands for the same author name or the same box; ours stays; unrelated volumes stay."""
+    The author's data decides: a copy goes only when its author name is already represented by another actor; the author's own pair with one box stays;
+    a second run removes nothing; the count per class afterwards equals the author's."""
     import volume_dedupe as vd
-    names = {"PhysicsVolume2", "BoxBrush405", "BoxBrush46_20", "BoxBrush46", "Other"}
-    box = ((100.0, 200.0, 300.0), (50.0, 60.0, 70.0))
-    items = [(0, "Recon_Vol_PhysicsVolume2", "PhysicsVolume", ) + box, (1, "PhysicsVolume2_0", "PhysicsVolume") + ((900.0, 0.0, 0.0), (5.0, 5.0, 5.0)),
-             (2, "Recon_Vol_BoxBrush405", "UTCustomPhysicsVolume") + box, (3, "UTCustomPhysicsVolume_7", "UTCustomPhysicsVolume") + box,
-             (4, "BoxBrush46_20", "UTCustomPhysicsVolume", (1.0, 2.0, 3.0), (4.0, 4.0, 4.0)), (5, "Other", "PhysicsVolume", (-5.0, 0.0, 0.0), (9.0, 9.0, 9.0)),
-             (6, "Other_1", "PhysicsVolume", (-5.0, 0.0, 0.0), (9.0, 9.0, 9.0))]
-    assert sorted(vd.surplus(items, names)) == [1, 3, 6], vd.surplus(items, names)
-    assert vd.base_name("BoxBrush46_20", names) == "BoxBrush46_20" and vd.base_name("Recon_Vol_BoxBrush405", names) == "BoxBrush405" and vd.base_name("PhysicsVolume2_0", names) == "PhysicsVolume2"
-    assert vd.surplus([(0, "A", "PhysicsVolume", (0, 0, 0), (1, 1, 1))], names) == []
+    B = ((100.0, 200.0, 300.0), (50.0, 60.0, 70.0))
+    # Megapheus: 22 author volumes, each twice in the level (ours and the import's numbered one) -> exactly 22 go
+    author = [("V%d" % i, "PhysicsVolume" if i < 6 else "UTCustomPhysicsVolume", (i * 1000.0, 0.0, 0.0), (50.0, 50.0, 50.0)) for i in range(22)]
+    level = []
+    for i, a in enumerate(author):
+        level.append((2 * i, "Recon_Vol_" + a[0], a[1], a[2], a[3])); level.append((2 * i + 1, a[0] + "_0", a[1], (a[2][0] + 300.0, 5.0, 0.0), a[3]))
+    gone = vd.surplus(level, author)
+    assert sorted(gone) == [2 * i + 1 for i in range(22)] and len(gone) == 22, gone
+    left = [x for x in level if x[0] not in set(gone)]
+    assert vd.surplus(left, author) == [], "a second run removes nothing"
+    assert all(v[0] == v[1] for v in vd.counts(left, author).values()), vd.counts(left, author)
+    # the author's own pair, one class, one box, two names: both stay
+    pair = [("GravA", "UTCustomPhysicsVolume", B[0], B[1]), ("PainB", "UTCustomPhysicsVolume", B[0], B[1])]
+    lv = [(0, "GravA", "UTCustomPhysicsVolume", B[0], B[1]), (1, "PainB", "UTCustomPhysicsVolume", B[0], B[1])]
+    assert vd.surplus(lv, pair) == [], "two author volumes with one box both stay"
+    lv2 = [(0, "Recon_Vol_GravA", "UTCustomPhysicsVolume", B[0], B[1]), (1, "PainB", "UTCustomPhysicsVolume", B[0], B[1])]
+    assert vd.surplus(lv2, pair) == [], "an author name not represented otherwise stays whatever its box"
+    # a copy under no author name: only by box, only down to the author's number
+    lv3 = [(0, "A", "PhysicsVolume", B[0], B[1]), (1, "Stray", "PhysicsVolume", B[0], B[1]), (2, "Stray2", "PhysicsVolume", (9e5, 0.0, 0.0), B[1])]
+    assert vd.surplus(lv3, [("A", "PhysicsVolume", B[0], B[1])]) == [1], vd.surplus(lv3, [("A", "PhysicsVolume", B[0], B[1])])
+    assert vd.base_name("BoxBrush46_20", {"BoxBrush46_20", "BoxBrush46"}) == "BoxBrush46_20" and vd.base_name("PhysicsVolume2_0", {"PhysicsVolume2"}) == "PhysicsVolume2"
     t = read("reconstruct_volumes.py")
     assert "VOLUME-DEDUPE" in t and t.index("VOLUME-DEDUPE") < t.index("ok = ue.save_map(world, PKG)"), "the dedupe must run before the save"
+    assert '"FAIL" if _bad' in t, "a count that differs from the author's is a FAIL"
 
 
 def nav_proxy_plan():
