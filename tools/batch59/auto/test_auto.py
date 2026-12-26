@@ -988,9 +988,26 @@ def p3_first_list_map_gets_rows_though_the_build_queue_holds_it():
     A.write_tsv(os.path.join(S, "phase3.list"), [])
     Q(S, "add", "3", "full", "FR-Hr", "host-a", "14", "t")
     assert Q(S, "p3-claim", "host-b-p1", "drop")[0] == 1, "without the list: no row"
-    Q(S, "p3-first", "FR-Hr", "FR-NoPak")
+    Q(S, "p3-first", "--force", "FR-Hr", "FR-NoPak")
     assert Q(S, "p3-claim", "host-b-p1", "drop")[1].split("\t")[:2] == ["FR-Hr", "drop"]
     assert "P3-FIRST-NOROW FR-NoPak" in open(os.path.join(S, "events.log")).read()
+
+
+@case
+def p3_first_refuses_dash_names_and_maps_without_a_pak():
+    """2026-12-26: 'p3-first --help' wrote '--help' as the whole list.  Help only prints help; a name with '-' in front, or a map without a current pak, is refused and the list stays as it was"""
+    S = S_(); d = tempfile.mkdtemp()
+    A.append_line(os.path.join(S, "test.queue"), ["FR-P", os.path.join(d, "P.pak"), "%064x" % 1, "c0", "2026-12-25T10:00:01Z"])
+    assert Q(S, "p3-first", "FR-P")[0] == 0
+    for bad in (["--help"], ["-h"], ["--bogus", "FR-P"], ["FR-NoPak"], ["--add", "FR-NoPak"], ["--add", "--help"]):
+        rc, o = Q(S, "p3-first", *bad)
+        if bad[0] in ("--help", "-h"): assert rc == 0 and "usage" in o, (bad, o)
+        else: assert rc == 2 and "refused" in o, (bad, rc, o)
+        assert open(os.path.join(S, "p3first.list")).read().split() == ["FR-P"], bad
+    assert Q(S, "p3-first", "--add", "--force", "FR-NoPak")[0] == 0
+    assert open(os.path.join(S, "p3first.list")).read().split() == ["FR-P", "FR-NoPak"]
+    rc, o = Q(S, "p3-add", "--help"); assert rc == 0 and "usage" in o, o
+    rc, o = Q(S, "p3-add", "look", "--oops"); assert rc == 2, (rc, o)
 
 
 @case

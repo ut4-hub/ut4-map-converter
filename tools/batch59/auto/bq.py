@@ -1037,6 +1037,18 @@ def c_event(S, args, out):
 def c_p3_first(S, args, out):
     """p3-first [--add] MAP ... : these maps, in this order, come before every other phase 3 job (also with a later pak); replaces the list.  "none" empties it, no argument shows it."""
     p = os.path.join(S, "p3first.list")
+    if args and args[0] in ("-h", "--help"):                                           # help only prints help, it never writes the list (2026-12-26: '--help' became the whole list)
+        out("usage: p3-first [--add] [--force] MAP ... | none | (no argument: show).  A name that starts with '-' or has no current pak in test.queue is refused (--force: the pak check is skipped).")
+        return 0
+    force = "--force" in args; args = [x for x in args if x != "--force"]
+    names = args[1:] if args and args[0] == "--add" else ([] if args == ["none"] else args)
+    bad = [m for m in names if m.startswith("-")]
+    if bad:
+        out("refused: %s starts with '-' (not a map name); the list is unchanged" % " ".join(bad)); return 2
+    if not force and names:
+        cur_ = A.current_paks(S); nop = [m for m in names if m not in cur_]
+        if nop:
+            out("refused: no current pak in test.queue for %s; the list is unchanged (--force skips the check)" % " ".join(nop)); return 2
     if args and args[0] == "--add":                                                  # --add MAP ... : these maps go to the END of the list (kept order, no duplicates); a reviewer's way to order a job
         cur = [r[0] for r in A.read_tsv(p, 1, False)]
         A.write_tsv(p, [[m] for m in cur + [m for m in args[1:] if m not in cur]])
@@ -1050,8 +1062,12 @@ def c_p3_add(S, args, out):
     """p3-add KINDS(comma list) MAP ... [--note TEXT] : phase 3 rows for the CURRENT pak of these maps although p3_fill makes none (released maps, maps on the 'nothing to test' list): a queued row with the note "forced: TEXT" that p3_fill keeps
     while the pak stays the current one.  A kind that already has a row for this pak (any state) is left alone.  Order them with p3-first --add."""
     note = ""
+    if args and args[0] in ("-h", "--help"):
+        out("usage: p3-add look,drop,walk MAP ... [--note TEXT]"); return 0
     if "--note" in args:
         i = args.index("--note"); note = " ".join(args[i + 1:]); args = args[:i]
+    if any(x.startswith("-") for x in args):
+        out("refused: a name starts with '-': %s" % " ".join(x for x in args if x.startswith("-"))); return 2
     if len(args) < 2:
         out("usage: p3-add look,drop,walk MAP ... [--note TEXT]")
         return 2
