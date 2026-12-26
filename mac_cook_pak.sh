@@ -78,6 +78,12 @@ CU="$COOK/UnrealTournament/Content/RecoveredMaps/$MAP.umap"
 if [ -s "$CU" ] && grep -q "Cook by the book total time" "$S/${MAP}_cook_mac.log"; then
   say "COOK Mac OK rc=$rc secs=$(( $(date +%s)-t0 )) builtdata=$(ls "${CU%.umap}_BuiltData".* 2>/dev/null | wc -l | tr -d ' ') files"
 else say "COOK Mac FAILED rc=$rc (see $S/${MAP}_cook_mac.log)"; exit 11; fi
+# COOK-MISSING-GUARD (cook_missing_guard.py): a package the cook called missing although it exists in stock content (MAC_STOCK_LIST: one package per line) or in the hand-off = no pak.  Without the overlay
+# the Mac tree lacks stock files, so this stops the cook then: the message says so.  No list / no log / an old log = no pak as well (nothing could be judged).
+CMGP="$HERE/cook_missing_guard.py"; [ -f "$CMGP" ] || CMGP="$HERE/../cook_missing_guard.py"
+CMG=$(python3 "$CMGP" "$S/${MAP}_cook_mac.log" --since "$t0" --stock "${MAC_STOCK_LIST:-$HERE/stock-packages.txt}" --handoff "$HAND/Content" --map "$MAP" --platform Mac \
+      --record "$S/${MAP}_cook_missing_mac.txt" --hint "overlay not active or incomplete" 2>&1 | tail -1); say "$CMG"
+case "$CMG" in "COOK-MISSING-GUARD OK"*) ;; *) say "TROUBLE cook-missing: no Mac pak for $MAP"; exit 12;; esac
 NETVER="${MAPPORT_NETVERSION:-$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); print(v.get("CompatibleChangelist") or v.get("Changelist"))' "$U/Engine/Build/Build.version")}"
 STEM="$MAP-Recovered"; [ "${MAPPORT_PAK_PLAIN:-0}" = 1 ] && STEM="$MAP"
 RSP="$S/${MAP}_paklist.txt"; VF="$S/$STEM-version.txt"; printf '%s\r\n' "$NETVER" > "$VF"
