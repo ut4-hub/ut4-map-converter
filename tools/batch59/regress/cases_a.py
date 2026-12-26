@@ -1301,7 +1301,7 @@ def trigger_doors_proof():
 
 def bp_static_mesh_bind():
     """FR-Flux_UT4 (14 fans), the published FR-FaceClassic-v04 (6 rocks), FR-Canyon_MMT (3): BP_Rotate_Mesh_C is a StaticMeshActor Blueprint whose mesh is only on the instance; the actors came out
-    meshless.  bp_mesh_bind.wanted() lists them from the dump, faithful_restore binds them, and qa_findings holds a build whose check still finds one (COMP-MESH-CHECK)."""
+    meshless.  bp_mesh_bind.wanted() lists them from the dump, faithful_restore binds them, and floor_check's NOMESH-CHECK (end of the build, Recon_ proxies counted as cover) is held by qa_findings."""
     import bp_mesh_bind as BB, qa_findings as Q
     dump = [{"Type": "UObject", "Name": "SM_Fan_1", "ClassPath": "/Game/RestrictedAssets/Blueprints/BP_Rotate_Mesh.BP_Rotate_Mesh_C"},
             {"Type": "StaticMeshComponent", "Name": "StaticMeshComponent0", "Outer": "SM_Fan_1", "Properties": {
@@ -1314,12 +1314,13 @@ def bp_static_mesh_bind():
     assert "bp_mesh_bind.bind(" in read("faithful_restore.py") and "BPMESH-CHECK" in read("fix_bp_static_meshes.py")
     T = tempfile.mkdtemp()
     try:
-        open(os.path.join(T, "FR-X_vismesh.txt"), "w").write("FAIL-COMP-NOMESH\tRESTORED_SM_Fan_1(BP_Rotate_Mesh_C_0)\tStaticMeshActor with no mesh\n")
+        open(os.path.join(T, "FR-X_floorcheck.txt"), "w").write("NOMESH-CHECK FAIL 14 of 300 StaticMeshActors have no mesh (invisible): RESTORED_SM_Fan_1 (covered by a Recon_ proxy: 0)\n")
         f = Q.findings(T, "FR-X")
-        assert f and f[0].startswith("COMP-MESH-CHECK FAIL 1"), f
-        import time; time.sleep(0.02)
-        open(os.path.join(T, "FR-X_bpmesh.txt"), "w").write("BPMESH-CHECK OK wanted=1 bound=1 already=0 not_bound=0\n")
-        assert not Q.findings(T, "FR-X"), "the repair leg cleared it"
+        assert f and f[0].startswith("NOMESH-CHECK FAIL 14"), f
+        open(os.path.join(T, "FR-X_floorcheck.txt"), "w").write("NOMESH-CHECK OK 300 StaticMeshActors, none without a mesh (covered by a Recon_ proxy: 17)\n")
+        assert not Q.findings(T, "FR-X"), "FudgeFactory's belts: proxies stand on the meshless hosts"
+        fc = read("floor_check.py")
+        assert "NOMESH-CHECK" in fc and 'startswith("Recon_")' in fc
     finally:
         shutil.rmtree(T)
 

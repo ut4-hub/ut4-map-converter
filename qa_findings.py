@@ -141,20 +141,10 @@ def findings(W, M):
     l = last(dd, r"^DOORS-CHECK") if os.path.exists(dd) else None
     if l and l.startswith("DOORS-CHECK FAIL"):
         out.append(l[:300])
-    # ---- a StaticMeshActor without a mesh stays invisible (verify_visible.py FAIL-COMP-NOMESH; 14 fans of FR-Flux_UT4, 6 rocks of the published FR-FaceClassic-v04: BP_Rotate_Mesh_C
-    # carries its mesh on the instance only).  The repair leg fix_bp_static_meshes.py (BPMESH-CHECK OK, newer than the check) clears the Blueprint ones.
-    vm = p("_vismesh.txt")
-    if os.path.exists(vm):
-        nm = []
-        try:
-            nm = [ln.strip() for ln in open(vm, errors="ignore") if ln.startswith("FAIL-COMP-NOMESH")]
-        except OSError:
-            pass
-        bp = p("_bpmesh.txt")
-        if os.path.exists(bp) and os.path.getmtime(bp) >= os.path.getmtime(vm) and last(bp, r"^BPMESH-CHECK OK"):
-            nm = [x for x in nm if not re.search(r"\(\w+_C_\d+\)", x)]
-        if nm:
-            out.append("COMP-MESH-CHECK FAIL %d StaticMeshActor(s) without a mesh (invisible): %s" % (len(nm), " ".join(x.split("\t")[1] if "\t" in x else x.split(" ", 1)[1].split(" StaticMeshActor")[0] for x in nm[:6])))
+    # ---- a StaticMeshActor without a mesh stays invisible (floor_check.py NOMESH-CHECK, run at the end of the build; 14 fans of FR-Flux_UT4, 6 rocks of the published FR-FaceClassic-v04)
+    l = last(fc, r"^NOMESH-CHECK") if os.path.exists(fc) else None
+    if l and l.startswith("NOMESH-CHECK FAIL"):
+        out.append(l[:300])
     # ---- streaming sublevels: not dumped, not converted
     sl = [x for x in sublevels(p("-actors.json")) if not x[2]]          # merged ones are in the map (merge_sublevels.py)
     if sl:
