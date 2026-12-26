@@ -3267,6 +3267,13 @@ def release_says_what_the_publish_gate_would_refuse():
         put = lambda f, t: open(W + "/batch59/" + f, "w").write(t); no = "publish gate would refuse"; why = "bots pick up the flag but cannot finish"
         put("headless.tsv", row("PASS")); assert no not in run(), "a PASS needs no line"
         put("headless.tsv", row("NO-CAPTURE")); o = run("--bots", "x", "--exception", why); assert no in o and "not named" in o, o
+        # no route: only the named pak with a reason passes, as a note
+        nr = "bots have no usable navigation"; nrow = row("NO-CAPTURE").replace("\tNO-CAPTURE\t\t", "\tNO-CAPTURE\troute=no\t"); put("headless.tsv", nrow)
+        o = run("--bots", "x", "--exception", why, "--nav-ok", why); assert "NOT READY: " + nr in o, "not named: blocks whatever is given: " + o
+        put("exception_named.tsv", "FR-X\t%s\tsomebody\t2026-01-01\n" % ("0" * 64)); assert "NOT READY: " + nr in run("--exception", why), "named for another pak"
+        put("exception_named.tsv", "FR-X\t%s\tsomebody\t2026-01-01\n" % sha); assert "NOT READY: " + nr in run() and "NOT READY: " + nr in run("--exception", "short"), "named without a reason"
+        o = run("--exception", why); assert "NOT READY: " + nr not in o and "accepted for this named pak: " + why in o, o
+        put("headless.tsv", row("NO-CAPTURE"))
         put("exception_named.tsv", "FR-X\t%s\tsomebody\t2026-01-01\n" % ("0" * 64)); assert "not named" in run("--exception", why), "named for another pak"
         put("exception_named.tsv", "FR-X\t%s\tsomebody\t2026-01-01\n" % sha); assert "give --exception" in run() and "give --exception" in run("--exception", "short")
         o = run("--exception", why); assert no not in o and "publish exception will be written" in o, o

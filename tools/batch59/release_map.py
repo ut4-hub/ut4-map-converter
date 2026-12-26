@@ -109,7 +109,10 @@ if not bm:
     bm = [x for x in bm if x[0] not in ("NOTJUDGED", "CRASH")]
 if len(split_b) > 1: bad.append("bot matches of this pak disagree: " + ", ".join(split_b))
 if not bm: bad.append("no judged bot match of this pak")
-elif any("no route" in y or "route=no" in y or "nobody moves" in y for x, y in bm): bad.append("bots have no usable navigation: " + bm[-1][1][:160])
+# no usable navigation blocks for good, with one way out (main, 2026-12-26, FR-Thatcher_003): exactly this pak stands in exception_named.tsv and --exception gives the reason; then it is a note
+elif any("no route" in y or "route=no" in y or "nobody moves" in y for x, y in bm):
+    if any(l.split("\t")[:2] == [M, sha] and l.count("\t") >= 3 for l in rd(B + "/exception_named.tsv").splitlines()) and len((a.exception or "").strip()) >= 20: note.append("bots have no usable navigation (%s): accepted for this named pak: %s" % (bm[-1][1][:80], " ".join(a.exception.split())))
+    else: bad.append("bots have no usable navigation: " + bm[-1][1][:160])
 elif not any(x == "PASS" for x, y in bm) and not a.bots: bad.append("bot match %s: %s" % (bm[-1][0], bm[-1][1][:160]))
 else: note.append("bots %s%s" % ("PASS" if any(x == "PASS" for x, y in bm) else bm[-1][0], " (%s)" % a.bots if a.bots else ""))
 # the publish gate decides at the upload by the bot verdict or by a written exception (publish_exceptions.tsv); a release it would refuse is said here, not "ready" that never goes up
