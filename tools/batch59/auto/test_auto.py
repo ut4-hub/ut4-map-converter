@@ -1274,6 +1274,11 @@ def matfree_claim_takes_only_maps_without_new_materials():
         for m in ("FR-Need", "FR-Free", "FR-Unknown", "FR-Computed"): assert Q(S, "add", "1", "full", m, "host-a", "10", "t")[0] == 0
         put(os.path.join(S, "matfix.tsv"), "FR-Need\t4\t2026-12-26\nFR-Free\t0\t2026-12-26\n")
         os.makedirs(os.path.join(base, "mapsrc-out", "FR-Computed", "mapsrc", "materials"))             # a source with no material at all: nothing to write
+        import gzip, tarfile, io                                                                          # ... and no BSP surface on a missing material (an empty level model)
+        d = os.path.join(base, "mapsrc-out", "FR-Computed"); put(os.path.join(d, "mapsrc", "bundle.json"), json.dumps({"file": "b.tar.gz"})); raw = gzip.compress(b'{"objects": []}')
+        with tarfile.open(os.path.join(d, "b.tar.gz"), "w:gz") as t:
+            ti = tarfile.TarInfo("level/bsp.json.gz"); ti.size = len(raw); t.addfile(ti, io.BytesIO(raw))
+        put(os.path.join(base, "tree.txt"), ""); os.environ["MATFIX_TREELIST"] = os.path.join(base, "tree.txt")
         mem = ["60", "--ram", "60", "--step", "7", "--bake", "12", "--mat-free"]
         rc, o = Q(S, "claim", "l1", "host-c", *mem); assert rc == 0 and o.startswith("FR-Free"), o      # the known map without new materials
         rc, o = Q(S, "claim", "l2", "host-c", *mem); assert rc == 0 and o.startswith("FR-Computed"), o  # nothing known is left: the unchecked one is computed first (0)
@@ -1281,7 +1286,37 @@ def matfree_claim_takes_only_maps_without_new_materials():
         assert Q(S, "claim", "l4", "host-a", "60", "--ram", "60", "--step", "7", "--bake", "12")[0] == 0   # another host takes them
         import matfix_table; assert matfix_table.known(S)["FR-Computed"] == 0
     finally:
-        os.environ.pop("MATFIX_BASE", None); os.environ.pop("MATFIX_CONTENT", None)
+        os.environ.pop("MATFIX_BASE", None); os.environ.pop("MATFIX_CONTENT", None); os.environ.pop("MATFIX_TREELIST", None)
+
+@case
+def matfree_count_includes_bsp_surfaces_on_materials_the_tree_lacks():
+    """2026-12-26 CTF-Beatitude-UT99_metal-4 on the lent laptop: no stand-in material to repair, but 100 percent of its BSP surfaces named materials the tree does not have (BSP-MATERIAL-CHECK 11719 of
+    11719).  The count of a map is the stand-ins to repair PLUS 1 when more than 2 percent of its surfaces name a material that neither the tree nor the base pak has; such a map is not for the laptop (--mat-free)"""
+    import tempfile, gzip, tarfile, io
+    S = tempfile.mkdtemp(); base = tempfile.mkdtemp(); cr = os.path.join(base, "Content"); os.makedirs(cr)
+    os.environ["MATFIX_BASE"] = base; os.environ["MATFIX_CONTENT"] = cr; tl = os.path.join(base, "tree.txt"); os.environ["MATFIX_TREELIST"] = tl
+    put(tl, "/Game/Stock/M_Stone\n"); os.makedirs(os.path.join(base, "work-mapport")); put(os.path.join(base, "work-mapport", "basepak-mac.list"), "UnrealTournament/Content/Stock/M_Base.uasset\n")
+    try:
+        def mk(m, mats):
+            d = os.path.join(base, "mapsrc-out", m); os.makedirs(os.path.join(d, "mapsrc", "materials"))
+            put(os.path.join(d, "mapsrc", "bundle.json"), json.dumps({"file": m + ".tar.gz"}))
+            surfs = [{"Material": {"$asset": a + "." + a.rsplit("/", 1)[1]}} for a in mats]
+            nodes = [{"NumVertices": 4, "iSurf": k % len(surfs)} for k in range(100)]
+            raw = gzip.compress(json.dumps({"objects": [{"class": "/Script/Engine.Model", "data": {"Surfs": surfs, "Nodes": nodes}}]}).encode())
+            with tarfile.open(os.path.join(d, m + ".tar.gz"), "w:gz") as t:
+                ti = tarfile.TarInfo("level/bsp.json.gz"); ti.size = len(raw); t.addfile(ti, io.BytesIO(raw))
+        mk("CTF-Beat", ["/Game/Maps/WIP/CTF-Beat/Ancient_Mat", "/Game/Maps/WIP/CTF-Beat/Wall_Mat"])           # both surfaces on author materials nobody has
+        mk("CTF-Fine", ["/Game/Stock/M_Stone", "/Game/Stock/M_Base"])                                          # one in the tree, one in the base pak
+        import matfix_table
+        assert abs(matfix_table.bsp_share(S, "CTF-Beat") - 100.0) < 0.01 and matfix_table.bsp_share(S, "CTF-Fine") == 0.0
+        assert matfix_table.count(S, "CTF-Beat") == 1 and matfix_table.count(S, "CTF-Fine") == 0
+        for m in ("CTF-Beat", "CTF-Fine"): assert Q(S, "add", "1", "first", m, "host-a", "10", "t")[0] == 0
+        mem = ["60", "--ram", "60", "--step", "7", "--bake", "12", "--mat-free"]
+        rc, o = Q(S, "claim", "l1", "host-c", *mem); assert rc == 0 and o.startswith("CTF-Fine"), o
+        assert Q(S, "claim", "l2", "host-c", *mem)[0] == 1                                                    # CTF-Beat stays for the hosts that can write materials
+        os.environ.pop("MATFIX_TREELIST"); assert matfix_table.count(S, "CTF-Fine") is None                     # no tree list: cannot be told, not for this host
+    finally:
+        for k in ("MATFIX_BASE", "MATFIX_CONTENT", "MATFIX_TREELIST"): os.environ.pop(k, None)
 
 @case
 def catalog_columns_add_up_to_the_catalog():

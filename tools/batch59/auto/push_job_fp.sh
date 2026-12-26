@@ -118,6 +118,8 @@ if [ "$T" = repair ]; then
 fi
 # ---- leftovers of an earlier lost job of this worker: containers by exact name, per-map scratch (unless it is THIS map's finished build)
 have_rc=$(fp "cat '$WB/state/$M.rc' 2>/dev/null; [ -d '$WB/recovered/$M' ] || echo; true" | head -1 | tr -d ' \n')
+# a marker of an earlier job that kept its scratch (a package existed only here): nothing is wiped until it is looked at and the marker removed by hand
+kept=$(fp "ls '$WB'/state/KEPT-* 2>/dev/null | head -n 1" 2>/dev/null | tr -d ' \r\n'); [ -z "$kept" ] || away "the scratch of an earlier job is kept (marker $kept: a package of it exists only here); not started until it is looked at"
 if [ -z "$have_rc" ]; then
   fp "cd '$WB' && for c in \$(docker ps -a --format '{{.Names}}' | grep -E -- '-w$WID\$'); do docker rm -f \"\$c\" >/dev/null; done
      rm -rf mapsrc-out/* recovered/* work-mapport/cooked-rebake/* work-mapport/recovered-assets/* work-mapport/truth415/* content-scratch handoff-in 2>/dev/null
@@ -243,7 +245,7 @@ echo "$res" | grep -q DELIVER-FAILED && away "delivery on the batch host failed 
 #      STAGED last (the consumers wait for it).  A failure keeps the laptop's copy (nothing may exist only there is the rule: it is then kept AND alerted).
 HAND="${FP_HANDOFF_DIR:-/mnt/ut4-ddc/handoff}"; KEEP=0
 if echo "$res" | grep -q '^OK'; then
-  hst=$(fp "cd '$WB' && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && export MAPPORT_WORKER_ID=$WID && rm -rf handoff/'$M' && mkdir -p handoff && nice -n 19 bash ut4-map-converter/stage_handoff.sh '$M' '$WB/handoff' > work-mapport/batch59/logs/'$M'.handoff.log 2>&1; echo RC \$?" 2>/dev/null | awk '/^RC /{print $2}' | tail -1)
+  hst=$(fp "cd '$WB' && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && export MAPPORT_WORKER_ID=$WID && bash rootless/rootless_layer_harvest.sh '$WB' > work-mapport/batch59/logs/'$M'.layer.log 2>&1 && export MAPPORT_LAYER_NEW='$WB'/state/layer-new.tsv && rm -rf handoff/'$M' && mkdir -p handoff && nice -n 19 bash ut4-map-converter/stage_handoff.sh '$M' '$WB/handoff' > work-mapport/batch59/logs/'$M'.handoff.log 2>&1; echo RC \$?" 2>/dev/null | awk '/^RC /{print $2}' | tail -1)
   fp "cat '$WB/work-mapport/batch59/logs/$M.handoff.log'" 2>/dev/null | bhin "cat > '$RB/logs/$M.handoff.log'" || true
   if [ "$hst" = 0 ] && [ "$(fp "[ -f '$WB/handoff/$M/STAGED' ] && echo y")" = y ]; then
     # into a side folder first (a map that was handed off before has its old folder there: the batch's own stage_handoff.sh removes it too, never merges), verified, then swapped in
@@ -257,8 +259,21 @@ if echo "$res" | grep -q '^OK'; then
   else say "HAND-OFF not staged on the laptop (rc ${hst:-?}); laptop copy kept"; KEEP=1; fi
   [ $KEEP = 1 ] && bh "printf '%s\t%s\t%s\t%s\n' \$(date -u +%FT%TZ) $LBL $M 'hand-off not delivered; the copy stays on the laptop' >> '$RB/host_alerts.tsv'" >/dev/null 2>&1
 fi
+# ---- nothing is deleted while a package of the map exists only here (fp_scratch_guard.sh): the files of Content/RecoveredMaps are compared with the batch host's copies
+. "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)/fp_scratch_guard.sh"
+if [ $KEEP = 0 ]; then
+  glist=$(fp "cd '$WB/Content/RecoveredMaps' 2>/dev/null && find . -type f -print0 | xargs -0 -r sha256sum" 2>/dev/null); grc=$?
+  gmiss=$(printf '%s\n' "$glist" | bhin "bash -c $(printf %q "$GUARD_LOOP") _ '$HAND/$M/Content/RecoveredMaps' '$BD/recovered/$M' '${FP_BATCH_CONTENT:-/mnt/nvme/ut4/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content}/RecoveredMaps'" 2>/dev/null); gb=$?
+  if [ $grc != 0 ] || [ $gb != 0 ]; then say "cannot compare the scratch with the batch host (rc $grc/$gb): scratch kept"; KEEP=1; KEPTWHY="could not compare the laptop files with the batch host"
+  elif [ -n "$gmiss" ]; then say "NOT on the batch host with the same checksum, scratch kept: $(printf %s "$gmiss" | head -n 8 | tr '\n' ' ')"; KEEP=1; KEPTWHY="package(s) only on the laptop: $(printf %s "$gmiss" | head -n 3 | tr '\n' ' ')"
+  fi
+  if [ $KEEP = 1 ]; then
+    fp "printf '%s\n' '$(printf %s "${KEPTWHY:-}" | tr -d "'")' > '$WB/state/KEPT-$M'" >/dev/null 2>&1
+    bh "printf '%s\t%s\t%s\t%s\n' \$(date -u +%FT%TZ) $LBL $M 'files only on the laptop, scratch kept (state/KEPT-$M marks it)' >> '$RB/host_alerts.tsv'" >/dev/null 2>&1
+  fi
+fi
 # ---- the laptop's per-map scratch goes now (KEEP_LOCAL=0 semantics); results exist on the batch host
 [ $KEEP = 1 ] && { say "scratch of $M kept on the laptop (hand-off not delivered)"; echo "$res" | grep -q '^OK' && exit 0; exit 1; }
-fp "cd '$WB' && rm -rf mapsrc-out/'$M' recovered/'$M' handoff/'$M' handoff-in/'$M' work-mapport/cooked-rebake/'$M' work-mapport/recovered-assets/'$M' work-mapport/truth415/'$M'; find work-mapport -maxdepth 1 -type f -regex '.*/'$M'[-_].*' -delete; find Content/RecoveredMaps -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null; find ue59-scratch/ProjSaved ue59-scratch/EngSaved -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null; rm -f state/'$M'.rc state/'$M'.away" >/dev/null 2>&1 || say "WARN: scratch of $M not removed (next job's preflight does it)"
+fp "cd '$WB' && rm -rf mapsrc-out/'$M' recovered/'$M' handoff/'$M' handoff-in/'$M' work-mapport/cooked-rebake/'$M' work-mapport/recovered-assets/'$M' work-mapport/truth415/'$M'; [ ! -f rootless/rootless_layer_harvest.sh ] || bash rootless/rootless_layer_harvest.sh '$WB' reset >/dev/null 2>&1; find work-mapport -maxdepth 1 -type f -regex '.*/'$M'[-_].*' -delete; find Content/RecoveredMaps -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null; find ue59-scratch/ProjSaved ue59-scratch/EngSaved -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null; rm -f state/'$M'.rc state/'$M'.away" >/dev/null 2>&1 || say "WARN: scratch of $M not removed (next job's preflight does it)"
 echo "$res" | grep -q '^OK' && exit 0
 exit $(( rc == 0 ? 1 : (rc == 254 || rc == 255 ? 1 : rc) ))
