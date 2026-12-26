@@ -683,6 +683,11 @@ PY
       > "$W/${MAP}_pak_$PLAT.log" 2>&1
     if [ -s "$PAK" ] && grep -q "/$MAP.umap\"" "$RSP"; then
       say "  PAK $PLAT OK $(du -h "$PAK" | cut -f1) entries=$(wc -l < "$RSP") md5=$(md5sum "$PAK" | cut -d' ' -f1) -> $PAK"
+      # the level this pak was cooked from (level_sha.sh): beside the pak and in the status; stage_handoff.sh, ready_record.py and the Mac/Windows cooks compare against it
+      if [ -f "$SC/level_sha.sh" ]; then
+        . "$SC/level_sha.sh"; LV=$(level_sha256 "$MAPPORT_CONTENT/RecoveredMaps/$MAP.umap" "$MAPPORT_CONTENT/RecoveredMaps/${MAP}_BuiltData.uasset") \
+          && { printf '%s\n' "$LV" > "$PAK.level_sha256"; say "  LEVEL-SHA256 $LV"; } || say "  LEVEL-SHA256 none (umap or BuiltData missing)"
+      fi
     else
       say "  PAK $PLAT FAILED (no pak, or the map umap is not in the pak list) -- see $W/${MAP}_pak_$PLAT.log"; rm -f "$PAK"; rc_all=13
     fi

@@ -637,7 +637,7 @@ def no_ignored_step():
     os.makedirs(d + "/w/batch59/logs"); os.makedirs(d + "/h/M"); open(d + "/h/M/STAGED", "w").write("x")
     def run(stage, copy):
         open(d + "/stage_handoff.sh", "w").write(stage)
-        return subprocess.run(["bash", "-c", "rcopy() { %s; }\n%s\nhandoff_once M %s" % (copy, fn, d)], env=dict(os.environ, MAPPORT_WORK=d + "/w", MAPPORT_HANDOFF=d + "/h", MAPPORT_HANDOFF_PUSH="u@h:/x")).returncode
+        return subprocess.run(["bash", "-c", "%s\nhandoff_deliver() { %s; }\nhandoff_once M %s" % (fn, copy, d)], env=dict(os.environ, MAPPORT_WORK=d + "/w", MAPPORT_HANDOFF=d + "/h", MAPPORT_HANDOFF_PUSH="u@h:/x")).returncode
     assert run("exit 0", "true") == 0 and run("exit 3", "true") != 0 and run("exit 0", "false") != 0
 def own_scripts_per_job():
     """an install in the middle of a build changed its later steps: a job runs from its own copy, taken once at its start"""
