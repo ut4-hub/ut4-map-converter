@@ -9,7 +9,7 @@ set -uo pipefail
 BH="$1"; BD="$2"; HAND="$3"; BASE="$4"; HERE="$(cd "$(dirname "$0")" && pwd)"
 S="${MAC_SCRATCH:-/Volumes/UE59Mac/mapport-scratch}"; mkdir -p "$S"; LOG="$S/batch59_mac.tsv"
 [ -f "$LOG" ] || printf 'map\tresult\tpak_bytes\tsecs\tfinished_utc\n' > "$LOG"
-for M in $(ssh -n "$BH" "cd $BD/work-mapport/ready && grep -l '\"status\": \"ready\"' *.json | sed 's/\\.json\$//'"); do
+for M in $(ssh -n "$BH" "cd $BD/work-mapport/ready && grep -l '\"status\": \"ready\"' *.json | sed 's/\\.json\$//'" | sort -t- -k1,1 -s | awk '/^FR-/{print;next}{r[++n]=$0}END{for(i=1;i<=n;i++)print r[i]}'); do
   [ -f "$S/MAC_STOP" ] && break
   ssh -n "$BH" "ls $BD/recovered/$M/paks/*-MacNoEditor.pak >/dev/null 2>&1" && continue
   ssh -n "$BH" "test -f '$HAND/$M/STAGED'" || { echo "$M: no staged hand-off"; continue; }
