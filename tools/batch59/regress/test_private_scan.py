@@ -25,7 +25,7 @@ for bad in ("the " + NAME + " box", "a-" + NAME + "-b", USR + "@somewhere", "/mn
     rc, o = run(["--stdin", "t"], bad, {"UT4MC_LOCAL": L}); check("local refuses: " + bad, rc == 1)
 rc, o = run(["--stdin", "t"], "pick a map; user@host-a", {"UT4MC_LOCAL": L}); check("local allows neutral text", rc == 0)
 # repo
-R = tempfile.mkdtemp(); git(R, "init", "-q", "-b", "main"); git(R, "config", "user.email", "t@t.invalid"); git(R, "config", "user.name", "t")
+R = tempfile.mkdtemp(); git(R, "init", "-q", "-b", "main"); git(R, "config", "user.email", "t@t.invalid"); git(R, "config", "user.name", "itpick")
 def commit(files, msg="c"):
     for k, v in files.items(): open(os.path.join(R, k), "w").write(v)
     git(R, "add", "-A"); git(R, "commit", "-qm", msg); return git(R, "rev-parse", "HEAD")
@@ -43,6 +43,8 @@ c3 = commit({"a.txt": "clean\n"}, "cleans")
 rc, o = push(c3, c2); check("push that cleans the tip passes", rc == 0)
 c4 = commit({"b.txt": "ok\n"}, "message mentions " + HOME + "/q")
 rc, o = push(c4, c3); check("a private value in a commit message refuses", rc == 1 and "message" in o)
+git(R, "config", "user.name", "Real Name"); c5 = commit({"b.txt": "ok 2\n"}, "clean text"); git(R, "config", "user.name", "itpick")
+rc, o = push(c5, c4); check("a commit with another author name refuses, and the name is not printed", rc == 1 and "author name" in o and "Real Name" not in o)
 c5 = commit({"b.txt": "tmp " + IP + "\n"}, "adds then")
 c6 = commit({"b.txt": "ok\n"}, "removes it again")
 rc, o = push(c6, c3); check("added in one pushed commit, removed in the next: still refused (history is public)", rc == 1)
