@@ -343,7 +343,9 @@ sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.star
   scline=""; scnote=""; sq=""; scshort="-"
   # the headless server's verdict for exactly this pak (last line of the map with its checksum)
   hsha=$(sha256sum "$PAKF" 2>/dev/null | cut -d' ' -f1); hver=$(bh "grep -F '$hsha' $BD/work-mapport/batch59/auto/phase3.list 2>/dev/null | tail -1 | cut -f1,3" | awk -F'\t' -v m="$M" '$1 == m { print $2 }')
-  if [ "$V" = PASS ] && type score_judged >/dev/null 2>&1 && score_judged "$hsha" "$hver"; then scnote="bot match: judged by the headless server ($hver), not played again in the client"; scshort="server:$hver"
+  hwait=0; if [ -z "$hver" ] && [ "$(bh "grep -c -F -- '$hsha' $BD/work-mapport/batch59/auto/test.queue $BD/work-mapport/batch59/auto/test.pushed 2>/dev/null | awk -F: '{n+=\$NF} END{print n+0}'" | tail -1)" -gt 0 ]; then hwait=1; fi      # no verdict yet, but the checksum is waiting for / in the headless test
+  if [ "$V" = PASS ] && type score_judged >/dev/null 2>&1 && score_judged "$hsha" "$hver" "$hwait"; then
+    if [ -n "$hver" ]; then scnote="bot match: judged by the headless server ($hver), not played again in the client"; scshort="server:$hver"; else scnote="bot match: the headless server's match for this pak is queued or running; not played in the client (the release gate needs the server's verdict)"; scshort="server:pending"; fi
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && [ -f "$HERE/batch59_score_check.sh" ] && score_wanted "$M"; then
     score_run
     asc=$(bh "head -1 $BD/work-mapport/batch59/claims/$M/acceptscore 2>/dev/null" | tr -d "'" | cut -c1-160)
