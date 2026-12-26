@@ -1244,6 +1244,30 @@ def p3_first_add_and_requeue_any():
 
 
 @case
+def p3_rm_removes_the_waiting_rows_of_the_current_pak():
+    S = S_(); d = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = tempfile.mkdtemp()
+    for i, m in enumerate(("FR-P", "FR-Q")):
+        A.append_line(os.path.join(S, "test.queue"), [m, os.path.join(d, m + ".pak"), "%064x" % i, "c0", "2026-12-25T10:00:0%dZ" % i])
+    A.write_tsv(os.path.join(S, "phase3.list"), [[m, "%064x" % i, "pass", "t"] for i, m in enumerate(("FR-P", "FR-Q"))])
+    Q(S, "p3-first", "FR-Q", "FR-P")
+    st = lambda m, k: [r for r in bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5) if r["map"] == m and r["kind"] == k][0]["state"]
+    assert Q(S, "p3-claim", "host-b-p1", "look")[1].split("\t")[:2] == ["FR-Q", "look"]                      # FR-Q's look runs
+    rc, o = Q(S, "p3-rm", "FR-Q", "--first"); assert rc == 0 and "2 rows removed" in o and "running, left alone: look" in o, o
+    assert st("FR-Q", "drop") == "removed" and st("FR-Q", "walk") == "removed" and st("FR-Q", "look") == "running"
+    Q(S, "p3-done", "host-b-p1", "FR-Q", "look", "0", "ok")
+    seen = []
+    for _ in range(8):                                                                                          # a later p3_fill (every claim) makes no new row for FR-Q, and nobody claims the removed ones
+        rc, o = Q(S, "p3-claim", "host-b-p1", "look,drop,walk")
+        if not o.strip(): break
+        seen.append(o.split("\t")[0]); Q(S, "p3-done", "host-b-p1", o.split("\t")[0], o.split("\t")[1], "0", "ok")
+    assert "FR-Q" not in seen and st("FR-Q", "drop") == "removed", seen
+    assert "FR-Q" not in Q(S, "p3-first")[1], "taken off p3first.list"
+    assert Q(S, "p3-rm", "FR-Nope")[0] == 1 and Q(S, "p3-rm")[0] == 2
+    assert Q(S, "p3-requeue", "--maps", "FR-Q", "--state", "removed", "--any")[1].startswith("2 rows")        # and they come back on request
+    assert st("FR-Q", "drop") == "queued"
+
+
+@case
 def p3_skipped_is_its_own_state_and_comes_back():
     import time as _t
     S = S_(); d = tempfile.mkdtemp(); pub = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = pub
