@@ -884,6 +884,14 @@ def p3_fill(S, rows):
         for k in P3_KINDS:
             if (m, k, cur[m]["sha256"]) not in have:
                 rows.append({"prio": "1" if m in pub else "0", "map": m, "kind": k, "sha256": cur[m]["sha256"], "state": "queued", "runner": "", "since": "", "beat": "", "tries": "0", "note": ""})
+    try:                                                                             # a look that loaded and is newer than the current pak settles the look row at once (found in a results.tsv of any host)
+        import p3stats
+        fl = p3stats.found_looks(S, cur)
+        for r in rows:
+            if r["state"] == "queued" and r["kind"] == "look" and r["map"] in fl and r["sha256"] == cur[r["map"]]["sha256"]:
+                r.update(state="done", runner="found", beat=str(int(time.time())), note="look found: %s at %s" % (fl[r["map"]][1], fl[r["map"]][0]))
+    except Exception:                                                                # no local host file or no results files: the rows stay queued
+        pass
     now = int(time.time())
     for r in rows:                                                                   # skipped for a reason (no picture yet, the worker has the map, no spec ...): looked at again after P3_SKIP_RETRY_S
         if r["state"] == "skipped" and now - int(num(r["beat"], 0)) >= P3_SKIP_RETRY_S:

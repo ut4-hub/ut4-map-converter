@@ -814,6 +814,37 @@ def p3_claim_all_kinds_of_one_map():
 
 
 @case
+def p3_found_look_settles_the_row_and_status_counts_everything():
+    import p3stats, status, time as _t
+    S = S_(); d = tempfile.mkdtemp(); pub = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = pub
+    ms = ("FR-Ash", "FR-Oak", "FR-Elm")
+    for i, m in enumerate(ms):
+        p = os.path.join(d, m + ".pak"); open(p, "wb").write(m.encode()); A.append_line(os.path.join(S, "test.queue"), [m, p, "%064x" % i, "c0", "2026-12-25T10:00:0%dZ" % i])
+    A.write_tsv(os.path.join(S, "phase3.list"), [[m, "%064x" % i, "pass", "t"] for i, m in enumerate(ms)])
+    now = _t.time(); u = lambda ago: _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime(now - ago))
+    res = os.path.join(d, "results.tsv"); hd = "map\tverdict\tloaded\tmissing\tunbuilt\tdark_max\tdark_mean\tstatus\tchecked_utc\texe\t-\thost\t-\t-\n"
+    open(res, "w").write(hd + "FR-Ash\tPASS\t1\t0\t0\t0\t0\tpending\t%s\tx\t-\thost-a\t-\t-\n" % u(600)          # newer than the pak: counts
+                         + "FR-Oak\tPASS\t1\t0\t0\t0\t0\tpending\t2025-12-25T09:00:00Z\tx\t-\thost-a\t-\t-\n"           # older than the pak: does not
+                         + "FR-Elm\tFAIL\t0\t0\t0\t0\t0\tpending\t%s\tx\t-\thost-a\t-\t-\n" % u(300))                  # did not load: does not
+    dq = os.path.join(d, "dropq.log"); wq = os.path.join(d, "walkq.log")
+    open(dq, "w").write("== %s FR-Ash v1 pak=aa host=host-a looks-and-drops\nVOLUME-CLIENT OK\n== %s FR-Oak rp-1 pak=bb\n" % (u(1200), "2025-12-25T09:00:00Z"))
+    open(wq, "w").write("== %s FR-Ash v1 pak=aa host=host-a looks-and-walks\n" % u(900))
+    os.environ.update(CHECK_RESULTS="host-a=" + res, CHECK_DROPQ=dq, CHECK_WALKQ=wq)
+    try:
+        assert Q(S, "p3-claim", "host-b-p1", "look")[1].split("\t")[:2] == ["FR-Oak", "look"]                          # FR-Ash's look is settled, the claim goes to the next map
+        st = {(r["map"], r["kind"]): r for r in bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5)}
+        assert st[("FR-Ash", "look")]["state"] == "done" and "found" in st[("FR-Ash", "look")]["note"] and st[("FR-Elm", "look")]["state"] == "queued"
+        cur = A.current_paks(S)
+        t = p3stats.per_hour(S, now)
+        assert t[("host-a", "look")] == [2, 2] and t[("host-a", "drop")] == [1, 1] and t[("host-a", "walk")] == [1, 1], t
+        L = "\n".join(p3stats.section(S, now, {"FR-Elm"}, list(ms), cur))
+        assert "look: 1 of 2 lack it: FR-Oak" in L and "drop: 1 of 2 lack it: FR-Oak" in L and "walk: 1 of 2 lack it: FR-Oak" in L, L     # FR-Elm has a build queue row: left out
+        assert "| host-a | look | 2 | 2 |" in L
+    finally:
+        for k in ("CHECK_RESULTS", "CHECK_DROPQ", "CHECK_WALKQ"): os.environ.pop(k, None)
+
+
+@case
 def p3_skipped_is_its_own_state_and_comes_back():
     import time as _t
     S = S_(); d = tempfile.mkdtemp(); pub = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = pub
