@@ -42,7 +42,9 @@ def log(s):
     print("MATFIX: %s" % s, flush=True)
 
 def tree_file(pkg):
-    return os.path.join(TREE, pkg[len("/Game/"):] + ".uasset")
+    try:
+        import case_fold; return case_fold.asset_file(TREE, pkg)       # the folder spelling that exists in the tree (Maps/p4v vs Maps/P4V)
+    except ImportError: return os.path.join(TREE, pkg[len("/Game/"):] + ".uasset")
 
 def dumper_recover(pkgs):
     """Run the CUE4Parse dumper 'recover' mode against the 4.15 base pak."""
