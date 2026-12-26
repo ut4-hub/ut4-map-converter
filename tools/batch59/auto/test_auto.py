@@ -59,7 +59,8 @@ def two_lanes_at_once():
 @case
 def gate_before_the_bot_test():
     """an unfinished graph is repaired by itself (once), a start without floor is trouble; neither costs a bot test"""
-    S = S_(); d = tempfile.mkdtemp(); chk = os.path.join(d, "chk.py")
+    d = tempfile.mkdtemp(); S = os.path.join(d, "work-mapport", "batch59", "auto"); os.makedirs(S)
+    chk = os.path.join(d, "chk.py")
     put(chk, "import sys\nb=open(sys.argv[1]).read()\nprint('NAV-LINKS-CHECK '+('FAIL doors=1 team_links=0' if 'half' in b else 'OK doors=1'))\n"); os.environ["AUTO_NAVCHECK"] = chk
     try:
         def go(m, lvl, c, env=()):
