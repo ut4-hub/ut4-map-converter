@@ -7,6 +7,7 @@ expected(size, rot) -> world AABB half extents of the oriented box; problems(...
 import math, itertools
 
 def _rot(p, y, r, x, yy, z):
+    p, r = -p, -r  # Unreal: positive pitch lifts +X, positive roll lowers +Y; yaw as usual (checked against Rotator.RotateVector, 12 random cases)
     cr, sr = math.cos(math.radians(r)), math.sin(math.radians(r)); cp, sp = math.cos(math.radians(p)), math.sin(math.radians(p))
     cy, sy = math.cos(math.radians(y)), math.sin(math.radians(y))
     y1, z1 = yy * cr - z * sr, yy * sr + z * cr; x2, z2 = x * cp + z1 * sp, -x * sp + z1 * cp

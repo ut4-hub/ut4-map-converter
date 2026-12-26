@@ -92,6 +92,7 @@ def t3d_block(class_path, name, label, parts, loc, rot):
 def _inv_rot(pt, rot):
     """world offset (already minus the location) -> brush-local frame: the inverse of volume_box_check._rot"""
     p, y, r = rot
+    p, r = -p, -r  # Unreal sign of pitch and roll (see volume_box_check._rot)
     x, yy, z = pt
     cy, sy = math.cos(math.radians(-y)), math.sin(math.radians(-y)); x1, y1 = x * cy - yy * sy, x * sy + yy * cy
     cp, sp = math.cos(math.radians(-p)), math.sin(math.radians(-p)); x2, z2 = x1 * cp + z * sp, -x1 * sp + z * cp
@@ -125,6 +126,7 @@ def check_points(author, ours, points, kind):
 def _fwd_rot(pt, rot):
     """brush-local offset -> world offset (volume_box_check._rot: yaw about z after pitch about y after roll about x)"""
     p, y, r = rot
+    p, r = -p, -r  # Unreal sign of pitch and roll (see volume_box_check._rot)
     x, yy, z = pt
     cr, sr = math.cos(math.radians(r)), math.sin(math.radians(r)); cp, sp = math.cos(math.radians(p)), math.sin(math.radians(p)); cy, sy = math.cos(math.radians(y)), math.sin(math.radians(y))
     y1, z1 = yy * cr - z * sr, yy * sr + z * cr; x2, z2 = x * cp + z1 * sp, -x * sp + z1 * cp
