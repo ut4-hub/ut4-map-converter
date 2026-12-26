@@ -14,6 +14,7 @@ mkdir -p "$W/p"; case "$P" in /*) PA="$P";; *) PA="$PWD/$P";; esac
 "$U" "$PA" -Extract "$W/p" >/dev/null 2>&1; [ "$(find "$W/p" -type f | wc -l)" -gt 0 ] || { echo "REFUSE $N: nothing could be extracted"; exit 1; }
 o=$(python3 "$HERE/pak_imports.py" "$W/p" --base "$BASE" --max 8 2>&1); rc=$?
 if [ $rc = 1 ]; then echo "REFUSE $N: $(echo "$o" | grep -c '^MISSING') of the pak's own imports are in neither the pak nor the client's base list: $(echo "$o" | grep '^MISSING' | head -n 3 | sed 's/^MISSING //; s/   (imported.*//' | tr '\n' ' ')"; exit 1; fi
+[ $rc = 3 ] && { echo "UNSURE $N: the check misreads this pak's folder layout, not judged (held, not called missing)"; exit 1; }
 [ $rc = 0 ] || { echo "REFUSE $N: the imports could not be read ($(echo "$o" | tail -n 1))"; exit 1; }
 if [ "$LP" != - ] && [ -e "$LP" ]; then
   mkdir -p "$W/l"; case "$LP" in /*) LA="$LP";; *) LA="$PWD/$LP";; esac; "$U" "$LA" -Extract "$W/l" >/dev/null 2>&1

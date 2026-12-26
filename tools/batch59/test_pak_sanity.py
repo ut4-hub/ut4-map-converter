@@ -56,4 +56,14 @@ for f in ("Content/RecoveredMaps/FR-Z.umap", "Content/RecoveredMaps/CollFix/SM_H
 IMP = {"FR-Z.umap": ["/Game/RecoveredMaps/CollFix/SM_Have"], "SM_Have.uasset": []}
 nread, nfail, refs, miss, nroot = pak_imports.check(R3, set(), rd)
 check(miss == [] and nread == 2, "pak_imports: a pak extracted as Content/... (mount ../../../UnrealTournament/) finds its own packages")
+
+# mount ../../../ (UnrealTournament/Content/...) and ../../../UnrealTournament/ (Content/...) both find the pak's own packages
+R4 = T + "/ext4"; os.makedirs(R4 + "/UnrealTournament/Content/RecoveredMaps")
+for f in ("UnrealTournament/Content/RecoveredMaps/FR-Z.umap", "UnrealTournament/Content/RecoveredMaps/FR-Z_BuiltData.uasset"): open(os.path.join(R4, f), "wb").write(b"x")
+IMP = {"FR-Z.umap": ["/Game/RecoveredMaps/FR-Z_BuiltData"], "FR-Z_BuiltData.uasset": []}
+check(pak_imports.check(R4, set(), rd)[3] == [], "pak_imports: mount ../../../ finds the pak's own packages")
+# control: the pak's own BuiltData flagged missing = checker unsure, not missing
+R5 = T + "/ext5"; os.makedirs(R5 + "/Other/RecoveredMaps")
+for f in ("Other/RecoveredMaps/FR-Z.umap", "Other/RecoveredMaps/FR-Z_BuiltData.uasset"): open(os.path.join(R5, f), "wb").write(b"x")
+pak_imports.check(R5, set(), rd); check(pak_imports.check.shifted == 1, "pak_imports: own package found under another folder = checker unsure (shifted), not missing")
 sys.exit(fail)
