@@ -906,7 +906,11 @@ def c_p3_claim(S, args, out):
     rows = p3_fill(S, p3_load(S))
     order = {m: i for i, m in enumerate(r[0] for r in A.read_tsv(os.path.join(S, "phase3.list"), 4, False))}
     first = {m: i for i, m in enumerate(r[0] for r in A.read_tsv(os.path.join(S, "p3first.list"), 1, False))}   # p3-first: before everything else
-    cand = sorted((r for r in rows if r["state"] == "queued" and r["kind"] in kinds and r["map"] in cur), key=lambda r: (first.get(r["map"], 9999), r["prio"], r["kind"] == "walk", order.get(r["map"], 9999), P3_KINDS.index(r["kind"])))
+    host = runner.rsplit("-", 1)[0]
+    looks = "look" in kinds                                          # a host that can do looks: repeats of another host's finding first, then looks, drops and walks only when no look waits
+    cand = sorted((r for r in rows if r["state"] == "queued" and r["kind"] in kinds and r["map"] in cur and "not-on:%s " % host not in r["note"] + " "),
+                  key=lambda r: (looks and "not-on:" not in r["note"], looks and "not-on:" not in r["note"] and r["kind"] != "look",
+                                 first.get(r["map"], 9999), r["prio"], r["kind"] == "walk", order.get(r["map"], 9999), P3_KINDS.index(r["kind"])))
     if not cand:
         p3_save(S, rows)
         return 1
@@ -936,6 +940,8 @@ def c_p3_done(S, args, out):
             ok = args[3] == "0"
             if args[3] == "78":                                                       # skipped: nothing to run for this map (the note says why); not a failure, not retried for this pak
                 r.update(state="skipped", runner="", beat=str(int(time.time())), note=(" ".join(args[4:]) or "skipped")[:200])
+            elif args[3] == "76":                                                     # a finding on a host whose results are provisional: another host runs the job again
+                r.update(state="queued", runner="", tries="0", note=("not-on:%s %s" % (args[0].rsplit("-", 1)[0], " ".join(args[4:])))[:200])
             elif args[3] == "79":                                                     # later (a slot or client limit): back in the queue, the try is not counted
                 r.update(state="queued", runner="", tries=str(max(0, int(num(r["tries"], 1)) - 1)), note=(" ".join(args[4:]) or "later")[:200])
             else:

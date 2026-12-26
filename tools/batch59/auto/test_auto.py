@@ -646,7 +646,7 @@ def phase3_prep_queue_and_lane():
         Q(S, "add", "3", "full", "FR-Building", "host-a", "14", "t")                                  # in build.queue: no preparation for it
         rc, o = Q(S, "p3-claim", "host-b-p1", "look,drop,walk"); f = o.split("\t")
         assert rc == 0 and f[:2] == ["FR-New", "look"], o                                             # unpublished first
-        assert [Q(S, "p3-claim", "host-b-p1", "look,drop,walk")[1].split("\t")[:2] for _ in range(2)] == [["FR-New", "drop"], ["FR-New", "walk"]]
+        assert [Q(S, "p3-claim", "host-b-p1", "drop,walk")[1].split("\t")[:2] for _ in range(2)] == [["FR-New", "drop"], ["FR-New", "walk"]]
         assert Q(S, "p3-claim", "host-b-p2", "look")[1].split("\t")[:2] == ["FR-Pub", "look"]            # the kinds a host may run
         assert Q(S, "p3-claim", "host-a-p1", "look")[0] == 1                                          # nothing left of that kind (FR-Building and FR-Old never)
         rows = {(r["map"], r["kind"]): r for r in bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5)}
@@ -771,6 +771,16 @@ def claims_carried_both_ways():
         assert Q(S, "test-claim", "host-d-t4")[1].split("\t")[0] == "FR-A"
     finally:
         os.environ.pop("HL_LOCAL", None)
+
+@case
+def p3_finding_of_a_provisional_host_goes_to_another():
+    S = S_(); d = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = tempfile.mkdtemp()
+    p = os.path.join(d, "FR-Ash.pak"); open(p, "wb").write(b"x"); A.append_line(os.path.join(S, "test.queue"), ["FR-Ash", p, "%064x" % 1, "c0", "2026-12-25T10:00:00Z"])
+    A.write_tsv(os.path.join(S, "phase3.list"), [["FR-Ash", "%064x" % 1, "pass", "t"]])
+    assert Q(S, "p3-claim", "host-d-p1", "walk")[0] == 0 and Q(S, "p3-done", "host-d-p1", "FR-Ash", "walk", "76", "finding on host-d (walk)")[0] == 0
+    assert Q(S, "p3-claim", "host-d-p2", "walk")[0] == 1 and Q(S, "p3-claim", "host-b-p1", "walk")[1].split("\t")[:2] == ["FR-Ash", "walk"]
+    t = open(os.path.join(HERE, "p3cmds_rl.sh")).read(); assert t.index("exit 76") < t.index("floor3/$LOGF\" < ") and "provisional/" in t
+
 
 @case
 def p3_first_and_walks_last():

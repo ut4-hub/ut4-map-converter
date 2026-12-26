@@ -164,6 +164,11 @@ leg_done() { grep -aq '^done' "$W/${MAP}_$1.txt" 2>/dev/null && return 0; say " 
     rm -f "$W/${MAP}_bplv.txt"
     MAPPORT_STATUS=$W/${MAP}_bplv.txt ml_add bplv $SC/restore_bp_light_values.py $W/${MAP}_bplv.log
   fi
+  # the kill height is the author's (auto_killz.py, rule=source) in EVERY rebuild: a level converted by an older rule keeps its own value through a re-cook (Emberstorm -711 for -1000)
+  if [ -f "$SC/auto_killz.py" ] && [ "${MAPPORT_KILLZ_REBAKE:-1}" = 1 ]; then
+    rm -f "$W/${MAP}_killz.txt"
+    MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS=$W/${MAP}_killz.txt ml_add killz $SC/auto_killz.py $W/${MAP}_killz.log
+  fi
   if has prep; then
     if [ -f "$SC/collfix.py" ] && [ "${MAPPORT_FCOLL_REBAKE:-0}" = 1 ]; then
       rm -f "$W/${MAP}_fcollfix.txt"
@@ -249,6 +254,14 @@ if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
     BPLV="$(grep -a '^BP-LIGHT-VALUES-CHECK' "$W/${MAP}_bplv.txt" 2>/dev/null | tail -1 | cut -c1-400)"
     say "  ${BPLV:-BP-LIGHT-VALUES-CHECK FAIL the leg did not finish (see $W/${MAP}_bplv.log)}"
   fi
+fi
+
+if [ -f "$SC/auto_killz.py" ] && [ "${MAPPORT_KILLZ_REBAKE:-1}" = 1 ] && { has volumes || has lights || has prep || [ "${FAITHFUL_RAN:-0}" = 1 ]; }; then
+  say "=== [1b2/7] kill height = the author's (auto_killz.py, rule=source)"
+  ml_ran R1 killz || { rm -f "$W/${MAP}_killz.txt"; MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS=$W/${MAP}_killz.txt ed "$SC/auto_killz.py" "$W/${MAP}_killz.log"; }
+  KC="$(grep -a '^KILLZ-CHECK' "$W/${MAP}_killz.txt" 2>/dev/null | tail -1 | cut -c1-300)"
+  say "  ${KC:-KILLZ-CHECK FAIL the leg did not finish (see $W/${MAP}_killz.log)}"
+  grep -a '^rule=\|^source KillZ' "$W/${MAP}_killz.txt" 2>/dev/null | cut -c1-200 | while IFS= read -r L_; do say "  $L_"; done
 fi
 
 if has bpactors; then

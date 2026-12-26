@@ -222,3 +222,16 @@ if __name__ == "__main__":
     if len(sys.argv) > 2:
         fl = float(sys.argv[2]); mg = float(sys.argv[3]) if len(sys.argv) > 3 else 120.0
         print("old rule: %.1f   new rule: %s" % (decide_old(fl, mg), decide(fl, mg, src, vols)))
+
+
+def pak_gate(authored, author_killz, measured, tol=1.0):
+    """The finished pak's kill height against the author's: -> None when it is fine, else the reason.  `measured` is what the server (or a client)
+    read from the WorldSettings of exactly that pak (`getall UTWorldSettings KillZ`: headless.tsv killz column); None = not measured (nothing to say here).
+    Only a map whose source HAS a KillZ is compared (without one the author's is the engine default and the walkable-floor check KILLZ-CHECK decides).
+    A pak with its own value, from an older convert rule or a leg that did not run, is not the author's map: FR-Emberstorm (-711 for -1000), FR-CWLv9d
+    (-552 for -8050), FR-Megapheus-v01 (2230 for 0) were published like that."""
+    if measured is None or not authored or author_killz is None:
+        return None
+    if abs(measured - author_killz) <= tol:
+        return None
+    return "kill height of the pak is %.1f, the author's is %.1f (%s)" % (measured, author_killz, "higher: it kills where the author's map does not" if measured > author_killz else "lower")

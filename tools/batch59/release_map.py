@@ -39,7 +39,7 @@ else:
     pts = re.split(r"(?m)^-- ", b)[1:]; dead = [p.split("\n")[0] for p in pts if p.startswith("low") and ("NO-UTCharacter" in p or re.search(r"=-\d", p) or "MOVE_None" in p)]
     if "VOLUME-CLIENT OK" not in b: bad.append("volumes: " + (re.findall(r"VOLUME-CLIENT.*", b) or ["no line"])[0])
     if (dead or len(d) < 6) and not a.drop_ok: bad.append("drop %s: died or vanished at %s (%d samples)" % (run, dead, len(d)))
-    note.append("drop %s, %s" % (run, (re.findall(r"KillZ = \S+", b) or ["KillZ ?"])[0]))
+    note.append("drop %s%s, %s" % (run, " (host %s, provisional)" % re.search(r"host=(\S+)", b)[1] if "host=" in b.split("\n")[0] else "", (re.findall(r"KillZ = \S+", b) or ["KillZ ?"])[0]))
 # walks at places where the published pak killed players (volrisk/specs), repeated on THIS pak by dropq.sh
 if os.path.exists(D + "/verify59-n3/volrisk/specs/%s.json" % M):
     w = [b for b in re.split(r"(?m)^(?=== )", rd(D + "/verify59-n3/floor3/walkq.log")) if (" %s " % M) in b.split("\n")[0] and "pak=" + md5[:12] in b.split("\n")[0]]

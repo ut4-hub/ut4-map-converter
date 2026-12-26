@@ -4,7 +4,7 @@
 # the whole run (one of bake / big copy / client run at a time; a waiting bake takes the next turn), the client's container capped (P3R_MEM).  No looks here: the pictures of this GPU show streaks.
 # Result: appended to host-a's dropq.log / walkq.log (header line + " host=<this host>"), copy in $P3_OUT.  For the first SPOT_N (10) runs of the slot one, picked at random by the slot itself, is
 # repeated on host-b through its own phase 3 scripts and compared with p3cmp.py: "spot check ... AGREE|DIFFER" is the last line of the note.
-# Exit codes (p3lane.sh -> bq.py p3-done):  0 done;  78 skipped (the note says why);  79 later (memory / lock not free, client killed for memory: not counted as a try);  other = failed.
+# Exit codes (p3lane.sh -> bq.py p3-done):  0 done;  76 a finding here: the job goes back, not for this host;  78 skipped (the note says why);  79 later (memory / lock not free, client killed for memory: not counted as a try);  other = failed.
 # Env: P3_BASE (this host's base dir: has mapport_host.env, checker-client/, work-mapport/; set by p3lane.sh), P3R_CLIENT, CLIENT_CAP/P3R_MEM (6g default), N3 N3DIR P3_DIR (as p3cmds.sh), SPOT_N.
 set -u
 _HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
@@ -40,7 +40,11 @@ MAPPORT_BAKE_LOCK="${MAPPORT_BAKE_LOCK:-$B/work-mapport/batch59/bake.lock}" MAPP
 if grep -q "oom=true" "$W/out/view_$R.log" 2>/dev/null; then echo "later: the client was killed by its memory cap (oom=true): no verdict"; exit 79; fi
 RES="$W/out/${K}_$R.res"; [ -s "$RES" ] || { echo "no result file $RES"; exit 1; }
 grep -q "^INCOMPLETE" "$RES" && { echo "later: $(grep '^INCOMPLETE' "$RES" | head -1 | cut -c1-120)"; exit 79; }
-sed -i "1s/\$/ host=$P3_HOST/" "$RES"; cp "$RES" "$P3_OUT/"
+sed -i "1s/\$/ host=$P3_HOST provisional/" "$RES"; cp "$RES" "$P3_OUT/"
+# a finding of this host never holds a map by itself: it goes to <log>.repeat (not to the log the release tool reads) and host-b runs the job again (bq.py p3-done rc 76)
+bad=""; grep -q "^VOLUME-CLIENT OK" "$RES" || bad="volumes"; grep -q "^WALK-CHECK" "$RES" && ! grep -q "^WALK-CHECK OK" "$RES" && bad="walk"
+[ "$K" = drop ] && awk '/^-- low/{l=1} /^-- /&&!/^-- low/{l=0} l&&(/NO-UTCharacter/||/=-[0-9]/||/MOVE_None/){x=1} END{exit !x}' "$RES" && bad="drop point died"
+if [ -n "$bad" ]; then n3 "cat >> $D/verify59-n3/floor3/$LOGF.repeat" < "$RES" || exit 1; echo "finding on $P3_HOST ($bad): repeated on host-b before it counts; see $LOGF.repeat"; exit 76; fi
 n3 "cat >> $D/verify59-n3/floor3/$LOGF" < "$RES" || exit 1
 spot=""
 SN="${SPOT_N:-10}"; n=$(cat "$W/spot.n" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "$W/spot.n"
