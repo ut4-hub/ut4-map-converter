@@ -56,6 +56,13 @@ for bd in "$HAND"/Content/*/"${MAP}"_BuiltData.*; do [ -e "$bd" ] || continue; r
   insums "$r" || { say "FATAL: $r is in the hand-off but not in SHA256SUMS: no cook"; exit 5; }; done
 say "copy checked against SHA256SUMS: $nsum files equal"
 CF=$(python3 "$(dirname "$0")/case_fold.py" --sums "$HAND/SHA256SUMS" 2>&1 | tail -1); say "$CF"; case "$CF" in "CASE-FOLD-CHECK FAIL"*) say "FATAL: two folders that differ only in case in the hand-off: no cook"; exit 15;; esac
+# MAC_CONTENT_OVERLAY=<folder>: files (paths relative to Content, files.txt + sums.txt beside them) that replace outdated stock files of the read-only project tree: the folders on their paths become
+# real folders of links in the scratch project, every file is checked against sums.txt as the cook will see it; a difference = no cook.  Unset = nothing changes.  Nothing under the project tree is written.
+if [ -n "${MAC_CONTENT_OVERLAY:-}" ]; then
+  . "$HERE/mac_content_overlay.sh" || { say "FATAL: mac_content_overlay.sh is missing: no cook"; exit 7; }
+  ovl=$(mac_overlay_apply "$MAC_CONTENT_OVERLAY" "$PROJ/Content" 2>&1) || { say "FATAL: CONTENT-OVERLAY $ovl: no cook"; exit 7; }
+  say "$ovl"
+fi
 COOK="$S/cooked/$MAP/Mac"; rm -rf "$S/cooked/$MAP"; mkdir -p "$COOK" "$OUT"
 t0=$(date +%s)
 # the cook splits -Map= at "+": such a name (FR-Heist+) goes in through a list file, as in rebake.sh
