@@ -39,6 +39,15 @@ x = re.search(r"build: (.*?)(?:; client exe|$)", str(rec.get("reason") or ""), r
 if x:
     _x = re.sub(r"HOLD: .*?(?=; [A-Za-z ]+(?:CHECK|HARD|material|gap)|$)", "", x[1], flags=re.S).strip("; ")
     bw = "; ".join(y for y in (bw, _x if _x and _x not in bw else "") if y)     # the claim's buildwarn stays (it was dropped: 'y not in bw' is false for bw itself; FR-Megapheus-v01 VOLUME-SET-CHECK FAIL was not shown)
+# a HANDOFF text (the job's own staging failed once: an old script copy) is settled only when the hand-off folder is the level of exactly THIS pak (handoff_fresh.sh, which reads STAGED
+# and LEVEL_SHA256); a really missing or older hand-off keeps the text and so blocks.  Both places: the claim's buildwarn and the record's own build findings (both are in bw).
+try:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import handoff_clear
+    _lv = rd(P + ".level_sha256").strip()[:64] or "-"
+    bw, _hn = handoff_clear.clear(bw, os.path.join(os.environ.get("MAPPORT_HANDOFF", "/mnt/ut4-ddc/handoff"), M), _lv, os.path.getmtime(P),
+                                  next((q for q in (D + "/ut4-map-converter/handoff_fresh.sh", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "handoff_fresh.sh")) if os.path.exists(q)), ""))
+    if _hn: note.append(_hn)
+except ImportError: pass
 if ((r and r[1] == "WARN") or bw) and not a.looked: bad.append("needs a look: %s %s" % (r[1] if r else "", bw[:300]))
 blk = [b for b in re.split(r"(?m)^(?=== )", rd(D + "/verify59-n3/floor3/dropq.log")) if (" %s " % M) in b.split("\n")[0] and "pak=" + md5[:12] in b.split("\n")[0]]
 if not blk: bad.append("no drop run of this pak")
