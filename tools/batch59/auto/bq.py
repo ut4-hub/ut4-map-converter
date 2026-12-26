@@ -337,7 +337,8 @@ def c_done(S, args, out):
         event(S, "AWAY %s back in the queue (build host vanished; no retry counted)" % m)
         out("requeued: build host away, no retry consumed")
         return 0
-    infra = (rc in INFRA_RC) or bool(INFRA_RX.search(tail[-6000:]))
+    wrong_host = "FATAL: WRONG-HOST" in tail[-6000:]
+    infra = (rc in INFRA_RC) or wrong_host or bool(INFRA_RX.search(tail[-6000:]))
     # a job that ends with an error within 2 minutes built nothing: the host is not set up, or the map's input is wrong.  Back in the queue for the OTHER lanes;
     # a second lane failing the same way = the map's own fault (trouble).  Two such failures in a row on one lane: the lane must stop (exit 8) and an alert
     # stands, so one broken host cannot send the whole queue to trouble (host-d 2026-12-25: 39 jobs in 40 s).
@@ -360,6 +361,7 @@ def c_done(S, args, out):
         row.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", infra="1", note="retry after infrastructure failure: " + reason)
         if "bake stopped by the watchdog" in tail and row["type"] != "repair":
             row["note"] = "not-on %s: its light bake hung there" % (lhost or "-")
+        if wrong_host: row.update(infra="0", note="not-on %s: its content is read-only and this map has meshes to repair there" % (lhost or "-"))      # not a try
         save(S, rows)
         event(S, "RETRY %s (infrastructure) rc=%d" % (m, rc))
         out("requeued once: infrastructure cause")
