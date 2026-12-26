@@ -77,4 +77,20 @@ echo "$S" | grep -q 'MISSING check1'; ok $? "missing: a check folder that does n
 git -C "$T/L" show HEAD:tools/batch59/script_drift.py > /dev/null; mkdir -p "$T/L/tools/batch59"; printf 'leg.py\theld back on purpose\n' > "$T/L/tools/batch59/drift_ok.tsv"; echo 'x=9' > "$T/L/leg.py"; git -C "$T/L" add -A; git -C "$T/L" commit -qm c5; git -C "$T/L" push -q origin fidelity-v4 2>/dev/null
 echo 'x=1' > "$T/work/leg.py"
 S=$(bash "$H/install_legs.sh" host-a --status 2>&1); echo "$S" | grep -q '^ACCEPTED leg.py (held back on purpose)' && ! echo "$S" | grep '^SCRIPT-DRIFT' | grep -q 'leg.py'; ok $? "accepted: a file in drift_ok.tsv is listed as ACCEPTED and not counted"
+[ -d /proc/self ] || { echo "SKIP the lane restart tests (no /proc on this host)"; echo "$fail failed"; exit $((fail>0)); }
+# a phase 3 lane that ends itself because the install replaced a file must run again after the install (the install waits INSTALL_LANE_WAIT_S, then starts it from the start line it saved)
+mkdir -p "$T/lanedir"; printf '#!/bin/bash\no=$(cat %s/work/leg.py); while [ "$(cat %s/work/leg.py)" = "$o" ] && [ ! -f %s/lane.done ]; do sleep 1; done\n' "$T" "$T" "$T" > "$T/lanedir/p3lane.sh"
+echo 'x=1' > "$T/work/leg.py"; ( cd "$T/lanedir" && LANE_TESTVAR=kept bash "$T/lanedir/p3lane.sh" host-a 3 start </dev/null >/dev/null 2>&1 & ); sleep 1
+lane_n() { ps -u "$(id -u)" -o args= | grep -c "[b]ash $T/lanedir/p3lane.sh host-a 3 start"; }
+[ "$(lane_n)" = 1 ]; ok $? "test lane runs before the install"
+git -C "$T/L" checkout -q fidelity-v4; echo 'x=11' > "$T/L/leg.py"; git -C "$T/L" commit -qam c6; git -C "$T/L" push -q origin fidelity-v4 2>/dev/null; C6=$(git -C "$T/L" rev-parse HEAD)
+out=$(INSTALL_ACK="$(git -C "$T/L" log --format=%h -8 | tr "\n" " ")" INSTALL_LANE_WAIT_S=3 bash "$H/install_legs.sh" host-a "$C6" leg.py 2>&1); rc=$?
+[ $rc = 0 ] && echo "$out" | grep -q 'lane p3 .*started by the install' && [ "$(lane_n)" = 1 ] && grep -q 'LANE_TESTVAR=kept' "$T/work/batch59/auto-lanes/restart-p3.sh"; ok $? "a lane that ended with the install runs again, with its environment ($rc: $(echo "$out" | grep lane | tr '\n' ' '))"
+touch "$T/lane.done"; sleep 3
+[ "$(lane_n)" = 0 ]; ok $? "the test lane ended (done file)"
+rm -f "$T/lane.done"; ( cd "$T/lanedir" && bash "$T/lanedir/p3lane.sh" host-a 3 start </dev/null >/dev/null 2>&1 & ); sleep 1; mkdir -p "$T/work/batch59/auto-lanes"; touch "$T/work/batch59/auto-lanes/p3.stop"
+echo 'x=12' > "$T/L/leg.py"; git -C "$T/L" commit -qam c7; git -C "$T/L" push -q origin fidelity-v4 2>/dev/null; C7=$(git -C "$T/L" rev-parse HEAD)
+out=$(INSTALL_ACK="$(git -C "$T/L" log --format=%h -8 | tr "\n" " ")" INSTALL_LANE_WAIT_S=3 bash "$H/install_legs.sh" host-a "$C7" leg.py 2>&1); rc=$?
+sleep 3; [ $rc = 0 ] && echo "$out" | grep -q 'stopped on purpose' && [ "$(lane_n)" = 0 ]; ok $? "a lane with its stop file is not started ($rc)"
+touch "$T/lane.done"
 echo "$fail failed"; exit $((fail>0))

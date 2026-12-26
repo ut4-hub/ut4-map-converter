@@ -893,7 +893,10 @@ def nav_links_original():
         v, why = N.verdict(dict(ours, lift=4), N.original_counts("/c/FR-Had.umap")); assert v == "OK", (v, why)
         v, why = N.verdict(dict(ours, team=0, lift=0, pad=1, pads=0, lifts=0), N.original_counts("/c/FR-None.umap")); assert v == "OK", "original had no team link: ours has none, never a reason to hold"
         v, why = N.verdict(dict(ours, pad=0), N.original_counts("/c/FR-None.umap")); assert v == "FAIL" and "1 pad links" in why, (v, why)
-        v, why = N.verdict(dict(ours, lift=2), N.original_counts("/c/FR-Had.umap")); assert v == "INFO" and "under half" in why and "lift" in why, (v, why)      # 2 of 6
+        v, why = N.verdict(dict(ours, lift=2), N.original_counts("/c/FR-Had.umap")); assert v == "FAIL" and "under half" in why and "lift links" in why, (v, why)      # 2 of 6 lifts holds the map (2026-12-26)
+        v, why = N.verdict(dict(ours, lift=3), N.original_counts("/c/FR-Had.umap")); assert v == "OK", (v, why)      # exactly half is enough
+        put("FR-Pads", ["UTPathNode"] + ["UTReachSpec_JumpPad"] * 6 + ["UTReachSpec_Lift"] * 2)
+        v, why = N.verdict(dict(ours, pad=2, lift=2), N.original_counts("/c/FR-Pads.umap")); assert v == "INFO" and "pad" in why and "lift" not in why.split("(ours")[0], (v, why)      # pads under half stay a note here (pad rule: another change)
         v, why = N.verdict(dict(ours, team=0, pad=0), N.original_counts("/c/FR-None.umap")); assert v == "FAIL", (v, why)      # no link of any kind is left
         assert N.original_counts("/c/FR-Nofile.umap") is None and N.verdict(dict(ours, team=0), None)[0] == "FAIL", "without the original the old rule stays (doors without team links)"
     finally:
@@ -2875,7 +2878,141 @@ def bsp_fallback_grey_and_save_check():
     c = read("convert_map.sh"); assert 'grep -aq "^RECOVER-SAVE-CHECK FAIL"' in c and "step_dead" in c[c.index("RECOVER-SAVE-CHECK FAIL"):c.index("RECOVER-SAVE-CHECK FAIL") + 300] and "BSP-NAME-COLLISION" in r
 
 
-CASES = [("release_client_check_ignores_bot_match_rows", release_client_check_ignores_bot_match_rows), ("bsp_fallback_grey_and_save_check", bsp_fallback_grey_and_save_check), ("nav_probe_starts_gate", nav_probe_starts_gate), ("client_waits_at_the_memory_gate_and_a_refusal_is_no_start", client_waits_at_the_memory_gate_and_a_refusal_is_no_start), ("hand_probe_block_never_settles_a_lane_row", hand_probe_block_never_settles_a_lane_row), ("walk_judge_warm_pawn_in_the_other_teams_volume_is_labelled", walk_judge_warm_pawn_in_the_other_teams_volume_is_labelled), ("handoff_files_before_a_repair", handoff_files_before_a_repair), ("p3_done_needs_a_block_of_this_pak_in_the_log", p3_done_needs_a_block_of_this_pak_in_the_log), ("walk_judge_raw_command_spec_is_not_judged_not_a_crash", walk_judge_raw_command_spec_is_not_judged_not_a_crash), ("drop_reads_the_game_log_file_not_the_cut_stdout", drop_reads_the_game_log_file_not_the_cut_stdout), ("drop_cut_pose_line_early_is_tolerated_last_samples_are_not", drop_cut_pose_line_early_is_tolerated_last_samples_are_not), ("ready_record_plain_call_never_ready", ready_record_plain_call_never_ready), ("mem_admit_gate_counts_expected_peaks_and_reservations", mem_admit_gate_counts_expected_peaks_and_reservations), ("p3_client_cap_by_map_and_outside_kill_is_infrastructure", p3_client_cap_by_map_and_outside_kill_is_infrastructure), ("p3_second_slot_has_its_own_lock_cap_and_waits_for_memory", p3_second_slot_has_its_own_lock_cap_and_waits_for_memory), ("volumes_repair_leaves_one_copy_nova_wip2", volumes_repair_leaves_one_copy_nova_wip2), ("volume_parts_exact_fudge_coastal_nemphis", volume_parts_exact_fudge_coastal_nemphis), ("pain_volume_not_water_castletest03", pain_volume_not_water_castletest03), ("client_lock_order_follows_the_p3first_line", client_lock_order_follows_the_p3first_line), ("check_loop_skips_noclient_maps_and_waits_for_memory", check_loop_skips_noclient_maps_and_waits_for_memory), ("collision_qa_node_list_length_is_settable", collision_qa_node_list_length_is_settable), ("physvols_not_imported_twice_megapheus", physvols_not_imported_twice_megapheus), ("readonly_level_stops_before_lights_and_bake", readonly_level_stops_before_lights_and_bake), ("check_loop_look_oom_repeats_once_and_says_so", check_loop_look_oom_repeats_once_and_says_so), ("p3_client_death_at_start_is_repeated_not_done", p3_client_death_at_start_is_repeated_not_done), ("p3_oom_repeats_once_with_a_higher_cap", p3_oom_repeats_once_with_a_higher_cap), ("water_stand_in_is_not_pain_causing", water_stand_in_is_not_pain_causing), ("water_standin_does_not_hurt", water_standin_does_not_hurt), ("case_fold_link_and_empty_twin", case_fold_link_and_empty_twin), ("import_folds_into_existing_spelling", import_folds_into_existing_spelling), ("volume_other_classes_cheops", volume_other_classes_cheops), ("light_fail_skips_the_rest", light_fail_skips_the_rest), ("p3spec_ceres_red_start_team_switch_and_stale_spec", p3spec_ceres_red_start_team_switch_and_stale_spec), ("cas_flags_complex_only_meshes", cas_flags_complex_only_meshes), ("g7_zero_damage_pain_volume_is_harmless", g7_zero_damage_pain_volume_is_harmless), ("material_standin_check", material_standin_check), ("volume_set_and_recon_prefix", volume_set_and_recon_prefix), ("p3_claim_of_a_gone_worker_is_ignored", p3_claim_of_a_gone_worker_is_ignored), ("p3_no_point_list_costs_no_try_and_empty_floor_check_is_done", p3_no_point_list_costs_no_try_and_empty_floor_check_is_done), ("volume_rotation_megapheus", volume_rotation_megapheus), ("buildwarn_keeps_findings_before_a_repair_block", buildwarn_keeps_findings_before_a_repair_block), ("objective_duplicate_is_removed_author_pairs_stay", objective_duplicate_is_removed_author_pairs_stay), ("nav_killed_gets_double_cap_and_is_not_no_nodes", nav_killed_gets_double_cap_and_is_not_no_nodes), ("handoff_selftest_whole_path", handoff_selftest_whole_path), ("handoff_helpers_found_from_the_clone", handoff_helpers_found_from_the_clone), ("landscape_blocks_unloaded_and_oom_retry", landscape_blocks_unloaded_and_oom_retry), ("case_fold_twins", case_fold_twins), ("prep_cap_from_landscape_block", prep_cap_from_landscape_block), ("landscape_back_vertices", landscape_back_vertices), ("repair_without_bake_keeps_exposure", repair_without_bake_keeps_exposure), ("release_drop_gate_reads_all_blocks_of_a_checksum", release_drop_gate_reads_all_blocks_of_a_checksum), ("p3_long_walk_spec_is_split_not_cut", p3_long_walk_spec_is_split_not_cut), ("leg_done_defined_outside_r1", leg_done_defined_outside_r1), ("release_reads_remote_matches_and_version_gate", release_reads_remote_matches_and_version_gate), ("ppv_check_line_is_found", ppv_check_line_is_found), ("every_script_parses", every_script_parses), ("automatic_hold_lifts_by_itself", automatic_hold_lifts_by_itself), ("mac_cook_plus_sign", mac_cook_plus_sign), ("bsp_material_stock_tree", bsp_material_stock_tree), ("mkwalk_diagonal_has_no_comma_command", mkwalk_diagonal_has_no_comma_command), ("gvdigest_pose_from_bugloc", gvdigest_pose_from_bugloc), ("bsp_material_fail_share", bsp_material_fail_share), ("liquid_keywords_are_words", liquid_keywords_are_words), ("repair_ppv_short", repair_ppv_short), ("bsp_material_own_path_and_screenshot", bsp_material_own_path_and_screenshot), ("material_step_rebuilds_on_decision_mismatch", material_step_rebuilds_on_decision_mismatch), ("mat_decision_stale_gardens", mat_decision_stale_gardens), ("team_safe_start_not_judged", team_safe_start_not_judged), ("killz_pak_matches_author_emberstorm", killz_pak_matches_author_emberstorm), ("skymat_repair_flag", skymat_repair_flag), ("ppv_serenity_volumes", ppv_serenity_volumes), ("matfix_usage_runtime_line", matfix_usage_runtime_line), ("volume_priority_brokenstreet", volume_priority_brokenstreet), ("trigger_doors_proof", trigger_doors_proof), ("bp_static_mesh_bind", bp_static_mesh_bind), ("look_loop_never_sets_ready", look_loop_never_sets_ready), ("publish_gate_reads_the_verdict", publish_gate_reads_the_verdict), ("skycube_legs_guard", skycube_legs_guard), ("failed_repair_puts_the_level_back", failed_repair_puts_the_level_back), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("exposure_pin_cleared_values_neutral", exposure_pin_cleared_values_neutral), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("prep_killed_retries_with_big_cap", prep_killed_retries_with_big_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def every_client_starter_goes_through_the_memory_gate():
+    """the same gate test for every script that starts a UT client container on a host: ut4view.sh, the score check, the two lift tools: the first holds its cap, the second gets exit 75 and 'memory gate: no start'; a script with no gate file starts as before"""
+    import re as _re
+    files = [("tools/batch59/check/ut4view.sh", 'MG=""; MGPY='), ("batch59_score_check.sh", 'MG=""; MGPY='), ("tools/batch59/client/liftride.sh", 'MG=""; MGPY='), ("tools/batch59/client/liftwatch.sh", 'MG=""; MGPY=')]
+    d = tempfile.mkdtemp(); bad = []
+    try:
+        for f, start in files:
+            t = read(f); i = t.index(start); j = t.index("\nfi\n", i) + 4; blk = t[i:j]
+            pre = ""
+            m = _re.search(r"^_gcap=.*$", t, _re.M)
+            if m: pre = m.group(0) + "\n"
+            env = dict(os.environ, MEMGATE_DIR=d + "/g" + str(len(bad)) + f.replace("/", "_"), MEMGATE_FAKE_TOTAL_MB="30000", MEMGATE_FAKE_AVAIL_MB="30000", MEMGATE_FAKE_DOCKER="", MEMGATE_PY=os.path.join(ROOT, "mem_gate.py"), UT4VIEW_MEMGATE_WAIT_S="0", SCORE_DOCKER_ARGS="--memory 12g")
+            def run(r, hold):
+                sc = 'R=%s; CN=%s; HERE=/nonexistent; WP=; MP=; set -u\n%s\n%s\necho "MG=[$MG]"\n' % (r, r, pre.replace("$MD", "/tmp"), blk) + ("sleep 3\n" if hold else "")
+                return subprocess.Popen(["bash", "-c", sc], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            a = run("c1", True); time.sleep(1.5); b = run("c2", False); ob = b.communicate(timeout=30)[0]; oa = a.communicate(timeout=30)[0]
+            if not ("MG=[" in oa and "MG=[]" not in oa and b.returncode == 75 and "memory gate: no start" in ob): bad.append((f, oa[-150:], ob[-150:], b.returncode))
+            if "kill ${WP:-}" not in blk and f != files[0][0]: bad.append((f, "no kill of its helpers on a refusal"))
+            if 'python3 "$MGPY" release "$MG"' not in t: bad.append((f, "no release"))
+        return not bad, bad
+    finally: shutil.rmtree(d)
+
+
+def start_safe_check_cases():
+    """START-SAFE-CHECK (start_safe_check.py): a start inside a kill / pain volume needs a team-safe volume of ITS team, covering it with the exact parts,
+    with a hull, strictly above the hazard's priority.  Synthetic BrokenStreet-like fixtures plus the real BrokenStreet entries; samples=0 is only a WARN."""
+    import copy, start_safe_check as ssc
+
+    def box(c, h):
+        return [{"X": c[0] + sx * h[0], "Y": c[1] + sy * h[1], "Z": c[2] + sz * h[2]} for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]
+
+    def world(starts, hazards, safes):
+        ex = []
+        def vol(typ, name, props, parts):
+            bc = len(ex) + 1; bsx = len(ex) + 2
+            pr = dict(props); pr["BrushComponent"] = {"ObjectName": "x", "ObjectPath": "x.%d" % bc}
+            ex.append({"Type": typ, "Name": name, "Outer": "PersistentLevel", "Properties": pr})
+            bp = {"RelativeLocation": {"X": 0, "Y": 0, "Z": 0}}
+            if parts is not None: bp["BrushBodySetup"] = {"ObjectName": "x", "ObjectPath": "x.%d" % bsx}
+            ex.append({"Type": "BrushComponent", "Name": "BrushComponent0", "Outer": name, "Properties": bp})
+            if parts is not None:
+                ex.append({"Type": "BodySetup", "Name": "B", "Outer": name, "Properties": {"AggGeom": {"ConvexElems": [{"VertexData": p} for p in parts]}}})
+        for n, typ, props, parts in hazards: vol(typ, n, props, parts)
+        for n, props, parts in safes: vol("UTGameVolume", n, dict(props, bIsTeamSafeVolume=props.get("bIsTeamSafeVolume", True)), parts)
+        for n, team, pos in starts:
+            props = {} if team in (None, 0) else {"TeamNum": team}
+            ex.append({"Type": "PlayerStart" if team is None else "UTTeamPlayerStart", "Name": n, "Outer": "PersistentLevel", "Properties": props})
+            ex.append({"Type": "CapsuleComponent", "Name": "C", "Outer": n, "Properties": {"RelativeLocation": {"X": pos[0], "Y": pos[1], "Z": pos[2]}}})
+        return ex
+
+    kill = ("KillZVolume_1", "KillZVolume", {}, [box((0, 0, -368), (2000, 2000, 100))])
+    red = ("UTGameVolume11", {"TeamIndex": 0}, [box((0, 0, -368), (300, 300, 100))])
+    blue = ("UTGameVolume12", {"TeamIndex": 1}, [box((5000, 0, -368), (300, 300, 100))])
+    red_start = ("RedStart", 0, (100, 100, -368))
+    # BrokenStreet-like: author priorities equal (0), the build raises the team volume over the slab -> OK
+    lv, out = ssc.check(world([red_start], [kill], [red, blue])); assert lv == "OK" and "in_hazard=1" in out[0], (lv, out)
+    # the same without the build's raise (equal priority) -> FAIL
+    lv, out = ssc.check(world([red_start], [kill], [red, blue]), planned={}); assert lv == "FAIL" and out[0].startswith("START-SAFE-CHECK FAIL RedStart in KillZVolume_1") and "priority 0 is not above 0" in out[0], out
+    # author priority above the slab -> OK without any raise
+    lv, out = ssc.check(world([red_start], [kill], [("UTGameVolume11", {"TeamIndex": 0, "Priority": 3}, red[2])]), planned={}); assert lv == "OK", out
+    # a lower priority than the hazard -> FAIL
+    hi = ("KillZVolume_1", "KillZVolume", {"Priority": 5}, kill[3])
+    lv, out = ssc.check(world([red_start], [hi], [("UTGameVolume11", {"TeamIndex": 0, "Priority": 3}, red[2])]), planned={}); assert lv == "FAIL", out
+    # a blue start inside the red safe volume and the slab: the red volume does not save it
+    lv, out = ssc.check(world([("BlueStart", 1, (100, 100, -368))], [kill], [red, blue])); assert lv == "FAIL" and "team 0 (start team 1)" in out[0].replace("is team 0", "team 0"), out
+    # a blue start in its own blue volume -> OK
+    lv, out = ssc.check(world([("BlueStart", 1, (5100, 0, -368))], [kill], [red, blue])); assert lv == "OK", out
+    # the safe volume has no hull in the dump (no body is ever built) -> FAIL
+    lv, out = ssc.check(world([red_start], [kill], [("UTGameVolume11", {"TeamIndex": 0}, None)])); assert lv == "FAIL" and "no hull" in out[0], out
+    # bIsTeamSafeVolume false -> no cover
+    lv, out = ssc.check(world([red_start], [kill], [("UTGameVolume11", {"TeamIndex": 0, "bIsTeamSafeVolume": False}, red[2])])); assert lv == "FAIL", out
+    # a start outside the author's exact parts of an L-shaped kill volume (inside its bounding box) is not in the hazard
+    L = ("KillZVolume_L", "KillZVolume", {}, [box((-500, 0, 0), (500, 1000, 100)), box((500, -500, 0), (500, 500, 100))])
+    lv, out = ssc.check(world([("S", 0, (500, 500, 0))], [L], [])); assert lv == "OK" and "in_hazard=0" in out[0], out
+    lv, out = ssc.check(world([("S", 0, (500, -500, 0))], [L], [])); assert lv == "FAIL" and "no team-safe volume" in out[0], out
+    # a pain volume with damage is a hazard, one without damage (water stand-in) is not
+    pain = ("UTPainVolume2", "UTPainVolume", {"DamagePerSec": 10.0}, kill[3]); water = ("UTPainVolume3", "UTPainVolume", {}, kill[3])
+    assert ssc.check(world([red_start], [pain], []))[0] == "FAIL" and ssc.check(world([red_start], [water], []))[0] == "OK"
+    # a start without team (PlayerStart): any team's safe volume counts
+    assert ssc.check(world([("P", None, (100, 100, -368))], [kill], [red]))[0] == "OK"
+    # the body: samples=0 is NOT proof of a missing body -> WARN only; a reported FAIL of the body leg fails
+    W = world([red_start], [kill], [red])
+    lv, out = ssc.check(W, "VOLUME-BODIES INFO mode=staged volumes=13 samples=0 before=0 saved=True\n"); assert lv == "WARN" and "does not prove" in out[0], out
+    lv, out = ssc.check(W, "VOLUME-BODIES FAIL mode=staged volumes=13 samples=4 before=0\n"); assert lv == "FAIL", out
+    lv, out = ssc.check(W, "VOLUME-PRIORITY-CHECK FAIL planned=1 set=0\n"); assert lv == "FAIL", out
+    assert ssc.check(world([("Far", 0, (9000, 9000, 9000))], [kill], [red]), "VOLUME-BODIES FAIL x\n")[0] == "OK"      # nothing depends on it
+    # the real FR-BrokenStreet entries (5 red starts in the slab, UTGameVolume11 raised 0 -> 1)
+    ex = fx("pri_brokenstreet.json.gz")
+    lv, out = ssc.check(ex); assert lv == "OK", out
+    lv, out = ssc.check(ex, planned={}); assert lv == "FAIL" and len([l for l in out if " in KillZVolume_1" in l]) == 5, out
+    # wired: qa_findings.py carries the finding to the buildwarn, the module is installed with the other legs (install_workdir.sh copies *.py)
+    d = os.path.dirname(os.path.abspath(ssc.__file__)); qf = open(os.path.join(d, "qa_findings.py")).read()
+    assert "start_safe_check" in qf and "START-SAFE-CHECK" in qf
+
+
+def pad_box_only_during_the_nav_build():
+    """FR-LostMemories 2026-12-26: both native pads got no link (pad_links 0 of 4): AddSpecialPaths searches the nav polygon around the ACTOR location with the
+    half height of the TriggerBox (30), the pads lie 3 and 13 uu below the floor and our nav floor is 30 / 17 above it.  The box is made taller for the build only and
+    the author's extent is back before the save (the pad must not trigger earlier in play)."""
+    import types, importlib
+    class Vec:
+        def __init__(s, x=0, y=0, z=0): s.x, s.y, s.z = x, y, z
+    class Box:
+        def __init__(s, name, e): s.n, s.e = name, Vec(*e)
+        def get_name(s): return s.n
+        def get_editor_property(s, k): assert k == "box_extent"; return s.e
+        def set_editor_property(s, k, v): assert k == "box_extent"; s.e = v
+    class Cls:
+        def __init__(s, n): s.n = n
+        def get_name(s): return s.n
+    class Pad:
+        def __init__(s, name, cls, e): s.name, s.cls, s.box = name, cls, Box("TriggerBox", e)
+        def get_name(s): return s.name
+        def get_class(s): return Cls(s.cls)
+        def get_components_by_class(s, c): return [s.box, Box("Other", (1, 1, 1))]
+    fake = types.ModuleType("unreal"); fake.Vector = Vec; fake.BoxComponent = object
+    old = sys.modules.get("unreal"); sys.modules["unreal"] = fake
+    try:
+        import pad_box; importlib.reload(pad_box)
+        pads = [Pad("GBG_StumpJump4_0", "UTJumpPad", (100, 90, 30)), Pad("BaseJumpPad_C_1", "BaseJumpPad_C", (50, 50, 80)), Pad("Wall", "StaticMeshActor", (10, 10, 10))]
+        saved, lines = pad_box.widen(pads)
+        assert pads[0].box.e.z == 70.0 and pads[0].box.e.x == 100 and pads[0].box.e.y == 90, "widened z only"
+        assert pads[1].box.e.z == 80 and "BaseJumpPad_C_1" not in saved, "a taller box is left alone"
+        assert pads[2].box.e.z == 10, "only pads"
+        assert list(saved) == ["GBG_StumpJump4_0"], saved
+        out = pad_box.restore(saved)
+        assert (pads[0].box.e.x, pads[0].box.e.y, pads[0].box.e.z) == (100, 90, 30) and out and out[0].endswith("OK"), out
+    finally:
+        if old is None: sys.modules.pop("unreal", None)
+        else: sys.modules["unreal"] = old
+    d = os.path.dirname(os.path.abspath(pad_box.__file__)); nb = open(os.path.join(d, "nav_editor_build.py")).read()
+    assert nb.index("_pb.widen(") < nb.index('"RebuildNavigation")') < nb.index("_pb.restore(") < nb.index("ue.save_map(w, PKG)"), "widen -> build -> restore -> save"
+
+
+CASES = [("release_client_check_ignores_bot_match_rows", release_client_check_ignores_bot_match_rows), ("pad_box_only_during_the_nav_build", pad_box_only_during_the_nav_build), ("start_safe_check_cases", start_safe_check_cases), ("every_client_starter_goes_through_the_memory_gate", every_client_starter_goes_through_the_memory_gate), ("bsp_fallback_grey_and_save_check", bsp_fallback_grey_and_save_check), ("nav_probe_starts_gate", nav_probe_starts_gate), ("client_waits_at_the_memory_gate_and_a_refusal_is_no_start", client_waits_at_the_memory_gate_and_a_refusal_is_no_start), ("hand_probe_block_never_settles_a_lane_row", hand_probe_block_never_settles_a_lane_row), ("walk_judge_warm_pawn_in_the_other_teams_volume_is_labelled", walk_judge_warm_pawn_in_the_other_teams_volume_is_labelled), ("handoff_files_before_a_repair", handoff_files_before_a_repair), ("p3_done_needs_a_block_of_this_pak_in_the_log", p3_done_needs_a_block_of_this_pak_in_the_log), ("walk_judge_raw_command_spec_is_not_judged_not_a_crash", walk_judge_raw_command_spec_is_not_judged_not_a_crash), ("drop_reads_the_game_log_file_not_the_cut_stdout", drop_reads_the_game_log_file_not_the_cut_stdout), ("drop_cut_pose_line_early_is_tolerated_last_samples_are_not", drop_cut_pose_line_early_is_tolerated_last_samples_are_not), ("ready_record_plain_call_never_ready", ready_record_plain_call_never_ready), ("mem_admit_gate_counts_expected_peaks_and_reservations", mem_admit_gate_counts_expected_peaks_and_reservations), ("p3_client_cap_by_map_and_outside_kill_is_infrastructure", p3_client_cap_by_map_and_outside_kill_is_infrastructure), ("p3_second_slot_has_its_own_lock_cap_and_waits_for_memory", p3_second_slot_has_its_own_lock_cap_and_waits_for_memory), ("volumes_repair_leaves_one_copy_nova_wip2", volumes_repair_leaves_one_copy_nova_wip2), ("volume_parts_exact_fudge_coastal_nemphis", volume_parts_exact_fudge_coastal_nemphis), ("pain_volume_not_water_castletest03", pain_volume_not_water_castletest03), ("client_lock_order_follows_the_p3first_line", client_lock_order_follows_the_p3first_line), ("check_loop_skips_noclient_maps_and_waits_for_memory", check_loop_skips_noclient_maps_and_waits_for_memory), ("collision_qa_node_list_length_is_settable", collision_qa_node_list_length_is_settable), ("physvols_not_imported_twice_megapheus", physvols_not_imported_twice_megapheus), ("readonly_level_stops_before_lights_and_bake", readonly_level_stops_before_lights_and_bake), ("check_loop_look_oom_repeats_once_and_says_so", check_loop_look_oom_repeats_once_and_says_so), ("p3_client_death_at_start_is_repeated_not_done", p3_client_death_at_start_is_repeated_not_done), ("p3_oom_repeats_once_with_a_higher_cap", p3_oom_repeats_once_with_a_higher_cap), ("water_stand_in_is_not_pain_causing", water_stand_in_is_not_pain_causing), ("water_standin_does_not_hurt", water_standin_does_not_hurt), ("case_fold_link_and_empty_twin", case_fold_link_and_empty_twin), ("import_folds_into_existing_spelling", import_folds_into_existing_spelling), ("volume_other_classes_cheops", volume_other_classes_cheops), ("light_fail_skips_the_rest", light_fail_skips_the_rest), ("p3spec_ceres_red_start_team_switch_and_stale_spec", p3spec_ceres_red_start_team_switch_and_stale_spec), ("cas_flags_complex_only_meshes", cas_flags_complex_only_meshes), ("g7_zero_damage_pain_volume_is_harmless", g7_zero_damage_pain_volume_is_harmless), ("material_standin_check", material_standin_check), ("volume_set_and_recon_prefix", volume_set_and_recon_prefix), ("p3_claim_of_a_gone_worker_is_ignored", p3_claim_of_a_gone_worker_is_ignored), ("p3_no_point_list_costs_no_try_and_empty_floor_check_is_done", p3_no_point_list_costs_no_try_and_empty_floor_check_is_done), ("volume_rotation_megapheus", volume_rotation_megapheus), ("buildwarn_keeps_findings_before_a_repair_block", buildwarn_keeps_findings_before_a_repair_block), ("objective_duplicate_is_removed_author_pairs_stay", objective_duplicate_is_removed_author_pairs_stay), ("nav_killed_gets_double_cap_and_is_not_no_nodes", nav_killed_gets_double_cap_and_is_not_no_nodes), ("handoff_selftest_whole_path", handoff_selftest_whole_path), ("handoff_helpers_found_from_the_clone", handoff_helpers_found_from_the_clone), ("landscape_blocks_unloaded_and_oom_retry", landscape_blocks_unloaded_and_oom_retry), ("case_fold_twins", case_fold_twins), ("prep_cap_from_landscape_block", prep_cap_from_landscape_block), ("landscape_back_vertices", landscape_back_vertices), ("repair_without_bake_keeps_exposure", repair_without_bake_keeps_exposure), ("release_drop_gate_reads_all_blocks_of_a_checksum", release_drop_gate_reads_all_blocks_of_a_checksum), ("p3_long_walk_spec_is_split_not_cut", p3_long_walk_spec_is_split_not_cut), ("leg_done_defined_outside_r1", leg_done_defined_outside_r1), ("release_reads_remote_matches_and_version_gate", release_reads_remote_matches_and_version_gate), ("ppv_check_line_is_found", ppv_check_line_is_found), ("every_script_parses", every_script_parses), ("automatic_hold_lifts_by_itself", automatic_hold_lifts_by_itself), ("mac_cook_plus_sign", mac_cook_plus_sign), ("bsp_material_stock_tree", bsp_material_stock_tree), ("mkwalk_diagonal_has_no_comma_command", mkwalk_diagonal_has_no_comma_command), ("gvdigest_pose_from_bugloc", gvdigest_pose_from_bugloc), ("bsp_material_fail_share", bsp_material_fail_share), ("liquid_keywords_are_words", liquid_keywords_are_words), ("repair_ppv_short", repair_ppv_short), ("bsp_material_own_path_and_screenshot", bsp_material_own_path_and_screenshot), ("material_step_rebuilds_on_decision_mismatch", material_step_rebuilds_on_decision_mismatch), ("mat_decision_stale_gardens", mat_decision_stale_gardens), ("team_safe_start_not_judged", team_safe_start_not_judged), ("killz_pak_matches_author_emberstorm", killz_pak_matches_author_emberstorm), ("skymat_repair_flag", skymat_repair_flag), ("ppv_serenity_volumes", ppv_serenity_volumes), ("matfix_usage_runtime_line", matfix_usage_runtime_line), ("volume_priority_brokenstreet", volume_priority_brokenstreet), ("trigger_doors_proof", trigger_doors_proof), ("bp_static_mesh_bind", bp_static_mesh_bind), ("look_loop_never_sets_ready", look_loop_never_sets_ready), ("publish_gate_reads_the_verdict", publish_gate_reads_the_verdict), ("skycube_legs_guard", skycube_legs_guard), ("failed_repair_puts_the_level_back", failed_repair_puts_the_level_back), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("exposure_pin_cleared_values_neutral", exposure_pin_cleared_values_neutral), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("prep_killed_retries_with_big_cap", prep_killed_retries_with_big_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),

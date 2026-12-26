@@ -42,6 +42,32 @@ def specs():
     return n
 
 
+# Lift exits from the author's graph, before the build.  UT's own exit search for a lift fails at most exits on a triangle-mesh floor (the converted BSP), so the graph had
+# no lift link (FR-HighRoad-UC 0 of 6, FR-LavaGiant 0 of 6, FR-CaveAssault 3 of 15).  A UTLiftExit actor at the author's exit point (<mapsrc>/<Map>/bundle/level/nav.json.gz) skips
+# that test.  The actors stay in the level (the saved map is built with them); a second build finds them and places none again.  See lift_exits.py.
+def place_lift_exits():
+    try:
+        import lift_exits as _le
+        ex = _le.author_exits(_le.nav_json_path(PKG.rsplit("/", 1)[-1]))
+        if not ex: return "LIFT-EXITS NA no lift spec in the author's graph (file missing or none): UT's own exit search only"
+        lifts, have = [], []
+        for a in ue.actors().get_all_level_actors():
+            if a.get_class().get_name() == "UTLiftExit":
+                p = a.get_actor_location(); have.append((p.x, p.y, p.z))
+            elif isinstance(a, unreal.UTLift):
+                o, _e = a.get_actor_bounds(False); lifts.append((a.get_actor_label(), o.x, o.y, a))
+        place, skip = _le.plan(ex, [l[:3] for l in lifts], have)
+        by = {l[0]: l[3] for l in lifts}; n = 0
+        for name, (x, y, z) in place:
+            e = ue.actors().spawn_actor_from_class(unreal.UTLiftExit, unreal.Vector(x, y, z), unreal.Rotator(0, 0, 0))
+            e.set_editor_property("my_lift", by[name]); e.set_actor_label("MAPPORT_LiftExit"); n += 1
+        bad = [s for s in skip if "already" not in s[1]]
+        return "LIFT-EXITS OK author_exits=%d placed=%d already=%d skipped=%d lifts=%d%s" % (len(ex), n, len(skip) - len(bad), len(bad), len(lifts), "".join("; skipped %s: %s" % (tuple(round(v) for v in s[0]), s[1]) for s in bad))
+    except Exception as ex_:
+        return "LIFT-EXITS NA not placed: %r" % (ex_,)
+m(place_lift_exits())
+
+
 # Guard BEFORE the wait: the level must not carry the arena box when the map source has its own volumes (nav_bounds_guard.py).  FR-Decimatus-Beta005W:
 # arena box, 6754 nodes against the author's 451, the step ran into its 3600 s limit.  rebake.sh refreshes the bounds (build_navmesh.py) and starts again once.
 try:
@@ -55,6 +81,15 @@ if _v.startswith("NAV-BOUNDS-CHECK FAIL"):
     m("NAV-FAIL the nav bounds are the arena box, the graph was not built: map NOT saved")
     unreal.SystemLibrary.quit_editor()
 _BLOCKED = _v.startswith("NAV-BOUNDS-CHECK FAIL")
+
+_PADS = {}
+if not _BLOCKED and os.environ.get("MAPPORT_PAD_BOX", "1") != "0":
+    try:
+        import pad_box as _pb
+        _PADS, _pl = _pb.widen(ue.actors().get_all_level_actors(), float(os.environ.get("MAPPORT_PAD_BOX_Z", _pb.HALF_Z)))
+        for _l in _pl: m(_l)
+    except Exception as _ex:
+        m("PAD-BOX NA %r" % (_ex,))
 
 if not _BLOCKED:
     unreal.SystemLibrary.execute_console_command(world, "RebuildNavigation")
@@ -107,6 +142,11 @@ def on_tick(dt):
             if os.environ.get("MAPPORT_NAV_NOSAVE") == "1":            # diagnosis: count, collect garbage, count again; nothing is saved
                 unreal.SystemLibrary.collect_garbage(); state["gc"] = state["ticks"]
                 return
+            if _PADS:
+                try:
+                    import pad_box as _pb
+                    for _l in _pb.restore(_PADS): m(_l)
+                except Exception as _ex: m("PAD-BOX restore error %r" % (_ex,))
             ok = ue.save_map(w, PKG)
             m("save_map ok=%s at tick=%d t=%.0fs" % (ok, state["ticks"], time.time() - T0))
             # report nav actors

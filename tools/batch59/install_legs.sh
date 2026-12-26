@@ -149,6 +149,19 @@ for f in "$@"; do
     [ $n -le 1 ] || [ -z "$miss" ] || { echo "REFUSED: $b carries $n commits since its live version; acknowledge each with INSTALL_ACK (missing:$miss)"; exit 7; }
   fi
 done
+# LANES THAT RUN NOW (a lane ends itself when its scripts are replaced and the host's watcher is meant to start it again; on one host it did not and the lane stood still for 23 minutes):
+# the start line of every running phase 3 lane (arguments, directory, environment of its process; own user, read from /proc, mode 600) is saved to <work>/batch59/auto-lanes/restart-p<n>.sh BEFORE the
+# install; at the end the install waits up to INSTALL_LANE_WAIT_S (300) for each of them to run again, starts it from that file when it does not (not when its stop file p<n>.stop exists), and fails loudly
+# (exit 12) when it is still not running.  A lane that was not running before the install is not touched.
+LANES_BEFORE=""; LD="$W/batch59/auto-lanes"
+for lp in $(ps -u "$(id -u)" -o pid=,args= | awk '$2 ~ /bash$/ && $3 ~ /p3lane\.sh$/ && ($NF=="start"||$NF=="run") {print $1}'); do
+  la=$(tr '\0' ' ' < /proc/$lp/cmdline 2>/dev/null) || continue; ln=$(printf '%s' "$la" | awk '{print $4}'); [ -n "$ln" ] || continue
+  mkdir -p "$LD"; rs="$LD/restart-p$ln.sh"
+  { echo "#!/usr/bin/env bash"; echo "# written by install_legs.sh $(date -u +%FT%TZ) from the running lane process $lp"; echo "cd $(printf %q "$(readlink /proc/$lp/cwd)")"
+    tr '\0' '\n' < /proc/$lp/environ 2>/dev/null | grep -E '^[A-Za-z_][A-Za-z0-9_]*=' | grep -vE '^(_|SHLVL|OLDPWD|PWD|SSH_[A-Z_]*|XDG_[A-Z_]*|TERM|DISPLAY)=' | while IFS= read -r kv; do printf 'export %s=%q\n' "${kv%%=*}" "${kv#*=}"; done
+    printf 'exec nohup %s </dev/null >> %q 2>&1\n' "$(tr '\0' '\n' < /proc/$lp/cmdline | while IFS= read -r w; do printf '%q ' "$w"; done)" "$LD/restart-p$ln.out"; } > "$rs.new" && chmod 600 "$rs.new" && mv "$rs.new" "$rs"
+  LANES_BEFORE="$LANES_BEFORE $ln:$lp"
+done
 # a job copies the scripts at its start (job_scripts.sh) under the shared side of this lock: it gets the set before or after this install, never a mixture
 if command -v flock >/dev/null 2>&1; then exec 8> "$W/.scripts.lock"; flock -w 120 8 || { echo "REFUSED: a job has been copying the scripts for 2 minutes ($W/.scripts.lock)"; exit 10; }; fi
 for f in "$@"; do
@@ -172,5 +185,21 @@ elif [ -n "$CD" ] && [ -f "$CD/stage_handoff.sh" ] && [ -f "$W/job_scripts.sh" ]
   git show "$FULL:tools/batch59/handoff_selftest.sh" > "$T/handoff_selftest.sh"
   bash "$T/handoff_selftest.sh" "$W" "$CD" || { echo "INSTALLED, BUT THE HAND-OFF IS BROKEN ON THIS HOST: every build from now on has no Windows/Mac hand-off.  Fix or put the old files back now."; exit 11; }
 else echo "NOTE no hand-off test here (no clone destination or no job_scripts.sh in $W)"; fi
+# the lanes that ran before must run again (see above).  A lane that is still busy with its job runs the old files until the job ends (then it ends itself and the host's watcher starts it again):
+# its old process is waited for, and no second copy is started beside it; "back" means a lane process with another pid than before.
+lane_pids() { ps -u "$(id -u)" -o pid=,args= | awk -v n="$1" '$2 ~ /bash$/ && $3 ~ /p3lane\.sh$/ && $5==n && ($NF=="start"||$NF=="run") {print $1}'; }
+for lpn in $LANES_BEFORE; do
+  ln=${lpn%%:*}; old=${lpn#*:}; t=0; w="${INSTALL_LANE_WAIT_S:-300}"
+  while :; do
+    new=$(lane_pids "$ln" | grep -vx "$old" | head -1 || true); [ -n "$new" ] && break
+    [ -f "$LD/p$ln.stop" ] && break; [ $t -ge "$w" ] && break; sleep 5; t=$((t+5))
+  done
+  if [ -n "$new" ]; then echo "lane p$ln runs again (pid $new, after ${t}s)"; continue; fi
+  [ -f "$LD/p$ln.stop" ] && { echo "lane p$ln is stopped on purpose (stop file): not started"; continue; }
+  if lane_pids "$ln" | grep -qx "$old" || false; then echo "NOTE lane p$ln (pid $old) is still busy with its job and runs the OLD files; it ends after the job and the watcher starts it again: check it (lane_pids p$ln) when the job is over; restart line: $LD/restart-p$ln.sh"; continue; fi
+  echo "lane p$ln did not come back within ${w}s: starting it from $LD/restart-p$ln.sh"; ( setsid bash "$LD/restart-p$ln.sh" >/dev/null 2>&1 < /dev/null & ); sleep 15
+  [ -n "$(lane_pids "$ln" | head -1 || true)" ] && echo "lane p$ln runs again (started by the install)" || { echo "LANE p$ln IS NOT RUNNING after the install and could not be started: start it by hand ($LD/restart-p$ln.sh)"; LANE_FAIL=1; }
+done
+[ -z "${LANE_FAIL:-}" ] || exit 12
 REMOTE
 copy_local
