@@ -31,16 +31,21 @@ printf "/Game/RecoveredMaps/FR-X\n/Game/Foo/Bar\n" > "$S/work/FR-X-closure.txt";
 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" >/dev/null 2>&1; rc=$?; [ $rc = 0 ] && [ -s "$S/out/FR-X/LEVEL_SHA256" ] && [ "$(cat "$S/out/FR-X/LEVEL_SHA256")" = "$(level_sha256 "$S/content/RecoveredMaps/FR-X.umap" "$S/content/RecoveredMaps/FR-X_BuiltData.uasset")" ]; ok $? "stage_handoff.sh writes LEVEL_SHA256 of the staged level (no pak checksum: staged)"
 level_sha256 "$S/content/RecoveredMaps/FR-X.umap" "$S/content/RecoveredMaps/FR-X_BuiltData.uasset" > "$S/rec/FR-X/paks/FR-X-Recovered-LinuxNoEditor.pak.level_sha256"
 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" >/dev/null 2>&1; [ $? = 0 ] && [ -f "$S/out/FR-X/STAGED" ]; ok $? "the level is the pak's: staged"
-echo umapB > "$S/content/RecoveredMaps/FR-X.umap"; bash "$S/scr/stage_handoff.sh" FR-X "$S/out" > "$S/o.txt" 2>&1; [ $? = 4 ] && grep -q "is not the level the Linux pak" "$S/o.txt" && [ ! -e "$S/out/FR-X/STAGED" ]; ok $? "the tree's level is NOT the pak's (a later repair saved it): FATAL 4, no STAGED"
+echo umapB > "$S/content/RecoveredMaps/FR-X.umap"; bash "$S/scr/stage_handoff.sh" FR-X "$S/out" > "$S/o.txt" 2>&1; [ $? = 4 ] && grep -q "is not the level the Linux pak" "$S/o.txt" && [ ! -e "$S/out/FR-X.new/STAGED" ]; ok $? "the tree's level is NOT the pak's (a later repair saved it): FATAL 4, no STAGED"
 HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" >/dev/null 2>&1; [ $? = 0 ]; ok $? "... HANDOFF_ANY_LEVEL=1 (looked at): staged"
 # a package the Linux cook wrote (here MatFix/M_New) that the closure lacks: taken from the host's Content; not there either = FATAL 5
 CKD="$S/rec/FR-X/cooked/Linux/UnrealTournament/Content/RecoveredMaps/MatFix"; mkdir -p "$CKD" "$S/content/RecoveredMaps/MatFix"; touch "$CKD/M_New.uasset" "$CKD/M_New.uexp"; echo mA > "$S/content/RecoveredMaps/MatFix/M_New.uasset"
 HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" > "$S/o.txt" 2>&1; [ $? = 0 ] && [ -f "$S/out/FR-X/Content/RecoveredMaps/MatFix/M_New.uasset" ]; ok $? "a package of the Linux cook that the closure lacks is staged from the host's Content"
 rm -f "$S/content/RecoveredMaps/MatFix/M_New.uasset"; touch "$CKD/M_Gone.uasset"
-HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" > "$S/o.txt" 2>&1; [ $? = 5 ] && grep -q "M_Gone" "$S/o.txt" && [ ! -e "$S/out/FR-X/STAGED" ]; ok $? "a package of the Linux cook that this host does not have = FATAL 5, no STAGED"
+HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" > "$S/o.txt" 2>&1; [ $? = 5 ] && grep -q "M_Gone" "$S/o.txt" && [ ! -e "$S/out/FR-X.new/STAGED" ]; ok $? "a package of the Linux cook that this host does not have = FATAL 5, no STAGED"
 rm -rf "$S/rec/FR-X/cooked"
 # a host that has no Linux pak of the map (the pak lives on the batch host): staging must still work and keep the default stem (FR-Canyon_MMT 2026-12-26: it died after wiping the old hand-off)
 rm -f "$S/rec/FR-X/paks/"*; HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" > "$S/o.txt" 2>&1; [ $? = 0 ] && [ -f "$S/out/FR-X/STAGED" ] && [ "$(cat "$S/out/FR-X/PAKSTEM")" = FR-X-Recovered ]; ok $? "no Linux pak on this host: staged, default stem"
+# the script dies in the middle (FATAL 5: a cooked package this host does not have) = the OLD hand-off is untouched (no wipe first); a good run swaps and keeps the old one as .old
+rm -rf "$S/out"; HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" >/dev/null 2>&1; echo OLDMARK > "$S/out/FR-X/win64marker"; o0=$(cat "$S/out/FR-X/STAGED")
+CKD2="$S/rec/FR-X/cooked/Linux/UnrealTournament/Content/RecoveredMaps/MatFix"; mkdir -p "$CKD2"; touch "$CKD2/M_Gone2.uasset"
+HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" > "$S/o.txt" 2>&1; [ $? = 5 ] && [ "$(cat "$S/out/FR-X/STAGED")" = "$o0" ] && [ "$(cat "$S/out/FR-X/win64marker")" = OLDMARK ]; ok $? "stage_handoff dies in the middle: the old hand-off is untouched (STAGED, win64 results)"
+rm -rf "$S/rec/FR-X/cooked"; sleep 1; HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" >/dev/null 2>&1; [ $? = 0 ] && [ -f "$S/out/FR-X.old/win64marker" ] && [ ! -e "$S/out/FR-X.new" ] && [ -f "$S/out/FR-X/STAGED" ]; ok $? "a good run swaps by renaming and keeps the old one as <Map>.old"
 # --- handoff_deliver (fake ssh: runs the command here)
 mkdir -p "$T/bin"; cat > "$T/bin/ssh" <<'FS'
 #!/bin/bash

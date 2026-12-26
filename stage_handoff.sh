@@ -7,9 +7,10 @@
 # <root>/<Map>/STAGED last, so a consumer can wait for that file.
 set -euo pipefail
 . "$(dirname "$(readlink -f "$0")")/mapport_env.sh"
-MAP="$1"; H="$2/$MAP"; W="$MAPPORT_WORK"; C="$MAPPORT_CONTENT"
+MAP="$1"; HF="$2/$MAP"; H="$HF.new"; W="$MAPPORT_WORK"; C="$MAPPORT_CONTENT"
 [ -s "$W/${MAP}-closure.txt" ] || { echo "FATAL: no closure for $MAP (run rebake)"; exit 2; }
 ls "$C/RecoveredMaps/${MAP}_BuiltData.uasset" >/dev/null 2>&1 || grep -q "_BuiltData$" "$W/${MAP}-closure.txt" || { [ "${HANDOFF_NOLIGHT:-0}" = 1 ] && echo "WARN: $MAP has no built lighting data" || { echo "FATAL: $MAP has no built lighting data"; exit 4; }; }
+# the new hand-off is built NEXT TO the old one (<Map>.new) and swapped in by renaming at the very end: a script that dies in the middle leaves the old hand-off as it was
 rm -rf "$H"; mkdir -p "$H/Content"
 cp "$W/${MAP}-closure.txt" "$H/closure.txt"
 { grep "^/Game/RecoveredMaps/" "$H/closure.txt" | sed 's#^/Game/##'; echo "RecoveredMaps/${MAP}_BuiltData"; } | sort -u | while read -r r; do
@@ -75,4 +76,10 @@ if [ -n "$LV" ]; then
 else echo "WARN: no level checksum (umap or BuiltData missing)"; fi
 ( cd "$H" && find Content closure.txt -type f | sort | xargs sha256sum > SHA256SUMS )
 date -u +%FT%TZ > "$H/STAGED"
-echo "staged $MAP: $(find "$H/Content" -type f | wc -l) files $(du -sh "$H" | cut -f1) -> $H"
+# checks of the new folder before the swap: STAGED, the level, the checksum list matches the files
+[ -s "$H/STAGED" ] && [ -f "$H/Content/RecoveredMaps/$MAP.umap" ] && [ -s "$H/SHA256SUMS" ] && ( cd "$H" && sha256sum -c --quiet SHA256SUMS >/dev/null 2>&1 ) || { echo "FATAL: the new hand-off of $MAP did not pass its own check; the old one is untouched"; exit 6; }
+# swap by renaming; the old one stays as <Map>.old until the next successful stage (a cook of it may still be running or its win64/ results are the only proof of the public paks)
+rm -rf "$HF.old"; [ -e "$HF" ] && mv "$HF" "$HF.old"
+mv "$H" "$HF" || { [ -e "$HF.old" ] && mv "$HF.old" "$HF"; echo "FATAL: could not swap the new hand-off of $MAP in; the old one is back"; exit 7; }
+H="$HF"
+echo "staged $MAP: $(find "$H/Content" -type f | wc -l) files $(du -sh "$H" | cut -f1) -> $H (old one kept as $HF.old)"
