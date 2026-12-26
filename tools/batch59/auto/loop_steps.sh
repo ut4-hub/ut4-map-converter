@@ -6,7 +6,7 @@
 # Safe by construction: one run at a time on this host (flock); each step has a time limit; any failure, timeout or unreachable host = ONE "TROUBLE" line in the log, then exit 0;
 # a pak (map + sha256) that was handled is noted in <work-mapport>/batch59/loop_steps.tsv on the build host and is not handled again, also after a restart; "later" (the hand-off of
 # the pak's level is not visible yet) is not noted and is tried again at the next claim.  Blitz paks come first because the check loop's queue order already puts CTF/DM last.
-# Env: LOOP_STEPS_LOCK (default /tmp/loop_steps.lock), LOOP_CC_S (600), LOOP_GATE_S (2400), LOOP_GATE_WAIT (120); nothing here kills a process by name.
+# Env: LOOP_STEPS_LOCK (default /tmp/loop_steps.lock), LOOP_CC_S (600), LOOP_GATE_S (2400), LOOP_GATE_WAIT (120), LOOP_GATE_ENV (extra VAR=value words for the gate step on the build host, tests); nothing here kills a process by name.
 M="${1:?map}"; BH="${2:?build host}"; BD="${3:?build dir}"; LOC="${4:-0}"
 HERE="$(cd "$(dirname "$0")" && pwd)"; CHK="$(cd "$HERE/.." && pwd)"; W="$BD/work-mapport"; ST="$W/batch59/loop_steps.tsv"
 say() { echo "$(date -u +%FT%TZ) loop_steps $M $*"; }
@@ -23,10 +23,11 @@ if [ "$LOC" = 1 ]; then export CCA_LOCAL=1; else export CCA_CHECK_LOCAL=1 SSH_BA
 out1=$(${TMO:+$TMO ${LOOP_CC_S:-600}} bash "$HERE/cc_admit.sh" "$M" "${F:0:12}" 2>&1); rc1=$?
 say "collision step rc=$rc1: $(echo "$out1" | tail -n 3 | tr '\n' '|' | cut -c1-400)"
 [ $rc1 = 0 ] || [ $rc1 = 3 ] || say "TROUBLE the collision step failed or timed out (rc $rc1): the pak stays as it is, next pak"
-GRC="GR_REC='$BD/recovered' GR_W='$W' GR_ROWS='$W/batch59/gate_rerun.tsv' python3 '$W/auto/gate_rerun.py' '$M' --wait ${LOOP_GATE_WAIT:-120}"
+GRC="${LOOP_GATE_ENV:-} GR_TIMEOUT=$(( ${LOOP_GATE_S:-2400} * 9 / 10 )) GR_REC='$BD/recovered' GR_W='$W' GR_ROWS='$W/batch59/gate_rerun.tsv' python3 '$W/auto/gate_rerun.py' '$M' --wait ${LOOP_GATE_WAIT:-120}"
 out2=$(if [ "$LOC" = 1 ]; then ${TMO:+$TMO ${LOOP_GATE_S:-2400}} bash -c "$GRC" < /dev/null 2>&1; else ${TMO:+$TMO ${LOOP_GATE_S:-2400}} ssh -n -o BatchMode=yes -o ConnectTimeout=20 "$BH" "$GRC" 2>&1; fi); rc2=$?
-say "gate step rc=$rc2: $(echo "$out2" | grep -E '^(RESULT|INSTALLED|NOT INSTALLED|REFUSED|LATER|ALREADY|SAME)' | tr '\n' '|' | cut -c1-500)"
-[ $rc2 = 0 ] || [ $rc2 = 4 ] || [ $rc2 = 1 ] || [ $rc2 = 79 ] || say "TROUBLE the gate step failed or timed out (rc $rc2)"
-[ $rc2 = 79 ] && { say "later: the hand-off of this pak's level is not visible yet, tried again at the next claim"; exit 0; }
+say "gate step rc=$rc2: $(echo "$out2" | grep -E '^(RESULT|INSTALLED|NOT INSTALLED|REFUSED|LATER|ALREADY|SAME|TROUBLE)' | tr '\n' '|' | cut -c1-500)"
+[ $rc2 = 0 ] || [ $rc2 = 4 ] || [ $rc2 = 1 ] || [ $rc2 = 79 ] || [ $rc2 = 2 ] || say "TROUBLE the gate step failed or timed out (rc $rc2)"
+[ $rc2 = 2 ] && say "TROUBLE the gates driver failed, timed out or left no result: not noted, tried again at the next claim"
+{ [ $rc2 = 79 ] || [ $rc2 = 2 ]; } && { say "later: the hand-off of this pak's level is not visible yet, tried again at the next claim"; exit 0; }
 bh "mkdir -p '$W/batch59'; printf '%s\\t%s\\t%s\\tcc=%s\\tgates=%s\\t%s\\n' '$M' '${F:0:12}' '${LV:-none}' $rc1 $rc2 \"\$(date -u +%FT%TZ)\" >> '$ST'" || say "TROUBLE could not note the pak as handled"
 exit 0

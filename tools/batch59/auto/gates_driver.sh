@@ -32,7 +32,7 @@ for M in "$@"; do
     echo "$M cqa rc=$? $(grep -a QA-COLLISION: $D/cqa.txt | tail -1 | cut -c1-260)" >> $O
     [ -s $D/cqa.txt ] && grep -aq "QA-COLLISION:" $D/cqa.txt && { rm -f $SW/${M}_cqa.txt; cp -p $D/cqa.txt $SW/${M}_cqa.txt; }
   fi
-  MAPPORT_WORKDIR=$SW MAPPORT_JSON=$SW/$M-actors.json nice -n 10 bash $CO/gates/gates_final.sh $M > $S/gc/$M.out4 2>&1; rc=$?
+  MAPPORT_DOCKER_NAME=ut4-bpprops-gates MAPPORT_WORKDIR=$SW MAPPORT_JSON=$SW/$M-actors.json nice -n 10 bash $CO/gates/gates_final.sh $M > $S/gc/$M.out4 2>&1; rc=$?
   echo "$M gates rc=$rc $(grep -a '^GATES-FINAL' $S/gc/$M.out4 | tail -1)" >> $O
 done
 echo "DONE $*" >> $O

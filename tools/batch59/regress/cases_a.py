@@ -4357,8 +4357,8 @@ def gate_rerun_waits_for_the_handoff_and_never_softens():
             if handoff: open(H + "/FR-X/LEVEL_SHA256", "w").write(handoff + "\n")
             summ = " ".join("%s:%s" % (k, v["status"]) for k, v in sorted(gates.items(), key=lambda kv: int(kv[0][1:])))
             d = {"level_sha256": fileLevel or level, "pak_sha256": psha, "verdict": "PASS" if all(v["status"] in ("PASS", "N/A", "SOFT") for v in gates.values()) else "HELD", "gate_summary": summ, "gates": gates}
-            open(B + "/result.json", "w").write(json.dumps(d))
-            drv = B + "/drv.sh"; open(drv, "w").write("echo run >> %s/ran\n" % B)
+            open(B + "/make.json", "w").write(json.dumps(d))
+            drv = B + "/drv.sh"; open(drv, "w").write("echo run >> %s/ran\ncp %s/make.json %s/result.json\n" % (B, B, B))
             env = dict(GR_REC=R, GR_W=W, GR_HANDOFF=H, GR_DRIVER="bash " + drv, GR_RESULT=B + "/result.json", GR_ROWS=W + "/batch59/gate_rerun.tsv")
             p = _run([sys.executable, S, "FR-X"], env)
             return p, B, W
@@ -4393,6 +4393,59 @@ def gate_rerun_waits_for_the_handoff_and_never_softens():
 CASES.append(("gate_rerun_waits_for_the_handoff_and_never_softens", gate_rerun_waits_for_the_handoff_and_never_softens))
 
 
+def gate_rerun_one_at_a_time_time_limit_and_pak_changed_during_the_run():
+    """gate_rerun.py on the build host: two callers at once (the second gets the lock-busy answer 79 and runs nothing, nothing noted); the driver is limited ON the host (a hanging driver is ended by its PID,
+    nothing installed, TROUBLE); a driver that fails or leaves no fresh result = one TROUBLE line (exit 2); the pak changed during the run = NOT INSTALLED (79), no row."""
+    S = os.path.join(ROOT, "tools", "batch59", "auto", "gate_rerun.py")
+    T = tempfile.mkdtemp()
+    try:
+        def setup(name, drvbody, with_result=True):
+            B = "%s/%s" % (T, name); R = B + "/rec"; W = B + "/w"; H = B + "/ho"
+            os.makedirs(R + "/FR-X/paks"); os.makedirs(W + "/batch59"); os.makedirs(H + "/FR-X")
+            pk = R + "/FR-X/paks/FR-X-Recovered-LinuxNoEditor.pak"; open(pk, "w").write("pak-x"); lv = "L" * 64
+            open(pk + ".level_sha256", "w").write(lv + "\n"); open(H + "/FR-X/LEVEL_SHA256", "w").write(lv + "\n")
+            gates = {"G%d" % i: {"status": "PASS", "detail": "ok", "hard": True, "evidence": {}} for i in range(1, 10)}
+            d = {"level_sha256": lv, "pak_sha256": hashlib.sha256(b"pak-x").hexdigest(), "verdict": "PASS", "gate_summary": "all", "gates": gates}
+            open(B + "/make.json", "w").write(json.dumps(d))
+            open(B + "/drv.sh", "w").write(drvbody.replace("@B", B))
+            env = dict(GR_REC=R, GR_W=W, GR_HANDOFF=H, GR_DRIVER="bash " + B + "/drv.sh", GR_RESULT=B + "/result.json", GR_ROWS=W + "/batch59/gate_rerun.tsv", GR_LOCK=W + "/batch59/gate_rerun.lock", GR_CONTAINERS="ut4-no-such-test")
+            return B, W, pk, env
+        # driver without result / failing driver
+        B, W, pk, env = setup("nores", "echo ran >> @B/ran\n")
+        p = _run([sys.executable, S, "FR-X"], env)
+        assert p.returncode == 2 and p.stdout.count("TROUBLE") == 1 and "no fresh result" in p.stdout and not os.path.exists(W + "/FR-X-blitz_gates.json") and not os.path.exists(W + "/batch59/gate_rerun.tsv"), (p.stdout, p.stderr)
+        B, W, pk, env = setup("fails", "cp @B/make.json @B/result.json; exit 3\n")
+        p = _run([sys.executable, S, "FR-X"], env)
+        assert p.returncode == 2 and p.stdout.count("TROUBLE") == 1 and "rc 3" in p.stdout and not os.path.exists(W + "/FR-X-blitz_gates.json"), p.stdout
+        # a stale result file from an earlier run is not taken for this one
+        B, W, pk, env = setup("stale", "echo ran\n"); shutil.copy(B + "/make.json", B + "/result.json"); os.utime(B + "/result.json", (1000, 1000))
+        p = _run([sys.executable, S, "FR-X"], env)
+        assert p.returncode == 2 and "TROUBLE" in p.stdout and not os.path.exists(W + "/FR-X-blitz_gates.json"), p.stdout
+        # time limit on the host: the hanging driver is ended, nothing installed
+        B, W, pk, env = setup("hang", "echo $$ > @B/pid\ncp @B/make.json @B/result.json\nsleep 300\n"); env["GR_TIMEOUT"] = "3"
+        t0 = time.time(); p = _run([sys.executable, S, "FR-X"], env)
+        assert p.returncode == 2 and "longer than 3 s" in p.stdout and not os.path.exists(W + "/FR-X-blitz_gates.json") and time.time() - t0 < 60, p.stdout
+        pid = open(B + "/pid").read().strip()
+        assert subprocess.run(["ps", "-p", pid], capture_output=True).returncode != 0, "the driver we started is gone"
+        # pak changed during the run
+        B, W, pk, env = setup("changed", "cp @B/make.json @B/result.json\necho changed > '%s'\n" % "@PK")
+        s = open(B + "/drv.sh").read().replace("@PK", pk); open(B + "/drv.sh", "w").write(s)
+        p = _run([sys.executable, S, "FR-X"], env)
+        assert p.returncode == 79 and "NOT INSTALLED" in p.stdout and "changed during the run" in p.stdout and not os.path.exists(W + "/FR-X-blitz_gates.json") and not os.path.exists(W + "/batch59/gate_rerun.tsv"), (p.stdout, p.stderr)
+        # two callers at once: the second waits at the lock, then is told 'later'; only one driver run
+        B, W, pk, env = setup("two", "echo run >> @B/ran\ncp @B/make.json @B/result.json\nsleep 6\n")
+        a1 = subprocess.Popen([sys.executable, S, "FR-X"], env=dict(os.environ, **env), stdout=subprocess.PIPE, text=True)
+        for _i in range(100):
+            if os.path.exists(B + "/ran"): break
+            time.sleep(0.2)
+        p2 = _run([sys.executable, S, "FR-X", "--lock-wait", "1"], env)
+        o1 = a1.communicate()[0]
+        assert p2.returncode == 79 and "holds the lock" in p2.stdout and "INSTALLED" in o1 and open(B + "/ran").read().count("run") == 1, (p2.stdout, o1)
+    finally: shutil.rmtree(T)
+
+CASES.append(("gate_rerun_one_at_a_time_time_limit_and_pak_changed_during_the_run", gate_rerun_one_at_a_time_time_limit_and_pak_changed_during_the_run))
+
+
 def loop_steps_run_detached_once_per_pak_and_never_stop_the_loop():
     """auto/loop_steps.sh, called by batch59_check.sh for every claimed pak: collision row + gate result for the CURRENT pak; a pak that was handled is not handled again; the hand-off not visible = 'later' (not noted);
     a CTF map gets the row only (hold and queue untouched); an unreachable host or a failing step = one TROUBLE line and exit 0; the loop calls it detached and can switch it off."""
@@ -4409,13 +4462,13 @@ def loop_steps_run_detached_once_per_pak_and_never_stop_the_loop():
             open("%s/batch59/claims/%s/hold" % (W, m), "w").write("WAIT build cache\n")
         def gates(m):
             g = {"G%d" % i: {"status": "PASS", "detail": "ok", "hard": True, "evidence": {}} for i in range(1, 10)}
-            json.dump({"level_sha256": ("L" if m == "FR-X" else "K") * 64, "pak_sha256": shas[m], "verdict": "PASS", "gate_summary": "G1:PASS", "gates": g}, open("%s/res-%s.json" % (T, m), "w"))
+            json.dump({"level_sha256": ("L" if m == "FR-X" else "K") * 64, "pak_sha256": shas[m], "verdict": "PASS", "gate_summary": "G1:PASS", "gates": g}, open("%s/src-%s.json" % (T, m), "w"))
         chk = T + "/chk.sh"; open(chk, "w").write('s=$(sha256sum "$4" | cut -c1-12)\necho "$s PLAYER-COLLISION complete, 3 meshes"\necho "NAV: all ok"\n')
         bq = T + "/bq.sh"; open(bq, "w").write('echo "$@" >> %s/bq.log\n' % T)
         def go(m, handoff=True, loc="1", bh="nowhere.invalid", checkcmd=None):
             gates(m); open("%s/ho/%s/LEVEL_SHA256" % (T, m), "w").write((("L" if m == "FR-X" else "K") * 64 if handoff else "O" * 64) + "\n")
             env = dict(LOOP_STEPS_LOCK=T + "/lock", CCA_CHECK_CMD=checkcmd or ("bash " + chk), CCA_BQ="bash " + bq, CCA_TMP=T + "/tmp", GR_REC=BD + "/recovered", GR_W=W, GR_HANDOFF=T + "/ho",
-                       GR_DRIVER="true", GR_RESULT=T + "/res-%s.json" % m, GR_ROWS=W + "/batch59/gate_rerun.tsv", LOOP_GATE_WAIT="0", LOOP_CC_S="60", LOOP_GATE_S="120")
+                       GR_DRIVER="cp %s/src-%s.json %s/res-%s.json; true" % (T, m, T, m), GR_RESULT=T + "/res-%s.json" % m, GR_ROWS=W + "/batch59/gate_rerun.tsv", LOOP_GATE_WAIT="0", LOOP_CC_S="60", LOOP_GATE_S="120")
             return _run(["bash", S, m, bh, BD, loc], env)
         p = go("FR-X")
         assert p.returncode == 0 and "collision step rc=0" in p.stdout and "INSTALLED" in p.stdout, (p.stdout, p.stderr)
