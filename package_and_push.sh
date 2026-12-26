@@ -40,7 +40,7 @@ cj,src,dest=sys.argv[1],sys.argv[2],sys.argv[3]
 for rel in json.load(open(cj))["shiplist"]:
     s=os.path.join(src,rel); d=os.path.join(dest,rel)
     if os.path.exists(s):
-        os.makedirs(os.path.dirname(d),exist_ok=True); shutil.copy2(s,d)
+        os.makedirs(os.path.dirname(d),exist_ok=True); shutil.copy2(s,d); os.chmod(d, os.stat(d).st_mode | 0o200)
 PY
   # self-proving sidecars: closure + census + completeness record
   cp "$W/$m-closure.txt"       "$dest/closure.txt"        2>/dev/null || true

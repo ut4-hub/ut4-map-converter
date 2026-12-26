@@ -88,7 +88,7 @@ t0=$(date +%s); ST=$MAPPORT_WORK/${M}_rebake.status; P=$MAPPORT_RECOVERED/$M/pak
 # the record (a remote host fetches it from the batch host).  A file that does not exist is skipped; a copy that fails stops the run.
 BK=${FINISH_BACKUP:-$MAPPORT_WORK/reconvert-backup}/$M/$(date -u +%Y%m%dT%H%M%SZ); mkdir -p $BK || { say "FAILED $M: cannot create the backup dir $BK (nothing replaced)"; exit 5; }
 for f in $P $ST $MAPPORT_CONTENT/RecoveredMaps/$M.umap $MAPPORT_CONTENT/RecoveredMaps/${M}_BuiltData.uasset $MAPPORT_WORK/ready/$M.json; do
-  [ -e "$f" ] || continue; cp -p "$f" $BK/ || { say "FAILED $M: backup of $f failed (nothing replaced)"; exit 5; }
+  [ -e "$f" ] || continue; cp -p "$f" $BK/ || { say "FAILED $M: backup of $f failed (nothing replaced)"; exit 5; }; chmod u+w "$BK/$(basename "$f")" 2>/dev/null || :      # the backup is what a restore copies back: never r--r--r--
 done
 if [ $REMOTE = 1 ] && [ $LENT = 0 ] && rsh "[ -f $BD/work-mapport/ready/'$M'.json ]"; then rcopy -t "$BH:$BD/work-mapport/ready/$M.json" $BK/ || { say "FAILED $M: backup of the record from $BH failed (nothing replaced)"; exit 5; }; fi
 say "backup in $BK: $(ls $BK | tr '\n' ' ')"
@@ -270,7 +270,7 @@ restore_after_failed_repair() {   # $1 = rc of the repair
   local f d=$MAPPORT_CONTENT/RecoveredMaps back=""
   for f in $M.umap ${M}_BuiltData.uasset; do
     [ -s "$BK/$f" ] || continue; cmp -s "$BK/$f" "$d/$f" && continue
-    cp "$BK/$f" "$d/$f.tmp" && { touch -r "$BK/$f" "$d/$f.tmp" 2>/dev/null || :; } && mv -f "$d/$f.tmp" "$d/$f" && back="$back $f"
+    cp "$BK/$f" "$d/$f.tmp" && chmod u+w "$d/$f.tmp" && { touch -r "$BK/$f" "$d/$f.tmp" 2>/dev/null || :; } && mv -f "$d/$f.tmp" "$d/$f" && back="$back $f"
   done
   [ -z "$back" ] || echo "REPAIR FAILED (rc=$1): level files put back from this run's backup ($BK):$back" | tee -a $B/logs/$M.log
 }
