@@ -80,6 +80,9 @@ def gates_from_cqa(w, mp):
         d = cnv("no %s_cqa.txt (collision_qa leg [15.5] did not run/produce a verdict)" % mp)
         return dict(d), dict(d)
     txt = open(p, encoding="utf-8", errors="replace").read()
+    if re.search(r"QA-COLLISION:\s*NOT-JUDGED", txt):       # the check had no author points: it judged nothing (collision_verdict.py)
+        d = cnv("%s_cqa.txt: the collision check judged no node (no author points: no dump / truth dir for this map)" % mp, "not-judged")
+        return dict(d), dict(d)
     mv = re.search(r"QA-COLLISION:\s*(PASS|FAIL)(.*)", txt)
     if not mv:
         d = cnv("%s_cqa.txt present but no QA-COLLISION verdict line" % mp)

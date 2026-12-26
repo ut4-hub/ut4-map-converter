@@ -35,6 +35,7 @@ for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK',
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 
+import collision_verdict as _cv
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
 SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/collision_qa.txt")
 BASEPAK_LIST = os.environ.get("MAPPORT_BASEPAK_LIST", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/basepak-mac.list")
@@ -750,7 +751,7 @@ def run_probes():
     fails = (len(client_bad) + len(stair_fail) + len(pass_through) + len(node_fail)
              + len(hover_hard) + len(reach_fail))
     m("QA-COLLISION: %s client_passthrough_meshes=%d stairs_fail=%d grid_passthrough=%d grid_hover=%d nodes_nofloor=%d/%d nodes_hazard=%d nodes_nosource=%d reach_fail=%d/%d (allowed %d) nodes_placeholder=%d nodes_air=%d nodes_solid=%d"
-      % ("PASS" if fails <= MAXFAIL else "FAIL", len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(node_hazard), len(node_nosrc), len(reach_fail), reach_edges, MAXFAIL, len(node_ph), len(node_air), len(node_solid)))
+      % (_cv.word(fails, MAXFAIL, nodes) + (" no author points (nodes_nofloor 0/0): the oracle did not run" if (fails <= MAXFAIL and nodes <= 0) else ""), len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(node_hazard), len(node_nosrc), len(reach_fail), reach_edges, MAXFAIL, len(node_ph), len(node_air), len(node_solid)))
     m("done")
 
 
