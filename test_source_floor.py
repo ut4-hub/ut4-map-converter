@@ -98,6 +98,9 @@ sol = lambda x, y, z: br.walk(br._tree([rock]), x, y, z) == "solid"
 r = sf.classify_nodes([("n228", 2000, 2000, 4924.0), ("open", 2000, 2000, 8000.0)], [rock], None, None, None, sol)
 ok(r["n228"] == "solid", "classify_nodes: the node inside the author's solid is class 'solid' (counted apart, not a missing floor)")
 ok(r["open"] == "nosource", "... an open-space node with no floor in the source stays nosource (finding)")
+ok(sf.mesh_items([], {}) == [], "mesh_items on an empty dump: nothing")
+src = open("collision_qa.py").read()
+ok("not any(" in src and "lo[0] <= _x <= hi[0]" in src and "_anyw" in src, "collision_qa: 'solid' is never given inside the bounds of an author static mesh (meshes decide, FR-Coastal)")
 # 5. nosource is its own finding and reaches buildwarn; hazards only count
 T = tempfile.mkdtemp()
 open(os.path.join(T, "FR-X_cqa.txt"), "w").write("NODE-NOSOURCE UTPathNode_9.JumpEnd (1,2,3) - x\nNODE-HAZARD UTPathNode_1.JumpEnd (1,2,3) - x\nQA-COLLISION: PASS client_passthrough_meshes=0 stairs_fail=0 grid_passthrough=0 grid_hover=0 nodes_nofloor=0/856 nodes_hazard=3 nodes_nosource=40 reach_fail=0/10 (allowed 0)\n")
