@@ -49,6 +49,7 @@ try:
     bw, _hn = handoff_clear.clear(bw, os.path.join(os.environ.get("MAPPORT_HANDOFF", "/mnt/ut4-ddc/handoff"), M), _lv, os.path.getmtime(P),
                                   next((q for q in (D + "/ut4-map-converter/handoff_fresh.sh", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "handoff_fresh.sh")) if os.path.exists(q)), ""))
     if _hn: note.append(_hn)
+    if len(_lv) != 64: bad.append("no level checksum beside this pak (%s.level_sha256): the Windows build takes its level from the record; write it from the build's level first" % os.path.basename(P))
 except ImportError: pass
 if ((r and r[1] == "WARN") or bw) and not a.looked: bad.append("needs a look: %s %s" % (r[1] if r else "", bw[:300]))
 blk = [b for b in re.split(r"(?m)^(?=== )", rd(D + "/verify59-n3/floor3/dropq.log")) if (" %s " % M) in b.split("\n")[0] and "pak=" + md5[:12] in b.split("\n")[0]]
