@@ -49,4 +49,11 @@ nread, nfail, refs, miss, nroot = pak_imports.check(R2, {"unrealtournament/conte
 check([m[0] for m in miss] == ["unrealtournament/content/recoveredmaps/collfix/sm_gone"] and nread == 3 and nroot == 1, "pak_imports: an import in neither the pak nor the base list is REALLY missing; pak, base list, /Script and plugin roots are not")
 nread, nfail, refs, miss, nroot = pak_imports.check(R2, {"unrealtournament/content/restrictedassets/inclient.uasset", "unrealtournament/content/recoveredmaps/collfix/sm_gone.uasset"}, rd)
 check(miss == [], "pak_imports: nothing missing when the base list has it")
+
+# a pak mounted at ../../../UnrealTournament/ extracts as Content/... (no UnrealTournament/ prefix): its own packages still count as present (the false 86 of FR-CWLv9d Windows)
+R3 = T + "/ext3"; os.makedirs(R3 + "/Content/RecoveredMaps/CollFix")
+for f in ("Content/RecoveredMaps/FR-Z.umap", "Content/RecoveredMaps/CollFix/SM_Have.uasset"): open(os.path.join(R3, f), "wb").write(b"x")
+IMP = {"FR-Z.umap": ["/Game/RecoveredMaps/CollFix/SM_Have"], "SM_Have.uasset": []}
+nread, nfail, refs, miss, nroot = pak_imports.check(R3, set(), rd)
+check(miss == [] and nread == 2, "pak_imports: a pak extracted as Content/... (mount ../../../UnrealTournament/) finds its own packages")
 sys.exit(fail)

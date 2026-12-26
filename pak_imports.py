@@ -13,7 +13,9 @@ def check(root, base, reader=None):
     have = set(); pk = []
     for r, _, fs in os.walk(root):
         for f in fs:
-            rel = os.path.relpath(os.path.join(r, f), root).replace(os.sep, "/").lower(); have.add(rel)
+            rel = os.path.relpath(os.path.join(r, f), root).replace(os.sep, "/").lower()
+            if rel.startswith("content/"): rel = "unrealtournament/" + rel  # a pak mounted at ../../../UnrealTournament/ extracts as Content/...
+            have.add(rel)
             if f.endswith((".uasset", ".umap")): pk.append(os.path.join(r, f))
     refs = {}; nread = nfail = nroot = 0
     for p in pk:
