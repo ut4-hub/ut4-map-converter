@@ -17,8 +17,16 @@ F="${CQ_FIRST:-$L.first}"; [ -f "$F" ] && grep -qxF -- "$M" "$F" 2>/dev/null && 
     for f in $(ls "$Q" 2>/dev/null | sort); do p="${f##*-}"
       if kill -0 "$p" 2>/dev/null; then head="$f"; break; else rm -f "$Q/$f"; fi
     done
+    # my turn when the first live ticket is MINE; if my ticket file vanished under its name it is looked up again by pid: somebody may have renamed my ticket (a priority bump by hand, 2026-12-26 07:16Z: the renamed ticket was
+    # never "mine" any more, the lock stayed free and three waiters sat in "sleep 2" for 11 minutes).  Without a ticket of my own I put one back.
+    [ -e "$CQ_TICKET" ] || { mine=$(ls "$Q" 2>/dev/null | grep -- "-$$\$" | head -1); if [ -n "$mine" ]; then CQ_TICKET="$Q/$mine"; else CQ_TICKET="$Q/$PR-$(date +%s%N)-$$"; : > "$CQ_TICKET"; fi; }
     if [ -z "$head" ] || [ "$Q/$head" = "$CQ_TICKET" ]; then
-      if flock -w "${CQ_FLOCK_S:-20}" "$FD"; then rm -f "$CQ_TICKET"; return 0; fi   # blocking, not polling: old-style waiters on the same lock are woken by the kernel first, a poll would always lose to them
+      if flock -w "${CQ_FLOCK_S:-20}" "$FD"; then
+        # a better ticket may have arrived while this one sat in the flock: give the lock back unless mine is still the first live ticket
+        h2=""; for f in $(ls "$Q" 2>/dev/null | sort); do kill -0 "${f##*-}" 2>/dev/null && { h2="$f"; break; }; done
+        if [ -z "$h2" ] || [ "$Q/$h2" = "$CQ_TICKET" ]; then rm -f "$CQ_TICKET"; return 0; fi
+        flock -u "$FD"; sleep "${CQ_POLL_S:-2}"; continue
+      fi   # blocking, not polling: old-style waiters on the same lock are woken by the kernel first, a poll would always lose to them
     fi
     if [ $(( $(date +%s) - last )) -ge "${CLIENT_LOCK_SAY_S:-600}" ]; then last=$(date +%s)
       echo "[ut4view] client lock still held by: $(cat "$L.owner" 2>/dev/null || echo unknown)${head:+ (first in line: pid ${head##*-})}" >&2; fi
