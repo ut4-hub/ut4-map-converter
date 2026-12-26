@@ -268,7 +268,7 @@ def cmd_len(spec):
     for it in spec:
         p = " ".join(str(v) for v in it["p"])
         if it.get("team") is not None and it["team"] != team:
-            n += len(",%d:ChangeTeam %d" % (f, it["team"])); team = it["team"]; f += 120
+            n += len(",%d:ke * ChangeTeam %d" % (f, it["team"])); team = it["team"]; f += 250
         if it["t"] in ("warm", "drop"):
             n += len(",%d:BugItGo %s 0 0 0" % (f, p)) + 3 * samp_len(f + 4)
         else:
