@@ -21,6 +21,7 @@ _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+import loss_ok
 import volume_parts as VP
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
@@ -142,7 +143,7 @@ _dropped = 0
 for a in list(eas.get_all_level_actors()):
     try:
         if a.get_actor_label().startswith("Recon_Vol_"):
-            eas.destroy_actor(a); _dropped += 1
+            loss_ok.removed(a, 'reconstruct_volumes', 'Recon_Vol_ volume of an earlier run, rebuilt'); eas.destroy_actor(a); _dropped += 1
     except Exception:
         pass
 m("VOLREC-DROPPED %d earlier Recon_Vol_* actor(s) removed before the respawn" % _dropped)
@@ -488,7 +489,7 @@ try:
     _gone = _vd.surplus(_items, _author)
     for _k in _gone:
         m("VOLUME-DEDUPE removed %s (the author's name is represented by another actor, or the box exceeds the author's count)" % _items[_k][1])
-        eas.destroy_actor(_byk[_k])
+        loss_ok.removed(_byk[_k], 'reconstruct_volumes', 'VOLUME-DEDUPE: author name represented by another actor or above the author count'); eas.destroy_actor(_byk[_k])
     _left = [it for it in _items if it[0] not in set(_gone)]
     _bad = ["%s %d in the level, %d in the author's data" % (k, v[0], v[1]) for k, v in sorted(_vd.counts(_left, _author).items()) if v[0] != v[1]]
     # "<NAME>-CHECK FAIL" is the form buildwarn_lines.sh holds a map on (and a later OK clears)

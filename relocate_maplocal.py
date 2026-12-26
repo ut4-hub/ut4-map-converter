@@ -31,6 +31,7 @@ _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+import loss_ok
 
 OUTPKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
 SF = os.environ.get("MAPPORT_STATUS", "/tmp/relocate_maplocal.txt")
@@ -289,7 +290,7 @@ for a in list(actors):
         # its own proxies are Recon_<mesh>; Recon_Vol_* are the reconstructed KillZ / pain / water volumes of reconstruct_volumes.py and stay (this line removed them
         # in every map that went through this pass after its volume leg: FudgeFactory UTWaterVolume2, Foundry-WIP6 four pain volumes, ChocolateFactory, 2026-12-25)
         if a.get_actor_label().startswith("Recon_") and not a.get_actor_label().startswith("Recon_Vol_"):
-            EAS.destroy_actor(a)
+            loss_ok.removed(a, 'relocate_maplocal', 'Recon_ proxy of an earlier run, rebuilt'); EAS.destroy_actor(a)
     except Exception:
         pass
 actors = EAS.get_all_level_actors()

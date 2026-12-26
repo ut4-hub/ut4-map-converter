@@ -22,6 +22,7 @@ for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK',
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 import blitz_objectives as bo
+import loss_ok
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/blitz_bases_status.txt")
 # MAPPORT_OBJECTIVES_CHECK=1: read-only verdict on the saved map (rebake.sh, before closure/cook): OK only when the map
@@ -66,7 +67,7 @@ for kind, a in generic.items():
         truth[kind].append({"name": a.get_actor_label(), "class": a.get_class().get_name(), "loc": l,
                             "rot": (r.pitch, r.yaw, r.roll), "team": None})
         m("source has no %s: transform from the generic base %s" % (kind, a.get_actor_label()))
-        if not DRY: eas.destroy_actor(a); GENERIC_GONE.append(kind)
+        if not DRY: loss_ok.removed(a, 'fix_blitz_bases', 'generic %s base replaced by the source transform' % kind); eas.destroy_actor(a); GENERIC_GONE.append(kind)
 
 CHANGED = GENERIC_GONE      # what this run altered in the level; an untouched level is not saved again (FR-Coastal 2026-12-25)
 PROTO = {"spawner": "/Game/RestrictedAssets/Proto/UT3_Pickups/Flag/UTBlitzFlagSpawner",
@@ -94,7 +95,7 @@ else:
     for i in remove:
         a = by_id[i]; l = vec(a)
         m(("would remove" if DRY else "removed") + " %s %s at (%.1f,%.1f,%.1f): not a source position" % (a.get_class().get_name(), a.get_actor_label(), l[0], l[1], l[2]))
-        if not DRY: eas.destroy_actor(a); CHANGED.append("removed")
+        if not DRY: loss_ok.removed(a, 'fix_blitz_bases', 'objective actor not at a source position'); eas.destroy_actor(a); CHANGED.append("removed")
     for kind, t in spawn:
         cls = ue.assets.load_blueprint_class(PROTO[kind])
         if cls is None:

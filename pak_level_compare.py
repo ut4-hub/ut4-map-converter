@@ -107,11 +107,22 @@ def compare(old, new, mp):
     return lost, info, sum(co.values()), sum(cn.values())
 
 def allowed(lines, allow_file):
-    """drop the loss lines a repair named on purpose: a line of <allow_file> that occurs in a loss line allows it (names of removed duplicates)"""
-    try: words = [w.strip() for w in open(allow_file, encoding="utf-8") if w.strip() and not w.startswith("#")]
-    except Exception: return lines, []
+    """drop the loss lines the repair steps named on purpose (loss_ok.py file: name, class, label, step, reason per actor).  An 'actor X' / 'X.comp' line is
+    dropped when X is a listed object name (whole name, not a prefix); a 'class C: a -> b' line when the fall is covered by the listed actors of that class
+    (C itself), or, for a component class, by at most 8 components per listed actor."""
+    import re, loss_ok
+    rec = loss_ok.read(allow_file)
+    if not rec: return lines, []
+    names = set(r[0] for r in rec); per = collections.Counter(r[1] for r in rec)
     keep, drop = [], []
-    for l in lines: (drop if any(w in l for w in words) else keep).append(l)
+    for l in lines:
+        m = re.match(r"class (\S+): (\d+) -> (\d+)", l)
+        if m:
+            c, a, b = m.group(1), int(m.group(2)), int(m.group(3))
+            ok = (a - b) <= per.get(c, 0) or (c.endswith("Component") and (a - b) <= 8 * len(rec))
+        else:
+            ok = any(re.search(r"(?<![A-Za-z0-9_])" + re.escape(n) + r"(?![A-Za-z0-9_])", l) for n in names)
+        (drop if ok else keep).append(l)
     return keep, drop
 
 if __name__ == "__main__":
