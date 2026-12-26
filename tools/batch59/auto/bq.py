@@ -803,6 +803,16 @@ def published_maps(S):
         return set()
 
 
+def released(S, m, sha):
+    """True when the map's ready record is ready for exactly this pak: nothing left to prepare"""
+    p = os.path.join(os.environ.get("AUTO_READY_DIR", os.path.normpath(os.path.join(S, "..", "..", "ready"))), m + ".json")
+    try:
+        t = open(p).read()
+        return json.loads(t).get("status") == "ready" and sha in t
+    except (OSError, ValueError):
+        return False
+
+
 def p3_load(S):
     return A.table(os.path.join(S, "p3prep.tsv"), P3_COLS, 5)
 
@@ -818,7 +828,7 @@ def p3_fill(S, rows):
     p3 = [r[0] for r in A.read_tsv(os.path.join(S, "phase3.list"), 4, False)]
     inq = {r["map"] for r in load(S)}
     pub = published_maps(S)
-    want = {m for m in p3 if m not in inq and m in cur}
+    want = {m for m in p3 if m not in inq and m in cur and not released(S, m, cur[m]["sha256"])}
     rows = [r for r in rows if r["state"] != "queued" or (r["map"] in want and r["sha256"] == cur[r["map"]]["sha256"])]
     have = {(r["map"], r["kind"], r["sha256"]) for r in rows}
     for m in p3:
