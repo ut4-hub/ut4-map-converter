@@ -911,6 +911,22 @@ def p3_fill(S, rows):
     return rows
 
 
+# a map with claims/<Map>/hold (an open cause) is not claimed by the phase 3 lanes: unless a reviewer ordered it (p3first.list, p3-first --add) or the hold only says it WAITS for these checks.
+# P3_HOLD_WAIT_WORDS (regex, case-insensitive) is the list of words that count as "waits for checks"; the default covers the wordings of the 2026-12-26 holds.
+P3_HOLD_WAIT_WORDS = os.environ.get("P3_HOLD_WAIT_WORDS") or r"waits? for (its |the |these )?checks|waiting for (its |the )?checks|first build|after a (repaired|rebuilt|new) pak|new checksum|release only by hand after the test"
+
+
+def hold_open(S, m, first):
+    """the text of the hold of map m when it is an open cause for the phase 3 lanes (None: no hold, ordered by a reviewer, or the hold waits for checks)"""
+    try:
+        t = open(os.path.join(os.path.dirname(S.rstrip("/")), "claims", m, "hold"), errors="replace").read().strip()
+    except OSError:
+        return None
+    if not t or m in first or re.search(P3_HOLD_WAIT_WORDS, t, re.I):
+        return None
+    return t
+
+
 def c_p3_claim(S, args, out):
     """p3-claim RUNNER KINDS(comma list) [--all-kinds] : the next phase 3 preparation job of one of these kinds (unpublished maps first, then phase3.list order, look before drop before walk).
     Prints map, kind, pak, sha256.  Exit 1 = none.
@@ -928,7 +944,13 @@ def c_p3_claim(S, args, out):
     host = runner.rsplit("-", 1)[0]
     looks = "look" in kinds                                          # a host that can do looks: repeats of another host's finding first, then looks, drops and walks only when no look waits
     cool = lambda r: r["note"].startswith("cool:") and time.time() - num(r["beat"], 0) < P3_COOL_S      # a job that just failed without a client start waits before anybody claims it again
-    cand = sorted((r for r in rows if r["state"] == "queued" and r["kind"] in kinds and r["map"] in cur and "not-on:%s " % host not in r["note"] + " " and not cool(r)),
+    held = {m: hold_open(S, m, first) for m in {r["map"] for r in rows if r["state"] == "queued"}}
+    seen_p = os.path.join(S, "p3holdskip.seen"); seen = set(open(seen_p).read().split("\n")) if os.path.exists(seen_p) else set()
+    for m, t in sorted(held.items()):                                # printed once per map and hold text
+        key = "%s %s" % (m, hashlib.sha1(t.encode()).hexdigest()[:10]) if t else None
+        if key and key not in seen:
+            event(S, "P3-HOLD-SKIP %s: %s" % (m, t[:160])); seen.add(key); open(seen_p, "a").write(key + "\n")
+    cand = sorted((r for r in rows if r["state"] == "queued" and r["kind"] in kinds and r["map"] in cur and not held.get(r["map"]) and "not-on:%s " % host not in r["note"] + " " and not cool(r)),
                   key=lambda r: (looks and "not-on:" not in r["note"], looks and "not-on:" not in r["note"] and r["kind"] != "look",
                                  first.get(r["map"], 9999), r["prio"], r["kind"] == "walk", order.get(r["map"], 9999), P3_KINDS.index(r["kind"])))
     if not cand:
@@ -966,6 +988,8 @@ def c_p3_done(S, args, out):
                 r.update(state="skipped", runner="", beat=str(int(time.time())), note=(" ".join(args[4:]) or "skipped")[:200])
             elif args[3] == "76":                                                     # a finding on a host whose results are provisional: another host runs the job again
                 r.update(state="queued", runner="", tries="0", note=("not-on:%s %s" % (args[0].rsplit("-", 1)[0], " ".join(args[4:])))[:200])
+            elif args[3] == "74":                                                     # done, with a finding (a walk with falls, dead pawns or steps not judged): the row is finished, the note says so
+                r.update(state="done", runner=r["runner"], note=("FINDING: " + " ".join(args[4:]))[:200]); ok = False
             elif args[3] == "77":                                                     # no point list yet (no floor check output for the map): stays queued, no try, not claimed again for P3_COOL_S
                 r.update(state="queued", runner="", tries=str(max(0, int(num(r["tries"], 1)) - 1)), beat=str(int(time.time())), note="cool: no point list yet")
             elif args[3] == "79":                                                     # later (a slot or client limit): back in the queue, the try is not counted
@@ -977,7 +1001,7 @@ def c_p3_done(S, args, out):
             else:
                 r.update(state="done" if ok else ("queued" if int(num(r["tries"], 0)) < 2 else "failed"), runner=r["runner"] if ok else "", note=(" ".join(args[4:]) or "ok")[:200])
             p3_save(S, rows)
-            event(S, "P3-%s %s %s by %s" % ("DONE" if ok else "FAIL", r["map"], r["kind"], args[0]))
+            event(S, "P3-%s %s %s by %s" % ("FINDING" if args[3] == "74" else "DONE" if ok else "FAIL", r["map"], r["kind"], args[0]))
             return 0
     return 1
 

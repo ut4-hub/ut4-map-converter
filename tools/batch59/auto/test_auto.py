@@ -926,6 +926,32 @@ def p3lane_missing_tool_never_burns_a_job():
 
 
 @case
+def p3_hold_with_open_cause_is_not_claimed():
+    """FR-BrokenStreet (hold: attackers die at spawn, open cause) is not claimed by the phase 3 lane; FR-Emberstorm (hold says it waits for a repaired pak's checks) is; a map ordered by a reviewer (p3-first) is claimed whatever its hold says; the skip is written once"""
+    S = S_(); d = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = tempfile.mkdtemp()
+    ms = ("FR-BrokenStreet", "FR-Emberstorm", "FR-Hand")
+    for i, m in enumerate(ms):
+        A.append_line(os.path.join(S, "test.queue"), [m, os.path.join(d, m + ".pak"), "%064x" % i, "c0", "2026-12-25T10:00:0%dZ" % i])
+    A.write_tsv(os.path.join(S, "phase3.list"), [[m, "%064x" % i, "pass", "t"] for i, m in enumerate(ms)])
+    C = os.path.join(os.path.dirname(S), "claims"); texts = {"FR-BrokenStreet": "attackers die at spawn: the author kill volume covers the red spawn room; remove only after a client probe at the red starts and a bot match",
+                                                          "FR-Emberstorm": "PULL: Remove after a repaired pak with the author kill height has a bot verdict, clean look, volume check and drop", "FR-Hand": "open cause: water volume grown"}
+    for m, t in texts.items():
+        os.makedirs(os.path.join(C, m), exist_ok=True); open(os.path.join(C, m, "hold"), "w").write(t)
+    try:
+        got = []
+        for _ in range(4):
+            rc, o = Q(S, "p3-claim", "host-b-p1", "look")
+            if rc: break
+            got.append(o.split("\t")[0])
+        assert got == ["FR-Emberstorm"], got                                                       # BrokenStreet and Hand: open cause, not claimed
+        assert open(os.path.join(S, "events.log")).read().count("P3-HOLD-SKIP FR-BrokenStreet") == 1, "the skip is written once"
+        Q(S, "p3-first", "FR-Hand")                                                                # ordered by a reviewer
+        assert Q(S, "p3-claim", "host-b-p1", "look")[1].split("\t")[0] == "FR-Hand"
+    finally:
+        shutil.rmtree(C, ignore_errors=True)
+
+
+@case
 def p3_first_add_and_requeue_any():
     S = S_(); d = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = tempfile.mkdtemp()
     for i, m in enumerate(("FR-P", "FR-Q")):
