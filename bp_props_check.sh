@@ -15,6 +15,7 @@ cd "${MAPPORT_DATA:-/mnt/nvme/ut4/mapport}" || exit 1
 M=${1:?map}
 OUT=${BPP_OUT:-$MAPPORT_DATA/bpprops-scratch}; mkdir -p "$OUT"
 SRCUMAP=${2:-$MAPPORT_RECOVERED/$M/$M.umap}; [ -f "$SRCUMAP" ] || SRCUMAP=$MAPPORT_CONTENT/RecoveredMaps/$M.umap
+CFDIR=$MAPPORT_CONTENT/RecoveredMaps/CollFix; CFSTAMP=$OUT/.cfstamp.$$; touch "$CFSTAMP"
 DEST=$MAPPORT_CONTENT/RecoveredMaps/_Regress/${M}_bpp.umap; mkdir -p "$(dirname "$DEST")"
 cp "$SRCUMAP" "$DEST" || exit 1
 [ "$H" = "$OUT" ] || cp "$H"/bp_props_check.py "$H"/restore_bp_props.py "$H"/bp_props.py "$H"/faithful_restore.py "$H"/import_gameplay.py "$H"/collfix.py "$H"/restore_bp_actors.py "$H"/bp_templates.py "$H"/bp_ignore.py "$OUT/" 2>/dev/null
@@ -55,4 +56,6 @@ if [ "${BPP_COOK:-0}" = 1 ]; then
   rm -rf "$COOKDIR"
 fi
 rm -f "$DEST"
+# the repair legs make copies of stock meshes under RecoveredMaps/CollFix of the shared editor tree (collfix.copy_for): the ones THIS run made go again
+if [ -n "${CFSTAMP:-}" ] && [ -d "$CFDIR" ]; then find "$CFDIR" -maxdepth 1 -type f -newer "$CFSTAMP" -name "*.uasset" -links 1 -delete 2>/dev/null; rm -f "$CFSTAMP"; fi
 tail -3 "$OUT/$M.bpp.txt"
