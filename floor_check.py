@@ -23,7 +23,7 @@ Verdict per point (drop = pawn centre at the point - pawn centre where the sweep
   FALL  nothing above KillZ, or the pawn's physics volume at the point, on the way down or where it lands is a
         KillZVolume or a pain volume with >= 100 damage/s (volume bodies queried by overlap, highest Priority wins)
   HIGH  (OBJ only) the objective is more than 300 uu above the ground the pawn lands on: it hangs over a pit
-  TIE   (reported, does not fail) such a volume shares the top priority with a harmless one at that spot
+  TIE   (reported, does not fail) such a volume shares the top priority with a harmless one at that spot, EXCEPT at a player start (FALL: it spawns into whichever the engine lists first)
   HOLE  (NAV only, reported, does not fail) the nav surface has no pawn floor within 120 uu but the pawn lands safely
         lower down: a walkable surface without simple collision over other ground
 Status (MAPPORT_STATUS), last verdict line:
@@ -222,19 +222,27 @@ def what(t):
 # capsule centre the one with the highest Priority; a KillZVolume kills on entry.  A volume without a body (the T3D
 # import drops volume bodies) is not found here either, as in the game.  Equal priorities: the engine takes whichever
 # the overlap query returns first, so a lethal volume tied with a harmless one is reported as TIE, not as a verdict.
-OT = [unreal.ObjectTypeQuery.OBJECT_TYPE_QUERY1, unreal.ObjectTypeQuery.OBJECT_TYPE_QUERY2]
+OT = [unreal.ObjectTypeQuery.OBJECT_TYPE_QUERY1, unreal.ObjectTypeQuery.OBJECT_TYPE_QUERY2, unreal.ObjectTypeQuery.ECC_GAME_VOLUME]
+def pawn_overlaps(x, y, z):
+    """Volumes that contain the point: the object-type query of before (world static / dynamic) PLUS the game-volume channel.  A UTGameVolume
+    has object type ECC_GAME_VOLUME, which the two-type list did not reach: every team volume read as 'no body', and a start in a kill slab
+    AND a team volume looked like a plain fall.  (A capsule sweep by the Pawn profile is no replacement: a multi sweep reports no initial
+    overlap of an overlap-type volume unless it also hits something blocking.)"""
+    try: return list(unreal.SystemLibrary.sphere_overlap_actors(world, unreal.Vector(x, y, z), 1.0, OT, unreal.PhysicsVolume, []) or [])
+    except Exception: return []
 def volume_at(x, y, z):
     cand = [v for v in physvols if v["box"][0] <= x <= v["box"][1] and v["box"][2] <= y <= v["box"][3] and v["box"][4] <= z <= v["box"][5]]
     if not cand: return None, False
-    try: got = unreal.SystemLibrary.sphere_overlap_actors(world, unreal.Vector(x, y, z), 1.0, OT, unreal.PhysicsVolume, []) or []
-    except Exception: got = []
-    names = set(g.get_path_name() for g in got)
+    names = set(g.get_path_name() for g in pawn_overlaps(x, y, z))
     inside = [v for v in cand if v["a"].get_path_name() in names]
     if not inside: return None, False
     top = max(v["prio"] for v in inside); best = [v for v in inside if v["prio"] == top]
     leth = [v for v in best if v["lethal"]]
     if not leth: return None, False
-    return leth[0]["label"] + ("" if len(leth) == len(best) else " tied with " + ",".join(v["label"] for v in best if not v["lethal"])), len(leth) != len(best)
+    # a KillZVolume kills on entry: tied with a harmless volume (a team volume at the same priority) the pawn lives or dies by the order of the engine's overlap
+    # result, which is not a verdict to wave through (FR-BrokenStreet: 19 of 19 deaths) -> it counts as lethal, whatever the point.  Pain volumes keep the TIE.
+    kz = any("KillZ" in v["a"].get_class().get_name() for v in leth)
+    return leth[0]["label"] + ("" if len(leth) == len(best) else " tied with " + ",".join(v["label"] for v in best if not v["lethal"])), (len(leth) != len(best)) and not kz
 def killed(x, y, ztop, zbot):
     # (volume, tie) for the pawn centre at the point, where it lands, and inside every lethal volume it passes on the way
     zs = [ztop, zbot]
@@ -251,8 +259,7 @@ def killed(x, y, ztop, zbot):
 nobody = []
 for v in physvols:
     b = v["box"]; c = ((b[0] + b[1]) * 0.5, (b[2] + b[3]) * 0.5, (b[4] + b[5]) * 0.5)
-    try: got = unreal.SystemLibrary.sphere_overlap_actors(world, unreal.Vector(*c), 1.0, OT, unreal.PhysicsVolume, []) or []
-    except Exception: got = []
+    got = pawn_overlaps(*c)
     if v["a"].get_path_name() not in set(g.get_path_name() for g in got): nobody.append(v["label"])
 m("physics volumes=%d lethal=%s not found by an overlap at their own centre (no body, or a hollow shape)=%s" % (len(physvols), [v["label"] for v in lethal], nobody))
 
@@ -282,7 +289,7 @@ for kind, lab, x, y, zc, actor in pts:
         if t and t[1]:
             verdict, drop, fz = "OK", 0.0, zc - HH; note = "embedded (capsule starts in geometry up to +150)"
             k, tie = killed(x, y, zc, zc)
-            if k: verdict = "TIE" if tie else "FALL"; note = "kill volume %s; %s" % (k, note)
+            if k: verdict = "TIE" if (tie and kind != "START") else "FALL"; note = "kill volume %s; %s" % (k, note)
         elif not t and wall_floor is not None:
             verdict, drop, fz = "OK", 0.0, wall_floor
         elif not t:
@@ -292,7 +299,7 @@ for kind, lab, x, y, zc, actor in pts:
         else:
             land = t[4].z; drop = max(0.0, zc - land); fz = t[5].z
             k, tie = killed(x, y, zc, land)
-            if k and not tie: verdict = "FALL"; note = "kill volume %s" % k
+            if k and (not tie or kind == "START"): verdict = "FALL"; note = "kill volume %s" % k + ("" if not tie else " (same priority as a harmless volume: the pawn spawns into whichever the engine's overlap result lists first)")
             elif drop > SAFE: verdict = "DEEP"
             elif kind == "OBJ" and drop > OBJ_HIGH: verdict = "HIGH"; note = "objective %.0f uu above the ground under it" % (drop - 20.0)
             elif k: verdict = "TIE"; note = "kill volume %s" % k

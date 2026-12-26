@@ -88,5 +88,5 @@ if __name__ == "__main__":
         r = reach(p); why += "%s jump links: %d of %d nodes, pass reached %.0f %%" % (";" if why else "", r[1], r[0], 100 * r[2])
         if v != "FAIL" and unfinished(*r): v = "FAIL"; why += ": the graph was saved before it was finished"
     except Exception as e: why += " (jump pass not readable: %s)" % e
-    print("NAV-LINKS-CHECK %s doors=%d team_links=%d pads=%d pad_links=%d lifts=%d lift_links=%d%s%s" % (v, c["doors"], c["team"], c["pads"], c["pad"], c["lifts"], c["lift"], "" if ck else " (present=1)", " " + why if why else ""))
+    print("NAV-LINKS-CHECK %s doors=%d team_links=%d pads=%d pad_links=%d lifts=%d lift_links=%d%s%s" % (v, c["doors"], c["team"], c["pads"], c["pad"], c["lifts"], c["lift"], (" nodes=%d" % c["nodes"]) if ck else " (present=1)", " " + why if why else ""))
     sys.exit(3 if v == "FAIL" else 0)

@@ -6,7 +6,7 @@
                   -> trouble: ground was lost in the conversion (FR-LostMemories: 9 of 16 starts, 285 of 285 deaths were falls)
                   accepted by hand (the author's own gap): batch59/claims/<Map>/acceptfloor
 gate() -> (class, evidence, notes); class "" = to the bot test.  A check that cannot run never holds a pak: it gives a note (event GATE-NOTE)."""
-import glob, os, re, subprocess, sys
+import glob, os, re, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -41,10 +41,75 @@ def floor(S, m):
     return (L[-1] if L else "FLOOR-CHECK NA no line in the build status"), os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(S)), "claims", m, "acceptfloor"))
 
 
+def node_ratio(ours, author):
+    """-> (ratio or None, note).  ours/author path nodes: below 0.8 a finding for the reviewers (never a hold), below 0.6 look for ground without navmesh."""
+    if not ours or not author:
+        return None, ""
+    r = ours / float(author)
+    if r >= 0.8:
+        return r, ""
+    return r, "NODE-RATIO %.2f ours=%d author=%d%s" % (r, ours, author, " look for ground without navmesh" if r < 0.6 else "")
+
+
+def nodes_of(navline):
+    """path nodes counted in the cooked level, from the NAV-LINKS-CHECK line (nodes=N, only printed for a cooked level)."""
+    mo = re.search(r"\bnodes=(\d+)", navline or "")
+    return int(mo.group(1)) if mo else None
+
+
+def author_route_note(S, m, ours=None):
+    """AUTHOR-ROUTE note + one row per (map, source checksum) in <S>/author_route.tsv.  Never raises, never holds: ("", "") when the source is not here.  -> (AUTHOR-ROUTE note, NODE-RATIO note or "").
+    The source is mapsrc-out/<Map> (nav.json.gz + mapsrc/map.json) beside the work folder, or AUTO_MAPSRC/<Map>."""
+    try:
+        import hashlib
+        sys.path[:0] = [os.path.join(HERE, "..", "check"), os.path.join(HERE, "..")]      # repo: check/; host: the legs lie in work-mapport
+        import author_route as AR
+        W = os.path.dirname(os.path.dirname(os.path.abspath(S)))
+        src = os.path.join(os.environ.get("AUTO_MAPSRC") or os.path.join(os.path.dirname(W), "mapsrc-out"), m)
+        nav, mp = os.path.join(src, "bundle", "level", "nav.json.gz"), os.path.join(src, "mapsrc", "map.json")
+        if not (os.path.isfile(nav) and os.path.isfile(mp)):
+            return ("", "")
+        h = hashlib.sha256()
+        for p in (nav, mp):
+            with open(p, "rb") as f:
+                for blk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(blk)
+        ck = h.hexdigest()[:12]
+        d = AR.evaluate(AR._load(nav), AR._load(mp), name=m)
+        ratio, rnote = node_ratio(ours, d.get("total"))
+        tsv = os.path.join(S, "author_route.tsv")
+        have = set()
+        try:
+            for l in open(tsv, errors="replace"):
+                p = l.rstrip("\n").split("\t")
+                if len(p) > 3:
+                    have.add((p[1], p[2], p[8] if len(p) > 8 else "-"))
+        except OSError:
+            pass
+        if (m, ck, str(ours or "-")) not in have:
+            row = [time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), m, ck, d["verdict"], ",".join(d.get("legs", [])),
+                   "%s/%s" % (d.get("reached", "-"), d.get("total", "-")), d.get("unlimited", "-"), (d.get("why", "") or "-").replace("\t", " ")[:160],
+                   str(ours or "-"), str(d.get("total", "-")), "%.2f" % ratio if ratio is not None else "-"]
+            os.makedirs(S, exist_ok=True)
+            new = not os.path.isfile(tsv)
+            with open(tsv, "a") as f:
+                if new:
+                    f.write("time\tmap\tsource_sha12\tverdict\tlegs\treached\tunlimited\twhy\tours_nodes\tauthor_nodes\tratio\n")
+                f.write("\t".join(row) + "\n")
+        return ("AUTHOR-ROUTE %s source=%s %s" % (d["verdict"], ck, ",".join(d.get("legs", [])))[:160], rnote)
+    except Exception as e:
+        return ("AUTHOR-ROUTE NA %s" % str(e)[:80], "")
+
+
 def gate(S, m, pak):
     if os.environ.get("AUTO_PAK_GATE") == "0":
         return "", "", []
     notes = []
+    n = nav(m, pak)
+    ar = author_route_note(S, m, nodes_of(n))
+    for x in ar:
+        if x:
+            notes.append(x)
     fl, acc = floor(S, m)
     mo = re.search(r"FLOOR-CHECK FAIL fall=(\d+).*?\[[^\]]*\bstart:(\d+)", fl)
     # DEEP = there is floor, only far below (FR-Spacecadet_01: the unused default PlayerStart at the origin, 1604 uu up): the check's own line holds the release, not the test
@@ -56,7 +121,6 @@ def gate(S, m, pak):
         return "start-no-floor", "%s player start(s) without floor: %s" % (mo.group(2), fl[:300]), notes
     if " NA" in fl:
         notes.append(fl[:120])
-    n = nav(m, pak)
     if n.startswith("NAV-LINKS-CHECK FAIL"):
         return "nav-links", n[:300], notes
     if n.startswith("NAV-LINKS-CHECK NA"):
