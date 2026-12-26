@@ -188,6 +188,9 @@ def relocate(pkg):
         fix_mic(a)
     elif isinstance(a, unreal.StaticMesh):
         check_mesh(a, fix_geometry=True)
+    elif isinstance(a, unreal.Material):
+        try: ue.fix_sampler_types(a, m)      # 5.x refuses a wrong sampler type that 4.15 let through (the copy only)
+        except Exception as ex: m("sampler repair of %s raised %r" % (dst, ex))
     EAL.save_asset(dst)
     return dst
 

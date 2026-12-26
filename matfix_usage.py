@@ -58,6 +58,8 @@ except Exception as ex:
     m("asset registry scan failed %r" % ex)
 
 _copy = {}          # source package -> copy object
+_sampler_done = set(); sampler_fixed = []
+_samp_bad = {}      # stock base material path -> its wrong sampler nodes (cached)
 created = []
 dirty_assets = set()
 def copy_of(src_obj):
@@ -79,6 +81,13 @@ def copy_of(src_obj):
         EAL.set_metadata_tag(dup, TAG, src)
         created.append(dst); dirty_assets.add(dst); _copy[src] = dup
     c = _copy[src]
+    if isinstance(c, unreal.Material) and not DRY and src not in _sampler_done:
+        _sampler_done.add(src)
+        try:
+            nfix = ue.fix_sampler_types(c, m)
+            if nfix: dirty_assets.add(pkg_of(c)); sampler_fixed.append((pkg_of(c), nfix))
+        except Exception as ex:
+            m("sampler repair of %s failed %r" % (pkg_of(c), ex))
     if isinstance(c, unreal.MaterialInstanceConstant):
         par = src_obj.get_editor_property("parent")
         if par is None: raise RuntimeError("%s has no parent" % src)
@@ -133,7 +142,6 @@ for a in actors:
             try: lit = lit or c.get_editor_property("lightmap_type") == unreal.LightmapType.FORCE_SURFACE
             except Exception: pass
             spl = isinstance(c, unreal.SplineMeshComponent)
-            if not (lit or inst or spl): continue
             for i in range(c.get_num_materials()):
                 mi = c.get_material(i)
                 if mi is None: continue
@@ -149,9 +157,11 @@ for a in actors:
                             dirty_assets.add(bp); reflagged.add(bp); m("copy %s: usage %s added" % (bp, "+".join(need)))
                     continue
                 if special(base): continue
-                if not need: continue
+                if bp not in _samp_bad: _samp_bad[bp] = ue.sampler_mismatches(base) if isinstance(base, unreal.Material) else []
+                bads = _samp_bad[bp]
+                if not need and not bads: continue
                 rec = per.setdefault(bp, [set(), 0, "", a.get_actor_label(), 0])
-                rec[0].update(need); rec[1] += 1
+                rec[0].update(need + (['SamplerType'] if bads else [])); rec[1] += 1
                 if not isinstance(mi, (unreal.Material, unreal.MaterialInstanceConstant)):
                     skipped += 1; m("NOT REPOINTED %s.%s slot %d: %s is a %s" % (a.get_actor_label(), c.get_name(), i, pkg_of(mi), mi.get_class().get_name())); continue
                 # A component made by a Blueprint construction script (AddComponent node) is rebuilt on every load: an
@@ -232,7 +242,9 @@ for bp in sorted(per):
     m("MATFIX-USAGE-MAT %s lacks %s: %d component slots (e.g. %s) -> %s" % (bp, "+".join(sorted(need)), n, ex, (cp or ("dry run" if DRY else "NOT COPIED")) + (" (%d NOT FIXED)" % nf if nf else "")))
 for bp in sorted(bsp):
     m("MATFIX-USAGE-BSP %s lacks StaticLighting on %d BSP model component elements: not repointable from Python, the surface draws the default material in game" % (bp, bsp[bp]))
+for _p, _n in sampler_fixed:
+    m("MATFIX-SAMPLER %s: %d texture node(s) got the sampler type of their texture (the 5.x compiler refuses a wrong one)" % (_p, _n))
 m("MATFIX-USAGE copied=%d repointed=%d mesh_slots=%d already=%d bsp_unfixed=%d%s%s%s%s%s" % (
     len(created), repointed, mesh_slots, already, len(bsp), " reflagged=%d" % len(reflagged) if reflagged else "", " unfixed=%d" % unfixed if unfixed else "", " skipped=%d" % skipped if skipped else "",
-    " DRY found=%d" % sum(r[1] for r in per.values()) if DRY else "", "" if ok else " SAVE-FAILED"))
+    " DRY found=%d" % sum(r[1] for r in per.values()) if DRY else "", "" if ok else " SAVE-FAILED") + " sampler_fixed=%d" % len(sampler_fixed))
 m("done")
