@@ -99,6 +99,14 @@ hcopy -t "$BH:$BD/recovered/$M/viewpoints.json" "$B/logs/$M.viewpoints.regenerat
 if hsh "[ -d $BD/recovered/'$M' ]"; then hcopy -a "${V[@]}" "$BH:$BD/recovered/$M/" "$MAPPORT_RECOVERED/$M/" || up=1; fi
 hcopy -rtO "${X[@]}" --include="${M}_*.txt" --include="${M}_*.log" --include="${M}_*.tsv" --include="${M}_rebake.status" --include="${M}-selfaudit.txt" --include="${M}-closure.txt" --exclude='*' "$BH:$BD/work-mapport/" "$W/" || up=1
 hcopy -t "$BH:$BD/work-mapport/batch59/logs/$M.log" "$B/logs/" || up=1
+# the gate result is made on the building host (gates_final), the release tool reads it here: bring it along with the loss list and the guard report, checksummed, and install it
+# only when it is for the pak installed here (result_install.sh; never over a result for another pak)
+RF="$B/results/$M"; rm -rf "$RF"; mkdir -p "$RF"
+if hsh "cd $BD/work-mapport && ls '$M-blitz_gates.json' >/dev/null 2>&1 && sha256sum \$(ls '$M-blitz_gates.json' '$M-loss-ok.txt' '${M}_collguard_Linux.txt' 2>/dev/null) > '$M-results.sha256'"; then
+  hcopy -t "$BH:$BD/work-mapport/$M-blitz_gates.json" "$BH:$BD/work-mapport/$M-results.sha256" "$RF/" || up=1
+  for _f in "$M-loss-ok.txt" "${M}_collguard_Linux.txt"; do hsh "[ -s '$BD/work-mapport/$_f' ]" && { hcopy -t "$BH:$BD/work-mapport/$_f" "$RF/" || up=1; }; done
+  say "$(bash "$HERE/result_install.sh" "$M" "$RF" "$W" "$P" 2>&1 | tail -n 1)"
+fi
 [ $up = 0 ] || { alert "transfer back from $BH failed ($RETRIES tries); built rc=$rc, claim kept, nothing recorded; outputs stay on the host"; exit 254; }
 g() { grep -aoE "$1" "$ST" 2>/dev/null | tail -1 | awk '{print $NF}'; }
 lit=$(g 'LIGHTING (OK|FAILED)'); cook=$(g 'COOK Linux (OK|FAILED)'); pak=$(g 'PAK Linux (OK|FAILED)')

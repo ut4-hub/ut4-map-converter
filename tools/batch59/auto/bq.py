@@ -190,10 +190,13 @@ def order_key(r, host, hl):
     return (rank, num(r["prio"]), r["added"], r["map"])
 
 
-def candidates(rows, host, lane=None, types=None):
-    """types (claim --types repair; a lane setting): the lane takes only jobs of these types, and a repair of ANY home host (its level comes from the hand-off, see
-    push_job_fp.sh) - a lent host has no content tree of its own.  Without types: as before, a repair only on its home host."""
-    return [r for r in rows if r["state"] == "queued" and (not types or r["type"] in types) and (r["type"] != "repair" or r["home"] == host or (types and "repair" in types))
+def candidates(rows, host, lane=None, types=None, push=False):
+    """a repair belongs to its home host: only that host's lanes claim it (2026-12-26: a host with an older level in its live content would have repaired from the wrong state).
+    The one exception is a PUSH lane (claim --push: a lent host that stages the level from the hand-off itself) that takes repairs (claim --types repair), and only for a row that
+    allows it: its env carries REPAIR_ALLOW=push.  Default off.  Full and first builds are not bound to a host (home any / the host that is preferred)."""
+    def repair_ok(r):
+        return r["home"] == host or (push and bool(types) and "repair" in types and "REPAIR_ALLOW=push" in (r["env"] or "").split(";"))
+    return [r for r in rows if r["state"] == "queued" and (not types or r["type"] in types) and (r["type"] != "repair" or repair_ok(r))
             and not (lane and quick_lane(r) == lane) and not r["note"].startswith("not-on %s:" % host)]
 
 
@@ -241,6 +244,7 @@ def c_claim(S, args, out):
         out("--types: %s" % ",".join(TYPES))
         return 2
     matfree = opt(args, "--mat-free", flag=True)
+    push = opt(args, "--push", flag=True)
     if len(args) != 3:
         out("usage: claim LANE HOST FREE_GB [--ram GB --step GB --bake GB --reserve GB --types T[,T]]")
         return 2
@@ -253,7 +257,7 @@ def c_claim(S, args, out):
     except (OSError, ValueError): pause_until = 0.0
     if pause_until > time.time():
         return 1                                       # LANE-SICK: the lane claims nothing until its pause is over
-    cand = candidates(rows, host, lane, types)
+    cand = candidates(rows, host, lane, types, push)
     if matfree:                           # a lent host with a read-only content tree: only maps that need no new material (S/matfix.tsv, matfix_table.py); unknown = not for it,
         kn = matfix_table.known(S)                     # except when nothing else is left: then the map is computed first
         okc = [r for r in cand if kn.get(r["map"]) == 0]

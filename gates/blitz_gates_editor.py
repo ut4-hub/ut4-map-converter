@@ -279,8 +279,18 @@ def introspect(world):
     # int team property.
     door_info = []
     team_doors = []
+    def door_team(a):
+        """BP_TeamDoor's team is the enum property MyTeam (my_team in python): RED 0, BLUE 1.  team_num never exists on a door, so every door read 'team: None'
+        (2026-12-26): a gate that cannot read the value cannot tell a lost one from a set one."""
+        v = prop(a, "my_team")
+        if v is None:
+            return team_of(a)
+        try: return int(v.value)
+        except Exception: pass
+        sv = str(v).upper()
+        return 1 if "BLUE" in sv or "ENUMERATOR1" in sv else 0 if ("RED" in sv or "ENUMERATOR0" in sv) else None
     for a in doors:
-        t = team_of(a)
+        t = door_team(a)
         lock = None
         for pn in ("b_starts_game_locked", "bStartsGameLocked", "is_locked",
                    "b_is_locked"):
