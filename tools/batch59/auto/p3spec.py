@@ -4,6 +4,8 @@
   p3spec.py drop <Map> [--write]   the dropq.list line   <Map>|<epoch>|x y z|x y z|x y z   (the three lowest standing points)
   p3spec.py walk <Map> [--write]   the walk/volume spec  (JSON list of warm / drop / walk steps, the format volrisk/mk.py reads)
   p3spec.py both <Map> [--write]
+  p3spec.py lint <Map>             the steps of the EXISTING spec (hand-made or made) whose pawn starts inside a team-safe / hazard volume of the source map: the other team's pawn
+                                   dies there in 4 frames (-875), the step tests nothing (FR-Chopse, FR-Diesel).  Exit 1 and one line per step; the spec is not changed.
 
 Directories (env or option): P3S_WORK  build outputs  <Map>_floorcheck.tsv, <Map>_cqa.txt, <Map>_killz.txt   (default <base>/work-mapport)
                              P3S_SRC   mapsrc output  <Map>/mapsrc/map.json, <Map>/bundle/level/nav.json.gz, bsp.json.gz   (default <base>/mapsrc-out)
@@ -458,8 +460,32 @@ def write_spec(P, M, spec):
             pass
 
 
+def lint_spec(spec, vols):
+    """[(index, step, 'team-safe' | 'hazard')] of the drop / walk steps (not the warm-up, it is judged by nobody) whose pawn centre starts inside such a volume"""
+    out = []
+    for i, st in enumerate(spec):
+        if st.get("t") == "warm":
+            continue
+        x, y, z = st["p"]
+        for kind in ("safe", "hazard"):
+            if in_boxes(x, y, z - PLUG_LIFT, vols[kind]):
+                out.append((i, st, "team-safe" if kind == "safe" else "hazard")); break
+    return out
+
+
 def main(argv):
     a = [x for x in argv[1:] if not x.startswith("--")]; w = "--write" in argv
+    if len(a) == 2 and a[0] == "lint":
+        P = paths(); M = a[1]
+        try:
+            spec = json.load(open(os.path.join(P["specs"], M + ".json")))
+        except (OSError, ValueError) as ex:
+            print("no readable spec: %s" % ex); return 78
+        vols = classify_volumes(_jload(os.path.join(P["src"], M, "mapsrc", "map.json")))
+        bad = lint_spec(spec, vols)
+        for i, st, k in bad:
+            print("step %d %s %s from %s starts inside a %s volume: the other team's pawn dies there in 4 frames; move or drop the step" % (i, st["t"], st.get("l", ""), st["p"], k))
+        return 1 if bad else 0
     if len(a) != 2 or a[0] not in ("drop", "walk", "both"):
         print(__doc__.split("\n")[0]); return 2
     kind, M = a; P = paths(); rc = 0; why = []
