@@ -214,9 +214,10 @@ def author_route_is_a_note_with_a_row_per_source():
     pak_gate_.author_route_note(S, "FR-Q"); assert len(open(os.path.join(S, "author_route.tsv")).read().splitlines()) == 3      # the source changed: a new row
     assert pak_gate_.node_ratio(80, 100) == (0.8, "") and pak_gate_.node_ratio(0, 100) == (None, "") and pak_gate_.node_ratio(5, None) == (None, "")
     r7, t7 = pak_gate_.node_ratio(70, 100); assert abs(r7 - 0.7) < 1e-9 and t7 == "NODE-RATIO 0.70 ours=70 author=100", t7
-    assert pak_gate_.node_ratio(54, 100)[1].endswith("look for ground without navmesh")
+    assert pak_gate_.node_ratio(58, 100)[1].endswith("look for ground without navmesh") and pak_gate_.node_ratio(49, 100)[1].startswith("NODE-RATIO FAIL 0.49") and pak_gate_.node_ratio(54, 100)[1].startswith("NODE-RATIO 0.54")
+    assert [pak_gate_.node_ratio_verdict(*x) for x in ((49, 1290), (274, 506), (240, 506), (499, 506), (0, 5), (5, None))] == ["FAIL", "OK", "FAIL", "OK", "NA", "NA"]      # Garden, LavaGiant shared cache, LavaGiant private buckets
     assert pak_gate_.nodes_of("NAV-LINKS-CHECK OK doors=0 team_links=0 pads=0 pad_links=0 lifts=0 lift_links=0 nodes=271") == 271 and pak_gate_.nodes_of("NAV-LINKS-CHECK OK (present=1)") is None
-    n3, rn3 = pak_gate_.author_route_note(S, "FR-Q", 1); assert rn3.startswith("NODE-RATIO 0.50") or rn3.startswith("NODE-RATIO"), rn3    # the graph here has 2 path nodes: 1/2 = 0.5
+    n3, rn3 = pak_gate_.author_route_note(S, "FR-Q", 1); assert rn3.startswith("NODE-RATIO 0.50"), rn3    # the graph here has 2 path nodes: 1/2 = 0.5
     last = open(os.path.join(S, "author_route.tsv")).read().splitlines()[-1].split("\t"); assert last[8:] == ["1", "2", "0.50"], last
     pak_gate_.author_route_note(S, "FR-Q", 1); assert len(open(os.path.join(S, "author_route.tsv")).read().splitlines()) == 4        # same source, same count: no new row
     os.environ["AUTO_NAVCHECK"] = os.path.join(d, "none.py")
