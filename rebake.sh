@@ -589,7 +589,7 @@ for PLAT in ${PLATFORMS//,/ }; do
       bake_unlock
     fi
     CU=$(find "$COOKDIR" -name "$MAP.umap" | head -1)
-    say "  $(python3 "$SC/cook_missing.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" 2>&1 | tail -1)"
+    say "  $(python3 "$SC/cook_missing.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" "$MAP" 2>&1 | tail -1)"
     # colour rule decided TWIN / REBASE but the cooked asset is still the old mask-as-colour stand-in (FR-Gardens01 rocks): warn only, a repair (mat_upgrade2.sh) rebuilds them
     if [ -f "$SC/mat_stale.py" ] && [ -n "$CU" ]; then say "  $(python3 "$SC/mat_stale.py" "$W/recovered-assets/$MAP/materials" "${CU%%/Content/*}/Content" 2>&1 | tail -1 | cut -c1-400)"; fi
     if [ -f "$SC/cook_material_check.py" ]; then python3 "$SC/cook_material_check.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" "$PKG" 2>&1 | head -14 | sed 's/^/  /' | tee -a "$ST"; fi    # materials without a shader map: grey in the client

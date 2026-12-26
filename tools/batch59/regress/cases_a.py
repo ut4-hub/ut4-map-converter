@@ -117,6 +117,19 @@ def case_differing_folders():
     rb = read("rebake.sh")
     assert re.search(r"-run=Cook.*?-filemapcachesize=0", rb, re.S) and 'cook_missing.py" "$W/${MAP}_cook_$PLAT.log"' in rb, "rebake.sh cooks with the path cache off and runs cook_missing.py on the cook log"
     assert "COOK-MISSING-CHECK" in read("cook_missing.py")
+    # the named cosmetic kinds (FR-Hill thumbnail, FR-Hydrodam own old map package) do not fail; any other package on disk still does
+    T = tempfile.mkdtemp()
+    try:
+        for n in ("Thumbnail_-_FR_Hill", "hydrodam", "Box"): open(T + "/" + n + ".uasset", "w").write("x")
+        log = "".join("dependency on package /Game/%s which does not exist\n" % n for n in ("Thumbnail_-_FR_Hill", "hydrodam", "Box"))
+        open(T + "/cook.log", "w").write(log)
+        run = lambda *a: subprocess.run([sys.executable, os.path.join(ROOT, "cook_missing.py"), T + "/cook.log", T] + list(a), capture_output=True, text=True).stdout
+        out = run("FR-Hydrodam"); assert out.startswith("COOK-MISSING-CHECK FAIL 1 of 3") and "cosmetic=2" in out and "Box" in out, out
+        open(T + "/cook.log", "w").write(log.replace("/Game/Box", "/Game/zz"))
+        out = run("FR-Hydrodam"); assert out.startswith("COOK-MISSING-CHECK OK 0 of 3") and "level-thumbnail:Thumbnail_-_FR_Hill" in out and "own-map-package:hydrodam" in out, out
+        out = run(); assert "own-map-package" not in out, out
+    finally: shutil.rmtree(T)
+    assert 'cook_missing.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" "$MAP"' in rb
 
 def no_bsp_step_platforms():
     """FR-Platforms: a map of meshes and landscape only: 11 empty Models, no ModelComponent.  That is 'no BSP', not a broken dump."""
@@ -497,6 +510,13 @@ def failed_repair_puts_the_level_back():
     os.system("rm -rf " + d)
     t = read("tools/batch59/reconvert_map.sh"); i = t.index("restore_after_failed_repair() {"); j = t.index("if [ \"${RECONVERT_MODE:-full}\" = repair ]; then repair")
     assert "cp -p" not in t[i:j] and "cp -p" not in t[t.index("level put back from the hand-off") - 700:t.index("level put back from the hand-off")], "cp -p fails with 'Operation not supported' when the source dir has ACLs (the hand-off dir; 8-Ball 2026-12-26)"
+def bsp_material_own_path_and_screenshot():
+    """FR-Hill 2026-12-26: map-local BSP materials never resolved (only the base list and MAPPORT_MATERIAL_DIRS were searched) and the level summary's thumbnail under .../Maps/... was never relocated"""
+    t = read("rebuild_bsp_textured.py")
+    i = t.index("def resolve("); j = t.index("# --- parse model ---")
+    assert "own not in cand" in t[i:j] and "MaterialInterface" in t[i:j]
+    assert "BSP-MATERIAL-CHECK" in t and "FELL_BACK" in t
+    g = read("import_gameplay.py"); assert '"/maps/" in ss_pkg.lower()' in g and 'startswith("/game/maps/")' not in g
 def _fake_unreal(disk):
     """ue_compat with a tiny in-memory asset store: {package: [class, tag]}"""
     import types
