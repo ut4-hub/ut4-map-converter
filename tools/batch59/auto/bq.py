@@ -259,7 +259,8 @@ def c_claim(S, args, out):
     try: pause_until = float(open(os.path.join(S, "lane-pause", lane)).read().strip())
     except (OSError, ValueError): pause_until = 0.0
     if pause_until > time.time():
-        return 1                                       # LANE-SICK: the lane claims nothing until its pause is over
+        out("paused until %s (LANE-SICK)" % time.strftime("%H:%M:%SZ", time.gmtime(pause_until)))
+        return 7                                       # LANE-SICK: the lane waits and asks again; 1 = "queue empty" ended the lane at its first pause (three laptop lanes, 2026-12-26)
     cand = candidates(rows, host, lane, types, push)
     if matfree:                           # a lent host with a read-only content tree: only maps that need no new material (S/matfix.tsv, matfix_table.py); unknown = not for it,
         kn = matfix_table.known(S)                     # except when nothing else is left: then the map is computed first

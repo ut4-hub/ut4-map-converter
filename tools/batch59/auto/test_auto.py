@@ -130,7 +130,7 @@ def lane_pause_and_a_job_that_runs_end_the_streak():
             rc, o = Q(S, "claim", lane, "ha", "20"); assert rc == 0, o
             return Q(S, "done", o.split("\t")[0], "3", "--lane", lane, "--pak", "-", "--commit", "c", "--log", "-", "--secs", secs)
         fail("l1"); fail("l1")
-        assert Q(S, "claim", "l1", "ha", "20")[0] == 1, "paused lane claims nothing"
+        assert Q(S, "claim", "l1", "ha", "20")[0] == 7, "paused lane claims nothing and waits"
         assert Q(S, "claim", "l2", "ha", "20")[0] == 0, "another lane is not paused"
         S2 = S_()
         for i in range(3): Q(S2, "add", "2", "full", "FR-X%d" % i, "ha", "14", "t")
@@ -1479,7 +1479,7 @@ def away_within_seconds_counts_as_a_quick_host_failure():
         S = S_()
         for i in range(4): Q(S, "add", "2", "full", "FR-B%d" % i, "ha", "14", "t")
         away("l1", "2"); away("l1", "3")
-        assert Q(S, "claim", "l1", "ha", "20")[0] == 1, "two quick AWAYs in a row: the lane is paused"
+        rc, o = Q(S, "claim", "l1", "ha", "20"); assert rc == 7 and "paused until" in o, ("two quick AWAYs in a row: the lane is paused, and not told the queue is empty", rc, o)
         assert Q(S, "claim", "l2", "ha", "20")[0] == 0, "another lane is not paused"
         ev = open(os.path.join(S, "events.log")).read(); assert ev.count("LANE-SICK l1 ") == 1, ev[-500:]
         assert all(r["tries"] == "0" for r in rows(S) if r["lane"] == ""), "no try used"
