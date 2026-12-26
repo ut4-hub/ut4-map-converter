@@ -607,6 +607,17 @@ if [ "${MAPPORT_BPACTORS:-1}" = 1 ] && [ ! -f "$W/${MAP}_bpstatic.txt" ]; then
   grep -q "^done" $W/${MAP}_bpactors.txt || step_dead "restore_bp_actors leg produced no done marker (Blueprint actors of map-local classes are not in the map)"
 fi
 
+echo "=== [12.95] the author's per-placement settings of the Blueprint actors (restore_bp_props.py)"
+# What the author changed on a placed Blueprint actor (component overrides, meshes/materials/collision of Blueprint components that
+# have none, components added to one placement, lift meshes ...) and the earlier legs did not carry.  Counted, never silent: BPPROPS-SKIP
+# lines, BPPROPS-CHECK OK|FAIL (rebake.sh step bpprops repeats it on a lit level and holds the map on FAIL).  MAPPORT_BPPROPS=0 = off.
+if [ "${MAPPORT_BPPROPS:-1}" = 1 ] && [ -f "$SC/restore_bp_props.py" ]; then
+  rm -f $W/${MAP}_bpprops.txt
+  MAPPORT_STATUS=$W/${MAP}_bpprops.txt bash $SC/run_editor.sh $SC/restore_bp_props.py $W/${MAP}_bpprops.log
+  grep -a "^BPPROPS-SUMMARY\|^BPPROPS-CHECK\|^BPPROPS-ASSET-WARN\|^ADDED " $W/${MAP}_bpprops.txt | cut -c1-300
+  grep -q "^done" $W/${MAP}_bpprops.txt || step_dead "restore_bp_props leg produced no done marker (the author's Blueprint settings are not carried)"
+fi
+
 echo "=== [13/16] navmesh (bounds + ticking-editor build)"
 ml_ran G4 navbounds || MAPPORT_STATUS=$W/${MAP}_navbounds.txt bash $SC/run_editor.sh $SC/build_navmesh.py $W/${MAP}_navbounds.log
 grep -q "^done" $W/${MAP}_navbounds.txt || step_dead "navigation bounds leg produced no done marker"

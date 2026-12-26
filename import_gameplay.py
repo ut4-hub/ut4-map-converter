@@ -139,6 +139,7 @@ eas = ue.actors()
 existing = {a.get_actor_label() for a in eas.get_all_level_actors()}
 
 spawned, skipped = {}, {}
+prop_skips = {}    # (class, property, reason) -> actors: every instance property this leg did not set
 adopted = []      # actors created although their construction script raised (see SPAWN-ADOPT)
 # MAPPORT_GAMEPLAY_ONLY="Generic_Lift,..." = REPAIR of an already built map: only source actors whose class name contains
 # one of the names are handled, and an actor of the class that an earlier run left at the source position without the
@@ -240,7 +241,11 @@ for e in exports:
             continue
         try:
             val = convert_val(v)
-        except Exception:
+        except Exception as cex:
+            # counted, not silent: faithful_restore / restore_bp_props.py try these values again later; what they cannot carry is
+            # named in BPPROPS-SKIP lines and the BPPROPS-CHECK verdict.  A reference into the level is by design not set here.
+            why = str(cex).split(" ")[0] or "unconverted"
+            prop_skips[(b, k, why)] = prop_skips.get((b, k, why), 0) + 1
             continue
         ok = False
         cands = [k, snake(k)]
@@ -290,6 +295,8 @@ for e in exports:
                     break
         if ok:
             applied.append(k)
+        else:
+            prop_skips[(b, k, "set-refused")] = prop_skips.get((b, k, "set-refused"), 0) + 1
     spawned[b] = spawned.get(b, 0) + 1
     if applied:
         m("spawned %s (%s) props=%s" % (name, b, applied))
@@ -304,6 +311,9 @@ for e in exports:
             m("  ADOPT-CHECK FAIL %s (%s): construction script still raises with the instance properties set: %s" % (label, b, str(ex2)[:160]))
 
 if adopted: m("ADOPTED after a construction-script error: %d" % len(adopted))
+for (_c, _k, _why), _n in sorted(prop_skips.items(), key=lambda kv: -kv[1])[:80]:
+    m("GAMEPLAY-PROP-SKIP %s %s %s x%d" % (_c, _k, _why.replace(" ", "_"), _n))
+m("GAMEPLAY-PROP-SKIPS total=%d kinds=%d (not final: restore_bp_props.py carries what it can, its verdict is BPPROPS-CHECK)" % (sum(prop_skips.values()), len(prop_skips)))
 m("SPAWNED by class: %s" % json.dumps(spawned))
 m("SKIPPED (no class): %s" % json.dumps(skipped))
 
