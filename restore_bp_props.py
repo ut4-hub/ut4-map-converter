@@ -38,6 +38,7 @@ JSON_IN = os.environ["MAPPORT_JSON"]
 SF = os.environ.get("MAPPORT_STATUS", "/tmp/restore_bp_props.txt")
 LIT = os.environ.get("MAPPORT_BPPROPS_LIT", "0") == "1"
 DRY = os.environ.get("MAPPORT_BPPROPS_DRY", "0") == "1"
+MAPN = os.environ.get("MAPPORT_MAP") or re.sub(r"_bpp$", "", PKG.rsplit("/", 1)[-1].rsplit(".", 1)[-1])
 USER_SKIP = set(x for x in os.environ.get("MAPPORT_BPPROPS_SKIP", "").split(",") if x)
 open(SF, "w").close()
 def m(s):
@@ -511,6 +512,119 @@ for ai in ck.actors:
         for k, v in own:
             if k not in ("StaticMesh", "OverrideMaterials", "BodyInstance"):
                 put(lc, cls + "/" + ccn, c["Name"], k, v, quiet=True)
+
+# ---- spline-mesh Blueprint actors (ramps ...): the construction script made the segments, the live actor is a plain Actor without them ------
+def _vec(d, dflt=0.0):
+    d = d or {}
+    return unreal.Vector(d.get("X", dflt), d.get("Y", dflt), d.get("Z", dflt))
+
+def _class_default_mesh(cp):
+    """the mesh the class's own construction script picks (the Default__ object's array of meshes, else the first mesh template component)"""
+    leaf = "Game_" + cp.split(".")[0].replace("/Game/", "").replace("/", "_") + ".json"
+    dirs = [d for d in os.environ.get("MAPPORT_BPCLASS_DIRS", "").split(":") if d]
+    dirs.append(os.path.join(os.environ.get("MAPPORT_DATA", ""), "mapsrc-out", MAPN, "bundle", "other"))
+    for d in dirs:
+        fp = os.path.join(d, leaf)
+        if not os.path.exists(fp):
+            continue
+        try:
+            for x in json.load(open(fp, encoding="utf-8")):
+                pr = x.get("Properties") or {}
+                for v in ([pr.get("StaticMesh")] if pr.get("StaticMesh") else []) + list(pr.get("SplineMeshes") or []):
+                    op = (v or {}).get("ObjectPath") or ""
+                    if op.startswith("UnrealTournament/Content/"):
+                        return "/Game/" + op[len("UnrealTournament/Content/"):].rsplit(".", 1)[0]
+        except Exception:
+            pass
+    return None
+
+_SPL_MESH = {}
+def _spline_body_copy(path):
+    """the ramp's mesh with REAL simple collision (convex pieces): a spline mesh is walked on, complex-as-simple is not trusted"""
+    if path in _SPL_MESH:
+        return _SPL_MESH[path]
+    sm = unreal.load_asset(path)
+    out = sm
+    if sm is not None and not has_simple(sm):
+        try:
+            import collfix
+            pkg, asset, _made = collfix.copy_for(path, sm)
+            if asset is not None:
+                ue.static_mesh_lib().set_convex_decomposition_collisions(asset, 8, 16, 100000)
+                asset.get_editor_property("body_setup").set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_SIMPLE_AND_COMPLEX)
+                unreal.EditorAssetLibrary.save_loaded_asset(asset)
+                out = asset if has_simple(asset) else None
+            else:
+                out = None
+        except Exception as ex:
+            m("  spline body copy failed %s: %s" % (path, str(ex)[:80])); out = None
+    _SPL_MESH[path] = out
+    return out
+
+def spline_ramps():
+    n_ok = 0
+    for ai in ck.actors:
+        e = ck.ex[ai]
+        segs = [ci for ci in ck.comps_of(ai) if (ck.ex[ci].get("ClassPath") or "").rsplit(".", 1)[-1] == "SplineMeshComponent"]
+        if not segs:
+            continue
+        cls = ck.cls_name(ai)
+        a = live_of(ai)
+        if a is None:
+            T.skip("no-live-actor", cls, "-", e.get("Name")); continue
+        if a.get_class().get_path_name() != "/Script/Engine.Actor" or list(a.get_components_by_class(unreal.SplineMeshComponent)):
+            continue          # a real class builds its own segments / already has them
+        if DRY:
+            T.ok("would-add"); continue
+        dm = _class_default_mesh(e.get("ClassPath") or "")
+        made = 0
+        for ci in segs:
+            c = ck.ex[ci]; pr = c.get("Properties") or {}
+            sp = pr.get("SplineParams") or {}
+            mp = None
+            sv = pr.get("StaticMesh")
+            if isinstance(sv, dict) and (sv.get("ObjectPath") or "").startswith("UnrealTournament/Content/"):
+                mp = "/Game/" + sv["ObjectPath"][len("UnrealTournament/Content/"):].rsplit(".", 1)[0]
+            mp = mp or dm
+            if not mp or not asset_ok(mp):
+                T.skip("no-live-comp", cls, c["Name"], "(spline mesh asset %s)" % mp); continue
+            sm = _spline_body_copy(mp)
+            if sm is None:
+                T.skip("set-failed", cls, c["Name"], "(spline mesh body)"); continue
+            try:
+                sub = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
+                hs = sub.k2_gather_subobject_data_for_instance(a)
+                p = unreal.AddNewSubobjectParams(parent_handle=hs[0], new_class=unreal.SplineMeshComponent, blueprint_context=None)
+                nh, fail = sub.add_new_subobject(p)
+                lib = unreal.SubobjectDataBlueprintFunctionLibrary
+                comp = lib.get_object(lib.get_data(nh))
+                sub.rename_subobject(nh, unreal.Text(c["Name"]))
+                comp.set_static_mesh(sm)
+                comp.set_editor_property("forward_axis", unreal.SplineMeshAxis.Z)
+                comp.set_start_and_end(_vec(sp.get("StartPos")), _vec(sp.get("StartTangent")), _vec(sp.get("EndPos")), _vec(sp.get("EndTangent")), True)
+                sc0, sc1 = sp.get("StartScale") or {}, sp.get("EndScale") or {}
+                comp.set_start_scale(unreal.Vector2D(sc0.get("X", 1.0), sc0.get("Y", 1.0)), True)
+                comp.set_end_scale(unreal.Vector2D(sc1.get("X", 1.0), sc1.get("Y", 1.0)), True)
+                comp.set_start_roll(float(sp.get("StartRoll", 0.0)), True)
+                comp.set_end_roll(float(sp.get("EndRoll", 0.0)), True)
+                comp.set_collision_profile_name("BlockAll")
+                comp.set_collision_enabled(unreal.CollisionEnabled.QUERY_AND_PHYSICS)
+                for i, om in enumerate(pr.get("OverrideMaterials") or []):
+                    mo = asset_obj(om) if om else None
+                    if mo is not None:
+                        comp.set_material(i, mo)
+                made += 1
+            except Exception as ex:
+                T.skip("set-failed", cls, c["Name"], "(spline segment: %s)" % str(ex)[:60])
+        if made:
+            changed[0] += 1; T.ok("set"); n_ok += 1
+            m("  SET %s: %d spline mesh segment(s) added to the plain actor" % (a.get_actor_label(), made))
+    return n_ok
+
+try:
+    spline_ramps()
+except Exception as ex:
+    m("BPPROPS-WARN spline_ramps failed: %r" % ex)
 
 # ---- lifts carry players: the platform mesh has a body the pawn stands on ---------------------------------------------------
 def has_simple(sm):

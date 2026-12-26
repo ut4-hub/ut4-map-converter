@@ -294,7 +294,9 @@ def find_live(sa):
     return None
 
 LIFT_RE = re.compile(r"Lift(?!ed)|Elevator", re.I)
-lift_bad = []; lifts_n = [0]
+lift_bad = []; ramp_n = [0]; ramp_bad = []
+lifts_n = [0]
+ramp_n = [0]; ramp_bad = []
 def _vec(v):
     return (v.get("X", 0.0), v.get("Y", 0.0), v.get("Z", 0.0)) if isinstance(v, dict) else None
 def lift_check(sa, cls, la):
@@ -405,6 +407,21 @@ for sa in d.get("actors", []):
     comps = {}
     for lc in la.get_components_by_class(unreal.ActorComponent):
         comps[lc.get_name()] = lc
+    nseg = sum(1 for s in (sa.get("sub") or []) if s.get("class", "").rsplit(".", 1)[-1] == "SplineMeshComponent")
+    if nseg:
+        ramp_n[0] += 1
+        segs = [x for x in la.get_components_by_class(unreal.SplineMeshComponent)]
+        nsolid = 0
+        for x in segs:
+            try:
+                sm = x.get_editor_property("static_mesh"); g = sm.get_editor_property("body_setup").get_editor_property("agg_geom")
+                if any(len(g.get_editor_property(kk)) for kk in ("convex_elems", "box_elems", "sphere_elems", "sphyl_elems")) \
+                        and x.get_collision_enabled() != unreal.CollisionEnabled.NO_COLLISION:
+                    nsolid += 1
+            except Exception:
+                pass
+        if nsolid < nseg:
+            ramp_bad.append("%s %s: %d spline mesh segment(s) in the source, %d in the level with a mesh and real simple collision" % (cls, sa.get("name"), nseg, nsolid))
     for s in sa.get("sub") or []:
         k = s.get("class", "").rsplit(".", 1)[-1]
         if k == "MaterialInstanceDynamic":
@@ -437,6 +454,9 @@ for (cls, comp, prop), n in by_prop.most_common(40):
     m("BPPROP-TOP %s %s %s x%d" % (cls, comp, prop, n))
 for b in lift_bad:
     m("LIFT-BAD " + b)
+for b in ramp_bad:
+    m("RAMP-BAD " + b)
+m("RAMP-CHECK %s ramps=%d bad=%d" % ("FAIL" if ramp_bad else "OK", ramp_n[0], len(ramp_bad)))
 m("LIFT-CHECK %s lifts=%d bad=%d" % ("FAIL" if lift_bad else "OK", lifts_n[0], len(lift_bad)))
 m("BP-PROPS-CHECK %s lost=%d" % ("FAIL" if cnt["LOST"] else "OK", cnt["LOST"]))
 m("done")
