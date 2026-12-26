@@ -9,6 +9,12 @@ The real ids, ssh targets and paths are in `tools/batch59/local/hosts.local.env`
 hosts, users, addresses or home directories in git: `tools/batch59/regress/private_scan.py` refuses them (level A and the pre-push hook). The full
 original of this file is kept outside the repository by the coordinator.
 
+## First rule for everybody, people and agents
+
+No pkill, no killall, no kill by name or pattern, on no machine. Only `kill <PID>` of a process you started yourself, after looking at its
+command line with `ps`; a container of your own by its exact name. On 2026-12-26 a stray pattern kill ended about 20 processes of the
+owner on his own machine. The tests refuse such calls in our scripts (`no_kill_by_pattern`).
+
 ## Running now: do not disturb
 
 | Where | What | Process |
@@ -52,8 +58,8 @@ tree, content tree, 24 GB container cap, shared DDC, and the Linux base-pak list
       $PWD/work-mapport/batch59/list.txt $PWD/mapsrc-out >> work-mapport/batch59/worker$w.out 2>&1 < /dev/null &); sleep 20; done
 
 **Stop:** `touch /mnt/nvme/ut4/mapport/BATCH_STOP` (each worker finishes its current map, 30-60 min).
-`restart_workers.sh` there does stop-wait-start in one go. When matching processes with `pgrep`/`pkill -f`
-over ssh, use a bracket (`batch59_worke[r]`): a plain pattern matches your own ssh command and kills it.
+`restart_workers.sh` there does stop-wait-start in one go. Never stop a process by name or pattern
+(see the rule at the top); `pgrep` is for looking only, with a bracket (`batch59_worke[r]`), or it finds your own ssh command.
 
 **Requeue a map:** `rm -rf $B/claims/<Map>` and `echo <Map> >> $B/list.txt`. Workers read the list top to
 bottom once; a line appended before they reach the end is picked up. A restarted worker starts from the top
@@ -4040,3 +4046,10 @@ Tools: `sky_batch_check.py` (many levels, one editor, read-only; `discover` mode
 - **Wrong sampler type** (FR-Ozone `21_-_Default`, stock `M_TubaWater` on Grim, DormantCoast, CanyonWIP4, ChocolateFactory, Kingscoast01): 4.15 let it through, 5.x refuses the material and the client draws the default one. `ue_compat.fix_sampler_types` sets the type from the texture on every copy the converter makes; a stock material with a wrong node gets a map-local copy. Guard after the cook: `cook_material_check.py` (FAIL = our own material in the level, INFO = stock, 5.9.1 list). Proven on Grim's two materials (cooked shader map present); a whole-map cook with it and a picture are still owed. The message for the stock material stays in the log, because the stock mesh still references it.
 - **"+" in a map name** (FR-Heist+): the container name of the client start took the map name as it is, docker refused it (rc=125) and the run had no samples. The name is made safe in `ut4view.sh` and `batch59_score_check.sh`; case `container_name_plus`.
 - **A lent host with an old, incomplete script set**: FR-Chill_V2 failed at the gate after 30 minutes for a missing `qa_rules.py`. The push job must compare the build host's installed commit and its local imports before the claim (in work).
+
+### 02:45Z - 03:00Z: volume bodies, landscape slots, looks
+
+- **A volume body that grows** (FR-SteakIsland BlockingVolume_6): two hulls of one volume, a dome and a sliver on its surface, written as one brush gave overlapping polygons and a body over the whole island; bots stood inside it. A hull within 32 uu of a larger hull of the same volume is not written any more, except a walkable ledge more than 8 uu above it. Guard: `VOLUME-EXTENT-CHECK`. 84 maps have such a pair (candidates, not faults); the sweep over the built levels is running. A bot match of SteakIsland with the fix is owed.
+- **Landscape meshes have no material slot** (all 23 maps with a landscape): `set_material()` does nothing on a mesh without a slot. The fix sets the slots; proof, guard and a repair without a bake are in work.
+- **Look queue:** the check loop takes maps without a public version first.
+- **Lent host:** the lane compares its installed commit with the queue host's before every claim (`fp_sync.sh`). A mixed set (new `rebake.sh`, old `mapport_env.sh`) cost FR-Double_Loh_Heaven a build.
