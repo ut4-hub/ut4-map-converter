@@ -98,6 +98,8 @@ export MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP"
 export MAPPORT_JSON="$W/$MAP-actors.json"
 UMAP_SRC="$PROJ_CONTENT/RecoveredMaps/$MAP.umap"
 mkdir -p "$OUT"
+# every folder this build writes to takes a file (one-second container); else no build: WRONG-HOST, the queue gives the map to another host without using a try
+wp=$(mapport_write_probe) || { echo "$wp"; echo "FATAL: WRONG-HOST a folder this build writes to is not writable here: ${wp#WRITE-PROBE FAIL}"; exit 29; }
 # which leg versions this build runs with, and an alert when they are not the repository's (tools/batch59/leg_drift.py)
 [ -f "$SC/leg_drift.py" ] && { python3 "$SC/leg_drift.py" --work "$W" --legs "$SC" --clone "${MAPPORT_CLONE_RUN:-$MAPPORT_DATA/ut4-map-converter}" --map "$MAP" 2>&1 | tail -1 || true; }
 

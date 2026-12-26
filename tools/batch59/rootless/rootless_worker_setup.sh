@@ -79,7 +79,7 @@ for x in "Int UnrealTournament/Intermediate" "Bin Engine/Binaries/Linux" "Prog E
   if [ ! -f "$S/$1/.rootless-copied" ]; then
     cpvol "$RL_PREFIX-copy-$(echo "$1" | tr A-Z a-z)" "$RL_VOL_UE" "$2" "$S/$1"
     # files the source tree lacks or that its workers keep in an overlay upper dir (Lightmass: embree/tbb/AgentInterface, UdpMessaging module)
-    [ -d "$IN/uppers/$1" ] && cp -a "$IN/uppers/$1/." "$S/$1/"
+    [ -d "$IN/uppers/$1" ] && cp -a "$IN/uppers/$1/." "$S/$1/" && chmod -R u+w "$S/$1"
     date -u +%FT%TZ > "$S/$1/.rootless-copied"; say "$S/$1: $(du -sh "$S/$1" | cut -f1)"
   fi
 done
