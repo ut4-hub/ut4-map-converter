@@ -77,6 +77,9 @@ case "$MAP" in *+*) echo "/Game/RecoveredMaps/$MAP" > "$S/${MAP}_cookmap.lst"; C
   "-ini:Engine:[CookSettings]:CookProcessCount=1" "-DDC=$DDC_GRAPH" -SharedDataCachePath="$DDC_USE" \
   > "$S/${MAP}_cook_mac.log" 2>&1
 rc=$?
+# buckets the cook made new are real folders in the job folder: keep them in the local cache (all but the two private ones), or every cook starts cold
+if [ -n "$DDC_PRIV" ]; then for e in "$DDC_PRIV"/Buckets/*; do b=$(basename "$e"); case "$b" in LegacyChaosGeometryData|LegacyNavCollision) continue;; esac
+  [ -d "$e" ] && [ ! -L "$e" ] && [ ! -e "$DDC/Buckets/$b" ] && mv "$e" "$DDC/Buckets/$b"; done; fi
 [ -z "$DDC_PRIV" ] || rm -rf "$DDC_PRIV"      # links and the two job folders only; the share itself is not touched
 CU="$COOK/UnrealTournament/Content/RecoveredMaps/$MAP.umap"
 if [ -s "$CU" ] && grep -q "Cook by the book total time" "$S/${MAP}_cook_mac.log"; then
