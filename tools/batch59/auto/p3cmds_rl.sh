@@ -16,6 +16,8 @@ GEN="${P3SPEC:-$_HD/p3spec.py}"; gen() { [ -f "$GEN" ] || { echo "no generator $
 [ -e "$B/GUARD_TRIPPED" ] && { echo "later: the health guard of this host has tripped"; exit 79; }
 cur=$(n3 "sha256sum $D/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak 2>/dev/null | cut -d' ' -f1")
 [ "$cur" = "$SHA" ] || { echo "skipped: recovered/$M/paks is not the pak that passed (${cur:0:12} vs ${SHA:0:12})"; exit 78; }
+# looks and drops in one client start (batch59_check.sh, CHECK_DROPS=1): when the check run already put this pak's complete drop result into dropq.log there is nothing to run
+if [ "$K" = drop ]; then pm5=$(n3 "md5sum $D/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak 2>/dev/null | cut -c1-12"); [ -z "$pm5" ] || ! n3 "grep -q ' $M .* pak=$pm5' $D/verify59-n3/floor3/dropq.log" || { echo "done: the check run already made the drop result for this pak (looks and drops in one client start)"; exit 0; }; fi
 R="rl-$(echo "$M" | cut -d- -f2- | tr -cd 'A-Za-z0-9' | cut -c1-14)-$(date -u +%H%M)"
 case "$K" in
   drop) l=$(n3 "grep -m1 '^$M|' $D/verify59-n3/floor3/dropq.list")

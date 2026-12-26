@@ -18,11 +18,7 @@ C="${P3R_CLIENT:?P3R_CLIENT (client dir)}"; O="${P3R_OUT:?P3R_OUT (work dir)}"; 
 samp() { echo -n ",$1:BugIt,$(($1+1)):getall UTCharacter Health,$(($1+2)):getall UTCharacterMovement MovementMode,$(($1+3)):getall CapsuleComponent PhysicsVolume,$(($1+4)):getall UTCharacter LastGameVolume"; }
 case "$K" in
   drop)
-    X="1690:ke * SetWeaponHand HAND_Hidden$(samp 1700)"; f=1730
-    X="$X,1794:getall UTWorldSettings KillZ,1796:getall BrushComponent BrushBodySetup"
-    f=1800; PTS=("warm:$1" "low1:$1" "low2:$2" "low3:$3")
-    for p in "${PTS[@]}"; do X="$X,$f:BugItGo ${p#*:} 0 0 0"; for k in 4 30 70 120 170; do X="$X$(samp $((f+k)))"; done
-      [ "${CROUCH:-1}" = 1 ] && X="$X,$((f+90)):ke * Crouch False,$((f+185)):ke * UnCrouch False"; f=$((f+200)); done;;
+    { read -r X; read -r F; } < <(BASE=1690 bash "$(tool droptail.sh)" cmds "$1" "$2" "$3"); f=$((1690 + F - 200)); PTS=("$1" "$2" "$3");;
   walk)
     { read -r f; read -r X; } < <(python3 -I "$(tool p3_mkwalk.py)" "$1")
     [ "${#X}" -lt 14000 ] || { echo "command list too long: ${#X}"; exit 2; };;
@@ -34,9 +30,7 @@ UT4VIEW_DOCKER_ARGS="--memory ${P3R_MEM:-8g} --memory-swap ${P3R_MEM:-8g} --cpu-
 echo "$(date -u +%FT%TZ) end $R $(grep -E 'client rc=|PASS|FAIL|WARN' "view_$R.log" | tr '\n' ' ' | cut -c1-200)"
 L="view/$R/$M/stdout.log"
 if [ "$K" = drop ]; then
-  python3 -I "$(tool gvdigest.py)" "$L" "${PTS[@]}" > "digest_$R.txt"
-  { echo "== $(date -u +%FT%TZ) $M $R pak=$(md5sum < "$PAK" | cut -c1-12)"; grep -a "KillZ = " "$L" | tail -1 | grep -o "KillZ = .*"; python3 -I "$(tool volume_client.py)" "$L"
-    grep -E "^--| f[0-9]*(20|30) " "digest_$R.txt" | grep -v BugIt | cut -c1-80; } > "drop_$R.res"; cat "drop_$R.res"
+  DIGEST_OUT="digest_$R.txt" bash "$(tool droptail.sh)" res "$L" "$M" "$R" "$PAK" "${PTS[@]}" > "drop_$R.res"; cat "drop_$R.res"
 else
   python3 -I "$(tool gvdigest.py)" "$L" > "digest_$R.txt"
   { echo "== $(date -u +%FT%TZ) $M $R pak=$(md5sum < "$PAK" | cut -c1-12)"; python3 -I "$(tool walk_judge.py)" "$1" "digest_$R.txt"

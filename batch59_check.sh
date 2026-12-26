@@ -155,6 +155,22 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
     rm -f "$PAKF" viewpoints.json; cd "$OUT"; continue
   fi
   P=""; for e in jpg png; do [ -n "$PREV" ] && [ -f "$PREV/$M.$e" ] && P="$PREV/$M.$e"; done
+  # LOOKS AND DROPS IN ONE CLIENT START (CHECK_DROPS=1, off by default): the map's phase 3 drop probe (the dropq.list points, or the ones p3spec.py makes) rides in the same ut4view run, AFTER the last
+  # picture (the views, their frames and the shots are unchanged; ut4view.sh undoes the look run's god mode / gravity / hidden meshes first).  Its result is appended to the build host's
+  # dropq.log exactly as the drop probe writes it (header "== utc Map run pak=<md5 12>", KillZ, VOLUME-CLIENT, samples), so the phase 3 drop job finds it and does not start a second client.
+  # Not done when this pak already has a complete drop result.  A client that crashes during the probe gets ONE more run without it (the pictures are the check).  Nothing here changes a verdict.
+  TAILON=0; unset UT4VIEW_TAIL_CMDS UT4VIEW_TAIL_FRAMES; DROPQ="$BD/verify59-n3/floor3"
+  if [ "${CHECK_DROPS:-0}" = 1 ] && [ -f "$HERE/droptail.sh" ]; then
+    pm5=$(md5sum < "$PAKF" | cut -c1-12)
+    if [ "$(bh "grep -c \" $M .* pak=$pm5\" $DROPQ/dropq.log 2>/dev/null; true" | tail -1)" = 0 ]; then
+      DL=$(bh "grep -m1 '^$M|' $DROPQ/dropq.list 2>/dev/null")
+      if [ -z "$DL" ] && [ -f "$HERE/p3spec.py" ]; then bhin "P3S_BASE=$BD python3 - drop $M --write" < "$HERE/p3spec.py" > /dev/null 2>&1; DL=$(bh "grep -m1 '^$M|' $DROPQ/dropq.list 2>/dev/null"); fi
+      if [ -n "$DL" ]; then
+        IFS='|' read -r _ _ DPA DPB DPC <<<"$DL"; { read -r TX; read -r TF; } < <(LOOKS_BEFORE=1 bash "$HERE/droptail.sh" cmds "$DPA" "$DPB" "$DPC")
+        [ -n "${TF:-}" ] && [ "${#TX}" -lt 12000 ] && { TAILON=1; export UT4VIEW_TAIL_CMDS="$TX" UT4VIEW_TAIL_FRAMES="$TF"; }
+      fi
+    fi
+  fi
   # the client sometimes dies at startup, before any map code (SIGSEGV in FSlateTextureAtlas): one retry when the map never loaded
   for _try in 1 2; do
     [ $_try = 2 ] && export UT4VIEW_WARM=1100 || unset UT4VIEW_WARM      # second try waits longer before the first teleport
@@ -162,6 +178,10 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
     # also retried: shots taken while the view was still on the map's intro camera (the teleport did not take yet)
     grep -q "map loaded=True" view.log && ! grep -q "camera ended" "view/v1/$M/index.json" 2>/dev/null && break; cp view.log view.try$_try.log; cp "view/v1/$M/stdout.log" stdout.try$_try.log 2>/dev/null
   done
+  if [ "$TAILON" = 1 ] && grep -q "crashed=True" view.log; then
+    cp view.log view.tailcrash.log; cp "view/v1/$M/stdout.log" stdout.tailcrash.log 2>/dev/null; TAILON=0; unset UT4VIEW_TAIL_CMDS UT4VIEW_TAIL_FRAMES
+    UT4VIEW_EXTRA_CMDS="705:DumpUnbuiltLightInteractions,712:getall BrushComponent BrushBodySetup" UT4VIEW_MAPURL="/Game/RecoveredMaps/$M" bash "$HERE/ut4view.sh" -P "$PWD/$PAKF" ${P:+-p "$P"} -o "$PWD/view" -r v1 "$C" "$M" "$PWD/viewpoints.json" > view.log 2>&1
+  fi
   L="view/v1/$M/stdout.log"; V=$(grep -oE ": (PASS|WARN|FAIL) " view.log | tail -1 | tr -d ': ')
   loaded=$(grep -c "map loaded=True" view.log); miss=$(grep -a "a dependent package" "$L" 2>/dev/null | grep -a -c -v -E "$KNOWN_GAPS"); gap=$(grep -a "a dependent package" "$L" 2>/dev/null | grep -a -c -E "$KNOWN_GAPS"); unb=$(grep -a "Primitives with unbuilt" "$L" 2>/dev/null | grep -o "[0-9]*$" | tail -1)
   # NOT JUDGED (batch59_notjudged.sh): the client was killed by the container's memory cap (ut4view.sh "oom=true"), or it
@@ -348,6 +368,11 @@ sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.star
   else st=failed; flag="--fail 'client check: $note'"; fi
   bh "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc '$RMAPSRC' --origin $RORIGIN --host $BH $flag >/dev/null && { rm -f $NJF; ${sq:-} $(qdrop); }; $(qrel)"
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unbraw" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" "$CH" "${bvline:--}" "$LABEL" "$(score_row "$scline")" "$scshort" >> "$RES"
+  if [ "$TAILON" = 1 ] && [ "$loaded" = 1 ]; then
+    if bash "$HERE/droptail.sh" res "$L" "$M" "v1-$LABEL" "$PAKF" "$DPA" "$DPB" "$DPC" > drop_v1.res 2>> drop_v1.err; then
+      sed -i "1s/\$/ host=$LABEL looks-and-drops/" drop_v1.res; bhin "cat >> $DROPQ/dropq.log" < drop_v1.res; echo "$(date -u +%FT%TZ) $M drop result from the check run appended to dropq.log: $(sed -n 3p drop_v1.res | cut -c1-60)" >> "$OUT/drops.log"
+    else echo "$(date -u +%FT%TZ) $M drop part of the check run incomplete: $(tail -1 drop_v1.res | cut -c1-100): the phase 3 drop job will run it" >> "$OUT/drops.log"; fi
+  fi
   rm -f "$PAKF"; rm -rf view/v1/$M/paks view/v1/$M/saved view/v1/$M/esaved view/v1/$M/home 2>/dev/null
   cd "$OUT"
 done

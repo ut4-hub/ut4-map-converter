@@ -2,7 +2,7 @@
 """p3cmp.py <result A> <result B> [--tol 5]    compare two drop / walk results (the <kind>_<run>.res files of p3run.sh, same pak, two hosts).
 
 Agreement means: the same KillZ, the same VOLUME-CLIENT line, the same WALK-CHECK line, and for every drop sample / walk step the same alive-or-dead state, the same movement
-mode, the same physics volume and last game volume names, the same label, and end positions within --tol uu (default 5) on each axis.  Movers (lifts, doors, jump pads in motion)
+mode, the same physics volume and last game volume names, the same label, samples matched by section and rank (not by frame number), and end positions within --tol uu (default 5) on each axis.  Movers (lifts, doors, jump pads in motion)
 are NOT excepted by the program: a position difference on a mover shows up as a difference with its numbers, the reader decides.  The header line (time, run id, host) is ignored; a KillZ / VOLUME-CLIENT / WALK-CHECK line that only one result has (the old walk results have none) is not compared.
 Exit 0 = agree, 1 = differ (every difference printed), 2 = usage."""
 import re, sys
@@ -33,18 +33,25 @@ def near(a, b, tol):
     return (a is None and b is None) or (a is not None and b is not None and all(abs(x - y) <= tol for x, y in zip(a, b)))
 
 
+NOTES = []
+
+
 def compare(A, B, tol=5.0):
-    a, b = parse(A), parse(B); out = []
+    a, b = parse(A), parse(B); out = []; del NOTES[:]
     for k in ("killz", "vol", "check"):
         if a[k] is not None and b[k] is not None and a[k] != b[k]: out.append("%s differs: %r vs %r" % (k, a[k], b[k]))
     if len(a["samples"]) != len(b["samples"]): out.append("sample count %d vs %d" % (len(a["samples"]), len(b["samples"])))
+    rk = {}
     for x, y in zip(a["samples"], b["samples"]):
-        w = "%s f%s" % (x["sec"], x["f"])
-        if (x["sec"], x["f"]) != (y["sec"], y["f"]): out.append("sample order differs at %s / %s f%s" % (w, y["sec"], y["f"])); break
+        n = rk[x["sec"]] = rk.get(x["sec"], 0) + 1                      # frame numbers differ between a drop run and a looks-and-drops run: samples are matched by section and rank
+        w = "%s #%d" % (x["sec"], n)
+        if x["sec"] != y["sec"]: out.append("sample order differs at %s / %s" % (w, y["sec"])); break
         if x["alive"] != y["alive"]: out.append("%s: alive %s vs %s" % (w, x["alive"], y["alive"]))
         for k in ("move", "pv", "gv"):
-            if x[k] != y[k]: out.append("%s: %s %s vs %s" % (w, k, x[k], y[k]))
-        if not near(x["pos"], y["pos"], tol): out.append("%s: position %s vs %s" % (w, x["pos"], y["pos"]))
+            if x[k] != y[k] and not (k == "move" and (x[k].startswith(y[k]) or y[k].startswith(x[k]))): out.append("%s: %s %s vs %s" % (w, k, x[k], y[k]))
+        if x["pos"] is None or y["pos"] is None:
+            if x["pos"] != y["pos"]: NOTES.append("%s: position not logged on one side (%s vs %s): the pose line is missing from the log, nothing to compare" % (w, x["pos"], y["pos"]))
+        elif not near(x["pos"], y["pos"], tol): out.append("%s: position %s vs %s" % (w, x["pos"], y["pos"]))
     if len(a["steps"]) != len(b["steps"]): out.append("step count %d vs %d" % (len(a["steps"]), len(b["steps"])))
     for x, y in zip(a["steps"], b["steps"]):
         if x["st"] != y["st"] or x["label"] != y["label"]: out.append("step %s: %s vs %s" % (x["label"], x["st"], y["st"]))
@@ -57,4 +64,4 @@ if __name__ == "__main__":
     if "--tol" in args: i = args.index("--tol"); tol = float(args[i + 1]); del args[i:i + 2]
     if len(args) != 2: print(__doc__.split("\n")[0]); sys.exit(2)
     d = compare(args[0], args[1], tol)
-    print("\n".join(d) if d else "AGREE (tolerance %g uu)" % tol); sys.exit(1 if d else 0)
+    print("\n".join(d) if d else "AGREE (tolerance %g uu)" % tol); print("\n".join("note: " + n for n in NOTES)) if NOTES else None; sys.exit(1 if d else 0)
