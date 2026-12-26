@@ -1,6 +1,7 @@
 """cases_a.py - level A regression cases that need fixtures cut from real dumps (pure Python, no Unreal, no host).
 Each case is a function that raises AssertionError on failure; run_regress.py runs them (CASES) next to the existing test scripts.
 Fixtures: fixtures/ (cut read-only from the hosts' dumps, 2026-12-25).  Add a case here for every fault class a map taught us."""
+import hashlib
 import gzip, json, os, re, subprocess, sys, tempfile, shutil
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, ROOT)
@@ -478,6 +479,24 @@ def repair_after_a_failed_repair():
     assert run("t RECONVERT OK M rc=0\nt RECONVERT FAILED M convert_rc=23 x\nt RECONVERT FAILED M convert_rc=25 x\n") == "handed"
     assert run("t RECONVERT FAILED M convert_rc=23 x\nt RECONVERT OK M rc=0\n") == "other"        # somebody saved the level since: still refused
     assert run("") == "other"
+def failed_repair_puts_the_level_back():
+    """8-Ball 2026-12-26: a repair step saved the level, a later step failed; the changed umap and BuiltData stayed in Content"""
+    import subprocess, tempfile
+    d = tempfile.mkdtemp(); s = read("tools/batch59/reconvert_map.sh")
+    f = s[s.index("restore_after_failed_repair() {"):s.index('if [ "${RECONVERT_MODE:-full}" = repair ]; then repair')]
+    os.makedirs(d + "/bk"); os.makedirs(d + "/c/RecoveredMaps"); os.makedirs(d + "/b")
+    def run(rc, saved=True):
+        for n in ("M.umap", "M_BuiltData.uasset"):
+            open(d + "/bk/" + n, "w").write("published"); open(d + "/c/RecoveredMaps/" + n, "w").write("saved by the sky step" if saved else "published")
+        o = subprocess.run(["bash", "-c", "M=M B=%s/b BK=%s/bk MAPPORT_CONTENT=%s/c\n%s\nrestore_after_failed_repair %s" % (d, d, d, f, rc)], capture_output=True, text=True).stdout
+        return [open(d + "/c/RecoveredMaps/" + n).read() for n in ("M.umap", "M_BuiltData.uasset")], o
+    got, out = run(29); assert got == ["published"] * 2 and "put back" in out and out.count("\n") == 1, (got, out)
+    got, out = run(29, saved=False); assert got == ["published"] * 2 and out == "", out     # nothing changed: no line
+    for rc in (0, 21, 25):
+        got, out = run(rc); assert got == ["saved by the sky step"] * 2 and out == "", (rc, got)   # worked / refused before touching anything
+    os.system("rm -rf " + d)
+    t = read("tools/batch59/reconvert_map.sh"); i = t.index("restore_after_failed_repair() {"); j = t.index("if [ \"${RECONVERT_MODE:-full}\" = repair ]; then repair")
+    assert "cp -p" not in t[i:j] and "cp -p" not in t[t.index("level put back from the hand-off") - 700:t.index("level put back from the hand-off")], "cp -p fails with 'Operation not supported' when the source dir has ACLs (the hand-off dir; 8-Ball 2026-12-26)"
 def _fake_unreal(disk):
     """ue_compat with a tiny in-memory asset store: {package: [class, tag]}"""
     import types
@@ -629,7 +648,7 @@ def p3spec_walk_scrapyard():
         lab = [s["l"] for s in spec[1:]]
         assert {"n44", "n134", "n110", "n48"} <= set(lab) and any(l.startswith("plug BlockingVolume_") for l in lab), lab
         assert all(s["t"] in ("drop", "walk") for s in spec[1:]) and all(len(s["p"]) == 3 for s in spec)
-        assert p3spec.cmd_len(spec) == 4025 <= p3spec.CMD_LIMIT, "same length as volrisk/mk.py makes of it on the host: %d" % p3spec.cmd_len(spec)
+        assert p3spec.cmd_len(spec) == 4025 + 42 <= p3spec.CMD_LIMIT, "same length as tools/batch59/check/p3_mkwalk.py makes of it (the host mk.py 4025 + the second volume list 42): %d" % p3spec.cmd_len(spec)
         assert json.loads(json.dumps(spec)) == spec
         for s in spec[1:]: assert s["p"][2] > -1000, s          # nothing at or under the kill height
     finally: shutil.rmtree(T)
@@ -874,7 +893,7 @@ def looks_and_drops_one_start():
         assert c.returncode == 3 and "INCOMPLETE" in c.stdout.strip().split("\n")[-1], "a client that ended early: no result"
     finally: shutil.rmtree(d)
     ck = read("batch59_check.sh")
-    assert "CHECK_DROPS" in ck and "droptail.sh" in ck and "crashed=True" in ck and ">> $DROPQ/dropq.log" in ck.replace('cat >> ', '>> ') and ck.count('bash "$HERE/ut4view.sh"') == 2, "check loop wiring: off by default, probe result into dropq.log, one run without the probe after a crash"
+    assert "CHECK_DROPS" in ck and "droptail.sh" in ck and "crashed=True" in ck and ">> $DROPQ/dropq.log" in ck.replace('cat >> ', '>> ') and ck.count('bash "$HERE/ut4view.sh"') == 2 and ">> \"$OUT/starts.log\"" in ck, "check loop wiring: off by default, probe result into dropq.log, one run without the probe after a crash"
     for n in ("p3cmds.sh", "p3cmds_rl.sh"): assert "already made the drop result" in read("tools/batch59/auto/" + n), n
 
 def sky_material_fallbacks():
@@ -931,6 +950,14 @@ def cube_dds_faces():
                 assert struct.unpack("<I", d[84:88])[0] == 113, "legacy A16B16G16R16F"
             assert d[off:] == raw, "face data unchanged"
             for i in range(6): assert d[off + i * 128] == i + 1, "face %d in place" % i
+        # the Nova skies: PF_DXT1 2048x2048x6 = 6 x 2097152 bytes of blocks
+        meta = {"name": "t", "format": "PF_DXT1", "sizeX": 2048, "faceSizeY": 2048, "slices": 6, "rawBytes": 6 * 2097152}
+        raw = b"".join(bytes([i + 1]) * 2097152 for i in range(6)); open(T + "/t.raw", "wb").write(raw)
+        for variant in ("dx10", "legacy"):
+            cube_dds.write_dds(T + "/t.raw", meta, T + "/t.dds", variant)
+            d = open(T + "/t.dds", "rb").read(); off = 128 + (20 if variant == "dx10" else 0)
+            assert d[off:] == raw and (variant == "dx10" or d[84:88] == b"DXT1"), variant
+            assert struct.unpack("<I", d[20:24])[0] == 2097152 and struct.unpack("<I", d[8:12])[0] & 0x80000, "linear size of a face"
     finally: shutil.rmtree(T)
 
 def cube_master_kind():
@@ -968,6 +995,54 @@ def sampler_types():
     r = subprocess.run([sys.executable, os.path.join(ROOT, "test_sampler_types.py")], capture_output=True, text=True)
     return r.returncode == 0, (r.stdout + r.stderr).strip()[-200:]
 
+
+def volume_client_lost_rows():
+    """a row of the client's volume list lost to another thread's log line must never turn into OK: one list with a cut row that kept its name is read, a row lost from a single list or from every list is UNKNOWN,
+    a lost row is filled from the second list, lists that differ and a body setup that is None in one list only are UNKNOWN, a dead volume stays FAIL"""
+    import gzip, importlib.util
+    sp = importlib.util.spec_from_file_location("vc", os.path.join(ROOT, "volume_client.py")); vc = importlib.util.module_from_spec(sp); sp.loader.exec_module(vc)
+    rows = gzip.open(os.path.join(ROOT, "tools/batch59/regress/fixtures/volume_list_cut.txt.gz"), "rt").read().split("\n"); rows = [r for r in rows if "BrushBodySetup" in r]
+    d = tempfile.mkdtemp()
+    def run(text):
+        open(d + "/l", "w").write(text); import io, contextlib
+        b = io.StringIO()
+        with contextlib.redirect_stdout(b): vc.main(d + "/l")
+        return b.getvalue().strip()
+    try:
+        one = "\n".join(rows) + "\n"; assert any(not re.match(r"^\[.*\]\d+\) BrushComponent", r) for r in rows), "the fixture has a cut row"
+        a = run(one); assert a.startswith("VOLUME-CLIENT OK volumes=45 dead=0"), a                                   # the cut row kept its actor name: counted
+        gone = [r for r in rows if "UTGameVolume4_0" not in r]; assert len(gone) == len(rows) - 1
+        assert run("\n".join(gone) + "\n").startswith("VOLUME-CLIENT UNKNOWN"), "a row lost from a single list"
+        both = "\n".join(gone) + "\n" + "\n".join(r.replace("[711]", "[900]") for r in gone) + "\n"
+        assert run(both).startswith("VOLUME-CLIENT UNKNOWN"), "a row lost from every list"
+        assert run("\n".join(gone) + "\n" + one).startswith("VOLUME-CLIENT OK volumes=45"), "a row lost from one of two lists is filled from the other"
+        diff = [r.replace("UTGameVolume4_0", "UTGameVolume99_0") for r in rows]
+        assert run(one + "\n".join(diff) + "\n").startswith("VOLUME-CLIENT UNKNOWN"), "lists that differ"
+        nb = [r.replace("BrushBodySetup = /Script", "BrushBodySetup = None #", 1) if "UTGameVolume4_0" in r else r for r in rows]
+        assert run(one + "\n".join(nb) + "\n").startswith("VOLUME-CLIENT UNKNOWN"), "a body setup in one list and none in the other"
+        dead = [re.sub(r"BrushBodySetup = \S+$", "BrushBodySetup = None", r) if "UTGameVolume4_0" in r else r for r in rows]
+        assert run("\n".join(dead) + "\n").startswith("VOLUME-CLIENT FAIL volumes=45 dead=1"), run("\n".join(dead) + "\n")
+    finally: shutil.rmtree(d)
+    assert read("tools/batch59/check/droptail.sh").count("getall BrushComponent BrushBodySetup") >= 2, "the drop probe reads the list twice"
+
+def p3cmp_death_and_missing_pose():
+    """after a death the random respawn is left out (said in the output), the death itself is compared; a DIED step's last-alive position is left out; a sample without a pose line is a difference (repeat the run)"""
+    sys.path.insert(0, os.path.join(ROOT, "tools", "batch59", "check")); import p3cmp
+    d = tempfile.mkdtemp()
+    try:
+        w = lambda n, t: (open(d + "/" + n, "w").write(t), d + "/" + n)[1]
+        row = lambda f, pos, h: "   f%d  pose=(%s) health=C_1=%s move=MOVE_Walking capsulePhysVol=P_1 lastGameVol=G_1\n" % (f, pos, h)
+        a = w("a", "== h\nKillZ = -1\n-- low2\n" + row(10, "1 2 3", -875) + row(20, "50 60 70", 100))
+        b = w("b", "== h\nKillZ = -1\n-- low2\n" + row(10, "1 2 3", -875) + row(20, "900 60 70", 100))
+        assert p3cmp.compare(a, b) == [] and any("after its death" in n for n in p3cmp.NOTES), "the respawn position is not compared, and it says so"
+        c = w("c", "== h\nKillZ = -1\n-- low2\n" + row(10, "1 2 3", 100) + row(20, "50 60 70", 100))
+        assert p3cmp.compare(a, c), "the death is compared"
+        e = w("e", "== h\nKillZ = -1\n-- low2\n" + row(10, "?", 100) + row(20, "50 60 70", 100)); assert any("REPEAT" in v for v in p3cmp.compare(c, e)), "no pose line: repeat"
+        sa = w("sa", "== h\nDIED  warm      from [1, 2, 3] last alive at 1 1 1\nalive drop x from [1, 2, 3] last alive at 5 5 5\n")
+        sb = w("sb", "== h\nDIED  warm      from [1, 2, 3] last alive at 99 1 1\nalive drop x from [1, 2, 3] last alive at 5 5 5\n")
+        assert p3cmp.compare(sa, sb) == [] and any("DIED step" in n for n in p3cmp.NOTES)
+    finally: shutil.rmtree(d)
+    t = read("tools/batch59/check/droptail.sh"); assert "pose=(?)" in t and "REPEAT" not in t.split("res)")[0] and "repeat the run" in t
 
 def push_jobs_answer_the_lane():
     """2026-12-26: lane.sh asks every push job for --heat and --sync before a claim; a push job that does not know them keeps its lanes waiting for ever"""
@@ -1141,9 +1216,151 @@ def light_sum_bake_start():
     assert "light_sum.verdict(" in read("rebake_prep.py") and "LIGHT-SUM" in read("rebake.sh")
 
 
-CASES = [("volume_priority_brokenstreet", volume_priority_brokenstreet), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def no_zen_wait():
+    """nearly every editor start waited 30 s for a cache server that lives in another container (mapport_env.sh, 5.9 cache graph)"""
+    d = tempfile.mkdtemp(); os.makedirs(d + "/ddc"); open(d + "/ddc/.ut4-ddc", "w").close(); os.makedirs(d + "/w")
+    for extra, want in (({}, "-DDC=(ProjectPak,EnginePak,Shared) "), ({"MAPPORT_DDC_LOCAL": d + "/loc"}, "-DDC=(ProjectPak,EnginePak,Local,Shared) ")):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("MAPPORT_")}
+        env.update(MAPPORT_DATA=d, MAPPORT_WORK=d + "/w", MAPPORT_DDC=d + "/ddc", MAPPORT_UE_VERSION="5.9", PATH=d + "/bin:" + env["PATH"], **extra)
+        os.makedirs(d + "/bin", exist_ok=True); open(d + "/bin/timeout", "w").write('#!/bin/bash\nshift; exec "$@"\n'); os.chmod(d + "/bin/timeout", 0o755)
+        o = subprocess.run(["bash", "-c", '. "%s/mapport_env.sh" >/dev/null 2>&1; echo "$MAPPORT_DDC_ARGS "; echo "$MAPPORT_EDITOR_ARGS"' % ROOT], env=env, capture_output=True, text=True).stdout
+        assert want in o and "Zen" not in o, o
+        env["MAPPORT_EDITOR_ARGS"] = "-EnablePlugins=X -DDC=(ProjectPak,EnginePak,ZenLocal,ZenShared,Shared,Cloud) -SharedDataCachePath=%s/ddc -LocalDataCachePath=/x -keep" % d
+        o = subprocess.run(["bash", "-c", '. "%s/mapport_env.sh" >/dev/null 2>&1; . "%s/mapport_env.sh" >/dev/null 2>&1; echo "$MAPPORT_EDITOR_ARGS "' % (ROOT, ROOT)], env=env, capture_output=True, text=True).stdout
+        assert want in o and "Zen" not in o and o.count("-DDC=") == 1 and o.count("-SharedDataCachePath=") == 1 and "-EnablePlugins=X" in o and "-keep" in o, "inherited: " + o
+
+
+def skycube_legs_guard():
+    """REPAIR_SKYCUBE stops with a clear line when the cube legs are not installed"""
+    t = read("tools/batch59/reconvert_map.sh")
+    i = t.index("REPAIR_SKYCUBE:-0}\" = 1 ]; then")
+    blk = t[i:i + 2500]
+    for f in ("import_cubemaps.py", "cube_dds.py", "repair_sky_material.py", "unlit_cube", "mapsrc.py"):
+        assert f in blk, f
+    assert blk.index("unlit_cube") < blk.index("mat_upgrade2.sh"), "guard must come before the material step"
+
+
+def publish_gate_reads_the_verdict():
+    """FR-LavaGiant (route=no in 4 of 4 runs) and FR-EternalCave-V5 (no capture) went public on 2026-12-26: a ready record alone was enough"""
+    d = tempfile.mkdtemp(); w = d + "/work-mapport"; sha = lambda c: c * 64
+    for x in ("/ready", "/batch59/claims"): os.makedirs(w + x)
+    def rec(m, s): json.dump({"map": m, "status": "ready", "host": "local", "paks": {"linux": {"path": "/x/%s-LinuxNoEditor.pak" % m, "sha256": s, "base_sha256": "b"}}}, open(w + "/ready/%s.json" % m, "w"))
+    H = "map\tsha256\tgame\tverdict\treason\ttime"; rows = []
+    for m, s, v, r in (("FR-A", "a", "PASS", ""), ("FR-B", "b", "NO-CAPTURE", "route=no"), ("FR-C", "c", "NO-CAPTURE", "route=yes"), ("FR-D", "d", "WEAK", ""), ("FR-E", "e", "STUCK", ""), ("FR-F", "1", "PASS", ""),
+                       ("FR-G", "2", "PASS", ""), ("FR-G", "2", "FAIL", "x"), ("FR-H", "3", "NO-CAPTURE", "route=no")):
+        rows.append("%s\t%s\tFlagRun\t%s\t%s\t2026-12-26T01:00:0%dZ" % (m, sha(s), v, r, len(rows))); rec(m, sha(s))
+    rec("FR-F", sha("9"))                      # the PASS belongs to another pak
+    open(w + "/batch59/headless.tsv", "w").write(H + "\n" + "\n".join(rows) + "\n")
+    open(w + "/batch59/publish_exceptions.tsv", "w").write("FR-B\t%s\t\t\t\nFR-C\t%s\tpick\t2026-12-26\tok\nFR-H\t%s\tpick\t2026-12-26\tthe flag route was walked in the client from base to base\n" % (sha("b"), sha("c"), sha("3")))
+    os.makedirs(w + "/batch59/auto/pull"); rec("FR-I", sha("4")); rec("FR-A", sha("a"))      # FR-I: tested by a helper runner only; FR-J: failed there later than its PASS
+    rec("FR-J", sha("5")); open(w + "/batch59/headless.tsv", "a").write("FR-J\t%s\tFlagRun\tPASS\t\t2026-12-26T01:00:00Z\n" % sha("5"))
+    open(w + "/batch59/auto/pull/remote_headless.tsv", "w").write("FR-I\t%s\tFlagRun\tPASS\t\t2026-12-26T01:00:00Z\nFR-J\t%s\tFlagRun\tCRASH\t\t2026-12-26T02:00:00Z\n" % (sha("4"), sha("5")))
+    os.makedirs(w + "/batch59/scoreq"); open(w + "/batch59/scoreq/FR-B", "w").close()      # an empty flag file means nothing
+    os.makedirs(d + "/bin")
+    for n, t in (("ssh", 'while [ "$1" != "${1#-}" ]; do case "$1" in -o) shift 2;; *) shift;; esac; done; shift; exec bash -c "$*"'), ("rsync", 'a=("$@"); s="${a[$#-2]}"; t="${a[$#-1]}"; mkdir -p "$t"; cp "${s#*:}"*.json "$t"'),
+                 ("gh", 'while [ $# -gt 0 ]; do [ "$1" = -O ] && echo base > "$2"; shift; done')):
+        open(d + "/bin/" + n, "w").write("#!/bin/bash\n" + t + "\n"); os.chmod(d + "/bin/" + n, 0o755)
+    os.makedirs(d + "/ui/scripts"); open(d + "/ui/scripts/publish-map-pak.sh", "w").write("#!/bin/bash\n"); os.chmod(d + "/ui/scripts/publish-map-pak.sh", 0o755)
+    base = hashlib.sha256(b"base\n").hexdigest()
+    for f in os.listdir(w + "/ready"):
+        r = json.load(open(w + "/ready/" + f)); r["paks"]["linux"]["base_sha256"] = base; json.dump(r, open(w + "/ready/" + f, "w"))
+    env = dict(os.environ, PATH=d + "/bin:" + os.environ["PATH"], SSH_BATCH="u@h", UT4_INSTALL=d + "/ui", MAPSRC_REPO=d + "/ms", STATE=d + "/state.json", STAGE=d + "/stage")
+    run = lambda: subprocess.run(["bash", os.path.join(ROOT, "publish_ready.sh"), "--dry-run", "u@h:" + w + "/ready"], env=env, capture_output=True, text=True)
+    o = run(); up = sorted(re.findall(r"DRY pak +(\S+)", o.stdout)); no = sorted(set(re.findall(r"REFUSE (\S+):", o.stdout)))
+    assert up == ["FR-A", "FR-D", "FR-H", "FR-I"] and no == ["FR-B", "FR-C", "FR-E", "FR-F", "FR-G", "FR-J"], (up, no, o.stdout[-1500:], o.stderr[-800:])
+    os.remove(w + "/batch59/headless.tsv"); o = run(); assert o.returncode != 0 and "DRY pak" not in o.stdout, "no verdict list: nothing goes out\n" + o.stdout
+
+
+def look_loop_never_sets_ready():
+    """the look loop set FR-LavaGiant and FR-EternalCave-V5 ready (= publish) on a clean picture alone, with no regard to the bots or the drops"""
+    t = read("batch59_check.sh"); i = t.index('  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then'); l = t[i:t.index("\n", i)]
+    e = 'elif false; then :; '; body = "if false; then :\n" + l + "\nfi\necho \"$st|$flag\""
+    def run(**k):
+        env = dict(os.environ, loaded="1", miss="0", unb="0", V="PASS", CH="x", LABEL="h", adflag="", scnote="bot match: queued"); env.update(k)
+        return subprocess.run(["bash", "-c", body], env=env, capture_output=True, text=True).stdout
+    o = run(); assert o.startswith("pending|") and "--hold" in o and "--from-checker" not in o, o
+    assert run(CHECK_SETS_READY="1").startswith("ready|")      # only on purpose
+
+
+def trigger_doors_proof():
+    """FR-Flux_UT4: four doors that a Matinee moves out of the doorway when a trigger volume is entered stood closed (the level blueprint that played the matinee is not restored).
+    lvl_triggers.py reads the cooked bytecode: an event that only Plays (and, after a Delay, Reverses) is unconditional; one with a branch is not.  door_plan.py puts a door at its
+    open end key only with that proof, one door-named collision mesh, one move track and no second matinee or event; everything else is a finding."""
+    import lvl_triggers as LT, door_plan as DP
+    V = lambda n: {"Inst": "EX_InstanceVariable", "Variable": {"Name": n + "_ExecuteUbergraph_L_RefProperty"}}
+    play = lambda mat, fn: {"Inst": "EX_Context", "ObjectExpression": V(mat), "ContextExpression": {"Inst": "EX_VirtualFunction", "Function": fn, "Parameters": []}}
+    delay = {"Inst": "EX_Context", "ObjectExpression": {"Inst": "EX_ObjectConst"}, "ContextExpression": {"Inst": "EX_FinalFunction", "Function": {"ObjectName": "Function'KismetSystemLibrary:Delay'"}, "Parameters": [{"Inst": "EX_Self"}, {"Inst": "EX_FloatConst", "Value": 2.0}, {"Inst": "EX_StructConst", "Properties": [{"Inst": "EX_SkipOffsetConst", "Value": 300}]}]}}
+    st = lambda i, x: dict(x, StatementIndex=i)
+    uber = {"Name": "ExecuteUbergraph_L", "ScriptBytecode": [
+        st(100, play("MatA", "Play")), st(110, delay), st(120, {"Inst": "EX_PopExecutionFlow"}),
+        st(300, play("MatA", "Reverse")), st(310, {"Inst": "EX_PopExecutionFlow"}),
+        st(400, {"Inst": "EX_JumpIfNot", "CodeOffset": 450}), st(410, play("MatB", "Play")), st(450, {"Inst": "EX_PopExecutionFlow"})]}
+    ev = lambda vol, off: {"Name": "BndEvt__%s_K2Node_ActorBoundEvent_1_ActorBeginOverlapSignature__DelegateSignature" % vol, "ScriptBytecode": [
+        {"Inst": "EX_VirtualFunction", "StatementIndex": 0, "Function": "ExecuteUbergraph_L", "Parameters": [{"Inst": "EX_IntConst", "Value": off}]}]}
+    got = {e["volume"]: e for e in LT.read([uber, ev("TriggerVolume1", 100), ev("TriggerVolume2", 400)])}
+    a = got["TriggerVolume1"]
+    assert a["unconditional"] and [(x["op"], x["t"]) for x in a["steps"]] == [("Play", 0.0), ("Reverse", 2.0)], a
+    assert not got["TriggerVolume2"]["unconditional"] and "JumpIfNot" in got["TriggerVolume2"]["other"], got["TriggerVolume2"]
+    # the dump: door (collision, Movable, door name) moved by MatA; MatB moves a hatch behind a conditional trigger
+    def mesh_actor(name, mesh, prof):
+        return [{"Type": "StaticMeshActor", "Name": name, "Properties": {"RootComponent": {"ObjectPath": "x.%d" % 99}}},
+                {"Type": "StaticMeshComponent", "Name": "StaticMeshComponent0", "Outer": name, "Properties": {"Mobility": "EComponentMobility::Movable", "StaticMesh": {"ObjectName": "StaticMesh'%s'" % mesh}, "BodyInstance": {"CollisionProfileName": prof}}}]
+    def matinee(name, actor_idx, data_idx):
+        return {"Type": "MatineeActor", "Name": name, "Properties": {"GroupActorInfos": [{"Actors": [{"ObjectPath": "x.%d" % actor_idx}]}], "MatineeData": {"ObjectPath": "x.%d" % data_idx}}}
+    def interp(keys):
+        return [{"Type": "InterpData", "Name": "D", "Properties": {"InterpGroups": [{"ObjectPath": "x.%d"}]}}]
+    ex = [None] * 40
+    ex[0] = matinee("MatA", 2, 4); ex[1] = matinee("MatB", 7, 9)
+    ex[2], ex[3] = mesh_actor("Door_A1", "SM_Door", "BlockAllDynamic")
+    ex[7], ex[8] = mesh_actor("Floor_Hatch", "SM_Hatch", "BlockAllDynamic")
+    for base, z in ((4, -400.0), (9, -300.0)):
+        ex[base] = {"Type": "InterpData", "Name": "D%d" % base, "Properties": {"InterpGroups": [{"ObjectPath": "x.%d" % (base + 1)}]}}
+        ex[base + 1] = {"Type": "InterpGroup", "Name": "G%d" % base, "Properties": {"InterpTracks": [{"ObjectPath": "x.%d" % (base + 2)}]}}
+        ex[base + 2] = {"Type": "InterpTrackMove", "Name": "T%d" % base, "Properties": {"PosTrack": {"Points": [{"InVal": 0.0, "OutVal": {"X": 0, "Y": 0, "Z": 0}}, {"InVal": 0.5, "OutVal": {"X": 0, "Y": 0, "Z": z}}]}}}
+    ex[99 - 60] = {"Type": "SceneComponent", "Name": "R", "Properties": {"RelativeLocation": {"X": 1, "Y": 2, "Z": 3}}}
+    ex[2]["Properties"]["RootComponent"] = {"ObjectPath": "x.39"}; ex[7]["Properties"]["RootComponent"] = {"ObjectPath": "x.39"}
+    ex[30] = {"Type": "TriggerVolume", "Name": "TriggerVolume1"}; ex[31] = {"Type": "TriggerVolume", "Name": "TriggerVolume2"}
+    ex = [e or {"Type": "Pad", "Name": "pad%d" % i} for i, e in enumerate(ex)]
+    pl = DP.plan(ex, LT.read([uber, ev("TriggerVolume1", 100), ev("TriggerVolume2", 400)]))
+    assert [d["actor"] for d in pl["open"]] == ["Door_A1"] and pl["open"][0]["delta"] == [0.0, 0.0, -400.0] and pl["open"][0]["to"] == [1.0, 2.0, -397.0], pl
+    assert [f["actor"] for f in pl["findings"]] == ["Floor_Hatch"] and "not proven" in pl["findings"][0]["reason"], pl
+    # a second matinee that moves the same door = a door that also shuts: no repair
+    ex[1]["Properties"]["GroupActorInfos"][0]["Actors"][0]["ObjectPath"] = "x.2"
+    pl2 = DP.plan(ex, LT.read([uber, ev("TriggerVolume1", 100)]))
+    assert not pl2["open"] and "also shuts" in pl2["findings"][0]["reason"], pl2
+    ot = read("open_trigger_doors.py"); rc = read("tools/batch59/reconvert_map.sh")
+    assert "DOORS-CHECK" in ot and "Movable" in ot and 'REPAIR_ONLY:-}" = doors' in rc and "builtdata_same.py" in rc, "the repair leg and its lighting guard"
+
+
+def bp_static_mesh_bind():
+    """FR-Flux_UT4 (14 fans), the published FR-FaceClassic-v04 (6 rocks), FR-Canyon_MMT (3): BP_Rotate_Mesh_C is a StaticMeshActor Blueprint whose mesh is only on the instance; the actors came out
+    meshless.  bp_mesh_bind.wanted() lists them from the dump, faithful_restore binds them, and floor_check's NOMESH-CHECK (end of the build, Recon_ proxies counted as cover) is held by qa_findings."""
+    import bp_mesh_bind as BB, qa_findings as Q
+    dump = [{"Type": "UObject", "Name": "SM_Fan_1", "ClassPath": "/Game/RestrictedAssets/Blueprints/BP_Rotate_Mesh.BP_Rotate_Mesh_C"},
+            {"Type": "StaticMeshComponent", "Name": "StaticMeshComponent0", "Outer": "SM_Fan_1", "Properties": {
+                "StaticMesh": {"ObjectName": "StaticMesh'SM_Fan_Blades'", "ObjectPath": "/Game/RestrictedAssets/Environments/Liandri/Meshes/RK/SM_Fan_Blades"},
+                "OverrideMaterials": [None, {"ObjectName": "MaterialInstanceConstant'M'", "ObjectPath": "UnrealTournament/Content/madandy/Materials/M.0"}],
+                "BodyInstance": {"CollisionProfileName": "NoCollision"}}},
+            {"Type": "StaticMeshActor", "Name": "Plain", "ClassPath": "/Script/Engine.StaticMeshActor"}]
+    w = BB.wanted(dump)
+    assert w == [("SM_Fan_1", "StaticMeshComponent0", "/Game/RestrictedAssets/Environments/Liandri/Meshes/RK/SM_Fan_Blades", [None, "/Game/madandy/Materials/M"], "NoCollision")], w
+    assert "bp_mesh_bind.bind(" in read("faithful_restore.py") and "BPMESH-CHECK" in read("fix_bp_static_meshes.py")
+    T = tempfile.mkdtemp()
+    try:
+        open(os.path.join(T, "FR-X_floorcheck.txt"), "w").write("NOMESH-CHECK FAIL 14 of 300 StaticMeshActors have no mesh (invisible): RESTORED_SM_Fan_1 (covered by a Recon_ proxy: 0)\n")
+        f = Q.findings(T, "FR-X")
+        assert f and f[0].startswith("NOMESH-CHECK FAIL 14"), f
+        open(os.path.join(T, "FR-X_floorcheck.txt"), "w").write("NOMESH-CHECK OK 300 StaticMeshActors, none without a mesh (covered by a Recon_ proxy: 17)\n")
+        assert not Q.findings(T, "FR-X"), "FudgeFactory's belts: proxies stand on the meshless hosts"
+        fc = read("floor_check.py")
+        assert "NOMESH-CHECK" in fc and 'startswith("Recon_")' in fc
+    finally:
+        shutil.rmtree(T)
+
+
+CASES = [("volume_priority_brokenstreet", volume_priority_brokenstreet), ("trigger_doors_proof", trigger_doors_proof), ("bp_static_mesh_bind", bp_static_mesh_bind), ("look_loop_never_sets_ready", look_loop_never_sets_ready), ("publish_gate_reads_the_verdict", publish_gate_reads_the_verdict), ("skycube_legs_guard", skycube_legs_guard), ("failed_repair_puts_the_level_back", failed_repair_puts_the_level_back), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
          ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("sublevel_merge", sublevel_merge), ("volume_properties_chocolate", volume_properties_chocolate),
-         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("looks_and_drops_one_start", looks_and_drops_one_start)]
+         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("looks_and_drops_one_start", looks_and_drops_one_start), ("volume_client_lost_rows", volume_client_lost_rows), ("p3cmp_death_and_missing_pose", p3cmp_death_and_missing_pose)]

@@ -136,6 +136,15 @@ def findings(W, M):
     l = last(fc, r"^SLOT-CHECK") if os.path.exists(fc) else None
     if l and l.startswith("SLOT-CHECK FAIL"):
         out.append(l[:300])
+    # ---- trigger doors left shut or blocked after the repair (open_trigger_doors.py: DOORS-CHECK FAIL)
+    dd = p("_doors.txt")
+    l = last(dd, r"^DOORS-CHECK") if os.path.exists(dd) else None
+    if l and l.startswith("DOORS-CHECK FAIL"):
+        out.append(l[:300])
+    # ---- a StaticMeshActor without a mesh stays invisible (floor_check.py NOMESH-CHECK, run at the end of the build; 14 fans of FR-Flux_UT4, 6 rocks of the published FR-FaceClassic-v04)
+    l = last(fc, r"^NOMESH-CHECK") if os.path.exists(fc) else None
+    if l and l.startswith("NOMESH-CHECK FAIL"):
+        out.append(l[:300])
     # ---- streaming sublevels: not dumped, not converted
     sl = [x for x in sublevels(p("-actors.json")) if not x[2]]          # merged ones are in the map (merge_sublevels.py)
     if sl:

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <UseAppHost>false</UseAppHost>
+    <AssemblyName>levelscript</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PubDir Condition="'$(PubDir)' == ''">/pub</PubDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <PubDll Include="$(PubDir)/*.dll" Exclude="$(PubDir)/umapdump.dll;$(PubDir)/SkiaSharp.dll;$(PubDir)/CUE4Parse-Conversion.dll" />
+    <Reference Include="@(PubDll)" />
+  </ItemGroup>
+</Project>

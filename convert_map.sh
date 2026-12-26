@@ -193,6 +193,15 @@ echo "=== [3/16] import actors + collision"
 ml_ran G1 import || MAPPORT_STATUS=$W/${MAP}_import.txt bash $SC/run_editor.sh $SC/import_map2.py $W/${MAP}_import.log
 grep -q "done" $W/${MAP}_import.txt || { echo "FATAL: import leg failed"; exit 3; }
 
+# a host whose content tree is read-only (a lent machine, MAPPORT_CONTENT_RO=1) cannot replace a shared mesh that has no normals: the build would end with exit 29
+# WRONG-HOST at the rebake, an hour from here.  zn_precheck.py makes the same test now (about a minute); the queue gives the map to another host, not counting a try.
+if [ "${MAPPORT_CONTENT_RO:-0}" = 1 ] && [ -f "$SC/zn_precheck.py" ]; then
+  echo "=== [3.01] read-only content: meshes without normals that cannot be replaced here (early WRONG-HOST check)"
+  MAPPORT_STATUS=$W/${MAP}_znpre.txt bash $SC/run_editor.sh $SC/zn_precheck.py $W/${MAP}_znpre.log
+  grep -q "^done" $W/${MAP}_znpre.txt || step_dead "zn_precheck leg produced no done marker"
+  grep -q '^ZN-PRECHECK WRONG-HOST' $W/${MAP}_znpre.txt && { grep '^ZN-PRE ' $W/${MAP}_znpre.txt | head -5; echo "FATAL: WRONG-HOST read-only content here: meshes without normals cannot be replaced"; exit 29; }
+fi
+
 echo "=== [3.4] relocate map-local /Game/Maps/<Map> assets -> shippable MatFix + repoint"
 # The cooker refuses /Game/Maps/** packages, so any material/mesh the map keeps
 # referencing at its original /Game/Maps/<Map>/ path never ships -> white/missing
@@ -596,6 +605,17 @@ if [ "${MAPPORT_BPACTORS:-1}" = 1 ] && [ ! -f "$W/${MAP}_bpstatic.txt" ]; then
     bash $SC/run_editor.sh $SC/restore_bp_actors.py $W/${MAP}_bpactors.log
   grep -a "^BP-ACTOR\|^SKY-ACTOR-CHECK" $W/${MAP}_bpactors.txt | cut -c1-300
   grep -q "^done" $W/${MAP}_bpactors.txt || step_dead "restore_bp_actors leg produced no done marker (Blueprint actors of map-local classes are not in the map)"
+fi
+
+# Doors a Matinee moves on a trigger (FR-Flux_UT4: 4 doorways shut for good, the level blueprint that played the matinee is not restored): where the bytecode of the source level
+# blueprint proves that anybody can pass at any time, the door stands open (open_trigger_doors.py, door_plan.py).  Input $W/<Map>-lvlevents.json = lvl_triggers.py on the level_funcs.json that
+# tools/levelscript writes from the source pak; without it the step does nothing (no proof, no change).  DOORS-CHECK FAIL holds the map (qa_findings.py), DOORS-FINDING lines name what a trigger
+# moves and was left alone.
+if [ -s "$W/$MAP-lvlevents.json" ] && [ "${MAPPORT_TRIGGER_DOORS:-1}" = 1 ]; then
+  echo "=== [12.10] trigger doors (proof from the level blueprint bytecode)"
+  MAPPORT_LVLEVENTS="$W/$MAP-lvlevents.json" MAPPORT_STATUS=$W/${MAP}_doors.txt bash $SC/run_editor.sh $SC/open_trigger_doors.py $W/${MAP}_doors.log
+  grep -a "^DOORS-" $W/${MAP}_doors.txt | cut -c1-300
+  grep -q "^done" $W/${MAP}_doors.txt || step_dead "open_trigger_doors leg produced no done marker"
 fi
 
 echo "=== [13/16] navmesh (bounds + ticking-editor build)"

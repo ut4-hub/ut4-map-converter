@@ -20,6 +20,7 @@
 # REPAIR_ONLY=nav (with RECONVERT_MODE=repair): only the path graph is built again, then closure, cook, pak (about 10 minutes).
 # REPAIR_SKYCUBE=1 (off by default): import the map's cube textures + rebuild the cube sky materials (see below).
 # REPAIR_ONLY=slots (with RECONVERT_MODE=repair): only the landscape meshes get their material slots (import_landscape.py MAPPORT_LAND_SLOTS_ONLY=1), then closure, cook, pak; level, lights and nav stay.
+# REPAIR_ONLY=doors (with RECONVERT_MODE=repair): trigger doors with proof stand open, Blueprint StaticMeshActors get their mesh (open_trigger_doors.py, fix_bp_static_meshes.py), then closure, cook, pak; lighting stays.
 # REPAIR_BPACTORS=1 / REPAIR_BPLIGHTS=1 (with RECONVERT_MODE=repair, both off by default): see rebake.sh steps bpactors, bplights.
 # RECONVERT_MODE=repair: NO convert and NO bake.  The existing converted and lit level (this host's Content tree) gets its
 # kill height (auto_killz.py), loses old HolePatch boxes (then the floor QA runs again) and gets volume bodies (rebake.sh step "volumes"), then nav, checks, closure, cook, pak and the
@@ -98,7 +99,7 @@ repair() {          # RECONVERT_MODE=repair, see the head
   # the last run on this host was a repair that FAILED half way (FR-LostMemories 2026-12-26: the cook died, the next repair was refused): the level then is that
   # run's leftover, not somebody's work.  The handed-off level comes back first; the leftover is in this run's backup ($BK).
   if [ "${REPAIR_ANY_LEVEL:-0}" != 1 ] && [ -s "$ho/$M.umap" ] && [ -s "$ho/${M}_BuiltData.uasset" ] && ! cmp -s "$ho/$M.umap" "$u" && last_repair_failed; then
-    cp -p "$ho/$M.umap" "$u.tmp" && mv -f "$u.tmp" "$u" && cp -p "$ho/${M}_BuiltData.uasset" "$bd.tmp" && mv -f "$bd.tmp" "$bd" && echo "level put back from the hand-off: the last repair here failed half way (its leftover: $BK)"
+    cp "$ho/$M.umap" "$u.tmp" && { touch -r "$ho/$M.umap" "$u.tmp" 2>/dev/null || :; } && mv -f "$u.tmp" "$u" && cp "$ho/${M}_BuiltData.uasset" "$bd.tmp" && { touch -r "$ho/${M}_BuiltData.uasset" "$bd.tmp" 2>/dev/null || :; } && mv -f "$bd.tmp" "$bd" && echo "level put back from the hand-off: the last repair here failed half way (its leftover: $BK)"
   fi
   if [ "${REPAIR_ANY_LEVEL:-0}" != 1 ]; then for f in $M.umap ${M}_BuiltData.uasset; do
     cmp -s "$ho/$f" "$(dirname "$u")/$f" || { echo "REPAIR FAILED: $f on this host is not the handed-off one ($ho): nothing changed"; return 25; }
@@ -132,6 +133,27 @@ repair() {          # RECONVERT_MODE=repair, see the head
         k=$(printf '%s' "$l" | grep -aoE "[A-Z0-9-]+-CHECK" | head -1); [ -n "$k" ] && grep -aq "$k" "$ST" && continue; printf '%s\n' "$l"; done; } > "$w/${M}_slotcarry.txt"; cat "$w/${M}_slotcarry.txt" >> "$ST"
     return 0
   fi
+  # REPAIR_ONLY=doors: doors a trigger moved in the source stand open where the source's bytecode proves anybody can pass (open_trigger_doors.py), and Blueprint
+  # StaticMeshActors get their mesh (fix_bp_static_meshes.py: the fans of FR-Flux_UT4), then closure, cook, pak.  Both only move/bind Movable meshes: the built lighting must
+  # stay the same data.  Needs $w/$M-lvlevents.json (lvl_triggers.py on the level_funcs.json that tools/levelscript writes from the source pak).
+  if [ "${REPAIR_ONLY:-}" = doors ]; then
+    [ -s "$w/$M-lvlevents.json" ] || { echo "REPAIR FAILED: no $M-lvlevents.json on this host (tools/levelscript, then lvl_triggers.py)"; return 31; }
+    : > "$w/${M}_doors.txt"; : > "$w/${M}_bpmesh.txt"
+    MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_LVLEVENTS="$w/$M-lvlevents.json" MAPPORT_STATUS="$w/${M}_doors.txt" \
+      bash "$SC/run_editor.sh" "$SC/open_trigger_doors.py" "$w/${M}_doors.log" > /dev/null
+    grep -a "^DOORS-" "$w/${M}_doors.txt"
+    grep -aq "^DOORS-CHECK OK" "$w/${M}_doors.txt" || { echo "REPAIR FAILED: the door leg"; return 31; }
+    MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_STATUS="$w/${M}_bpmesh.txt" \
+      bash "$SC/run_editor.sh" "$SC/fix_bp_static_meshes.py" "$w/${M}_bpmesh.log" > /dev/null
+    grep -a "^BPMESH" "$w/${M}_bpmesh.txt"
+    grep -aq "^BPMESH-CHECK OK" "$w/${M}_bpmesh.txt" || { echo "REPAIR FAILED: the Blueprint mesh leg"; return 32; }
+    MAPPORT_ALLOW_NOBAKE=1 MAPPORT_REBAKE_STEPS=closure,cook,pak bash "$SC/rebake.sh" "$M" Linux || return 23
+    h1=$(python3 "$SC/builtdata_same.py" "$BK/${M}_BuiltData.uasset" "$bd") || { echo "REPAIR FAILED: the built lighting changed: $h1"; return 24; }
+    { echo "=== door and Blueprint mesh repair only"; echo "  LIGHTING KEPT OK"; echo "  $h1"; grep -a "^DOORS-\(OPEN\|FINDING\|CHECK\)" "$w/${M}_doors.txt"; grep -a "^BPMESH-CHECK" "$w/${M}_bpmesh.txt"
+      [ ! -s "$BK/${M}_rebake.status" ] || grep -aE "^ *[A-Z0-9-]+-CHECK |^ *(PREP|BAKE|LIGHT|ACTOR|T3D-IMPORT|OVERRIDE)[A-Z-]* FAIL" "$BK/${M}_rebake.status" | grep -v "stale built data\|DOORS-\|BPMESH-" | while IFS= read -r l; do
+        k=$(printf '%s' "$l" | grep -aoE "[A-Z0-9-]+-CHECK" | head -1); [ -n "$k" ] && grep -aq "$k" "$ST" && continue; printf '%s\n' "$l"; done; } > "$w/${M}_doorcarry.txt"; cat "$w/${M}_doorcarry.txt" >> "$ST"
+    return 0
+  fi
   rm -f "$w/${M}_killz.txt"
   local pn="$w/${M}_patchnf.txt" hr="$w/${M}_holepatch_rm.txt" cq="$w/${M}_cqa.txt"
   local W=$w
@@ -153,6 +175,10 @@ repair() {          # RECONVERT_MODE=repair, see the head
   # that has cubemaps/ (dumper 0a8a66e or later); an older bundle stops the repair.  No bake: the level is not touched, only the two assets.
   if [ "${REPAIR_SKYCUBE:-0}" = 1 ]; then
     tar -tzf "$ROOT/$M/$M.mapsrc-bundle.tar.gz" 2>/dev/null | grep -q '^\(\./\)\?cubemaps/.*\.raw$' || ls "$ROOT/$M/bundle/cubemaps"/*.raw >/dev/null 2>&1 || { echo "REPAIR FAILED: the bundle of $M has no cubemaps/ (re-dump it with the present dumper first)"; return 28; }
+    # the legs of the cube path must be installed in this job's script copy (2026-12-26: a host without them, the material came out kind=unlit texture=None)
+    for _f in import_cubemaps.py cube_dds.py repair_sky_material.py; do [ -f "$SC/$_f" ] || { echo "REPAIR FAILED: leg $_f is not installed here (install_legs.sh: import_cubemaps.py cube_dds.py import_recovered.py mapsrc.py repair_sky_material.py rebake.sh)"; return 28; }; done
+    grep -q 'cubemaps' "$CL/mapsrc.py" 2>/dev/null || { echo "REPAIR FAILED: mapsrc.py of the clone ($CL) has no cube copy (it is clone-run: install_legs.sh mapsrc.py), the bundle's cubemaps/ would not reach the import"; return 28; }
+    grep -q unlit_cube "$SC/import_recovered.py" 2>/dev/null || { echo "REPAIR FAILED: import_recovered.py here has no unlit_cube kind (install the cube legs first)"; return 28; }
     bash "$SC/mat_upgrade2.sh" "$M" "$ROOT" 2>&1 | tail -n 30
     grep -aq "CUBEMAP-CHECK OK" "$MAPPORT_WORK/takeover/mat/$M/recovered.txt" 2>/dev/null || { echo "REPAIR FAILED: CUBEMAP-CHECK did not pass (takeover/mat/$M/recovered.txt)"; return 29; }
   fi
@@ -186,7 +212,18 @@ repair() {          # RECONVERT_MODE=repair, see the head
     [ ! -s "$BK/${M}_rebake.status" ] || grep -aE "^ *(PREP|BAKE|LIGHT|ACTOR|T3D-IMPORT|OVERRIDE)[A-Z-]* FAIL|^ *PREP-CHECK FAIL" "$BK/${M}_rebake.status" | grep -v "stale built data"; } >> "$ST"
   return 0          # the last grep finds nothing on a clean build: that is not a failure (FR-Loh-IV, 2026-12-25)
 }
-if [ "${RECONVERT_MODE:-full}" = repair ]; then repair > $B/logs/$M.log 2>&1; rc=$?
+# a repair that ended in error after a step had saved the level (8-Ball 2026-12-26: the cube check failed after the sky step saved it): the level and its BuiltData
+# go back from this run's own backup, else the next try stops with "is not the handed-off one".  rc 21 and 25 touched nothing; a repair that worked and a full build stay as they are.
+restore_after_failed_repair() {   # $1 = rc of the repair
+  [ "$1" = 0 ] || [ "$1" = 21 ] || [ "$1" = 25 ] && return 0
+  local f d=$MAPPORT_CONTENT/RecoveredMaps back=""
+  for f in $M.umap ${M}_BuiltData.uasset; do
+    [ -s "$BK/$f" ] || continue; cmp -s "$BK/$f" "$d/$f" && continue
+    cp "$BK/$f" "$d/$f.tmp" && { touch -r "$BK/$f" "$d/$f.tmp" 2>/dev/null || :; } && mv -f "$d/$f.tmp" "$d/$f" && back="$back $f"
+  done
+  [ -z "$back" ] || echo "REPAIR FAILED (rc=$1): level files put back from this run's backup ($BK):$back" | tee -a $B/logs/$M.log
+}
+if [ "${RECONVERT_MODE:-full}" = repair ]; then repair > $B/logs/$M.log 2>&1; rc=$?; restore_after_failed_repair $rc
 elif [ "${RECONVERT_MODE:-full}" = finish ]; then    # only the steps after a repair that built its pak (record, hand-off, check queue)
   rc=1; grep -aq "LIGHTING KEPT OK" $ST && grep -aq "^REBAKE OK" $ST && [ $P -nt $MAPPORT_CONTENT/RecoveredMaps/$M.umap ] && rc=0
 elif [ $REMOTE = 1 ]; then nice -n 10 bash "$CL/build_from_mapsrc.sh" "$ROOT/$M" --engine "$MAPPORT_UE" --platform Linux > $B/logs/$M.log 2>&1; rc=$?

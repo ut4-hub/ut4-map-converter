@@ -234,22 +234,9 @@ except Exception as ex:
 # ---- hard check: no visible converter-built mesh may go into the bake with zero-length normals
 # (it would bake black and still pass a "does it load" check: FR-AlphainSpain's terrain did).
 bad = []
-_seen2 = set()
-for a in ue.actors().get_all_level_actors():
-    for c in a.get_components_by_class(unreal.StaticMeshComponent):
-        mm = c.static_mesh
-        if not mm: continue
-        pp = mm.get_path_name()
-        if pp in _seen2: continue
-        _seen2.add(pp)
-        try:
-            if not (c.is_visible() and not c.get_editor_property("hidden_in_game")): continue
-            zf = ue.zero_normal_fraction(mm)
-            if zf > 0.25:
-                bad.append("%s(%.0f%%)" % (mm.get_name(), 100 * zf))
-                m("ZN-LEFT %s" % pp.split(".")[0])        # mesh_normals_inplace.py takes these (users a component repoint cannot reach)
-        except Exception as ex:
-            m("normal check error %s %r" % (pp, ex))
+for pp, zf in ue.visible_zero_normal_meshes(log=m):
+    bad.append("%s(%.0f%%)" % (pp.rsplit("/", 1)[-1], 100 * zf))
+    m("ZN-LEFT %s" % pp)        # mesh_normals_inplace.py takes these (users a component repoint cannot reach)
 m("PREP-CHECK %s zero_normal_meshes=%d %s" % ("FAIL" if bad else "OK", len(bad), " ".join(bad[:12])))
 
 # ---- exposure of a map that had NO PostProcessVolume.  The convert legs give every map a PPV ("PPV_Restored") and

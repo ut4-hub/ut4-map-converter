@@ -368,4 +368,28 @@ try:
         m("SLOT-CHECK OK %d visible mesh components, every slot set (default grid material on other meshes: %d; skipped %s)" % (seen_m, grid_other, skip))
 except Exception as _sx:
     m("SLOT-CHECK NA %r" % (_sx,))
+# ---- NOMESH-CHECK (same read-only run, the END of the build: every restore step has run): a StaticMeshActor with no mesh is invisible.  BP_Rotate_Mesh_C (a StaticMeshActor
+# Blueprint whose mesh is only on the instance) came out meshless (14 fans of FR-Flux_UT4, 6 rocks of the published FR-FaceClassic-v04).  A meshless host that a Recon_* proxy
+# (relocate_maplocal.py: the dropped map-local mesh rebuilt as a separate actor at the host's transform; FR-FudgeFactory's 17 conveyor belts) stands on is covered, not counted.
+try:
+    cov = [(a.get_actor_location()) for a in acts if a.get_actor_label().startswith("Recon_")]
+    nomesh, covered, nsma = [], 0, 0
+    for a in acts:
+        if not isinstance(a, unreal.StaticMeshActor): continue
+        nsma += 1
+        try:
+            c = a.static_mesh_component
+            if c is None or prop(c, "static_mesh") is not None: continue
+        except Exception:
+            continue
+        loc = a.get_actor_location()
+        if any(abs(p.x - loc.x) < 8 and abs(p.y - loc.y) < 8 and abs(p.z - loc.z) < 20 for p in cov):
+            covered += 1; continue
+        nomesh.append(a.get_actor_label())
+    if nomesh:
+        m("NOMESH-CHECK FAIL %d of %d StaticMeshActors have no mesh (invisible): %s%s (covered by a Recon_ proxy: %d)" % (len(nomesh), nsma, " ".join(nomesh[:8]), " ..." if len(nomesh) > 8 else "", covered))
+    else:
+        m("NOMESH-CHECK OK %d StaticMeshActors, none without a mesh (covered by a Recon_ proxy: %d)" % (nsma, covered))
+except Exception as _nx:
+    m("NOMESH-CHECK NA %r" % (_nx,))
 m("done")

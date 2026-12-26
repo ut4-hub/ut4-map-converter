@@ -38,7 +38,24 @@ def shell_check(mp):
             bad.append("%s: unreadable %r" % (lab, ex))
     w("SHELL %s %s shell_actors=%d displaced=%d %s" % (mp, "DISPLACED" if bad else "OK", n, len(bad), " | ".join(bad[:6])))
 
+def extra_check(mp):
+    """MODE=extra: load the level, run another agent's read-only script on it (MAPPORT_EXTRA_SCRIPT); it gets MAPPORT_EXTRA_MAP and appends to MAPPORT_EXTRA_STATUS"""
+    import ue_compat as ue
+    world = ue.load_map("/Game/RecoveredMaps/" + mp)
+    if world is None:
+        w("EXTRA %s LOAD-FAIL" % mp); return
+    os.environ["MAPPORT_EXTRA_MAP"] = mp
+    try: runpy.run_path(os.environ["MAPPORT_EXTRA_SCRIPT"], run_name="__main__")
+    except SystemExit: pass
+    w("EXTRA %s done" % mp)
+
 for mp in [x for x in os.environ["MAPPORT_FLOORSW_MAPS"].split(",") if x]:
+    if MODE == "extra":
+        try: extra_check(mp)
+        except Exception as ex:
+            import traceback
+            w("EXTRA %s EXC %r | %s" % (mp, ex, " / ".join(l.strip() for l in traceback.format_exc().splitlines()[-4:])))
+        continue
     if MODE == "shell":
         try: shell_check(mp)
         except Exception as ex: w("SHELL %s EXC %r" % (mp, ex))

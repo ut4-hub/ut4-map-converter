@@ -20,4 +20,5 @@ for it in S:
         for k in range(f+42,e+60,12): X+=samp(k)
         X+=samp(e+120)
     f+=200
+X+=",%d:getall BrushComponent BrushBodySetup"%(f+20)          # the volume list a second time (volume_client.py: union, a cut row is not OK)
 print(f); print(X)

@@ -259,6 +259,12 @@ def sync_push_pull():
     route.route(S); assert [r[0] for r in A.read_tsv(os.path.join(S, "phase3.list"), 4)] == ["FR-Heist+"]
     assert os.path.exists(os.path.join(os.path.dirname(S), "headless.tsv"))
     os.remove(os.path.join(os.path.dirname(S), "headless.tsv"))
+    # a result the test host wrote AGAIN (retest on another image) replaces the pulled copy; an unchanged one is not fetched again
+    rf = os.path.join(hl, "results", "FR-Heist+-%s.json" % sha[:12]); put(rf, '{"verdict": "CRASH"}'); os.utime(rf, (1000000000, 1000000000)); sync_tests.pull(S, rem)
+    pf = os.path.join(S, "pull", "results", os.path.basename(rf)); assert open(pf).read() == '{"verdict": "CRASH"}'
+    put(rf, '{"verdict": "WEAK"}'); os.utime(rf, (1000000500, 1000000500)); sync_tests.pull(S, rem)
+    assert open(pf).read() == '{"verdict": "WEAK"}', "the newer result of the test host must replace the old copy"
+    n = sync_tests.pull(S, rem); assert open(pf).read() == '{"verdict": "WEAK"}'
 
 @case
 def status_alerts():
@@ -273,6 +279,11 @@ def status_alerts():
     assert "waits (memory: 3 GB free)" in text and "switched off on purpose" in text and not any("wait1" in a or "off1" in a for a in alerts), (text, alerts)
     assert any("idle lane idle1" in a for a in alerts) and any("2 failures in a row" in a for a in alerts), alerts
     assert "| FR-C+ | blocked | blocked: not Blitz |" in text and "maps per hour" in text and "| FR-X | trouble |" in text, text
+    os.makedirs(os.path.join(S, "release"), exist_ok=True); rel = os.path.join(S, "release", "linux.tsv"); hl = os.path.join(S, "headless.tsv"); keep = open(hl).read() if os.path.exists(hl) else None
+    open(rel, "w").write("FR-PubGood-Recovered-LinuxNoEditor.pak\t%s\tx\nFR-PubBad-LinuxNoEditor.pak\t%s\tx\n" % ("a" * 64, "b" * 64))
+    open(hl, "w").write("map\tsha256\tverdict\treason\nFR-PubGood\t%s\tPASS\t\nFR-PubBad\t%s\tNO-CAPTURE\troute=no\n" % ("a" * 64, "b" * 64))
+    al = status.build(S)[1]; assert any("FR-PubBad" in a and "route=no" in a for a in al) and not any("FR-PubGood" in a for a in al), al      # FR-LavaGiant was public for 20 minutes unseen
+    os.remove(rel); os.remove(hl); keep is None or open(hl, "w").write(keep)
     status.main(["--state", S]); assert os.path.exists(os.path.join(S, "STATUS.md")) and status.main(["--state", S, "--check"]) == 0
     old = time.time() - 3600; os.utime(os.path.join(S, "STATUS.md"), (old, old)); assert status.main(["--state", S, "--check"]) == 1                 # older than 20 min
 
@@ -347,6 +358,20 @@ def memory_budget_claim():
     assert Q(S, "claim", "l0", "host-a", "60", "--ram", "64", "--step", "10g", "--bake", "16g")[0] == 4                              # ... so on a 64 GB host it never starts
     assert Q(S, "claim", "l0", "host-a", "100", "--ram", "128", "--step", "10g", "--bake", "16g")[1].startswith("FR-Mars")
     S = S_(); Q(S, "add", "3", "full", "FR-A", "host-a", "14", "t"); assert Q(S, "claim", "l0", "host-a", "9")[0] == 4 and Q(S, "claim", "l0", "host-a", "20")[0] == 0   # without --ram: the old rule
+
+@case
+def own_step_cap_counts_in_the_claim():
+    # 2026-12-26: TheObservatory (FINISH_STEP_MEM=16g) was claimed with the lane's 7 GB and went to a host where 16 GB did not fit
+    S = S_(); Q(S, "add", "3", "full", "FR-Obs", "host-a", "14", "t", "--env", "FINISH_STEP_MEM=16g")
+    assert Q(S, "claim", "l0", "host-a", "30", "--ram", "32", "--step", "7g", "--bake", "12g", "--reserve", "6")[0] == 4        # 16 + 12 + 6 > 32: not offered there
+    S = S_(); Q(S, "add", "3", "full", "FR-Obs", "host-a", "14", "t", "--env", "FINISH_STEP_MEM=16g")
+    rc, o = Q(S, "claim", "l0", "host-a", "60", "--ram", "64", "--step", "7g", "--bake", "12g", "--reserve", "6")
+    assert rc == 0 and o.startswith("FR-Obs"), (rc, o)
+    r = [r for r in rows(S) if r["map"] == "FR-Obs"][0]; assert (r["step_gb"], r["bake_gb"]) == ("16", "12"), r           # the claim records the job's own step cap and the lane's bake cap
+    S = S_(); Q(S, "add", "3", "full", "FR-Big", "host-a", "14", "t", "--env", "FINISH_BAKE_MEM=30g")
+    r = bq.job_caps({"env": "FINISH_BAKE_MEM=30g"}, 7.0, 12.0); assert r == (7.0, 30.0), r
+    assert bq.job_caps({"env": "FINISH_MEM=34g;FINISH_STEP_MEM=20g"}, 7.0, 12.0) == (20.0, 34.0)
+    assert bq.job_caps({"env": ""}, 7.0, 12.0) == (7.0, 12.0)
 
 @case
 def bake_caps_and_one_lock():
@@ -718,6 +743,19 @@ def claims_carried_both_ways():
         os.environ.pop("HL_LOCAL", None)
 
 @case
+def p3_first_and_walks_last():
+    S = S_(); d = tempfile.mkdtemp(); pub = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = pub
+    ms = ("FR-Ash", "FR-Eight", "FR-Oak")
+    for i, m in enumerate(ms):
+        p = os.path.join(d, m + ".pak"); open(p, "wb").write(m.encode()); A.append_line(os.path.join(S, "test.queue"), [m, p, "%064x" % i, "c0", "2026-12-25T10:00:0%dZ" % i])
+    A.write_tsv(os.path.join(S, "phase3.list"), [[m, "%064x" % i, "pass", "t"] for i, m in enumerate(ms)])
+    c = lambda: tuple(Q(S, "p3-claim", "host-b-p1", "drop,walk")[1].split("\t")[:2])
+    assert Q(S, "p3-first", "FR-Oak")[1].strip() == "FR-Oak"
+    assert [c() for _ in range(6)] == [("FR-Oak", "drop"), ("FR-Oak", "walk"), ("FR-Ash", "drop"), ("FR-Eight", "drop"), ("FR-Ash", "walk"), ("FR-Eight", "walk")]
+    assert "empty" in Q(S, "p3-first", "none")[1] and "empty" in Q(S, "p3-first")[1]
+
+
+@case
 def p3_skipped_is_its_own_state_and_comes_back():
     import time as _t
     S = S_(); d = tempfile.mkdtemp(); pub = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = pub
@@ -746,6 +784,45 @@ def p3_skipped_is_its_own_state_and_comes_back():
         assert "1 rows" in Q(S, "p3-requeue")[1] and st("FR-Eight", "drop")["state"] == "queued" and st("FR-Eight", "walk")["state"] == "failed"
     finally:
         os.environ.pop("AUTO_PUBLISHED_DIR", None)
+
+@case
+def not_on_keeps_a_map_off_one_host():
+    """FR-TheObservatory: a terrain step needs 16 GB, one host only gives 12, and the retry could have gone there again"""
+    import tempfile
+    S = tempfile.mkdtemp()
+    assert Q(S, "add", "1", "full", "FR-X", "host-a", "10", "t")[0] == 0 and Q(S, "not-on", "FR-X", "host-c", "needs 16 GB")[0] == 0
+    mem = ["60", "--ram", "60", "--step", "7", "--bake", "12"]
+    assert Q(S, "claim", "l1", "host-c", *mem)[0] == 1
+    rc, o = Q(S, "claim", "l2", "host-a", *mem); assert rc == 0 and o.startswith("FR-X"), o
+    assert Q(S, "not-on", "FR-X", "host-c", "x")[0] == 1      # running: left alone
+
+@case
+def catalog_columns_add_up_to_the_catalog():
+    """STATUS.md "Catalog": every map of the catalog (index + Blitz list + left out) is in exactly one column; LEFTOUT.md lists the left out and the blocked"""
+    import catalog
+    S = S_()
+    put(os.path.join(S, "catalog.tsv"), "map\tstatus\tgametype\nDM-A\tready\tDeathmatch\nDM-B\tready\tDeathmatch\nDM-C\tready\tDuel\nCTF-D\tready\tCTF\nAS-E\tready\tAssault\nDM-F\tready\tDeathmatch\nCTF-G\tready\tCTF\n")
+    put(os.path.join(S, "universe.txt"), "FR-Fort\nFR-Heist+\nFR-Lost\n")
+    put(os.path.join(S, "leftout.tsv"), "map\ttype\treason\nDM-Gone\tDeathmatch\tno download\naaa\t\tno prefix, no download\n")
+    put(os.path.join(S, "catalog_blocked.tsv"), "AS-E\tgame mode content missing (/Game/Assault/UTASGameMode)\n")
+    assert Q(S, "add", "5", "full", "DM-A", "host-a", "5", "t")[0] == 0 and Q(S, "add", "5", "full", "DM-B__utcc12", "host-a", "5", "t")[0] == 0     # DM-B under its alias
+    put(os.path.join(S, "phase3.list"), "CTF-D\tx\tPASS\tz\n"); put(os.path.join(S, "test.queue"), "")
+    mkpak(S, "FR-Fort"); put(os.path.join(S, "test.queue"), "FR-Fort\tt\t%s\tx\t%s\n" % ("a" * 64, A.utc()))
+    maps = {"DM-A": ("queued", "x"), "DM-B__utcc12": ("building", "x"), "CTF-D": ("phase3", "x"), "FR-Fort": ("testing", "pak"), "DM-F": ("blocked", "blocked: note")}
+    cat, left, blk = catalog.load(S)
+    assert cat["DM-Gone"] == "Deathmatch" and cat["aaa"] == "Misc" and cat["FR-Heist+"] == "FlagRun" and len(cat) == 12, (len(cat), cat)
+    t, where = catalog.table(cat, maps, {"FR-Heist+"}, set(), left, blk)
+    assert where["DM-A"] == "queued" and where["DM-B"] == "building" and where["CTF-D"] == "tested" and where["FR-Fort"] == "built", where
+    assert where["FR-Heist+"] == "public" and where["DM-F"] == "blocked" and where["AS-E"] == "blocked" and where["DM-Gone"] == "left out" and where["aaa"] == "left out", where
+    assert where["CTF-G"] == "no list" and where["FR-Lost"] == "no list", where
+    assert sum(sum(r.values()) for r in t.values()) == len(cat)                                           # the columns add up
+    for g, r in t.items(): assert sum(r.values()) == sum(1 for m in cat if cat[m] == g), g
+    L = "\n".join(catalog.lines(cat, t)); assert "| **total** | 12 | " in L and "| FlagRun | 3 |" in L, L
+    status.AUTO_NO_FETCH = True; os.environ["AUTO_NAV"] = "0"
+    L2 = catalog.write(S, maps, {"FR-Heist+"}); assert L2 and "LEFTOUT.md" in "\n".join(L2)
+    md = open(os.path.join(S, "LEFTOUT.md")).read()
+    assert "| DM-Gone | Deathmatch | no download |" in md and "| AS-E | Assault | game mode content missing (/Game/Assault/UTASGameMode) |" in md and "| DM-F | Deathmatch | blocked: note |" in md, md
+    assert "| Assault | /Game/Assault/UTASGameMode | 1 |" in md, md
 
 def main():
     bad = 0

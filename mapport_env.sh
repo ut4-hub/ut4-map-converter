@@ -48,14 +48,18 @@ export MAPPORT_UE MAPPORT_CONTENT MAPPORT_UEHOME MAPPORT_DATA MAPPORT_WORK \
 # appended to MAPPORT_EDITOR_ARGS).  5.8's Default graph already has a filesystem Shared store; 5.9's does not.
 : "${MAPPORT_DDC:=}"
 MAPPORT_DDC_ARGS=""
+# an older copy of this file (the clone's, read first by reconvert_map.sh) may have put its cache graph into the arguments already: take it out, this file's own goes in below
+MAPPORT_EDITOR_ARGS="$(printf '%s' "${MAPPORT_EDITOR_ARGS:-}" | sed -E 's/ ?-DDC=\([^ ]*\)//g; s# ?-SharedDataCachePath=[^ ]*##g; s# ?-LocalDataCachePath=[^ ]*##g')"
 if [ -n "$MAPPORT_DDC" ]; then
   if timeout 20 test -f "$MAPPORT_DDC/.ut4-ddc" 2>/dev/null; then
-    case "$MAPPORT_UE_VERSION" in 5.9) _g='(ProjectPak,EnginePak,ZenLocal,ZenShared,Shared,Cloud)';; *) _g=Default;; esac
+    # No Zen layer (2026-12-26): the cache server of one container is invisible to the next (own process space, shared home), so nearly every editor start waited
+    # 30 s for it and then went on without it: 243 minutes of waiting in 90 minutes of a host with 6 lanes.  The file caches hold the same data.
+    case "$MAPPORT_UE_VERSION" in 5.9) _g='(ProjectPak,EnginePak,Shared)';; *) _g=Default;; esac
     # MAPPORT_DDC_LOCAL=<writable dir under MAPPORT_DATA> (host file): a host that mounts the shared cache read-only needs a layer of its own, or whatever the share
     # lacks is computed again at EVERY editor start (two hosts did that until 2026-12-26: "create dir ... failed: Read-only file system" in every log)
     _l=""
     if [ -n "${MAPPORT_DDC_LOCAL:-}" ] && [ "$MAPPORT_UE_VERSION" = 5.9 ] && mkdir -p "$MAPPORT_DDC_LOCAL" 2>/dev/null; then
-      _g='(ProjectPak,EnginePak,ZenLocal,Local,Shared)'; _l=" -LocalDataCachePath=$MAPPORT_DDC_LOCAL"
+      _g='(ProjectPak,EnginePak,Local,Shared)'; _l=" -LocalDataCachePath=$MAPPORT_DDC_LOCAL"
     fi
     MAPPORT_DDC_ARGS="-DDC=$_g -SharedDataCachePath=$MAPPORT_DDC$_l"
     # idempotent: this file is sourced again by every nested script, and docker
@@ -94,7 +98,7 @@ mapport_wait_mem() {
   local t=0 a want="${1:-$MAPPORT_MIN_AVAIL_MB}"
   while :; do
     a=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
-    [ "${a:-0}" -ge "$want" ] && return 0
+    [ "${a:-0}" -ge "$want" ] && { [ $t -gt 0 ] && echo "mapport: waited ${t}s for ${want}MB free memory" >&2; return 0; }
     [ $t -ge "$MAPPORT_MEM_WAIT_S" ] && { echo "mapport: only ${a}MB available after ${t}s wait - launching anyway" >&2; return 1; }
     sync; sleep 20; t=$((t+20))
   done

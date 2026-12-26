@@ -421,11 +421,28 @@ nav_build() {
   # UT adds its jump links one path node per editor tick: no background throttle (2-3 ticks/s) and no automatic second build (see nav_editor_build.py)
   MAPPORT_EDITOR_ARGS="${MAPPORT_EDITOR_ARGS:-} -ini:EditorSettings:[/Script/UnrealEd.EditorPerformanceSettings]:bThrottleCPUWhenNotForeground=False -ini:EditorPerProjectUserSettings:[/Script/UnrealEd.LevelEditorMiscSettings]:bNavigationAutoUpdate=False" \
   MAPPORT_MAINLOOP_TIMEOUT="${MAPPORT_NAV_TIMEOUT:-3600}" MAPPORT_DOCKER_NAME=ut4-rebake-loop bash "$SC/run_editor_mainloop.sh" "$SC/nav_editor_build.py" "$W/${MAP}_naved.log" "$W/${MAP}_naved.txt" >/dev/null
+  # NAV-BOUNDS-CHECK FAIL (nav_bounds_guard.py, before the wait): the level carries the arena box although the source has its own NavMeshBoundsVolumes
+  # (a repair keeps the box of the first build).  The bounds are refreshed with build_navmesh.py, then the graph is built, once.
+  NBC=$(grep -a "^NAV-BOUNDS-CHECK" "$W/${MAP}_naved.txt" | tail -1)
+  case "$NBC" in
+    "NAV-BOUNDS-CHECK FAIL"*) if [ "${NAV_BOUNDS_REFRESHED:-0}" = 0 ] && [ -f "$SC/build_navmesh.py" ]; then
+        NAV_BOUNDS_REFRESHED=1; say "  $NBC"; say "  refreshing the nav bounds (build_navmesh.py), then the graph again"
+        MAPPORT_STATUS=$W/${MAP}_navbounds.txt ed "$SC/build_navmesh.py" "$W/${MAP}_navbounds.log"
+        leg_done navbounds "nav bounds refresh"
+        nav_build "bounds refreshed"; return
+      else say "  $NBC"; fi;;
+    "NAV-BOUNDS-CHECK OK"*) [ "${NAV_BOUNDS_REFRESHED:-0}" = 0 ] || say "  ${NBC/CHECK OK/CHECK OK (refreshed)}";;
+  esac
   # NAV-FAIL = the graph was not finished, so nothing was saved
   NAVF=$(grep -a "^NAV-FAIL" "$W/${MAP}_naved.txt" | tail -1); [ -z "$NAVF" ] || say "  $NAVF"
   if [ -z "$NAVF" ] && grep -q "done - quitting" "$W/${MAP}_naved.txt"; then echo nav_complete > "$W/${MAP}_navstatus.txt"; say "  NAV OK";
   else echo nav_incomplete > "$W/${MAP}_navstatus.txt"; say "  NAV INCOMPLETE (bots cannot path; map still playable)"; fi
   NAV_BUILT=1
+  # the new graph against the author's (PathNodes of the map source's nav.json.gz): outside 0.5 .. 2.0 is a WARN with both numbers, never a FAIL on its own
+  if [ -z "$NAVF" ] && [ -f "$SC/nav_bounds_guard.py" ]; then
+    NNOD=$(grep -a "NAV-SPECS before save" "$W/${MAP}_naved.txt" | tail -1 | grep -ao "UTPathNode=[0-9]*" | cut -d= -f2)
+    say "  $(python3 "$SC/nav_bounds_guard.py" nodes "${NNOD:-0}" "$MAPPORT_DATA/mapsrc-out/$MAP/bundle/level/nav.json.gz" | tail -1)"
+  fi
   # the saved graph must hold the team door / jump pad / lift links (nav_links_check.py); lost ones come back with a new build, at most twice
   [ -f "$SC/nav_links_check.py" ] || return 0
   NAVL=$(python3 "$SC/nav_links_check.py" "$MAPPORT_CONTENT/RecoveredMaps/$MAP.umap" | tail -1)

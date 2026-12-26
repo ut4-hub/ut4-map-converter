@@ -31,7 +31,7 @@ def import_all(CD, m=_m, TMP="/tmp"):
         raw = mp[:-5] + ".raw"
         if not os.path.exists(raw):
             m("CUBE %s FAIL no raw file" % name); continue
-        if meta.get("format") not in cube_dds.FORMATS:
+        if not cube_dds.supported(meta.get("format")):
             m("CUBE %s FAIL pixel format %s not handled" % (name, meta.get("format"))); continue
         cur = unreal.load_asset(target) if ue.asset_exists(target) else None
         if cur is not None and isinstance(cur, unreal.TextureCube) and not FORCE:

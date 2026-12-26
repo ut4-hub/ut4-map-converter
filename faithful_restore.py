@@ -1115,6 +1115,17 @@ def main():
                 except Exception as ex:
                     errs["xf." + cn] = str(ex)[:120]
         patched += 1
+    # Blueprint actors whose native parent is a StaticMeshActor (BP_Rotate_Mesh_C: 14 fans on FR-Flux_UT4) carry their mesh only on the instance; the mesh legs
+    # above skip StaticMesh (recover/CollFix/MatFix own it) and none of them looks at these actors: bind it here (bp_mesh_bind.py)
+    try:
+        import bp_mesh_bind
+        _by = {}
+        for _ai, _a in live_of.items():
+            _by[ck.ex[_ai]["Name"]] = _a
+        _bc = bp_mesh_bind.bind(exports, _by, asset_ok, m)
+        m("BP-MESH bound=%d already=%d asset_missing=%d failed=%d (Blueprint StaticMeshActors, wanted=%d)" % (_bc["set"], _bc["already"], _bc["asset_missing"], _bc["failed"], _bc["wanted"]))
+    except Exception as ex:
+        m("BP-MESH leg failed: %r" % ex)
     m("patched actors=%d props=%s" % (patched, pst))
     top = sorted(noattr.items(), key=lambda kv: -kv[1])[:25]
     m("not script-settable (top): %s" % top)
