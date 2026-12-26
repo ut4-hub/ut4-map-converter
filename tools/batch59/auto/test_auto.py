@@ -124,13 +124,20 @@ def author_route_is_a_note_with_a_row_per_source():
     nodes = {"A": dict(pois=["Spawner"], paths=[("B", "walk", 0)]), "B": dict(pois=["Deliver"])}
     with gzip.open(os.path.join(src, "bundle", "level", "nav.json.gz"), "wt") as f: J.dump(T.nav(nodes), f)
     J.dump(T.mapjson(), open(os.path.join(src, "mapsrc", "map.json"), "w"))
-    assert pak_gate_.author_route_note(S, "FR-None") == ""                                       # no source here: no note, no row
-    n = pak_gate_.author_route_note(S, "FR-Q"); assert n.startswith("AUTHOR-ROUTE YES source="), n
-    n2 = pak_gate_.author_route_note(S, "FR-Q"); assert n2 == n
+    assert pak_gate_.author_route_note(S, "FR-None") == ("", "")                                       # no source here: no note, no row
+    n, rn = pak_gate_.author_route_note(S, "FR-Q"); assert rn == "" and n.startswith("AUTHOR-ROUTE YES source="), n
+    n2, _ = pak_gate_.author_route_note(S, "FR-Q"); assert n2 == n
     rows_ = [l.split("\t") for l in open(os.path.join(S, "author_route.tsv")).read().splitlines()]
     assert len(rows_) == 2 and rows_[1][1] == "FR-Q" and len(rows_[1][2]) == 12 and rows_[1][3] == "YES", rows_          # header + one row, the second call adds none
     J.dump(T.mapjson(flag=(1, 1, 1)), open(os.path.join(src, "mapsrc", "map.json"), "w"))
     pak_gate_.author_route_note(S, "FR-Q"); assert len(open(os.path.join(S, "author_route.tsv")).read().splitlines()) == 3      # the source changed: a new row
+    assert pak_gate_.node_ratio(80, 100) == (0.8, "") and pak_gate_.node_ratio(0, 100) == (None, "") and pak_gate_.node_ratio(5, None) == (None, "")
+    r7, t7 = pak_gate_.node_ratio(70, 100); assert abs(r7 - 0.7) < 1e-9 and t7 == "NODE-RATIO 0.70 ours=70 author=100", t7
+    assert pak_gate_.node_ratio(54, 100)[1].endswith("look for ground without navmesh")
+    assert pak_gate_.nodes_of("NAV-LINKS-CHECK OK doors=0 team_links=0 pads=0 pad_links=0 lifts=0 lift_links=0 nodes=271") == 271 and pak_gate_.nodes_of("NAV-LINKS-CHECK OK (present=1)") is None
+    n3, rn3 = pak_gate_.author_route_note(S, "FR-Q", 1); assert rn3.startswith("NODE-RATIO 0.50") or rn3.startswith("NODE-RATIO"), rn3    # the graph here has 2 path nodes: 1/2 = 0.5
+    last = open(os.path.join(S, "author_route.tsv")).read().splitlines()[-1].split("\t"); assert last[8:] == ["1", "2", "0.50"], last
+    pak_gate_.author_route_note(S, "FR-Q", 1); assert len(open(os.path.join(S, "author_route.tsv")).read().splitlines()) == 4        # same source, same count: no new row
     os.environ["AUTO_NAVCHECK"] = os.path.join(d, "none.py")
     try: gc, _, notes = pak_gate_.gate(S, "FR-Q", os.path.join(d, "recovered", "FR-Q", "paks", "p.pak"))
     finally: del os.environ["AUTO_NAVCHECK"]
