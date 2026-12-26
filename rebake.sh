@@ -139,7 +139,11 @@ if ! has lights && [ -f "$FC" ] && { [ ! -f "$W/${MAP}_faithful_lights.txt" ] ||
 fi
 
 # the leg versions of this run against the repository's head (alert only: tools/batch59/leg_drift.py)
-[ -f "$SC/leg_drift.py" ] && say "  $(python3 "$SC/leg_drift.py" --work "$W" --legs "$SC" --clone "${MAPPORT_CLONE_RUN:-$MAPPORT_DATA/ut4-map-converter}" --map "$MAP" 2>&1 | tail -1 | cut -c1-500)"
+if [ -f "$SC/leg_drift.py" ]; then
+  _ld=$(python3 "$SC/leg_drift.py" --work "$W" --legs "$SC" --clone "${MAPPORT_CLONE_RUN:-$MAPPORT_DATA/ut4-map-converter}" --map "$MAP" 2>&1); _ldrc=$?
+  say "  $(echo "$_ld" | tail -1 | cut -c1-500)"
+  [ "$_ldrc" = 3 ] && { say "FAIL leg-drift: the build stops (LEVEL/CHECK legs that are no installed version)"; exit 1; }
+fi
 # The convert's own QA verdicts (collision QA floor nodes, hole patches, landscape leg) stand in per-leg status files
 # and no rebake repeats those legs: print them into this status too (qa_findings.py; buildwarn_lines.sh adds the same
 # lines to claims/<Map>/buildwarn whether or not they are here, so a FAIL holds the map either way).

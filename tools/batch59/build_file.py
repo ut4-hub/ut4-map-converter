@@ -2,7 +2,7 @@
 """build_file.py <Map> [--write DIR] : the build file of one released map, <Map>.build.json, to lie beside its mapsrc.
 
 It says how this pak came to be, so the steps can be replayed later from public data alone:
-  converter   the leg versions live when the file was made (install.log: file -> commit, newest line per file) and the commits they came from
+  converter   the git blob of every leg this build ran with (<Map>_legs.txt) and the LEVEL/CHECK legs that lacked a fix (<Map>_legbehind.txt); "unknown" where nothing was recorded
   level_sha256, pak_sha256   of the release record
   steps       the builds of the map up to this pak, from auto/build.done.tsv: mode (full/repair), the queue row's env (REPAIR_ONLY=..., last column), result
   corrections the per-map lines of the accept tables (killz_ok, volumes_ok, stair_ok, missing_ok, collision_ok, coverage_ok, door_unlock, drift_ok) that
@@ -26,11 +26,17 @@ def clean(x):
     """a free text field of a correction line: paths and host names are cut out"""
     return PRIVATE.sub("<private>", x)
 
-def legs(W):
-    d = {}
-    for r in tsv(os.path.join(W, "install.log")):          # time, commit, file, sha256, who  (later lines win)
-        if len(r) >= 4: d[os.path.basename(r[2])] = (r[1][:10], r[3][:16])
-    return d
+def legs(W, M):
+    """the git blob of every leg THIS build ran with (<Map>_legs.txt, written by leg_drift.py at the start of the build); no file = "unknown" (nothing is guessed)"""
+    t = rd(os.path.join(W, M + "_legs.txt"))
+    if not t.strip(): return "unknown"
+    return {os.path.basename(l.split("\t")[1]): l.split("\t")[0] for l in t.splitlines() if "\t" in l}
+
+def legs_behind(W, M):
+    """the LEVEL/CHECK legs of this build that lacked a fix of the repository (leg_drift.py: <Map>_legbehind.txt: file, class, subject); no file = "unknown" """
+    p = os.path.join(W, M + "_legbehind.txt")
+    if not os.path.exists(p): return "unknown"
+    return [{"file": c[0], "class": c[1], "lacks": c[2]} for c in (l.split("\t") for l in rd(p).splitlines()) if len(c) >= 3]
 
 def build(W, M):
     rec = json.loads(rd(os.path.join(W, "ready", M + ".json")) or "{}")
@@ -54,11 +60,10 @@ def build(W, M):
     g = json.loads(rd(os.path.join(W, M + "-blitz_gates.json")) or "{}")
     gates = {"level_sha256": g.get("level_sha256"), "verdict": g.get("verdict"), "summary": g.get("gate_summary"),
              "for_this_level": bool(lvl) and g.get("level_sha256") == lvl} if g else None
-    lg = legs(W)
     return {"schema": "ut4-build-file/1", "map": M, "pak_sha256": pak, "level_sha256": lvl, "released_utc": rec.get("built_utc"),
             "mapsrc_bundle_sha256": (rec.get("bundle") or {}).get("sha256"),
-            "converter": {"commits": sorted({c for c, _ in lg.values()}), "legs": {k: v[1] for k, v in sorted(lg.items())}, "leg_commit": {k: v[0] for k, v in sorted(lg.items())}},
-            "steps": steps, "corrections": corr, "gates": gates, "checks": rec.get("checks")}
+            "converter": {"legs": legs(W, M), "legs_behind": legs_behind(W, M)},
+            "steps": steps if steps else "unknown", "corrections": corr, "gates": gates, "checks": rec.get("checks")}
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

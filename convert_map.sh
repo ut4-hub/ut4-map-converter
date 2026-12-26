@@ -103,7 +103,12 @@ mkdir -p "$OUT"
 # every folder this build writes to takes a file (one-second container); else no build: WRONG-HOST, the queue gives the map to another host without using a try
 wp=$(mapport_write_probe) || { echo "$wp"; echo "FATAL: WRONG-HOST a folder this build writes to is not writable here: ${wp#WRITE-PROBE FAIL}"; exit 29; }
 # which leg versions this build runs with, and an alert when they are not the repository's (tools/batch59/leg_drift.py)
-[ -f "$SC/leg_drift.py" ] && { python3 "$SC/leg_drift.py" --work "$W" --legs "$SC" --clone "${MAPPORT_CLONE_RUN:-$MAPPORT_DATA/ut4-map-converter}" --map "$MAP" 2>&1 | tail -1 || true; }
+# LEVEL/CHECK legs that are no installed version (changed by hand, or an install half through; looked at again after 60 s) end the build here: FAIL line, rc 1 = TROUBLE naming the files
+if [ -f "$SC/leg_drift.py" ]; then
+  _ld=$(python3 "$SC/leg_drift.py" --work "$W" --legs "$SC" --clone "${MAPPORT_CLONE_RUN:-$MAPPORT_DATA/ut4-map-converter}" --map "$MAP" 2>&1); _ldrc=$?
+  echo "$_ld" | tail -1
+  [ "$_ldrc" = 3 ] && { echo "FAIL leg-drift: the build stops, $(echo "$_ld" | tail -1 | cut -c1-400)"; exit 1; }
+fi
 
 echo "=== [1/16] dump $PAK"
 PAKDIR=$(mktemp -d "$W/pakdir.XXXX"); trap 'rm -rf "$PAKDIR"; type ddc_private_end >/dev/null 2>&1 && ddc_private_end' EXIT
