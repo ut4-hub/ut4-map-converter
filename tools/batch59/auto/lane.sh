@@ -60,14 +60,21 @@ up_to_date() {
   return 0; }
 # S/required.sums = the release IN FORCE (req_sums.py write, after a complete install; held-back files left out).  Before every claim the lane compares the scripts a job runs with it
 # (a few ms: sha256 of ~200 files): a difference or a missing file = NO claim, the lane stays alive and looks again every minute, ONE event per state (not per minute) naming the files,
-# the status page shows it as the lane's reason.  required.sums missing or unreadable (or the check itself failing) = ONE event "NA ... building on" and the lane builds: a broken check never stops the hosts.
+# the status page shows it as the lane's reason.  before required.sums was ever written (marker required.sums.written) it missing or unreadable (or the check itself failing) = ONE event "NA ... building on" and the lane builds: a broken check never stops the hosts.  AFTER the first write (bq says #armed) a missing or broken file is a hard stop: no claim, one event, the lane goes on by itself when it is back.
 req_drift() {
   [ "$KIND" = push ] && return 0      # a lent laptop: its frozen copy is compared when a job is handed over (push_job_fp.sh, req_sums.py check), not here
-  local sums rc out st CR; CR="$(extra CLONE_RUN | grep . || echo "$BASE/ut4-map-converter")"
+  local sums rc out st CR armed=0; CR="$(extra CLONE_RUN | grep . || echo "$BASE/ut4-map-converter")"
   sums=$(bq req-sums 2>/dev/null); rc=$?
-  if [ $rc -ne 0 ] || [ -z "$sums" ]; then out="SCRIPT-DRIFT $HOSTN NA required.sums missing or unreadable (rc $rc): the check is off, building on"; st=na; rc=2
+  # armed = required.sums was written once (bq says #armed; a lane that cannot reach bq keeps what it saw last): from then on a missing or broken file is NO build, before it only the check is off
+  if [ "${sums%%$'\n'*}" = "#armed" ]; then armed=1; echo 1 > "$LD/req.armed"; elif [ $rc = 255 ] || [ -z "$sums" -a $rc != 0 -a $rc != 3 ]; then [ -f "$LD/req.armed" ] && armed=1; fi
+  if [ $rc -ne 0 ] || [ -z "$(printf '%s\n' "$sums" | grep -v '^#')" ]; then
+    if [ $armed = 1 ]; then out="SCRIPT-DRIFT $HOSTN NA required.sums missing or unreadable (rc $rc) after it was written: no claim until it is back"; st="na-armed"; rc=1
+    else out="SCRIPT-DRIFT $HOSTN NA required.sums missing or unreadable (rc $rc): the check is off, building on"; st=na; rc=2; fi
   else out=$(printf '%s\n' "$sums" | python3 "$HERE/req_sums.py" check --sums - --work "$BASE/work-mapport" --clone-run "$CR" --host "$HOSTN" 2>&1); rc=$?
-    case $rc in 0) st=ok;; 1) st="drift ${out#*files: }";; *) out="SCRIPT-DRIFT $HOSTN NA the drift check failed (rc $rc): $(echo "$out" | tail -n 1 | cut -c1-120); building on"; st=na; rc=2;; esac; fi
+    case $rc in 0) st=ok;; 1) st="drift ${out#*files: }";;
+      2) if [ $armed = 1 ]; then out="$(echo "$out" | tail -n 1 | sed 's/ NA required.sums unreadable or empty:/ NA required.sums broken after it was written: no claim:/')"; st="na-armed"; rc=1
+         else out="$(echo "$out" | tail -n 1); the check is off, building on"; st=na; rc=2; fi;;
+      *) out="SCRIPT-DRIFT $HOSTN NA the drift check failed (rc $rc): $(echo "$out" | tail -n 1 | cut -c1-120); building on"; st=na; rc=2;; esac; fi
   REQ_MSG=$(echo "$out" | tail -n 1)
   if [ "$st" != "$(cat "$LD/req.state" 2>/dev/null)" ]; then      # one event per state, for the host (its lanes share the file)
     echo "$st" > "$LD/req.state"; say "$REQ_MSG"
