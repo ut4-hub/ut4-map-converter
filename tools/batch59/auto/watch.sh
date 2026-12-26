@@ -160,6 +160,12 @@ while :; do
   if st=$(python3 "$HERE/status.py" --state "$S" --check 2>&1); then rm -f "$S/alerts/status-stale" 2>/dev/null; else mkdir -p "$S/alerts" 2>/dev/null; echo "$st" > "$S/alerts/status-stale" 2>/dev/null; fi
   # this host's load: 20 s of /proc/stat, free RAM, lanes, tests -> S/hosts/<host>.json (status.py: the 10-minute rules)
   hi=$(python3 "$HERE/hostinfo.py" --seconds "${WATCH_CPU_SECS:-20}" "$HOSTN" 2>/dev/null 8>&-) && [ -n "$hi" ] && { bq host-report $hi >/dev/null 2>&1; read -r _h cpu _ <<< "$hi"; echo "$cpu" > "$LD/cpu.last"; }
+  # a host whose check loop results.tsv the batch host cannot read by ssh pushes a copy to the batch host's state dir (p3stats.cache/<name>.tsv, read by status.py; CHECK_RESULTS names it as a plain path):
+  # local host file: H_<id>_RESULTSFILE=<results.tsv here>  H_<id>_RESULTSAS=<name>
+  rf=$(hostenv_var "$HOSTN" RESULTSFILE); ra=$(hostenv_var "$HOSTN" RESULTSAS)
+  if [ -n "$rf" ] && [ -n "$ra" ] && [ -f "$rf" ] && [ "$BQ" != local ] && [ "$(cat "$LD/results.push" 2>/dev/null)" != "$(stat -c %Y "$rf" 2>/dev/null)" ]; then
+    timeout 40 ssh -o BatchMode=yes -o ConnectTimeout=15 "$BQ" "d=$(printf %q "$S")/p3stats.cache; mkdir -p \$d && cat > \$d/$ra.tsv.new && mv \$d/$ra.tsv.new \$d/$ra.tsv" < "$rf" 8>&- 2>/dev/null && stat -c %Y "$rf" > "$LD/results.push"
+  fi
   date +%s > "$LD/watch.beat"
   [ "$MODE" = once ] && break
   sleep "${WATCH_SLEEP:-60}" 8>&-      # an orphaned sleep must not hold the lock either
