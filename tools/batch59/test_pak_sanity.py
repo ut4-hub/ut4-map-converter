@@ -38,4 +38,32 @@ rc, o = run(T + "/small.pak", "--linux", T + "/big.pak"); check(rc == 1 and "und
 rc, o = run(T + "/small.pak", "--linux", T + "/big.pak", "--reason", "Windows pak has no shaders listed twice"); check(rc == 0, "... with a written reason: passes")
 open(T + "/junk.pak", "wb").write(b"not a pak" * 100); rc, o = run(T + "/junk.pak", "--linux", "-"); check(rc == 1 and "cannot read the pak" in o, "an unreadable file is refused, never judged fine")
 rc, o = run(T + "/ok.pak", "--linux", T + "/junk.pak"); check(rc == 1 and "cannot read the Linux pak" in o, "an unreadable Linux pak to compare with: refused")
+
+# pak_imports.check: imports of the pak's own packages against the pak and the client's base list (FR-CWLv9d Windows: 86 imported packages in neither)
+import pak_imports
+R2 = T + "/ext"; os.makedirs(R2 + "/UnrealTournament/Content/RecoveredMaps/CollFix"); os.makedirs(R2 + "/Engine/Content")
+for f in ("UnrealTournament/Content/RecoveredMaps/FR-Z.umap", "UnrealTournament/Content/RecoveredMaps/CollFix/SM_Have.uasset", "Engine/Content/E_Have.uasset"): open(os.path.join(R2, f), "wb").write(b"x")
+IMP = {"FR-Z.umap": ["/Game/RecoveredMaps/CollFix/SM_Have", "/Game/RecoveredMaps/CollFix/SM_Gone", "/Game/RestrictedAssets/InClient", "/Engine/E_Have", "/Script/Engine", "Class", "/Plugin/X"], "SM_Have.uasset": [], "E_Have.uasset": []}
+rd = lambda p: {"imports": IMP[os.path.basename(p)]}
+nread, nfail, refs, miss, nroot = pak_imports.check(R2, {"unrealtournament/content/restrictedassets/inclient.uasset"}, rd)
+check([m[0] for m in miss] == ["unrealtournament/content/recoveredmaps/collfix/sm_gone"] and nread == 3 and nroot == 1, "pak_imports: an import in neither the pak nor the base list is REALLY missing; pak, base list, /Script and plugin roots are not")
+nread, nfail, refs, miss, nroot = pak_imports.check(R2, {"unrealtournament/content/restrictedassets/inclient.uasset", "unrealtournament/content/recoveredmaps/collfix/sm_gone.uasset"}, rd)
+check(miss == [], "pak_imports: nothing missing when the base list has it")
+
+# a pak mounted at ../../../UnrealTournament/ extracts as Content/... (no UnrealTournament/ prefix): its own packages still count as present (the false 86 of FR-CWLv9d Windows)
+R3 = T + "/ext3"; os.makedirs(R3 + "/Content/RecoveredMaps/CollFix")
+for f in ("Content/RecoveredMaps/FR-Z.umap", "Content/RecoveredMaps/CollFix/SM_Have.uasset"): open(os.path.join(R3, f), "wb").write(b"x")
+IMP = {"FR-Z.umap": ["/Game/RecoveredMaps/CollFix/SM_Have"], "SM_Have.uasset": []}
+nread, nfail, refs, miss, nroot = pak_imports.check(R3, set(), rd)
+check(miss == [] and nread == 2, "pak_imports: a pak extracted as Content/... (mount ../../../UnrealTournament/) finds its own packages")
+
+# mount ../../../ (UnrealTournament/Content/...) and ../../../UnrealTournament/ (Content/...) both find the pak's own packages
+R4 = T + "/ext4"; os.makedirs(R4 + "/UnrealTournament/Content/RecoveredMaps")
+for f in ("UnrealTournament/Content/RecoveredMaps/FR-Z.umap", "UnrealTournament/Content/RecoveredMaps/FR-Z_BuiltData.uasset"): open(os.path.join(R4, f), "wb").write(b"x")
+IMP = {"FR-Z.umap": ["/Game/RecoveredMaps/FR-Z_BuiltData"], "FR-Z_BuiltData.uasset": []}
+check(pak_imports.check(R4, set(), rd)[3] == [], "pak_imports: mount ../../../ finds the pak's own packages")
+# control: the pak's own BuiltData flagged missing = checker unsure, not missing
+R5 = T + "/ext5"; os.makedirs(R5 + "/Other/RecoveredMaps")
+for f in ("Other/RecoveredMaps/FR-Z.umap", "Other/RecoveredMaps/FR-Z_BuiltData.uasset"): open(os.path.join(R5, f), "wb").write(b"x")
+pak_imports.check(R5, set(), rd); check(pak_imports.check.shifted == 1, "pak_imports: own package found under another folder = checker unsure (shifted), not missing")
 sys.exit(fail)

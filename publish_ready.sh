@@ -103,6 +103,12 @@ PY
     if [ "$plat" != linux ]; then
       LP=$(ls "$STAGE"/paks/linux/"$MAP"-*LinuxNoEditor.pak "$STAGE"/paks/linux/"$MAP"LinuxNoEditor.pak 2>/dev/null | head -n 1)
       san=$(python3 "$(dirname "${BASH_SOURCE[0]:-$0}")/pak_sanity.py" "$f" --linux "${LP:--}" 2>&1) || { say "$san"; n_hold=$((n_hold+1)); rm -f "$f"; continue; }
+      # own imports against the pak plus the client's base list (pak_verify.sh, on the pak's own data): missing = refuse; an older level than the Linux pak = one line, no refusal
+      BL="$STAGE/basepak-$plat.txt"
+      if [ -s "$BL" ]; then
+        ver=$(bash "$(dirname "${BASH_SOURCE[0]:-$0}")/pak_verify.sh" "$f" "$plat" "$BL" "${LP:--}" 2>&1) || { say "$ver"; n_hold=$((n_hold+1)); rm -f "$f"; continue; }
+        say "$ver"
+      else say "hold $MAP $plat: no base list to check the pak against"; n_hold=$((n_hold+1)); rm -f "$f"; continue; fi
     fi
     if [ $up_done = 0 ]; then
       if "$HELPER" "$plat" "$f"; then st_set "pak:$MAP:$plat" "$psha"; n_pak=$((n_pak+1)); say "pak  $MAP $plat published"; else say "FAIL publish $MAP $plat"; continue; fi
