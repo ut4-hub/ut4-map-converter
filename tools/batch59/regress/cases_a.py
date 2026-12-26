@@ -2435,7 +2435,7 @@ def volume_parts_exact_fudge_coastal_nemphis():
     Coastal's KillZVolume2_2 (3 parts) and KillZVolume6 killed path nodes outside the author's shape, Nemphis-V5 KillZVolume3 is a slanted slab (34 percent of its box),
     Foundry-WIP6 UTPainVolume8 an octagon.  Now a volume that is not a box is built from its parts and the parts check compares points inside / outside."""
     VP, F = _vp_fixture()
-    for key, nparts in (("FR-FudgeFactory:UTWaterVolume2", 8), ("FR-Coastal:KillZVolume2_2", 3), ("FR-Coastal:KillZVolume6", 1), ("FR-Nemphis-V5:KillZVolume3", 1), ("FR-Foundry-WIP6:UTPainVolume8", 1)):
+    for key, nparts in (("FR-FudgeFactory:UTWaterVolume2", 8), ("FR-Coastal:KillZVolume2_2", 3), ("FR-Coastal:KillZVolume6", 1), ("FR-Nemphis-V5:KillZVolume3", 1), ("FR-Foundry-WIP6:UTPainVolume8", 1), ("FR-Nova_WIP2:CylinderBrush14_1", 1)):
         v = F[key]
         assert len(v["parts"]) == nparts, (key, len(v["parts"]))
         assert not VP.is_box(v["parts"]), key + " is not a box: it must be built from its parts"
