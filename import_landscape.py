@@ -304,6 +304,37 @@ def actor_materials(gname, mine):
     m("LANDSCAPE-MATERIAL %s kind=LAYERS material=%s layers=%s [%s]" % (gname, ACT_MAT.get(gname), sorted(mats), plan["why"]))
     return plan, mats, (lambda c: plan["comp_layer"].get(c.get("_name") or "", first) if plan["comp_layer"].get(c.get("_name") or "", first) in mats else first)
 
+# MAPPORT_LAND_SLOTS_ONLY=1 (REPAIR_ONLY=slots): a level built before the slot binding above has landscape meshes with no material slot.  Nothing is
+# rebuilt and the map is not saved: each COLLISION_Landscape[_n] actor's mesh (n-th Landscape actor of the dump) gets its slots, in the order the build gave
+# its polygon groups (first use over the actor's components), and the mesh asset is saved.  The level, its lights and its built data stay byte for byte.
+if os.environ.get("MAPPORT_LAND_SLOTS_ONLY") == "1":
+    def _num(a):
+        t = a.get_actor_label().rsplit("_", 1)[-1]
+        return int(t) if t.isdigit() else 1
+    acts_l = sorted([a for a in eas.get_all_level_actors() if a.get_actor_label() == "COLLISION_Landscape" or a.get_actor_label().startswith("COLLISION_Landscape_")], key=_num)
+    fixed = same = 0; bad = []
+    if len(acts_l) != len(groups): bad.append("%d landscape actors in the level, %d in the dump" % (len(acts_l), len(groups)))
+    for gi, (gname, xf, mine) in enumerate(groups):
+        if gi >= len(acts_l): break
+        plan, mats, slot_of = actor_materials(gname, mine)
+        keys = []
+        for rel, c in mine:
+            k = slot_of(c)
+            if k not in keys: keys.append(k)
+        slot_mats = [mats.get(k) or next(iter(mats.values())) for k in keys]
+        sm = acts_l[gi].get_editor_property("static_mesh_component").get_editor_property("static_mesh")
+        try: nsec = unreal.EditorStaticMeshLibrary.get_number_sections(sm, 0)
+        except Exception: nsec = len(slot_mats)
+        if nsec != len(slot_mats): bad.append("%s: mesh has %d sections, the plan has %d slots" % (acts_l[gi].get_actor_label(), nsec, len(slot_mats))); continue
+        have = sm.get_editor_property("static_materials")
+        if len(have) == len(slot_mats) and all(x.material_interface is not None for x in have): same += 1; continue
+        sm.set_editor_property("static_materials", [unreal.StaticMaterial(material_interface=mt, material_slot_name="Slot%d" % si) for si, mt in enumerate(slot_mats)])
+        ue.assets.save_asset(sm.get_path_name().split(".")[0]); fixed += 1
+        m("slots bound: %s -> %s (%d slots)" % (acts_l[gi].get_actor_label(), sm.get_path_name().split(".")[0], len(slot_mats)))
+    m("LAND-SLOTS %s fixed=%d already_ok=%d actors=%d%s" % ("FAIL" if bad else "OK", fixed, same, len(acts_l), (": " + "; ".join(bad)) if bad else ""))
+    m("done")
+    raise SystemExit
+
 # one mesh per Landscape actor: SM_<Map>_Landscape, SM_<Map>_Landscape_2, ...  (the first keeps the old name)
 built = []
 nmesh = 0

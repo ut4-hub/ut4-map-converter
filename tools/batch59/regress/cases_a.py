@@ -786,6 +786,9 @@ def landscape_material_slots():
     il = read("import_landscape.py"); fc = read("floor_check.py")
     assert 'set_editor_property("static_materials"' in il and "material_slot_name" in il, "import_landscape binds real slots"
     assert "SLOT-CHECK FAIL" in fc and "get_num_materials" in fc and 'startswith("COLLISION_Landscape")' in fc, "floor_check fails a visible mesh without a slot"
+    rc = read("tools/batch59/reconvert_map.sh")
+    assert 'REPAIR_ONLY:-}" = slots' in rc and "MAPPORT_LAND_SLOTS_ONLY=1" in rc and "SLOT-CHECK OK" in rc and "builtdata_same.py" in rc, "REPAIR_ONLY=slots: slot leg, closure/cook/pak, lighting and level unchanged, SLOT-CHECK OK"
+    assert 'MAPPORT_LAND_SLOTS_ONLY") == "1"' in il and "LAND-SLOTS" in il, "import_landscape has the slots-only mode"
     import qa_findings as Q
     T = tempfile.mkdtemp()
     try:
