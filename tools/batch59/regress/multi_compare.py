@@ -17,8 +17,21 @@ TIME = [re.compile(p) for p in (r"\b\d{4}-\d\d-\d\d[T ][\d:.]+Z?", r"\b\d\d:\d\d
 CHECK = re.compile(r"^\s*(QA-[A-Z]+\b|[A-Z][A-Z0-9_-]*-CHECK\b|[A-Z][A-Z0-9_-]*CHECK\b)")
 GUIDISH = re.compile(r"(Guid|GUID|BuildId|MapBuildDataId|CreationTime|LightGuid|ActorInstanceGuid|[0-9A-Fa-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
 
+# differs between any two builds of the same map (FR-Theatre 2026-12-26: 14 differences, none of them content): object addresses, the running number of the
+# brush builder object, localisation keys, values an editor-only preview actor draws at random, transient material instances, the size of the saved file
+NOISE = [(re.compile(r"\b0x[0-9a-fA-F]+\b"), "0x"), (re.compile(r"\b(CubeBuilder|MID_[A-Za-z]\w*?)_\d+(?=\b|EditorOnlyData)"), r"\1_N"), (re.compile(r'NSLOCTEXT\("[^"]*", "[^"]*", '), "NSLOCTEXT("),
+         (re.compile(r"\bumap=\d+ bytes"), "umap=N bytes")]
+RANDOM_LINE = re.compile(r"^(__AnimBlueprintMutables|IdleStart|IdleLineUpPlayRate)=")
+
+
+def denoise(l):
+    for rx, r in NOISE:
+        l = rx.sub(r, l)
+    return l
+
 
 def norm_line(l, alias):
+    l = denoise(l)
     l = l.replace(alias, "@MAP@").replace(alias.replace("-", "_"), "@MAP@")
     for rx in TIME:
         l = rx.sub("<t>", l)
@@ -82,8 +95,10 @@ def t3d_actors(path):
             if s == "End Actor":
                 acts[name] = (cls, cur)
                 cur = None
-            elif s and not GUIDISH.search(s):
-                cur.append(re.sub(r"\s+", " ", s))
+            else:
+                s = denoise(s)
+                if s and not GUIDISH.search(s) and not RANDOM_LINE.match(s):
+                    cur.append(re.sub(r"\s+", " ", s))
     return acts
 
 
