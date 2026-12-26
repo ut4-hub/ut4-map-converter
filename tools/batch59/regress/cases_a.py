@@ -3918,3 +3918,41 @@ def level_script_calls_are_read_from_the_bytecode():
     assert "lvl_calls.read(" in read("tools/levelscript/run.sh") or "lvl_calls.py" in read("tools/levelscript/run.sh")
 
 CASES.append(("level_script_calls_are_read_from_the_bytecode", level_script_calls_are_read_from_the_bytecode))
+
+
+def button_movers_become_stock_door_twins():
+    """mover_twin.py: a plain straight mover class (one mesh, one vector track, Activate) -> spec; the stock door turned so its +Z points along the author's move (made-up data)"""
+    sys.path.insert(0, ROOT); import importlib, math, mover_twin as mt; importlib.reload(mt)
+    key = lambda t, v: {"Time": t, "Value": v}
+    def dump(curves, extra=(), mesh=True, tracks=1):
+        ex = [{"Type": "Function", "Name": n} for n in ("Activate", "Deactivate", "Open Door")]
+        ex += [{"Type": "TimelineTemplate", "Name": "Timeline_0_Template", "Properties": {"VectorTracks": [{"CurveVector": {"ObjectName": "CurveVector'Plate_C:Curve_1'"}}] * tracks}},
+               {"Type": "CurveVector", "Name": "Curve_1", "FloatCurves": curves}]
+        if mesh: ex.append({"Type": "StaticMeshComponent", "Name": "Mesh_GEN_VARIABLE", "Properties": {"StaticMesh": {"ObjectName": "StaticMesh'Plate_Mesh'", "ObjectPath": "UnrealTournament/Content/Fake/Plate_Mesh.2"}}})
+        return ex + list(extra)
+    c500 = [{"Keys": [key(0.0, -0.0036), key(5.0, 500.0)]}, None, None]
+    sp, why = mt.mover_spec(dump(c500)); assert sp and why == "", why
+    assert abs(sp["travel"][0] - 500.0036) < 1e-6 and sp["travel"][1:] == (0.0, 0.0) and sp["duration"] == 5.0 and sp["mesh"] == "/Game/Fake/Plate_Mesh.Plate_Mesh" and sp["has_deactivate"], sp
+    tp = mt.twin_params(sp); assert abs(tp["door_end_height"] - 500.0036) < 1e-6 and abs(tp["door_open_speed"] - 0.2) < 1e-9, tp
+    for u in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, -1), (0.3, -0.5, 0.8)):          # the turned door's +Z is the author's move
+        n = math.sqrt(sum(x * x for x in u)); z = mt.rotate((0, 0, 1), mt.rotator_for_z(u))
+        assert all(abs(z[i] - u[i] / n) < 1e-6 for i in range(3)), (u, z)
+    tw = mt.twin_params(sp, root_rot=(0.0, 90.0, 0.0)); assert abs(tw["world_travel"][1] - 500.0036) < 1e-3 and abs(tw["world_travel"][0]) < 1e-3, tw      # an author actor turned 90 degrees in yaw
+    over = [{"Keys": [key(0.0, 0.0), key(2.0, 600.0), key(4.0, 500.0)]}, None, None]
+    assert mt.mover_spec(dump(over))[0] is None and "overshoots" in mt.mover_spec(dump(over))[1]
+    assert mt.mover_spec(dump(c500, tracks=2))[0] is None and mt.mover_spec(dump(c500, mesh=False))[0] is None
+    assert mt.mover_spec([e for e in dump(c500) if e.get("Name") != "Activate"])[0] is None
+    assert mt.link_conditions_lost(["authority", "match_started", "once"]) == [] and mt.link_conditions_lost(["team", "once"]) == ["team"]
+
+CASES.append(("button_movers_become_stock_door_twins", button_movers_become_stock_door_twins))
+
+
+def mover_leg_is_wired_into_the_bp_actors_leg_and_the_build():
+    """restore_bp_actors.py links movers (twins + TargetBlueprints) and gives a MOVERS-CHECK verdict from the SAVED level; convert_map.sh makes the level-script calls first"""
+    r = read("restore_bp_actors.py")
+    assert "def link_movers(" in r and "mover_twin" in r and "MOVERS-CHECK" in r and "MOVER-LINK-CONDITION-LOST" in r and "MOVER-NOT-BUILT" in r, "mover leg missing"
+    assert 'rec["movers"] = mover_rec' in r and 'kind = "twin"' in r, "record / kind"
+    assert "missing in the saved level" in r and "target_blueprints" in r
+    c = read("convert_map.sh"); assert "lvl_calls.py" in c and "$MAP-lvlcalls.json" in c and c.index("lvl_calls.py") < c.index("=== [12.9] actors of map-local Blueprint classes"), "level calls are made before the leg"
+
+CASES.append(("mover_leg_is_wired_into_the_bp_actors_leg_and_the_build", mover_leg_is_wired_into_the_bp_actors_leg_and_the_build))
