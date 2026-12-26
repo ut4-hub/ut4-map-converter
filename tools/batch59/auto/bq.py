@@ -1031,7 +1031,7 @@ def c_p3_done(S, args, out):
             else:
                 r.update(state="done" if ok else ("queued" if int(num(r["tries"], 0)) < 2 else "failed"), runner=r["runner"] if ok else "", note=(" ".join(args[4:]) or "ok")[:200])
             p3_save(S, rows)
-            lab = {"74": "FINDING", "0": "DONE", "78": "HANDED-TO-LOOP" if "requested" in r["note"] else "SKIPPED", "79": "LATER", "77": "LATER", "76": "REPEAT-ELSEWHERE"}.get(args[3], "FAIL")          # 78 'look requested' is no failure: the picture loop takes it
+            lab = {"74": "FINDING", "0": "DONE", "78": "HANDED-TO-LOOP" if r["kind"] == "look" or "requested" in r["note"] else "SKIPPED", "79": "LATER", "77": "LATER", "76": "REPEAT-ELSEWHERE"}.get(args[3], "FAIL")          # 78 'look requested' is no failure: the picture loop takes it
             event(S, "P3-%s %s %s by %s" % (lab, r["map"], r["kind"], args[0]))
             return 0
     return 1

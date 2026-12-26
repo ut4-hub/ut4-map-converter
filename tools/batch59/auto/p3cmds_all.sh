@@ -30,6 +30,8 @@ W="$B/p3slot"; mkdir -p "$W/paks" "$W/out/vp"
 # per-host settings of the local file (hosts.local.env: H_<id>_CHECKTOOLS = dir with p3run.sh ut4view.sh droptail.sh walktail.sh ..., H_<id>_CLIENT = client dir, H_<id>_P3MEM = container cap)
 HID="${P3_HOST:-}"; CK="${CHECKTOOLS:-$(hostenv_var "$HID" CHECKTOOLS)}"; CK="${CK:-$_HD/../check}"; [ -f "$CK/p3run.sh" ] || { echo "no p3run.sh in $CK (set H_${HID}_CHECKTOOLS)"; exit 2; }
 P3R_CLIENT="${P3R_CLIENT:-$(hostenv_var "$HID" CLIENT)}"; P3R_MEM="${P3R_MEM:-$(hostenv_var "$HID" P3MEM)}"
+# container cap by map: 12 GB for a normal map (a client uses about 8 GB; the host guard counts the cap), P3_BIG_MAPS (default the three known big ones) keep the host's cap (20 GB); a slot 2 cap is already set by p3lane.sh
+case " ${P3_BIG_MAPS:-FR-U-Party FR-Mars FR-TheObservatory} " in *" ${P3_MAP:-}"" "*) ;; *) _c="${P3R_MEM%[gG]}"; [ "${_c:-0}" -gt "${P3_NORMAL_CAP_G:-12}" ] 2>/dev/null && P3R_MEM="${P3_NORMAL_CAP_G:-12}g";; esac
 n3() { ssh -o BatchMode=yes -o ConnectTimeout=20 "$N3" "$@"; }
 rc_() { echo "$2" > "$OUTD/$1.rc"; }
 has() { case ",$KS," in *",$1,"*) return 0;; esac; return 1; }
@@ -98,6 +100,8 @@ fi
 [ "$rc" = 79 ] && { echo "later: client run stopped or not started: $(tail -1 "$OUTD/run_client.log" | cut -c1-100)"; later 79; exit 79; }
 [ "$rc" = 0 ] || { echo "client run failed rc=$rc: $(tail -1 "$OUTD/run_client.log" | cut -c1-100)"; later "$rc"; exit "$rc"; }
 grep -q "oom=true" "$W/out/view_$R.log" 2>/dev/null && { echo "later: the client was killed by its memory cap (oom=true): no verdict"; later 79; exit 79; }
+# a client killed from outside (rc 137 = SIGKILL: the host ran out of memory as a whole, 2026-12-26 10:44Z): infrastructure, never a finding about the map
+grep -qE "client rc=(137|9) " "$W/out/view_$R.log" 2>/dev/null && { echo "later: the client was killed from outside (rc 137, host memory): no verdict"; later 79; exit 79; }
 for k in drop walk; do
   { [ "$k" = drop ] && [ $DO_D = 1 ]; } || { [ "$k" = walk ] && [ $DO_W = 1 ]; } || continue
   RES="$W/out/${k}_$R.res"; LOGF=dropq.log; [ "$k" = walk ] && LOGF=walkq.log
