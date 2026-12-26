@@ -380,9 +380,17 @@ def c_done(S, args, out):
             row["note"] = "not-on %s: its light bake hung there" % (lhost or "-")
         if wrong_host: row.update(infra="0", note="not-on %s: its content is read-only and this map has meshes to repair there" % (lhost or "-"))      # not a try
         save(S, rows)
+        try:      # the second run writes the same log file: keep the first run's log under its own name
+            import shutil as _sh
+            if log and os.path.exists(log): _sh.copyfile(log, log + ".failed-" + A.utc().replace(":", "").replace("-", ""))
+        except Exception: pass
         event(S, "RETRY %s (infrastructure) rc=%d" % (m, rc))
         out("requeued once: infrastructure cause")
         return 0
+    try:
+        import shutil as _sh
+        if log and os.path.exists(log): _sh.copyfile(log, log + ".failed-" + A.utc().replace(":", "").replace("-", ""))
+    except Exception: pass
     cls = "build-infra" if infra else "build-fail"
     rows.remove(row)
     save(S, rows)
