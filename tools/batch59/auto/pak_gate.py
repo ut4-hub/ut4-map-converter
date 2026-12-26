@@ -62,7 +62,7 @@ def author_route_note(S, m, ours=None):
     The source is mapsrc-out/<Map> (nav.json.gz + mapsrc/map.json) beside the work folder, or AUTO_MAPSRC/<Map>."""
     try:
         import hashlib
-        sys.path.insert(0, os.path.join(HERE, "..", "check"))
+        sys.path[:0] = [os.path.join(HERE, "..", "check"), os.path.join(HERE, "..")]      # repo: check/; host: the legs lie in work-mapport
         import author_route as AR
         W = os.path.dirname(os.path.dirname(os.path.abspath(S)))
         src = os.path.join(os.environ.get("AUTO_MAPSRC") or os.path.join(os.path.dirname(W), "mapsrc-out"), m)
