@@ -170,6 +170,63 @@ def shell_actors_not_twins():
     src = read("faithful_restore.py")
     assert "if is_shell_label(lab):\n                continue" in src and "SHELL-CHECK" in src, "live_index skips shell actors; the leg reports SHELL-CHECK"
 
+def sublevel_merge():
+    """FR-RuinCombat_FlagRun_Demo: the source world streams FR-Ruins_Landscape (arena BSP, 49 meshes, landscape); the dumper read the persistent level
+    only.  merge_sublevels.py puts the sublevel into the main dump; a map without sublevels is not touched; qa_findings fails an unmerged one."""
+    import merge_sublevels as MS, qa_findings as QF
+    P = "UnrealTournament/Content/Maps/Main"; SP = "UnrealTournament/Content/Maps/Sub/Sub"
+    def ref(pk, nm, cls, i): return {"ObjectName": "%s'%s'" % (cls, nm), "ObjectPath": "%s.%d" % (pk, i)}
+    def model(n):
+        return {"Type": "Model", "Name": "Model_0", "OuterIdx": 1, "Outer": "PersistentLevel", "Nodes": [{"NumVertices": 3, "iSurf": 0, "iVertPool": 0} for _ in range(n)],
+                "Surfs": [{"Material": None}], "VertexBuffer": {"Vertices": [{"Position": {"X": float(i), "Y": 0.0, "Z": 0.0}} for i in range(3 * n)]}}
+    main = [{"Type": "World", "Name": "Main", "OuterIdx": -1},
+            {"Type": "Level", "Name": "PersistentLevel", "OuterIdx": 0, "Outer": "Main"},
+            {"Type": "StaticMeshActor", "Name": "Cube1", "OuterIdx": 1, "Outer": "PersistentLevel", "Properties": {"RootComponent": ref(P, "Main:PersistentLevel.Cube1.C", "StaticMeshComponent", 3)}},
+            {"Type": "StaticMeshComponent", "Name": "C", "OuterIdx": 2, "Outer": "Cube1", "Properties": {}},
+            model(2),
+            {"Type": "LevelStreamingAlwaysLoaded", "Name": "LevelStreamingAlwaysLoaded_0", "OuterIdx": 1, "Outer": "PersistentLevel",
+             "Properties": {"WorldAsset": "/Game/Maps/Sub/Sub.Sub"}}]
+    main[4]["OuterIdx"] = 1
+    sub = [{"Type": "Texture2D", "Name": "Tex", "OuterIdx": -1},
+           {"Type": "Level", "Name": "PersistentLevel", "OuterIdx": 6, "Outer": "Sub"},
+           {"Type": "StaticMeshActor", "Name": "Cube1", "OuterIdx": 1, "Outer": "PersistentLevel", "Properties": {"RootComponent": ref(SP, "Sub:PersistentLevel.Cube1.C", "StaticMeshComponent", 3), "Tex": ref(SP, "Tex", "Texture2D", 0), "Gone": ref(SP, "Sub:PersistentLevel.Model_0", "Model", 4)}},
+           {"Type": "StaticMeshComponent", "Name": "C", "OuterIdx": 2, "Outer": "Cube1", "Properties": {"Other": ref("/Game/Meshes/M", "M", "StaticMesh", 0)}},
+           model(3), {"Type": "UTWorldSettings", "Name": "WorldSettings", "OuterIdx": 1, "Outer": "PersistentLevel", "Properties": {}},
+           {"Type": "World", "Name": "Sub", "OuterIdx": -1}]
+    sub[4]["OuterIdx"] = 1
+    assert MS.sublevel_names(main) == ["Sub"] and MS.sublevel_names(sub) == []
+    out = MS.merge_exports(main, [("Sub", sub)])
+    names = [e["Name"] for e in out]
+    assert names.count("Cube1") == 1 and "SL1_Cube1" in names and "SL1_Tex" in names and "WorldSettings" not in names and names.count("Model_0") == 1, names
+    i = names.index("SL1_Cube1"); e = out[i]
+    assert e["OuterIdx"] == 1 and e["Outer"] == "PersistentLevel", e
+    rc = e["Properties"]["RootComponent"]; assert out[int(rc["ObjectPath"].rsplit(".", 1)[1])]["Name"] == "C" and rc["ObjectPath"].startswith(P + "."), rc
+    assert "Main:PersistentLevel.SL1_Cube1.C" in rc["ObjectName"], rc
+    assert out[int(e["Properties"]["Tex"]["ObjectPath"].rsplit(".", 1)[1])]["Name"] == "SL1_Tex"
+    assert e["Properties"]["Gone"] is None, "a reference to a dropped export is null"
+    c = out[names.index("C", 4)]; assert c["Outer"] == "SL1_Cube1" and c["Properties"]["Other"]["ObjectPath"] == "/Game/Meshes/M.0", c
+    M = out[4]; assert len(M["Nodes"]) == 5 and len(M["VertexBuffer"]["Vertices"]) == 15 and len(M["Surfs"]) == 2 and M["Nodes"][2]["iSurf"] == 1 and M["Nodes"][2]["iVertPool"] == 6
+    assert out[5].get("MergedSublevel") == "SL1_", "the streaming entry is marked"
+    assert not any(x for x in main if x.get("MergedSublevel")) and len(main[4]["Nodes"]) == 2, "the input is not modified"
+    try: MS.merge_exports(main, [("Main", [dict(x) for x in main])]); assert False, "the main map as its own sublevel"
+    except ValueError: pass
+    T = tempfile.mkdtemp()
+    try:
+        d = os.path.join(T, "x"); os.makedirs(d); json.dump(main, open(d + "/actors.json", "w")); json.dump({"comps": []}, open(d + "/landheights.json", "w"))
+        json.dump(sub, open(d + "/sub-Sub-actors.json", "w")); json.dump({"rootLoc": [1, 2, 3], "rootScale": [100, 100, 100], "comps": [{"bx": 0}]}, open(d + "/sub-Sub-landheights.json", "w"))
+        assert MS.main_cli(["m", "merge", d, "Main", "Sub"]) == 0
+        assert json.load(open(d + "/landheights.json"))["rootLoc"] == [1, 2, 3] and os.path.exists(d + "/actors.main.json")
+        W = os.path.join(T, "w"); os.makedirs(W)
+        json.dump(main, open(W + "/Main-actors.json", "w"))
+        assert [x for x in QF.findings(W, "Main") if x.startswith("SUBLEVEL-CHECK FAIL")], "unmerged: holding finding"
+        shutil.copy(d + "/actors.json", W + "/Main-actors.json")
+        assert not [x for x in QF.findings(W, "Main") if x.startswith("SUBLEVEL")], "merged: no finding"
+        flat = [x for x in main if not x["Type"].startswith("LevelStreaming")]
+        d2 = os.path.join(T, "y"); os.makedirs(d2); json.dump(flat, open(d2 + "/actors.json", "w")); before = open(d2 + "/actors.json", "rb").read()
+        assert MS.sublevel_names(flat) == [] and open(d2 + "/actors.json", "rb").read() == before, "no StreamingLevels: nothing to do, file untouched"
+    finally: shutil.rmtree(T)
+    assert 'merge_sublevels.py" list' in read("extract_batch.sh") and "SUBLEVEL-MERGE FAIL" in read("extract_batch.sh"), "extract_batch.sh runs the merge and fails the extract without it"
+
 def volume_properties_chocolate():
     """FR-ChocolateFactory UTPainVolume_2: 75 damage/s, entry pain, 0.25 s, drown: all four reach the rebuilt volume."""
     import volume_props as vp
@@ -393,5 +450,5 @@ CASES = [("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", na
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
-         ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("volume_properties_chocolate", volume_properties_chocolate),
+         ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("sublevel_merge", sublevel_merge), ("volume_properties_chocolate", volume_properties_chocolate),
          ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live)]
