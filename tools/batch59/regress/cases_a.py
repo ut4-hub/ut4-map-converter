@@ -2256,6 +2256,12 @@ def release_gate_result_is_for_this_pak():
     b, n = gate_check.check(bad7, LV, PS, gate_check.parse_overrides(["G7="])); assert any("written reason" in x for x in b), b       # FAIL with an empty reason
     b, n = gate_check.check(bad7, LV, PS, gate_check.parse_overrides(["G7=author's own volume, 100 percent both ways"])); assert not b and any("G7 FAIL waived" in x for x in n), (b, n)
     b, n = gate_check.check(bad7, LV, PS, gate_check.parse_overrides(["G1=nonsense"])); assert b and "G7" in b[0], b               # a reason for another gate does not cover G7
+    soft = {"level_sha256": LV, "gates": {"G1": {"status": "PASS", "hard": True}, "G10": {"status": "COULD-NOT-VERIFY", "hard": False, "title": "bot flag-carry", "detail": "no headless server binary"}}}
+    b, n = gate_check.check(soft, LV, PS, {}); assert not b and any("G10 could not be verified" in x for x in n), (b, n)           # soft could-not-verify: a note only
+    hard = {"level_sha256": LV, "gates": {"G9": {"status": "COULD-NOT-VERIFY", "hard": True, "title": "cook", "detail": "no cook log"}}}
+    b, n = gate_check.check(hard, LV, PS, {}); assert b and "G9" in b[0], b                                                       # hard could-not-verify still refuses
+    softfail = {"level_sha256": LV, "gates": {"G10": {"status": "FAIL", "hard": False, "title": "t", "detail": "d"}}}
+    b, n = gate_check.check(softfail, LV, PS, {}); assert b and "G10" in b[0], b                                                  # every FAIL refuses
     b, n = gate_check.check(ok, LV, PS, {}); assert not b and n and "PASS" in n[0], (b, n)                                         # PASS
     b, n = gate_check.check(ok, "", PS, {}); assert b, b                                                                           # the pak has no level checksum
     r = read("tools/batch59/release_map.py"); assert "gate_check.check(" in r and '"--gate-ok"' in r and 'M.startswith("FR-")' in r

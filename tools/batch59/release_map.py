@@ -75,7 +75,7 @@ if os.path.exists(D + "/verify59-n3/volrisk/specs/%s.json" % M):
 if M.startswith("FR-"):
     try:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import gate_check
-        _g = json.loads(rd("%s/%s-blitz_gates.json" % (W, M)) or "null")
+        _g = json.loads(rd("%s/%s-blitz_gates.json" % (os.environ.get("MAPPORT_GATES_DIR") or W, M)) or "null")
         _gb, _gn = gate_check.check(_g, rd(P + ".level_sha256").strip()[:64], sha, gate_check.parse_overrides(a.gate_ok))
         bad += _gb; note += _gn
     except ValueError as _e: bad.append("gate result unreadable: %s" % _e)
