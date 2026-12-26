@@ -102,6 +102,24 @@ def replacement_in_level(cls, level, mp):
         return ("level classes " + ",".join(hit)) if hit and cls == "AtmosphericFog" else None
     return None
 
+VOLUME_STAND_INS = ("UTCustomPhysicsVolume", "PhysicsVolume", "UTWaterVolume", "UTPainVolume", "BlockingVolume", "UTKillZVolume")
+
+def family_cover(cls, missing, author, level):
+    """a Blueprint variant (BP_RallyPointHW_C, BP_GenericProximityDoor2_C, UTRedFlagBase_C ...) the converter builds as the stock class of its family: the level holds MORE of a
+    family class (name prefix of the variant, >= 8 characters) than the author's own count of it.  Volumes: the physics-volume stand-ins.  -> text or None"""
+    pool = []
+    if cls.endswith("Volume"): pool = [c for c in VOLUME_STAND_INS if c != cls]
+    else:
+        base = cls[:-2] if cls.endswith("_C") else cls
+        base2 = re.sub(r"\d+$", "", base)
+        pool = [c for c in level["actors"] if c != cls and len(c) > 8 and (base.startswith(c[:-2] if c.endswith("_C") else c) or (base2 and (c[:-2] if c.endswith("_C") else c) == base2))]
+        if cls.startswith("UT") and cls.endswith("FlagBase_C"): pool += [c for c in level["actors"] if "FlagBase" in c and c != cls]
+    got = 0; used = []
+    for c in pool:
+        extra = level["actors"].get(c, 0) - author["actors"].get(c, 0)
+        if extra > 0: got += extra; used.append("%s +%d" % (c, extra))
+    return ("by the family class (%s) seen in the saved level" % ", ".join(used)) if used and got >= missing else None
+
 def reason_for(cls, acc_by_class, registry):
     """why a class is short in the level: (status, text) from the accounting dispositions of the class (None = nothing known)"""
     d = acc_by_class.get(cls)
@@ -130,6 +148,8 @@ def account(author, level, acc, registry, counted):
         eff = "play" if any(w in c for w in PLAY_WORDS) else "looks"
         if have >= n: rows.append(dict(section="objects", key=c, author=n, level=have, status="converted", why="", effect=eff)); continue
         st, why = reason_for(c, byc, registry)
+        fam = family_cover(c, n - have, author, level)
+        if fam and st in ("CLAIMED-NOT-IN-LEVEL", "UNACCOUNTED"): st, why = "replaced", fam
         rep = replacement_in_level(c, level, author.get("map", ""))
         if rep and st in ("CLAIMED-NOT-IN-LEVEL", "UNACCOUNTED"): st, why = "replaced", "by " + rep + " (seen in the saved level)"
         if st in ("left out", "replaced") and c in ("Model", "NavMeshBoundsVolume", "LightmassImportanceVolume", "LevelBounds"): eff = "none"
@@ -189,7 +209,7 @@ def run(mp, work, pak, out=None):
     rows = account(ai, lvl, acc, reg, True)
     return rows, None
 
-def every(work, out, only=None):
+def every(work, out, only=None, public=None):
     """all maps with a dump and a Linux pak in this work dir -> per-map files + <out>/account-by-class.tsv (the converter's work list) + <out>/account-maps.tsv"""
     maps = sorted(f[:-len("-actors.json")] for f in os.listdir(work) if f.endswith("-actors.json"))
     if only: maps = [m for m in maps if m in only]
@@ -205,20 +225,22 @@ def every(work, out, only=None):
         for r in rows:
             if r["section"] not in ("objects", "components") or r["status"] == "converted": continue
             k = (r["section"], r["key"]); b = by[k]; b["maps"].append(m); b["short"] += (r["author"] or 0) - (r["level"] or 0); b["effect"].add(r["effect"]); b["status"][r["status"]] += 1
-    play = lambda b: 0 if "play" in b["effect"] else 1
+    pub = public or set()
+    play = lambda b: (0 if "play" in b["effect"] else 1, 0 if any(m in pub for m in b["maps"]) else 1)
     with open(os.path.join(out, "account-by-class.tsv"), "w") as f:
-        f.write("section\tclass\tmaps\tobjects short\taffects\tstatus\texample maps\n")
+        f.write("section\tclass\tmaps\tpublic maps\tobjects short\taffects\tstatus\texample maps (public first)\n")
         for (sec, c), b in sorted(by.items(), key=lambda kv: (play(kv[1]), -len(kv[1]["maps"]))):
-            f.write("%s\t%s\t%d\t%d\t%s\t%s\t%s\n" % (sec, c, len(b["maps"]), b["short"], "/".join(sorted(b["effect"])), "; ".join("%s x%d" % kv for kv in b["status"].most_common(3)), ",".join(b["maps"][:4])))
+            ms = sorted(b["maps"], key=lambda m: (m not in pub, m))
+            f.write("%s\t%s\t%d\t%d\t%d\t%s\t%s\t%s\n" % (sec, c, len(b["maps"]), sum(1 for m in b["maps"] if m in pub), b["short"], "/".join(sorted(b["effect"])), "; ".join("%s x%d" % kv for kv in b["status"].most_common(3)), ",".join(ms[:4])))
     open(os.path.join(out, "account-maps.tsv"), "w").write("\n".join(lines) + "\n")
     if skipped: open(os.path.join(out, "account-skipped.tsv"), "w").write("\n".join(skipped) + "\n")
     return len(lines), len(skipped)
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("map", nargs="?", default=""); ap.add_argument("--work", required=True); ap.add_argument("--pak"); ap.add_argument("--out"); ap.add_argument("--all", action="store_true"); ap.add_argument("--every", action="store_true")
+    ap = argparse.ArgumentParser(); ap.add_argument("map", nargs="?", default=""); ap.add_argument("--work", required=True); ap.add_argument("--pak"); ap.add_argument("--out"); ap.add_argument("--all", action="store_true"); ap.add_argument("--every", action="store_true"); ap.add_argument("--public", help="file: map<TAB>public pak sha or NOT-PUBLIC per line")
     a = ap.parse_args()
     if a.every:
-        n, k = every(a.work, a.out or "account-out"); print("ACCOUNT-EVERY maps=%d skipped=%d -> %s" % (n, k, a.out or "account-out")); return 0
+        pub = set(l.split("\t")[0] for l in open(a.public) if "\tNOT-PUBLIC" not in l and l.strip()) if a.public else None; n, k = every(a.work, a.out or "account-out", None, pub); print("ACCOUNT-EVERY maps=%d skipped=%d -> %s" % (n, k, a.out or "account-out")); return 0
     rows, err = run(a.map, a.work, a.pak)
     if rows is None: print("ACCOUNT %s: %s" % (a.map, err)); return 2
     t, play = totals(rows)
