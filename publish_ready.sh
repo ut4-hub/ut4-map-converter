@@ -145,8 +145,9 @@ done
 # Windows paks are cooked elsewhere from the hand-off folders: state = published (asset on the release) / cooked (win64/DONE on the share)
 : "${HANDOFF:=$HOME/mnt/ut4-ddc/handoff}"
 gh release view "${WIN_MAPS_REL:-maps-win-v2}" -R "${CLIENT_REPO:-ut4-hub/ut4-install}" --json assets -q '.assets[].name' > "$STAGE/win-assets.txt" 2>/dev/null || : > "$STAGE/win-assets.txt"
-python3 - "$STAGE/records" "$STATE" "${MAPSRC_REPO}/docs/data/status-59.json" "$DRY" "$HANDOFF" "$STAGE/win-assets.txt" <<'PY'
+python3 - "$STAGE/records" "$STATE" "${MAPSRC_REPO}/docs/data/status-59.json" "$DRY" "$HANDOFF" "$STAGE/win-assets.txt" "$_HD" <<'PY'
 import json, sys, glob, os, time
+sys.path.insert(0, sys.argv[7]); import status_public    # the public file never carries host names, users, addresses or absolute paths (real names: hosts.local.env)
 recs, state, out, dry = sys.argv[1], json.load(open(sys.argv[2])), sys.argv[3], sys.argv[4] == "1"
 maps = {}
 for f in sorted(glob.glob(os.path.join(recs, "*", "*.json"))):
@@ -182,6 +183,10 @@ for m, e in maps.items():
     if any(n in win_assets for n in names): e["platforms"]["win"] = "published (not client-tested)"
     elif os.path.exists(os.path.join(handoff, m, "win64", "DONE")): e["platforms"]["win"] = "cooked"
     elif e["platforms"] and os.path.exists(os.path.join(handoff, m, "STAGED")): e["platforms"]["win"] = "staged"
+maps = status_public.sanitize(maps)
+_left = status_public.leaks(maps)
+if _left:
+    print("status-59: REFUSED, private details left after cleaning (%s); file not written" % "; ".join(_left[:5])); sys.exit(0)
 doc = {"generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "engine": "5.9",
        "counts": {s: sum(1 for v in maps.values() if v["status"] == s) for s in ("converted", "cooked", "pending", "failed")}, "maps": maps}
 print("status-59: %s" % doc["counts"])
