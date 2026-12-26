@@ -3903,6 +3903,9 @@ def map_account_catches_a_removed_object_a_short_mesh_and_does_not_count_the_unc
         assert [r for r in rows if r["section"] == sec][0]["status"] == "NOT COUNTED", sec
     t, play = MA.totals(rows)
     assert t["objects UNACCOUNTED"] >= 2 and play["JumpPad"] == 1, (t, play)
+    author["names"]["MatineeActor_1"] = "MatineeActor"; author["names"]["MatineeActor_2"] = "MatineeActor"
+    sr = {r["key"]: r for r in MA.starter_rows(author, {"events": [{"volume": "Btn", "event": "ActorHit", "calls": [{"target": "MatineeActor_1", "fn": "Play", "when": ["once"]}]}]})}
+    assert sr["MatineeActor_1"]["status"] == "starter found" and sr["MatineeActor_2"]["status"] == "start not found", sr
     level["actors"]["JumpPad"] = 1     # put the object back: caught no more
     assert {(r["section"], r["key"]): r for r in MA.account(author, level, acc, {"editor_only": []}, True)}[("objects", "JumpPad")]["status"] == "converted"
 

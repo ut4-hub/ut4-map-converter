@@ -24,7 +24,7 @@ def _load(name):
     sp = importlib.util.spec_from_file_location(name + "_ma", os.path.join(HERE, name + ".py")); m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m); return m
 
 # classes of the level that the converter does not place as actors and that carry no play or look of the map (the registry's editor-only list is read too)
-STRUCTURAL = {"Level", "World", "WorldSettings", "UTWorldSettings", "Package", "MetaData", "ObjectRedirector"}
+STRUCTURAL = {"ModelComponent", "Level", "World", "WorldSettings", "UTWorldSettings", "Package", "MetaData", "ObjectRedirector"}
 # what makes a class matter for play (the rest is looks)
 PLAY_WORDS = ("Volume", "Pickup", "Door", "Pad", "Lift", "Teleport", "Spawner", "Delivery", "PlayerStart", "Start", "Trigger", "Weapon", "Armor", "Health", "Jump", "Blocking",
               "Flag", "Objective", "Matinee", "Mover", "Elevator", "Blitz", "Rally", "Shield", "Base", "Zone", "Kill", "Water", "Pain", "Physics", "Navigation", "PathNode", "ReachSpec")
@@ -135,10 +135,11 @@ def reason_for(cls, acc_by_class, registry):
         return "UNACCOUNTED", top
     r = (registry or {})
     if cls in (r.get("editor_only") or []): return "left out", "editor-only (registry)"
+    if cls in (r.get("substituted") or {}): return "replaced", "by %s (registry, no accounting file): %s" % (r["substituted"][cls].get("leg"), r["substituted"][cls].get("note", ""))
     if cls in (r.get("known_gap") or {}): return "left out", "known gap (registry): %s" % r["known_gap"][cls].get("note", "")
     return "UNACCOUNTED", "no leg, no registry entry"
 
-def account(author, level, acc, registry, counted):
+def account(author, level, acc, registry, counted, lvlcalls=None):
     """pure core: -> rows [{section, key, author, level, status, why, effect}], notes [text]"""
     rows = []; byc = collections.defaultdict(list)
     for n, d in ((acc or {}).get("actors", {}).get("dispositions") or {}).items(): byc[d.get("class")].append(d)
@@ -148,6 +149,7 @@ def account(author, level, acc, registry, counted):
         eff = "play" if any(w in c for w in PLAY_WORDS) else "looks"
         if have >= n: rows.append(dict(section="objects", key=c, author=n, level=have, status="converted", why="", effect=eff)); continue
         st, why = reason_for(c, byc, registry)
+        if c == author.get("map", "") + "_C": st, why = "left out", "level script class (events: see the level-script rows)"
         fam = family_cover(c, n - have, author, level)
         if fam and st in ("CLAIMED-NOT-IN-LEVEL", "UNACCOUNTED"): st, why = "replaced", fam
         rep = replacement_in_level(c, level, author.get("map", ""))
@@ -176,8 +178,23 @@ def account(author, level, acc, registry, counted):
     elif ci.get("census") is None or not mp.get("total"):
         rows.append(dict(section="assets", key="map-pak and base assets", author=None, level=None, status="NOT COUNTED", why="the dumper census was not an input of the accounting", effect="looks"))
     else: rows.append(dict(section="assets", key="map-pak and base assets", author=mp.get("total"), level=mp.get("total"), status="counted", why=json.dumps(mp.get("by_disposition")), effect="looks"))
+    if lvlcalls is not None: rows += starter_rows(author, lvlcalls)
     st = "converted" if level["streaming"] >= author["streaming"] else "UNACCOUNTED"
     rows.append(dict(section="sublevels", key="streaming levels", author=author["streaming"], level=level["streaming"], status=st, why="" if st == "converted" else "fewer streaming levels in the saved level", effect="play"))
+    return rows
+
+def starter_rows(author, lvlcalls):
+    """level-script rows from <Map>-lvlcalls.json (lvl_calls.py, the original pak's level blueprint): per MatineeActor of the author 'starter found: <volume/button event>' or 'start not found'"""
+    rows = []; started = {}
+    for ev in (lvlcalls or {}).get("events", []):
+        for c in ev.get("calls", []):
+            if str(c.get("fn")) in ("Play", "Reverse", "Stop") or str(c.get("target", "")).startswith("MatineeActor"):
+                started.setdefault(c.get("target"), []).append("%s %s%s" % (ev.get("volume"), ev.get("event"), (" (" + ",".join(c.get("when") or []) + ")") if c.get("when") else ""))
+    for n, cl in sorted(author["names"].items()):
+        if cl != "MatineeActor": continue
+        st = started.get(n)
+        rows.append(dict(section="scripts", key=n, author=1, level=None, status="starter found" if st else "start not found",
+                         why="; ".join(st) if st else "no bound event or call in the level script (may be started from outside or never)", effect="play?"))
     return rows
 
 def totals(rows):
@@ -191,8 +208,8 @@ def totals(rows):
         if k in ("UNACCOUNTED", "short") and r["effect"] == "play" and r["section"] in ("objects",): play[r["key"]] += (r["author"] or 0) - (r["level"] or 0)
     return t, play
 
-def run(mp, work, pak, out=None):
-    dp = os.path.join(work, mp + "-actors.json")
+def run(mp, work, pak, out=None, dump_path=None, lvlcalls_path=None):
+    dp = dump_path or os.path.join(work, mp + "-actors.json")
     if not os.path.exists(dp): return None, "no author dump %s" % dp
     dump = json.load(open(dp, encoding="utf-8"))
     if not pak:
@@ -206,7 +223,9 @@ def run(mp, work, pak, out=None):
     try: reg = json.load(open(os.path.join(work, "class_registry.json")))
     except Exception: reg = None
     ai = author_inventory(dump); ai["map"] = mp
-    rows = account(ai, lvl, acc, reg, True)
+    try: lc = json.load(open(lvlcalls_path)) if lvlcalls_path else None
+    except Exception: lc = None
+    rows = account(ai, lvl, acc, reg, True, lc)
     return rows, None
 
 def every(work, out, only=None, public=None):
@@ -237,11 +256,11 @@ def every(work, out, only=None, public=None):
     return len(lines), len(skipped)
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("map", nargs="?", default=""); ap.add_argument("--work", required=True); ap.add_argument("--pak"); ap.add_argument("--out"); ap.add_argument("--all", action="store_true"); ap.add_argument("--every", action="store_true"); ap.add_argument("--public", help="file: map<TAB>public pak sha or NOT-PUBLIC per line")
+    ap = argparse.ArgumentParser(); ap.add_argument("map", nargs="?", default=""); ap.add_argument("--work", required=True); ap.add_argument("--pak"); ap.add_argument("--out"); ap.add_argument("--dump", help="author dump (actors.json) when it is not <work>/<Map>-actors.json"); ap.add_argument("--lvlcalls", help="<Map>-lvlcalls.json (lvl_calls.py): adds starter found / start not found rows for Matinees"); ap.add_argument("--all", action="store_true"); ap.add_argument("--every", action="store_true"); ap.add_argument("--public", help="file: map<TAB>public pak sha or NOT-PUBLIC per line")
     a = ap.parse_args()
     if a.every:
         pub = set(l.split("\t")[0] for l in open(a.public) if "\tNOT-PUBLIC" not in l and l.strip()) if a.public else None; n, k = every(a.work, a.out or "account-out", None, pub); print("ACCOUNT-EVERY maps=%d skipped=%d -> %s" % (n, k, a.out or "account-out")); return 0
-    rows, err = run(a.map, a.work, a.pak)
+    rows, err = run(a.map, a.work, a.pak, None, a.dump, a.lvlcalls)
     if rows is None: print("ACCOUNT %s: %s" % (a.map, err)); return 2
     t, play = totals(rows)
     for r in rows:
