@@ -52,7 +52,7 @@ def classify(r):
 
 def atomic_write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = "%s.tmp%d" % (path, os.getpid())
+    tmp = "%s.tmp%d.%d" % (path, os.getpid(), threading.get_ident())
     with open(tmp, "w") as f:
         f.write(text); f.flush(); os.fsync(f.fileno())
     os.replace(tmp, path)
@@ -80,7 +80,7 @@ def replay_cmd(r, image):
 class Daemon:
     def __init__(self, a):
         self.a = a; self.home = os.path.abspath(a.home); self.running = {}; self.done_times = []; self.last = ""
-        self.lock = threading.Lock(); self.state = "starting"; self.image = a.image
+        self.lock = threading.Lock(); self.tsvlock = threading.Lock(); self.state = "starting"; self.image = a.image
         for d in ("queue", "inbox", "results", "routing", "heartbeat", "res"):
             os.makedirs(os.path.join(self.home, d), exist_ok=True)
         self.tsv = os.path.join(self.home, "headless.tsv")
@@ -128,6 +128,10 @@ class Daemon:
         try: os.unlink(self.claim_path(e))
         except FileNotFoundError: pass
 
+    def table_keys(self):
+        try: return {tuple(l.split("\t")[:2]) for l in open(self.tsv).read().splitlines()[1:]}
+        except FileNotFoundError: return set()
+
     def todo(self, img_id):
         """-> list of (priority, kind, entry): kind = run | rejudge | route."""
         out = []; latest = {}
@@ -146,7 +150,8 @@ class Daemon:
                         out.append((e.get("prio", 0), "run", e))
                 elif r.get("sample_v") != H.SAMPLE_VERSION or (r.get("image_id") != img_id and ("CRASH" in r.get("runs", "") or r.get("class", "").startswith("crash"))):
                     if e["_last"] or e.get("all"): out.append((5, "run", e))
-                elif r.get("judge_v") != H.JUDGE_VERSION:
+                elif r.get("judge_v") != H.JUDGE_VERSION or (e["map"], e["sha256"]) not in self.table_keys():
+                    # (a result whose table row was lost is judged again from its saved logs)
                     out.append((4, "rejudge", e))
                 else:
                     self.route(r)                         # write the routing line if it is missing
@@ -164,6 +169,11 @@ class Daemon:
         else:
             append_line(f, "\t".join([r["map"], r["sha256"], r["class"], r["reason"][:300].replace("\t", " "), r.get("replay_cmd", ""), r.get("log", "")]))
         atomic_write(tag, r["class"])
+        ev = r.get("evidence", {})
+        if ev.get("lifts") and (ev.get("nav") or [None, None, None])[2] == 0:        # lifts in the map and not one lift link: bots cannot ride
+            lt = self.p("routing", ".lift-%s-%s" % (r["map"], r["sha256"][:12]))
+            if not os.path.exists(lt):
+                append_line(self.p("routing", "lift_links_missing.tsv"), "\t".join([r["map"], r["sha256"], str(ev["lifts"]), r["verdict"], r["time"]])); atomic_write(lt, "1")
 
     def finish(self, e, row, img_id):
         cls, route = classify(row)
@@ -171,24 +181,56 @@ class Daemon:
         res = dict(map=e["map"], sha256=e["sha256"], converter=e.get("converter", ""), sample_v=H.SAMPLE_VERSION, judge_v=H.JUDGE_VERSION,
                    image_id=img_id, verdict=row["verdict"], reason=row.get("reason", ""), runs=row.get("run_verdicts", ""),
                    **{k: row.get(k) for k in ("kills", "deaths", "pickups", "captures", "rounds", "env_deaths", "env_share", "killz", "stuck",
-                                              "door", "cells", "nodes", "lost_share", "speed", "secs", "pass_runs", "mem_mb")},
+                                              "door", "cells", "nodes", "lost_share", "speed", "secs", "pass_runs", "mem_mb", "fps", "screen", "spot_disagree")},
                    **{"class": cls, "route": route}, time=now(), log=row.get("log", ""),
                    evidence=dict(stuck=row.get("stuck"), falls_z=row.get("falls_z"), door=row.get("door"), lost_at=row.get("lost_at"),
-                                 nav=[row.get("nav_team"), row.get("nav_jump"), row.get("nav_lift")], doors=row.get("doors_n")))
+                                 nav=[row.get("nav_team"), row.get("nav_jump"), row.get("nav_lift")], doors=row.get("doors_n"), lifts=row.get("lifts_n")))
         res["replay_cmd"] = replay_cmd(dict(row, variant_i=row.get("worst_i", 0)), self.image)
         atomic_write(self.result_path(e), json.dumps(res, indent=1))
         row.update({"class": cls, "route": route, "image_id": img_id, "sample_v": H.SAMPLE_VERSION, "judge_v": H.JUDGE_VERSION,
                     "converter": e.get("converter", ""), "image": self.image})
         line = H.row(row) + "\t" + "\t".join(str(row.get(k, "")) for k in ("class", "route", "image_id", "sample_v", "judge_v", "converter", "image"))
         # replace an older row of the same pak (rejudge / rerun), append otherwise
-        old = open(self.tsv).read().splitlines() if os.path.exists(self.tsv) else []
-        keep = [x for x in old if not (x.split("\t")[0] == e["map"] and x.split("\t")[1] == e["sha256"])]
-        atomic_write(self.tsv, "\n".join(keep + [line]) + "\n")
+        with self.tsvlock:                                  # several finished tasks may update the table at once
+            old = open(self.tsv).read().splitlines() if os.path.exists(self.tsv) else []
+            keep = [x for x in old if not (x.split("\t")[0] == e["map"] and x.split("\t")[1] == e["sha256"])]
+            atomic_write(self.tsv, "\n".join(keep + [line]) + "\n")
         self.route(res)
         with self.lock:
             self.done_times.append(time.time()); self.last = "%s %s" % (e["map"], row["verdict"])
 
     # --- one pak -------------------------------------------------------------------------------------------
+    def spot_selected(self, e):
+        """a fixed share of the PASS maps (by pak hash, so a rerun picks the same ones) is also played at the full frame rate"""
+        return self.a.spot_pct > 0 and int(e["sha256"][:6], 16) % 100 < self.a.spot_pct
+
+    def screened(self, pak, e):
+        """20 fps screening with the early stop; whatever is not PASS gets the full 4 runs at the normal rate and ONLY that verdict counts.
+        A PASS map picked by the spot check is played at the normal rate too; if that one is not PASS the disagreement is written to
+        routing/spot_disagree.tsv and the normal-rate row is the verdict."""
+        a = self.a
+        def play(fps, tag):
+            out = self.p("res", "screen") if tag else self.p("res"); os.makedirs(out, exist_ok=True)      # screening logs do not overwrite the normal ones
+            r = H.test_pak(pak, e["map"], H.game_of(e["map"]), a.secs, out, a.cpus, a.mem, 128, 4, a.wall, fps, tag, self.image)
+            r["log"] = os.path.join(out, "%s-%s-1.log" % (e["map"], e["sha256"][:12]))
+            return r
+        if not a.screen_fps or a.screen_fps == a.fps or e.get("full"):
+            return play(a.fps, "")
+        r = play(a.screen_fps, "_s")
+        if r["verdict"] == "PASS":
+            if not self.spot_selected(e):
+                r["screen"] = "%d:PASS" % a.screen_fps; return r
+            full = play(a.fps, "")
+            full["screen"] = "%d:PASS spot" % a.screen_fps
+            if full["verdict"] != "PASS":
+                full["spot_disagree"] = 1
+                append_line(self.p("routing", "spot_disagree.tsv"), "%s\t%s\t%s@%d\t%s@%d\t%s" % (
+                    e["map"], e["sha256"], r["verdict"], a.screen_fps, full["verdict"], a.fps, now()))
+                return full
+            r["screen"] = "%d:PASS spot ok" % a.screen_fps; return r
+        full = play(a.fps, "")
+        full["screen"] = "%d:%s" % (a.screen_fps, r["verdict"]); return full
+
     def run_pak(self, e, img_id):
         pak = e["pak"]
         if not os.path.exists(pak):
@@ -197,9 +239,7 @@ class Daemon:
             try:
                 if H.sha256(pak) != e["sha256"]:
                     raise RuntimeError("sha256 mismatch (copy incomplete or replaced)")
-                row = H.test_pak(pak, e["map"], H.game_of(e["map"]), self.a.secs, self.p("res"), self.a.cpus, self.a.mem, 128,
-                                 4, self.a.wall, self.a.fps, "", self.image)
-                row["log"] = self.p("res", "%s-%s-1.log" % (e["map"], e["sha256"][:12]))
+                row = self.screened(pak, e)
                 infra = row["verdict"] == "FAIL" and row.get("game_s", 1) == 0 and row["runs"] == 1 and not row.get("reason", "").startswith("match never")
                 if (row["verdict"] == "CRASH" or infra) and attempt == 1:
                     continue                                  # one retry for a crash or an infrastructure problem
@@ -213,8 +253,9 @@ class Daemon:
 
     def rejudge(self, e, img_id):
         r = self.load_result(e); typ = H.type_of(H.game_of(e["map"])); best = None; seq = []; npass = 0
+        fps = r.get("fps") or 30; base = self.p("res", "screen") if fps != self.a.fps else self.p("res")      # a screened PASS keeps its logs apart
         for i in range(4):
-            f = self.p("res", "%s-%s-%d.log" % (e["map"], e["sha256"][:12], i + 1))
+            f = os.path.join(base, "%s-%s-%d.log" % (e["map"], e["sha256"][:12], i + 1))
             if not os.path.exists(f): break
             j = H.judge(open(f, errors="replace"), typ); seq.append("%s(%db)" % (j["verdict"], H.variant(i)["bots"])); npass += j["verdict"] == "PASS"
             if best is None or H.RANK[j["verdict"]] > H.RANK[best["verdict"]]: best = j
@@ -223,7 +264,7 @@ class Daemon:
         if npass >= 2: best["verdict"] = "PASS"
         elif npass == 1: best.update(verdict="WEAK", reason="capture and kills in 1 of %d runs" % len(seq))
         best.update(map=e["map"], sha256=e["sha256"], game=H.game_of(e["map"]), secs=r.get("secs", 600), runs=len(seq), time=now(), mem_mb=r.get("mem_mb", 0),
-                    fps=30, run_verdicts=",".join(seq), pass_runs="%d/%d" % (npass, len(seq)), speed=r.get("speed", 0), log=r.get("log", ""))
+                    fps=fps, screen=r.get("screen", ""), run_verdicts=",".join(seq), pass_runs="%d/%d" % (npass, len(seq)), speed=r.get("speed", 0), log=r.get("log", ""))
         self.finish(e, best, r.get("image_id", img_id))
 
     def disk_cleanup(self, just_done):
@@ -283,6 +324,8 @@ def main():
     ap.add_argument("--home", required=True); ap.add_argument("--jobs", type=int, default=9)
     ap.add_argument("--image", default=H.IMAGE); ap.add_argument("--secs", type=int, default=600)
     ap.add_argument("--cpus", type=float, default=1); ap.add_argument("--mem", default="3g"); ap.add_argument("--fps", type=int, default=30)
+    ap.add_argument("--screen-fps", type=int, default=20, help="first pass at this rate with the early stop; 0 = off (everything at --fps)")
+    ap.add_argument("--spot-pct", type=int, default=5, help="percent of the screened PASS maps that are also played at --fps")
     ap.add_argument("--wall", type=int, default=900); ap.add_argument("--min-mem-gb", type=float, default=6)
     ap.add_argument("--floor-gb", type=float, default=20); ap.add_argument("--keep-margin-gb", type=float, default=8)
     ap.add_argument("--poll", type=float, default=10); ap.add_argument("--once", action="store_true")
