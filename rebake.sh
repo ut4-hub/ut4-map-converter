@@ -330,14 +330,27 @@ if has prep; then
     leg_done meshuv "mesh UV restore"
     say "  $(grep '^MESH-UV' $W/${MAP}_meshuv.txt 2>/dev/null | tail -1)"
   fi
-  ml_ran R1 prep || MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ed "$SC/rebake_prep.py" "$W/${MAP}_rebakeprep.log"
+  # the cap of the first try comes from the map's largest landscape block (<Map>_land.txt "tris="): a block of 1 M triangles or more needs the
+  # unshared normal copy (about 3 GB on top of the editor) unless the landscape leg built it with split back vertices; 16g from the start,
+  # not after a killed try.  Not below the lane's own cap.
+  PREP_FIRST="$MAPPORT_MEM"
+  LT=$(grep -ao 'tris=[0-9]*' "$W/${MAP}_land.txt" 2>/dev/null | cut -d= -f2 | sort -n | tail -1)
+  if [ "${LT:-0}" -ge 1000000 ] && ! grep -aq 'landscape normals: split back vertices' "$W/${MAP}_land.txt" 2>/dev/null; then
+    case "$MAPPORT_MEM" in 8g|4g|6g|[0-9]g|1[0-5]g) PREP_FIRST="${MAPPORT_PREP_MEM:-16g}"; say "  bake prep: largest landscape block has $LT triangles: first try at $PREP_FIRST";; esac
+  fi
+  [ "$PREP_FIRST" = "$MAPPORT_MEM" ] || bake_lock
+  ml_ran R1 prep || MAPPORT_MEM="$PREP_FIRST" MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ed "$SC/rebake_prep.py" "$W/${MAP}_rebakeprep.log"
+  [ "$PREP_FIRST" = "$MAPPORT_MEM" ] || bake_unlock
   # prep rebuilds the zero-normal meshes; a landscape (SM_*_Landscape_*) has millions of corners and its unshared copy needs about 3 GB per mesh on top of the editor: at the 8 GB step cap the editor is
   # killed (rc=137 both tries) and the build ended rc=5 after two hours, again and again (FR-U-Party x3, FR-Mars).  Once more with the big cap (MAPPORT_PREP_MEM, else MAPPORT_BAKE_MEM, else 16g), one container
   # of that size at a time; the status files of the killed try are kept.  A prep that still has no `done` ends with its own code 33, not 5.
   if ! grep -q "^done" "$W/${MAP}_rebakeprep.txt" 2>/dev/null; then
     PREP_MEM="${MAPPORT_PREP_MEM:-${MAPPORT_BAKE_MEM:-16g}}"
-    if [ "$PREP_MEM" != "$MAPPORT_MEM" ]; then
-      say "  bake prep did not finish at $MAPPORT_MEM (killed by the memory cap?): again with $PREP_MEM (one at a time on this host)"
+    # never the same cap again after a kill: when the retry cap is not above the first try's, double the first try's (24 GB max)
+    _gb() { echo "${1%g}"; }
+    [ "$(_gb "$PREP_MEM")" -gt "$(_gb "$PREP_FIRST")" ] 2>/dev/null || { PREP_MEM="$(( $(_gb "$PREP_FIRST") * 2 ))g"; [ "$(_gb "$PREP_MEM")" -le 24 ] || PREP_MEM=24g; }
+    if [ "$PREP_MEM" != "$PREP_FIRST" ]; then
+      say "  bake prep did not finish at $PREP_FIRST (killed by the memory cap?): again with $PREP_MEM (one at a time on this host)"
       cp "$W/${MAP}_rebakeprep.log" "$W/${MAP}_rebakeprep.killed.log" 2>/dev/null || true
       bake_lock
       MAPPORT_MEM="$PREP_MEM" MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ed "$SC/rebake_prep.py" "$W/${MAP}_rebakeprep.log"
