@@ -19,6 +19,7 @@
 #      PUSH_SLEEP (30 s between retries), PUSH_POLL (60 s), FINISH_NOQ, FINISH_KEEP_VIEWPOINTS, FINISH_BACKUP, MAPPORT_HANDOFF (ON the host),
 #      PUSH_ENV ("K=V K=V": extra variables for the build on the host, e.g. MAPPORT_MEM=10g MAPPORT_BAKE_MEM=16g).
 # No keys are created or copied: it uses the ssh access that exists.  Base dir = $MAPPORT_DATA, else the cwd when it holds mapport_host.env, else host-a's.
+case "${1:-}" in --heat|--sync) echo "not needed for this build host (the installer keeps its scripts, no heat gate)"; exit 0;; esac      # lane.sh asks every push job before a claim
 _HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
 hostenv_need SSH_TEST PUSH_BD_DEFAULT
 if [ "${1:-}" = --check ]; then          # dry check of the build host's tools, no job (lane.sh runs it before the first claim): batch59_push_job.sh --check <worker id>
