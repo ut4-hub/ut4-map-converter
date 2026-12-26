@@ -373,6 +373,23 @@ class Cooked(object):
 def is_light_family(clsname):
     return any(h in clsname for h in LIGHT_ACTOR_HINT)
 
+SHELL_PREFIXES = ("COLLISION_BSP_", "COLLISION_Landscape", "COLLISION_WorldBSP")
+
+def is_shell_label(lab):
+    """The world shell the BSP and landscape legs spawn (COLLISION_BSP_n, COLLISION_Landscape): StaticMeshActors at the world origin that carry
+    the whole level's geometry.  They belong to no source actor, so the t3d restore must never take one for the twin of a source actor."""
+    return str(lab or "").startswith(SHELL_PREFIXES)
+
+def shell_attach_problems(rows):
+    """rows: (label, attach parent name or None, location (x,y,z), scale (x,y,z)).  A shell actor is a root actor at the origin, scale 1.
+    FR-LostMemories: 10 of the 15 COLLISION_BSP_n were attached to cloth, statue and tower actors (0.2x and 2x scaled, turned): the shell stood
+    in the wrong places and 9 player starts had no floor."""
+    bad = []
+    for lab, par, loc, sc in rows:
+        if not is_shell_label(lab): continue
+        if par or any(abs(c) > 0.5 for c in loc) or any(abs(c - 1.0) > 1e-3 for c in sc): bad.append(lab)
+    return bad
+
 LOCAL_LIGHT_COMPS = ("PointLightComponent", "SpotLightComponent", "RectLightComponent")
 
 def forced_light_props(c, lights):
@@ -547,6 +564,8 @@ def main():
             except Exception:
                 continue
             by_label.setdefault(lab, []).append(a)
+            if is_shell_label(lab):
+                continue                  # never a twin of a source actor (match A: "same class at the same place" took them at the origin)
             by_cls.setdefault(a.get_class().get_name(), []).append(a)
         return acts, by_label, by_cls
 
@@ -928,6 +947,23 @@ def main():
         except Exception as ex:
             m("attach fail %s %r" % (e["Name"], ex))
     m("re-attached child actors=%d placed_by_source_world(parent not built)=%d" % (n_att, n_world))
+    # SHELL-CHECK: the world shell stays a root actor at the origin.  A map saved by an older run may already have it attached: put it back.
+    rows = []
+    for a in eas.get_all_level_actors():
+        try:
+            lab = a.get_actor_label()
+            if not is_shell_label(lab): continue
+            par = a.get_attach_parent_actor()
+            if par is not None:
+                a.detach_from_actor(unreal.DetachmentTransformRule(unreal.DetachmentRule.KEEP_WORLD, unreal.DetachmentRule.KEEP_WORLD, unreal.DetachmentRule.KEEP_WORLD, False))
+                a.set_actor_transform(unreal.Transform(unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0), unreal.Vector(1, 1, 1)), False, True)
+                m("SHELL-REPAIR %s was attached to %s: detached, back at the origin" % (lab, par.get_actor_label()))
+            t = a.get_actor_transform()
+            rows.append((lab, None, (t.translation.x, t.translation.y, t.translation.z), (t.scale3d.x, t.scale3d.y, t.scale3d.z)))
+        except Exception as ex:
+            m("shell check %r" % ex)
+    _bad = shell_attach_problems(rows)
+    m("SHELL-CHECK %s shell actors=%d moved/attached=%s" % ("FAIL" if _bad else "OK", len(rows), _bad))
 
     pst = {"set": 0, "same": 0, "skip": 0, "noattr": 0, "err": 0, "owned": 0}
     noattr, errs = {}, {}

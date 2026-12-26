@@ -155,6 +155,21 @@ def platforms_qa_gate():
     on, st = t3d(True)
     assert "Mobility=EComponentMobility::Static" in on and "Mobility=EComponentMobility::Stationary" in on and "Movable" not in on, "rebake path: lights as authored"
 
+def shell_actors_not_twins():
+    """FR-LostMemories: faithful_restore match A ('same class at the same place') took the origin-placed COLLISION_BSP_n StaticMeshActors for
+    source actors whose attached root has RelativeLocation 0, and the re-attach step then hung 10 of 15 shell actors on cloth/statue/tower
+    actors.  Shell labels are never candidates, and a shell actor off the origin or attached is reported."""
+    import faithful_restore as F
+    for lab in ("COLLISION_BSP_0", "COLLISION_BSP_14", "COLLISION_Landscape", "COLLISION_WorldBSP"): assert F.is_shell_label(lab), lab
+    for lab in ("MM_GBG_Deco_Cloth1_14", "COLLISION_Lift3", "", None): assert not F.is_shell_label(lab), lab
+    ok = [("COLLISION_BSP_0", None, (0, 0, 0), (1, 1, 1)), ("Cloth", "x", (5, 5, 5), (0.2, 0.2, 0.2))]
+    assert F.shell_attach_problems(ok) == []
+    bad = [("COLLISION_BSP_0", "StaticMeshActor_95", (-10086.2, 15058.9, 854.0), (0.2, 0.2, 0.2)), ("COLLISION_BSP_10", None, (0, 0, 0), (1, 1, 1)),
+           ("COLLISION_BSP_9", None, (5228.7, -2899.4, -90.0), (2, 2, 2))]
+    assert F.shell_attach_problems(bad) == ["COLLISION_BSP_0", "COLLISION_BSP_9"], F.shell_attach_problems(bad)
+    src = read("faithful_restore.py")
+    assert "if is_shell_label(lab):\n                continue" in src and "SHELL-CHECK" in src, "live_index skips shell actors; the leg reports SHELL-CHECK"
+
 def volume_properties_chocolate():
     """FR-ChocolateFactory UTPainVolume_2: 75 damage/s, entry pain, 0.25 s, drown: all four reach the rebuilt volume."""
     import volume_props as vp
@@ -396,5 +411,5 @@ CASES = [("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), (
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
-         ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("volume_properties_chocolate", volume_properties_chocolate),
+         ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("volume_properties_chocolate", volume_properties_chocolate),
          ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live)]
