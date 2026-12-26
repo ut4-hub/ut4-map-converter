@@ -151,6 +151,14 @@ _notrun_py() { local p="$MAPPORT_NOTRUN_PY"; [ -f "$p" ] || p="${SC:-${MAPPORT_W
 notrun_init() { [ -n "${MAPPORT_NOTRUN_FILE:-}" ] && return 0; MAPPORT_NOTRUN_FILE="$1"; mkdir -p "$(dirname "$1")" 2>/dev/null; : > "$1"; export MAPPORT_NOTRUN_FILE; }
 notrun_add() { [ -n "${MAPPORT_NOTRUN_FILE:-}" ] || return 0; local p; p=$(_notrun_py) || return 0; python3 "$p" add "$1" "$2" ${3:+--infra}; }
 notrun_clear() { [ -n "${MAPPORT_NOTRUN_FILE:-}" ] || return 0; local p; p=$(_notrun_py) || return 0; python3 "$p" clear "$1"; }
+# lvc_guard <the LIGHT-VALUES-CHECK line or empty>: the check of every author lamp against the finished level is a step like any other.  OK = its line is cleared; FAIL, a line of
+# another kind, or NO line (the leg did not run / did not finish, or the script is missing) = a line "light_values_check" in the job's notrun file: the build ends as TROUBLE with the step's name,
+# never DONE (main's rule: a step that did not run is never DONE).
+lvc_guard() { case "${1:-}" in
+    "LIGHT-VALUES-CHECK OK"*) notrun_clear light_values_check;;
+    "") notrun_add light_values_check "no LIGHT-VALUES-CHECK line: the check did not run or did not finish";;
+    *) notrun_add light_values_check "$(printf '%s' "$1" | cut -c1-200)";;
+  esac; return 0; }
 _mt() { stat -c %y "$1" 2>/dev/null || stat -f %Fm "$1" 2>/dev/null; }      # a file's mtime (GNU, else BSD: the tests run on a Mac too)
 notrun_has() { [ -s "${MAPPORT_NOTRUN_FILE:-/nonexistent}" ] && awk -F'\t' -v s="$1" '$1==s{f=1}END{exit !f}' "$MAPPORT_NOTRUN_FILE"; }
 # notrun_finish <step> <status file or empty> <its mtime before the start> <rc>: after an editor leg.  A refused / not started step keeps the line the start wrote; else a leg with a status file
