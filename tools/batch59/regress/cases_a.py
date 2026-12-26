@@ -1,6 +1,7 @@
 """cases_a.py - level A regression cases that need fixtures cut from real dumps (pure Python, no Unreal, no host).
 Each case is a function that raises AssertionError on failure; run_regress.py runs them (CASES) next to the existing test scripts.
 Fixtures: fixtures/ (cut read-only from the hosts' dumps, 2026-12-25).  Add a case here for every fault class a map taught us."""
+import hashlib
 import gzip, json, os, re, subprocess, sys, tempfile, shutil
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, ROOT)
@@ -1204,7 +1205,46 @@ def skycube_legs_guard():
     assert blk.index("unlit_cube") < blk.index("mat_upgrade2.sh"), "guard must come before the material step"
 
 
-CASES = [("skycube_legs_guard", skycube_legs_guard), ("failed_repair_puts_the_level_back", failed_repair_puts_the_level_back), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def publish_gate_reads_the_verdict():
+    """FR-LavaGiant (route=no in 4 of 4 runs) and FR-EternalCave-V5 (no capture) went public on 2026-12-26: a ready record alone was enough"""
+    d = tempfile.mkdtemp(); w = d + "/work-mapport"; sha = lambda c: c * 64
+    for x in ("/ready", "/batch59/claims"): os.makedirs(w + x)
+    def rec(m, s): json.dump({"map": m, "status": "ready", "host": "local", "paks": {"linux": {"path": "/x/%s-LinuxNoEditor.pak" % m, "sha256": s, "base_sha256": "b"}}}, open(w + "/ready/%s.json" % m, "w"))
+    H = "map\tsha256\tgame\tverdict\treason"; rows = []
+    for m, s, v, r in (("FR-A", "a", "PASS", ""), ("FR-B", "b", "NO-CAPTURE", "route=no"), ("FR-C", "c", "NO-CAPTURE", "route=yes"), ("FR-D", "d", "WEAK", ""), ("FR-E", "e", "STUCK", ""), ("FR-F", "1", "PASS", ""),
+                       ("FR-G", "2", "PASS", ""), ("FR-G", "2", "FAIL", "x"), ("FR-H", "3", "NO-CAPTURE", "route=no")):
+        rows.append("%s\t%s\tFlagRun\t%s\t%s" % (m, sha(s), v, r)); rec(m, sha(s))
+    rec("FR-F", sha("9"))                      # the PASS belongs to another pak
+    open(w + "/batch59/headless.tsv", "w").write(H + "\n" + "\n".join(rows) + "\n")
+    open(w + "/batch59/publish_exceptions.tsv", "w").write("FR-B\t%s\t\t\t\nFR-C\t%s\tpick\t2026-12-26\tok\nFR-H\t%s\tpick\t2026-12-26\tthe flag route was walked in the client from base to base\n" % (sha("b"), sha("c"), sha("3")))
+    os.makedirs(w + "/batch59/scoreq"); open(w + "/batch59/scoreq/FR-B", "w").close()      # an empty flag file means nothing
+    os.makedirs(d + "/bin")
+    for n, t in (("ssh", 'while [ "$1" != "${1#-}" ]; do case "$1" in -o) shift 2;; *) shift;; esac; done; shift; exec bash -c "$*"'), ("rsync", 'a=("$@"); s="${a[$#-2]}"; t="${a[$#-1]}"; mkdir -p "$t"; cp "${s#*:}"*.json "$t"'),
+                 ("gh", 'while [ $# -gt 0 ]; do [ "$1" = -O ] && echo base > "$2"; shift; done')):
+        open(d + "/bin/" + n, "w").write("#!/bin/bash\n" + t + "\n"); os.chmod(d + "/bin/" + n, 0o755)
+    os.makedirs(d + "/ui/scripts"); open(d + "/ui/scripts/publish-map-pak.sh", "w").write("#!/bin/bash\n"); os.chmod(d + "/ui/scripts/publish-map-pak.sh", 0o755)
+    base = hashlib.sha256(b"base\n").hexdigest()
+    for f in os.listdir(w + "/ready"):
+        r = json.load(open(w + "/ready/" + f)); r["paks"]["linux"]["base_sha256"] = base; json.dump(r, open(w + "/ready/" + f, "w"))
+    env = dict(os.environ, PATH=d + "/bin:" + os.environ["PATH"], SSH_BATCH="u@h", UT4_INSTALL=d + "/ui", MAPSRC_REPO=d + "/ms", STATE=d + "/state.json", STAGE=d + "/stage")
+    run = lambda: subprocess.run(["bash", os.path.join(ROOT, "publish_ready.sh"), "--dry-run", "u@h:" + w + "/ready"], env=env, capture_output=True, text=True)
+    o = run(); up = sorted(re.findall(r"DRY pak +(\S+)", o.stdout)); no = sorted(set(re.findall(r"REFUSE (\S+):", o.stdout)))
+    assert up == ["FR-A", "FR-D", "FR-H"] and no == ["FR-B", "FR-C", "FR-E", "FR-F", "FR-G"], (up, no, o.stdout[-1500:], o.stderr[-800:])
+    os.remove(w + "/batch59/headless.tsv"); o = run(); assert o.returncode != 0 and "DRY pak" not in o.stdout, "no verdict list: nothing goes out\n" + o.stdout
+
+
+def look_loop_never_sets_ready():
+    """the look loop set FR-LavaGiant and FR-EternalCave-V5 ready (= publish) on a clean picture alone, with no regard to the bots or the drops"""
+    t = read("batch59_check.sh"); i = t.index('  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ]; then'); l = t[i:t.index("\n", i)]
+    e = 'elif false; then :; '; body = "if false; then :\n" + l + "\nfi\necho \"$st|$flag\""
+    def run(**k):
+        env = dict(os.environ, loaded="1", miss="0", unb="0", V="PASS", CH="x", LABEL="h", adflag="", scnote="bot match: queued"); env.update(k)
+        return subprocess.run(["bash", "-c", body], env=env, capture_output=True, text=True).stdout
+    o = run(); assert o.startswith("pending|") and "--hold" in o and "--from-checker" not in o, o
+    assert run(CHECK_SETS_READY="1").startswith("ready|")      # only on purpose
+
+
+CASES = [("look_loop_never_sets_ready", look_loop_never_sets_ready), ("publish_gate_reads_the_verdict", publish_gate_reads_the_verdict), ("skycube_legs_guard", skycube_legs_guard), ("failed_repair_puts_the_level_back", failed_repair_puts_the_level_back), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
