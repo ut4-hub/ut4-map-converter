@@ -49,12 +49,13 @@ WHO="${INSTALL_WHO:-$(whoami)}"
 # $REGRESS_STAMPS/<commit>.A (default ~/.cache/ut4-regress) means it did; without one the set is run HERE on the commit's own files
 # (git archive, about a minute, offline) and the stamp is written on a pass.  A failing set refuses the install.
 # REGRESS_OVERRIDE="<reason>" installs anyway: the reason goes to $REGRESS_STAMPS/override.log, to install.log (the who column) and to stdout.
+# (clean environment: this script has the real host ids exported, and the tests' example ids must not be overridden by them)
 # REGRESS_INNER=1 is set by run_regress.py for the install tests it runs itself (no recursion); it is not an override for real installs.
 if [ "$MODE" = install ] && [ -z "${REGRESS_INNER:-}" ]; then
   STAMPS="${REGRESS_STAMPS:-$HOME/.cache/ut4-regress}"; mkdir -p "$STAMPS"
   if [ ! -f "$STAMPS/$C.A" ]; then
     RT=$(mktemp -d); git archive "$C" | tar -x -C "$RT"
-    if [ -f "$RT/tools/batch59/regress/run_regress.py" ] && (cd "$RT" && REGRESS_INNER=1 python3 tools/batch59/regress/run_regress.py > "$RT/regress.out" 2>&1); then
+    if [ -f "$RT/tools/batch59/regress/run_regress.py" ] && (cd "$RT" && env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-C}" REGRESS_INNER=1 python3 tools/batch59/regress/run_regress.py > "$RT/regress.out" 2>&1); then
       date -u +%FT%TZ > "$STAMPS/$C.A"; echo "regression level A passed for ${C:0:10} ($(tail -1 "$RT/regress.out"))"
     elif [ -n "${REGRESS_OVERRIDE:-}" ]; then
       printf '%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "${C:0:10}" "$WHO" "$REGRESS_OVERRIDE" >> "$STAMPS/override.log"
