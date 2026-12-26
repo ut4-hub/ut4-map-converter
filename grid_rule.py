@@ -34,7 +34,10 @@ def same_placement(ours, author):
 
 def classify(mesh_is_stock, overridden, ours, author):
     """-> (True, reason) when the cells count as 'as in the original', else (False, why not)."""
-    if not mesh_is_stock:
+    if isinstance(mesh_is_stock, tuple):
+        if not mesh_is_stock[0]:
+            return False, mesh_is_stock[1] or "not a stock mesh"
+    elif not mesh_is_stock:
         return False, "custom mesh"
     if overridden:
         return False, "collision overridden by the converter"
@@ -71,3 +74,31 @@ def is_stock(mesh_pkg, basepak=()):
     if not mesh_pkg:
         return False
     return mesh_pkg in basepak or mesh_pkg.startswith(STOCK_PREFIXES)
+
+
+def load_sums(path):
+    """{relative path under Content: sha256} from a tree_guard manifest (path, size, mtime_ns, sha256) or a
+    pristine list (path, sha256): the LAST tab column is the hash."""
+    out = {}
+    try:
+        for line in open(path):
+            f = line.rstrip("\n").split("\t")
+            if len(f) >= 2 and len(f[-1]) == 64:
+                out[f[0]] = f[-1]
+    except Exception:
+        return {}
+    return out
+
+
+def stock_unchanged(mesh_pkg, sums, sha_of_file):
+    """-> (True, '') when the mesh file's checksum equals the pristine one; else (False, reason).  sha_of_file(rel)
+    returns the hash of the current file or None.  A path alone is not enough: files there were overwritten before."""
+    if not sums:
+        return False, "no pristine snapshot list given"
+    rel = mesh_pkg[len("/Game/"):] + ".uasset" if mesh_pkg.startswith("/Game/") else None
+    if rel is None or rel not in sums:
+        return False, "no pristine snapshot entry"
+    cur = sha_of_file(rel)
+    if cur is None:
+        return False, "mesh file not readable"
+    return (cur == sums[rel]), ("" if cur == sums[rel] else "mesh file differs from the pristine snapshot")

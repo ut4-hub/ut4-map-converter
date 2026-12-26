@@ -450,6 +450,23 @@ def run_probes():
         _dump = json.load(open(DUMP_JSON, encoding="utf-8"))
         _by_name = {a.get_name(): a for a in actors}
         _keep, _orig, _why_not = [], {}, {}
+        import hashlib as _hl
+        _sums = _gr.load_sums(os.environ.get("MAPPORT_PRISTINE_SUMS", ""))
+        _cdir = unreal.Paths.project_content_dir()
+        def _sha(rel):
+            try:
+                return _hl.sha256(open(os.path.join(_cdir, rel), "rb").read()).hexdigest()
+            except Exception:
+                return None
+        _stock_cache = {}
+        def _stock_ok(mp):
+            # stock = base-pak list or Epic's own roots AND the file equals the pristine snapshot (a path alone is not enough)
+            if mp not in _stock_cache:
+                if not _gr.is_stock(mp, basepak):
+                    _stock_cache[mp] = (False, "custom mesh")
+                else:
+                    _stock_cache[mp] = _gr.stock_unchanged(mp, _sums, _sha)
+            return _stock_cache[mp]
         for t in pass_through:
             _a = _by_name.get(t[4]); _mp = _mesh_of.get(t[4])
             _ours = None
@@ -459,7 +476,7 @@ def run_probes():
                     _ours = ((_tr.translation.x, _tr.translation.y, _tr.translation.z), (_r.pitch, _r.yaw, _r.roll), (_tr.scale3d.x, _tr.scale3d.y, _tr.scale3d.z))
                 except Exception:
                     _ours = None
-            _okc, _why = _gr.classify(_gr.is_stock(_mp, basepak), False, _ours, _gr.author_transform(_dump, name2label.get(t[4], t[4])))  # the author's dump names an actor by its label
+            _okc, _why = _gr.classify(_stock_ok(_mp), False, _ours, _gr.author_transform(_dump, name2label.get(t[4], t[4])))  # the author's dump names an actor by its label
             if _okc:
                 _orig.setdefault((_mp, t[4]), []).append(t)
             else:

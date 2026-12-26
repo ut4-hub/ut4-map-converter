@@ -21,4 +21,12 @@ bp = {"/Game/Foo/Bar"}
 check("stock: in the base pak list", g.is_stock("/Game/Foo/Bar", bp))
 check("stock: Epic root not in the list (Chill WinterTree_2)", g.is_stock("/Game/RestrictedAssets/Environments/Chill/ProtoType/Meshes/Trees/WinterTree_2", bp))
 check("counter-case: a map's own mesh is never stock", not g.is_stock("/Game/tidu/FR-Poundhouse/PH_RallyPoint", bp) and not g.is_stock("/Game/RecoveredMaps/SM_X", bp) and not g.is_stock(None, bp))
+S = {"RestrictedAssets/T/Tree.uasset": "a" * 64}
+check("stock file unchanged against the snapshot", g.stock_unchanged("/Game/RestrictedAssets/T/Tree", S, lambda r: "a" * 64) == (True, ""))
+check("counter-case: file overwritten since the snapshot fails with the reason", g.stock_unchanged("/Game/RestrictedAssets/T/Tree", S, lambda r: "b" * 64) == (False, "mesh file differs from the pristine snapshot"))
+check("no snapshot entry fails with the reason", g.stock_unchanged("/Game/RestrictedAssets/T/Other", S, lambda r: "a" * 64)[1] == "no pristine snapshot entry")
+check("no snapshot list fails with the reason", g.stock_unchanged("/Game/RestrictedAssets/T/Tree", {}, lambda r: "a" * 64)[1] == "no pristine snapshot list given")
+import tempfile, os
+_t = tempfile.mktemp(); open(_t, "w").write("a/b.uasset\t10\t5\t" + "c" * 64 + "\nx.uasset\t" + "d" * 64 + "\n")
+check("load_sums reads manifest (4 columns) and pristine list (2 columns)", g.load_sums(_t) == {"a/b.uasset": "c" * 64, "x.uasset": "d" * 64}); os.remove(_t)
 print("%d passed, %d failed" % (ok, bad)); sys.exit(1 if bad else 0)
