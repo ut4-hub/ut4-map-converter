@@ -725,6 +725,10 @@ def unpublished_counts_the_release_not_the_archive():
     U.write(S, handoff=d); o = open(os.path.join(S, "UNPUBLISHED.md")).read(); row = {l.split(" | ")[0][2:]: l for l in o.splitlines() if l.startswith("| FR-")}
     assert set(row) == {"FR-Pulled", "FR-Author", "FR-Queued", "FR-Stuck"} and "Linux 1," in o and "of 4 to be published" in o, o
     assert "closed" in row["FR-Author"] and "old stair rule" in row["FR-Queued"] and "bot test" in row["FR-Pulled"], o
+    put(os.path.join(S, "cookfail.tsv"), "FR-Heist\tmac\tFATAL: only 6 GB free on the scratch disk\t2026-12-26T11:05:00Z\n")      # a failed Mac cook is named with its reason
+    put(os.path.join(S, "release", "mac.tsv"), "FR-Other-Recovered-MacNoEditor.pak\tbb\tt\n")
+    U.write(S, handoff=d); o = open(os.path.join(S, "UNPUBLISHED.md")).read()
+    assert "public on Linux but not on mac: FR-Heist because: FATAL: only 6 GB free" in o, o
 
 
 @case
