@@ -247,7 +247,7 @@ if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
   # that differs is repaired by respawning the source volumes, then checked again.  FAIL holds the map (buildwarn).
   if [ -f "$SC/restore_ppv.py" ]; then
     ml_ran R1 ppv || { rm -f "$W/${MAP}_ppv.txt"; MAPPORT_STATUS=$W/${MAP}_ppv.txt ed "$SC/restore_ppv.py" "$W/${MAP}_ppv.log"; }
-    PPVL="$(grep -a '^PPV-CHECK' "$W/${MAP}_ppv.txt" 2>/dev/null | tail -1 | cut -c1-400)"
+    PPVL="$(grep -aE '^((before|after) )?PPV-CHECK ' "$W/${MAP}_ppv.txt" 2>/dev/null | tail -1 | sed -E 's/^(before|after) //' | cut -c1-400)"      # the leg writes "before PPV-CHECK ..." / "after PPV-CHECK ..."
     say "  ${PPVL:-PPV-CHECK FAIL the leg did not finish (see $W/${MAP}_ppv.log)}"
     grep -a '^PPV-SETTINGS-NO-COUNTERPART' "$W/${MAP}_ppv.txt" 2>/dev/null | tail -1 | cut -c1-300 | sed 's/^/  /' | tee -a "$ST"
   fi
