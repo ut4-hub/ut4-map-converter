@@ -83,7 +83,7 @@ date -u +%FT%TZ > "$H/STAGED"
 OLDLV=""; [ -d "$HF" ] && { OLDLV=$(cat "$HF/LEVEL_SHA256" 2>/dev/null | head -n 1 | tr -d ' \r\n') || true; [ -n "$OLDLV" ] || OLDLV=$(level_sha256 "$HF/Content/RecoveredMaps/$MAP.umap" "$HF/Content/RecoveredMaps/${MAP}_BuiltData.uasset" 2>/dev/null) || OLDLV=""; }
 if [ -d "$HF" ]; then
   if [ -n "$LV" ] && [ "$OLDLV" = "$LV" ]; then
-    for _d in win64 mac64; do [ -d "$HF/$_d" ] && cp -a "$HF/$_d" "$H/$_d" && echo "kept $_d (same level ${LV:0:12})"; done
+    for _d in win64 mac64; do [ -d "$HF/$_d" ] && cp -a "$HF/$_d" "$H/$_d" && chmod -R u+w "$H/$_d" && echo "kept $_d (same level ${LV:0:12})"; done
   else
     for _d in win64 mac64; do [ -d "$HF/$_d" ] && echo "NOT kept: $_d (the level is not the same: old ${OLDLV:0:12}, new ${LV:0:12}); it stays in $2/.old/$MAP-<time>"; done
   fi

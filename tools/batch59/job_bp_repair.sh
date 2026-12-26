@@ -40,7 +40,7 @@ for M in "$@"; do
   say "$M repair leg: $(grep -ac '^SPAWN-ADOPT' "$B/${M}_gameplay_repair.txt") adopted, $(grep -ac 'ADOPT-CHECK FAIL\|^SPAWN-FAIL' "$B/${M}_gameplay_repair.txt") failed, done=$(grep -ac '^done' "$B/${M}_gameplay_repair.txt") umap=$(md5 "$U/$M.umap")"
   V2=$(probe "$M" after); say "$M after ${V2:-no verdict}"
   if ! grep -q '^done' "$B/${M}_gameplay_repair.txt" || grep -q 'ADOPT-CHECK FAIL\|^SPAWN-FAIL' "$B/${M}_gameplay_repair.txt" || [ "${V2#BPPROPS-CHECK OK}" = "$V2" ]; then
-    cp -p "$B/backup/$M/$M.umap" "$U/$M.umap.bpr.tmp" && mv "$U/$M.umap.bpr.tmp" "$U/$M.umap"; say "$M NOT REPAIRED: .umap restored ($(md5 "$U/$M.umap"))"; continue
+    cp -p "$B/backup/$M/$M.umap" "$U/$M.umap.bpr.tmp" && mv "$U/$M.umap.bpr.tmp" "$U/$M.umap"; mapport_rw "$U/$M.umap"; say "$M NOT REPAIRED: .umap restored ($(md5 "$U/$M.umap"))"; continue
   fi
   echo "$M" > "$B/$M.bpr.list"; rm -rf "$B/pass/done/$M"
   bash "$B/job_navlast_pass.sh" "$B/$M.bpr.list" "$B/pass" > "$B/$M.bpr.pass.out" 2>&1 < /dev/null

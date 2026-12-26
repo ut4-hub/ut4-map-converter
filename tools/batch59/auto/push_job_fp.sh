@@ -139,7 +139,7 @@ if [ -z "$have_rc" ]; then
     for d in recovered-assets truth415; do
       if [ "$(bh "[ -d '$W/$d/$M' ] && echo y")" = y ]; then bh "tar cf - -C '$W/$d' '$M'" | fpin "tar xf - -C '$WB/work-mapport/$d'"; ps=("${PIPESTATUS[@]}"); [ "${ps[0]}" = 0 ] && [ "${ps[1]}" = 0 ] || away "$d transfer failed"; fi
     done
-    fp "cd '$WB' && mkdir -p Content/RecoveredMaps && cp -a handoff-in/'$M'/Content/RecoveredMaps/. Content/RecoveredMaps/ && [ -s Content/RecoveredMaps/'$M'.umap ] && [ -s work-mapport/'$M'-actors.json ]" || away "the level or the actor dump is not on the laptop after staging"
+    fp "cd '$WB' && mkdir -p Content/RecoveredMaps && cp -a handoff-in/'$M'/Content/RecoveredMaps/. Content/RecoveredMaps/ && chmod -R u+w Content/RecoveredMaps && [ -s Content/RecoveredMaps/'$M'.umap ] && [ -s work-mapport/'$M'-actors.json ]" || away "the level or the actor dump is not on the laptop after staging"
     say "repair staged: level from the hand-off, $(fp "ls '$WB/work-mapport' | grep -cE '^$M[-_]'") work files"
   fi
   # ---- the detached build: own session, lowest priority, time limit, and a lease: the laptop stops the build itself when nobody renews it
@@ -228,7 +228,7 @@ res=$(bh "set -u; cd '$BD' && . ./mapport_host.env && . ut4-map-converter/mappor
   [ \"\$lit\" = OK ] && [ \"\$cook\" = OK ] && [ \"\$pak\" = OK ] && [ -s \"\$P\" ] && [ -s \"\$TMP/recovered/\$M/viewpoints.json\" ] && ok=1
   BK=\$W/reconvert-backup/\$M/\$(date -u +%Y%m%dT%H%M%SZ); mkdir -p \$BK
   for f in \$MAPPORT_RECOVERED/\$M/paks/\$M-Recovered-LinuxNoEditor.pak \$W/\${M}_rebake.status \$W/ready/\$M.json; do [ -e \$f ] && cp -p \$f \$BK/; done
-  mkdir -p \$MAPPORT_RECOVERED/\$M && rsync -a \$TMP/recovered/\$M/ \$MAPPORT_RECOVERED/\$M/ && rsync -rt \$TMP/legs/ \$W/ && cp -p \$TMP/build.log \$B/logs/\$M.log || { echo DELIVER-FAILED; exit 9; }
+  mkdir -p \$MAPPORT_RECOVERED/\$M && rsync -a --chmod=u+w \$TMP/recovered/\$M/ \$MAPPORT_RECOVERED/\$M/ && rsync -rt \$TMP/legs/ \$W/ && cp -p \$TMP/build.log \$B/logs/\$M.log || { echo DELIVER-FAILED; exit 9; }
   mb=''; [ -s \"\$P\" ] && mb=\$(( \$(stat -c %s \$P) / 1048576 ))
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \$M $LBL \$rc \${lit:--} \${cook:--} \${pak:--} \$mb \$secs \$(date -u +%FT%TZ) >> \$B/results.tsv
   if [ \$ok = 1 ]; then

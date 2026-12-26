@@ -81,7 +81,7 @@ while read -r M CMD5 _ <&9; do                # the list is read on fd 9: ssh/rs
       bash "$W/run_editor.sh" "$LD/fix_blitz_bases.py" "$O/${M}_blitzbases.log" >/dev/null 2>&1 < /dev/null
     OC=$(grep -a '^OBJECTIVE-CHECK' "$O/${M}_blitzbases.txt" 2>/dev/null | tail -1 | cut -c1-200); OC=${OC:-OBJECTIVE-CHECK NA the leg wrote no verdict}
     if ! grep -q '^done' "$O/${M}_blitzbases.txt" 2>/dev/null; then
-      cp -p "$BK/$M.umap" "$U/$M.umap.navpass.tmp" && mv "$U/$M.umap.navpass.tmp" "$U/$M.umap"
+      cp -p "$BK/$M.umap" "$U/$M.umap.navpass.tmp" && mv "$U/$M.umap.navpass.tmp" "$U/$M.umap"; mapport_rw "$U/$M.umap"
       row "$M" "FAILED objective leg (map restored from the backup)" $(( $(date +%s)-t0 )) "$ub" "$(md5 "$U/$M.umap")" "$pb" "$pb" - - "$OC"; continue
     fi
     cp -p "$O/${M}_blitzbases.txt" "$W/${M}_blitzbases.txt"
