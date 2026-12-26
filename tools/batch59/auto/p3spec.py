@@ -77,6 +77,16 @@ def _jload(p):
         return None
 
 
+def floor_table(work, M):
+    """rows of the floor check table of the build whose result (_floorcheck.txt) lies beside it; a table more than 10 minutes older than that result belongs to an earlier
+    build (the copy back left the tables out: 2026-12-26 Process, citadel, RiverCity had a new result beside yesterday's table) and counts as missing"""
+    t, x = os.path.join(work, M + "_floorcheck.tsv"), os.path.join(work, M + "_floorcheck.txt")
+    try:
+        if os.path.getmtime(t) < os.path.getmtime(x) - 600: return []
+    except OSError: pass
+    return read_tsv(t)
+
+
 def read_tsv(p):
     try:
         L = open(p, errors="replace").read().split("\n")
@@ -215,7 +225,7 @@ def candidates(M, P, vols, srcmap):
     nodes = path_nodes(P["src"], M)
     src = "path nodes"
     if not nodes:
-        rows = [r for r in read_tsv(os.path.join(P["work"], M + "_floorcheck.tsv")) if r["kind"] == "NAV" and r["verdict"] == "OK" and r["floor_z"] is not None]
+        rows = [r for r in floor_table(P["work"], M) if r["kind"] == "NAV" and r["verdict"] == "OK" and r["floor_z"] is not None]
         nodes = sorted(((round(r["x"]), round(r["y"]), round(r["floor_z"]), "nav") for r in rows), key=lambda t: t[2])
         src = "floor check nav samples"
     if not nodes:
@@ -425,7 +435,7 @@ def _spread(items, key, minsep=300):
 def walk_spec(M, P):
     srcmap = _jload(os.path.join(P["src"], M, "mapsrc", "map.json"))
     vols = classify_volumes(srcmap)
-    tsv = read_tsv(os.path.join(P["work"], M + "_floorcheck.tsv"))
+    tsv = floor_table(P["work"], M)
     start = first_start(srcmap, [(r["x"], r["y"]) for r in tsv if r["kind"] == "START" and r["verdict"] != "OK"], vols["safe_enemy"])
     notes = []
     if srcmap and not start:
@@ -476,7 +486,7 @@ def walk_spec(M, P):
             spec = trial
     if len(spec) == 1 and not tsv:
         # without the table nothing is known about the floors: never "nothing to test" (FR-Mall 2026-12-26 was released on that line, its table held 6 findings)
-        return None, ["no point list yet: the floor check table %s_floorcheck.tsv is missing here, fetch it from the building host (tsv absent)" % M]
+        return None, ["no point list yet: the floor check table %s_floorcheck.tsv is missing here or older than the floor check result, fetch it from the building host (tsv absent)" % M]
     if len(spec) == 1:
         return None, ["nothing to test: %d floor check findings, %d NODE-FAIL nodes, %d floor-check BlockingVolume floors, %d rails (tsv %s)" % (len(fnd), len(nf), len(plugs), len(walks), "present" if tsv else "absent")]
     notes.append("%d findings, %d NODE-FAIL, %d plugs, %d rails -> %d steps, %d command characters" % (len(fnd), len(nf), len(plugs), len(walks), len(spec) - 1, cmd_len(spec)))

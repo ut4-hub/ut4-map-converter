@@ -779,6 +779,14 @@ def p3spec_walk_nothing_to_test():
             f.write("\t".join(cols) + "\n" + "\t".join(["NAV", "nav1", "0", "0", "112", "OK", "0", "0", "Floor", "StaticMeshActor", "", "", "0", "0", ""]) + "\n")
         spec, notes = p3spec.walk_spec("FR-Station", P)
         assert spec is None and "nothing to test" in notes[-1] and "tsv present" in notes[-1], (spec, notes)
+        # the result of a newer build beside the table of an earlier one: unknown again
+        x, y = os.path.join(P["work"], "FR-Station_floorcheck.txt"), os.path.join(P["work"], "FR-Station_floorcheck.tsv")
+        had = os.path.exists(x) and open(x).read(); open(x, "w").write("FLOOR-CHECK OK\n"); now = os.path.getmtime(x); os.utime(y, (now - 7200, now - 7200))
+        assert "no point list yet" in p3spec.walk_spec("FR-Station", P)[1][-1], "a stale table is not used"
+        os.utime(y, (now, now))
+        for f in ("batch59_remote_lib.sh", "tools/batch59/batch59_push_job.sh", "tools/batch59/batch59_worker_push.sh", "tools/batch59/rootless/rootless_run_map.sh"):
+            for l in read(f).splitlines():
+                if "rebake.status" in l and "_*.txt" in l and "--include" in l: assert "_*.tsv" in l, "%s copies the results back without the tables" % f
         env = dict(os.environ, P3S_BASE=T, P3S_WORK=P["work"], P3S_SRC=P["src"], P3S_DROPLIST=P["droplist"], P3S_SPECS=P["specs"])
         r = subprocess.run([sys.executable, os.path.join(ROOT, "tools/batch59/auto/p3spec.py"), "walk", "FR-Station", "--write"], env=env, capture_output=True, text=True)
         assert r.returncode == 78 and "nothing to test" in r.stdout.splitlines()[-1] and not os.path.exists(P["specs"] + "/FR-Station.json"), (r.returncode, r.stdout)

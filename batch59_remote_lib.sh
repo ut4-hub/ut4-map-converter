@@ -16,7 +16,7 @@ remote_push() {
   local M="$1" O up=0 X=() W="$MAPPORT_WORK"; shift
   [ -f "$W/batch59/list.txt" ] && while read -r O; do case "$O" in "$M"[-_]*) X+=(--exclude="$O[-_.]*");; esac; done < "$W/batch59/list.txt"
   if [ -d "$MAPPORT_RECOVERED/$M" ]; then rcopy -a "$@" "$MAPPORT_RECOVERED/$M/" "$BH:$BD/recovered/$M/" || up=1; fi
-  rcopy -rtO "${X[@]}" --include="${M}_*.txt" --include="${M}_*.log" --include="${M}_rebake.status" --include="${M}-selfaudit.txt" --include="${M}-closure.txt" --exclude='*' "$W/" "$BH:$BD/work-mapport/" || up=1
+  rcopy -rtO "${X[@]}" --include="${M}_*.txt" --include="${M}_*.log" --include="${M}_*.tsv" --include="${M}_rebake.status" --include="${M}-selfaudit.txt" --include="${M}-closure.txt" --exclude='*' "$W/" "$BH:$BD/work-mapport/" || up=1
   return $up
 }
 # handoff_once <Map> <converter dir>: stage the hand-off here and deliver it to the share.  Non-zero when either did not happen.
