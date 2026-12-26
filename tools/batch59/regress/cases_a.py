@@ -250,6 +250,18 @@ def nav_links_original():
         if old is None: os.environ.pop("MAPPORT_ORIG_NAV_ROOT", None)
         else: os.environ["MAPPORT_ORIG_NAV_ROOT"] = old
 
+def landscape_blocks_memory():
+    """FR-Mars: 256 components of 126 x 126 quads in one mesh description = 16 M triangles, killed at 34 GB.  The converter builds blocks."""
+    import landscape_xform as lx
+    mine = [((float(x * 126), float(y * 126), 0.0), {"size": 126}) for y in range(16) for x in range(16)]
+    bl = lx.blocks(mine)
+    assert len(bl) > 8, len(bl)
+    assert sum(len(b) for b in bl) == 256 and len({id(c) for b in bl for _r, c in b}) == 256, "every component in exactly one block"
+    assert all(sum(c["size"] ** 2 for _r, c in b) <= lx.MAX_BLOCK_QUADS for b in bl), "no block over the quad budget"
+    assert len(lx.blocks(mine[:8])) == 1, "a small terrain stays one mesh (names and counts as before)"
+    src = open(os.path.join(ROOT, "import_landscape.py")).read()
+    assert "lx.blocks(mine)" in src and "collect_garbage" in src, "import_landscape builds block by block and collects garbage between"
+
 def volume_properties_chocolate():
     """FR-ChocolateFactory UTPainVolume_2: 75 damage/s, entry pain, 0.25 s, drown: all four reach the rebuilt volume."""
     import volume_props as vp
@@ -505,5 +517,5 @@ CASES = [("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
-         ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("sublevel_merge", sublevel_merge), ("nav_links_original", nav_links_original), ("volume_properties_chocolate", volume_properties_chocolate),
+         ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("sublevel_merge", sublevel_merge), ("nav_links_original", nav_links_original), ("landscape_blocks_memory", landscape_blocks_memory), ("volume_properties_chocolate", volume_properties_chocolate),
          ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live)]

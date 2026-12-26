@@ -293,19 +293,27 @@ def actor_materials(gname, mine):
 
 # one mesh per Landscape actor: SM_<Map>_Landscape, SM_<Map>_Landscape_2, ...  (the first keeps the old name)
 built = []
+nmesh = 0
 for gi, (gname, xf, mine) in enumerate(groups):
-    MESH = "SM_%s_Landscape" % MAP_BASE + ("" if gi == 0 else "_%d" % (gi + 1))
     plan, mats, slot_of = actor_materials(gname, mine)
-    FULL, slot_keys = build_mesh(MESH, xf, mine, slot_of)
-    slot_mats = [mats.get(k) or next(iter(mats.values())) for k in slot_keys]
-    try:                                                   # the mesh carries its own slot materials (they survive a clone / repoint)
-        sm = unreal.load_asset(FULL)
-        for si, mt in enumerate(slot_mats): sm.set_material(si, mt)
-        ue.assets.save_asset(FULL)
-    except Exception as ex:
-        m("LAND-WARN set_material on %s: %r" % (FULL, ex))
-    built.append((gname, FULL, slot_mats, plan))
-k = len(groups) + 1
+    parts = lx.blocks(mine)
+    if len(parts) > 1:
+        m("LANDSCAPE %s: %d components in %d blocks of at most %d quads (one mesh each, built and freed one after the other)" % (gname, len(mine), len(parts), lx.MAX_BLOCK_QUADS))
+    for part in parts:
+        MESH = "SM_%s_Landscape" % MAP_BASE + ("" if nmesh == 0 else "_%d" % (nmesh + 1)); nmesh += 1
+        FULL, slot_keys = build_mesh(MESH, xf, part, slot_of)
+        slot_mats = [mats.get(k) or next(iter(mats.values())) for k in slot_keys]
+        try:                                                   # the mesh carries its own slot materials (they survive a clone / repoint)
+            sm = unreal.load_asset(FULL)
+            for si, mt in enumerate(slot_mats): sm.set_material(si, mt)
+            ue.assets.save_asset(FULL)
+        except Exception as ex:
+            m("LAND-WARN set_material on %s: %r" % (FULL, ex))
+        built.append((gname, FULL, slot_mats, plan))
+        sm = None
+        try: unreal.SystemLibrary.collect_garbage()        # the description of this block is gone before the next one is built
+        except Exception: pass
+k = len(built) + 1
 while ue.asset_exists(DIR + "/SM_%s_Landscape_%d" % (MAP_BASE, k)):       # left over from a build with more actors
     ue.assets.delete_asset(DIR + "/SM_%s_Landscape_%d" % (MAP_BASE, k)); k += 1
 
@@ -334,8 +342,8 @@ if verdict:
     m(verdict)
 # report only: landscapes whose terrain ended on the sand stand-in (not the author's colour at all); LAYERS is the author's
 # layer textures but the weights are not in the source (dominant layer per component)
-nsand = [g for (g, _f, _s, p) in built if (p or {}).get("kind", "SAND") == "SAND"]
-nlay = [g for (g, _f, _s, p) in built if (p or {}).get("kind") == "LAYERS"]
+nsand = sorted({g for (g, _f, _s, p) in built if (p or {}).get("kind", "SAND") == "SAND"})
+nlay = sorted({g for (g, _f, _s, p) in built if (p or {}).get("kind") == "LAYERS"})
 m("MATERIAL-COLOR-CHECK %s %d landscapes without a colour source%s%s" % ("FAIL" if nsand else "OK", len(nsand),
   (": " + ", ".join(nsand)) if nsand else "", ("; %d with the author's layer textures, layer weights not in the source (dominant layer per component): %s" % (len(nlay), ", ".join(nlay))) if nlay else ""))
 m("done")
