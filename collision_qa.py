@@ -513,6 +513,11 @@ def run_probes():
             node_fail = [n for n in node_fail if _cls.get(n[0]) not in ("hazard", "nosource", "placeholder", "air", "solid")]
         except Exception as _e:
             m("NODE-CLASS skipped: %s" % _e)
+        try: _polys = source_floor.up_polys(dump)
+        except Exception: _polys = []
+        def _drop(x, y, z):
+            d, f = source_floor.drop_z(x, y, z, _polys)
+            return " drop z=%.0f (author floor %.0f + %d; NOT the node z)" % (d, f, source_floor.PAWN_HALF) if d is not None else " drop z=? (no BSP floor: take the height from the mesh or terrain, not the node z)"
         _phz = collections.Counter(round(n[3]) for n in node_ph)
         m("ORIGINAL-WALKABLE oracle: nodes=%d no-floor=%d in-author-hazard=%d no-floor-in-source=%d placeholder %s: %d, air: %d, in author solid: %d"
           % (nodes, len(node_fail), len(node_hazard), len(node_nosrc), ",".join("z=%d" % k for k in sorted(_phz)) or "z=none", len(node_ph), len(node_air), len(node_solid)))
@@ -527,7 +532,7 @@ def run_probes():
         for nm, x, y, z in node_nosrc[:LISTMAX]:
             m("NODE-NOSOURCE %s (%.0f,%.0f,%.0f) - the SOURCE has no floor here either (no BSP polygon within reach, no author mesh)" % (nm, x, y, z))
         for nm, x, y, z in node_fail[:LISTMAX]:
-            m("NODE-FAIL %s (%.0f,%.0f,%.0f) - original walkable spot has NO pawn floor" % (nm, x, y, z))
+            m("NODE-FAIL %s (%.0f,%.0f,%.0f) - original walkable spot has NO pawn floor;%s" % (nm, x, y, z, _drop(x, y, z)))
 
         # ------------- B4. REACHABILITY: original walk edges must traverse -----
         # The oracle catches MISSING floor; this catches the COMPLEMENT - EXTRA
