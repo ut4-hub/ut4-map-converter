@@ -345,6 +345,10 @@ def main(argv):
         pass
     import unpublished
     if not os.environ.get("AUTO_NO_FETCH"): unpublished.fetch(S)
+    try:
+        import autohold
+        for l in autohold.lift(S): bq.event(S, "HOLD-LIFTED " + l)
+    except Exception as e: print("autohold: %s %s" % (type(e).__name__, str(e)[:150]))
     text, alerts = build(S)
     A.write_text(os.path.join(S, "STATUS.md"), text)
     try: unpublished.write(S)

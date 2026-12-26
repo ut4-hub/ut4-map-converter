@@ -41,7 +41,7 @@ reach = a real fall-through.  Goal: ZERO misses.
 
 env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_COLLISION_MODIFIED (out list)
 """
-import unreal, os, math
+import unreal, os, math, re
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
@@ -110,10 +110,10 @@ def has_simple_collision(bs):
 # So detect liquid surfaces by mesh/material name and make them PASSABLE (query-
 # only overlap: still hit-testable for splash FX, but the movement sweep goes
 # through) instead of blocking.  Keyword-driven so it generalises across maps.
-LIQUID_KW = [w.strip().lower() for w in os.environ.get(
-    "MAPPORT_LIQUID_KEYWORDS",
-    "chocolate,water,waterfall,lava,slime,goo,ooze,acid,liquid,fluid,mud,sewage,"
-    "swamp,magma,tar,oil,pool,puddle,coolant,plasma_pool").split(",") if w.strip()]
+import liquid_match
+# word-based match (liquid_match.py): tarp / star / altar / Alcantara / coil / spoils no longer count as tar / oil (2026-12-26,
+# FR-MoonPatrol Sphere2 made passable by the material name Tarp); MAPPORT_LIQUID_KEYWORDS still overrides the list
+LIQUID_KW = liquid_match.keywords(os.environ.get("MAPPORT_LIQUID_KEYWORDS"))
 
 # CRITICAL false-positive guard: a liquid keyword frequently appears in the MAP
 # NAME itself (FR-ChocolateFactory -> "chocolate"), and every reconstructed
@@ -130,7 +130,11 @@ STRUCTURAL_KW = ("_bsp_", "blockingvol", "_collision", "_landscape", "_terrain",
                  "_nav", "_hull")
 
 def _strip_mapname(s):
-    return s.replace(_MAP_SAFE, "").replace(_MAP_SHORT, "")
+    # case-insensitive, the case is kept: liquid_match splits camelCase
+    for x in (_MAP_SAFE, _MAP_SHORT):
+        if x:
+            s = re.sub(re.escape(x), "", s, flags=re.IGNORECASE)
+    return s
 
 def _names_for(c, sm):
     """Every name that identifies a component's surface: mesh asset + all slot
@@ -164,10 +168,9 @@ def is_liquid_surface(c, sm):
     if any(s in mname for s in STRUCTURAL_KW):
         return None
     for n in _names_for(c, sm):
-        ln = _strip_mapname(n.lower())
-        for kw in LIQUID_KW:
-            if kw in ln:
-                return kw
+        kw = liquid_match.match(_strip_mapname(n), LIQUID_KW)
+        if kw:
+            return kw
     return None
 
 modified = set()      # converter-built meshes edited in place

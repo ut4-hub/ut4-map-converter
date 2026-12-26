@@ -143,6 +143,24 @@ def volume_settings(settings):
         else: unresolved.append(n)
     return over, unresolved
 
+def complete_settings(settings):
+    """the dump's Settings struct with the 4.15 class default written for every setting that is overridden (bOverride_X true) but not stored.
+    The T3D import builds the struct from the listed fields only, so an overridden-without-value setting came out as the 5.9 default (FR-Rooftops:
+    AutoExposureMaxBrightness 8.0 instead of 1.0, five times darker than the author's).  Floats, bools and colours; enums are left (the 5.9 default
+    equals 4.15's) and settings without a 5.9 counterpart are never written."""
+    out = dict(settings or {})
+    for k, flag in list(out.items()):
+        if not (k.startswith("bOverride_") and flag is True): continue
+        n = k[len("bOverride_"):]
+        if n in out or n not in DEFAULT_415 or target_name(n) is None: continue
+        v = DEFAULT_415[n]
+        if isinstance(v, str): continue
+        if isinstance(v, tuple):
+            keys = ("R", "G", "B", "A") if (n.endswith("Tint") or n.endswith("Color")) else ("X", "Y", "Z", "W")
+            v = dict(zip(keys, v))
+        out[target_name(n)] = v
+    return out
+
 def source_volumes(exports):
     """every PostProcessVolume of a dump (list of exports): [{name, unbound, priority, blend_radius, blend_weight, enabled, box, over, unresolved}]"""
     d = Dump(exports); out = []

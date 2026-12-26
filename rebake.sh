@@ -164,8 +164,12 @@ leg_done() { grep -aq '^done' "$W/${MAP}_$1.txt" 2>/dev/null && return 0; say " 
     rm -f "$W/${MAP}_bplv.txt"
     MAPPORT_STATUS=$W/${MAP}_bplv.txt ml_add bplv $SC/restore_bp_light_values.py $W/${MAP}_bplv.log
   fi
+  if { has volumes || has lights; } && [ -f "$SC/light_values_check.py" ]; then
+    rm -f "$W/${MAP}_lvc.txt"
+    MAPPORT_STATUS=$W/${MAP}_lvc.txt ml_add lvc $SC/light_values_check.py $W/${MAP}_lvc.log
+  fi
   # the kill height is the author's (auto_killz.py, rule=source) in EVERY rebuild: a level converted by an older rule keeps its own value through a re-cook (Emberstorm -711 for -1000)
-  if [ -f "$SC/auto_killz.py" ] && [ "${MAPPORT_KILLZ_REBAKE:-1}" = 1 ]; then
+  if [ -f "$SC/auto_killz.py" ] && [ -s "$MAPPORT_JSON" ] && [ "${MAPPORT_KILLZ_REBAKE:-1}" = 1 ]; then
     rm -f "$W/${MAP}_killz.txt"
     MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS=$W/${MAP}_killz.txt ml_add killz $SC/auto_killz.py $W/${MAP}_killz.log
   fi
@@ -243,7 +247,7 @@ if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
   # that differs is repaired by respawning the source volumes, then checked again.  FAIL holds the map (buildwarn).
   if [ -f "$SC/restore_ppv.py" ]; then
     ml_ran R1 ppv || { rm -f "$W/${MAP}_ppv.txt"; MAPPORT_STATUS=$W/${MAP}_ppv.txt ed "$SC/restore_ppv.py" "$W/${MAP}_ppv.log"; }
-    PPVL="$(grep -a '^PPV-CHECK' "$W/${MAP}_ppv.txt" 2>/dev/null | tail -1 | cut -c1-400)"
+    PPVL="$(grep -aE '^((before|after) )?PPV-CHECK ' "$W/${MAP}_ppv.txt" 2>/dev/null | tail -1 | sed -E 's/^(before|after) //' | cut -c1-400)"      # the leg writes "before PPV-CHECK ..." / "after PPV-CHECK ..."
     say "  ${PPVL:-PPV-CHECK FAIL the leg did not finish (see $W/${MAP}_ppv.log)}"
     grep -a '^PPV-SETTINGS-NO-COUNTERPART' "$W/${MAP}_ppv.txt" 2>/dev/null | tail -1 | cut -c1-300 | sed 's/^/  /' | tee -a "$ST"
   fi
@@ -254,9 +258,15 @@ if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
     BPLV="$(grep -a '^BP-LIGHT-VALUES-CHECK' "$W/${MAP}_bplv.txt" 2>/dev/null | tail -1 | cut -c1-400)"
     say "  ${BPLV:-BP-LIGHT-VALUES-CHECK FAIL the leg did not finish (see $W/${MAP}_bplv.log)}"
   fi
+  # every author PointLight / SpotLight against the level: intensity, radius, colour, and Movable where the source is not (= unbaked)
+  if [ -f "$SC/light_values_check.py" ]; then
+    ml_ran R1 lvc || { rm -f "$W/${MAP}_lvc.txt"; MAPPORT_STATUS=$W/${MAP}_lvc.txt ed "$SC/light_values_check.py" "$W/${MAP}_lvc.log"; }
+    LVC="$(grep -a '^LIGHT-VALUES-CHECK' "$W/${MAP}_lvc.txt" 2>/dev/null | tail -1 | cut -c1-400)"
+    say "  ${LVC:-LIGHT-VALUES-CHECK FAIL the leg did not finish (see $W/${MAP}_lvc.log)}"
+  fi
 fi
 
-if [ -f "$SC/auto_killz.py" ] && [ "${MAPPORT_KILLZ_REBAKE:-1}" = 1 ] && { has volumes || has lights || has prep || [ "${FAITHFUL_RAN:-0}" = 1 ]; }; then
+if [ -f "$SC/auto_killz.py" ] && [ -s "$MAPPORT_JSON" ] && [ "${MAPPORT_KILLZ_REBAKE:-1}" = 1 ] && { has volumes || has lights || has prep || [ "${FAITHFUL_RAN:-0}" = 1 ]; }; then
   say "=== [1b2/7] kill height = the author's (auto_killz.py, rule=source)"
   ml_ran R1 killz || { rm -f "$W/${MAP}_killz.txt"; MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS=$W/${MAP}_killz.txt ed "$SC/auto_killz.py" "$W/${MAP}_killz.log"; }
   KC="$(grep -a '^KILLZ-CHECK' "$W/${MAP}_killz.txt" 2>/dev/null | tail -1 | cut -c1-300)"
@@ -589,7 +599,7 @@ for PLAT in ${PLATFORMS//,/ }; do
       bake_unlock
     fi
     CU=$(find "$COOKDIR" -name "$MAP.umap" | head -1)
-    say "  $(python3 "$SC/cook_missing.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" 2>&1 | tail -1)"
+    say "  $(python3 "$SC/cook_missing.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" "$MAP" 2>&1 | tail -1)"
     # colour rule decided TWIN / REBASE but the cooked asset is still the old mask-as-colour stand-in (FR-Gardens01 rocks): warn only, a repair (mat_upgrade2.sh) rebuilds them
     if [ -f "$SC/mat_stale.py" ] && [ -n "$CU" ]; then say "  $(python3 "$SC/mat_stale.py" "$W/recovered-assets/$MAP/materials" "${CU%%/Content/*}/Content" 2>&1 | tail -1 | cut -c1-400)"; fi
     if [ -f "$SC/cook_material_check.py" ]; then python3 "$SC/cook_material_check.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" "$PKG" 2>&1 | head -14 | sed 's/^/  /' | tee -a "$ST"; fi    # materials without a shader map: grey in the client

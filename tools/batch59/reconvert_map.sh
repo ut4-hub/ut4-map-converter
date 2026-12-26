@@ -23,6 +23,7 @@
 # REPAIR_SKYCUBE=1 (off by default): import the map's cube textures + rebuild the cube sky materials (see below).
 # REPAIR_ONLY=slots (with RECONVERT_MODE=repair): only the landscape meshes get their material slots (import_landscape.py MAPPORT_LAND_SLOTS_ONLY=1), then closure, cook, pak; level, lights and nav stay.
 # REPAIR_ONLY=doors (with RECONVERT_MODE=repair): trigger doors with proof stand open, Blueprint StaticMeshActors get their mesh (open_trigger_doors.py, fix_bp_static_meshes.py), then closure, cook, pak; lighting stays.
+# REPAIR_ONLY=ppv (with RECONVERT_MODE=repair): the PostProcessVolumes are restored from the source (restore_ppv.py), then closure, cook, pak; no bake (post-process is not lighting).
 # REPAIR_BPACTORS=1 / REPAIR_BPLIGHTS=1 (with RECONVERT_MODE=repair, both off by default): see rebake.sh steps bpactors, bplights.
 # RECONVERT_MODE=repair: NO convert and NO bake.  The existing converted and lit level (this host's Content tree) gets its
 # kill height (auto_killz.py), loses old HolePatch boxes (then the floor QA runs again) and gets volume bodies (rebake.sh step "volumes"), then nav, checks, closure, cook, pak and the
@@ -31,7 +32,8 @@
 # Log: $MAPPORT_WORK/batch59/logs/<Map>.log (the build), <Map>.reconvert.log (this script); a remote host copies both
 # to the batch host's batch59/logs/.
 _HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
-hostenv_need SSH_BATCH
+LENT=${RECONVERT_LENT:-0}      # 1 = a lent host (the laptop): no batch host reachable from here, the push job stages the level and delivers the results (repair mode only)
+if [ "$LENT" = 1 ]; then SSH_BATCH=lent; else hostenv_need SSH_BATCH; fi
 D0=$PWD; D=${MAPPORT_DATA:-$PWD}; [ -f "$D/mapport_host.env" ] || D=/mnt/nvme/ut4/mapport
 BH=${FINISH_BH:-$SSH_BATCH}; BD=${FINISH_BD:-/mnt/nvme/ut4/mapport}
 REMOTE=1; [ "$D" = "$BD" ] && REMOTE=0
@@ -67,7 +69,7 @@ export MAPPORT_WORKER_ID=${FINISH_ID:-$DEFID}
 export MAPPORT_BAKE_LOCK=$B/bake.lock MAPPORT_NAV_SOFT=1 MAPPORT_COLLISION_SOFT=1 MAPPORT_AUDIT_SOFT=1 MAPPORT_VISMESH_SOFT=1
 say() { echo "$(date -u +%FT%TZ) $*" >> $L; }
 VP=$MAPPORT_RECOVERED/$M/viewpoints.json; VPB=$B/logs/$M.viewpoints.before-reconvert.json
-if [ $REMOTE = 1 ]; then
+if [ $REMOTE = 1 ] && [ $LENT = 0 ]; then
   . "$CL/batch59_remote_lib.sh"           # RB, rsh, rwrite, rcopy, remote_push, remote_pending
   MS=${FINISH_MAPSRC:-$BD/mapsrc-out/$M}; HERE_LINE="built on $(hostname) in $MAPPORT_DATA"
   [ ! -x ./mapport_mounts.sh ] || ./mapport_mounts.sh >> $L 2>&1 || { say "FAILED $M: mount preflight failed"; exit 3; }
@@ -87,7 +89,7 @@ BK=${FINISH_BACKUP:-$MAPPORT_WORK/reconvert-backup}/$M/$(date -u +%Y%m%dT%H%M%SZ
 for f in $P $ST $MAPPORT_CONTENT/RecoveredMaps/$M.umap $MAPPORT_CONTENT/RecoveredMaps/${M}_BuiltData.uasset $MAPPORT_WORK/ready/$M.json; do
   [ -e "$f" ] || continue; cp -p "$f" $BK/ || { say "FAILED $M: backup of $f failed (nothing replaced)"; exit 5; }
 done
-if [ $REMOTE = 1 ] && rsh "[ -f $BD/work-mapport/ready/'$M'.json ]"; then rcopy -t "$BH:$BD/work-mapport/ready/$M.json" $BK/ || { say "FAILED $M: backup of the record from $BH failed (nothing replaced)"; exit 5; }; fi
+if [ $REMOTE = 1 ] && [ $LENT = 0 ] && rsh "[ -f $BD/work-mapport/ready/'$M'.json ]"; then rcopy -t "$BH:$BD/work-mapport/ready/$M.json" $BK/ || { say "FAILED $M: backup of the record from $BH failed (nothing replaced)"; exit 5; }; fi
 say "backup in $BK: $(ls $BK | tr '\n' ' ')"
 [ "${RECONVERT_MODE:-full}" = finish ] || rm -f $ST          # a convert that fails must not be judged by the previous build's status (rebake.sh only truncates it when it starts)
 # true when the newest finished run in the reconvert log that touched the level failed (a refusal, rc 25, touched nothing)
@@ -154,6 +156,21 @@ repair() {          # RECONVERT_MODE=repair, see the head
     { echo "=== door and Blueprint mesh repair only"; echo "  LIGHTING KEPT OK"; echo "  $h1"; grep -a "^DOORS-\(OPEN\|FINDING\|CHECK\)" "$w/${M}_doors.txt"; grep -a "^BPMESH-CHECK" "$w/${M}_bpmesh.txt"
       [ ! -s "$BK/${M}_rebake.status" ] || grep -aE "^ *[A-Z0-9-]+-CHECK |^ *(PREP|BAKE|LIGHT|ACTOR|T3D-IMPORT|OVERRIDE)[A-Z-]* FAIL" "$BK/${M}_rebake.status" | grep -v "stale built data\|DOORS-\|BPMESH-" | while IFS= read -r l; do
         k=$(printf '%s' "$l" | grep -aoE "[A-Z0-9-]+-CHECK" | head -1); [ -n "$k" ] && grep -aq "$k" "$ST" && continue; printf '%s\n' "$l"; done; } > "$w/${M}_doorcarry.txt"; cat "$w/${M}_doorcarry.txt" >> "$ST"
+    return 0
+  fi
+  # REPAIR_ONLY=ppv: the PostProcessVolumes are made equal to the source (restore_ppv.py auto: check, respawn what differs, save, reload, check again), then closure, cook, pak.
+  # No bake: exposure and colour grade are post-process, not lighting; the built lighting payload must be the same (builtdata_same.py).  PPV-CHECK OK is required.
+  if [ "${REPAIR_ONLY:-}" = ppv ]; then
+    [ -s "$w/$M-actors.json" ] || { echo "REPAIR FAILED: no dump for $M on this host"; return 31; }
+    : > "$w/${M}_ppv.txt"
+    MAPPORT_PPV_MODE=auto MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_STATUS="$w/${M}_ppv.txt" bash "$SC/run_editor.sh" "$SC/restore_ppv.py" "$w/${M}_ppv.log" > /dev/null
+    grep -a "PPV-CHECK" "$w/${M}_ppv.txt" | tail -2
+    grep -aq "^\(after \|before \)\?PPV-CHECK OK" <(grep -a "PPV-CHECK" "$w/${M}_ppv.txt" | tail -1) || { echo "REPAIR FAILED: the volumes still differ from the source"; return 31; }
+    MAPPORT_ALLOW_NOBAKE=1 MAPPORT_REBAKE_STEPS=closure,cook,pak bash "$SC/rebake.sh" "$M" Linux || return 23
+    h1=$(python3 "$SC/builtdata_same.py" "$BK/${M}_BuiltData.uasset" "$bd") || { echo "REPAIR FAILED: the built lighting changed: $h1"; return 24; }
+    { echo "=== post-process volume repair only"; echo "  LIGHTING KEPT OK"; echo "  $h1"; grep -a "PPV-CHECK\|PPV-EXPOSURE" "$w/${M}_ppv.txt" | tail -4 | sed 's/^/  /'
+      [ ! -s "$BK/${M}_rebake.status" ] || grep -aE "^ *[A-Z0-9-]+-CHECK |^ *(PREP|BAKE|LIGHT|ACTOR|T3D-IMPORT|OVERRIDE)[A-Z-]* FAIL" "$BK/${M}_rebake.status" | grep -v "stale built data\|PPV-" | while IFS= read -r l; do
+        k=$(printf '%s' "$l" | grep -aoE "[A-Z0-9-]+-CHECK" | head -1); [ -n "$k" ] && grep -aq "$k" "$ST" && continue; printf '%s\n' "$l"; done; } > "$w/${M}_ppvcarry.txt"; cat "$w/${M}_ppvcarry.txt" >> "$ST"
     return 0
   fi
   rm -f "$w/${M}_killz.txt"
@@ -239,6 +256,12 @@ ok=0; case "${RECONVERT_MODE:-full}" in repair|finish) [ $rc = 0 ] || lit=FAILED
 [ $REMOTE = 1 ] || printf '%s\n' "$line" >> $B/results.tsv
 if [ $ok = 1 ] && [ "${FINISH_KEEP_VIEWPOINTS:-1}" = 1 ] && [ -s $VPB ] && ! cmp -s $VP $VPB; then
   cp -p $VP $B/logs/$M.viewpoints.regenerated.json; cp -p $VPB $VP.tmp && mv $VP.tmp $VP; say "viewpoints.json differed from the previous build's: previous one put back"
+fi
+# a lent host ends here: the result is judged, the push job (the Mac) copies pak, status and logs to the batch host and hands the level off there
+if [ $LENT = 1 ]; then
+  [ "${RECONVERT_MODE:-full}" = repair ] || { say "RECONVERT-LENT refused: only RECONVERT_MODE=repair runs on a lent host"; exit 2; }
+  if [ $ok = 1 ]; then say "RECONVERT-LENT OK $M rc=$rc secs=$(( $(date +%s)-t0 ))"; exit 0; fi
+  say "RECONVERT-LENT FAILED $M convert_rc=$rc lighting=${lit:--} cook=${cook:--} pak=${pak:--}"; exit 1
 fi
 if [ $REMOTE = 1 ]; then
   # outputs, logs and statuses to the batch host, where ready_record.py and the check loop read them.  Its

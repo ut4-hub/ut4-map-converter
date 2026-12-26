@@ -62,5 +62,8 @@ ok(blv.diffs(Actor("x", Comp("Other")), idx["BP_WallTorch78"])[0][1] == "<compon
 src = open(os.path.join(ROOT, "import_gameplay.py")).read(); rb = open(os.path.join(ROOT, "rebake.sh")).read()
 ok("blv.apply(" in src, "import_gameplay.py applies the light values when it spawns a Blueprint actor")
 ok("restore_bp_light_values.py" in rb and rb.count("BP-LIGHT-VALUES-CHECK") >= 1, "rebake.sh runs the leg and prints its check line")
+lv=open(os.path.join(ROOT,"light_values_check.py")).read()
+ok("LIGHT-VALUES-CHECK" in lv and "BPVAL_" in lv and "dynamic" in lv, "light_values_check.py checks every light, by name or position, and reports unbaked (Movable) ones")
+ok("light_values_check.py" in rb, "rebake.sh runs light_values_check.py")
 print("test_bp_light_values: %d checks, %d failed" % tuple(n))
 sys.exit(1 if n[1] else 0)

@@ -42,6 +42,15 @@ def run(nodes, **kw):
     return A.evaluate(nav(nodes), mk, **kw)
 
 @case
+def blitz_classes_without_the_C_suffix():
+    """FR-MiddlePoint's objectives are UTBlitzFlagSpawner / UTBlitzDeliveryPoint (no _C): they are found, not NA"""
+    mk = mapjson()
+    for a in mk["actors"]:
+        a["class"] = a["class"].replace("_C", "")
+    d = A.evaluate(nav({"A": dict(pois=["Spawner"], paths=[("B", "walk", 0)]), "B": dict(pois=["Deliver"])}), mk)
+    assert d["verdict"].startswith("YES"), d
+
+@case
 def walk_route_yes():
     d = run({"A": dict(pois=["Spawner"], paths=[("B", "walk", 0)], start=(0, 0, 0)), "B": dict(paths=[("C", "walk", 0)]), "C": dict(pois=["Deliver"])})
     assert d["verdict"] == "YES" and d["flag"] == "A(poi)" and d["deliv"] == "C(poi)", d
