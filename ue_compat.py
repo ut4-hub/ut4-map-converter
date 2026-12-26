@@ -185,6 +185,51 @@ def compile_material(mat, log=None):
             raise
         if log: log("  shader compile of %s left to the bake/cook (no renderer in this editor)" % mat.get_name())
 
+def expected_sampler_type(tex):
+    """The sampler type the engine wants on a TextureSample of this texture (UMaterialExpressionTextureBase::GetSamplerTypeForTexture), or None
+    when the texture class / compression is one this does not judge.  UE 4.15 let a wrong sampler type through; 5.x refuses to compile the
+    material ("Sampler type is Normal, should be Color for <tex>"): the cooked client then draws the default material."""
+    if tex is None: return None
+    try:
+        comp = str(tex.get_editor_property("compression_settings")).rsplit(".", 1)[-1].split(":")[0].strip("<> ")
+        srgb = bool(tex.get_editor_property("srgb"))
+    except Exception:
+        return None
+    T = unreal.MaterialSamplerType
+    if comp == "TC_NORMALMAP": return T.SAMPLERTYPE_NORMAL
+    if comp == "TC_GRAYSCALE": return T.SAMPLERTYPE_GRAYSCALE if srgb else T.SAMPLERTYPE_LINEAR_GRAYSCALE
+    if comp in ("TC_ALPHA", "TC_DISTANCE_FIELD_FONT"): return T.SAMPLERTYPE_ALPHA
+    if comp == "TC_MASKS": return T.SAMPLERTYPE_MASKS
+    if comp in ("TC_DEFAULT", "TC_HDR", "TC_HDR_COMPRESSED", "TC_BC7", "TC_LOW_QUALITY", "TC_EDITOR_ICON"):
+        return T.SAMPLERTYPE_COLOR if srgb else T.SAMPLERTYPE_LINEAR_COLOR
+    return None
+
+def sampler_mismatches(material):
+    """[(expression, texture path, wrong type, wanted type)] of the Material's own TextureSample / TextureSampleParameter nodes (not those inside
+    called material functions).  A node that takes its texture from an input (texture is None) is skipped."""
+    out = []
+    try: exprs = unreal.MaterialEditingLibrary.get_material_expressions(material)
+    except Exception: return out
+    for e in exprs:
+        try:
+            if "Texture" not in e.get_class().get_name(): continue
+            tex = e.get_editor_property("texture"); cur = e.get_editor_property("sampler_type")
+        except Exception:
+            continue
+        want = expected_sampler_type(tex)
+        if want is not None and cur != want:
+            out.append((e, tex.get_path_name(), cur, want))
+    return out
+
+def fix_sampler_types(material, log=None):
+    """Set the sampler type of every mismatching node of the material to what its texture needs; -> number changed.  Only for a COPY (a stock
+    material is shipped by the base pak and is never edited in place).  The caller saves the asset."""
+    n = 0
+    for e, tp, cur, want in sampler_mismatches(material):
+        e.set_editor_property("sampler_type", want); n += 1
+        if log: log("  sampler type of %s.%s %s -> %s for %s" % (material.get_name(), e.get_name(), str(cur).rsplit(".", 1)[-1], str(want).rsplit(".", 1)[-1], tp))
+    return n
+
 RELOC_TAG = "MatFixSrc"
 
 def reloc_target(src, folder="/Game/RecoveredMaps/MatFix"):

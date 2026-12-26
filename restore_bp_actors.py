@@ -352,23 +352,20 @@ def main():
     # the sky: an actor of the source level that makes it (a Blueprint with a star sphere and planes, a skybox mesh ...) must be in
     # the level with its meshes, Movable (a static 650000 uu sphere would stretch the bake), and its rotation if it had one
     sky_bad = 0
+    import sky_live as sl, sky_rules as sr
     for sk in bt.sky_sources(exports, cd):
         la = live.get(sk["actor"]) or live.get("RESTORED_" + sk["actor"])        # the placing legs label a stock Blueprint actor RESTORED_<name>
-        comps, mover = None, False
+        comps, mover, probs = None, False, []
         if la is not None:
-            comps = []
-            for c in la.get_components_by_class(unreal.StaticMeshComponent):
-                try:
-                    sm = c.get_editor_property("static_mesh")
-                    if sm is not None:
-                        comps.append((sm.get_name(), c.get_editor_property("mobility") == unreal.ComponentMobility.MOVABLE))
-                except Exception:
-                    pass
-            mover = any(True for _c in la.get_components_by_class(unreal.RotatingMovementComponent))
+            comps, mover, probs = sl.live_sky(la, sk.get("mats"))
+        if la is None:
+            cov = sr.covered_by_level_sky(sk, set(a_.get_class().get_name() for a_ in live.values()))
+            if cov:
+                m("SKY-ACTOR-CHECK OK %s: not in the level, the level's sky is a %s (%s)" % (sk["actor"], cov, sk["class"].rsplit(".", 1)[-1])); continue
         n, mt, ok_ = bt.sky_count(sk, comps, mover)
+        ok_ = ok_ and not probs                 # a sky mesh whose material is missing / the default / a stand-in / has no texture shows a checker or grey
         sky_bad += 0 if ok_ else 1
-        m("SKY-ACTOR-CHECK %s %s: %d of %d components (%s)" % ("OK" if ok_ else "FAIL", sk["actor"], n, mt,
-                                                               ("Blueprint " if sk["bp"] else "") + bt.leaf(sk["class"])))
+        m(sr.sky_line(sk, n, mt, ok_, probs))
     m("done")
 
 try:

@@ -37,6 +37,8 @@
 #                        (repair_bp_lights.py: wrong RESTORED_ spots of Blueprint actors deleted, missing Blueprint lights added
 #                        as Movable lights).  Both are off unless named, change no lighting file, need no bake (not in LVL below)
 #                        and make the nav step rebuild (new actors can collide).  Order: bpactors, then bplights.
+#   skymat               repair_sky_material.py: the material override the source sets on a sky mesh, where the level lost it (FR-8-Ball); needs the material
+#                        in the tree (REPAIR_SKYCUBE=1 builds it first); saves the level only when it changed something, BuiltData untouched.
 #   MAPPORT_ALLOW_NOBAKE 1 = allow lights/volumes/prep followed by cook/pak without a bake (default: refused, rc 14)
 #   MAPPORT_NETVERSION   network version for the pak version file (default: the engine tree's compatible changelist)
 #   MAPPORT_REBAKE_OUT   pak output dir (default $MAPPORT_RECOVERED/<Map>/paks)
@@ -243,6 +245,17 @@ if has bplights; then
   fi
   grep -aq '^done' "$W/${MAP}_bplights.txt" 2>/dev/null || say "  BP-LIGHT-CHECK FAIL the leg did not finish (see ${MAP}_bplights.log)"
   grep -a '^BP-LIGHTS\|^BP-LIGHT-CHECK' "$W/${MAP}_bplights.txt" 2>/dev/null | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"
+fi
+
+if has skymat; then
+  say "=== [1e/7] sky material overrides (repair_sky_material.py)"
+  rm -f "$W/${MAP}_skymat.txt"
+  if [ -f "$SC/repair_sky_material.py" ]; then
+    MAPPORT_BPCLASS_DIRS="$W/${MAP}-bpdump:$MAPPORT_DATA/mapsrc-out/$MAP/bundle/other" MAPPORT_STATUS=$W/${MAP}_skymat.txt \
+      ed "$SC/repair_sky_material.py" "$W/${MAP}_skymat.log"
+  fi
+  grep -aq '^done' "$W/${MAP}_skymat.txt" 2>/dev/null || say "  SKYMAT-CHECK FAIL the leg did not finish (see ${MAP}_skymat.log)"
+  grep -a '^SKYMAT' "$W/${MAP}_skymat.txt" 2>/dev/null | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"
 fi
 
 if has prep; then
@@ -520,6 +533,7 @@ for PLAT in ${PLATFORMS//,/ }; do
     fi
     CU=$(find "$COOKDIR" -name "$MAP.umap" | head -1)
     say "  $(python3 "$SC/cook_missing.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" 2>&1 | tail -1)"
+    if [ -f "$SC/cook_material_check.py" ]; then python3 "$SC/cook_material_check.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" "$PKG" 2>&1 | head -14 | sed 's/^/  /' | tee -a "$ST"; fi    # materials without a shader map: grey in the client
     if [ -n "$CU" ] && [ $rc -ne 137 ] && [ $rc -ne 143 ] && grep -aq "LogCook: Display: Done\!\|Cook by the book total time\|LogCook: Display: Finishing up" "$W/${MAP}_cook_$PLAT.log"; then
       say "  COOK $PLAT OK rc=$rc secs=$(( $(date +%s)-t0 )) cooked=$(du -sh "$COOKDIR" | cut -f1) builtdata=$(ls "$(dirname "$CU")/${MAP}_BuiltData".* 2>/dev/null | wc -l) files"
       # Keep the map's FULL cooked closure (not just what today's base pak lacks):

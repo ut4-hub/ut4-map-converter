@@ -877,7 +877,99 @@ def looks_and_drops_one_start():
     assert "CHECK_DROPS" in ck and "droptail.sh" in ck and "crashed=True" in ck and ">> $DROPQ/dropq.log" in ck.replace('cat >> ', '>> ') and ck.count('bash "$HERE/ut4view.sh"') == 2, "check loop wiring: off by default, probe result into dropq.log, one run without the probe after a crash"
     for n in ("p3cmds.sh", "p3cmds_rl.sh"): assert "already made the drop result" in read("tools/batch59/auto/" + n), n
 
-CASES = [("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def sky_material_fallbacks():
+    """FR-8-Ball shipped a checker/sandstone sky: its sky material was the converter's stand-in (M_Rock_Sandstone parent) and nothing held it.
+    A sky slot with no material, the default material, a stand-in, or an unresolved texture is a FAIL line; a real material is not."""
+    import sky_rules as sr
+    assert sr.material_verdict(None), "no material"
+    assert "default material" in sr.material_verdict("WorldGridMaterial"), "default material"
+    assert "stand-in" in sr.material_verdict("billiard_hall_1k_Mat", ["billiard_hall_1k_Mat", "M_Rock_Sandstone"]), "8-Ball: instance of the sandstone stand-in"
+    assert "texture sample" in sr.material_verdict("M_Sky", ["M_Sky"], ["texture sample TextureSample_0 has no texture"]), "unresolved texture sample"
+    assert sr.material_verdict("billiard_hall_1k_Mat", ["billiard_hall_1k_Mat", "M_RecoveredUnlitCube"], []) is None, "the real cube material is fine"
+    sk = {"actor": "Skybox_5", "class": "/Script/Engine.StaticMeshActor", "bp": False}
+    prob = ["SM_Skydome[0]: stand-in material (M_Rock_Sandstone): the real one could not be built"]
+    bad = sr.sky_line(sk, 1, 1, True, prob, hold=True)
+    assert bad.startswith("SKY-ACTOR-CHECK FAIL Skybox_5: 1 of 1 components") and "MATERIAL:" in bad, bad
+    assert re.search(r"[A-Z0-9-]+-CHECK FAIL", bad), "with the gate on it reaches buildwarn"
+    warn = sr.sky_line(sk, 1, 1, True, prob, hold=False)
+    assert "WARN" in warn and not re.search(r"[A-Z0-9-]+-CHECK FAIL", warn), "default: a warning that does not hold the map: " + warn
+    os.environ.pop("MAPPORT_SKY_GATE", None); assert "WARN" in sr.sky_line(sk, 0, 1, False, [])
+    os.environ["MAPPORT_SKY_GATE"] = "hold"
+    try: assert "SKY-ACTOR-CHECK FAIL" in sr.sky_line(sk, 0, 1, False, [])
+    finally: os.environ.pop("MAPPORT_SKY_GATE", None)
+    assert sr.sky_line(sk, 1, 1, True, []).startswith("SKY-ACTOR-CHECK OK Skybox_5")
+    # a missing sky source is covered by the level's own sky (client pictures right), never a map's own Blueprint
+    assert sr.covered_by_level_sky({"class": "StaticMeshActor", "bp": False}, ["SkyAtmosphere", "DirectionalLight"]) == "SkyAtmosphere"
+    assert sr.covered_by_level_sky({"class": "BP_Sky_Sphere_C", "bp": True}, ["SkyLight"]) == "SkyLight"
+    assert sr.covered_by_level_sky({"class": "Rotating_Skybox_Face2_C", "bp": True}, ["SkyAtmosphere", "SkyLight"]) is None, "Face2: the map's own Blueprint is not covered"
+    assert sr.covered_by_level_sky({"class": "StaticMeshActor", "bp": False}, ["SkyLight"]) is None, "a sky mesh needs the atmosphere"
+    assert sr.covered_by_level_sky({"class": "BP_Sky_Sphere_C", "bp": True}, []) is None, "FR-Mars: no sky at all"
+    # 8-Ball in the level: the override material was lost and the mesh showed its own SkySphereMaterial (a checker)
+    mo = sr.missing_overrides(["/Game/maps/FR-8-Ball/billiard_hall_1k_Mat"], ["/Engine/EditorMaterials/Thumbnails/SkySphereMaterial"])
+    assert len(mo) == 1 and "billiard_hall_1k_Mat" in mo[0] and "SkySphereMaterial" in mo[0], mo
+    assert not sr.missing_overrides(["/Game/maps/FR-8-Ball/billiard_hall_1k_Mat"], ["/Game/Maps/FR-8-Ball/billiard_hall_1k_Mat"]), "folder case does not matter"
+    assert not sr.missing_overrides([], ["x"]) and not sr.missing_overrides(None, [])
+
+def cube_dds_faces():
+    """The cube pixels the dumper writes (+X,-X,+Y,-Y,+Z,-Z one after the other) go into a DDS cube file without a face being moved."""
+    import struct, cube_dds
+    T = tempfile.mkdtemp()
+    try:
+        meta = {"name": "t", "format": "PF_FloatRGBA", "sizeX": 4, "faceSizeY": 4, "slices": 6, "rawBytes": 6 * 4 * 4 * 8}
+        raw = b"".join(bytes([i + 1]) * (4 * 4 * 8) for i in range(6))
+        open(T + "/t.raw", "wb").write(raw)
+        for variant in ("dx10", "legacy"):
+            cube_dds.write_dds(T + "/t.raw", meta, T + "/t.dds", variant)
+            d = open(T + "/t.dds", "rb").read()
+            assert d[:4] == b"DDS " and struct.unpack("<I", d[4:8])[0] == 124
+            h, w = struct.unpack("<II", d[12:20]); assert (h, w) == (4, 4)
+            caps2 = struct.unpack("<I", d[112:116])[0]; assert caps2 & 0x200 and (caps2 & 0xFC00) == 0xFC00, "cubemap + six faces"
+            off = 128 + (20 if variant == "dx10" else 0)
+            if variant == "dx10":
+                fmt, dim, misc, arr = struct.unpack("<4I", d[128:144]); assert (fmt, dim, misc & 4, arr) == (10, 3, 4, 1), "R16G16B16A16_FLOAT cube"
+            else:
+                assert struct.unpack("<I", d[84:88])[0] == 113, "legacy A16B16G16R16F"
+            assert d[off:] == raw, "face data unchanged"
+            for i in range(6): assert d[off + i * 128] == i + 1, "face %d in place" % i
+    finally: shutil.rmtree(T)
+
+def cube_master_kind():
+    """FR-8-Ball's sky material (unlit, emissive = a cube texture sample) takes the cube master; the 2D unlit one keeps the 2D master."""
+    src = read("import_recovered.py")
+    i = src.index("def master_kind"); j = src.index("def ensure_master")
+    ns = {}; exec(src[i:j], ns)
+    P = fx("8ball_cube_mat.json.gz")["properties"]["Properties"]
+    assert ns["master_kind"](P) == "unlit_cube", ns["master_kind"](P)
+    P2 = dict(P); P2["Expressions"] = [{"ObjectName": "MaterialExpressionTextureSampleParameter2D'M:T_1'"}]
+    assert ns["master_kind"](P2) == "unlit"
+    P3 = dict(P); P3["BlendMode"] = "BLEND_Translucent"
+    assert ns["master_kind"](P3) == "unlit_translucent"
+    assert "import_cubemaps" in src and "cubemaps" in read("mapsrc.py"), "the import leg and the restore step carry the cube files"
+
+
+def container_name_plus():
+    """FR-Heist+ (2026-12-26): the client start put the map name into the container name; docker refuses a '+' (rc=125) and the run had no samples"""
+    import re
+    bad = []
+    for p in ("tools/batch59/check/ut4view.sh", "batch59_score_check.sh"):
+        s = open(os.path.join(ROOT, p), encoding="utf-8").read()
+        for n in re.findall(r'docker run[^\n]*--name "([^"]*)"', s):
+            v = re.findall(r"\$\{?(\w+)", n)
+            line = next((l for l in s.splitlines() if re.search(r"\b%s=" % v[-1], l)), "")
+            defs = "\n".join(l for l in s.splitlines() if re.search(r"\b%s=" % v[-1], l))
+            out = subprocess.run(["bash", "-c", 'RUN=rp-1; M=FR-Heist+; MAP=FR-Heist+; OUT=/x; mkdir() { :; }; %s\nprintf %%s "%s"' % (defs, n)], capture_output=True, text=True).stdout
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]+", out) or "Heist" not in out:
+                bad.append("%s: %r" % (p, out))
+    return not bad, "; ".join(bad) or "container names are valid for FR-Heist+"
+
+
+def sampler_types():
+    """FR-Ozone 21_-_Default, M_TubaWater: a wrong sampler type compiled in 4.15 and is refused by 5.x (grey in the client); every copy gets the type its texture needs"""
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "test_sampler_types.py")], capture_output=True, text=True)
+    return r.returncode == 0, (r.stdout + r.stderr).strip()[-200:]
+
+
+CASES = [("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),

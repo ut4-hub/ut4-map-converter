@@ -18,6 +18,7 @@
 # FINISH_ROOT (local mapsrc root, default <base>/mapsrc-out), FINISH_MAPSRC (remote only: the map's mapsrc dir ON THE
 # BATCH HOST, default <FINISH_BD>/mapsrc-out/<Map>).  Any MAPPORT_* variable set by the caller reaches the legs.
 # REPAIR_ONLY=nav (with RECONVERT_MODE=repair): only the path graph is built again, then closure, cook, pak (about 10 minutes).
+# REPAIR_SKYCUBE=1 (off by default): import the map's cube textures + rebuild the cube sky materials (see below).
 # REPAIR_BPACTORS=1 / REPAIR_BPLIGHTS=1 (with RECONVERT_MODE=repair, both off by default): see rebake.sh steps bpactors, bplights.
 # RECONVERT_MODE=repair: NO convert and NO bake.  The existing converted and lit level (this host's Content tree) gets its
 # kill height (auto_killz.py), loses old HolePatch boxes (then the floor QA runs again) and gets volume bodies (rebake.sh step "volumes"), then nav, checks, closure, cook, pak and the
@@ -128,6 +129,14 @@ repair() {          # RECONVERT_MODE=repair, see the head
   ml_ran RP1 killz || MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS="$w/${M}_killz.txt" bash "$SC/run_editor.sh" "$SC/auto_killz.py" "$w/${M}_killz.log" > /dev/null
   grep -a "^KILLZ-CHECK\|^walkable refs\|^map saved" "$w/${M}_killz.txt"
   grep -aq "^KILLZ-CHECK OK" "$w/${M}_killz.txt" && grep -aq "^map saved ok=True" "$w/${M}_killz.txt" || { echo "REPAIR FAILED: kill height leg"; return 22; }
+  # REPAIR_SKYCUBE=1 (off by default): cube textures of the map (sky cubemaps the old dump had no pixels for: FR-8-Ball billiard_hall_1k) imported at their own
+  # object path from the bundle's cubemaps/, and the unlit cube sky materials rebuilt on the cube master (import_recovered.py).  The bundle must be a re-dump
+  # that has cubemaps/ (dumper 0a8a66e or later); an older bundle stops the repair.  No bake: the level is not touched, only the two assets.
+  if [ "${REPAIR_SKYCUBE:-0}" = 1 ]; then
+    tar -tzf "$ROOT/$M/$M.mapsrc-bundle.tar.gz" 2>/dev/null | grep -q '^\(\./\)\?cubemaps/.*\.raw$' || ls "$ROOT/$M/bundle/cubemaps"/*.raw >/dev/null 2>&1 || { echo "REPAIR FAILED: the bundle of $M has no cubemaps/ (re-dump it with the present dumper first)"; return 28; }
+    bash "$SC/mat_upgrade2.sh" "$M" "$ROOT" 2>&1 | tail -n 30
+    grep -aq "CUBEMAP-CHECK OK" "$MAPPORT_WORK/takeover/mat/$M/recovered.txt" 2>/dev/null || { echo "REPAIR FAILED: CUBEMAP-CHECK did not pass (takeover/mat/$M/recovered.txt)"; return 29; }
+  fi
   # author materials with a mask as colour (black rocks): rebuilt on the right colour source, no bake needed (FR-Gardens01 in the client, 2026-12-25)
   if [ "${REPAIR_MAT:-1}" = 1 ] && [ -f "$SC/mat_upgrade2.sh" ]; then
     MAT_IF_COLOUR=1 bash "$SC/mat_upgrade2.sh" "$M" "$ROOT" 2>&1 | tail -n 30
@@ -150,7 +159,7 @@ repair() {          # RECONVERT_MODE=repair, see the head
   # REPAIR_BPACTORS=1: also the actors of map-local Blueprint classes the convert did not build (restore_bp_actors.py LIT, mesh components
   # Movable, no bake needed) and REPAIR_BPLIGHTS=1: wrong RESTORED_ spots of Blueprint actors deleted + their lights added.  Off by default;
   # both leave the _BuiltData as it is (builtdata_same.py below stays the judge) and make the nav step rebuild.
-  local steps=volumes; [ "${REPAIR_BPACTORS:-0}" = 1 ] && steps=$steps,bpactors; [ "${REPAIR_BPLIGHTS:-0}" = 1 ] && steps=$steps,bplights
+  local steps=volumes; [ "${REPAIR_BPACTORS:-0}" = 1 ] && steps=$steps,bpactors; [ "${REPAIR_BPLIGHTS:-0}" = 1 ] && steps=$steps,bplights; [ "${REPAIR_SKYCUBE:-0}" = 1 ] && steps=$steps,skymat
   MAPPORT_ALLOW_NOBAKE=1 MAPPORT_REBAKE_STEPS=$steps,nav,closure,cook,pak bash "$SC/rebake.sh" "$M" Linux || return 23
   h1=$(python3 "$SC/builtdata_same.py" "$BK/${M}_BuiltData.uasset" "$bd") || { echo "REPAIR FAILED: the built lighting changed: $h1"; return 24; }
   rm -f "$w/${M}_needsbake"

@@ -60,21 +60,26 @@ def main(root, only):
                 cs = bpc[cl]
                 names = [cl, a.get("name")] + [c["name"] for c in cs] + [c["mesh"] for c in cs if c["mesh"]] + [x for c in cs for x in c["mats"]]
                 big = any(c["scale"] >= bt.SKY_BIG and c["type"].endswith("MeshComponent") for c in cs)
-                if bt.sky_named(*names) or big:
+                if bt.sky_judge(names, big):
                     meshes = [c for c in cs if c["mesh"]]
                     rows.append({"actor": a.get("name"), "class": cl, "kind": "blueprint", "meshes": len(meshes), "rotating": any(c["rotates"] for c in cs),
-                                 "big": big, "components": sorted(c["name"] for c in cs if c["mesh"])[:40]})
+                                 "big": big, "components": sorted(c["name"] for c in cs if c["mesh"])[:40],
+                                 "sk": {"actor": a.get("name"), "class": cl, "bp": True, "meshes": sorted(c["mesh"] for c in meshes), "movers": sum(1 for c in cs if c["rotates"])}})
                 continue
-            ms, big = [], False
+            ms, big, mats = [], False, set()
             for s in a.get("sub") or []:
                 if (s.get("class") or "").endswith("StaticMeshComponent"):
                     p = s.get("props") or {}
                     mm = (p.get("StaticMesh") or {}).get("$asset", "") if isinstance(p.get("StaticMesh"), dict) else ""
                     if mm: ms.append(mm.rsplit("/", 1)[-1].split(".")[0])
+                    for om in p.get("OverrideMaterials") or []:       # the materials the source sets on the sky mesh (the live actor must carry them)
+                        oa = om.get("$asset", "") if isinstance(om, dict) else ""
+                        if oa: mats.add(oa.split(".")[0])
                     sc = p.get("RelativeScale3D") or {}
                     if isinstance(sc, dict) and sc and max(abs(float(sc.get(k, 1) or 1)) for k in "XYZ") >= bt.SKY_BIG: big = True
-            if bt.sky_named(a.get("name"), cl, *ms) or (big and ms):
-                rows.append({"actor": a.get("name"), "class": cl, "kind": "native/stock", "meshes": len(ms), "rotating": False, "big": big, "components": sorted(ms)[:6]})
+            if bt.sky_judge([a.get("name"), cl] + ms, big and bool(ms)) and (ms or not (a.get("class") or "").startswith("/Script/")):
+                rows.append({"actor": a.get("name"), "class": cl, "kind": "native/stock", "meshes": len(ms), "rotating": False, "big": big, "components": sorted(ms)[:6],
+                             "sk": {"actor": a.get("name"), "class": cl, "bp": False, "meshes": sorted(ms), "movers": 0, "mats": sorted(mats)}})
         if rows: res[m] = rows
     json.dump(res, sys.stdout)
 main(sys.argv[1], sys.argv[2:])

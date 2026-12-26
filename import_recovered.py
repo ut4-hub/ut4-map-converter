@@ -296,12 +296,17 @@ MASTERS = {"pbr": PBR_PARENT,
            "translucent": "/Game/RecoveredMaps/M_RecoveredTranslucent",
            "additive": "/Game/RecoveredMaps/M_RecoveredAdditive",
            "unlit": "/Game/RecoveredMaps/M_RecoveredUnlit",
+           "unlit_cube": "/Game/RecoveredMaps/M_RecoveredUnlitCube",
            "unlit_translucent": "/Game/RecoveredMaps/M_RecoveredUnlitTranslucent"}
 MAT_TYPED = os.environ.get("MAPPORT_MAT_TYPED", "1") == "1"
 
 def master_kind(props):
     bm = str((props or {}).get("BlendMode", "")).split("::")[-1]
     unlit = "Unlit" in str((props or {}).get("ShadingModel", ""))
+    # an unlit opaque sky whose emissive is a cube texture sample (FR-8-Ball billiard_hall_1k_Mat): a cube master, not a 2D one
+    if unlit and bm in ("", "BLEND_Opaque") and any("ParameterCube" in str((e or {}).get("ObjectName", "")) or "TextureSampleCube" in str((e or {}).get("ObjectName", ""))
+                                                    for e in ((props or {}).get("Expressions") or [])):
+        return "unlit_cube"
     if bm == "BLEND_Masked": return "masked"
     if bm == "BLEND_Additive": return "additive"
     if bm in ("BLEND_Translucent", "BLEND_Modulate", "BLEND_AlphaComposite"): return "unlit_translucent" if unlit else "translucent"
@@ -319,6 +324,22 @@ def ensure_master(kind):
     mel = unreal.MaterialEditingLibrary; MP = unreal.MaterialProperty
     mat = at.create_asset(name, d, unreal.Material, unreal.MaterialFactoryNew())
     master_usage(mat)
+    if kind == "unlit_cube":
+        # Emissive = Cube(sample, coordinates = the engine's default, the reflection vector as in the 4.15 original) * EmissiveScale
+        mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+        mat.set_editor_property("two_sided", True)
+        cube = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameterCube, -800, -250)
+        cube.set_editor_property("parameter_name", "Cube")
+        sc = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -800, 20)
+        sc.set_editor_property("parameter_name", "EmissiveScale"); sc.set_editor_property("default_value", 1.0)
+        mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -450, -120)
+        mel.connect_material_expressions(cube, "RGB", mul, "A"); mel.connect_material_expressions(sc, "", mul, "B")
+        mel.connect_material_property(mul, "", MP.MP_EMISSIVE_COLOR)
+        try: mel.recompile_material(mat)
+        except Exception as ex: m("  recompile skipped for %s: %s" % (name, str(ex)[:80]))
+        ue.assets.save_asset(path)
+        m("built %s parent %s" % (kind, path))
+        return mat
     base = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -800, -250)
     base.set_editor_property("parameter_name", "BaseColor")
     wt = unreal.load_asset("/Engine/EngineResources/WhiteSquareTexture")
@@ -373,6 +394,20 @@ def make_typed(target, j, kind):
     """-> True when a typed stand-in was made"""
     props = (j.get("properties") or {}).get("Properties") or {}
     d, name = split(target); mel = unreal.MaterialEditingLibrary
+    if kind == "unlit_cube":
+        cube_p = next((str(r).split(".")[0] for r in (j.get("textureRefs") or []) if exists(str(r).split(".")[0])
+                       and isinstance(unreal.load_asset(str(r).split(".")[0]), unreal.TextureCube)), None)
+        if cube_p is None:
+            m("mat %s: cube texture not in the tree (refs %s) -> stand-in" % (target, [str(r).split(".")[0] for r in (j.get("textureRefs") or [])])); return False
+        parent = ensure_master(kind)
+        mic = at.create_asset(name, d, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        if mic is None or parent is None:
+            m("mat create FAILED %s" % target); return False
+        mel.set_material_instance_parent(mic, parent)
+        mel.set_material_instance_texture_parameter_value(mic, "Cube", unreal.load_asset(cube_p))
+        ue.assets.save_asset(target); created.append(target)
+        m("mat TYPED %s kind=unlit_cube texture=%s" % (target, cube_p))
+        return True
     tex_p = typed_texture(j.get("textureRefs"), target)
     parent = ensure_master(kind)
     mic = at.create_asset(name, d, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
@@ -822,6 +857,14 @@ def _make_material(target, json_file=None):
     created.append(target)
     m("mat SUBSTITUTE %s (parent=%s) [no recoverable textures]" % (target, DEFAULT_MESH_MAT))
     colour_gaps.append(target)
+
+# ---- cube textures (the dumper's cubemaps/): before any material, a sky material needs its cube in the tree ----------------
+try:
+    if os.path.isdir(os.path.join(RDIR, "cubemaps")) and os.environ.get("MAPPORT_CUBEMAPS", "1") == "1":
+        import import_cubemaps as _ic
+        _n, _w = _ic.import_all(os.path.join(RDIR, "cubemaps"), m, os.path.dirname(SF) or "/tmp")
+except Exception as _ex:
+    m("CUBEMAP-CHECK FAIL cube import raised %r" % (_ex,))
 
 # ---- drive from manifest ----------------------------------------------------
 manifest = json.load(open(os.path.join(RDIR, "manifest.json")))

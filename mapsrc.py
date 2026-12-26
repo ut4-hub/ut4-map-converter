@@ -729,6 +729,13 @@ def cmd_restore(a):
         if os.path.exists(src + ".meta.json"):
             shutil.copyfile(src + ".meta.json", dst + ".meta.json")
         man.append({"path": x["path"], "kind": x["kind"], "file": "%s/%s" % (sub, os.path.basename(x["file"])), "name": x.get("name")})
+    # cube textures (dumper cubemaps/: .raw first mip, .json meta, .png preview): next to the textures, for import_cubemaps.py
+    nc = 0
+    for x in load_src(os.path.join(S, "assets.json"))["assets"]:
+        if x["kind"] in ("texturecube-raw", "texturecube-meta", "texturecube"):
+            src = os.path.join(B, x["file"]); dst = os.path.join(R, "cubemaps", os.path.basename(x["file"]))
+            if os.path.exists(src):
+                os.makedirs(os.path.dirname(dst), exist_ok=True); shutil.copyfile(src, dst); nc += x["kind"] == "texturecube-raw"
     # authored-collision truth the collision legs read (was a pak-only dumppkg
     # step): one file per shipped mesh holding its original BodySetup
     T = os.path.join(a.work, "truth415", name)
