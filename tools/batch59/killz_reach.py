@@ -346,6 +346,17 @@ def landscape_samples(mapdir, actors):
     return out, len(comps), min(sc[0], sc[1])
 
 
+def norm_mesh_path(p):
+    """Asset paths of the dump come as /Game/.../Name or UnrealTournament/Content/.../Name.2 (cooked reference): one form."""
+    p = p or ""
+    if p.startswith("UnrealTournament/Content/"):
+        p = "/Game/" + p[len("UnrealTournament/Content/"):]
+    i = p.rfind(".")
+    if i > p.rfind("/") and p[i + 1:].isdigit():
+        p = p[:i]
+    return p
+
+
 def mesh_bounds_index(mapdir):
     """{target asset path: (mn, mx)} of the meshes whose geometry is in the bundle (author-made meshes; stock game meshes are not)."""
     out = {}
@@ -362,7 +373,7 @@ def mesh_bounds_index(mapdir):
                 j = json.load(f)
             P = j.get("positions") or []
             if j.get("target") and len(P) >= 3:
-                out[j["target"]] = ([min(q[i] for q in P) for i in range(3)], [max(q[i] for q in P) for i in range(3)])
+                out[norm_mesh_path(j["target"])] = ([min(q[i] for q in P) for i in range(3)], [max(q[i] for q in P) for i in range(3)])
         except (OSError, ValueError, TypeError, IndexError):
             continue
     return out
@@ -544,7 +555,7 @@ def check(mapdir, ours, author_override="auto"):
                 unmeasured.append((a.get("name"), 0, 0, 0))
                 continue
             shape = SHAPES.get(ms.rsplit("/", 1)[-1]) if ms.startswith("/Engine/BasicShapes/") else None
-            bnd = ([-shape[0], -shape[1], -shape[2]], [shape[0], shape[1], shape[2]]) if shape else mb.get(ms)
+            bnd = ([-shape[0], -shape[1], -shape[2]], [shape[0], shape[1], shape[2]]) if shape else mb.get(norm_mesh_path(ms))
             if bnd:
                 top = box_top(bnd, sc, rt, (x, y, z))
                 c = top + CROUCH_HALF
