@@ -100,9 +100,9 @@ def gates_from_cqa(w, mp, level_sha=None, level_mtime=None, fp=None):
     if why:
         d = cnv("NOT-JUDGED: " + why, reason="stale")
         return dict(d), dict(d)
-    mnj = re.search(r"QA-COLLISION: NOT-JUDGED (.*)", txt)
+    mnj = re.search(r"QA-COLLISION:\s*NOT-JUDGED(.*)", txt)       # the check judged nothing (no author points, or the level's meshes did not load): collision_verdict.py
     if mnj:
-        d = cnv("NOT-JUDGED: the collision check judged nothing: " + mnj.group(1), reason="not-judged")
+        d = cnv("%s_cqa.txt: NOT-JUDGED, the collision check judged nothing:%s" % (mp, mnj.group(1)[:160]), "not-judged")
         return dict(d), dict(d)
     mv = re.search(r"QA-COLLISION:\s*(PASS|FAIL)(.*)", txt)
     if not mv:

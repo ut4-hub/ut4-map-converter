@@ -49,6 +49,7 @@ try:
     bw, _hn = handoff_clear.clear(bw, os.path.join(os.environ.get("MAPPORT_HANDOFF", "/mnt/ut4-ddc/handoff"), M), _lv, os.path.getmtime(P),
                                   next((q for q in (D + "/ut4-map-converter/handoff_fresh.sh", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "handoff_fresh.sh")) if os.path.exists(q)), ""))
     if _hn: note.append(_hn)
+    if len(_lv) != 64: bad.append("no level checksum beside this pak (%s.level_sha256): the Windows build takes its level from the record; write it from the build's level first" % os.path.basename(P))
 except ImportError: pass
 if ((r and r[1] == "WARN") or bw) and not a.looked: bad.append("needs a look: %s %s" % (r[1] if r else "", bw[:300]))
 blk = [b for b in re.split(r"(?m)^(?=== )", rd(D + "/verify59-n3/floor3/dropq.log")) if (" %s " % M) in b.split("\n")[0] and "pak=" + md5[:12] in b.split("\n")[0]]
@@ -108,7 +109,10 @@ if not bm:
     bm = [x for x in bm if x[0] not in ("NOTJUDGED", "CRASH")]
 if len(split_b) > 1: bad.append("bot matches of this pak disagree: " + ", ".join(split_b))
 if not bm: bad.append("no judged bot match of this pak")
-elif any("no route" in y or "route=no" in y or "nobody moves" in y for x, y in bm): bad.append("bots have no usable navigation: " + bm[-1][1][:160])
+# no usable navigation blocks for good, with one way out (main, 2026-12-26, FR-Thatcher_003): exactly this pak stands in exception_named.tsv and --exception gives the reason; then it is a note
+elif any("no route" in y or "route=no" in y or "nobody moves" in y for x, y in bm):
+    if any(l.split("\t")[:2] == [M, sha] and l.count("\t") >= 3 for l in rd(B + "/exception_named.tsv").splitlines()) and len((a.exception or "").strip()) >= 20: note.append("bots have no usable navigation (%s): accepted for this named pak: %s" % (bm[-1][1][:80], " ".join(a.exception.split())))
+    else: bad.append("bots have no usable navigation: " + bm[-1][1][:160])
 elif not any(x == "PASS" for x, y in bm) and not a.bots: bad.append("bot match %s: %s" % (bm[-1][0], bm[-1][1][:160]))
 else: note.append("bots %s%s" % ("PASS" if any(x == "PASS" for x, y in bm) else bm[-1][0], " (%s)" % a.bots if a.bots else ""))
 # the publish gate decides at the upload by the bot verdict or by a written exception (publish_exceptions.tsv); a release it would refuse is said here, not "ready" that never goes up

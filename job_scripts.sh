@@ -1,5 +1,5 @@
 # job_scripts.sh (sourced): a build job's own copy of the scripts.
-# job_scripts_make <live work dir> <clone> <target>: <target>/work = the scripts of the work dir (*.py *.sh, gates/, local/, auto/, class_registry.json),
+# job_scripts_make <live work dir> <clone> <target>: <target>/work = the scripts of the work dir (*.py *.sh, gates/, local/, auto/, class_registry.json, the per-map decision list door_unlock.tsv),
 # <target>/clone = the files that run from the clone (top level, tools/batch59/local).  An install that goes live while a job runs is for the next job:
 # until 2026-12-26 a running build took the new version of every later step.  The copy is taken under the shared side of the installer's lock
 # (.scripts.lock), into a new folder that replaces the previous job's by rename; a worker id has one job at a time, so its old copy is unused.
@@ -9,7 +9,7 @@ job_scripts_make() {
   rm -rf "$n"; mkdir -p "$n/work" "$n/clone/tools/batch59" || return 1
   ( if command -v flock >/dev/null 2>&1; then exec 8> "$w/.scripts.lock"; flock -s -w 300 8 || exit 1; fi
     cp -p "$w"/*.py "$w"/*.sh "$n/work/" || exit 1
-    for f in gates local auto class_registry.json; do [ ! -e "$w/$f" ] || cp -rp "$w/$f" "$n/work/" || exit 1; done
+    for f in gates local auto class_registry.json door_unlock.tsv; do [ ! -e "$w/$f" ] || cp -rp "$w/$f" "$n/work/" || exit 1; done
     cp -p "$c"/*.py "$c"/*.sh "$n/clone/" || exit 1
     # the clone's checkout is old by design and only its clone-run files are ever installed there: every other script comes from the work dir
     for f in "$n"/work/*.py "$n"/work/*.sh; do b=$(basename "$f"); [ -f "$n/clone/$b" ] || continue

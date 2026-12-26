@@ -613,6 +613,15 @@ ml_ran G4 faithful || MAPPORT_FAITHFUL_LIGHTS=${MAPPORT_FAITHFUL_LIGHTS:-0} MAPP
 grep -q "^done" $W/${MAP}_faithful.txt && grep "^summary" $W/${MAP}_faithful.txt \
   || step_dead "faithful_restore leg produced no done marker (map keeps the per-class reconstruction)"
 
+# The calls the level blueprint of the source pak makes on named level actors (lvl_calls.py): the restore leg links a button to a mover only where the author's own
+# TargetBlueprints or such a proven call says so.  Made here from the source pak (dumper levelfuncs) when the level has a stock button; a source without a pak (mapsrc
+# restore) has none: the leg then links the author's TargetBlueprints only and names the rest.
+if [ ! -s "$W/$MAP-lvlcalls.json" ] && [ -n "${PAK:-}" ] && [ -d "${PAKDIR:-}" ] && [ "${FROM_MAPSRC:-0}" != "1" ] && grep -aq "Generic_Button" "$MAPPORT_JSON" 2>/dev/null; then
+  echo "=== [12.8] level script calls (buttons in the level)"
+  [ -s "$W/$MAP-level_funcs.json" ] || (cd $W/dumper && nix-shell -p dotnet-sdk_9 --run \
+    "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release --no-build levelfuncs '$PAKDIR' '$MAP' '$W/$MAP-level_funcs.json'") >/dev/null 2>&1 || true
+  [ -s "$W/$MAP-level_funcs.json" ] && (cd $SC && python3 lvl_calls.py "$W/$MAP-level_funcs.json" "$W/$MAP-lvlcalls.json" > "$W/${MAP}_lvlcalls.txt" 2>&1 || true)
+fi
 echo "=== [12.9] actors of map-local Blueprint classes (class templates + instance delta -> stock twin / parent / plain actor)"
 # faithful_restore cannot load a class that only exists cooked in the map's pak ("unresolved classes"); this leg
 # builds those actors (jump pad / door / shield variants as their stock class, bridges and props with every mesh
@@ -655,7 +664,10 @@ fi
 
 # Doors that start the round unlocked by decision (door_unlock.tsv, per map: FR-Morbias attackers' doors: with DefenderLockTime 0 only the flag pickup unlocks them and the bots never take the flag
 # from inside).  After the door restore, before the nav build and every save after it.  The leg sets, saves, reloads and reads the value again: DOORUNLOCK-CHECK FAIL (or no verdict) stops the build.
-if [ -f "$SC/door_unlock.tsv" ] && grep -aq "^$MAP	" "$SC/door_unlock.tsv"; then
+# A missing list is a broken script folder, not "no entry" (FR-Morbias 2026-12-26: the list was not copied into the job's folder and full builds skipped the step silently).
+if [ ! -f "$SC/door_unlock.tsv" ]; then step_dead "LIST-MISSING door_unlock.tsv is not in the script folder: nobody knows whether $MAP has an entry"
+elif ! grep -aq "^$MAP	" "$SC/door_unlock.tsv"; then echo "  DOORUNLOCK-LIST no entry for $MAP (door_unlock.tsv)"
+else
   echo "=== [12.11] doors that start unlocked (door_unlock.tsv)"
   MAPPORT_MAPNAME="$MAP" MAPPORT_DOORLIST="$SC/door_unlock.tsv" MAPPORT_STATUS=$W/${MAP}_doorunlock.txt bash $SC/run_editor.sh $SC/door_unlock.py $W/${MAP}_doorunlock.log
   grep -a "^DOORUNLOCK" $W/${MAP}_doorunlock.txt | cut -c1-300

@@ -11,3 +11,4 @@ docker run --rm --network none --memory 4g --memory-swap 4g -v "$PUBDIR:/pub:ro"
   "dotnet build -c Release -o /w/bin >/dev/null && cp /pub/*.dll /w/bin/ 2>/dev/null; ZLIBNG_PATH=/w/libz-ng.so dotnet /w/bin/levelscript.dll /w/in /out /$MAP.umap"
 rm -rf "$T"
 python3 "$HERE/../../lvl_triggers.py" "$OUT/level_funcs.json" "$OUT/$MAP-lvlevents.json"
+python3 "$HERE/../../lvl_calls.py" "$OUT/level_funcs.json" "$OUT/$MAP-lvlcalls.json" >/dev/null
