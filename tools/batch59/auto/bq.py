@@ -875,6 +875,9 @@ def p3_save(S, rows):
     A.write_tsv(os.path.join(S, "p3prep.tsv"), [[r[c] for c in P3_COLS] for r in rows])
 
 
+P3_NOPAK_LOGGED = set()
+
+
 def p3_fill(S, rows):
     """phase 3 preparation: every map on phase3.list that is NOT in build.queue (any state) gets one look, one drop and one walk job for its CURRENT pak; unpublished maps first.
     A queued row whose map left phase3.list, went into build.queue or has a new pak is dropped; running and finished rows stay."""
@@ -884,9 +887,14 @@ def p3_fill(S, rows):
     inq = {r["map"] for r in load(S) if not (r["state"] == "blocked" and r["map"] in first)}        # a held map (blocked row) gets no job, unless a reviewer named it in p3first.list
     pub = published_maps(S)
     want = {m for m in p3 if m not in inq and m in cur and not released(S, m, cur[m]["sha256"])}
-    rows = [r for r in rows if r["state"] != "queued" or (r["map"] in want and r["sha256"] == cur[r["map"]]["sha256"])]
+    for m in sorted(first):                                                          # every map on p3first.list whose current pak has no row gets rows, whatever the build queue or phase3.list say; a listed map without a current pak is logged once
+        if m in cur:
+            want.add(m)
+        elif m not in P3_NOPAK_LOGGED:
+            P3_NOPAK_LOGGED.add(m); event(S, "P3-FIRST-NOROW %s: on p3first.list but no current pak in test.queue, no rows" % m)
+    rows = [r for r in rows if r["state"] != "queued" or r["note"].startswith("forced:") and r["map"] in cur and r["sha256"] == cur[r["map"]]["sha256"] or (r["map"] in want and r["sha256"] == cur[r["map"]]["sha256"])]
     have = {(r["map"], r["kind"], r["sha256"]) for r in rows}
-    for m in p3:
+    for m in p3 + sorted(m for m in want if m not in p3):
         if m not in want:
             continue
         for k in P3_KINDS:
@@ -1038,6 +1046,30 @@ def c_p3_first(S, args, out):
     return 0
 
 
+def c_p3_add(S, args, out):
+    """p3-add KINDS(comma list) MAP ... [--note TEXT] : phase 3 rows for the CURRENT pak of these maps although p3_fill makes none (released maps, maps on the 'nothing to test' list): a queued row with the note "forced: TEXT" that p3_fill keeps
+    while the pak stays the current one.  A kind that already has a row for this pak (any state) is left alone.  Order them with p3-first --add."""
+    note = ""
+    if "--note" in args:
+        i = args.index("--note"); note = " ".join(args[i + 1:]); args = args[:i]
+    if len(args) < 2:
+        out("usage: p3-add look,drop,walk MAP ... [--note TEXT]")
+        return 2
+    kinds = [k for k in args[0].split(",") if k in P3_KINDS]; cur = A.current_paks(S)
+    rows = p3_fill(S, p3_load(S)); n = 0
+    have = {(r["map"], r["kind"], r["sha256"]) for r in rows}
+    for m in args[1:]:
+        if m not in cur:
+            out("%s: no current pak in test.queue" % m); continue
+        for k in kinds:
+            if (m, k, cur[m]["sha256"]) in have:
+                continue
+            rows.append({"prio": "0", "map": m, "kind": k, "sha256": cur[m]["sha256"], "state": "queued", "runner": "", "since": "", "beat": "", "tries": "0", "note": ("forced: " + note).strip()[:200]}); n += 1
+    p3_save(S, rows)
+    out("%d rows added" % n)
+    return 0
+
+
 def c_p3_requeue(S, args, out):
     """p3-requeue [--maps A,B] [--note-contains TEXT] [--state failed] : rows of that state (default failed) whose note contains TEXT (default "skipped") go back to queued with 0 tries.
     This clears the false FAIL rows that an older p3lane.sh recorded for exit 78 (skipped): note starts with "skipped"."""
@@ -1079,7 +1111,7 @@ def c_list(S, args, out):
 
 
 COMMANDS = {"add": c_add, "claim": c_claim, "done": c_done, "requeue-class": c_requeue, "release-stale": c_release, "heartbeat": c_heartbeat,
-            "not-on": c_not_on, "lane-end": c_lane_end, "lane-why": c_lane_why, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "p3-first": c_p3_first, "event": c_event, "p3-requeue": c_p3_requeue, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
+            "not-on": c_not_on, "lane-end": c_lane_end, "lane-why": c_lane_why, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "p3-first": c_p3_first, "p3-add": c_p3_add, "event": c_event, "p3-requeue": c_p3_requeue, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
 
 
 def main(argv):
