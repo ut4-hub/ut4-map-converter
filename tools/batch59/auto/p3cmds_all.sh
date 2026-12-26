@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# p3cmds_all.sh     the "all" command of a phase 3 slot that claimed several kinds of ONE map at once (p3lane.sh with P3_ALL=1, bq.py p3-claim --all-kinds; env P3_KINDS_CLAIMED = "look,drop,walk" or a subset).
+# p3cmds_all.sh [kind]   the "all" command of a phase 3 slot that claimed several kinds of ONE map at once (p3lane.sh with P3_ALL=1, bq.py p3-claim --all-kinds; env P3_KINDS_CLAIMED = "look,drop,walk" or a subset).
 # ONE client start does the drop and the walk (p3run.sh all: one cold start, one map load, one lock turn instead of two), the look is taken from the check loop's pictures as p3cmds.sh does.
 # Result per kind: <P3_OUT>/<kind>.rc (0 done, 78 skipped, 79 later, other failed; p3lane.sh passes each to bq.py p3-done) and the result files appended to host-a's dropq.log / walkq.log as before.
 # Needs: P3_MAP P3_PAK P3_SHA P3_OUT P3_HOST P3_BASE P3_KINDS_CLAIMED; env as p3cmds_rl.sh (N3 N3DIR P3R_CLIENT P3R_MEM; CHECKTOOLS = dir with p3run.sh, ut4view.sh ...).  P3_GUARD=1 runs the client through client_guard.sh
@@ -8,12 +8,15 @@
 set -u
 _HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to $0" >&2; exit 2; }
 hostenv_need SSH_BATCH
-M="${P3_MAP:?}"; SHA="${P3_SHA:?}"; B="${P3_BASE:?P3_BASE}"; KS="${P3_KINDS_CLAIMED:?}"; OUTD="${P3_OUT:?}"; N3="${N3:-$SSH_BATCH}"; D="${N3DIR:-/mnt/nvme/ut4/mapport}"
+[ -e "${P3_DIR:-/mnt/nvme/ut4/verify59/p3}/claims/${P3_MAP:-}" ] && { echo "skipped: the phase 3 worker has ${P3_MAP} (claims/${P3_MAP})"; exit 78; }
+M="${P3_MAP:?}"; SHA="${P3_SHA:?}"; B="${P3_BASE:?P3_BASE}"; KS="${P3_KINDS_CLAIMED:-${1:?kind(s) or P3_KINDS_CLAIMED}}"; OUTD="${P3_OUT:?}"; N3="${N3:-$SSH_BATCH}"; D="${N3DIR:-/mnt/nvme/ut4/mapport}"
 W="$B/p3slot"; mkdir -p "$W/paks" "$W/out/vp"; CK="${CHECKTOOLS:-$_HD/../check}"
 n3() { ssh -o BatchMode=yes -o ConnectTimeout=20 "$N3" "$@"; }
 rc_() { echo "$2" > "$OUTD/$1.rc"; }
 has() { case ",$KS," in *",$1,"*) return 0;; esac; return 1; }
 for k in ${KS//,/ }; do rc_ "$k" 0; done
+# one kind claimed (p3lane.sh without --all-kinds): the command's exit code is that kind's code (p3lane.sh reads $?, not the .rc files)
+trap 'case "$KS" in *,*) ;; *) exit "$(cat "$OUTD/$KS.rc" 2>/dev/null || echo 1)";; esac' EXIT
 GEN="${P3SPEC:-$_HD/p3spec.py}"; gen() { [ -f "$GEN" ] || { echo "no generator $GEN"; return 1; }; n3 "P3S_BASE=$D python3 - $1 $M --write" < "$GEN"; }
 [ -e "$B/GUARD_TRIPPED" ] && { echo "later: the health guard of this host has tripped"; for k in ${KS//,/ }; do rc_ "$k" 79; done; exit 79; }
 cur=$(n3 "sha256sum $D/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak 2>/dev/null | cut -d' ' -f1")
