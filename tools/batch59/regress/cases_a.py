@@ -547,6 +547,21 @@ def no_ignored_step():
         open(d + "/stage_handoff.sh", "w").write(stage)
         return subprocess.run(["bash", "-c", "rcopy() { %s; }\n%s\nhandoff_once M %s" % (copy, fn, d)], env=dict(os.environ, MAPPORT_WORK=d + "/w", MAPPORT_HANDOFF=d + "/h", MAPPORT_HANDOFF_PUSH="u@h:/x")).returncode
     assert run("exit 0", "true") == 0 and run("exit 3", "true") != 0 and run("exit 0", "false") != 0
+def light_sum_bake_start():
+    """The bake must start with the authored light power (FR-LostTree_Test / FR-Schwanstein: dark rooms, the convert caps point lights at 400 and a later step
+    restores them).  light_sum.py: a level whose 13 point lights are at 400 against the source's 13 x 10000 is a WARN, the restored level is OK; a convert-added
+    directional fill light is not compared."""
+    import light_sum as L
+    pl = lambda v: {"Type": "PointLightComponent", "Properties": {"Intensity": v} if v is not None else {}}
+    src = L.source_sums([pl(10000.0) for _ in range(13)] + [{"Type": "DirectionalLightComponent", "Properties": {"Intensity": 3.14159}}, {"Type": "StaticMeshComponent"}])
+    assert src["PointLightComponent"] == (13, 130000.0) and src["DirectionalLightComponent"][0] == 1, src
+    assert L.verdict(src, {"PointLightComponent": (13, 130000.0), "DirectionalLightComponent": (2, 6.0)}).startswith("LIGHT-SUM OK"), "restored + fill light"
+    v = L.verdict(src, {"PointLightComponent": (13, 5200.0)})
+    assert v.startswith("LIGHT-SUM WARN") and "differ: PointLight" in v, v
+    assert L.verdict(src, {"PointLightComponent": (12, 120000.0)}).startswith("LIGHT-SUM WARN"), "a missing light"
+    assert L.source_sums([pl(None)])["PointLightComponent"] == (1, 5000.0), "no Intensity in the dump = the 4.15 default"
+    assert "light_sum.verdict(" in read("rebake_prep.py") and "LIGHT-SUM" in read("rebake.sh")
+
 def volume_extent_probes_steakisland():
     """The build-time guard for a grown volume body (VOLUME-EXTENT-CHECK in rebuild_volumes.py): bv_tops.extent_probes gives 14 points just outside the bounds
     of a volume's authored hulls.  With the real BlockingVolume_6 hulls (local +-1725 x +-2775 x +-875 at -27375,6225,2875) every point must lie outside the
@@ -641,7 +656,7 @@ def floor_check_embedded_nav_sample():
     t, z0, inside, ign = FS.sweep_down(sweep, 0, 0, zc, -12500.0, [], lambda a: a.name)
     assert t[9] is low and zc - t[4].z > 1337, "no floor under the point: still DEEP"
     assert "floor_sweep.sweep_down(" in read("floor_check.py") and "for lift in (0.0, 60.0, 150.0)" not in read("floor_check.py"), "floor_check uses the shared loop"
-CASES = [("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+CASES = [("light_sum_bake_start", light_sum_bake_start), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),

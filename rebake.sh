@@ -272,6 +272,7 @@ if has prep; then
   ml_ran R1 prep || MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ed "$W/rebake_prep.py" "$W/${MAP}_rebakeprep.log"
   grep -q "^done" "$W/${MAP}_rebakeprep.txt" || { say "FATAL: rebake_prep failed"; exit 5; }
   grep "^LIGHT-CHECK" "$W/${MAP}_rebakeprep.txt" | tail -1 | cut -c1-240 | sed 's/^/  /' | tee -a "$ST"
+  grep "^LIGHT-SUM" "$W/${MAP}_rebakeprep.txt" | tail -1 | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"     # the light power at bake start against the source (light_sum.py)
   say "  $(grep -E 'lightmap UVs|LightmassImportanceVolume' $W/${MAP}_rebakeprep.txt | tr '\n' ' ')"
   # zero-normal meshes still in use after prep (users a Blueprint rebuilds on load): the map's own mesh asset is
   # replaced in place by a copy of its _N clone; that leg repeats the check, and its verdict is the one shown
