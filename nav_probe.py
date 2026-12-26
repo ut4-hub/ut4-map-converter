@@ -41,6 +41,10 @@ try:
     ns = unreal.NavigationSystemV1.get_navigation_system(world)
 except Exception as ex:
     m("get_navigation_system %r" % (ex,))
+try:      # the collision scene exists only after the asset-compile flush (floor_check does the same): the sweep down from a start needs it
+    if hasattr(ue, "world_ready_for_traces"): ue.world_ready_for_traces(world, m)
+except Exception as _ex:
+    m("collision flush: %r" % (_ex,))
 on = 0; err = None; miss = []; st_on = []; ot_on = []; off_all = []
 ext = unreal.Vector(150.0, 150.0, 250.0)
 for n, lbl, loc in pts:
@@ -49,6 +53,24 @@ for n, lbl, loc in pts:
         hit = (bool(r[0]) if isinstance(r, tuple) else (r is not None and r is not False))
     except Exception as ex:
         err = repr(ex); hit = False
+    if not hit and "PlayerStart" in n:      # a start above its floor: the pawn falls there, the nav mesh lies under it (nav_verdict.start_on_nav)
+        try:
+            h = unreal.SystemLibrary.capsule_trace_single_by_profile(world, loc, unreal.Vector(loc.x, loc.y, loc.z - 2000.0), 40.0, 108.0, "Pawn", False, [], unreal.DrawDebugTrace.NONE, True)
+            fs = (h.to_tuple()[4].z - 108.0) if h else None      # [4] = the capsule centre where it stops: the floor surface is half a capsule lower
+        except Exception as ex:
+            fs = None; m("start sweep %r" % (ex,))
+        m("START-DROP %s (%.0f,%.0f,%.0f) floor=%s" % (lbl, loc.x, loc.y, loc.z, fs))
+        def _pr(z, loc=loc):
+            try:
+                r = unreal.NavigationSystemV1.project_point_to_navigation(world, unreal.Vector(loc.x, loc.y, z), None, None, ext)
+                return (bool(r[0]) if isinstance(r, tuple) else (r is not None and r is not False))
+            except Exception:
+                return False
+        try:
+            import nav_verdict as _nv
+            hit = _nv.start_on_nav(loc.z, _pr, fs)
+        except ImportError:
+            pass
     (st_on if "PlayerStart" in n else ot_on).append(bool(hit))
     if hit: on += 1
     else:
