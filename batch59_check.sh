@@ -185,6 +185,8 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
   # (FR-CWLv9d: "Primitives with unbuilUE_PROFILER!BUGIT:..." and later "t interactions: 0"): take the tail fragment then
   if [ -z "$unb" ] && grep -a -q "Primitives with unbuil" "$L" 2>/dev/null; then unb=$(grep -a -oE "(^|[a-z])t interactions: [0-9]+$" "$L" | grep -o "[0-9]*$" | tail -1); fi
   miss=${miss:-0}; unb=${unb:-NA}
+  # errors only a client can show: materials without shaders (drawn grey) and error lines that not every map has (client_log_scan.py)
+  logerr=""; [ -f "$HERE/client_log_scan.py" ] && logerr=$(python3 "$HERE/client_log_scan.py" "$L" 2>/dev/null | tail -1 | tr -d "'" | cut -c1-240); case "$logerr" in "CLIENT-LOG WARN"*) ;; *) logerr="";; esac
   # reviewed acceptance of unbuilt lighting (claims/<Map>/acceptunbuilt, first line = reason): a found-source map keeps its
   # author's lighting build, which 5.9 reports as unbuilt interactions (FR-Fort5: 1091 primitives).  With the file the map
   # is not failed for it and a ready record's note carries the reason and the MEASURED count; every other rule (missing
@@ -315,7 +317,10 @@ sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.star
   # a run without a verdict (client killed, did not start) or a FAIL under GPU overlap is repeated once; no verdict
   # after that holds too.  Output next to the check's: score/<run>/{stdout.log,run.txt,verdict.txt}, score.line.
   scline=""; scnote=""; sq=""; scshort="-"
-  if [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && [ -f "$HERE/batch59_score_check.sh" ] && score_wanted "$M"; then
+  # the headless server's verdict for exactly this pak (last line of the map with its checksum)
+  hsha=$(sha256sum "$PAKF" 2>/dev/null | cut -d' ' -f1); hver=$(bh "grep -F '$hsha' $BD/work-mapport/batch59/auto/phase3.list 2>/dev/null | tail -1 | cut -f1,3" | awk -F'\t' -v m="$M" '$1 == m { print $2 }')
+  if [ "$V" = PASS ] && type score_judged >/dev/null 2>&1 && score_judged "$hsha" "$hver"; then scnote="bot match: judged by the headless server ($hver), not played again in the client"; scshort="server:$hver"
+  elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && [ -f "$HERE/batch59_score_check.sh" ] && score_wanted "$M"; then
     score_run
     asc=$(bh "head -1 $BD/work-mapport/batch59/claims/$M/acceptscore 2>/dev/null" | tr -d "'" | cut -c1-160)
     IFS=$'\t' read -r sck sct <<<"$(score_decide "$scline" "$asc")"; scshort=$(score_short "$scline")
@@ -332,7 +337,7 @@ sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.star
   fi
   [ "${gap:-0}" -gt 0 ] && bwgap="; known client gap: editor plugin material (not in the base pak, no effect in game)" || bwgap=""
   bw=$(printf '%s' "$bw" | awk 'BEGIN { FS = OFS = "; " } { for (i = 1; i <= NF; i++) $i = substr($i, 1, 200) } 1')   # BW-ITEM-CUT: only now, per finding, for the note
-  note="ut4view ${V:-none}, missing=$miss, unbuilt=$unbraw${unbnote:+ (accepted)}, dark max/mean=$dmax/$dmean${bw:+; build: $bw}$bwgap; client $CH; report $(hostname):$PWD/view/v1/$M/report.html"
+  note="ut4view ${V:-none}, missing=$miss, unbuilt=$unbraw${unbnote:+ (accepted)}${logerr:+; $logerr}, dark max/mean=$dmax/$dmean${bw:+; build: $bw}$bwgap; client $CH; report $(hostname):$PWD/view/v1/$M/report.html"
   if [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && { [ "$dark" != ok ] || [ -n "$bw" ]; }; then st=pending; flag="--checked linux --hold 'needs a look (too dark or a build-time finding): $note'"
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && score_deferred "$M" && [ "${SCORECHECK_HOLD:-0}" = 1 ] && [ -z "$(bh "head -1 $BD/work-mapport/batch59/claims/$M/acceptscore 2>/dev/null")" ]; then
     # HOLDING mode, and this loop's GPU cannot run the bot match (SCORECHECK=defer): everything else passed; the map stays pending until

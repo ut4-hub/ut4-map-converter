@@ -4002,3 +4002,8 @@ Sweep, 124 FR maps (`mapsrc-out/*/bundle/other` class dumps against `mapsrc/map.
 - **host-d's AMD GPU** draws thick white streaks near the pawn that host-b does not show (FR-Pits, cause unknown). So no looks there; drops and walks only after the comparison on 3 maps.
 - `claims/<Map>/fatal` can be left over from an earlier failed attempt; compare its time with the pak.
 - A picture comparison by numbers missed the streaks (mean difference 0.2 to 2.0 of 255). Someone has to look.
+- **Conveyor belts are not converted** (open, converter list): FR-ChocolateFactory (`BP_ConveyorBelt_C`, 1, public), FR-FudgeFactory (`BP_ConveyorVolume_C`, 4), FR-Spacecadet_01
+  (`MyConveyorVolume_C`, 4, in the spawn area). Players simply walk there. A generic volume that adds a velocity (box extent + arrow direction + speed from the Blueprint) would cover all three. Other gameplay
+  classes no leg claims: `BP_PowerupSwitcher_C` (2), `BP_TrebuchetSpawn_C`, `GBG_StumpJump_C`, `JumpPad1color_C`, `activationC_C` (6), `BP_SharkArea_C`; `MatineeActor` 11 maps.
+- **The client's own bot match is skipped** when the headless server judged exactly that pak PASS or DOOR (`score_judged`, order of 2026-12-26); one pak in ten is played all the same.
+- **Grey materials:** 21 of 98 client logs say "will use default material". Some are the known group "stock material does not compile on 5.9 (5.9.1)"; being sorted. `client_log_scan.py` names them in the record.
