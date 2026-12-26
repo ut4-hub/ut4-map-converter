@@ -57,6 +57,27 @@ def two_lanes_at_once():
     assert sorted(r["lane"] for r in rows(S)) == sorted("lane%d" % i for i in range(12))
 
 @case
+def gate_before_the_bot_test():
+    """an unfinished graph is repaired by itself (once), a start without floor is trouble; neither costs a bot test"""
+    S = S_(); d = tempfile.mkdtemp(); chk = os.path.join(d, "chk.py")
+    put(chk, "import sys\nb=open(sys.argv[1]).read()\nprint('NAV-LINKS-CHECK '+('FAIL doors=1 team_links=0' if 'half' in b else 'OK doors=1'))\n"); os.environ["AUTO_NAVCHECK"] = chk
+    try:
+        def go(m, lvl, c, env=()):
+            Q(S, "add", "1", "full", m, "node2", "1", "t") if not [r for r in rows(S) if r["map"] == m] else None
+            assert Q(S, "claim", "l1", "node2", "20")[0] == 0; put(os.path.join(d, "recovered", m, m + ".umap"), lvl)
+            return Q(S, "done", m, "0", "--lane", "l1", "--pak", mkpak(d, m, c))
+        assert "repair queued" in go("FR-N", "half", "p1")[1]
+        r = rows(S); assert r[0]["type"] == "repair" and r[0]["env"] == "REPAIR_ONLY=nav" and r[0]["home"] == "node2" and r[0]["state"] == "queued", r
+        assert not A.table(os.path.join(S, "test.queue"), A.TEST_COLS)
+        assert "trouble" in go("FR-N", "half", "p2")[1] and bq.trouble_rows(S)[0]["class"] == "nav-links" and not rows(S)          # no endless loop
+        assert "test queued" in go("FR-OK", "whole", "p3")[1]
+        W = os.path.dirname(os.path.dirname(S)); put(os.path.join(W, "FR-F_rebake.status"), "  FLOOR-CHECK FAIL fall=9 deep=0 high=0 of 358 [start:9]: START:x(1,2,3)\n")
+        assert "start-no-floor" in go("FR-F", "whole", "p4")[1]
+        put(os.path.join(os.path.dirname(S), "claims", "FR-F", "acceptfloor"), "author"); assert "test queued" in go("FR-F", "whole", "p5")[1]
+        assert [t["map"] for t in A.table(os.path.join(S, "test.queue"), A.TEST_COLS)] == ["FR-OK", "FR-F"]
+    finally: del os.environ["AUTO_NAVCHECK"]
+
+@case
 def done_new_pak_retry_trouble():
     S = S_(); d = tempfile.mkdtemp()
     Q(S, "add", "3", "full", "FR-A+", "node3", "1", "t"); Q(S, "claim", "l1", "node3", "9")

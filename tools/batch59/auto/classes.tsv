@@ -10,6 +10,7 @@ no-capture	trouble	repair		no capture in the match
 falls	trouble	repair		players fall through the floor: collision/volumes/kill height
 notjudged	trouble	none		the match gave no verdict (test side)
 nav-links	trouble	repair		navigation links missing: nav rebuild
+start-no-floor	trouble	full		a player start has no floor below it: ground lost in the conversion (gate before the bot test)
 fail-other	trouble	full		
 error	trouble	none		the test runner failed (it already retried once)
 build-fail	trouble	full		the build did not give a pak

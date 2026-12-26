@@ -20,6 +20,7 @@ import json, os, re, sys, time, hashlib, subprocess
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import autolib as A
+import pak_gate
 
 COLS = ["prio", "type", "map", "home", "mingb", "reason", "tries", "added", "state", "lane", "host", "since", "env", "infra", "note", "step_gb", "bake_gb"]
 TYPES = ("first", "full", "repair")
@@ -251,6 +252,28 @@ def c_done(S, args, out):
     if ok:
         sha = sha256(pak)
         new = sha != last_test_sha(S, m)
+        gcls, gwhy, gnotes = pak_gate.gate(S, m, pak)                      # before a bot test is spent: graph finished? floor under every player start?
+        for x in gnotes:
+            event(S, "GATE-NOTE %s %s" % (m, x))
+        if gcls:
+            host = row["host"] or row["home"]
+            tr = [r for r in trouble_rows(S) if r["map"] != m]
+            A.write_tsv(os.path.join(S, "trouble.tsv"), [[r[c] for c in TROUBLE_COLS] for r in tr], TROUBLE_COLS)
+            set_home(S, m, host)
+            rows.remove(row)
+            again = any(h[1] == m and h[8] == "gate nav-links" for h in A.read_tsv(hist, 9, False)[-400:]) or "REPAIR_ONLY=nav" in row["env"]
+            A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], "0", secs, sha, "gate " + gcls])
+            if gcls == "nav-links" and not again:
+                rows.append(new_row("2.5", "repair", m, host, "10", "gate: " + gwhy[:120].replace("\t", " "), "REPAIR_ONLY=nav"))
+                save(S, rows)
+                event(S, "GATE %s %s: graph repair queued, no bot test" % (m, gcls))
+                out("gate: unfinished graph, repair queued")
+                return 0
+            save(S, rows)
+            trouble_add(S, m, sha, gcls, gwhy, log)
+            event(S, "TROUBLE %s %s (gate, no bot test)" % (m, gcls))
+            out("trouble: %s %s" % (m, gcls))
+            return 0
         if new:
             A.append_line(os.path.join(S, "test.queue"), [m, pak, sha, commit, A.utc()])
             tr = [r for r in trouble_rows(S) if r["map"] != m]            # a new pak is to be tested: the old verdict is no longer the map's
