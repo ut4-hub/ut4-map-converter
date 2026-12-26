@@ -4286,3 +4286,104 @@ def rebuilt_volumes_keep_their_size_in_the_transform_pass():
     assert 'not str(a.get_actor_label()).startswith("Recon_Vol_")' in b, "rebuilt volumes must be left alone by the transform pass"
 
 CASES.append(("rebuilt_volumes_keep_their_size_in_the_transform_pass", rebuilt_volumes_keep_their_size_in_the_transform_pass))
+
+
+def _run(cmd, env, cwd=None):
+    return subprocess.run(cmd, env=dict(os.environ, **env), capture_output=True, text=True, cwd=cwd)
+
+def cc_admit_row_only_for_a_complete_pak_and_holds_stay():
+    """Step 1 of the loop (auto/cc_admit.sh): a complete, nav-ok pak gets its row and loses ONLY a 'WAIT build cache' hold, then the phase 3 rows are queued; an incomplete pak gets no row (one TROUBLE line);
+    a PULL hold or another hold is never touched and the map is not queued; a pak that is not the named one is refused; a pak that has its row is left alone."""
+    S = os.path.join(ROOT, "tools", "batch59", "auto", "cc_admit.sh")
+    T = tempfile.mkdtemp()
+    try:
+        def setup(name, pak, hold):
+            R = "%s/%s/rec" % (T, name); W = "%s/%s/w" % (T, name); os.makedirs("%s/FR-X/paks" % R); os.makedirs("%s/batch59/claims/FR-X" % W)
+            open("%s/FR-X/paks/FR-X-Recovered-LinuxNoEditor.pak" % R, "w").write(pak)
+            open("%s/batch59/collision_ok.tsv" % W, "w").write("#map\tsha256\tplayer_collision\tmeshes_compared\tdate\tmissing_or_notjudged_meshes\tnav\n")
+            if hold is not None: open("%s/batch59/claims/FR-X/hold" % W, "w").write(hold)
+            sha = hashlib.sha256(pak.encode()).hexdigest()
+            return R, W, sha
+        def go(name, pak, hold, good=True, arg=None):
+            R, W, sha = setup(name, pak, hold)
+            chk = "%s/%s/chk.sh" % (T, name); bq = "%s/%s/bq.sh" % (T, name); log = "%s/%s/bq.log" % (T, name)
+            open(chk, "w").write('echo "%s PLAYER-COLLISION complete, 17 meshes"\necho "NAV: all 17 ok"\nexit 0\n' % sha[:12] if good else 'echo "%s PLAYER-COLLISION NOT JUDGED: 2 meshes"\nexit 1\n' % sha[:12])
+            open(bq, "w").write('echo "$@" >> %s\n' % log)
+            env = dict(CCA_LOCAL="1", CCA_REC=R, CCA_W=W, CCA_TMP="%s/%s/tmp" % (T, name), CCA_CHECK_CMD="bash " + chk, CCA_CHECK_DIR=T, CCA_BQ="bash " + bq)
+            p = _run(["bash", S, "FR-X", arg or sha[:12]], env)
+            return p, W, log, sha
+        p, W, log, sha = go("good", "pak-good", "WAIT build cache until the cook\n")
+        tsv = open(W + "/batch59/collision_ok.tsv").read()
+        assert p.returncode == 0 and "FR-X\t%s\tcomplete\t17\t" % sha in tsv and tsv.rstrip().endswith("nav-ok"), (p.stdout, p.stderr, tsv)
+        assert not os.path.exists(W + "/batch59/claims/FR-X/hold") and os.path.exists(W + "/batch59/claims/FR-X/hold.done-" + sha[:12]), "the WAIT hold goes, its copy stays"
+        assert "p3-add look,drop,walk FR-X" in open(log).read(), "phase 3 rows queued"
+        p2 = _run(["bash", S, "FR-X", sha[:12]], dict(CCA_LOCAL="1", CCA_REC=os.path.dirname(W) + "/rec", CCA_W=W, CCA_TMP=T + "/x", CCA_CHECK_CMD="false", CCA_BQ="false"))
+        assert p2.returncode == 0 and "ROW EXISTS" in p2.stdout and open(W + "/batch59/collision_ok.tsv").read() == tsv, "a pak with a row is left alone"
+        p, W, log, sha = go("bad", "pak-bad", "WAIT build cache\n", good=False)
+        assert p.returncode == 3 and p.stdout.count("TROUBLE") == 1, p.stdout
+        assert "FR-X\t" not in open(W + "/batch59/collision_ok.tsv").read(), "an incomplete pak gets no row"
+        assert open(W + "/batch59/claims/FR-X/hold").read() == "WAIT build cache\n" and not os.path.exists(log), "nothing else touched, nothing queued"
+        p, W, log, sha = go("pull", "pak-pull", "PULL from the other host\n")
+        assert p.returncode == 0 and "FR-X\t%s" % sha in open(W + "/batch59/collision_ok.tsv").read(), "the result row is written"
+        assert open(W + "/batch59/claims/FR-X/hold").read() == "PULL from the other host\n" and not os.path.exists(log), "a PULL hold is not touched, no p3-add"
+        p, W, log, sha = go("wrong", "pak-wrong", None, arg="deadbeefdead")
+        assert p.returncode == 1 and "REFUSED" in p.stdout and "FR-X\t" not in open(W + "/batch59/collision_ok.tsv").read()
+        code = "\n".join(l for l in read("tools/batch59/auto/cc_admit.sh").splitlines() if not l.lstrip().startswith("#"))
+        assert not re.search(r"pkill|killall|kill |ready_record|set-ready", code), "no kill by pattern, nothing sets ready"
+    finally: shutil.rmtree(T)
+
+CASES.append(("cc_admit_row_only_for_a_complete_pak_and_holds_stay", cc_admit_row_only_for_a_complete_pak_and_holds_stay))
+
+
+def gate_rerun_waits_for_the_handoff_and_never_softens():
+    """Step 2 of the loop (auto/gate_rerun.py): no hand-off with the pak's level = not run (79); the file is installed only for this pak AND this level; a FAIL stays FAIL (not installed, every finding printed);
+    G4/G5 that could not verify stay NOT-JUDGED; a G4/G5 PASS over 0/0 nodes is NOTHING-TESTED; the same pak with a judged result is not run twice."""
+    S = os.path.join(ROOT, "tools", "batch59", "auto", "gate_rerun.py")
+    T = tempfile.mkdtemp()
+    try:
+        def gate(st, **kw):
+            g = {"G%d" % i: {"status": "PASS", "detail": "ok", "hard": True, "evidence": {}} for i in range(1, 10)}
+            for k, v in st.items(): g[k] = dict(g[k], **v) if k in g else v
+            return g
+        def go(name, gates, level="L" * 64, handoff="L" * 64, pak="pak-" + "x", rerun=False, fileLevel=None, extra=None):
+            B = "%s/%s" % (T, name); R = B + "/rec"; W = B + "/w"; H = B + "/ho"
+            os.makedirs(R + "/FR-X/paks", exist_ok=True); os.makedirs(W + "/batch59", exist_ok=True); os.makedirs(H + "/FR-X", exist_ok=True)
+            open(R + "/FR-X/paks/FR-X-Recovered-LinuxNoEditor.pak", "w").write(pak); psha = hashlib.sha256(pak.encode()).hexdigest()
+            open(R + "/FR-X/paks/FR-X-Recovered-LinuxNoEditor.pak.level_sha256", "w").write(level + "\n")
+            if handoff: open(H + "/FR-X/LEVEL_SHA256", "w").write(handoff + "\n")
+            summ = " ".join("%s:%s" % (k, v["status"]) for k, v in sorted(gates.items(), key=lambda kv: int(kv[0][1:])))
+            d = {"level_sha256": fileLevel or level, "pak_sha256": psha, "verdict": "PASS" if all(v["status"] in ("PASS", "N/A", "SOFT") for v in gates.values()) else "HELD", "gate_summary": summ, "gates": gates}
+            open(B + "/result.json", "w").write(json.dumps(d))
+            drv = B + "/drv.sh"; open(drv, "w").write("echo run >> %s/ran\n" % B)
+            env = dict(GR_REC=R, GR_W=W, GR_HANDOFF=H, GR_DRIVER="bash " + drv, GR_RESULT=B + "/result.json", GR_ROWS=W + "/batch59/gate_rerun.tsv")
+            p = _run([sys.executable, S, "FR-X"], env)
+            return p, B, W
+        good = gate({})
+        p, B, W = go("nohand", good, handoff="")
+        assert p.returncode == 79 and "hand-off not visible" in p.stdout and not os.path.exists(B + "/ran"), "the driver does not run on the old editor tree: %s" % p.stdout
+        p, B, W = go("old", good, handoff="O" * 64)
+        assert p.returncode == 79 and not os.path.exists(B + "/ran")
+        p, B, W = go("good", good)
+        assert p.returncode == 0 and "INSTALLED" in p.stdout and json.load(open(W + "/FR-X-blitz_gates.json"))["verdict"] == "PASS", (p.stdout, p.stderr)
+        p2 = _run([sys.executable, S, "FR-X"], dict(GR_REC=B + "/rec", GR_W=W, GR_HANDOFF=B + "/ho", GR_DRIVER="bash " + B + "/drv.sh", GR_RESULT=B + "/result.json", GR_ROWS=W + "/batch59/gate_rerun.tsv"))
+        assert "ALREADY RAN" in p2.stdout and open(B + "/ran").read().count("run") == 1, "the same judged pak is not run twice"
+        p, B, W = go("lvl", good, fileLevel="M" * 64)
+        assert p.returncode == 1 and "REFUSED" in p.stdout and not os.path.exists(W + "/FR-X-blitz_gates.json"), "a file for another level is not installed"
+        bad = gate({"G8": {"status": "FAIL", "detail": "CONTENT LOSS: 1 class", "evidence": {"real_loss": ["HARD:UNHANDLED actor class MatineeActor x3", "HARD:UNHANDLED actor class UTTeamDeco x1"]}}})
+        p, B, W = go("fail", bad)
+        assert "FAIL" in p.stdout.splitlines()[0] and "NOT INSTALLED" in p.stdout and not os.path.exists(W + "/FR-X-blitz_gates.json"), p.stdout
+        assert "MatineeActor x3" in p.stdout and "UTTeamDeco x1" in p.stdout, "every finding in full"
+        cnv = gate({"G4": {"status": "COULD-NOT-VERIFY", "detail": "the collision check judged no node: 817 static mesh actors without a mesh"}, "G5": {"status": "COULD-NOT-VERIFY", "detail": "same"}})
+        p, B, W = go("cnv", cnv)
+        f = json.load(open(W + "/FR-X-blitz_gates.json"))
+        assert "NOT-JUDGED" in p.stdout.splitlines()[0] and f["gates"]["G4"]["status"] == "COULD-NOT-VERIFY" and f["gates"]["G4"]["detail"].startswith("NOT-JUDGED"), p.stdout
+        nt = gate({"G4": {"evidence": {"nodes_nofloor": "0/0"}, "detail": "nodes_nofloor=0/0"}, "G5": {"evidence": {"reach_fail": "0/0"}, "detail": "reach_fail=0/0"}})
+        p, B, W = go("nothing", nt)
+        f = json.load(open(W + "/FR-X-blitz_gates.json"))
+        assert "NOTHING-TESTED" in p.stdout.splitlines()[0] and f["gates"]["G4"]["status"] == "NOTHING-TESTED" and f["verdict"] == "HELD" and "G4:NOTHING-TESTED" in f["gate_summary"], p.stdout
+        sys.path.insert(0, os.path.join(ROOT, "tools", "batch59")); import gate_check
+        bad_, _n = gate_check.check(f, "L" * 64, f["pak_sha256"], {})
+        assert any("NOTHING-TESTED" in b for b in bad_), "the release gate refuses it without a written waiver"
+    finally: shutil.rmtree(T)
+
+CASES.append(("gate_rerun_waits_for_the_handoff_and_never_softens", gate_rerun_waits_for_the_handoff_and_never_softens))
