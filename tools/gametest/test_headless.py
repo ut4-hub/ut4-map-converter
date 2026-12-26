@@ -117,6 +117,8 @@ class Types(unittest.TestCase):
         self.assertEqual(routeproof.judge(ok)["verdict"], "ROUTE-OK")
         stop = sample(1, [0, 0], 0, "Held", "11", 100) + sample(2, [0, 0], 0, "Held", "11", 110) + sample(3, [0, 0], 0, "Held", "11", 105)
         r = routeproof.judge(stop); self.assertEqual(r["verdict"], "ROUTE-STOP"); self.assertTrue(r["stopped"])
+        move = sample(1, [0, 0], 0, "Held", "11", 100) + sample(2, [0, 0], 0, "Held", "11", 5000)
+        self.assertEqual(routeproof.judge(move)["verdict"], "ROUTE-NO-DELIVERY")
         self.assertEqual(routeproof.judge(sample(1, [0, 0], 0, "Home") + sample(2, [0, 0], 0, "Home"))["verdict"], "NO-CARRY")
 
     def test_there_is_no_default_image(self):          # the helper ran the released image when gametest/IMAGE was not read: sound crashes counted as map faults

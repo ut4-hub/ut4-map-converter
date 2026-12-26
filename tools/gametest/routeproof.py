@@ -3,7 +3,7 @@
 An extra proof with its own name, NOT a normal verdict: a match with as few bots as the game allows (default 2, lowest skill), so that there is almost no fight and a
 bot that carries the flag can walk the whole route.  A delivery (FlagCaptures +1 with +3 team score and a Held flag just before) = the route works in the pak, the
 missing captures of the normal run were the fight.  A carrier that stops is reported with its position (the defect is ours).
-Output DIR/<map>.log and DIR/<map>.routeproof.json: verdict ROUTE-OK / ROUTE-STOP / NO-CARRY, captures, deliveries, carrier positions per sample."""
+Output DIR/<map>.log and DIR/<map>.routeproof.json: verdict ROUTE-OK / ROUTE-STOP (a carrier stands still: its position) / ROUTE-NO-DELIVERY (carriers move, no delivery) / NO-CARRY, captures, deliveries, carrier positions per sample."""
 import argparse, json, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import headless as H, score_steps
@@ -38,13 +38,14 @@ def judge(lines, secs=900):
     caps = max([s["caps"] for s in score_steps.samples(lines)] or [0])
     cs = carriers(lines)
     if caps > 0 and dl: v = "ROUTE-OK"
-    elif cs: v = "ROUTE-STOP"
+    elif cs: v = "ROUTE-NO-DELIVERY"
     else: v = "NO-CARRY"
     # a stopped carrier: the same pawn at (nearly) the same place in two or more samples in a row
     stops = []
     for a, b in zip(cs, cs[1:]):
         if a[1] == b[1] and a[2] and b[2] and abs(a[2][0] - b[2][0]) < 150 and abs(a[2][1] - b[2][1]) < 150 and abs(a[2][2] - b[2][2]) < 150 and b[0] == a[0] + 1:
             stops.append(dict(pawn=a[1][-10:], sample=a[0], pos=a[2]))
+    if v == "ROUTE-NO-DELIVERY" and stops: v = "ROUTE-STOP"
     return dict(verdict=v, captures=caps, deliveries=len(dl), score_steps=[(x["delta"], x["kind"]) for x in st], carrier_samples=[(c[0], c[1][-10:], c[2], c[3]) for c in cs], stopped=stops[:6])
 
 
