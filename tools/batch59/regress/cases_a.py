@@ -1176,7 +1176,11 @@ def look_queue_order():
         got = [subprocess.run(["bash", "-c", head + "LABEL=t%d;" % i + fn + '\nbash -c "$(qclaim 1)"'], capture_output=True, text=True).stdout.split("\t")[0] for i in range(5)]
         os.remove(T + "/work-mapport/batch59/auto/release/linux.tsv"); shutil.rmtree(T + "/cl")
         plain = subprocess.run(["bash", "-c", head + "LABEL=p;" + fn + '\nbash -c "$(qclaim 1)"'], capture_output=True, text=True).stdout.split("\t")[0]
-        return got == ["FR-Heist+", "FR-New", "FR-Public", "FR-Heist", ""] and plain == "FR-Public", "order %s, without the list %s" % (got, plain)
+        shutil.rmtree(T + "/cl")                                                       # a map with a build queue row gets no look, unless named in p3first.list
+        with open(T + "/work-mapport/batch59/auto/build.queue", "w") as h: h.write("#prio\ttype\tmap\n2\tfull\tFR-Public\n2\tfull\tFR-New\n")
+        with open(T + "/work-mapport/batch59/auto/p3first.list", "w") as h: h.write("FR-New\n")
+        held = [subprocess.run(["bash", "-c", head + "LABEL=h%d;" % i + fn + '\nbash -c "$(qclaim 1)"'], capture_output=True, text=True).stdout.split("\t")[0] for i in range(4)]
+        return got == ["FR-Heist+", "FR-New", "FR-Public", "FR-Heist", ""] and plain == "FR-Public" and held == ["FR-Heist+", "FR-New", "FR-Heist", ""], "order %s, without the list %s, with build rows %s" % (got, plain, held)
     finally: shutil.rmtree(T)
 
 
