@@ -136,7 +136,9 @@ m("baked BlockingVolume hulls extracted=%d skipped=%d (blocking actors=%d)"
   % (len(hulls), skipped, len(blocking)))
 
 sm = ue.assets.load_asset(BV_MESH)
-if sm is None:
+if os.environ.get("MAPPORT_LEGB_ONLY") == "1":
+    m("A skipped (MAPPORT_LEGB_ONLY=1: proof run of leg B alone)")
+elif sm is None:
     m("WARN no BlockingVols mesh %s - skipping part A" % BV_MESH)
 else:
     bs = sm.get_editor_property("body_setup")
