@@ -349,9 +349,26 @@ def run_container(name, pak, mapname, game, secs, cpus, mem, shares, logpath, wa
 VARIANTS = [dict(bots=6, start_frame=60), dict(bots=8, start_frame=105), dict(bots=10, start_frame=150), dict(bots=6, start_frame=195)]
 
 
-def variant(i):
+# Blitz (Flag Run): every verdict run has 10 bots.  With 6 bots the server skips the 30 s round-setup intermission and one team
+# has no pawn for the whole first round (measured: 6 bots never, 7 to 10 bots always get the intermission, at any start frame), so a
+# 6-bot run tests that round with one team only.  Only the start frame changes between the runs.
+VARIANTS_FR = [dict(bots=10, start_frame=60), dict(bots=10, start_frame=105), dict(bots=10, start_frame=150), dict(bots=10, start_frame=195)]
+
+
+def variant(i, typ=None):
     """Run i of a map: it must change the match.  The same settings give the same match to the checksum (measured)."""
-    return VARIANTS[i % len(VARIANTS)]
+    v = VARIANTS_FR if typ == "FR" else VARIANTS
+    return v[i % len(v)]
+
+
+def bots_of_log(path, default=6):
+    """BotFill the server of this log was started with (old rows used 6, 8, 10, 6 bots; rejudging must not guess from the run number)."""
+    try:
+        with open(path, errors="replace") as f:
+            m = re.search(r"BotFill=(\d+)", f.read(400000))
+        return int(m.group(1)) if m else default
+    except OSError:
+        return default
 
 
 def test_pak(pak, mapname, game, secs, outdir, cpus=1, mem="3g", shares=128, runs=4, wall_timeout=900, fps=30, tag="",
@@ -361,7 +378,7 @@ def test_pak(pak, mapname, game, secs, outdir, cpus=1, mem="3g", shares=128, run
     sha = sha256(pak) if pak else "stock"
     typ = type_of(game); res = None; seq = []; peak = 0.0; npass = 0; n = 0; detail = []; good = good_verdict(game)
     for i in range(runs):
-        n += 1; v = variant(i)
+        n += 1; v = variant(i, typ)
         log = os.path.join(outdir, "%s-%s-%d.log" % (mapname, sha[:12], n))
         name = "ut4hl-%s-%s-%d%s" % (re.sub(r"[^A-Za-z0-9_.-]", "_", mapname), sha[:8], n, tag)
         rc, wall, url, mb = run_container(name, pak, mapname, game, secs, cpus, mem, shares, log, wall_timeout, fps=fps, image=image, **v)

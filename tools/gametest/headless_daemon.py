@@ -92,7 +92,7 @@ def image_id(image):
 
 
 def replay_cmd(r, image):
-    v = H.variant(r.get("variant_i", 0))
+    v = H.variant(r.get("variant_i", 0), H.type_of(r["game"]) if r.get("game") in H.GAMES else None)
     return ("python3 tools/gametest/headless.py replay --pak <pak %s> --map %s --bots %d --start-frame %d --secs %s --image %s"
             % (r["sha256"][:12], r["map"], v["bots"], v["start_frame"], r.get("secs", 600), image))
 
@@ -325,7 +325,7 @@ class Daemon:
         for i in range(4):
             f = os.path.join(base, "%s-%s-%d.log" % (e["map"], e["sha256"][:12], i + 1))
             if not os.path.exists(f): break
-            j = H.judge(open(f, errors="replace"), typ); seq.append("%s(%db)" % (j["verdict"], H.variant(i)["bots"])); npass += j["verdict"] == H.good_verdict(self.game(e))
+            j = H.judge(open(f, errors="replace"), typ); seq.append("%s(%db)" % (j["verdict"], H.bots_of_log(f, H.variant(i)["bots"]))); npass += j["verdict"] == H.good_verdict(self.game(e))
             if best is None or H.RANK[j["verdict"]] > H.RANK[best["verdict"]]: best = j
         if best is None:
             return
