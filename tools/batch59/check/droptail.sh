@@ -39,6 +39,8 @@ for l in L:
     if not m or "BugIt" in l: continue
     f=int(m.group(1)); b=max([t for t in tp if t<=f] or [None], key=lambda t: -1 if t is None else t)
     if b is not None and any(abs(f-b-k)<=5 for k in (30,120)): print(l[:80])' "$D"; }
-    [ "$n" -ge 21 ] || { echo "INCOMPLETE: $n of 21 samples logged (the client ended before the drops were done)"; exit 3; };;
+    [ "$n" -ge 21 ] || { echo "INCOMPLETE: $n of 21 samples logged (the client ended before the drops were done)"; exit 3; }
+    # a sample whose pose line was cut out of the log has no position: the run is repeated, it is not a pass
+    ! grep -q "pose=(?)" "$D" || { echo "INCOMPLETE: a pose line is missing from the log (no position for a sample): repeat the run"; exit 3; };;
   *) sed -n '2,10p' "$0"; exit 2;;
 esac
