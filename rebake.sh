@@ -164,14 +164,14 @@ leg_done() { grep -aq '^done' "$W/${MAP}_$1.txt" 2>/dev/null && return 0; say " 
     rm -f "$W/${MAP}_bplv.txt"
     MAPPORT_STATUS=$W/${MAP}_bplv.txt ml_add bplv $SC/restore_bp_light_values.py $W/${MAP}_bplv.log
   fi
+  if { has volumes || has lights; } && [ -f "$SC/light_values_check.py" ]; then
+    rm -f "$W/${MAP}_lvc.txt"
+    MAPPORT_STATUS=$W/${MAP}_lvc.txt ml_add lvc $SC/light_values_check.py $W/${MAP}_lvc.log
+  fi
   # the kill height is the author's (auto_killz.py, rule=source) in EVERY rebuild: a level converted by an older rule keeps its own value through a re-cook (Emberstorm -711 for -1000)
   if [ -f "$SC/auto_killz.py" ] && [ -s "$MAPPORT_JSON" ] && [ "${MAPPORT_KILLZ_REBAKE:-1}" = 1 ]; then
     rm -f "$W/${MAP}_killz.txt"
     MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS=$W/${MAP}_killz.txt ml_add killz $SC/auto_killz.py $W/${MAP}_killz.log
-  fi
-  if { has volumes || has lights; } && [ -f "$SC/light_values_check.py" ]; then
-    rm -f "$W/${MAP}_lvc.txt"
-    MAPPORT_STATUS=$W/${MAP}_lvc.txt ml_add lvc $SC/light_values_check.py $W/${MAP}_lvc.log
   fi
   if has prep; then
     if [ -f "$SC/collfix.py" ] && [ "${MAPPORT_FCOLL_REBAKE:-0}" = 1 ]; then
