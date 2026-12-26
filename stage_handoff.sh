@@ -47,7 +47,10 @@ Level checksum: LEVEL_SHA256 beside this README (level_sha.sh).  Write it beside
 EOF
 # the level checksum (level_sha.sh): of the files just staged.  The Linux pak of this host carries the one of the level it was cooked from (<pak>.level_sha256, rebake.sh): a staged level that
 # is not that one is the wrong level for the Mac and Windows cooks (FR-Station 2026-12-26: staged 25th, repaired 26th, and the old hand-off was cooked) = no hand-off at all.
-. "$(dirname "$(readlink -f "$0")")/level_sha.sh"
+# it lies beside this script in a checkout; on a build host this script runs from the clone (or a job's own copy of it) and the helper is in the work dir
+_sd=$(dirname "$(readlink -f "$0")"); _ls=""; for _p in "$_sd" "$_sd/../work" "$_sd/../work-mapport" "${MAPPORT_SCRIPTS:-/nonexistent}"; do [ -f "$_p/level_sha.sh" ] && { _ls="$_p/level_sha.sh"; break; }; done
+[ -n "$_ls" ] || { echo "HANDOFF FAILED: level_sha.sh is not beside stage_handoff.sh nor in the work dir"; exit 9; }
+. "$_ls"
 LV=$(level_sha256 "$H/Content/RecoveredMaps/$MAP.umap" "$H/Content/RecoveredMaps/${MAP}_BuiltData.uasset") || LV=""
 if [ -n "$LV" ]; then
   printf '%s\n' "$LV" > "$H/LEVEL_SHA256"

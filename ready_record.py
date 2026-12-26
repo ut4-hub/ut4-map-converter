@@ -61,6 +61,12 @@ def level_author(d):
 # (Windows recooks from the re-staged hand-off).  Without this the publisher kept the old Mac pak beside the new Linux one.
 _lin = [q for q in glob.glob(os.path.join(D, "paks", "*-LinuxNoEditor.pak"))]
 _lin_t = max((os.path.getmtime(q) for q in _lin), default=None)
+def _helper(n):
+    """a helper script beside this one (checkout), else in the work dir: on the batch host this file runs from the clone and the helpers are installed in ../work-mapport"""
+    d = os.path.dirname(os.path.abspath(__file__))
+    return next((os.path.join(x, n) for x in (d, os.path.join(d, "..", "work"), os.path.join(d, "..", "work-mapport")) if os.path.isfile(os.path.join(x, n))), os.path.join(d, n))
+
+
 def level_of(p):
     """the level checksum beside a pak (<pak>.level_sha256, level_sha.sh), '' for a pak without one (older ones)"""
     try: return open(p + ".level_sha256").readline().strip()
@@ -267,7 +273,7 @@ def handoff_gate():
     if not os.path.isdir(H) or not _lin: return None
     import subprocess
     try:
-        r = subprocess.run(["bash", os.path.join(os.path.dirname(os.path.abspath(__file__)), "handoff_fresh.sh"), H, _lin_lv or "-", str(int(_lin_t)) if _lin_t else "-"], capture_output=True, text=True, timeout=60)
+        r = subprocess.run(["bash", _helper("handoff_fresh.sh"), H, _lin_lv or "-", str(int(_lin_t)) if _lin_t else "-"], capture_output=True, text=True, timeout=60)
     except Exception: return None
     return ("HANDOFF: " + r.stdout.strip().replace("REFUSE ", "", 1)) if r.returncode == 1 else None
 if rec["status"] == "ready" and rec["paks"]:
