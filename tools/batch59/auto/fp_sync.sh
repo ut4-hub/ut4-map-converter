@@ -23,7 +23,7 @@ git merge-base --is-ancestor "$FULL" origin/fidelity-v4 || { echo "REFUSED: ${FU
 have=$(fp "grep -a '(sync: ' '$WB/work-mapport/install.log' 2>/dev/null | tail -n 1 | cut -f2" | tail -n 1)
 if [ "$FORCE" = 0 ] && [ -n "$have" ] && [ "${FULL:0:${#have}}" = "$have" ]; then echo "in sync at ${have}"; exit 0; fi
 # busy: a job of this worker (a push job process on this Mac, or a container of the worker on the laptop) = never install under it
-if pgrep -f "push_job_fp.sh [^-][^ ]* (first|full|repair) $WID\$" > /dev/null; then echo "BUSY: a job of worker $WID runs"; exit 4; fi
+JP="${TMPDIR:-/tmp}/fp-job-w$WID.pid"; if [ -f "$JP" ] && kill -0 "$(cat "$JP")" 2>/dev/null; then echo "BUSY: a job of worker $WID runs"; exit 4; fi
 [ -z "$(fp "docker ps --format '{{.Names}}' | grep -E -- '-w$WID\$'")" ] || { echo "BUSY: a container of worker $WID runs"; exit 4; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 FILES=$(git ls-tree --name-only "$FULL" | grep -E '\.(py|sh|json)$|^gates$')
