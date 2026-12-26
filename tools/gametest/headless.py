@@ -24,7 +24,7 @@ import argparse, math, concurrent.futures as cf, glob, hashlib, json, os, re, st
 HERE = os.path.dirname(os.path.abspath(__file__))
 for _p in (os.path.join(HERE, "..", ".."), HERE):
     sys.path.insert(0, os.path.abspath(_p))
-import analysis, pakindex, score_digest                                    # the converter's rules, one copy (repo root)
+import analysis, pakindex, score_digest, score_steps                                    # the converter's rules, one copy (repo root)
 
 IMAGE = ""        # no default: the released server image has no SoundWave fix (FR-City / FR-Scrapyard / FR-District-v5 crashed on it as "map faults").  Every run names its test image.
 SERVER = "/server/UnrealTournament/Binaries/Linux/UnrealTournamentServer"
@@ -201,7 +201,8 @@ def judge(lines, typ="FR", secs=None):
             deaths[m.group(1)] = max(deaths.get(m.group(1), 0), int(m.group(2)))
     nd = sum(deaths.values())
     goals = I("goals")
-    r = dict(kills=I("kills"), deaths=nd, pickups=I("pickups"), captures=I("captures"), team_score=I("team_score"),
+    start = score_steps.start_score(lines)              # the 3 that one team shows at the first sample in runs with >= 8 bots is not earned (2026-12-26)
+    r = dict(kills=I("kills"), deaths=nd, pickups=I("pickups"), captures=I("captures"), team_score=max(0, I("team_score") - start), team_score_start=start,
              rounds=len([x for x in kv.get("rounds", "-").split(",") if x != "-"]),
              lost_share=round(I("lost") / goals, 2) if goals else 0.0, game_s=I("last_game_s"), digest=line,
              start="CRASH" if crash else "OK")
