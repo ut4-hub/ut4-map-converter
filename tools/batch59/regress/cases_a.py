@@ -3120,6 +3120,11 @@ def gates_run_last_and_find_the_cook_log():
         assert G.gate_cook(w, m)["status"] == "COULD-NOT-VERIFY", "a killed first try is no cook"
         open(os.path.join(w, m + "_cook_Linux.log"), "w").write("LogCook: Display: Done!\n")
         assert G.gate_cook(w, m)["status"] == "PASS", G.gate_cook(w, m)
+        stock = "LogMaterial: Warning: [AssetLog] /ue/UnrealTournament/Content/RestrictedAssets/Weapons/M_Old.uasset: Failed to compile Material for platform SF_VULKAN_SM5, Default Material will be used in game.\n"
+        open(os.path.join(w, m + "_cook_Linux.log"), "w").write(stock * 12)
+        r = G.gate_cook(w, m); assert r["status"] == "PASS" and r["evidence"]["stock_asset_compile_failures_ignored"] == 12, "the base game's own failed shaders (every cook has them) are no fault of the map: %r" % r
+        open(os.path.join(w, m + "_cook_Linux.log"), "w").write(stock + "LogMaterial: Warning: [AssetLog] /ue/UnrealTournament/Content/RecoveredMaps/MatFix/M_Foo.uasset: Failed to compile Material for platform SF_VULKAN_SM5, Default Material will be used in game.\n")
+        assert G.gate_cook(w, m)["status"] == "FAIL", "a failed shader of the map's own asset still fails"
         open(os.path.join(w, m + "_cook_Linux.log"), "w").write("LogShaderCompilers: x\nFailed to compile Material Foo for platform SM5\n")
         assert G.gate_cook(w, m)["status"] == "FAIL"
         # the driver: stub aggregator beside a copy of gates_final.sh
