@@ -123,8 +123,6 @@ class GraphCmp(unittest.TestCase):
         self.assertAlmostEqual(graphcmp.sign_p(5, 0), 0.0625)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class DaemonRules(unittest.TestCase):
@@ -243,3 +241,7 @@ class DaemonRules(unittest.TestCase):
         res["runs"] = ""
         res["judge_v"] = "0"; self.D.atomic_write(self.d.result_path(ent), json.dumps(res))
         self.assertEqual([t[1] for t in self.d.todo("img")], ["rejudge"])         # only the rules changed: saved logs are judged again
+
+
+if __name__ == "__main__":
+    unittest.main()
