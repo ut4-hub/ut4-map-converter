@@ -621,11 +621,6 @@ def spline_ramps():
             m("  SET %s: %d spline mesh segment(s) added to the plain actor" % (a.get_actor_label(), made))
     return n_ok
 
-try:
-    spline_ramps()
-except Exception as ex:
-    m("BPPROPS-WARN spline_ramps failed: %r" % ex)
-
 # ---- lifts carry players: the platform mesh has a body the pawn stands on ---------------------------------------------------
 def has_simple(sm):
     """does a pawn's sweep find this mesh?  REAL simple collision elements only: complex-as-simple is not trusted (the cooked client
@@ -692,6 +687,10 @@ def lift_platforms():
             T.skip("set-failed", cn, "Mesh", "(platform body)"); m("  platform body failed %s: %s" % (a.get_actor_label(), str(ex)[:100]))
 
 lift_platforms()
+try:
+    spline_ramps()
+except Exception as ex:
+    m("BPPROPS-WARN spline_ramps failed: %r" % ex)
 
 m("BPPROPS-SUMMARY source_bp_actors=%d changed=%d %s dry=%s" % (n_actors, changed[0], dict(T.done), DRY))
 for line in T.lines():

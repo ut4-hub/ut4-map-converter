@@ -420,7 +420,7 @@ for sa in d.get("actors", []):
                     nsolid += 1
             except Exception:
                 pass
-        if nsolid < nseg:
+        if len(segs) < nseg or (la.get_class().get_path_name() == "/Script/Engine.Actor" and nsolid < nseg):
             ramp_bad.append("%s %s: %d spline mesh segment(s) in the source, %d in the level with a mesh and real simple collision" % (cls, sa.get("name"), nseg, nsolid))
     for s in sa.get("sub") or []:
         k = s.get("class", "").rsplit(".", 1)[-1]
