@@ -1,0 +1,134 @@
+"""test_headless.py: headless.judge / analysis on saved server logs (testdata/*.log.gz, trimmed to the getall samples and the
+crash lines of real matches, 2026-12-25).  `python3 -m unittest test_headless -v` in tools/gametest."""
+import gzip, os, sys, time, unittest
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import analysis, headless
+
+D = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata")
+
+
+def log(name):
+    return list(gzip.open(os.path.join(D, name + ".log.gz"), "rt"))
+
+
+class Judge(unittest.TestCase):
+    def test_stock_fort_passes(self):                       # stock FR-Fort, 6 bots, 600 s: 3 captures
+        r = headless.judge(log("fort_pass"), "FR")
+        self.assertEqual(r["verdict"], "PASS"); self.assertEqual((r["captures"], r["kills"], r["deaths"]), (3, 20, 21))
+        self.assertLess(r["env_share"], 0.2)
+
+    def test_soundwave_crash_names_the_asset(self):         # FR-Loh-IV: client-cooked SoundWave read by the server
+        r = headless.judge(log("loh4_soundwave_crash"), "FR")
+        self.assertEqual(r["verdict"], "CRASH")
+        self.assertIn("Array.h:1311", r["reason"]); self.assertIn("A_Wind_Open02.uasset", r["reason"])
+
+    def test_serial_size_crash(self):                       # FR-Diofra: same fault, second symptom
+        r = headless.judge(log("diofra_serialsize_crash"), "FR")
+        self.assertEqual(r["verdict"], "CRASH"); self.assertIn("Serial size mismatch", r["reason"])
+        self.assertIn("A_Elevator_Stone01_CloseStart", r["reason"])
+
+    def test_end_of_match_crash_is_not_a_map_fault(self):   # NumRounds 2: the engine's navmesh save asserts after the match
+        r = headless.judge(log("match_end_crash"), "FR")
+        self.assertNotEqual(r["verdict"], "CRASH"); self.assertTrue(r["end_crash"]); self.assertEqual(r["verdict"], "NO-CAPTURE")
+
+    def test_locked_door(self):                             # FR-Theatre: 3 attackers stand at a team door for 252 s
+        r = headless.judge(log("theatre_door"), "FR")
+        self.assertEqual(r["verdict"], "DOOR"); self.assertIn("BP_TeamDoor", r["reason"])
+
+    def test_falls(self):                                   # FR-Megapheus-v01: 25 deaths, 0 kills
+        r = headless.judge(log("megapheus_falls"), "FR")
+        self.assertEqual(r["verdict"], "FALLS"); self.assertEqual((r["env_deaths"], r["deaths"]), (25, 25))
+
+    def test_stuck_bots_next_to_a_door(self):               # FR-Morbias: attackers stand still at their team door, flag never held
+        r = headless.judge(log("morbias_lost"), "FR")
+        self.assertEqual(r["verdict"], "STUCK"); self.assertIn("nearest door", r["reason"]); self.assertGreater(r["lost_share"], 0.15)
+
+    def test_same_rules_as_score_digest(self):              # one rule set for client and server logs
+        import score_digest
+        ok, line = score_digest.digest(iter(log("fort_pass")))
+        self.assertTrue(ok); self.assertIn("captures=3", line)
+
+
+class Analysis(unittest.TestCase):
+    def test_door_positions_and_killz(self):
+        p = analysis.parse(log("theatre_door"))
+        self.assertEqual(len(p["doors"]), 5); self.assertAlmostEqual(p["killz"], -508.1, 1)
+
+    def test_stuck_ignores_holding_defenders(self):
+        st = analysis.stuck(analysis.parse(log("theatre_door")))
+        self.assertTrue(any(x["holding"] for x in st)); self.assertEqual(sum(1 for x in st if not x["holding"]), 3)
+
+
+class Plumbing(unittest.TestCase):
+    def test_command_line_fits(self):
+        for secs in (300, 600, 900):
+            self.assertLess(sum(len(a) + 1 for a in headless.server_args("/Game/X", "FlagRun", secs)), headless.MAX_CMDLINE)
+
+    def test_runs_differ(self):                             # the same settings give the same match (measured), so runs must differ
+        v = [tuple(sorted(headless.variant(i).items())) for i in range(4)]
+        self.assertEqual(len(set(v)), 4)
+
+    def test_game_of(self):
+        self.assertEqual([headless.game_of(x) for x in ("FR-Fort", "CTF-Face", "DM-Deadfall", "Dm-Mantle")], ["FlagRun", "CTF", "DM", "DM"])
+
+
+class GraphCmp(unittest.TestCase):
+    def test_sign_test(self):
+        import graphcmp
+        self.assertAlmostEqual(graphcmp.sign_p(8, 1), 0.0390625); self.assertEqual(graphcmp.sign_p(0, 0), 1.0)
+        self.assertAlmostEqual(graphcmp.sign_p(5, 0), 0.0625)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class DaemonRules(unittest.TestCase):
+    def setUp(self):
+        import tempfile, headless_daemon
+        self.D = headless_daemon; self.tmp = tempfile.mkdtemp()
+        a = type("A", (), dict(home=self.tmp, image="x", jobs=1, secs=600, cpus=1, mem="3g", fps=30, wall=900, min_mem_gb=6,
+                               floor_gb=20, keep_margin_gb=8, poll=1, once=True))()
+        self.d = headless_daemon.Daemon(a)
+
+    def queue(self, *es):
+        with open(self.d.p("queue", "queue.jsonl"), "w") as f:
+            for e in es: f.write(__import__("json").dumps(e) + "\n")
+
+    def test_classes(self):
+        c = self.D.classify
+        self.assertEqual(c(dict(verdict="PASS")), ("pass", "phase3")); self.assertEqual(c(dict(verdict="DOOR")), ("door", "phase3"))
+        self.assertEqual(c(dict(verdict="CRASH", reason="Array.h:1311 | reading RestrictedAssets/Audio/Ambient/X.uasset")), ("crash-soundwave", "trouble"))
+        self.assertEqual(c(dict(verdict="CRASH", reason="SIGSEGV")), ("crash-other", "trouble"))
+        self.assertEqual(c(dict(verdict="FAIL", reason="bots have no route (path-driven goals 0 of 144)")), ("no-route", "trouble"))
+        self.assertEqual(c(dict(verdict="FAIL", reason="flag never held, no kills")), ("never-held", "trouble"))
+        self.assertEqual(c(dict(verdict="FAIL", reason="flag never held, no kills", doors_n=3, nav_team=0)), ("nav-links", "trouble"))
+        self.assertEqual(c(dict(verdict="INFRA")), ("error", "trouble"))
+
+    def test_newest_pak_of_a_map_wins_and_published_do_not_supersede(self):
+        e = lambda m, s, ts, **k: dict(map=m, sha256=s * 64, pak="/x", ts=ts, **k)
+        self.queue(e("FR-A", "a", "1"), e("FR-A", "b", "2"), e("FR-A", "c", "0", all=True))
+        todo = self.d.todo("img")
+        self.assertEqual(sorted(t[2]["sha256"][0] for t in todo), ["b", "c"])      # a was superseded, c is a published one
+
+    def test_claim_is_exclusive_and_stale_claims_expire(self):
+        ent = dict(map="FR-A", sha256="a" * 64, pak="/x")
+        self.assertTrue(self.d.try_claim(ent, "host-a")); self.assertFalse(self.d.try_claim(ent, "host-b"))
+        old = time.time() - 4000; os.utime(self.d.claim_path(ent), (old, old))
+        self.assertTrue(self.d.try_claim(ent, "host-b")); self.d.release(ent); self.assertTrue(self.d.try_claim(ent, "host-a"))
+
+    def test_done_key_is_skipped_and_rules_change_rejudges(self):
+        import json, headless
+        ent = dict(map="FR-A", sha256="a" * 64, pak="/x", ts="1")
+        self.queue(ent)
+        res = dict(map="FR-A", sha256="a" * 64, sample_v=headless.SAMPLE_VERSION, judge_v=headless.JUDGE_VERSION, image_id="img",
+                   verdict="PASS", reason="", route="phase3", **{"class": "pass"}, time="t")
+        self.D.atomic_write(self.d.result_path(ent), json.dumps(res))
+        self.assertEqual(self.d.todo("img"), [])                                  # same key: nothing to do, routing line written
+        self.assertTrue(os.path.exists(self.d.p("routing", "phase3.tsv")))
+        self.assertEqual(self.d.todo("other-image"), [])                          # new server image: a clean result stays
+        res["runs"] = "CRASH(6b),PASS(8b)"; self.D.atomic_write(self.d.result_path(ent), json.dumps(res))
+        self.assertEqual([t[1] for t in self.d.todo("other-image")], ["run"])     # ... a result with a crash in any run runs again
+        res["runs"] = ""
+        res["judge_v"] = "0"; self.D.atomic_write(self.d.result_path(ent), json.dumps(res))
+        self.assertEqual([t[1] for t in self.d.todo("img")], ["rejudge"])         # only the rules changed: saved logs are judged again
