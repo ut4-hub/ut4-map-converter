@@ -21,6 +21,15 @@
 # No keys are created or copied: it uses the ssh access that exists.  Base dir = $MAPPORT_DATA, else the cwd when it holds mapport_host.env, else host-a's.
 _HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
 hostenv_need SSH_TEST PUSH_BD_DEFAULT
+if [ "${1:-}" = --check ]; then          # dry check of the build host's tools, no job (lane.sh runs it before the first claim): batch59_push_job.sh --check <worker id>
+  _B="${PUSH_BD:-$PUSH_BD_DEFAULT}"; _H="${PUSH_BH:-$SSH_TEST}"
+  _C='cd '"$_B"' || exit 11; for f in work-mapport/rebake.sh work-mapport/nav_editor_build.py work-mapport/job_scripts.sh ut4-map-converter/build_from_mapsrc.sh ut4-map-converter/stage_handoff.sh mapport_host.env mapport_mounts.sh; do [ -e $f ] || { echo MISSING $f; exit 12; }; done
+    grep -q "2 \* specs().get" work-mapport/nav_editor_build.py || { echo OLD nav_editor_build.py; exit 13; }; grep -q ShaderWorkingDir work-mapport/mapport_env.sh || { echo OLD mapport_env.sh; exit 13; }
+    docker image inspect ut4-mapport-editor:mesa24 >/dev/null 2>&1 || { echo NOIMAGE; exit 14; }
+    . ./mapport_host.env && ./mapport_mounts.sh >/dev/null 2>&1 || { echo MOUNTS-NOT-READY; exit 15; }
+    bash -n work-mapport/rebake.sh && echo "w'"${2:-?}"' tools ok"'
+  ssh -o BatchMode=yes -o ConnectTimeout=15 -n "$_H" "bash -c $(printf %q "$_C")" 2>/dev/null; exit $?
+fi
 M="${1:?map}"; TYPE="${2:?first|full|repair}"; WID="${3:?worker id}"
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"; [ -f "$HERE/mapport_env.sh" ] || HERE="$(cd "$HERE/../.." && pwd)"
 D=${MAPPORT_DATA:-$PWD}; [ -f "$D/mapport_host.env" ] || D=/mnt/nvme/ut4/mapport
