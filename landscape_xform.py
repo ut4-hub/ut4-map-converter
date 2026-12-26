@@ -164,6 +164,7 @@ def height_at(xf, comp, heights, wx, wy):
     return res
 
 
+BIG_TERRAIN_QUADS = 1000000   # above this the terrain meshes share their vertex instances (below: flat per-quad instances as always)
 MAX_BLOCK_QUADS = 400000      # quads per landscape mesh: 4 triangles, 12 vertex instances each in the editor's mesh description
 
 
