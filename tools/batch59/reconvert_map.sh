@@ -21,6 +21,7 @@
 # REPAIR_SKYMAT=1 (off by default): only the skymat step (repair_sky_material.py: the material override the source sets on a sky mesh, where the saved level
 # lost it and the material is in the tree: FR-Emberstorm SM_Skydome_5 / M_SkyMaster_Inst); no cube import.  REPAIR_SKYCUBE=1 includes it.
 # REPAIR_SKYCUBE=1 (off by default): import the map's cube textures + rebuild the cube sky materials (see below).
+# REPAIR_ONLY=materials (with RECONVERT_MODE=repair): stand-in material instances are rebuilt from the author's JSON (repair_standin_materials.py), then closure, cook, pak; level and lighting stay.
 # REPAIR_ONLY=slots (with RECONVERT_MODE=repair): only the landscape meshes get their material slots (import_landscape.py MAPPORT_LAND_SLOTS_ONLY=1), then closure, cook, pak; level, lights and nav stay.
 # REPAIR_ONLY=doors (with RECONVERT_MODE=repair): trigger doors with proof stand open, Blueprint StaticMeshActors get their mesh (open_trigger_doors.py, fix_bp_static_meshes.py), then closure, cook, pak; lighting stays.
 # REPAIR_ONLY=ppv (with RECONVERT_MODE=repair): the PostProcessVolumes are restored from the source (restore_ppv.py), then closure, cook, pak; no bake (post-process is not lighting).
@@ -135,6 +136,22 @@ repair() {          # RECONVERT_MODE=repair, see the head
     { echo "=== landscape slot repair only"; echo "  LIGHTING KEPT OK"; echo "  $h1"; grep -a "^LAND-SLOTS" "$w/${M}_slots.txt" | tail -1; grep -a "^SLOT-CHECK" "$w/${M}_floorcheck.txt" | tail -1
       [ ! -s "$BK/${M}_rebake.status" ] || grep -aE "^ *[A-Z0-9-]+-CHECK |^ *(PREP|BAKE|LIGHT|ACTOR|T3D-IMPORT|OVERRIDE)[A-Z-]* FAIL" "$BK/${M}_rebake.status" | grep -v "stale built data\|SLOT-" | while IFS= read -r l; do
         k=$(printf '%s' "$l" | grep -aoE "[A-Z0-9-]+-CHECK" | head -1); [ -n "$k" ] && grep -aq "$k" "$ST" && continue; printf '%s\n' "$l"; done; } > "$w/${M}_slotcarry.txt"; cat "$w/${M}_slotcarry.txt" >> "$ST"
+    return 0
+  fi
+  # REPAIR_ONLY=materials: map-local material instances that carry the author's name but not his content (stand-ins: default parent, or the right parent without the
+  # parameters) are rebuilt from <mapsrc>/materials/*.json (repair_standin_materials.py; each file gets its own inode first, never written in place), then closure, cook, pak.
+  # The level and the lighting are not touched: the built data stays valid (surface colour of a bake is NOT redone; see MATERIAL-STANDIN-CHECK for what remains).
+  if [ "${REPAIR_ONLY:-}" = materials ]; then
+    msrc="$MAPPORT_DATA/mapsrc-out/$M/mapsrc"; [ -d "$msrc/materials" ] || { echo "REPAIR FAILED: no mapsrc materials for $M on this host"; return 29; }
+    : > "$w/${M}_matfix.txt"
+    MAPPORT_MAPSRC="$msrc" MAPPORT_STATUS="$w/${M}_matfix.txt" bash "$SC/run_editor.sh" "$SC/repair_standin_materials.py" "$w/${M}_matfix.log" > /dev/null
+    grep -a "^MATSTANDIN-FIX" "$w/${M}_matfix.txt" | tail -12
+    grep -aq "^MATSTANDIN-FIX-CHECK OK" "$w/${M}_matfix.txt" || { echo "REPAIR FAILED: the material leg"; return 29; }
+    python3 "$SC/matstandin.py" check "$msrc" "$MAPPORT_CONTENT" "$w/${M}_bsptex.txt" | tail -3 | tee -a "$ST"
+    MAPPORT_ALLOW_NOBAKE=1 MAPPORT_REBAKE_STEPS=closure,cook,pak bash "$SC/rebake.sh" "$M" Linux || return 23
+    h1=$(python3 "$SC/builtdata_same.py" "$BK/${M}_BuiltData.uasset" "$bd") || { echo "REPAIR FAILED: the built lighting changed: $h1"; return 24; }
+    cmp -s "$BK/$M.umap" "$u" || { echo "REPAIR FAILED: the level changed (only materials may)"; return 24; }
+    { echo "=== material stand-in repair only"; echo "  LIGHTING KEPT OK"; echo "  $h1"; grep -a "^MATSTANDIN-FIX-CHECK" "$w/${M}_matfix.txt" | tail -1; } >> "$ST"
     return 0
   fi
   # REPAIR_ONLY=doors: doors a trigger moved in the source stand open where the source's bytecode proves anybody can pass (open_trigger_doors.py), and Blueprint
