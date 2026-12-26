@@ -54,6 +54,7 @@ w "is ut4-mapport-w9 running && [ ! -f $T/base/PAUSED_BUILDS ]" && ok "restart: 
 echo paused > "$T/fake/ut4-mapport-w9.state"; echo "1 ut4-mapport-w9" > "$T/base/state/paused.list"; stopg
 w "is ut4-mapport-w9 running" && ok "guard end: unpaused" || bad "guard end: w9=$(state ut4-mapport-w9)"
 # --- 4 a paused stretch is not silence
+if ! stat -c %Y "$T" >/dev/null 2>&1; then echo "SKIP silence test: the guard needs GNU stat (this machine has none); run it on a build host"; exit $fail; fi
 rm -f "$T/fake/"*.state "$T/base/GUARD_TRIPPED" "$T/base/state/guard.samples"; : > "$T/fake/order"; mk ut4-mapport-w9; echo "5%" > "$T/fake/cpu"
 echo "$T/bake.log" > "$T/base/state/watch.log"; : > "$T/bake.log"
 export RL_GUARD_LOG_SILENT_S=3; setT 94 0.1; start
