@@ -84,6 +84,10 @@ if [ -n "$LV" ]; then
     echo "FATAL: the level in this tree (${LV:0:12}) is not the level the Linux pak of $MAP was cooked from (${PS:0:12}): stage it on the host that built the pak (HANDOFF_ANY_LEVEL=1 = looked at)"; rm -f "$H/STAGED"; rm -rf "$H"; exit 4
   fi
 else echo "WARN: no level checksum (umap or BuiltData missing)"; fi
+# empty placeholders of stock files that the container binds over this tree (handoff_fill_empty.sh); found the same way as level_sha.sh
+_fe=""; for _p in "$_sd" "$_sd/../work" "$_sd/../work-mapport" "${MAPPORT_SCRIPTS:-/nonexistent}"; do [ -f "$_p/handoff_fill_empty.sh" ] && { _fe="$_p/handoff_fill_empty.sh"; break; }; done
+[ -n "$_fe" ] || { echo "HANDOFF FAILED: handoff_fill_empty.sh is not beside stage_handoff.sh nor in the work dir"; exit 9; }
+bash "$_fe" "$H" "${MAPPORT_STOCK_CONTENT:-$(dirname "$MAPPORT_RECOVERED")/stock-content}" || { echo "FATAL: empty package of $MAP in the hand-off"; rm -f "$H/STAGED"; exit 6; }
 ( cd "$H" && find Content closure.txt -type f | sort | xargs sha256sum > SHA256SUMS )
 date -u +%FT%TZ > "$H/STAGED"
 # checks of the new folder before the swap: STAGED, the level umap, the level checksum (when there is one), the checksum list matches the files
