@@ -270,6 +270,8 @@ def main():
             eas.destroy_actor(p)
 
     choice = {}
+    objective_icons, objective_working = {}, {}
+
     def choose(a):
         cp = a["class"]
         if cp in choice:
@@ -306,6 +308,18 @@ def main():
                 m("parent %s of %s not spawnable: %s" % (end, cp, err))
         if res is None:
             res = ("actor", "/Script/Engine.Actor", set(), None)
+        if res[0] in ("native", "ancestor") and bt.is_objective_native(end) and cp != end:
+            # a map-local child of a Blitz / CTF objective is never built as that class blindly: a working objective would be a live extra delivery point / flag spawner
+            # in the level (the objective step counts the source's), an icon (capsule switched off) is a plain actor with its meshes
+            dump = cd.get(cp)
+            why = bt.objective_icon_why(dump) if dump is not None else ""
+            if why:
+                res = ("actor", "/Script/Engine.Actor", set(), None)
+                objective_icons[cp] = why
+                m("BP-OBJECTIVE-ICON %s: child of %s, %s: built as a plain actor, not an objective" % (bt.leaf(cp), bt.leaf(end), why))
+            else:
+                objective_working[cp] = end
+                m("BP-OBJECTIVE-CHILD %s: child of %s with a working capsule: built as the native class, it is an objective of the original and the objective step must count it" % (bt.leaf(cp), bt.leaf(end)))
         choice[cp] = res
         return res
 
@@ -535,6 +549,8 @@ def main():
     for c, v in sorted(ign.items()):
         m("BP-ACTOR ignored %s x%d (%s: %s)" % (bt.leaf(c), v[2], v[0], v[1][:120]))
     rec["movers"] = mover_rec
+    rec["objective_icons"] = objective_icons
+    rec["objective_children"] = objective_working
     json.dump(rec, open(REC, "w"), indent=1)
     m("BP-ACTORS %s classes=%d actors=%d built=%d missing=%d classes_short=%d record=%s" % (
         "FAIL" if (rec["missing"] or short) else "OK", len(per), len(plan), len(rec["built"]), len(rec["missing"]), short, REC))

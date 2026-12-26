@@ -91,6 +91,31 @@ class ClassDump(object):
         self.timelines = bool((self.cls.get("Properties") or {}).get("Timelines"))
         self.cdo_props = dict((self.cdo or {}).get("Properties") or {})
 
+
+OBJECTIVE_NATIVE = re.compile(r"/Script/[A-Za-z]+\.UT(?:Blitz)?(?:CTF)?(?:DeliveryPoint|FlagSpawner|FlagBase|Flag[A-Za-z]*Base|Base)$|/Script/[A-Za-z]+\.UT\w*(?:DeliveryPoint|FlagSpawner|FlagBase)$")
+
+
+def is_objective_native(path):
+    """native class of a Blitz / CTF objective (delivery point, flag spawner, flag base): a map-local child of it is never built as that class blindly"""
+    return bool(path) and bool(OBJECTIVE_NATIVE.match(path))
+
+
+def objective_icon_why(cd):
+    """'' when the Blueprint child keeps the objective working, else why it is only an icon: its capsule is switched to no collision AND overlap events are off
+    (a delivery point or flag base is touched through that capsule, so it can never register a touch)"""
+    caps = [p for n, p in (cd.native or {}).items() if "Capsule" in n] + [p for n, p in cd.scs.items() if False]
+    for pr in caps:
+        prof = ((pr.get("BodyInstance") or {}).get("CollisionProfileName") or "")
+        if prof == "NoCollision" and pr.get("bGenerateOverlapEvents") is False:
+            return "capsule collision NoCollision and overlap events off"
+    for n, v in cd.scs.items():
+        pr = v[0]
+        if "Capsule" in (v[2] or ""):
+            if ((pr.get("BodyInstance") or {}).get("CollisionProfileName") or "") == "NoCollision" and pr.get("bGenerateOverlapEvents") is False:
+                return "capsule collision NoCollision and overlap events off"
+    return ""
+
+
 class ClassDumps(object):
     def __init__(self, dirs):
         self.by_path, self.by_name = {}, {}
