@@ -98,6 +98,9 @@ while :; do
   else
     ( cd "$BASE" || exit 2
       export FINISH_ID="$WID" MAPPORT_REBAKE_NAV=1
+      # grouped editor starts (multi_legs.sh): on while <base>/work-mapport/batch59/MULTI_LEGS exists (its text = the groups, normally 1).  Read before every job;
+      # switch back = remove the file.  A job's own setting wins.
+      ML=$(head -n 1 work-mapport/batch59/MULTI_LEGS 2>/dev/null); [ -n "$ML" ] && export MAPPORT_MULTI_LEGS="$ML"
       [ "$KIND" = rootless ] && export HANDOFF_DIR="${HANDOFF_DIR:-$BASE/handoff}"      # the other hosts use the shared hand-off folder (reconvert_map.sh default)
       [ -n "$(extra MIN_AVAIL_MB)" ] && export MAPPORT_MIN_AVAIL_MB="$(extra MIN_AVAIL_MB)"; [ -n "$(extra BAKE_MIN_AVAIL_MB)" ] && export MAPPORT_BAKE_MIN_AVAIL_MB="$(extra BAKE_MIN_AVAIL_MB)"
       export FINISH_STEP_MEM="$STEP_MEM" FINISH_BAKE_MEM="$BAKE_MEM" MAPPORT_BAKE_LOCK="$BAKE_LOCK"      # a job's own FINISH_MEM (below) overrides both

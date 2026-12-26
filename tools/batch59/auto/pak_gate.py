@@ -46,9 +46,14 @@ def gate(S, m, pak):
         return "", "", []
     notes = []
     fl, acc = floor(S, m)
-    mo = re.search(r"FLOOR-CHECK FAIL.*?\[[^\]]*\bstart:(\d+)", fl)
-    if mo and not acc:
-        return "start-no-floor", "%s player start(s) without floor: %s" % (mo.group(1), fl[:300]), notes
+    mo = re.search(r"FLOOR-CHECK FAIL fall=(\d+).*?\[[^\]]*\bstart:(\d+)", fl)
+    # DEEP = there is floor, only far below (FR-Spacecadet_01: the unused default PlayerStart at the origin, 1604 uu up): the check's own line holds the release, not the test
+    named = re.findall(r"START:([^ (]+)\([^)]*\)(\w*)", fl)
+    lost = bool(mo) and int(mo.group(1)) > 0 and (not named or any(not d.startswith(("deep", "high")) for _, d in named))
+    if mo and not lost:
+        notes.append(fl[:160])
+    if lost and not acc:
+        return "start-no-floor", "%s player start(s) without floor: %s" % (mo.group(2), fl[:300]), notes
     if " NA" in fl:
         notes.append(fl[:120])
     n = nav(m, pak)

@@ -76,6 +76,8 @@ def gate_before_the_bot_test():
         assert "start-no-floor" in go("FR-F", "whole", "p4")[1]
         put(os.path.join(os.path.dirname(S), "claims", "FR-F", "acceptfloor"), "author"); assert "test queued" in go("FR-F", "whole", "p5")[1]
         assert [t["map"] for t in A.table(os.path.join(S, "test.queue"), A.TEST_COLS)] == ["FR-OK", "FR-F"]
+        put(os.path.join(W, "FR-D_rebake.status"), "  FLOOR-CHECK FAIL fall=0 deep=1 high=0 of 4114 [start:1]: START:PlayerStart(0,0,112)deep1604 (start=25)\n")
+        assert bq.gate_late(S, "FR-D", "/x/recovered/FR-D/paks/p") == ""                                                              # far below is not lost ground
         p = mkpak(d, "FR-L", "p6"); put(os.path.join(d, "recovered", "FR-L", "FR-L.umap"), "half"); bq.set_home(S, "FR-L", "node2")      # a pak that did not come through done
         assert bq.gate_late(S, "FR-L", p) == "nav-links" and [r["env"] for r in rows(S) if r["map"] == "FR-L"] == ["REPAIR_ONLY=nav"]
         assert bq.gate_late(S, "FR-OK", p.replace("FR-L", "FR-OK")) == ""
