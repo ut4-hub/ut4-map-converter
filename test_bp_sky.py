@@ -68,13 +68,20 @@ def level(actors):
 cd3 = bt.ClassDumps([])
 srcs = bt.sky_sources(level([
     ("StaticMeshActor_1", "/Script/Engine.StaticMeshActor", "/Game/Maps/Foo/SkyDome01", 50.0),
-    ("StaticMeshActor_2", "/Script/Engine.StaticMeshActor", "/Game/Maps/Foo/Backdrop", 400000.0),
+    ("StaticMeshActor_2", "/Script/Engine.StaticMeshActor", "/Game/Maps/Foo/SM_Dome", 400000.0),
+    ("StaticMeshActor_5", "/Script/Engine.StaticMeshActor", "/Game/Maps/Foo/FogSheet", 400000.0),
+    ("StaticMeshActor_6", "/Script/Engine.StaticMeshActor", "/Game/Maps/Foo/SM_shock_nebula_impact", 1.0),
+    ("BP_SpaceShip_1", "/Game/Maps/Foo/BP_SpaceShip.BP_SpaceShip_C", "/Game/Maps/Foo/ShipHull", 1.0),
     ("StaticMeshActor_3", "/Script/Engine.StaticMeshActor", "/Game/Environments/Space/Meshes/SM_Crate", 1.0),
     ("StartPoint_1", "/Script/Engine.StaticMeshActor", "/Game/Maps/Foo/StartPad", 1.0),
     ("StaticMeshActor_4", "/Script/Engine.StaticMeshActor", "/Game/Maps/Foo/Husky_Wall", 2.0),
     ("PainVolume_1", "/Script/Engine.PainCausingVolume", "/Game/Maps/Foo/SkyBlocker", 1.0)]), cd3)
 nm = sorted(x["actor"] for x in srcs)
-ok(nm == ["StaticMeshActor_1", "StaticMeshActor_2"], "non-Blueprint: a sky mesh name and a huge mesh count; a space folder, StartPad, Husky do not (got %s)" % nm)
+ok(nm == ["StaticMeshActor_1", "StaticMeshActor_2"], "non-Blueprint: a sky mesh name and a huge mesh count; a huge fog sheet, an impact effect, a space ship, a space folder, StartPad, Husky do not (got %s)" % nm)
 ok(bt.sky_count(srcs[0], [("SkyDome01", True)], False)[2] and not bt.sky_count(srcs[0], [("Other", True)], False)[2], "non-Blueprint guard: the mesh must be there")
+# the material the source sets on the sky mesh is part of the record (FR-8-Ball: the override was lost and the mesh showed its own checker material)
+ov = level([("StaticMeshActor_9", "/Script/Engine.StaticMeshActor", "/Game/Maps/Foo/SkyDome01", 50.0)])
+ov[-1]["Properties"]["OverrideMaterials"] = [{"ObjectName": "MaterialInstanceConstant'Sky_Mat'", "ObjectPath": "/Game/maps/Foo/Sky_Mat.Sky_Mat"}]
+ok(bt.sky_sources(ov, cd3)[0]["mats"] == ["/Game/maps/Foo/Sky_Mat"], "non-Blueprint: the override material of the sky mesh is in the record (got %s)" % bt.sky_sources(ov, cd3)[0].get("mats"))
 shutil.rmtree(tmp, ignore_errors=True)
 print("%d failed" % len(fails)); sys.exit(1 if fails else 0)

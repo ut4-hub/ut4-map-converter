@@ -254,7 +254,11 @@ LIGHT_FORCE = ("CastShadows=False", "Mobility=EComponentMobility::Movable", "Int
 # a RotatingMovementComponent).  Its components are render-only decor of enormous size: they are added Movable (no lightmap, no
 # Lightmass scene bounds stretched to 650000 uu, nothing for the bake to fail on) and its RotatingMovementComponent is added
 # with the author's rotation (the one movement component this leg adds; the others are driven by the lost graph).
-SKY_WORDS = {"sky", "skybox", "skydome", "skysphere", "nebula", "starfield", "starsphere", "star", "stars", "space", "galaxy", "cosmos"}
+SKY_STRONG = {"sky", "skybox", "skydome", "skysphere", "nebula", "starfield", "starsphere", "galaxy", "cosmos"}
+SKY_WEAK = {"star", "stars", "space"}                  # 'Star1' / 'SpaceShip': a sky only together with a backdrop-sized mesh
+SKY_SHAPE = {"sphere", "dome", "hemisphere", "semisphere", "cube", "cubemap"}   # a backdrop-sized mesh of one of these shapes is a sky dome
+SKY_NOTSKY = {"impact", "shock", "ship", "spaceship", "marine", "suit", "port", "station", "pickup", "scraper", "scrapers", "line", "lines", "light", "lights", "diver", "diving", "zone", "info"}
+SKY_WORDS = SKY_STRONG | SKY_WEAK
 SKY_BIG = 20000.0                       # a mesh component this large (scale, uu) is a sky or a backdrop, not a prop
 SKY_MOVE_ADD = ("RotatingMovementComponent",)
 SKY_MOVE_KEYS = ("RotationRate", "PivotTranslation", "bRotationInLocalSpace")
@@ -270,8 +274,19 @@ def sky_tokens(name):
     n = re.sub(r"([A-Za-z])(\d)", r"\1_\2", n)
     return [t for t in re.split(r"[^A-Za-z0-9]+", n.lower()) if t]
 
+def sky_judge(names, big=False):
+    """The one rule for 'this actor is part of a sky' (restore_bp_actors guard, the sweep, the stock-map run): a strong sky word in any of the
+    names (actor, class, component, mesh, material), or a weak word (star, space) / a sphere-dome shape word with a backdrop-sized mesh
+    (`big`); never when a word says it is an effect or an object (impact, ship, pickup ...).  Sheets and planes that are merely big are not a sky."""
+    toks = [t for n in names for t in sky_tokens(n)]
+    if any(t in SKY_NOTSKY for t in toks):
+        return False
+    if any(t in SKY_STRONG for t in toks):
+        return True
+    return bool(big and any(t in SKY_WEAK or t in SKY_SHAPE for t in toks))
+
 def sky_named(*names):
-    return any(t in SKY_WORDS for n in names for t in sky_tokens(n))
+    return sky_judge(names)
 
 def _mat_leaves(p):
     return [(asset_of(m) or "") for m in (p.get("OverrideMaterials") or []) if isinstance(m, dict) and asset_of(m)]
@@ -287,7 +302,7 @@ def is_sky_plan(a):
         names += _mat_leaves(c.get("props") or {})
         if "MeshComponent" in c["class"] and max(abs(x) for x in (c["world"]["scale"] or (1, 1, 1))) >= SKY_BIG:
             big = True
-    return sky_named(*names) or big
+    return sky_judge(names, big)
 
 def sky_count(sk, comps, has_mover):
     """(n, m, ok) of a sky source `sk` (sky_sources) against what the level has: comps = [(mesh asset name, movable)] of the live
@@ -307,6 +322,34 @@ def sky_count(sk, comps, has_mover):
         return 1, 1, True
     return n, m, n >= m
 
+def sky_material_packages(exports, cd):
+    """package paths of every material a sky actor's mesh components name (override materials of its components), Blueprint or not"""
+    names = set(x["actor"] for x in sky_sources(exports, cd))
+    lvl = next((i for i, e in enumerate(exports) if e.get("Type") == "Level" and e.get("Name") == "PersistentLevel"), None)
+    out = set()
+    for ai, e in enumerate(exports):
+        if e.get("OuterIdx") != lvl or e.get("Name") not in names:
+            continue
+        for ci, c in enumerate(exports):
+            if c.get("OuterIdx") == ai:
+                for mref in ((c.get("Properties") or {}).get("OverrideMaterials") or []):
+                    pth = asset_of(mref)
+                    if pth: out.add(pth.split(".")[0])
+    for a in plan_actors(exports, cd, lambda cp: cd.get(cp) is not None):
+        if a["name"] in names:
+            for c in a["comps"]:
+                for mref in (c.get("props") or {}).get("OverrideMaterials") or []:
+                    pth = asset_of(mref)
+                    if pth: out.add(pth.split(".")[0])
+    return out
+
+def _mat_pkgs(refs):
+    out = []
+    for mref in refs or []:
+        pth = asset_of(mref)
+        if pth: out.append(pth.split(".")[0])
+    return out
+
 def sky_sources(exports, cd):
     """Every actor of the SOURCE level that is part of its sky, Blueprint or not.  [{actor, class, bp, meshes: [mesh leaf per component]}].
     A Blueprint actor is judged by is_sky_plan (components from the class dump), any other actor by its name, its class name,
@@ -316,7 +359,8 @@ def sky_sources(exports, cd):
         if is_sky_plan(a):
             out.append({"actor": a["name"], "class": a["class"], "bp": True,
                         "meshes": sorted(c["mesh"].rsplit("/", 1)[-1].split(".")[0] for c in a["comps"] if c.get("mesh") and c["method"] != "UserConstructionScript"),
-                        "movers": sum(1 for c in a["comps"] if leaf(c["class"]) in SKY_MOVE_ADD)})
+                        "movers": sum(1 for c in a["comps"] if leaf(c["class"]) in SKY_MOVE_ADD),
+                        "mats": sorted(set(p for c in a["comps"] for p in _mat_pkgs((c.get("props") or {}).get("OverrideMaterials"))))})
             done.add(a["name"])
     lvl = next((i for i, e in enumerate(exports) if e.get("Type") == "Level" and e.get("Name") == "PersistentLevel"), None)
     kids = {}
@@ -327,7 +371,7 @@ def sky_sources(exports, cd):
         cp = e.get("ClassPath") or ""
         if not cp or e.get("Name") in done or not isinstance(e.get("Properties"), dict) or "Volume" in leaf(cp) or leaf(cp) in SKY_NOT:
             continue
-        ms, big = [], False
+        ms, big, mats = [], False, set()
         for ci in kids.get(ai, []):
             c = exports[ci]
             if not (c.get("ClassPath") or c.get("Type") or "").endswith("StaticMeshComponent"):
@@ -335,11 +379,12 @@ def sky_sources(exports, cd):
             pr = c.get("Properties") or {}
             mp = asset_of(pr.get("StaticMesh"))
             if mp: ms.append(mp.rsplit("/", 1)[-1].split(".")[0])
+            mats.update(_mat_pkgs(pr.get("OverrideMaterials")))
             sc = pr.get("RelativeScale3D") or {}
             if isinstance(sc, dict) and max([abs(float(sc.get(k, 1) or 1)) for k in ("X", "Y", "Z")] or [1]) >= SKY_BIG:
                 big = True
-        if sky_named(e.get("Name"), cp, *ms) or (big and ms):
-            out.append({"actor": e["Name"], "class": cp, "bp": False, "meshes": sorted(ms), "movers": 0})
+        if sky_judge([e.get("Name"), cp] + ms, big and bool(ms)) and (ms or not cp.startswith("/Script/")):    # a native actor needs a mesh (a Note is a marker)
+            out.append({"actor": e["Name"], "class": cp, "bp": False, "meshes": sorted(ms), "movers": 0, "mats": sorted(mats)})
     return out
 
 def issubclass_scene(cl):

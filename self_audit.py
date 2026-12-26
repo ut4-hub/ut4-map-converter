@@ -52,6 +52,7 @@ class Audit:
         self.map, self.w = map_name, workdir
         self.checks = []          # (name, status, detail)  status: PASS/HEAL/FLAG/FAIL/DEFER
         self.heal_plan = []
+        self.unhealed = []        # every dependency still missing after recover/closure, with its reference count (written to the record)
 
     def add(self, name, status, detail=""):
         self.checks.append({"check": name, "status": status, "detail": detail})
@@ -311,6 +312,31 @@ def check_collision(a):
             a.add("collision", "FAIL", "structural qa_gate FAILED")
 
 
+def sky_unhealed(a, miss):
+    """unhealed deps that a sky actor's material (the material's textureRefs in the map's mapsrc) needs, or that are such a material -> ['<dep> (<material>)']"""
+    import bp_templates as bt
+    ex = json.load(open(a.p(a.map + "-actors.json"), encoding="utf-8"))
+    dumps = [d for d in (a.p(a.map + "-bpdump"), os.path.join(os.environ.get("MAPPORT_DATA", ""), "mapsrc-out", a.map, "bundle", "other")) if os.path.isdir(d)]
+    cd = bt.ClassDumps(dumps)
+    mats = bt.sky_material_packages(ex, cd)
+    missing = {x["package"].lower(): x["package"] for x in miss}
+    hits = []
+    for mp in sorted(mats):
+        if mp.lower() in missing:
+            hits.append("%s (sky material)" % missing[mp.lower()])
+        mj = None
+        for root in (os.path.join(os.environ.get("MAPPORT_DATA", ""), "mapsrc-out", a.map, "mapsrc", "materials"), a.p(a.map + "-materials")):
+            f = os.path.join(root, mp.rsplit("/", 1)[-1] + ".json")
+            if os.path.exists(f):
+                try: mj = json.load(open(f))
+                except Exception: mj = None
+                break
+        for r in (mj or {}).get("textureRefs") or []:
+            pk = str(r).split(".")[0]
+            if pk.lower() in missing:
+                hits.append("%s (texture of sky material %s)" % (missing[pk.lower()], mp.rsplit("/", 1)[-1]))
+    return hits
+
 def check_deps_pak(a):
     probs = []
     closure = a.lines(a.map + "-closure.txt")
@@ -342,6 +368,16 @@ def check_deps_pak(a):
                     and not relocated(x["package"])]
             n_healed = len(rep.get("missing", [])) - len(miss)
             if miss:
+                # named in the record whatever else: every unhealed dependency with the number of references to it
+                a.unhealed = [{"package": x["package"], "refs": x.get("ref_count")} for x in miss]
+                try:
+                    hit = sky_unhealed(a, miss)
+                except Exception as ex:
+                    hit = []; a.add("deps_sky", "FLAG", "sky/material check could not run: %r" % ex)
+                if hit:
+                    # FAIL only when the sky gate holds maps (MAPPORT_SKY_GATE=hold); until then a flag in the record
+                    a.add("deps_sky", "FAIL" if os.environ.get("MAPPORT_SKY_GATE", "warn") == "hold" else "FLAG",
+                          "unhealed dependency of the SKY: %s (FR-8-Ball shipped a stand-in sky with the cube texture missing)" % "; ".join(hit[:4]))
                 probs.append("%d missing deps STILL unhealed after recover/closure "
                              "(%s...)" % (len(miss),
                                           ", ".join(x["package"] for x in miss[:5])))
@@ -408,7 +444,7 @@ def main():
                 else "PASS-WITH-GAPS"))
 
     report = {"map": a.map, "verdict": verdict, "counts": dict(n),
-              "checks": a.checks, "heal_plan_entries": len(a.heal_plan)}
+              "checks": a.checks, "heal_plan_entries": len(a.heal_plan), "unhealed_deps": a.unhealed}
     jp = os.path.join(a.w, a.map + "-selfaudit.json")
     json.dump(report, open(jp, "w"), indent=1)
     if a.heal_plan:

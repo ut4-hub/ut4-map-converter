@@ -4007,3 +4007,30 @@ Sweep, 124 FR maps (`mapsrc-out/*/bundle/other` class dumps against `mapsrc/map.
   classes no leg claims: `BP_PowerupSwitcher_C` (2), `BP_TrebuchetSpawn_C`, `GBG_StumpJump_C`, `JumpPad1color_C`, `activationC_C` (6), `BP_SharkArea_C`; `MatineeActor` 11 maps.
 - **The client's own bot match is skipped** when the headless server judged exactly that pak PASS or DOOR (`score_judged`, order of 2026-12-26); one pak in ten is played all the same.
 - **Grey materials:** 21 of 98 client logs say "will use default material". Some are the known group "stock material does not compile on 5.9 (5.9.1)"; being sorted. `client_log_scan.py` names them in the record.
+## Sky class: cube textures, material check, stock-map scan (agent/sky2, 2026-12-25)
+
+**FR-8-Ball-v02 checker sky.** Two faults, both found by the new guard:
+1. `billiard_hall_1k` (TextureCube, PF_FloatRGBA 256x256x6) had no pixels in the old bundle; the present dumper writes `cubemaps/<Name>.raw|.json|.png`
+   (a redump on a build host (`utcc-stage/fr-redump`) differs from the batch host bundle ONLY by the 3 cube files + assets.json/bundle.json/provenance and the
+   static parameters of 2 instances).
+2. The saved level has NO override on Skybox_5: its mesh shows its own engine material (SkySphereMaterial, a checker), whatever the material is.
+Fix chain (all idempotent): `mapsrc.py restore` copies `cubemaps/` -> `import_cubemaps.py` (DDS cube file from `cube_dds.py`, engine texture factory,
+original object path, TC_HDR, SKYBOX group) -> `import_recovered.py` kind **unlit_cube** (master `M_RecoveredUnlitCube`: Emissive = TextureSampleParameterCube
+"Cube" x ScalarParameter "EmissiveScale"; the instance sets "Cube") -> `repair_sky_material.py` (rebake step `skymat`) sets the source's override on the
+live component and saves the level (BuiltData untouched).  Switch: **`REPAIR_SKYCUBE=1`** (reconvert_map.sh repair mode; off by default; stops on a bundle
+without cubemaps: re-dump first).  Full builds: the cube import and the unlit_cube kind run inside import_recovered.py.
+Proof on a scratch Content tree (hardlinks, `scratch-sky` on a worker host, nothing live touched): before `SKY-ACTOR-CHECK FAIL ... source material billiard_hall_1k_Mat is
+not on the actor (it shows skyspherematerial)`; after `OK`, chain `billiard_hall_1k_Mat -> M_RecoveredUnlitCube`; second run `already`, no save;
+**face order**: the engine's own DDS export of the imported texture is byte-identical to the dumper's raw (6 faces at offsets 0, 524288, ... in order).
+NOT done: an in-game picture of the repaired sky (needs cook + pak + client run); the before picture is the published sheet (contact.png).
+Pixel readback tip: `Exporter.run_asset_export_task` to .dds works for a TextureCube; .hdr asserts (TextureRenderTarget2D, no RHI) and kills the editor.
+
+**SKY-ACTOR-CHECK now** (`sky_rules.py` pure rules, `sky_live.py` editor half, `bp_templates.sky_judge` classifier): a sky actor FAILs when its component has no
+material, the default material, the converter's stand-in parent `M_Rock_Sandstone`, a texture parameter/sample without texture, or when the material the SOURCE
+sets on the mesh is not on the live actor.  A source sky that is not placed is OK when the level has its own sky (`covered_by_level_sky`: SkyAtmosphere for a
+mesh sky, SkyLight/SkyAtmosphere for the stock BP_Sky_Sphere_C; never a map's own Blueprint).  The line says `WARN (would FAIL)` until `MAPPORT_SKY_GATE=hold`
+(then `FAIL`, which buildwarn_lines.sh picks).  Stock maps: 53 of 54 scanned (CTF-Wang_2 crashes the editor), 37 sky actors, 0 false alarms, 1 real (FR-Fort: Epic-internal HDR texture).
+Deps: `self_audit.py` check `deps_sky` (FLAG, FAIL with the gate) when an unhealed dependency is a sky material or its texture; `unhealed_deps` in the record.
+Tools: `sky_batch_check.py` (many levels, one editor, read-only; `discover` mode for stock), `tools/batch59/sky_actor_sweep.py` (records incl. `mats`),
+`floor_sweep_leg.py` (shell check + floor_check.py over many levels, read-only).  Level A: `sky_material_fallbacks`, `cube_dds_faces`, `cube_master_kind`.
+**Never** copy legs into a scan's work dir through symlinks into the live dir (a `cp -f` over a symlink wrote 5 live files on a worker host at 18:29): use real copies.
