@@ -478,6 +478,32 @@ def run_probes():
                     m("NODE-SKIP (%.0f,%.0f,%.0f) - on a lift travel column (lift is the floor)" % (x, y, z))
                     continue
                 node_fail.append((nm, x, y, z))
+        # The top face of an author BlockingVolume is a floor (FR-FFwip7: 4 nodes over BlockingVolume8_16, top z 4795): OK when our level has a
+        # pawn-blocking volume with the same top (25 uu) over the point; no volume of ours, or a shifted top, stays a FAIL (volume_floor.py).
+        try:
+            import volume_floor
+            _av = volume_floor.author_volumes(dump)
+            _ov = []
+            for _a in actors:
+                try:
+                    if not isinstance(_a, unreal.BlockingVolume): continue
+                    _o, _e = _a.get_actor_bounds(False)
+                    _c = _a.get_component_by_class(unreal.BrushComponent)
+                    _bl = _c is None or _c.get_collision_enabled() != unreal.CollisionEnabled.NO_COLLISION
+                    _ov.append({"name": _a.get_actor_label(), "lo": (_o.x - _e.x, _o.y - _e.y, _o.z - _e.z), "hi": (_o.x + _e.x, _o.y + _e.y, _o.z + _e.z), "blocks": _bl})
+                except Exception:
+                    pass
+            _vj = volume_floor.judge(node_fail, _av, _ov)
+            _vok = [n for n in node_fail if _vj.get(n[0], ("",))[0] == "OK"]
+            for n in node_fail:
+                r = _vj.get(n[0])
+                if r and r[0] in ("LOST", "SHIFTED"):
+                    m("NODE-VOLUME-%s %s (%.0f,%.0f,%.0f) - %s" % (r[0], n[0], n[1], n[2], n[3], r[1]))
+            node_fail = [n for n in node_fail if n not in _vok]
+            if _vok:
+                m("NODE-VOLUME-FLOOR %d node(s) stand over the top of an author BlockingVolume that our level has with the same top: %s" % (len(_vok), "; ".join(_vj[n[0]][1] for n in _vok[:3])))
+        except Exception as _e:
+            m("NODE-VOLUME skipped: %s" % _e)
         # A node inside an author hazard (death fan, kill/pain volume) or with no floor in the SOURCE either is not a missing floor of
         # the conversion: counted apart, not failed (source_floor.py; FR-MiddlePoint 40 of 40).  Any error keeps the old behaviour.
         try:
