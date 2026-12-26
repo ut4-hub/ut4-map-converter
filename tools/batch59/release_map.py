@@ -27,7 +27,8 @@ rows = [l.split("\t") for l in rd(D + "/batch59check-n3/results.tsv").splitlines
 if a.rows: rows += [l.split("\t") for l in sys.stdin.read().splitlines() if l.startswith(M + "\t")]          # the other loop's rows
 # the other loop's results.tsv, as the batch host keeps a copy of it (p3stats.cache, pushed by that host's watch.sh): a look done there is seen without the caller piping the rows in
 for cf in glob.glob(B + "/auto/p3stats.cache/*.tsv"): rows += [l.split("\t") for l in rd(cf).splitlines() if l.startswith(M + "\t") and l not in N3]
-rows = [r for r in rows if len(r) > 8]; rows.sort(key=lambda r: r[8]); pt = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(os.path.getmtime(P)))
+# only the rows of a CLIENT CHECK (verdict PASS/WARN/FAIL...) count here: a bot match row (status "botmatch", "-" in the verdict columns) neither passes nor blocks nor hides an older client check (FR-NightCity 2026-12-26)
+rows = [r for r in rows if len(r) > 8 and r[1] != "-" and r[7] != "botmatch"]; rows.sort(key=lambda r: r[8]); pt = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(os.path.getmtime(P)))
 r = rows[-1] if rows else None
 if r: note.append("client check of %s on %s, pictures %s" % (r[8], r[11] if len(r) > 11 else "?", "batch59check%s/%s/view/" % ("-n3" if l_n3(r) else "", M)))
 if not r or r[8] < pt: bad.append("no client check since the pak (%s)" % pt)
