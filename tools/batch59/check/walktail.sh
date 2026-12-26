@@ -21,6 +21,9 @@ for c in sys.argv[2].split(","):
     if f<1800 or rest.startswith("getall BrushComponent"): continue
     out.append("%d:%s" % (B+10+f-1800, rest))
 print(",".join(out))' "$B" "$X")
+    # the walk is the FIRST tail part (no drop tail before it): after the looks (LOOKS_BEFORE=1) the look run's god mode (a toggle), gravity 0, hidden skeletal meshes and HUD are undone, and the weapon hidden, 5 frames
+    # before the first teleport (as droptail.sh does for its own start)
+    [ "${WT_FIRST:-0}" = 1 ] && [ "${LOOKS_BEFORE:-0}" = 1 ] && X="$X,$((B+5)):ke * SetWeaponHand HAND_Hidden,$((B+5)):God,$((B+5)):set CharacterMovementComponent GravityScale 1,$((B+5)):ShowFlag.SkeletalMeshes 1,$((B+5)):ShowHUD"
     printf '%s\n%s\n' "$X" "$((F - 1800 + 10 + 200))";;
   res) shift; L="${1:?stdout.log}"; M="${2:?Map}"; R="${3:?run id}"; PAK="${4:?pak}"; SP="${5:?spec.json}"
     cut=$(grep -a -o 'CsvExecCommand : echo P3WALK" \[Frame [0-9]*\]' "$L" | head -1 | grep -o '[0-9]*\]' | tr -d ']')
