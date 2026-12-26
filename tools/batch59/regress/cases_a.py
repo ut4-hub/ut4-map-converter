@@ -2033,7 +2033,7 @@ def handoff_selftest_whole_path():
     try:
         os.makedirs(T + "/work-mapport"); os.makedirs(T + "/clone")
         js = next(p for p in (R + "/job_scripts.sh", R + "/tools/batch59/job_scripts.sh") if os.path.isfile(p)); shutil.copy(js, T + "/work-mapport/job_scripts.sh")
-        for n in ("level_sha.sh", "handoff_fresh.sh", "mapport_env.sh", "ready_record.py"): shutil.copy(R + "/" + n, T + "/work-mapport/" + n)
+        for n in ("level_sha.sh", "handoff_fresh.sh", "handoff_fill_empty.sh", "mapport_env.sh", "ready_record.py"): shutil.copy(R + "/" + n, T + "/work-mapport/" + n)
         for n in ("stage_handoff.sh", "mapport_env.sh", "ready_record.py"): shutil.copy(R + "/" + n, T + "/clone/" + n)
         cmd = ["bash", R + "/tools/batch59/handoff_selftest.sh", T + "/work-mapport", T + "/clone"]
         r = subprocess.run(cmd, capture_output=True, text=True); assert r.returncode == 0 and r.stdout.count("HANDOFF-SELFTEST OK") == 2, r
