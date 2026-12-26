@@ -556,6 +556,18 @@ def in_tree(pkg):
     """kept name; the registry-miss handling (/Game/maps beside /Game/Maps) now lives in ue.asset_exists, which exists() calls"""
     return exists(pkg)
 
+try:
+    import case_fold as _cf
+    _CONTENT = str(unreal.Paths.project_content_dir()).rstrip("/")
+except Exception:
+    _cf = None; _CONTENT = ""
+
+def fold(pkg):
+    """the folder spellings that already exist in this Content tree (Maps/P4V, not a second Maps/p4v: the cook's file layer ignores case and one would hide the other)"""
+    if not _cf or not _CONTENT or not pkg: return pkg
+    try: return _cf.fold(_CONTENT, pkg)
+    except Exception: return pkg
+
 def game_path(op):
     """dump object path -> package path ('UnrealTournament/Content/A/B.0' and '/Game/A/B.B' -> '/Game/A/B')"""
     op = str(op or "").strip()
@@ -563,8 +575,8 @@ def game_path(op):
     d, _, n = op.rpartition("/")
     op = (d + "/" if d else "") + n.split(".")[0]
     for pre, to in (("UnrealTournament/Content/", "/Game/"), ("/UnrealTournament/Content/", "/Game/"), ("Engine/Content/", "/Engine/")):
-        if op.startswith(pre): return to + op[len(pre):]
-    return op
+        if op.startswith(pre): return fold(to + op[len(pre):])
+    return fold(op)
 
 def is_standin_instance(a):
     """a MaterialInstanceConstant on the sandstone default, on one of our generic masters, or without a parent"""
@@ -911,11 +923,12 @@ for e in manifest:
 m("real-parent instances=%s (static switch setter in this editor: %s)" % (MAT_REALPARENT, hasattr(unreal.MaterialEditingLibrary, "set_material_instance_static_switch_parameter_value")))
 for e in manifest:
     kind = e.get("kind")
-    path = e.get("path")
+    path = fold(e.get("path"))
     if kind == "missing":
         m("NOT-IN-PAK (unrecoverable) %s" % path); miss_n += 1; continue
     if kind == "mesh":
         j = json.load(open(os.path.join(RDIR, e["file"])))
+        j["target"] = fold(j["target"])
         if j["target"] in seen: continue
         seen.add(j["target"])
         build_mesh(j); mesh_n += 1; note_present(j["target"])

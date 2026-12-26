@@ -8,10 +8,17 @@ P4V after FR-Villa's import created p4v; FR-RiverCity, FR-Garden, FR-Hill likewi
   python3 case_fold.py --sums <SHA256SUMS>  -> the same for a hand-off's file list (Mac / Windows cook, exit 15)
   python3 case_fold.py <Content dir> [closure list]  -> one line CASE-FOLD-CHECK OK|FAIL ..., exit 0 / 15 (rebake.sh refuses before the cook)
 """
-import os, sys
+import os, sys, time
+
+def no_links(names, target):
+    """a link to its own other spelling (maps -> Maps) is no second folder: both names show the same files, nothing is hidden (FR-FudgeFactory 2026-12-26)"""
+    return [n for n in names if not (target(n) and target(n).rstrip("/") != n and target(n).rstrip("/").lower() == n.lower() and target(n).rstrip("/") in names)]
 
 def _entries(d):
-    try: return [n for n in os.listdir(d) if os.path.isdir(os.path.join(d, n))]
+    def target(n):
+        try: return os.readlink(os.path.join(d, n))
+        except OSError: return None
+    try: return no_links([n for n in os.listdir(d) if os.path.isdir(os.path.join(d, n))], target)
     except OSError: return []
 
 def _size(p):
@@ -58,6 +65,22 @@ def twins(content, pkgs=None):
             d = os.path.join(d, p)
     return found
 
+def drop_empty(content, tw, min_age=60):
+    """an EMPTY twin (no file anywhere below) beside a folder with files is removed with rmdir only, never with files in it -> [removed paths]"""
+    gone = []
+    for r, names in tw:
+        base = os.path.normpath(os.path.join(content, r)); size = {n: _size(os.path.join(base, n)) for n in names}
+        if not any(size.values()): continue
+        for n in [n for n in names if size[n] == 0]:
+            top = os.path.join(base, n)
+            try:
+                wait = min_age - (time.time() - os.path.getmtime(top))       # an import that has just made the folder gets the time to write its first file
+                if wait > 0: time.sleep(min(wait, min_age))
+                for d, _s, _f in os.walk(top, topdown=False): os.rmdir(d)
+                gone.append(os.path.relpath(top, content))
+            except OSError: pass                                             # not empty any more: it stays a twin and the check names it
+    return gone
+
 def verdict(content, closure=None):
     pk = None
     if closure and os.path.exists(closure): pk = [l.strip() for l in open(closure, encoding="utf-8", errors="replace") if l.strip()]
@@ -85,4 +108,8 @@ if __name__ == "__main__":
         if t: print("CASE-FOLD-CHECK FAIL %d folder(s) of the hand-off exist in two spellings: %s" % (len(t), "; ".join(" | ".join(x) for x in t[:6]))); sys.exit(15)
         print("CASE-FOLD-CHECK OK the hand-off names no folders that differ only in case"); sys.exit(0)
     ok, line = verdict(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
+    if not ok:
+        pk = [l.strip() for l in open(sys.argv[2], encoding="utf-8", errors="replace") if l.strip()] if len(sys.argv) > 2 and os.path.exists(sys.argv[2]) else None
+        gone = drop_empty(sys.argv[1], twins(sys.argv[1], pk))
+        if gone: ok, line = verdict(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None); line += "; empty twin removed: " + ", ".join(gone)
     print(line); sys.exit(0 if ok else 15)
