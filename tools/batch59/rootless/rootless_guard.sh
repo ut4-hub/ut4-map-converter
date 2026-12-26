@@ -83,7 +83,9 @@ while :; do
   [ "$ma" -lt "$MINA" ] && why="memavail ${ma}M < ${MINA}M"
   awk -v a="$psi" -v b="$MAXP" 'BEGIN{exit !(a>b)}' && why="memory PSI full avg10 $psi% > $MAXP%"
   [ "$tc" -gt "$MAXT" ] && why="CPU temperature ${tc}C > ${MAXT}C"
-  [ -n "$why" ] && trip "$why"
+  if [ -n "$why" ]; then          # a hard limit stops a BUILD; with none running there is nothing to stop (no trip file: it would only block the next start)
+    if [ -s "$RL_STATE/build.pgid" ] || [ -n "$(rl_containers)" ]; then trip "$why"; else echo "$(rl_now) hard limit reached with no build running ($why): nothing to stop" >> "$RL_STATE/guard.samples"; fi
+  fi
   if [ -n "$BL" ] && [ -e "$BL" ] && ! ( flock -n 7 ) 7>"$BL" 2>/dev/null; then date +%s > "$PF"; fi
   sleep 5
 done
