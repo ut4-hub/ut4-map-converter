@@ -91,6 +91,14 @@ if not _BLOCKED and os.environ.get("MAPPORT_PAD_BOX", "1") != "0":
     except Exception as _ex:
         m("PAD-BOX NA %r" % (_ex,))
 
+_PROXIES = []
+if not _BLOCKED and os.environ.get("MAPPORT_NAV_PROXY_POINTS"):
+    # nav_proxy.py: thin slabs under the starts that sit on a complex-only mesh the nav build ignores; removed before the save
+    try:
+        import nav_proxy
+        _PROXIES = nav_proxy.spawn(world, os.environ["MAPPORT_NAV_PROXY_POINTS"], m)
+    except Exception as _ex:
+        m("NAV-PROXY not made: %r" % (_ex,))
 if not _BLOCKED:
     unreal.SystemLibrary.execute_console_command(world, "RebuildNavigation")
     m("RebuildNavigation issued t=%.0fs" % (time.time() - T0))
@@ -142,11 +150,25 @@ def on_tick(dt):
             if os.environ.get("MAPPORT_NAV_NOSAVE") == "1":            # diagnosis: count, collect garbage, count again; nothing is saved
                 unreal.SystemLibrary.collect_garbage(); state["gc"] = state["ticks"]
                 return
+            # helpers of the nav build (widened pad boxes, proxy slabs) must be gone before the save; if one is not, the level is NOT saved
+            _left = []
             if _PADS:
                 try:
                     import pad_box as _pb
-                    for _l in _pb.restore(_PADS): m(_l)
-                except Exception as _ex: m("PAD-BOX restore error %r" % (_ex,))
+                    for _l in _pb.restore(_PADS):
+                        m(_l)
+                        if "FAIL" in _l: _left.append(_l)
+                except Exception as _ex: _left.append("PAD-BOX restore error %r" % (_ex,))
+            if _PROXIES:
+                try:
+                    import nav_proxy
+                    _n = nav_proxy.remove(_PROXIES, m)
+                    if _n != len(_PROXIES): _left.append("NAV-PROXY removed %s of %d" % (_n, len(_PROXIES)))
+                except Exception as _ex: _left.append("NAV-PROXY remove error %r" % (_ex,))
+            if _left:
+                m("NAV-FAIL helpers of the nav build are still in the level: map NOT saved: " + "; ".join(_left)[:400])
+                unreal.unregister_slate_post_tick_callback(state["cb"]); unreal.SystemLibrary.quit_editor()
+                return
             ok = ue.save_map(w, PKG)
             m("save_map ok=%s at tick=%d t=%.0fs" % (ok, state["ticks"], time.time() - T0))
             # report nav actors
