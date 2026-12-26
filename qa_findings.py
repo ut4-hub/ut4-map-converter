@@ -126,6 +126,11 @@ def findings(W, M):
     l = last(bv, r"^BVHULL-CHECK") if os.path.exists(bv) else None
     if l and l.startswith("BVHULL-CHECK FAIL"):
         out.append(l[:300])
+    # ---- the BSP shell lost polys on the way (rebuild_bsp_textured.py: BSP-CHECK FAIL)
+    bt = p("_bsptex.txt")
+    l = last(bt, r"^BSP-CHECK") if os.path.exists(bt) else None
+    if l and l.startswith("BSP-CHECK FAIL"):
+        out.append(l[:300])
     # ---- streaming sublevels: not dumped, not converted
     sl = [x for x in sublevels(p("-actors.json")) if not x[2]]          # merged ones are in the map (merge_sublevels.py)
     if sl:

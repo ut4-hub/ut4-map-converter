@@ -224,6 +224,8 @@ def _poly_in_stair_slice(poly):
     STAIR_HITS.append((_poly_area(poly), (cx, cy, cz), nz / ln, n))
     return STAIR_DROP
 
+SKIPPED = {"nan": 0, "stair": 0}   # polys left out of the meshes, by reason (BSP-CHECK below)
+
 def build_bucket_mesh(name, polys):
     full = COLL_DIR + "/" + name
     if ue.asset_exists(full):
@@ -238,10 +240,10 @@ def build_bucket_mesh(name, polys):
         # coord makes the whole mesh's serialized Bounds NaN, which breaks
         # collision registration (fall-through) AND render culling at runtime
         if not all(_finite_pos(pos) for (pos, uv) in poly):
-            skipped += 1
+            skipped += 1; SKIPPED["nan"] += 1
             continue
         if _poly_in_stair_slice(poly):
-            skipped += 1
+            skipped += 1; SKIPPED["stair"] += 1
             continue
         vids = []
         for (pos, uv) in poly:
@@ -352,6 +354,11 @@ for i, (mpath, polys) in enumerate(sorted(by_mat.items(), key=lambda kv: -len(kv
             m("bucket %d: WARNING mesh has %d material slots" % (i, len(sm.get_editor_property("static_materials"))))
     m("bucket %d: %s tris=%d mat=%s (loaded=%s)" % (i, name, ntris, mpath, mat is not None))
 m("total tris=%d buckets=%d" % (total, len(by_mat)))
+# BSP-CHECK: every poly of the level model is in a bucket mesh.  A poly left out is a piece of floor or wall the source has (FR-LavaGiant: the old
+# stair rule took 2969 of 16483 triangles, among them the floor under 5 player starts; the pawn fell).  A few NaN polys are tolerated (0.5 %).
+_np = sum(len(v) for v in by_mat.values())
+_bad = SKIPPED["stair"] > 0 or SKIPPED["nan"] > max(2, int(0.005 * _np))
+m("BSP-CHECK %s polys=%d skipped_nan=%d skipped_stair=%d" % ("FAIL" if _bad else "OK", _np, SKIPPED["nan"], SKIPPED["stair"]))
 if STAIR_HITS:
     STAIR_HITS.sort(reverse=True)
     m("STAIR-DECONFLICT %s %d floor-like polys in the box of a stair/ramp/step-named mesh, area %.0f uu2, largest: %s" % (
