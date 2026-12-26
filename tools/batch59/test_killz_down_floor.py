@@ -67,7 +67,14 @@ check(R.decide_final(-500.0, stored=-70.0, floor_ref=-150.0, volumes=[], known_f
 
 # ---- killz_reach ------------------------------------------------------------------------------------------------------------------
 r = reach_check(FARAGE, -70.0)
-check(r["verdict"] == "FAIL" and any(h[0] == "bsp" and h[3] < -70 for h in r["hits"]), "KILLZ-REACH FAIL for -70 with the slab (%s)" % (r["verdict"],))
+check(r["verdict"] == "UNSURE" and not r["hits"] and "bsp_down(solid_empty_not_provable)" in r["details"] and "room_above" in r["details"],
+      "KILLZ-REACH UNSURE (never FAIL) for -70 with the down-facing slab: %s" % (r["details"][:160],))
+BROKEN = [(rect(-1000, -1000, 1000, 1000, 50), 1.0, 0), (rect(-1000, -1000, 1000, 1000, -650), -1.0, 0), (rect(-1000, -1000, 1000, 1000, 2100), 1.0, 0)]   # BrokenStreet: underside of a thick solid slab, same data as Farage
+r = reach_check(BROKEN, -550.0)
+check(r["verdict"] == "UNSURE" and not r["hits"], "BrokenStreet-like slab underside: UNSURE, not FAIL (%s)" % (r["verdict"],))
+fb = R.bsp_floors([model_export(BROKEN)])
+kb = R.decide_final(None, stored=-550.0, floor_ref=-650.0, volumes=[], known_floors=R.known_floor_list([100.0], [], fb))
+check(-650 in [q[2] for q in fb] and kb[0] == R.ENGINE_DEFAULT_KILLZ, "build rule: the BrokenStreet-like underside counts too, result engine default (%s)" % (kb[:2],))
 r = reach_check(FARAGE, R.ENGINE_DEFAULT_KILLZ)
 check(r["verdict"] == "OK", "KILLZ-REACH OK for the engine default (ours = author's)")
 r = reach_check(CEILING, -70.0)
