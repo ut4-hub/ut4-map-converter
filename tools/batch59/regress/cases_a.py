@@ -4249,3 +4249,17 @@ def blueprint_child_of_an_objective_is_not_built_blindly():
     r = read("restore_bp_actors.py"); assert "BP-OBJECTIVE-ICON" in r and "BP-OBJECTIVE-CHILD" in r and 'rec["objective_icons"]' in r
 
 CASES.append(("blueprint_child_of_an_objective_is_not_built_blindly", blueprint_child_of_an_objective_is_not_built_blindly))
+
+
+def engine_parent_and_freed_landscape_materials():
+    """a material instance on an engine material is judged and rebuilt on /Engine/... (FR-Fallen-v13); the landscape step keeps material PATHS over the garbage collection (FR-Double_Loh_Heaven)"""
+    sys.path.insert(0, ROOT); import importlib, matstandin as MS; importlib.reload(MS)
+    assert MS.norm("Engine/Content/TemplateResources/M_Template_Master.0") == "/Engine/TemplateResources/M_Template_Master"
+    assert MS.norm("UnrealTournament/Content/A/M_B.3") == "/Game/A/M_B" and MS.norm("/Engine/X/Y.Y") == "/Engine/X/Y"
+    j = {"properties": {"Properties": {"Parent": {"ObjectPath": "Engine/Content/T/M_P.0"}, "ScalarParameterValues": [{"ParameterName": "Metallic", "ParameterValue": 0.5}]}}}
+    assert MS.verdict(j, b"/Engine/T/M_P Metallic")[0] == "ok" and MS.verdict(j, b"/Engine/T/M_Other")[0] != "ok"
+    s = read("import_landscape.py"); t = s[s.index("def by_path("):]
+    assert "enumerate(slot_mats)" not in t and t.count("enumerate(by_path(slot_mats))") == 2, "a material object is used after the collection"
+    assert t.index("get_path_name()") < t.index("collect_garbage()")
+
+CASES.append(("engine_parent_and_freed_landscape_materials", engine_parent_and_freed_landscape_materials))

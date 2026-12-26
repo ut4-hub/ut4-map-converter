@@ -354,20 +354,28 @@ def rss_mb():
 BIG = sum(int(c["size"]) ** 2 for _g, _x, _m in groups for _r, c in _m) > lx.BIG_TERRAIN_QUADS      # a terrain this size is built with shared vertex instances
 if BIG: m("LANDSCAPE big terrain: shared vertex instances (smooth shading), blocks of at most %d quads" % lx.MAX_BLOCK_QUADS)
 if BIG: m("landscape normals: split back vertices (no unshared copy needed in bake prep)")
+def by_path(ps):
+    """the materials of these paths, loaded now.  Paths are kept, not objects: the collection after each block frees a material nothing references any more, and
+    its Python object is then dead ("ObjectInstance is null", FR-Double_Loh_Heaven 2026-12-26: the actor spawn after the last block raised, no landscape)."""
+    out = [unreal.load_asset(p) if p else None for p in ps]
+    for p, x in zip(ps, out):
+        if p and x is None: m("LAND-WARN material %s does not load again" % p)
+    return out
 for gi, (gname, xf, mine) in enumerate(groups):
     plan, mats, slot_of = actor_materials(gname, mine)
+    mats = {k: v.get_path_name().split(".")[0] for k, v in mats.items() if v is not None}
     parts = lx.blocks(mine)
     if len(parts) > 1:
         m("LANDSCAPE %s: %d components in %d blocks of at most %d quads (one mesh each, built and freed one after the other)" % (gname, len(mine), len(parts), lx.MAX_BLOCK_QUADS))
     for part in parts:
         MESH = "SM_%s_Landscape" % MAP_BASE + ("" if nmesh == 0 else "_%d" % (nmesh + 1)); nmesh += 1
         FULL, slot_keys = build_mesh(MESH, xf, part, slot_of, shared=BIG)
-        slot_mats = [mats.get(k) or next(iter(mats.values())) for k in slot_keys]
+        slot_mats = [mats.get(k) or next(iter(mats.values()), None) for k in slot_keys]
         try:                                                   # the mesh carries its own slot materials (they survive a clone / repoint)
             sm = unreal.load_asset(FULL)
             # The built mesh has a section but NO material slot (probe of the published FR-Invictus-Beta009W: 0 slots on the landscape actor, 1 on
             # every BSP bucket), so set_material(si, ...) had nothing to set.  Bind real slots, as rebuild_bsp_textured.py does.
-            sm.set_editor_property("static_materials", [unreal.StaticMaterial(material_interface=mt, material_slot_name="Slot%d" % si) for si, mt in enumerate(slot_mats)])
+            sm.set_editor_property("static_materials", [unreal.StaticMaterial(material_interface=mt, material_slot_name="Slot%d" % si) for si, mt in enumerate(by_path(slot_mats))])
             ue.assets.save_asset(FULL)
             if len(sm.get_editor_property("static_materials")) != len(slot_mats):
                 m("LAND-WARN %s has %d material slots, expected %d" % (FULL, len(sm.get_editor_property("static_materials")), len(slot_mats)))
@@ -405,7 +413,7 @@ for gi, (gname, FULL, slot_mats, plan) in enumerate(built):
     a.set_mobility(unreal.ComponentMobility.STATIC)
     c = a.get_editor_property("static_mesh_component")
     c.set_editor_property("static_mesh", unreal.load_asset(FULL))
-    for si, mt in enumerate(slot_mats):
+    for si, mt in enumerate(by_path(slot_mats)):
         if mt: c.set_material(si, mt)
     try:
         c.set_editor_property("collision_enabled", unreal.CollisionEnabled.QUERY_AND_PHYSICS)

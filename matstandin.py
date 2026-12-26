@@ -24,6 +24,8 @@ def norm(p):
     p = (p or "").split(".")[0]
     if p.startswith("UnrealTournament/Content/"):
         p = "/Game/" + p[len("UnrealTournament/Content/"):]
+    elif p.startswith("Engine/Content/"):            # an engine asset as parent (FR-Fallen-v13: MI_Template_BaseBlue on the engine's M_Template_Master)
+        p = "/Engine/" + p[len("Engine/Content/"):]
     return p
 
 def _props(j):
