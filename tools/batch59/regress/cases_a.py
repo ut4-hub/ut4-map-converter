@@ -1061,7 +1061,38 @@ def volume_hull_sliver_steakisland():
     assert ns["HULL_STATS"].get("redundant_dropped") == 1
 
 
-CASES = [("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def landscape_blocks_memory():
+    """FR-Mars: 256 components of 126 x 126 quads in one mesh description = 16 M triangles, killed at 34 GB.  The converter builds blocks."""
+    import landscape_xform as lx
+    mine = [((float(x * 126), float(y * 126), 0.0), {"size": 126}) for y in range(16) for x in range(16)]
+    bl = lx.blocks(mine)
+    assert len(bl) > 8, len(bl)
+    assert sum(len(b) for b in bl) == 256 and len({id(c) for b in bl for _r, c in b}) == 256, "every component in exactly one block"
+    assert all(sum(c["size"] ** 2 for _r, c in b) <= lx.MAX_BLOCK_QUADS for b in bl), "no block over the quad budget"
+    assert len(lx.blocks(mine[:8])) == 1, "a small terrain stays one mesh (names and counts as before)"
+    src = open(os.path.join(ROOT, "import_landscape.py")).read()
+    assert "lx.blocks(mine)" in src and "collect_garbage" in src, "import_landscape builds block by block and collects garbage between"
+
+
+def landscape_material_slots():
+    """Published FR-Invictus-Beta009W: the landscape mesh had 0 material slots (set_material() on a mesh without a slot does nothing), the terrain drew as the
+    default checkerboard.  The import binds static_materials, and floor_check.py fails a visible mesh without a slot (SLOT-CHECK, held by qa_findings)."""
+    il = read("import_landscape.py"); fc = read("floor_check.py")
+    assert 'set_editor_property("static_materials"' in il and "material_slot_name" in il, "import_landscape binds real slots"
+    assert "SLOT-CHECK FAIL" in fc and "get_num_materials" in fc and 'startswith("COLLISION_Landscape")' in fc, "floor_check fails a visible mesh without a slot"
+    rc = read("tools/batch59/reconvert_map.sh")
+    assert 'REPAIR_ONLY:-}" = slots' in rc and "MAPPORT_LAND_SLOTS_ONLY=1" in rc and "SLOT-CHECK OK" in rc and "builtdata_same.py" in rc, "REPAIR_ONLY=slots: slot leg, closure/cook/pak, lighting and level unchanged, SLOT-CHECK OK"
+    assert 'MAPPORT_LAND_SLOTS_ONLY") == "1"' in il and "LAND-SLOTS" in il, "import_landscape has the slots-only mode"
+    import qa_findings as Q
+    T = tempfile.mkdtemp()
+    try:
+        open(os.path.join(T, "FR-X_floorcheck.txt"), "w").write("SLOT-CHECK FAIL 1 of 3 visible mesh components draw without a material: COLLISION_Landscape(no slot,10 verts) (default grid material on other meshes: 0)\n")
+        assert Q.findings(T, "FR-X") and Q.findings(T, "FR-X")[0].startswith("SLOT-CHECK FAIL")
+    finally:
+        shutil.rmtree(T)
+
+
+CASES = [("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),

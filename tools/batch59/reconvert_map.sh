@@ -19,6 +19,7 @@
 # BATCH HOST, default <FINISH_BD>/mapsrc-out/<Map>).  Any MAPPORT_* variable set by the caller reaches the legs.
 # REPAIR_ONLY=nav (with RECONVERT_MODE=repair): only the path graph is built again, then closure, cook, pak (about 10 minutes).
 # REPAIR_SKYCUBE=1 (off by default): import the map's cube textures + rebuild the cube sky materials (see below).
+# REPAIR_ONLY=slots (with RECONVERT_MODE=repair): only the landscape meshes get their material slots (import_landscape.py MAPPORT_LAND_SLOTS_ONLY=1), then closure, cook, pak; level, lights and nav stay.
 # REPAIR_BPACTORS=1 / REPAIR_BPLIGHTS=1 (with RECONVERT_MODE=repair, both off by default): see rebake.sh steps bpactors, bplights.
 # RECONVERT_MODE=repair: NO convert and NO bake.  The existing converted and lit level (this host's Content tree) gets its
 # kill height (auto_killz.py), loses old HolePatch boxes (then the floor QA runs again) and gets volume bodies (rebake.sh step "volumes"), then nav, checks, closure, cook, pak and the
@@ -111,6 +112,24 @@ repair() {          # RECONVERT_MODE=repair, see the head
     { echo "=== navigation repair only"; echo "  LIGHTING KEPT OK"; echo "  $h1"
       [ ! -s "$BK/${M}_rebake.status" ] || grep -aE "^ *[A-Z0-9-]+-CHECK |^ *(PREP|BAKE|LIGHT|ACTOR|T3D-IMPORT|OVERRIDE)[A-Z-]* FAIL" "$BK/${M}_rebake.status" | grep -v "stale built data\|NAV-" | while IFS= read -r l; do
         k=$(printf '%s' "$l" | grep -aoE "[A-Z0-9-]+-CHECK" | head -1); [ -n "$k" ] && grep -aq "$k" "$ST" && continue; printf '%s\n' "$l"; done; } > "$w/${M}_navcarry.txt"; cat "$w/${M}_navcarry.txt" >> "$ST"
+    return 0
+  fi
+  # REPAIR_ONLY=slots: the landscape meshes get their material slots (import_landscape.py MAPPORT_LAND_SLOTS_ONLY=1: mesh assets only, the level is not saved), then
+  # closure, cook, pak.  Light and nav stay as they are; the verdict lines of the checks that do not run here are carried over like for nav.
+  if [ "${REPAIR_ONLY:-}" = slots ]; then
+    [ -s "$w/$M-landheights.json" ] || { echo "REPAIR FAILED: no landheights json for $M on this host"; return 29; }
+    : > "$w/${M}_slots.txt"
+    MAPPORT_LAND_SLOTS_ONLY=1 MAPPORT_LANDJSON="$w/$M-landheights.json" MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_RECOVER_DIR="$w/recovered-assets/$M" \
+      MAPPORT_STATUS="$w/${M}_slots.txt" bash "$SC/run_editor.sh" "$SC/import_landscape.py" "$w/${M}_slots.log" > /dev/null
+    grep -a "^LAND-SLOTS" "$w/${M}_slots.txt" | tail -1
+    grep -aq "^LAND-SLOTS OK" "$w/${M}_slots.txt" || { echo "REPAIR FAILED: the landscape slot leg"; return 29; }
+    MAPPORT_ALLOW_NOBAKE=1 MAPPORT_REBAKE_STEPS=closure,cook,pak bash "$SC/rebake.sh" "$M" Linux || return 23
+    h1=$(python3 "$SC/builtdata_same.py" "$BK/${M}_BuiltData.uasset" "$bd") || { echo "REPAIR FAILED: the built lighting changed: $h1"; return 24; }
+    cmp -s "$BK/$M.umap" "$u" || { echo "REPAIR FAILED: the level changed (only mesh assets may)"; return 24; }
+    grep -aq "^SLOT-CHECK OK" "$w/${M}_floorcheck.txt" 2>/dev/null || { echo "REPAIR FAILED: $(grep -a '^SLOT-CHECK' "$w/${M}_floorcheck.txt" 2>/dev/null | tail -1)"; return 30; }
+    { echo "=== landscape slot repair only"; echo "  LIGHTING KEPT OK"; echo "  $h1"; grep -a "^LAND-SLOTS" "$w/${M}_slots.txt" | tail -1; grep -a "^SLOT-CHECK" "$w/${M}_floorcheck.txt" | tail -1
+      [ ! -s "$BK/${M}_rebake.status" ] || grep -aE "^ *[A-Z0-9-]+-CHECK |^ *(PREP|BAKE|LIGHT|ACTOR|T3D-IMPORT|OVERRIDE)[A-Z-]* FAIL" "$BK/${M}_rebake.status" | grep -v "stale built data\|SLOT-" | while IFS= read -r l; do
+        k=$(printf '%s' "$l" | grep -aoE "[A-Z0-9-]+-CHECK" | head -1); [ -n "$k" ] && grep -aq "$k" "$ST" && continue; printf '%s\n' "$l"; done; } > "$w/${M}_slotcarry.txt"; cat "$w/${M}_slotcarry.txt" >> "$ST"
     return 0
   fi
   rm -f "$w/${M}_killz.txt"

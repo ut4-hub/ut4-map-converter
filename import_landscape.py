@@ -105,7 +105,7 @@ at = unreal.AssetToolsHelpers.get_asset_tools()
 eas = ue.actors()
 UVS = 1.0 / 1024.0   # world-space tiling
 
-def build_mesh(MESH, xf, mine, slot_of=lambda c: "SAND"):
+def build_mesh(MESH, xf, mine, slot_of=lambda c: "SAND", shared=False):
     """one static mesh for one Landscape actor: its components welded into a shared vertex grid (no seams or
     T-junctions), vertices in WORLD space (the actor is spawned at the origin)"""
     FULL = DIR + "/" + MESH
@@ -121,7 +121,7 @@ def build_mesh(MESH, xf, mine, slot_of=lambda c: "SAND"):
     sm = at.create_asset(MESH, DIR, unreal.StaticMesh, None)
     desc = sm.create_static_mesh_description()
     grps = {}; slot_keys = []
-    vid_of = {}; pos_of = {}
+    vid_of = {}; pos_of = {}; inst_of = {}
     lo = [1e30] * 3; hi = [-1e30] * 3
     def vid(k):
         v = vid_of.get(k)
@@ -152,14 +152,27 @@ def build_mesh(MESH, xf, mine, slot_of=lambda c: "SAND"):
                     (g[0], g[3], g[1]), (g[1], g[3], g[2]),
                     (g[0], g[1], g[3]), (g[1], g[2], g[3]),
                 )
-                for tri in tris:
+                for ti, tri in enumerate(tris):
                     inst = []
                     for k in tri:
-                        vi = desc.create_vertex_instance(corners[k])
-                        try:
-                            desc.set_vertex_instance_uv(vi, unreal.Vector2D(pos_of[k][0] * UVS, pos_of[k][1] * UVS), 0)
-                        except Exception:
-                            pass
+                        if shared:
+                            # one vertex instance per grid point and side (front: first two triangles, back: last two): a terrain of millions of
+                            # quads held 12 instances per quad (FR-Mars: 1.3 GB per block of 1.6 M triangles stayed resident); the two sides keep
+                            # their own instances, so front and back normals do not average out
+                            ik = (k, ti >> 1)
+                            vi = inst_of.get(ik)
+                            if vi is None:
+                                vi = desc.create_vertex_instance(corners[k]); inst_of[ik] = vi
+                                try:
+                                    desc.set_vertex_instance_uv(vi, unreal.Vector2D(pos_of[k][0] * UVS, pos_of[k][1] * UVS), 0)
+                                except Exception:
+                                    pass
+                        else:
+                            vi = desc.create_vertex_instance(corners[k])
+                            try:
+                                desc.set_vertex_instance_uv(vi, unreal.Vector2D(pos_of[k][0] * UVS, pos_of[k][1] * UVS), 0)
+                            except Exception:
+                                pass
                         inst.append(vi)
                     desc.create_triangle(grp, inst)
                     ntris += 1
@@ -291,21 +304,66 @@ def actor_materials(gname, mine):
     m("LANDSCAPE-MATERIAL %s kind=LAYERS material=%s layers=%s [%s]" % (gname, ACT_MAT.get(gname), sorted(mats), plan["why"]))
     return plan, mats, (lambda c: plan["comp_layer"].get(c.get("_name") or "", first) if plan["comp_layer"].get(c.get("_name") or "", first) in mats else first)
 
+# MAPPORT_LAND_SLOTS_ONLY=1 (REPAIR_ONLY=slots): a level built before the slot binding above has landscape meshes with no material slot.  Nothing is
+# rebuilt and the map is not saved: each COLLISION_Landscape[_n] actor's mesh (n-th Landscape actor of the dump) gets its slots, in the order the build gave
+# its polygon groups (first use over the actor's components), and the mesh asset is saved.  The level, its lights and its built data stay byte for byte.
+if os.environ.get("MAPPORT_LAND_SLOTS_ONLY") == "1":
+    def _num(a):
+        t = a.get_actor_label().rsplit("_", 1)[-1]
+        return int(t) if t.isdigit() else 1
+    acts_l = sorted([a for a in eas.get_all_level_actors() if a.get_actor_label() == "COLLISION_Landscape" or a.get_actor_label().startswith("COLLISION_Landscape_")], key=_num)
+    fixed = same = 0; bad = []
+    if len(acts_l) != len(groups): bad.append("%d landscape actors in the level, %d in the dump" % (len(acts_l), len(groups)))
+    for gi, (gname, xf, mine) in enumerate(groups):
+        if gi >= len(acts_l): break
+        plan, mats, slot_of = actor_materials(gname, mine)
+        keys = []
+        for rel, c in mine:
+            k = slot_of(c)
+            if k not in keys: keys.append(k)
+        slot_mats = [mats.get(k) or next(iter(mats.values())) for k in keys]
+        sm = acts_l[gi].get_editor_property("static_mesh_component").get_editor_property("static_mesh")
+        try: nsec = unreal.EditorStaticMeshLibrary.get_number_sections(sm, 0)
+        except Exception: nsec = len(slot_mats)
+        if nsec != len(slot_mats): bad.append("%s: mesh has %d sections, the plan has %d slots" % (acts_l[gi].get_actor_label(), nsec, len(slot_mats))); continue
+        have = sm.get_editor_property("static_materials")
+        if len(have) == len(slot_mats) and all(x.material_interface is not None for x in have): same += 1; continue
+        sm.set_editor_property("static_materials", [unreal.StaticMaterial(material_interface=mt, material_slot_name="Slot%d" % si) for si, mt in enumerate(slot_mats)])
+        ue.assets.save_asset(sm.get_path_name().split(".")[0]); fixed += 1
+        m("slots bound: %s -> %s (%d slots)" % (acts_l[gi].get_actor_label(), sm.get_path_name().split(".")[0], len(slot_mats)))
+    m("LAND-SLOTS %s fixed=%d already_ok=%d actors=%d%s" % ("FAIL" if bad else "OK", fixed, same, len(acts_l), (": " + "; ".join(bad)) if bad else ""))
+    m("done")
+    raise SystemExit
+
 # one mesh per Landscape actor: SM_<Map>_Landscape, SM_<Map>_Landscape_2, ...  (the first keeps the old name)
 built = []
+nmesh = 0
+BIG = sum(int(c["size"]) ** 2 for _g, _x, _m in groups for _r, c in _m) > lx.BIG_TERRAIN_QUADS      # a terrain this size is built with shared vertex instances
+if BIG: m("LANDSCAPE big terrain: shared vertex instances (smooth shading), blocks of at most %d quads" % lx.MAX_BLOCK_QUADS)
 for gi, (gname, xf, mine) in enumerate(groups):
-    MESH = "SM_%s_Landscape" % MAP_BASE + ("" if gi == 0 else "_%d" % (gi + 1))
     plan, mats, slot_of = actor_materials(gname, mine)
-    FULL, slot_keys = build_mesh(MESH, xf, mine, slot_of)
-    slot_mats = [mats.get(k) or next(iter(mats.values())) for k in slot_keys]
-    try:                                                   # the mesh carries its own slot materials (they survive a clone / repoint)
-        sm = unreal.load_asset(FULL)
-        for si, mt in enumerate(slot_mats): sm.set_material(si, mt)
-        ue.assets.save_asset(FULL)
-    except Exception as ex:
-        m("LAND-WARN set_material on %s: %r" % (FULL, ex))
-    built.append((gname, FULL, slot_mats, plan))
-k = len(groups) + 1
+    parts = lx.blocks(mine)
+    if len(parts) > 1:
+        m("LANDSCAPE %s: %d components in %d blocks of at most %d quads (one mesh each, built and freed one after the other)" % (gname, len(mine), len(parts), lx.MAX_BLOCK_QUADS))
+    for part in parts:
+        MESH = "SM_%s_Landscape" % MAP_BASE + ("" if nmesh == 0 else "_%d" % (nmesh + 1)); nmesh += 1
+        FULL, slot_keys = build_mesh(MESH, xf, part, slot_of, shared=BIG)
+        slot_mats = [mats.get(k) or next(iter(mats.values())) for k in slot_keys]
+        try:                                                   # the mesh carries its own slot materials (they survive a clone / repoint)
+            sm = unreal.load_asset(FULL)
+            # The built mesh has a section but NO material slot (probe of the published FR-Invictus-Beta009W: 0 slots on the landscape actor, 1 on
+            # every BSP bucket), so set_material(si, ...) had nothing to set.  Bind real slots, as rebuild_bsp_textured.py does.
+            sm.set_editor_property("static_materials", [unreal.StaticMaterial(material_interface=mt, material_slot_name="Slot%d" % si) for si, mt in enumerate(slot_mats)])
+            ue.assets.save_asset(FULL)
+            if len(sm.get_editor_property("static_materials")) != len(slot_mats):
+                m("LAND-WARN %s has %d material slots, expected %d" % (FULL, len(sm.get_editor_property("static_materials")), len(slot_mats)))
+        except Exception as ex:
+            m("LAND-WARN set_material on %s: %r" % (FULL, ex))
+        built.append((gname, FULL, slot_mats, plan))
+        sm = None
+        try: unreal.SystemLibrary.collect_garbage()        # the description of this block is gone before the next one is built
+        except Exception: pass
+k = len(built) + 1
 while ue.asset_exists(DIR + "/SM_%s_Landscape_%d" % (MAP_BASE, k)):       # left over from a build with more actors
     ue.assets.delete_asset(DIR + "/SM_%s_Landscape_%d" % (MAP_BASE, k)); k += 1
 
@@ -334,8 +392,8 @@ if verdict:
     m(verdict)
 # report only: landscapes whose terrain ended on the sand stand-in (not the author's colour at all); LAYERS is the author's
 # layer textures but the weights are not in the source (dominant layer per component)
-nsand = [g for (g, _f, _s, p) in built if (p or {}).get("kind", "SAND") == "SAND"]
-nlay = [g for (g, _f, _s, p) in built if (p or {}).get("kind") == "LAYERS"]
+nsand = sorted({g for (g, _f, _s, p) in built if (p or {}).get("kind", "SAND") == "SAND"})
+nlay = sorted({g for (g, _f, _s, p) in built if (p or {}).get("kind") == "LAYERS"})
 m("MATERIAL-COLOR-CHECK %s %d landscapes without a colour source%s%s" % ("FAIL" if nsand else "OK", len(nsand),
   (": " + ", ".join(nsand)) if nsand else "", ("; %d with the author's layer textures, layer weights not in the source (dominant layer per component): %s" % (len(nlay), ", ".join(nlay))) if nlay else ""))
 m("done")
