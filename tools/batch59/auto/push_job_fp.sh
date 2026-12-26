@@ -108,6 +108,9 @@ while :; do
   sleep "$POLL"
 done
 if fp "[ -f '$WB/state/$M.away' ]"; then say "the build was stopped on the laptop ($(fp "cat '$WB/state/$M.away'" 2>/dev/null)); results discarded"; fp "rm -f '$WB/state/$M.away' '$WB/state/$M.rc'" >/dev/null 2>&1; exit 254; fi
+# a stop by the health guard because of HEAT is no failure of the map and no try: the whole job is reported as "host away" (254)
+if fp "grep -qs 'CPU temperature' '$WB/GUARD_TRIPPED'"; then say "the guard stopped the build because of the heat; results discarded, the map goes back to the queue"
+  fp "mv '$WB/GUARD_TRIPPED' '$WB/state/GUARD_TRIPPED.$(date -u +%H%M)'; rm -f '$WB/state/$M.rc'" >/dev/null 2>&1; exit 254; fi
 say "build ended rc=$rc after $(( $(date +%s) - t0 )) s; fetching the results"
 # ---- results: into a temp dir on the batch host first (never straight over published files)
 TMP="$W/takeover/fp-in/$M.$$"; bh "rm -rf '$W/takeover/fp-in/$M.'* ; mkdir -p '$TMP/recovered' '$TMP/legs'" || away "cannot create the temp dir on the batch host"

@@ -91,6 +91,13 @@ mapport_wait_mem() {
 mapport_docker() {
   local name="$1${MAPPORT_WORKER_ID:+-w$MAPPORT_WORKER_ID}"; shift      # several workers on one host must not share (and kill) each other's containers
   docker rm -f "$name" >/dev/null 2>&1
+  # MAPPORT_START_GAP_S=N (default unset = off): no two container starts of this host within N seconds (an editor start is a CPU/heat burst on a small machine).
+  # One stamp file + one lock per host (MAPPORT_START_LOCK, default /tmp/ut4-start.lock); the lock is held only while the gap is waited out, NOT while the container runs.
+  if [ "${MAPPORT_START_GAP_S:-0}" -gt 0 ] 2>/dev/null && command -v flock >/dev/null 2>&1; then
+    local sl="${MAPPORT_START_LOCK:-/tmp/ut4-start.lock}" last now gap
+    ( exec 7>"$sl"; flock 7; last=$(cat "$sl.stamp" 2>/dev/null || echo 0); now=$(date +%s); gap=$(( last + MAPPORT_START_GAP_S - now ))
+      [ "$gap" -gt 0 ] && sleep "$gap"; date +%s > "$sl.stamp" ) 7>&-
+  fi
   # every editor its own shader worker directory (inside its container): the default one, Intermediate/Shaders/tmp, is shared by all editors of a host, and
   # one editor's end deleted another one's files in the middle of a light bake (FR-Rooftops: ShaderCompilerThreadRunnable bDeletedOutput)
   case "${1:-}" in *UnrealTournamentEditor*) set -- "$@" -ShaderWorkingDir=/tmp/ut4shaders/;; esac
