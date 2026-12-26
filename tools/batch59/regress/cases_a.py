@@ -1312,6 +1312,11 @@ def trigger_doors_proof():
     ex[11]["Properties"]["PosTrack"]["Points"][1]["OutVal"]["Z"] = -100.0
     pl4 = DP.plan(ex, [plain("TriggerVolume1", "MatA"), plain("TriggerVolume2", "MatB")])
     assert not pl4["open"] and pl4["findings"], pl4
+    # a door-looking matinee mover with no level-event file must hold the build: candidates() names it, convert_map.sh makes the file (dumper levelfuncs) or writes DOORS-CHECK FAIL no level events
+    assert sorted({c["actor"] for c in DP.candidates(ex)}) == ["Door_A1"], DP.candidates(ex)
+    cm = read("convert_map.sh")
+    assert "DOORS-CHECK FAIL no level events" in cm and "levelfuncs" in cm and "door_plan.py candidates" in cm, "the build makes the level-event file or fails"
+    assert '"levelfuncs"' in read("dumper/Program.cs")
     ot = read("open_trigger_doors.py"); rc = read("tools/batch59/reconvert_map.sh")
     assert "DOORS-CHECK" in ot and "Movable" in ot and 'REPAIR_ONLY:-}" = doors' in rc and "builtdata_same.py" in rc, "the repair leg and its lighting guard"
 
