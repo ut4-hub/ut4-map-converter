@@ -653,6 +653,15 @@ if [ -s "$W/$MAP-lvlevents.json" ] && [ "${MAPPORT_TRIGGER_DOORS:-1}" = 1 ]; the
   grep -q "^done" $W/${MAP}_doors.txt || step_dead "open_trigger_doors leg produced no done marker"
 fi
 
+# Doors that start the round unlocked by decision (door_unlock.tsv, per map: FR-Morbias attackers' doors: with DefenderLockTime 0 only the flag pickup unlocks them and the bots never take the flag
+# from inside).  After the door restore, before the nav build and every save after it.  The leg sets, saves, reloads and reads the value again: DOORUNLOCK-CHECK FAIL (or no verdict) stops the build.
+if [ -f "$SC/door_unlock.tsv" ] && grep -aq "^$MAP	" "$SC/door_unlock.tsv"; then
+  echo "=== [12.11] doors that start unlocked (door_unlock.tsv)"
+  MAPPORT_MAPNAME="$MAP" MAPPORT_DOORLIST="$SC/door_unlock.tsv" MAPPORT_STATUS=$W/${MAP}_doorunlock.txt bash $SC/run_editor.sh $SC/door_unlock.py $W/${MAP}_doorunlock.log
+  grep -a "^DOORUNLOCK" $W/${MAP}_doorunlock.txt | cut -c1-300
+  grep -aq "^DOORUNLOCK-CHECK OK" $W/${MAP}_doorunlock.txt || step_dead "DOORUNLOCK-CHECK did not pass: the doors listed in door_unlock.tsv are not unlocked in the level"
+fi
+
 echo "=== [13/16] navmesh (bounds + ticking-editor build)"
 ml_ran G4 navbounds || MAPPORT_STATUS=$W/${MAP}_navbounds.txt bash $SC/run_editor.sh $SC/build_navmesh.py $W/${MAP}_navbounds.log
 grep -q "^done" $W/${MAP}_navbounds.txt || step_dead "navigation bounds leg produced no done marker"
