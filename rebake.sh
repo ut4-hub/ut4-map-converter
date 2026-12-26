@@ -587,7 +587,7 @@ fi
 if has cook && [ "${MAPPORT_CASE_FOLD_CHECK:-1}" = 1 ] && [ -f "$SC/case_fold.py" ]; then
   CF=$(python3 "$SC/case_fold.py" "$MAPPORT_CONTENT" "$W/${MAP}-closure.txt" 2>&1 | tail -1);
   say "  $CF"
-  case "$CF" in "CASE-FOLD-CHECK FAIL"*) say "REBAKE INCOMPLETE rc=15: $MAP"; exit 15;; esac
+  case "$CF" in *"CASE-FOLD-CHECK FAIL"*) say "REBAKE INCOMPLETE rc=15: $MAP"; exit 15;; esac
 fi
 
 for PLAT in ${PLATFORMS//,/ }; do

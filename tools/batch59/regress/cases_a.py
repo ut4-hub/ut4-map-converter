@@ -1220,6 +1220,7 @@ def case_fold_twins():
         while todo:
             d = todo.pop(); kids = sorted(dirs.get(d, ()))
             yield d, kids, ["f"] * files.get(d, 0); todo += [d + "/" + k for k in kids]
+    _cl = tempfile.mkstemp()[1]
     saved = (cf._entries, cf._walk, cf.os.path.relpath)
     cf._entries = lambda d: sorted(dirs.get(d.rstrip("/"), ())); cf._walk = walk
     join = cf.os.path.join; cf.os.path.join = lambda a, *p: "/".join([a] + list(p)); cf.os.path.relpath = lambda p, c: p[len(c):].lstrip("/") or "."
@@ -1230,13 +1231,17 @@ def case_fold_twins():
         assert not cf.twins(C, ["/Game/RestrictedAssets/Environments/Chill/X"]), "a path the level does not use is not held"
         assert cf.twins(C, ["/Game/Textures/t"]) == [(".", ["Textures", "textures"])], cf.twins(C, ["/Game/Textures/t"])
         ok, line = cf.verdict(C, None); assert not ok and "P4V,p4v" in line and "Textures,textures" in line, line
+        open(_cl, "w").write("/Game/Textures/t\n")
+        ok, line = cf.verdict(C, _cl); assert not ok and "CASE-FOLD-WARN 1 more folder pair" in line and "Maps/{P4V,p4v}" in line, line
+        open(_cl, "w").write("/Game/RestrictedAssets/Environments/Chill/X\n")
+        ok, line = cf.verdict(C, _cl); assert ok and "CASE-FOLD-WARN 2 more" in line and line.startswith("CASE-FOLD-CHECK OK"), line
         # the import: a package named with the lowercase spelling goes into the established folder (P4V holds 3 files, p4v 1)
         assert cf.fold(C, "/Game/%s/p4v/%s/Team4/leC/v" % (M, Y)) == "/Game/%s/P4V/%s/Team4/leC/v" % (M, Y)
         assert cf.fold(C, "/Game/%s/p4v/New/X" % M) == "/Game/%s/P4V/New/X" % M, "a new folder below the folded one"
         assert cf.fold(C, "/Game/Other/Y") == "/Game/Other/Y" and cf.fold(C, "/Engine/Foo/Bar") == "/Engine/Foo/Bar"
         assert cf.fold(C, "/Game/textures/Z") == "/Game/Textures/Z" or cf.fold(C, "/Game/textures/Z") == "/Game/textures/Z", "equal files: the sorted first spelling, always the same"
     finally:
-        cf._entries, cf._walk, cf.os.path.relpath = saved; cf.os.path.join = join
+        cf._entries, cf._walk, cf.os.path.relpath = saved; cf.os.path.join = join; os.unlink(_cl)
     # the hand-off list (Mac / Windows cook): Maps/P4V and Maps/p4v both named
     h = "a" * 64
     sm = "\n".join("%s  %s" % (h, f) for f in ("Content/RecoveredMaps/FR-X.umap", "Content/RestrictedAssets/Maps/P4V/P/a.uasset", "Content/RestrictedAssets/Maps/p4v/P/b.uasset", "Content/Textures/t.uasset", "Content/textures/u.uasset"))

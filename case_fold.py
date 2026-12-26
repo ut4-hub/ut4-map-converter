@@ -59,13 +59,19 @@ def twins(content, pkgs=None):
     return found
 
 def verdict(content, closure=None):
+    """(ok, text): the first line is the verdict on the closure's paths; a pair elsewhere in the tree is a second line CASE-FOLD-WARN (never stops: the closure can lack exactly
+    the packages that were shadowed)"""
     pk = None
     if closure and os.path.exists(closure): pk = [l.strip() for l in open(closure, encoding="utf-8", errors="replace") if l.strip()]
     t = twins(content, pk)
     scope = "on the path of %d packages" % len(pk) if pk is not None else "anywhere in the tree"
-    if not t: return True, "CASE-FOLD-CHECK OK no folders that differ only in case %s" % scope
+    warn = ""
+    if pk is not None:
+        used = {(r, tuple(n)) for r, n in t}; other = [(r, n) for r, n in twins(content) if (r, tuple(n)) not in used]
+        if other: warn = "\nCASE-FOLD-WARN %d more folder pair(s) elsewhere in the tree: %s" % (len(other), "; ".join("%s/{%s}" % (r if r != "." else "", ",".join(n)) for r, n in other[:6]))
+    if not t: return True, "CASE-FOLD-CHECK OK no folders that differ only in case %s%s" % (scope, warn)
     return False, "CASE-FOLD-CHECK FAIL %d folder(s) exist in two spellings %s: %s (the cook sees one of them: packages under the other 'do not exist'; merge them first)" % (
-        len(t), scope, "; ".join("%s/{%s}" % (r if r != "." else "", ",".join(n)) for r, n in t[:6]))
+        len(t), scope, "; ".join("%s/{%s}" % (r if r != "." else "", ",".join(n)) for r, n in t[:6])) + warn
 
 def sums_twins(text):
     """twins among the folders named by the lines of a hand-off's SHA256SUMS ('<64 hex>  Content/<dir>/<file>'): the Mac and the Windows cook copy the hand-off
