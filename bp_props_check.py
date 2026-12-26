@@ -324,8 +324,7 @@ def lift_check(sa, cls, la):
                 try:
                     bs = sm.get_editor_property("body_setup")
                     g = bs.get_editor_property("agg_geom") if bs is not None else None
-                    simple = bs is not None and (bs.get_editor_property("collision_trace_flag") == unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE
-                                                 or any(len(g.get_editor_property(k)) for k in ("convex_elems", "box_elems", "sphere_elems", "sphyl_elems")))
+                    simple = bs is not None and (any(len(g.get_editor_property(k)) for k in ("convex_elems", "box_elems", "sphere_elems", "sphyl_elems")))
                     if not simple:
                         bad.append("platform mesh %s has no simple collision (pawns fall through) [%s]" % (sm.get_name(), sm.get_path_name()))
                 except Exception:

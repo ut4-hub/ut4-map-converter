@@ -514,15 +514,11 @@ for ai in ck.actors:
 
 # ---- lifts carry players: the platform mesh has a body the pawn stands on ---------------------------------------------------
 def has_simple(sm):
-    """does a pawn's sweep find this mesh?  simple collision elements, or complex-as-simple"""
+    """does a pawn's sweep find this mesh?  REAL simple collision elements only: complex-as-simple is not trusted (the cooked client
+    let pawns fall through such a mesh in FR-BrokenStreet although every editor trace called it solid)"""
     bs = sm.get_editor_property("body_setup")
     if bs is None:
         return False
-    try:
-        if bs.get_editor_property("collision_trace_flag") == unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE:
-            return True
-    except Exception:
-        pass
     g = bs.get_editor_property("agg_geom")
     return any(len(g.get_editor_property(k)) for k in ("convex_elems", "box_elems", "sphere_elems", "sphyl_elems"))
 
@@ -557,6 +553,14 @@ def lift_platforms():
             pkg, asset, _made = collfix.copy_for(sm.get_path_name().split(".")[0], sm)
             if asset is None:
                 T.skip("set-failed", cn, "Mesh", "(platform body copy)"); continue
+            # a box from the mesh bounds as REAL simple collision on the copy (complex-as-simple off)
+            if not has_simple(asset):
+                ue.static_mesh_lib().add_simple_collisions(asset, unreal.ScriptingCollisionShapeType.BOX)
+                bs_ = asset.get_editor_property("body_setup")
+                bs_.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_SIMPLE_AND_COMPLEX)
+                unreal.EditorAssetLibrary.save_loaded_asset(asset)
+                if not has_simple(asset):
+                    T.skip("set-failed", cn, "Mesh", "(platform box)"); continue
             mesh_c.set_static_mesh(asset)
             # the lift's construction script builds the platform from its "Lift Mesh" property on every load: the property gets
             # the copy too, otherwise the next load puts the author's mesh (no body) back
@@ -569,7 +573,7 @@ def lift_platforms():
                     a.set_editor_property(pn, asset); break
             if mesh_c.get_collision_enabled() == unreal.CollisionEnabled.NO_COLLISION:
                 mesh_c.set_collision_enabled(unreal.CollisionEnabled.QUERY_AND_PHYSICS)
-            changed[0] += 1; T.ok("set"); m("  SET %s platform body: %s -> %s (complex as simple)" % (a.get_actor_label(), sm.get_name(), asset.get_name()))
+            changed[0] += 1; T.ok("set"); m("  SET %s platform body: %s -> %s (box from the mesh bounds)" % (a.get_actor_label(), sm.get_name(), asset.get_name()))
         except Exception as ex:
             T.skip("set-failed", cn, "Mesh", "(platform body)"); m("  platform body failed %s: %s" % (a.get_actor_label(), str(ex)[:100]))
 

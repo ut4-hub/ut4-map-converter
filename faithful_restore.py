@@ -712,6 +712,7 @@ def main():
             continue
         if cp not in comp_names:
             names = None
+            _b4p = set(x.get_path_name() for x in eas.get_all_level_actors())
             try:
                 probe = eas.spawn_actor_from_class(cls, unreal.Vector(0, 0, -900000.0), unreal.Rotator(0, 0, 0))
                 if probe:
@@ -719,6 +720,10 @@ def main():
                     eas.destroy_actor(probe)
             except Exception as ex:
                 m("probe fail %s %r" % (cp, ex))
+                for x in eas.get_all_level_actors():   # the actor a raising construction script leaves behind
+                    if x.get_path_name() not in _b4p:
+                        try: eas.destroy_actor(x)
+                        except Exception: pass
             comp_names[cp] = names
         if comp_names[cp] is None:
             unresolved[cp + " (unspawnable)"] = unresolved.get(cp + " (unspawnable)", 0) + 1

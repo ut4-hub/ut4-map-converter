@@ -145,9 +145,16 @@ def main():
     actor_cls = ue.load_class("/Script/Engine.Actor")
 
     def probe(cls):
+        _b4 = set(x.get_path_name() for x in eas.get_all_level_actors())
         try:
             p = eas.spawn_actor_from_class(cls, unreal.Vector(0, 0, -900000.0), unreal.Rotator(0, 0, 0))
         except Exception as ex:
+            # a construction script that raises still leaves the actor in the level (stray Generic_Lift_C at z -900000 in the
+            # finished FR-Lifted01): the probe removes what it made
+            for x in eas.get_all_level_actors():
+                if x.get_path_name() not in _b4:
+                    try: eas.destroy_actor(x)
+                    except Exception: pass
             return None, None, repr(ex)[:160]
         if not p:
             return None, None, "spawn returned None"
