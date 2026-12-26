@@ -19,10 +19,12 @@ def rd(p):
     try: return open(p, encoding="utf-8", errors="replace").read()
     except OSError: return ""
 if ((rec.get("paks") or {}).get("linux") or {}).get("sha256") != sha: bad.append("the record is about another pak")
+N3 = set(rd(D + "/batch59check-n3/results.tsv").splitlines()); l_n3 = lambda r: "\t".join(r) in N3
 rows = [l.split("\t") for l in rd(D + "/batch59check-n3/results.tsv").splitlines() if l.startswith(M + "\t")]
 if a.rows: rows += [l.split("\t") for l in sys.stdin.read().splitlines() if l.startswith(M + "\t")]          # the other loop's rows
 rows = [r for r in rows if len(r) > 8]; rows.sort(key=lambda r: r[8]); pt = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(os.path.getmtime(P)))
 r = rows[-1] if rows else None
+if r: note.append("client check of %s on %s, pictures %s" % (r[8], r[11] if len(r) > 11 else "?", "batch59check%s/%s/view/" % ("-n3" if l_n3(r) else "", M)))
 if not r or r[8] < pt: bad.append("no client check since the pak (%s)" % pt)
 elif r[1] not in ("PASS", "WARN") or r[3] not in ("0", "-"): bad.append("client check: %s missing=%s" % (r[1], r[3]))
 bw = re.sub(r"HOLD: [^;]*(;|$)", "", rd("%s/claims/%s/buildwarn" % (B, M)).replace("\n", "; ")).strip("; ")
