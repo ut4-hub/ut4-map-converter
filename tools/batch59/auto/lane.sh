@@ -77,6 +77,16 @@ while :; do
   [ -n "${OLDF:-}" ] && { OLDF=""; bq alert-clear "lane-old-$HOSTN" >/dev/null 2>&1; }      # installed meanwhile
   disk=$(free_disk_gb); mem=$(free_gb)
   if [ "${disk:-0}" -lt "${MINDISK:-0}" ]; then say "WAIT disk $disk GB free on $DISKP (< $MINDISK)"; sleep_hb "$SLEEP" "disk: $disk GB free, needs $MINDISK"; continue; fi
+  # a lent host that is too hot waits WITHOUT holding a map (the push job's own heat gate would claim it and give it back every few minutes)
+  if [ "$KIND" = push ] && [ -z "${LANE_JOB_CMD:-}" ]; then hchk=$("$(extra PUSH_JOB)" --heat "$WID" 2>&1); [ $? = 0 ] || { say "WAIT $(echo "$hchk" | tail -1)"; sleep_hb "$SLEEP"; continue; }; fi
+  # a lent host runs the queue host's script set: before every claim its installed commit is compared with the queue host's and synced when it differs (fp_sync.sh);
+  # a module the set imports but does not contain stops the lane with an alert (nothing was installed)
+  if [ "$KIND" = push ] && [ -z "${LANE_JOB_CMD:-}" ]; then sout=$("$(extra PUSH_JOB)" --sync "$WID" 2>&1); src=$?
+    case $src in
+      0) :;;
+      3) say "STOP the script set of worker $WID is incomplete: $(echo "$sout" | tail -n 1)"; bq alert "lane-set-$LANE" "$LANE: script set incomplete ($(echo "$sout" | tail -n 1 | cut -c1-200))" >/dev/null 2>&1; bq lane-end "$LANE" "script set incomplete" >/dev/null 2>&1; break;;
+      *) say "WAIT script set sync rc=$src: $(echo "$sout" | tail -n 1)"; sleep_hb "$SLEEP"; continue;;
+    esac; fi
   ram=$(ram_gb)
   out=$(bq claim "$LANE" "$HOSTN" "$mem" --ram "$ram" --step "$STEP_MEM" --bake "$BAKE_MEM" --reserve "$RESERVE_GB"); rc=$?
   case $rc in
