@@ -1,6 +1,6 @@
 """test_headless.py: headless.judge / analysis on saved server logs (testdata/*.log.gz, trimmed to the getall samples and the
 crash lines of real matches, 2026-12-25).  `python3 -m unittest test_headless -v` in tools/gametest."""
-import gzip, os, sys, time, unittest
+import gzip, os, subprocess, sys, time, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import analysis, headless
 
@@ -89,6 +89,14 @@ class Types(unittest.TestCase):
                          ["Assault", "BunnyTrack", "BombingRun", "Clutch", "KnockOut", "Domination", "TeamDeathmatch", "CTF"])
         self.assertEqual(headless.game_of("Hitscan Simulator"), "Misc"); self.assertEqual(headless.game_of("FR-Fort"), "FlagRun")
 
+    def test_there_is_no_default_image(self):          # the helper ran the released image when gametest/IMAGE was not read: sound crashes counted as map faults
+        self.assertEqual(headless.IMAGE, "")
+        with self.assertRaises(SystemExit): headless.need_image("")
+        self.assertEqual(headless.need_image("x:fix2"), "x:fix2")
+        with self.assertRaises(SystemExit): headless.run_container("n", None, "FR-A", "FlagRun", 10, 1, "1g", 128, "/dev/null", 10)
+        self.assertEqual(subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "headless_daemon.py"), "--home", "/nonexistent-x", "--once"],
+                                        capture_output=True).returncode, 1)
+
     def test_server_game_alias_and_duel_player_count(self):
         self.assertEqual([headless.server_game(g) for g in ("FlagRun", "CTF", "DM", "TeamDeathmatch", "Duel", "Elimination", "BunnyTrack")],
                          ["FlagRun", "CTF", "DM", "TDM", "DUEL", "DM", "DM"])
@@ -146,6 +154,18 @@ class DaemonRules(unittest.TestCase):
         self.queue(e("FR-A", "a", "1"), e("FR-A", "b", "2"), e("FR-A", "c", "0", all=True))
         todo = self.d.todo("img")
         self.assertEqual(sorted(t[2]["sha256"][0] for t in todo), ["b", "c"])      # a was superseded, c is a published one
+
+    def test_a_table_row_older_than_its_result_is_made_again(self):
+        import json, headless
+        sha = "d" * 64; e = dict(map="FR-D", sha256=sha, pak="/x", ts="1")
+        self.queue(e)
+        res = dict(map="FR-D", sha256=sha, sample_v=headless.SAMPLE_VERSION, judge_v=headless.JUDGE_VERSION, image_id="img", verdict="WEAK", runs="PASS(8b)", **{"class": "weak"}, route="phase3", reason="", time="2026-12-26T00:01:11Z")
+        json.dump(res, open(self.d.result_path(e), "w"))
+        def table(t): open(self.d.tsv, "w").write("map\tsha256\n" + "\t".join(["FR-D", sha] + ["x"] * 13 + [t]) + "\n")
+        table("2026-12-25T23:37:22Z")                                       # the CRASH row of the earlier run is still there: stale
+        self.assertEqual([t[1] for t in self.d.todo("img")], ["rejudge"])
+        table("2026-12-26T00:01:12Z")                                       # row and result agree: nothing to do
+        self.assertEqual(self.d.todo("img"), [])
 
     def _screen(self, verdicts, spot=0, sha="f" * 64, **ek):
         """play the screening with a fake test_pak: verdicts = {fps: verdict}; returns (row, list of fps played)"""

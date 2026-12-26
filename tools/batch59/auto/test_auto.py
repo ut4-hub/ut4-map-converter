@@ -259,6 +259,12 @@ def sync_push_pull():
     route.route(S); assert [r[0] for r in A.read_tsv(os.path.join(S, "phase3.list"), 4)] == ["FR-Heist+"]
     assert os.path.exists(os.path.join(os.path.dirname(S), "headless.tsv"))
     os.remove(os.path.join(os.path.dirname(S), "headless.tsv"))
+    # a result the test host wrote AGAIN (retest on another image) replaces the pulled copy; an unchanged one is not fetched again
+    rf = os.path.join(hl, "results", "FR-Heist+-%s.json" % sha[:12]); put(rf, '{"verdict": "CRASH"}'); os.utime(rf, (1000000000, 1000000000)); sync_tests.pull(S, rem)
+    pf = os.path.join(S, "pull", "results", os.path.basename(rf)); assert open(pf).read() == '{"verdict": "CRASH"}'
+    put(rf, '{"verdict": "WEAK"}'); os.utime(rf, (1000000500, 1000000500)); sync_tests.pull(S, rem)
+    assert open(pf).read() == '{"verdict": "WEAK"}', "the newer result of the test host must replace the old copy"
+    n = sync_tests.pull(S, rem); assert open(pf).read() == '{"verdict": "WEAK"}'
 
 @case
 def status_alerts():

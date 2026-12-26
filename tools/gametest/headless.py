@@ -26,7 +26,7 @@ for _p in (os.path.join(HERE, "..", ".."), HERE):
     sys.path.insert(0, os.path.abspath(_p))
 import analysis, pakindex, score_digest                                    # the converter's rules, one copy (repo root)
 
-IMAGE = "ghcr.io/ut4-hub/ut4-install:server-5.9"
+IMAGE = ""        # no default: the released server image has no SoundWave fix (FR-City / FR-Scrapyard / FR-District-v5 crashed on it as "map faults").  Every run names its test image.
 SERVER = "/server/UnrealTournament/Binaries/Linux/UnrealTournamentServer"
 PAKDIR = "/server/UnrealTournament/Content/Paks"
 # same objects as batch59_score_check.sh (+ Deaths) so score_digest reads the log unchanged
@@ -276,12 +276,19 @@ def parse_mb(t):
     return float(m.group(1)) * {"K": 1 / 1024, "M": 1, "G": 1024}[m.group(2)[0]] if m else 0.0
 
 
+def need_image(image):
+    if not image:
+        raise SystemExit("no test image: give --image (the helper runner reads gametest/IMAGE); there is no default, the released image lacks the server fixes")
+    return image
+
+
 def run_container(name, pak, mapname, game, secs, cpus, mem, shares, logpath, wall_timeout, bots=6, fps=30, start_frame=60,
                   image=IMAGE):
     """Run the server once.  -> (rc, wall seconds, map url, peak memory MB).  The match is deterministic for fixed
     (pak, bots, fps, start_frame, cpus-independent): repeating with the same values proves nothing, so callers vary them."""
     url = mapname
     mount = []
+    need_image(image)
     if game == "Duel": bots = DUEL_BOTS                  # the stock mode's player count
     if pak:
         url = umap_url(pak) or "/Game/RecoveredMaps/" + mapname

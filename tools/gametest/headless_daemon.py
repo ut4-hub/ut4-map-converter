@@ -18,7 +18,7 @@ Layout under DIR (created on demand):
 A pak is skipped when a result with the same (sha256, SAMPLE_VERSION, image id) and JUDGE_VERSION exists; with an older
 JUDGE_VERSION its saved logs are judged again (no new match); with another SAMPLE_VERSION or image id it runs again at low priority
 behind new paks.  Infrastructure errors and server crashes get ONE retry, then class error / crash-*."""
-import argparse, concurrent.futures as cf, fcntl, glob, json, os, re, shutil, subprocess, sys, threading, time
+import argparse, calendar, concurrent.futures as cf, fcntl, glob, json, os, re, shutil, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import headless as H
@@ -32,6 +32,12 @@ SOUND_RX = re.compile(r"/Audio/|SoundWave|Sound|Starter_Birds")
 
 def sound_crash(r):
     return r.get("verdict") == "CRASH" and bool(SOUND_RX.search(r.get("reason", "")))
+
+
+def _plus(t, secs):
+    """UTC time string + secs (string compare is then enough)"""
+    try: return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(calendar.timegm(time.strptime(t, "%Y-%m-%dT%H:%M:%SZ")) + secs))
+    except ValueError: return t
 
 
 def now():
@@ -140,9 +146,20 @@ class Daemon:
         try: return {tuple(l.split("\t")[:2]) for l in open(self.tsv).read().splitlines()[1:]}
         except FileNotFoundError: return set()
 
+    def table_times(self):
+        """(map, sha256) -> UTC time of its row in headless.tsv"""
+        try: return {tuple(l.split("\t")[:2]): (l.split("\t") + [""] * 16)[15] for l in open(self.tsv).read().splitlines()[1:]}
+        except FileNotFoundError: return {}
+
+    def row_is_stale(self, r, tt):
+        """the saved result is more than 2 minutes newer than its table row (FR-District-v5: WEAK in the result file, the CRASH of an earlier run still in the table, and the
+        publishing gate went by the table): the row is made again from the saved logs"""
+        t = tt.get((r["map"], r["sha256"]))
+        return t is not None and bool(t) and str(r.get("time", "")) > _plus(t, 120)
+
     def todo(self, img_id):
         """-> list of (priority, kind, entry): kind = run | rejudge | route."""
-        out = []; latest = {}
+        out = []; latest = {}; tt = self.table_times()
         for e in self.entries(): latest.setdefault(e["map"], []).append(e)
         for m, es in latest.items():                       # "all" lines (published paks) neither supersede nor are superseded
             es.sort(key=lambda x: (1 if x.get("all") else 0, x.get("ts", "")))
@@ -158,7 +175,7 @@ class Daemon:
                         out.append((e.get("prio", 0), "run", e))
                 elif r.get("sample_v") != H.SAMPLE_VERSION or (r.get("image_id") != img_id and ("CRASH" in r.get("runs", "") or r.get("class", "").startswith("crash"))):
                     if e["_last"] or e.get("all"): out.append((5, "run", e))
-                elif r.get("judge_v") != H.JUDGE_VERSION or (e["map"], e["sha256"]) not in self.table_keys():
+                elif r.get("judge_v") != H.JUDGE_VERSION or (e["map"], e["sha256"]) not in tt or self.row_is_stale(r, tt):
                     # (a result whose table row was lost is judged again from its saved logs)
                     out.append((4, "rejudge", e))
                 else:
@@ -339,7 +356,7 @@ class Daemon:
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--home", required=True); ap.add_argument("--jobs", type=int, default=9)
-    ap.add_argument("--image", default=H.IMAGE); ap.add_argument("--secs", type=int, default=600)
+    ap.add_argument("--image", default=H.IMAGE, help="the test image (required: there is no default)"); ap.add_argument("--secs", type=int, default=600)
     ap.add_argument("--cpus", type=float, default=1); ap.add_argument("--mem", default="3g"); ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--screen-fps", type=int, default=20, help="first pass at this rate with the early stop; 0 = off (everything at --fps)")
     ap.add_argument("--types", default="", help="the UTCC index (index.tsv): the game type of a map, where its name does not say it")
@@ -348,6 +365,7 @@ def main():
     ap.add_argument("--floor-gb", type=float, default=20); ap.add_argument("--keep-margin-gb", type=float, default=8)
     ap.add_argument("--poll", type=float, default=10); ap.add_argument("--once", action="store_true")
     a = ap.parse_args()
+    H.need_image(a.image)
     sys.exit(Daemon(a).loop())
 
 
