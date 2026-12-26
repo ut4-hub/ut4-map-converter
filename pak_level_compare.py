@@ -4,7 +4,8 @@ Reads <Map>.umap + .uexp of both paks (pak v10/11, zlib or stored) and compares
   - the number of exports per class (actors, components, volumes: anything the level holds),
   - per owner actor (by name) the objects its components reference through the import table (static meshes, materials ...): every reference the old one had and the new one lacks is a LOSS,
   - actors present in the old and missing in the new.
-Exit 0 = nothing lost, 1 = something lost (one line each, names in the line), 2 = could not read.
+Exit 0 = nothing lost, 1 = something lost (one line each, names in the line), 2 = could not read.  --allow <file>: lines of names the repair removed on purpose.
+Navigation classes (UTPathNode, UTReachSpec*, NavigationData ...) and a mesh replaced by another mesh are INFO, never a loss.
 A reference is any int32 inside an export's bytes that points into the import table (no schema needed: false positives exist, equal in both paks, so a difference is real)."""
 import collections, importlib.util, os, struct, sys, zlib
 
@@ -82,26 +83,48 @@ def describe(data):
         meshes.setdefault(ex[e["outer"] - 1]["name"], []).append((e["name"], tuple(sorted(refs))))
     return cls, meshes
 
+NAV_CLASSES = ("UTPathNode", "UTReachSpec", "NavigationData", "RecastNavMesh", "NavMeshBoundsVolume", "NavModifier")
+
 def compare(old, new, mp):
+    """-> (lost, info, exports old, exports new).  lost = a class (not navigation) with fewer exports, a mesh actor that is gone, a mesh component left without any mesh;
+    info = navigation counts that fell, a mesh replaced by another one."""
     co, mo = describe(level(old, mp)); cn, mn = describe(level(new, mp))
-    lost = []
+    lost, info = [], []
     for c in sorted(set(co) | set(cn)):
-        if cn.get(c, 0) < co.get(c, 0): lost.append("class %s: %d -> %d" % (c, co.get(c, 0), cn.get(c, 0)))
+        if cn.get(c, 0) < co.get(c, 0):
+            (info if c.startswith(NAV_CLASSES) else lost).append("class %s: %d -> %d" % (c, co.get(c, 0), cn.get(c, 0)))
     for actor, comps in sorted(mo.items()):
         if actor not in mn: lost.append("actor %s (with %d mesh component(s)) is gone" % (actor, len(comps))); continue
-        have = collections.Counter(mn[actor]); 
+        have = collections.Counter(mn[actor])
         for comp in comps:
             if have[comp] > 0: have[comp] -= 1; continue
             same = [x for x in mn[actor] if x[0] == comp[0]]
             if same and set(comp[1]) <= set(same[0][1]): continue
-            lost.append("%s.%s lost its mesh %s (now: %s)" % (actor, comp[0], ",".join(sorted(set(comp[1]) - set(same[0][1] if same else ()))) or "(none)", ",".join(same[0][1]) if same else "no such component"))
-    return lost, sum(co.values()), sum(cn.values())
+            gone = ",".join(sorted(set(comp[1]) - set(same[0][1] if same else ()))) or "(none)"
+            now = ",".join(same[0][1]) if same else ""
+            if now: info.append("%s.%s: mesh %s replaced by %s" % (actor, comp[0], gone, now))
+            else: lost.append("%s.%s lost its mesh %s (now: %s)" % (actor, comp[0], gone, "no mesh" if same else "no such component"))
+    return lost, info, sum(co.values()), sum(cn.values())
+
+def allowed(lines, allow_file):
+    """drop the loss lines a repair named on purpose: a line of <allow_file> that occurs in a loss line allows it (names of removed duplicates)"""
+    try: words = [w.strip() for w in open(allow_file, encoding="utf-8") if w.strip() and not w.startswith("#")]
+    except Exception: return lines, []
+    keep, drop = [], []
+    for l in lines: (drop if any(w in l for w in words) else keep).append(l)
+    return keep, drop
 
 if __name__ == "__main__":
-    a = [x for x in sys.argv[1:] if not x.startswith("--")]
+    args = sys.argv[1:]; allow = None
+    if "--allow" in args: i = args.index("--allow"); allow = args[i + 1]; del args[i:i + 2]
+    a = [x for x in args if not x.startswith("--")]
     if len(a) != 3: print(__doc__); sys.exit(2)
-    try: lost, n0, n1 = compare(a[0], a[1], a[2])
+    try: lost, info, n0, n1 = compare(a[0], a[1], a[2])
     except Exception as ex: print("CANNOT-READ %s" % ex); sys.exit(2)
+    dropped = []
+    if allow: lost, dropped = allowed(lost, allow)
     print("LEVEL-COMPARE %s exports %d -> %d: %s" % (a[2], n0, n1, "NOTHING LOST" if not lost else "%d LOSS(ES)" % len(lost)))
     for l in lost[:60]: print("  LOSS " + l)
+    for l in dropped[:20]: print("  ALLOWED " + l)
+    for l in info[:20]: print("  INFO " + l)
     sys.exit(1 if lost else 0)

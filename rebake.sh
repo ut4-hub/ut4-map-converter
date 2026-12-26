@@ -837,7 +837,7 @@ PY
       # collision guard (cc_check --guard through collision_guard_swap.sh): player collision must be what was written, no mesh with an empty or reduced nav part.
       # PASS and NOT-JUDGED put the new pak under the final name (NOT-JUDGED also writes <pak>.collision-not-judged: the build is finished, the release is held and release_map.py refuses it);
       # FAIL and a check that did not run keep the old pak and leave the new one aside (rc 14 / 16).  Side files below belong to the pak under the final name, so only a pass writes them.
-      bash "$W/collision_guard_swap.sh" "$MAP" "$PLAT" "$NEWPAK" "$PAK" "$W/${MAP}_collguard_$PLAT.txt" | tee -a "$ST"; grc=${PIPESTATUS[0]}
+      MAPPORT_LOSS_REPORT_ONLY=$(has bake && echo 1 || echo 0) bash "$W/collision_guard_swap.sh" "$MAP" "$PLAT" "$NEWPAK" "$PAK" "$W/${MAP}_collguard_$PLAT.txt" | tee -a "$ST"; grc=${PIPESTATUS[0]}
       if [ $grc -eq 1 ]; then rc_all=14; elif [ $grc -ne 0 ] && [ $grc -ne 3 ]; then rc_all=16; fi
       if [ $grc -eq 0 ] || [ $grc -eq 3 ]; then
         # the level this pak was cooked from (level_sha.sh): beside the pak and in the status; stage_handoff.sh, ready_record.py and the Mac/Windows cooks compare against it
