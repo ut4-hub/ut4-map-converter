@@ -279,6 +279,11 @@ def build(S, now=None):
     L += host_section(S, q, now, alerts)
     L += list_section(S, q, hist, tr, now)
     L += p3_section(S)
+    try:
+        import p3stats
+        L += p3stats.section(S, now, {r['map'] for r in q}, [m for m in p3], cur)
+    except Exception as e:
+        L.append('- phase 3 statistics: %s' % str(e)[:150])
     # test runner
     hb = None
     try:

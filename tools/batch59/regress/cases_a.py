@@ -464,7 +464,7 @@ def locks_wait_and_name_their_owner():
     assert o.count("WAIT for the bake lock") == 2 and " FR-T w7 " in o and "owner\n" not in o.split("w7")[1], o
     for p, a in (("tools/batch59/check/ut4view.sh", "UT4VIEW_GATE"), ("batch59_score_check.sh", "SCORE_GATE")):
         s = open(os.path.join(ROOT, p)).read(); i = s.index('if [ "${%s:-1}" = 1 ]; then ' % a); j = s.index("\n", s.index('L.owner" 2>/dev/null; fi', i)); os.path.exists(d + "/n") and os.remove(d + "/n")
-        q = subprocess.run(["bash", "-c", "R=r RUN=r MAP=m; %s\necho go; cat $L.owner" % s[i:j]], capture_output=True, text=True, env=dict(env, UT4_CLIENT_LOCK=d + "/c.lock")); assert q.stderr.count("still held by") == 2 and "starting anyway" not in q.stderr and "go" in q.stdout, (p, q)
+        q = subprocess.run(["bash", "-c", "R=r RUN=r MAP=m; %s\necho go; cat $L.owner" % s[i:j]], capture_output=True, text=True, env=dict(env, UT4_CLIENT_LOCK=d + "/c.lock", HERE=os.path.join(ROOT, "tools/batch59/check"), CLIENT_LOCK_SAY_S="0", CQ_POLL_S="0")); assert q.stderr.count("still held by") == 2 and "starting anyway" not in q.stderr and "go" in q.stdout, (p, q)
 def repair_after_a_failed_repair():
     """FR-LostMemories 2026-12-26: a repair died in the cook; every later repair was refused because the level was not the handed-off one"""
     import subprocess, tempfile
@@ -849,8 +849,10 @@ def client_log_and_judged_match():
     assert C.scan(base) == "CLIENT-LOG OK"
     assert C.scan(base + "[x][  0]LogMaterial: Warning: Invalid shader map ID caching shaders for 'M_City_Statue_Master', will use default material.\n") == "CLIENT-LOG WARN grey materials: M_City_Statue_Master"
     assert "LogFoo: Error: bad N (2)" in C.scan("[a][1]LogFoo: Error: bad 12\n[a][2]LogFoo: Error: bad 13\n") and C.scan("Assertion failed: x").startswith("CLIENT-LOG CRASH")
-    def j(sha, v): return subprocess.run(["bash", "-c", '. "$0"; score_judged "$1" "$2"', os.path.join(ROOT, "batch59_score_decide.sh"), sha, v]).returncode == 0
-    assert j("000001" + "a" * 58, "pass") and j("000001" + "a" * 58, "door") and not j("000001" + "a" * 58, "weak") and not j("000001" + "a" * 58, "")
+    def j(sha, v, w=""): return subprocess.run(["bash", "-c", '. "$0"; score_judged "$1" "$2" "$3"', os.path.join(ROOT, "batch59_score_decide.sh"), sha, v, w]).returncode == 0
+    assert j("000001" + "a" * 58, "pass") and j("000001" + "a" * 58, "door") and j("000001" + "a" * 58, "weak") and not j("000001" + "a" * 58, "")      # judged: pass, weak, door; unknown: the client plays
+    assert j("000001" + "a" * 58, "", "1") and not j("000001" + "a" * 58, "", "0") and not j("000001" + "a" * 58, "fail", "1")                       # waiting for the headless test: not played; a fail verdict: played
+    assert not j("00000a" + "a" * 58, "", "1") and not j("00000a" + "a" * 58, "weak")                                                             # the sample (one in ten) plays whatever the state
     assert not j("00000a" + "a" * 58, "pass") and not j("", "pass") and not j("x" * 64, "pass")        # the sample, and a checksum that is none
     s = read("batch59_check.sh"); assert "client_log_scan.py" in s and s.index("score_judged") < s.index("; then\n    score_run\n")
 def looks_and_drops_one_start():
@@ -1419,7 +1421,91 @@ def skymat_repair_flag():
     assert t.count("steps=$steps,skymat") == 1
 
 
-CASES = [("skymat_repair_flag", skymat_repair_flag), ("ppv_serenity_volumes", ppv_serenity_volumes), ("matfix_usage_runtime_line", matfix_usage_runtime_line), ("volume_priority_brokenstreet", volume_priority_brokenstreet), ("trigger_doors_proof", trigger_doors_proof), ("bp_static_mesh_bind", bp_static_mesh_bind), ("look_loop_never_sets_ready", look_loop_never_sets_ready), ("publish_gate_reads_the_verdict", publish_gate_reads_the_verdict), ("skycube_legs_guard", skycube_legs_guard), ("failed_repair_puts_the_level_back", failed_repair_puts_the_level_back), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def killz_pak_matches_author_emberstorm():
+    """FR-CWLv9d (pak -551.9, author -8050.3), FR-Megapheus-v01 (2230, author 0) and FR-Emberstorm (-711.1, author -1000) were published with a kill height of their
+    own: a level converted by an older rule keeps it through every re-cook, because the rebuild never re-ran auto_killz.py and its log was the only gate.  The pak's
+    value, read on the server from exactly that pak (headless.tsv killz), must equal the author's; without a source value (engine default) there is nothing to compare.
+    The rebuild re-runs the leg and ready_record holds a differing pak."""
+    import killz_rule as K
+    for name, meas, auth in (("FR-Emberstorm", -711.125366, -1000.0), ("FR-CWLv9d", -551.87854, -8050.3), ("FR-Megapheus-v01", 2230.0, 0.0)):
+        w = K.pak_gate(True, auth, meas)
+        assert w and "author's" in w, (name, w)
+    assert "higher" in K.pak_gate(True, -1000.0, -711.125366) and "lower" in K.pak_gate(True, -1000.0, -2000.0)
+    assert K.pak_gate(True, -8050.3, -8050.3) is None and K.pak_gate(True, -1000.0, -1000.4) is None, "the author's own value passes"
+    assert K.pak_gate(False, K.source_killz([])[0], -711.0) is None and K.pak_gate(True, -1000.0, None) is None, "no source value / not measured: no verdict"
+    rr = read("ready_record.py"); rb = read("rebake.sh")
+    assert "def killz_pak_gate" in rr and "killz_rule.pak_gate(" in rr and "killz_gate() or killz_pak_gate()" in rr, "ready_record must hold a pak whose kill height differs"
+    assert "ml_add killz $SC/auto_killz.py" in rb and "[1b2/7] kill height" in rb, "every rebuild re-runs the author's kill height"
+
+
+def team_safe_start_not_judged():
+    """FR-Diesel / FR-Chopse: the walk starts inside the author's team-safe volume, the other team's test pawn dies in 4 frames (-875) and the next one respawns far away.
+    The judge says NOT-JUDGED (never OK, never FAIL); p3spec lint names the step.  A death without the safe-volume signature stays a FAIL."""
+    import importlib.util
+    box = lambda x0, y0, z0, x1, y1, z1: [{"X": x, "Y": y, "Z": z} for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+    # UTGameVolume_3 of Diesel: x -925..925, y -15650..-13050, z 0..2100 (TeamIndex 0, bIsTeamSafeVolume)
+    src = {"actors": [{"class": "UTGameVolume", "name": "UTGameVolume_3", "props": {"bIsTeamSafeVolume": True, "TeamIndex": 0},
+                       "sub": [{"class": "BrushComponent", "props": {}, "sub": [{"props": {"AggGeom": {"ConvexElems": [{"VertexData": box(-925, -15650, 0, 925, -13050, 2100)}]}}}]}]}]}
+    sp = importlib.util.spec_from_file_location("p3spec_t", os.path.join(ROOT, "tools/batch59/auto/p3spec.py")); m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+    vols = m.classify_volumes(src); assert len(vols["safe"]) == 1, vols
+    spec = [{"t": "warm", "p": [650, -13400, 1210]}, {"t": "walk", "p": [650, -13400, 1210], "yaw": 180, "vec": "X=-1.0", "n": 90, "l": "BV39 -X"},
+            {"t": "walk", "p": [4000, -13400, 1210], "yaw": 180, "vec": "X=-1.0", "n": 90, "l": "outside"}]
+    bad = m.lint_spec(spec, vols); assert [b[0] for b in bad] == [1] and bad[0][2] == "team-safe", bad     # the warm-up is not linted, the step outside is not named
+    T = tempfile.mkdtemp()
+    try:
+        def judge(dig):
+            json.dump(spec[:2], open(T + "/s.json", "w")); open(T + "/d.txt", "w").write(dig)
+            return subprocess.run([sys.executable, os.path.join(ROOT, "tools/batch59/walk_judge.py"), T + "/s.json", T + "/d.txt"], capture_output=True, text=True).stdout
+        row = lambda f, pos, h, mv: "   f%d  pose=(%s) health=DefaultCharacter_C_21%s=%s move=%s capsulePhysVol=- lastGameVol=-\n" % (f, pos, f % 7, h, mv)
+        head = "== frame 1800 teleport BugItGo 650 -13400 1210 0 0 0 -> 650 -13400 1210 0 0 0\n== frame 2000 teleport BugItGo 650 -13400 1210 0 180 0 -> 650 -13400 1210 0 180 0\n-- a\n" + row(1804, "650 -13400 1210", 100, "MOVE_Walking") + "-- b\n"
+        safe = head + row(2004, "650 -13400 1100", -875, "MOVE_Falling") + row(2070, "-2450 -24850 10", 100, "MOVE_Walking") + row(2170, "-2450 -24850 10", 100, "MOVE_Walking")
+        o = judge(safe); assert "NOTJ " in o and "NOT-JUDGED" in o and "WALK-CHECK NOT-JUDGED died=0 of 1 not_judged=1" in o and "WALK-CHECK OK" not in o, o
+        plain = head + row(2004, "650 -13400 1100", 100, "MOVE_Walking") + row(2070, "300 -13400 1210", -40, "MOVE_Falling") + row(2170, "300 -13400 1210", -40, "MOVE_Falling")
+        o = judge(plain); assert "WALK-CHECK FAIL died=1 of 1" in o and "NOTJ" not in o, o                # a real death is still a FAIL
+        late = head + row(2004, "650 -13400 1210", 100, "MOVE_Walking") + row(2070, "-2450 -24850 10", -875, "MOVE_Falling") + row(2170, "-2450 -24850 10", 100, "MOVE_Walking")
+        o = judge(late); assert "team-safe" not in o and "more than 5000 uu" in o, o                      # -875 later than 10 frames after the start is not the spawn protection; the far respawn alone is the second reason
+    finally: shutil.rmtree(T)
+
+
+def mat_decision_stale_gardens():
+    """FR-Gardens01/02/03 2026-12-26: M_Shell_Rock2 (colour rule: TWIN of the stock M_Shell_Rock) was still the old M_RecoveredPBR instance on the mask shell_pebbles"""
+    import tempfile, shutil, gzip
+    sys.path.insert(0, ROOT)
+    import mat_stale
+    d = tempfile.mkdtemp()
+    try:
+        os.makedirs(d + "/m"); os.makedirs(d + "/c/tidu/Gardens")
+        open(d + "/m/M_Shell_Rock2.json", "w").write(gzip.open(os.path.join(FX, "gardens_rock2_mat.json.gz"), "rt").read())
+        open(d + "/c/tidu/Gardens/M_Shell_Rock2.uasset", "wb").write(b"/Game/tidu/Gardens/M_Shell_Rock2 /Game/RecoveredMaps/M_RecoveredPBR shell_pebbles")
+        bad, n = mat_stale.stale(d + "/m", d + "/c"); assert bad == ["M_Shell_Rock2:TWIN"] and n == 1, (bad, n)
+        open(d + "/c/tidu/Gardens/M_Shell_Rock2.uasset", "wb").write(b"/Game/tidu/Gardens/M_Shell_Rock2 /Game/RestrictedAssets/Environments/ShellResources/Materials/Natural/M_Shell_Rock")
+        bad, n = mat_stale.stale(d + "/m", d + "/c"); assert bad == [] and n == 1, (bad, n)
+    finally: shutil.rmtree(d)
+    assert "mat_stale.py" in read("rebake.sh")
+
+
+def material_step_rebuilds_on_decision_mismatch():
+    """FR-Gardens01: 'mat exists (kept)' kept the pre-rule stand-in; a full build and a repair now rebuild an OUR-stand-in instance the colour rule would build differently"""
+    import types
+    src = read("import_recovered.py")
+    i = src.index("def decision_mismatch("); j = src.index("def _make_material(")
+    assert "mat decision-rebuild" in src[j:j + 900] and src[j:].index("decision_mismatch(target, json_file)") < src[j:].index("mat exists (kept)")
+    class MIC:
+        def __init__(self, tex=None): self.tex = tex
+    unreal = types.SimpleNamespace(MaterialInstanceConstant=MIC, load_asset=lambda p: MIC())
+    logs = []
+    g = {"unreal": unreal, "os": os, "json": json, "MAT_COLOR": True, "master_kind": lambda p: "pbr", "m": logs.append, "real_tag": lambda a: False,
+         "is_standin_instance": lambda a: True, "color_decision": lambda j: {"action": "TWIN", "twin": "/Game/Stock/M_Shell_Rock", "base": None}}
+    exec(src[i:j], g)
+    d = __import__("tempfile").mkdtemp(); f = d + "/M.json"; open(f, "w").write(json.dumps({"type": "Material", "properties": {"Properties": {}}}))
+    assert "TWIN" in (g["decision_mismatch"]("/Game/x/M", f) or "")                       # our stand-in, rule says TWIN: rebuilt
+    g["real_tag"] = lambda a: True; assert g["decision_mismatch"]("/Game/x/M", f) is None  # already the twin instance: kept
+    g["real_tag"] = lambda a: False; g["is_standin_instance"] = lambda a: False; assert g["decision_mismatch"]("/Game/x/M", f) is None   # a genuine asset is never clobbered
+    g["is_standin_instance"] = lambda a: True; g["color_decision"] = lambda j: {"action": "KEEP"}; assert g["decision_mismatch"]("/Game/x/M", f) is None
+    os.system("rm -rf " + d)
+
+
+CASES = [("material_step_rebuilds_on_decision_mismatch", material_step_rebuilds_on_decision_mismatch), ("mat_decision_stale_gardens", mat_decision_stale_gardens), ("team_safe_start_not_judged", team_safe_start_not_judged), ("killz_pak_matches_author_emberstorm", killz_pak_matches_author_emberstorm), ("skymat_repair_flag", skymat_repair_flag), ("ppv_serenity_volumes", ppv_serenity_volumes), ("matfix_usage_runtime_line", matfix_usage_runtime_line), ("volume_priority_brokenstreet", volume_priority_brokenstreet), ("trigger_doors_proof", trigger_doors_proof), ("bp_static_mesh_bind", bp_static_mesh_bind), ("look_loop_never_sets_ready", look_loop_never_sets_ready), ("publish_gate_reads_the_verdict", publish_gate_reads_the_verdict), ("skycube_legs_guard", skycube_legs_guard), ("failed_repair_puts_the_level_back", failed_repair_puts_the_level_back), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),

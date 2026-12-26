@@ -164,6 +164,11 @@ leg_done() { grep -aq '^done' "$W/${MAP}_$1.txt" 2>/dev/null && return 0; say " 
     rm -f "$W/${MAP}_bplv.txt"
     MAPPORT_STATUS=$W/${MAP}_bplv.txt ml_add bplv $SC/restore_bp_light_values.py $W/${MAP}_bplv.log
   fi
+  # the kill height is the author's (auto_killz.py, rule=source) in EVERY rebuild: a level converted by an older rule keeps its own value through a re-cook (Emberstorm -711 for -1000)
+  if [ -f "$SC/auto_killz.py" ] && [ "${MAPPORT_KILLZ_REBAKE:-1}" = 1 ]; then
+    rm -f "$W/${MAP}_killz.txt"
+    MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS=$W/${MAP}_killz.txt ml_add killz $SC/auto_killz.py $W/${MAP}_killz.log
+  fi
   if has prep; then
     if [ -f "$SC/collfix.py" ] && [ "${MAPPORT_FCOLL_REBAKE:-0}" = 1 ]; then
       rm -f "$W/${MAP}_fcollfix.txt"
@@ -249,6 +254,14 @@ if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
     BPLV="$(grep -a '^BP-LIGHT-VALUES-CHECK' "$W/${MAP}_bplv.txt" 2>/dev/null | tail -1 | cut -c1-400)"
     say "  ${BPLV:-BP-LIGHT-VALUES-CHECK FAIL the leg did not finish (see $W/${MAP}_bplv.log)}"
   fi
+fi
+
+if [ -f "$SC/auto_killz.py" ] && [ "${MAPPORT_KILLZ_REBAKE:-1}" = 1 ] && { has volumes || has lights || has prep || [ "${FAITHFUL_RAN:-0}" = 1 ]; }; then
+  say "=== [1b2/7] kill height = the author's (auto_killz.py, rule=source)"
+  ml_ran R1 killz || { rm -f "$W/${MAP}_killz.txt"; MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS=$W/${MAP}_killz.txt ed "$SC/auto_killz.py" "$W/${MAP}_killz.log"; }
+  KC="$(grep -a '^KILLZ-CHECK' "$W/${MAP}_killz.txt" 2>/dev/null | tail -1 | cut -c1-300)"
+  say "  ${KC:-KILLZ-CHECK FAIL the leg did not finish (see $W/${MAP}_killz.log)}"
+  grep -a '^rule=\|^source KillZ' "$W/${MAP}_killz.txt" 2>/dev/null | cut -c1-200 | while IFS= read -r L_; do say "  $L_"; done
 fi
 
 if has bpactors; then
@@ -577,6 +590,8 @@ for PLAT in ${PLATFORMS//,/ }; do
     fi
     CU=$(find "$COOKDIR" -name "$MAP.umap" | head -1)
     say "  $(python3 "$SC/cook_missing.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" 2>&1 | tail -1)"
+    # colour rule decided TWIN / REBASE but the cooked asset is still the old mask-as-colour stand-in (FR-Gardens01 rocks): warn only, a repair (mat_upgrade2.sh) rebuilds them
+    if [ -f "$SC/mat_stale.py" ] && [ -n "$CU" ]; then say "  $(python3 "$SC/mat_stale.py" "$W/recovered-assets/$MAP/materials" "${CU%%/Content/*}/Content" 2>&1 | tail -1 | cut -c1-400)"; fi
     if [ -f "$SC/cook_material_check.py" ]; then python3 "$SC/cook_material_check.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" "$PKG" 2>&1 | head -14 | sed 's/^/  /' | tee -a "$ST"; fi    # materials without a shader map: grey in the client
     if [ -n "$CU" ] && [ $rc -ne 137 ] && [ $rc -ne 143 ] && grep -aq "LogCook: Display: Done\!\|Cook by the book total time\|LogCook: Display: Finishing up" "$W/${MAP}_cook_$PLAT.log"; then
       say "  COOK $PLAT OK rc=$rc secs=$(( $(date +%s)-t0 )) cooked=$(du -sh "$COOKDIR" | cut -f1) builtdata=$(ls "$(dirname "$CU")/${MAP}_BuiltData".* 2>/dev/null | wc -l) files"

@@ -873,7 +873,8 @@ def p3_fill(S, rows):
     A queued row whose map left phase3.list, went into build.queue or has a new pak is dropped; running and finished rows stay."""
     cur = A.current_paks(S)
     p3 = [r[0] for r in A.read_tsv(os.path.join(S, "phase3.list"), 4, False)]
-    inq = {r["map"] for r in load(S)}
+    first = {r[0] for r in A.read_tsv(os.path.join(S, "p3first.list"), 1, False)}
+    inq = {r["map"] for r in load(S) if not (r["state"] == "blocked" and r["map"] in first)}        # a held map (blocked row) gets no job, unless a reviewer named it in p3first.list
     pub = published_maps(S)
     want = {m for m in p3 if m not in inq and m in cur and not released(S, m, cur[m]["sha256"])}
     rows = [r for r in rows if r["state"] != "queued" or (r["map"] in want and r["sha256"] == cur[r["map"]]["sha256"])]
@@ -884,6 +885,14 @@ def p3_fill(S, rows):
         for k in P3_KINDS:
             if (m, k, cur[m]["sha256"]) not in have:
                 rows.append({"prio": "1" if m in pub else "0", "map": m, "kind": k, "sha256": cur[m]["sha256"], "state": "queued", "runner": "", "since": "", "beat": "", "tries": "0", "note": ""})
+    try:                                                                             # a look that loaded and is newer than the current pak settles the look row at once (found in a results.tsv of any host)
+        import p3stats
+        fl = p3stats.found_looks(S, cur)
+        for r in rows:
+            if r["state"] == "queued" and r["kind"] == "look" and r["map"] in fl and r["sha256"] == cur[r["map"]]["sha256"]:
+                r.update(state="done", runner="found", beat=str(int(time.time())), note="look found: %s at %s" % (fl[r["map"]][1], fl[r["map"]][0]))
+    except Exception:                                                                # no local host file or no results files: the rows stay queued
+        pass
     now = int(time.time())
     for r in rows:                                                                   # skipped for a reason (no picture yet, the worker has the map, no spec ...): looked at again after P3_SKIP_RETRY_S
         if r["state"] == "skipped" and now - int(num(r["beat"], 0)) >= P3_SKIP_RETRY_S:
@@ -896,25 +905,36 @@ def p3_fill(S, rows):
 
 
 def c_p3_claim(S, args, out):
-    """p3-claim RUNNER KINDS(comma list) : the next phase 3 preparation job of one of these kinds (unpublished maps first, then phase3.list order, look before drop before walk).
-    Prints map, kind, pak, sha256.  Exit 1 = none."""
+    """p3-claim RUNNER KINDS(comma list) [--all-kinds] : the next phase 3 preparation job of one of these kinds (unpublished maps first, then phase3.list order, look before drop before walk).
+    Prints map, kind, pak, sha256.  Exit 1 = none.
+    --all-kinds: the same map's other queued rows of these kinds (same pak) are claimed with it, for ONE client start that does looks, drops and walks together; the kind column then lists them
+    comma separated (look,drop,walk order); p3-done / p3-beat stay one call per kind."""
+    allk = "--all-kinds" in args; args = [a for a in args if a != "--all-kinds"]
     if len(args) != 2:
-        out("usage: p3-claim RUNNER look,drop,walk")
+        out("usage: p3-claim RUNNER look,drop,walk [--all-kinds]")
         return 2
     runner, kinds = args[0], [k for k in args[1].split(",") if k in P3_KINDS]
     cur = A.current_paks(S)
     rows = p3_fill(S, p3_load(S))
     order = {m: i for i, m in enumerate(r[0] for r in A.read_tsv(os.path.join(S, "phase3.list"), 4, False))}
     first = {m: i for i, m in enumerate(r[0] for r in A.read_tsv(os.path.join(S, "p3first.list"), 1, False))}   # p3-first: before everything else
-    cand = sorted((r for r in rows if r["state"] == "queued" and r["kind"] in kinds and r["map"] in cur), key=lambda r: (first.get(r["map"], 9999), r["prio"], r["kind"] == "walk", order.get(r["map"], 9999), P3_KINDS.index(r["kind"])))
+    host = runner.rsplit("-", 1)[0]
+    looks = "look" in kinds                                          # a host that can do looks: repeats of another host's finding first, then looks, drops and walks only when no look waits
+    cand = sorted((r for r in rows if r["state"] == "queued" and r["kind"] in kinds and r["map"] in cur and "not-on:%s " % host not in r["note"] + " "),
+                  key=lambda r: (looks and "not-on:" not in r["note"], looks and "not-on:" not in r["note"] and r["kind"] != "look",
+                                 first.get(r["map"], 9999), r["prio"], r["kind"] == "walk", order.get(r["map"], 9999), P3_KINDS.index(r["kind"])))
     if not cand:
         p3_save(S, rows)
         return 1
     r = cand[0]
-    r.update(state="running", runner=runner, since=A.utc(), beat=str(int(time.time())), tries=str(int(num(r["tries"], 0)) + 1))
+    take = [r] + ([x for x in cand[1:] if x["map"] == r["map"] and x["sha256"] == r["sha256"]] if allk else [])
+    take.sort(key=lambda x: P3_KINDS.index(x["kind"]))
+    for x in take:
+        x.update(state="running", runner=runner, since=A.utc(), beat=str(int(time.time())), tries=str(int(num(x["tries"], 0)) + 1))
     p3_save(S, rows)
-    event(S, "P3-CLAIM %s %s by %s" % (r["map"], r["kind"], runner))
-    out("\t".join([r["map"], r["kind"], cur[r["map"]]["pak"], r["sha256"]]))
+    ks = ",".join(x["kind"] for x in take)
+    event(S, "P3-CLAIM %s %s by %s" % (r["map"], ks, runner))
+    out("\t".join([r["map"], ks, cur[r["map"]]["pak"], r["sha256"]]))
     return 0
 
 
@@ -936,6 +956,8 @@ def c_p3_done(S, args, out):
             ok = args[3] == "0"
             if args[3] == "78":                                                       # skipped: nothing to run for this map (the note says why); not a failure, not retried for this pak
                 r.update(state="skipped", runner="", beat=str(int(time.time())), note=(" ".join(args[4:]) or "skipped")[:200])
+            elif args[3] == "76":                                                     # a finding on a host whose results are provisional: another host runs the job again
+                r.update(state="queued", runner="", tries="0", note=("not-on:%s %s" % (args[0].rsplit("-", 1)[0], " ".join(args[4:])))[:200])
             elif args[3] == "79":                                                     # later (a slot or client limit): back in the queue, the try is not counted
                 r.update(state="queued", runner="", tries=str(max(0, int(num(r["tries"], 1)) - 1)), note=(" ".join(args[4:]) or "later")[:200])
             else:
@@ -944,6 +966,12 @@ def c_p3_done(S, args, out):
             event(S, "P3-%s %s %s by %s" % ("DONE" if ok else "FAIL", r["map"], r["kind"], args[0]))
             return 0
     return 1
+
+
+def c_event(S, args, out):
+    """event TEXT... : one line in the event log (a lane that stops itself says why)"""
+    event(S, " ".join(args)[:300])
+    return 0
 
 
 def c_p3_first(S, args, out):
@@ -996,7 +1024,7 @@ def c_list(S, args, out):
 
 
 COMMANDS = {"add": c_add, "claim": c_claim, "done": c_done, "requeue-class": c_requeue, "release-stale": c_release, "heartbeat": c_heartbeat,
-            "not-on": c_not_on, "lane-end": c_lane_end, "lane-why": c_lane_why, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "p3-first": c_p3_first, "p3-requeue": c_p3_requeue, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
+            "not-on": c_not_on, "lane-end": c_lane_end, "lane-why": c_lane_why, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "p3-first": c_p3_first, "event": c_event, "p3-requeue": c_p3_requeue, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
 
 
 def main(argv):

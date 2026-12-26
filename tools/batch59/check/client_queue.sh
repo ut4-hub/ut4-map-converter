@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# client_queue.sh - first come, first served in front of the client lock (sourced by ut4view.sh).
+# flock alone lets its waiters in at random; with a dozen jobs waiting a claimed job could sit for an hour.  Each waiter puts a ticket
+# <prio>-<epoch ns>-<pid> into <lock>.q and waits on the real lock (flock -w 20, order re-checked each time) only while its ticket is first in sort order; tickets of dead
+# pids are removed.  prio 1 = a map named in $CQ_FIRST (default <lock>.first; the queue's p3first.list copied to the host, one map per line),
+# prio 5 = all others, so a named map overtakes everybody who is still waiting.
+#   cq_lock <fd> <lock file> <map>   waits for its turn and takes the flock on <fd> (open on the lock file); the ticket is removed (also on exit)
+cq_lock() {
+  local FD="$1" L="$2" M="$3" Q F f p head PR=5 t0 last
+  Q="$L.q"; mkdir -p "$Q" 2>/dev/null; chmod a+rwx "$Q" 2>/dev/null
+  F="${CQ_FIRST:-$L.first}"; [ -f "$F" ] && grep -qxF -- "$M" "$F" 2>/dev/null && PR=1
+  CQ_TICKET="$Q/$PR-$(date +%s%N)-$$"; : > "$CQ_TICKET"; trap 'rm -f "$CQ_TICKET"' EXIT
+  t0=$(date +%s); last=$t0
+  while :; do
+    head=""
+    for f in $(ls "$Q" 2>/dev/null | sort); do p="${f##*-}"
+      if kill -0 "$p" 2>/dev/null; then head="$f"; break; else rm -f "$Q/$f"; fi
+    done
+    if [ -z "$head" ] || [ "$Q/$head" = "$CQ_TICKET" ]; then
+      if flock -w "${CQ_FLOCK_S:-20}" "$FD"; then rm -f "$CQ_TICKET"; return 0; fi   # blocking, not polling: old-style waiters on the same lock are woken by the kernel first, a poll would always lose to them
+    fi
+    if [ $(( $(date +%s) - last )) -ge "${CLIENT_LOCK_SAY_S:-600}" ]; then last=$(date +%s)
+      echo "[ut4view] client lock still held by: $(cat "$L.owner" 2>/dev/null || echo unknown)${head:+ (first in line: pid ${head##*-})}" >&2; fi
+    sleep "${CQ_POLL_S:-2}"
+  done
+}
+
+# Run as a command (not sourced): client_queue.sh run <map or label> [lock file] -- <command ...>
+# takes its turn in the queue, holds the client lock for the whole command, then ends.  For every client that does not go through ut4view.sh (join tests, hand runs):
+#   bash client_queue.sh run FR-Foo -- ./join.sh        (lock file default: $UT4_CLIENT_LOCK or /tmp/ut4-client.lock)
+if [ "${BASH_SOURCE[0]}" = "$0" ] && [ "${1:-}" = run ]; then
+  shift; _m="${1:?map or label}"; shift; _l="${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}"
+  [ "${1:-}" = -- ] || { _l="${1:?lock file or --}"; shift; }; [ "${1:-}" = -- ] && shift; [ $# -gt 0 ] || { echo "usage: client_queue.sh run <map> [lock] -- cmd..." >&2; exit 2; }
+  exec 9>>"$_l"; cq_lock 9 "$_l" "$_m"; echo "$$ $_m $(date -u +%FT%TZ)" > "$_l.owner" 2>/dev/null
+  "$@"; exit $?
+fi

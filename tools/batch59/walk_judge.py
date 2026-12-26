@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""walk_judge.py <spec.json> <digest>: one line per walk/drop of a volrisk spec: alive or DIED, with the first and last pose."""
-import sys, re, json
+"""walk_judge.py <spec.json> <digest>: one line per walk/drop of a volrisk spec: alive or DIED, with the first and last pose.
+NOTJ: a step whose death is the author's team-safe volume (-875 within 10 frames) or a respawn more than 5000 uu away is not judged: WALK-CHECK NOT-JUDGED, never OK."""
+import sys, re, json, math
 spec = json.load(open(sys.argv[1])); dig = open(sys.argv[2], errors="replace").read()
 # by frame, not by label: entry i belongs to the i-th teleport, up to the next one
 F = [int(x) for x in re.findall(r"(?m)^== frame (\d+) teleport", dig)] + [10 ** 9]
@@ -12,7 +13,7 @@ def lost_line(f):
     return bool(a) and a == b
 POSE = [(f, l) for f, l in POSE if not ("NO-UTCharacter" in l and (lost_line(f) or "move=MOVE_" in l))]      # or its movement component is still listed
 secs = ["\n".join(l for f, l in POSE if F[i] <= f < F[i + 1]) if i + 1 < len(F) else "" for i in range(len(spec))]
-died = cut = 0
+died = cut = notj = 0
 seen = len(F) - 1              # fewer teleports than entries: the client ended early (memory limit, crash) - no verdict for the rest
 for i, e in enumerate(spec):
     b = secs[i] if i < len(secs) else ""; L = [l for l in b.split("\n") if "pose=" in l]
@@ -26,6 +27,13 @@ for i, e in enumerate(spec):
     # a start or base of the other team: the game's own protection (bIsTeamSafeVolume) takes 975 health at once
     base = bad and e.get("l", "").startswith(("START", "OBJ")) and "=-875" in b
     if base: bad = False
+    # NOT JUDGED: the test pawn is of the other team and died in the author's team-safe volume ("-875" health within 10 frames of the teleport: the game's own protection), or the pawn that is left is more than 5000 uu from the start (it died and respawned far away): neither says anything about the volume under test
+    alive_at = [re.search(r"pose=\(([^)]*)\)", l).group(1) for f, l in POSE if F[i] <= f < F[i + 1] and "NO-UTC" not in l and not re.search(r"=-\d", l.split(" move=")[0].split("health=")[-1])]
+    safe_death = any("=-875" in l and f - F[i] <= 10 for f, l in POSE if F[i] <= f < F[i + 1])
+    far = bool(alive_at) and math.hypot(float(alive_at[-1].split()[0]) - e["p"][0], float(alive_at[-1].split()[1]) - e["p"][1]) > 5000
+    nj = ("died within 10 frames of the start with -875 health: the start is inside a team-safe volume (the other team's pawn dies there by design)" if safe_death else
+          "the last pawn alive is more than 5000 uu from the start: it died and respawned far away") if e["t"] != "warm" and (bad or fell) and (safe_death or far) else ""
+    if nj: bad = fell = False; notj += 1
     if e["t"] != "warm": died += bool(bad or fell)
-    print("%s %-5s %-22s from %s last alive at %s" % ("BASE " if base else "DIED " if bad else "FELL " if fell else "alive", e["t"], e.get("l", ""), e["p"], at[-1] if at else "-"))
-print("WALK-CHECK %s died=%d of %d%s" % ("FAIL" if died else "INCONCLUSIVE" if cut else "OK", died, sum(e["t"] != "warm" for e in spec), " not_run=%d" % cut if cut else ""))
+    print("%s %-5s %-22s from %s last alive at %s%s" % ("NOTJ " if nj else "BASE " if base else "DIED " if bad else "FELL " if fell else "alive", e["t"], e.get("l", ""), e["p"], at[-1] if at else "-", "  NOT-JUDGED: " + nj if nj else ""))
+print("WALK-CHECK %s died=%d of %d%s%s" % ("FAIL" if died else "INCONCLUSIVE" if cut else "NOT-JUDGED" if notj else "OK", died, sum(e["t"] != "warm" for e in spec), " not_run=%d" % cut if cut else "", " not_judged=%d" % notj if notj else ""))

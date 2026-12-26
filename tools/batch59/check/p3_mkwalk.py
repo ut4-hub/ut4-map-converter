@@ -8,6 +8,8 @@ X="1690:ke * SetWeaponHand HAND_Hidden"+samp(1700)
 X+=",1796:getall BrushComponent BrushBodySetup,1797:getall UTWorldSettings KillZ"
 f=1800
 for it in S:
+    if "p" not in it:      # a warm item may name no position (hand-written spec): no teleport, the frame slot is kept
+        f+=200; continue
     p=" ".join(str(v) for v in it["p"])
     if it["t"] in("warm","drop"):
         X+=",%d:BugItGo %s 0 0 0"%(f,p)
