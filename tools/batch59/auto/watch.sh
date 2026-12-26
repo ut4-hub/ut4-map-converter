@@ -46,6 +46,9 @@ scale_lanes() {
   act="${dec%% *}"; why="${dec#* }"
   case "$act" in
     up)
+      # a host with a client slot (hosts.conf p3 slots + kinds): while passed maps wait for it, no ADDITIONAL builder lane starts (the first lane always runs); the client waits for memory
+      # budget and the bake lock, and a second builder would take both (host-d, 2026-12-26)
+      if [ "$run" -ge 1 ] && [ "$P3SL" -gt 0 ] && [ "$(hcol 5)" != "-" ] && bq wants-p3 "$(hcol 5)" >/dev/null 2>&1; then say "scale up held ($why): client jobs wait for this host"; return 0; fi
       while IFS=$'\t' read -r lane h _; do
         [ "$h" = "$HOSTN" ] || continue; alive "$LD/$lane.pid" && continue
         if [ -f "$LD/$lane.stop" ]; then [ "$(cat "$LD/$lane.stopwhy" 2>/dev/null)" = scale ] || continue; rm -f "$LD/$lane.stop" "$LD/$lane.stopwhy"; fi

@@ -1,0 +1,23 @@
+import json,sys
+# mk.py spec.json -> prints X (command string) and the frame total.  spec = [{"t":"warm","p":[x,y,z]},{"t":"drop","p":[..],"l":"label"},{"t":"walk","p":[..],"yaw":180,"vec":"X=-1.0","n":90,"l":".."}]
+S=json.load(open(sys.argv[1]))
+def samp(f,full=True):
+    s="%d:BugIt,%d:getall UTCharacter Health,%d:getall UTCharacterMovement MovementMode"%(f,f+1,f+2)
+    return ","+s
+X="1690:ke * SetWeaponHand HAND_Hidden"+samp(1700)
+X+=",1796:getall BrushComponent BrushBodySetup,1797:getall UTWorldSettings KillZ"
+f=1800
+for it in S:
+    p=" ".join(str(v) for v in it["p"])
+    if it["t"] in("warm","drop"):
+        X+=",%d:BugItGo %s 0 0 0"%(f,p)
+        for k in (4,70,170): X+=samp(f+k)
+    else:
+        X+=",%d:BugItGo %s 0 %d 0"%(f,p,it["yaw"])
+        X+=samp(f+25)
+        for k in range(it["n"]): X+=",%d:ke * AddMovementInput (%s) 1.0 true"%(f+30+k,it["vec"])
+        e=f+30+it["n"]
+        for k in range(f+42,e+60,12): X+=samp(k)
+        X+=samp(e+120)
+    f+=200
+print(f); print(X)

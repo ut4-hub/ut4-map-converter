@@ -37,7 +37,7 @@ mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"; MD="$OUT/$RUN/$MAP"; rm -rf "$MD"; m
 FPS=30; WARM=${UT4VIEW_WARM:-700}; STEP=$((SETTLE+25))
 
 # viewpoint -> timed console commands (BugItGo teleports the spectator camera; shot after SETTLE frames)
-CMDS=$(python3 -I - "$VPS" "$WARM" "$STEP" "$SETTLE" "$RES" <<'PY'
+CMDS=$(python3 -I - "$VPS" "$WARM" "$STEP" "$SETTLE" "$RES" "${UT4VIEW_TAIL_FRAMES:-0}" <<'PY'
 import json, sys
 vps = json.load(open(sys.argv[1])); vps = vps.get("viewpoints", vps) if isinstance(vps, dict) else vps
 warm, step, settle, res = int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
@@ -51,12 +51,25 @@ for i, v in enumerate(vps):
     cmds.append("%d:HighResShot %s" % (f + settle, res))
 import os
 if os.environ.get("UT4VIEW_EXTRA_CMDS"): cmds.append(os.environ["UT4VIEW_EXTRA_CMDS"].strip(","))
-print(",".join(cmds), end="")
 last = warm + (len(vps) - 1) * step + settle
-print("\n%d\n%d" % (len(vps), last + 40))
+frames = last + 40
+# UT4VIEW_TAIL_CMDS ("<frame>:<command>,..." with frames RELATIVE to the tail start) + UT4VIEW_TAIL_FRAMES (frames they need): a probe run AFTER the last picture, in the same client start
+# (looks and drops in one run).  The pictures come first, unchanged (same views, same frames).  The look part's changes (God, gravity 0, hidden meshes, HUD) are undone by the tail's own commands
+# (droptail.sh with LOOKS_BEFORE=1), right after its first teleport: the last view can be far above the map (outside the world's bounds), where a pawn with gravity would be killed.
+tail_frames = int(sys.argv[6])
+if os.environ.get("UT4VIEW_TAIL_CMDS") and tail_frames > 0:
+    t0 = last + 60
+    for c in os.environ["UT4VIEW_TAIL_CMDS"].strip(",").split(","):
+        f, _, rest = c.partition(":")
+        if rest and f.strip().isdigit(): cmds.append("%d:%s" % (t0 + 20 + int(f), rest))
+        elif c.strip(): cmds[-1] += "," + c          # a comma inside a command (none today): glue it back
+    frames = t0 + 20 + tail_frames
+print(",".join(cmds), end="")
+print("\n%d\n%d\n%d" % (len(vps), frames, last + 60 if os.environ.get("UT4VIEW_TAIL_CMDS") and tail_frames > 0 else 0))
 PY
 )
-NVP=$(echo "$CMDS" | sed -n 2p); FRAMES=$(echo "$CMDS" | sed -n 3p); CMDS=$(echo "$CMDS" | sed -n 1p)
+NVP=$(echo "$CMDS" | sed -n 2p); FRAMES=$(echo "$CMDS" | sed -n 3p); TAILAT=$(echo "$CMDS" | sed -n 4p); CMDS=$(echo "$CMDS" | sed -n 1p)
+[ "${TAILAT:-0}" = 0 ] || { WALL=$((WALL + ${UT4VIEW_TAIL_FRAMES:-0} / 15 + 60)); echo "[ut4view] probe tail from frame $TAILAT ($UT4VIEW_TAIL_FRAMES frames), wall limit ${WALL}s"; }
 [ "${NVP:-0}" -ge 1 ] || { echo "no viewpoints"; exit 2; }
 
 # pak dir = client paks + extra paks (hardlinks, copy as fallback; nothing in the client dir is modified)

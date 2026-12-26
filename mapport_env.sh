@@ -99,7 +99,7 @@ mapport_wait_mem() {
     sync; sleep 20; t=$((t+20))
   done
 }
-# mapport_wait_budget <cap>: MAPPORT_RAM_BUDGET_MB (host file; unset = off) is what the caps of ALL build containers of a host may add up to.  Every start goes through it,
+# mapport_wait_budget <cap>: MAPPORT_RAM_BUDGET_MB (host file; unset = off) is what the caps of ALL build containers of a host (and of the client runs of client_guard.sh, ut4view-*) may add up to.  Every start goes through it,
 # lanes, proofs and one-off jobs alike, and waits until its own cap fits (free memory alone lied: a neighbour had not grown yet, 2026-12-26).  It never starts anyway;
 # with no other build container running it goes at once.
 mapport_mb() { echo "$1" | awk '{v=tolower($1); n=v+0; if(v~/g/)n*=1024; print int(n)}'; }
@@ -107,7 +107,7 @@ mapport_wait_budget() {
   [ -n "${MAPPORT_RAM_BUDGET_MB:-}" ] || return 0
   local own used names t=0; own=$(mapport_mb "$1")
   while :; do
-    names=$(docker ps --format '{{.Names}}' | grep -E '^ut4-(mapport|rebake)' || true); [ -n "$names" ] || return 0
+    names=$(docker ps --format '{{.Names}}' | grep -E '^ut4-(mapport|rebake)|^ut4view-' || true); [ -n "$names" ] || return 0
     used=$(docker inspect -f '{{.HostConfig.Memory}}' $names 2>/dev/null | awk '{s+=$1}END{print int(s/1048576)}')
     [ $(( ${used:-0} + own )) -le "$MAPPORT_RAM_BUDGET_MB" ] && return 0
     [ $((t % 600)) -eq 0 ] && echo "mapport: waiting, caps in use ${used} MB + own ${own} MB > budget $MAPPORT_RAM_BUDGET_MB MB" >&2

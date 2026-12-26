@@ -18,6 +18,8 @@ gen() { [ -f "$GEN" ] || { echo "no generator $GEN"; return 1; }; n3 "P3S_BASE=$
 # the pak the worker's scripts will rsync (host-a recovered/<Map>/paks) must be the one that passed: same sha256 as the test queue's
 cur=$(n3 "sha256sum $D/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak 2>/dev/null | cut -d' ' -f1")
 [ "$K" = look ] || [ "$cur" = "$SHA" ] || { echo "skipped: $ID_BATCH recovered/$M/paks is not the pak that passed (${cur:0:12} vs ${SHA:0:12})"; exit 78; }
+# looks and drops in one client start (batch59_check.sh, CHECK_DROPS=1): when the check run already put this pak's complete drop result into dropq.log there is nothing to run
+if [ "$K" = drop ]; then pm5=$(n3 "md5sum $D/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak 2>/dev/null | cut -c1-12"); [ -z "$pm5" ] || ! n3 "grep -q ' $M .* pak=$pm5' $D/verify59-n3/floor3/dropq.log" || { echo "done: the check run already made the drop result for this pak (looks and drops in one client start)"; exit 0; }; fi
 clients=$(docker ps --format '{{.Names}}' 2>/dev/null | grep -c ut4view); [ "$K" = look ] || [ "${clients:-0}" -lt "${P3_MAX_CLIENTS:-2}" ] || { echo "later: $clients clients run on this host (max ${P3_MAX_CLIENTS:-2})"; exit 79; }
 case "$K" in
   look)   # the pictures come from host-b's check loop (batch59check); here: present for this pak, or ask for them (touch host-a checkq/<Map>)
