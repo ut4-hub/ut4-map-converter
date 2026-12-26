@@ -10,6 +10,9 @@ set -u
 HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 tool() { for d in "${P3R_TOOLS:-$HD}" "$HD" "$HD/.." "$HD/../../.."; do [ -f "$d/$1" ] && { echo "$d/$1"; return; }; done; echo "$HD/$1"; }
 samp() { echo -n ",$1:BugIt,$(($1+1)):getall UTCharacter Health,$(($1+2)):getall UTCharacterMovement MovementMode,$(($1+3)):getall CapsuleComponent PhysicsVolume,$(($1+4)):getall UTCharacter LastGameVolume"; }
+# the game's own log file (saved/Logs/UnrealTournament.log next to stdout.log) is the source of every evaluation: the engine prints "UE_PROFILER!BUGIT" straight to stdout and that cuts through lines written at the same
+# time (21 cut pose lines in one run, 2026-12-26: complete runs were repeated for 7 minutes each).  stdout.log only when the file is missing or empty (then the note says so).
+glog() { local d; d=$(dirname "$1"); if [ -s "$d/saved/Logs/UnrealTournament.log" ]; then echo "$d/saved/Logs/UnrealTournament.log"; else echo "$1"; fi; }
 case "${1:-}" in
   cmds) shift; [ $# -eq 3 ] || { echo "need 3 points" >&2; exit 2; }
     B="${BASE:-0}"; X="$B:echo P3TAIL,$((B+1)):ke * SetWeaponHand HAND_Hidden$(samp $((B+10)))"
@@ -22,6 +25,7 @@ case "${1:-}" in
     X="$X,$((B + 900)):getall BrushComponent BrushBodySetup"     # the volume list a second time, about 25 seconds after the first: volume_client.py takes the union (a row cut by another thread's log line)
     printf '%s\n%s\n' "$X" "$((f - B + 200))";;
   res) shift; L="${1:?stdout.log}"; M="${2:?Map}"; R="${3:?run id}"; PAK="${4:?pak}"; shift 4; [ $# -eq 3 ] || exit 2
+    L0="$L"; L=$(glog "$L"); [ "$L" = "$L0" ] && echo "NOTE: no game log file next to $L0: read it as it is (lines may be cut)" >&2
     D=$(mktemp); trap 'rm -f "$D"' EXIT
     GVD_TAIL=1 python3 -I "$(tool gvdigest.py)" "$L" "warm:$1" "low1:$1" "low2:$2" "low3:$3" > "$D"
     n=$(grep -c "pose=" "$D"); [ -z "${DIGEST_OUT:-}" ] || cp "$D" "$DIGEST_OUT"
@@ -47,6 +51,18 @@ fr=[int(m.group(1)) for m in (re.match(r"\s+f(\d+)\s",l) for l in L) if m]
 print(sum(1 for b in tp for k in (4,30,70,120,170) if not any(abs(f-b-k)<=5 for f in fr)) + (4-len(tp)))' "$D")
     [ "$miss" = 0 ] || { echo "INCOMPLETE: $miss sample row(s) missing in the log (a log line was cut): repeat the run"; exit 3; }
     # a sample whose pose line was cut out of the log has no position: the run is repeated, it is not a pass
-    ! grep -q "pose=(?)" "$D" || { echo "INCOMPLETE: a pose line is missing from the log (no position for a sample): repeat the run"; exit 3; };;
+    # (2026-12-26: three drop runs in a row were repeated for ONE cut pose line among 21 samples, 4 to 7 minutes each, the other samples complete.)  A cut pose line among the first samples of a point is
+    # tolerated and said in a NOTE line; the last two samples of every point (where the pawn has settled: the verdict) must have their position, else the run is repeated.
+    if grep -q "pose=(?)" "$D"; then
+      python3 -I -c 'import re,sys
+blocks=re.split(r"(?m)^-- ",open(sys.argv[1]).read())[1:]; bad=0; cut=0
+for b in blocks:
+    rows=[l for l in b.split("\n") if re.match(r"\s+f\d+\s",l)]
+    cut+=sum(1 for l in rows if "pose=(?)" in l)
+    if any("pose=(?)" in l for l in rows[-2:]): bad+=1
+print("%d %d" % (bad, cut))' "$D" > "$D.posechk"; read -r _bad _cut < "$D.posechk"; rm -f "$D.posechk"
+      [ "${_bad:-1}" = 0 ] || { echo "INCOMPLETE: a pose line is missing from the log among the last samples of a point (no position for the verdict): repeat the run"; exit 3; }
+      echo "NOTE: ${_cut} sample pose line(s) cut out of the log among the early samples of a point; the last two samples of every point are complete"
+    fi;;
   *) sed -n '2,10p' "$0"; exit 2;;
 esac

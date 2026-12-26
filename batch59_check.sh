@@ -341,7 +341,8 @@ PY
   [ -n "$dm" ] && bw="${bw:+$bw; }default material used in game for: $dm"
   # do the map's volumes exist in the cooked game (volume_client.py)?  No list although the build has volumes = a finding too.
   if [ -f "$HERE/volume_client.py" ]; then
-    vcl=$(python3 "$HERE/volume_client.py" "$L" | head -1 | tr -d "'" | cut -c1-240); echo "$vcl" > volume.line
+    LG="view/v1/$M/saved/Logs/UnrealTournament.log"; [ -s "$LG" ] || LG="$L"      # the game's own log file (stdout.log has cut lines)
+    vcl=$(python3 "$HERE/volume_client.py" "$LG" | head -1 | tr -d "'" | cut -c1-240); echo "$vcl" > volume.line
     case "$vcl" in
       "VOLUME-CLIENT FAIL"*) bw="${bw:+$bw; }volumes that do nothing in the game: ${vcl#VOLUME-CLIENT FAIL }";;
       "VOLUME-CLIENT OK"*) :;;
