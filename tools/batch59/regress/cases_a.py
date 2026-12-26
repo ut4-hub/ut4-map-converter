@@ -466,6 +466,10 @@ def walk_judge_cut_run():
     # FR-CWLv9d wk-0513: the teleport line of the 2nd drop is missing from the log: its step has no verdict and must NOT read the next step's pawn (that gave 'died' for pawns alive at their own start)
     r = run(tp(1800, 0, 180) + tp(2200, 900, 180))
     assert "NORUN drop  b" not in r and "teleport line is not in the log" in r and "died=0" in r and "INCONCLUSIVE" in r, r
+    # a cut pose line ("pose=(?)", FR-Diesel rl-0458) is skipped: no crash (it was a ValueError), the step is judged on its other samples
+    cut = tp(1800, 0, 180) + tp(2000, 0, 180) + tp(2200, 900, 180)
+    cut = cut.replace("pose=(900 0 180) health=DefaultCharacter_C_21=100 move=MOVE_Walking\n", "pose=(?) health=DefaultCharacter_C_21=100 move=MOVE_Walking\n", 1)
+    assert "WALK-CHECK OK died=0 of 2" in run(cut), run(cut)
     E.append({"t": "drop", "p": [1800, 0, 200], "l": "c"}); json.dump(E, open(sp, "w"))
     r = run(tp(1800, 0, 180) + tp(2000, 0, 180) + tp(2400, 1800, 180))
     assert "alive drop  c" in r and "teleport line is not in the log" in r and "died=0" in r, r
