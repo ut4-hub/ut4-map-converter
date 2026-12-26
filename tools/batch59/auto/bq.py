@@ -471,6 +471,19 @@ def c_done(S, args, out):
     if rc == AWAY_RC and "AWAY: CPU" not in tail[-3000:] and secs_given and num(secs, 1e9) < AWAY_QUICK_SECS:
         # an AWAY within seconds of the claim (a refusal of the push job: kept scratch, an old hand-off, a start check) did nothing; it counts like a quick host failure: two in a row = the
         # lane pauses SICK_PAUSE seconds with the reason in the event line (2026-12-26: two lanes handed two maps back 8 times each within 2 s, 16 rows of history)
+        mo = re.findall(r"REFUSED: (.*)", tail)
+        reason = re.sub(r"\s+", " ", mo[-1]).strip()[:100] if mo else ""
+        if reason:                       # the brake: the same map refused with the same reason twice in a row is TROUBLE with that reason, never a third claim (the checksum fix made the AWAY give its try back)
+            before = [h for h in A.read_tsv(hist, 9, False)[-400:] if h[1] == m and h[8] != "host-refused"]
+            if before and before[-1][8] == "away-refused" and before[-1][7] == reason:
+                rows[:] = [r for r in rows if r["map"] != m]
+                save(S, rows)
+                trouble_add(S, m, "-", "away-refused", "refused twice in a row on %s: %s" % (lane, reason), "-")
+                A.append_line(hist, [A.utc(), m, row["type"], lane, "-", str(rc), secs, reason, "away-refused-twice"])
+                event(S, "TROUBLE %s refused twice in a row with the same reason: %s" % (m, reason))
+                out("trouble: refused twice with the same reason")
+                return 0
+            A.append_line(hist, [A.utc(), m, row["type"], lane, "-", str(rc), secs, reason, "away-refused"])
         return lane_sick(S, rows, row, lane, m, rc, secs, tail, why_arg, out)
     if rc == AWAY_RC:          # the build host vanished (laptop taken away): not the map's fault and not the retry's either
         row.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", tries=str(max(0, int(num(row.get("tries"), 1)) - 1)),      # the claim counted a try: an AWAY gives it back
