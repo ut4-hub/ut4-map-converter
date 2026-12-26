@@ -67,10 +67,15 @@ print("MAP=%s STATUS=%s HOSTN=%s MSRC=%s GT=%s" % (q(r["map"]), q(r["status"]), 
 b = r.get("bundle") or {}
 print("SNAME=%s" % q(r.get("source_name") or r["map"]))
 print("BPATH=%s BSHA=%s BREF=%s" % (q(b.get("path") or ""), q(b.get("sha256") or ""), q(b.get("ref") or "")))
-print("PAKS=%s" % q(" ".join("%s|%s|%s|%s" % (k, v["path"], v["sha256"], v.get("base_sha256") or "none") for k, v in sorted((r.get("paks") or {}).items()) if v.get("pak") != "FAILED")))
+_pk = r.get("paks") or {}; _ll = (_pk.get("linux") or {}).get("level_sha256")
+# a Mac/Windows pak whose level checksum is not the Linux pak's was cooked from another level: never published (paks without the field: the record's own time rule applies)
+_bad = [k for k, v in _pk.items() if k != "linux" and _ll and v.get("level_sha256") and v["level_sha256"] != _ll]
+print("PAKS=%s" % q(" ".join("%s|%s|%s|%s" % (k, v["path"], v["sha256"], v.get("base_sha256") or "none") for k, v in sorted(_pk.items()) if v.get("pak") != "FAILED" and k not in _bad)))
+print("LVBAD=%s" % q(" ".join(_bad)))
 PY
 )"
   [ -n "$ONLY" ] && case "$ONLY" in *",$MAP,"*) ;; *) continue;; esac
+  [ -z "$LVBAD" ] || { say "REFUSE $MAP $LVBAD: the pak was cooked from another level than the Linux pak (level checksums differ)"; n_hold=$((n_hold+1)); }
   if [ "$STATUS" = pending ]; then n_pend=$((n_pend+1)); continue; fi      # held: recorded in status-59 as pending, never published
   if [ "$STATUS" = ready ] && grep -Fqx -- "$MAP" <<<"$HELD"; then say "hold $MAP: hold file present"; n_hold=$((n_hold+1)); continue; fi
   if [ "$STATUS" != ready ]; then n_fail=$((n_fail+1)); continue; fi
@@ -94,6 +99,11 @@ PY
     mkdir -p "$STAGE/paks/$plat"; f="$STAGE/paks/$plat/$pn"
     case "$HOSTN" in local|"") cp "$ppath" "$f";; *) rsync -a "$HOSTN:$ppath" "$f";; esac || { say "FAIL fetch $MAP $plat"; continue; }
     [ "$(shasum -a 256 "$f" | cut -d' ' -f1)" = "$psha" ] || { say "FAIL sha $MAP $plat (record and file differ)"; continue; }
+    # a Mac/Windows pak is checked before any upload: readable, has the .umap and (when Linux has it) BuiltData, not under half the Linux size (pak_sanity.py; FR-Heist+ Windows went public with 1 entry)
+    if [ "$plat" != linux ]; then
+      LP=$(ls "$STAGE"/paks/linux/"$MAP"-*LinuxNoEditor.pak "$STAGE"/paks/linux/"$MAP"LinuxNoEditor.pak 2>/dev/null | head -n 1)
+      san=$(python3 "$(dirname "${BASH_SOURCE[0]:-$0}")/pak_sanity.py" "$f" --linux "${LP:--}" 2>&1) || { say "$san"; n_hold=$((n_hold+1)); rm -f "$f"; continue; }
+    fi
     if [ $up_done = 0 ]; then
       if "$HELPER" "$plat" "$f"; then st_set "pak:$MAP:$plat" "$psha"; n_pak=$((n_pak+1)); say "pak  $MAP $plat published"; else say "FAIL publish $MAP $plat"; continue; fi
     fi

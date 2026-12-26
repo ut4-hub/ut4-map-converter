@@ -92,8 +92,8 @@ echo "[ut4view] $MAP mode=$MODE viewpoints=$NVP res=$RES frames=$FRAMES"
 # (2026-12-25: four at once on host-a, one died in the GPU driver).  The lock is held until this script ends; a caller
 # that switched the gate off (UT4VIEW_GATE=0) does not take it.
 if [ "${UT4VIEW_GATE:-1}" = 1 ]; then exec 9>>"${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}"; L="${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}"
-  # a killed waiter must not let the run start without the lock (two looks on host-b, 2026-12-25): it waits again, and says every 10 minutes who holds it
-  until flock -w "${CLIENT_LOCK_SAY_S:-600}" 9; do echo "[ut4view] client lock still held by: $(cat "$L.owner" 2>/dev/null || echo unknown)" >&2; sleep 1; done
+  # first come, first served, named maps first (client_queue.sh); a killed waiter must not let the run start without the lock: cq_lock only returns with the flock held
+  . "$HERE/client_queue.sh"; cq_lock 9 "$L" "$MAP"
   echo "$$ $CN $(date -u +%FT%TZ)" > "$L.owner" 2>/dev/null; fi
 START=$(date +%s)
 docker rm -f "$CN" >/dev/null 2>&1

@@ -145,6 +145,9 @@ existing = {a.get_actor_label() for a in eas.get_all_level_actors()}
 
 spawned, skipped = {}, {}
 prop_skips = {}    # (class, property, reason) -> actors: every instance property this leg did not set
+LIGHT_OVR = {}     # light overrides applied from the dump, by property
+import bp_light_values as blv
+_LIGHT_BY_OUTER = blv.index(exports)
 adopted = []      # actors created although their construction script raised (see SPAWN-ADOPT)
 # MAPPORT_GAMEPLAY_ONLY="Generic_Lift,..." = REPAIR of an already built map: only source actors whose class name contains
 # one of the names are handled, and an actor of the class that an earlier run left at the source position without the
@@ -341,6 +344,14 @@ for e in exports:
             applied.append(k)
         else:
             prop_skips[(b, k, "set-refused")] = prop_skips.get((b, k, "set-refused"), 0) + 1
+    # The author's per-instance values of the Blueprint's OWN light components (a WallTorch with Intensity 9000 and
+    # AttenuationRadius 3000 on its "PointLight") are exports of their own in the dump; the pass above skips component
+    # refs, so the spawned torch kept the class default (5500 / 375) and no room got the torch light (FR-Serenity_UT4: all 22).
+    try:
+        for _n, _k in blv.apply(a, _LIGHT_BY_OUTER.get(name, []), m, eas).items():
+            LIGHT_OVR[_n] = LIGHT_OVR.get(_n, 0) + _k
+    except Exception as ex_l:
+        m("LIGHT-OVERRIDE %s failed %r" % (name, ex_l))
     spawned[b] = spawned.get(b, 0) + 1
     if applied:
         m("spawned %s (%s) props=%s" % (name, b, applied))
@@ -359,6 +370,7 @@ for (_c, _k, _why), _n in sorted(prop_skips.items(), key=lambda kv: -kv[1])[:80]
     m("GAMEPLAY-PROP-SKIP %s %s %s x%d" % (_c, _k, _why.replace(" ", "_"), _n))
 m("GAMEPLAY-PROP-SKIPS total=%d kinds=%d (not final: restore_bp_props.py carries what it can, its verdict is BPPROPS-CHECK)" % (sum(prop_skips.values()), len(prop_skips)))
 m("SPAWNED by class: %s" % json.dumps(spawned))
+m("LIGHT-OVERRIDES applied from the dump: %s" % json.dumps(LIGHT_OVR))
 m("SKIPPED (no class): %s" % json.dumps(skipped))
 
 # --- UTLevelSummary: restore title/author/optimal players (bot auto-fill) ---
@@ -395,7 +407,7 @@ if summary_dump:
         ss_pkg = ss_pkg.replace("UnrealTournament/Content/", "/Game/") if ss_pkg.startswith("UnrealTournament/") else ss_pkg
         if ss_pkg.startswith("/Game/"):
             tex = unreal.load_asset(ss_pkg)
-            if tex and ss_pkg.lower().startswith("/game/maps/"):   # any spelling: community paks use /Game/maps/ too
+            if tex and "/maps/" in ss_pkg.lower():   # any spelling and any depth: /Game/maps/ and /Game/RestrictedAssets/Maps/P4V/.../Thumbnail_-_FR_Hill (FR-Hill, FR-Hydrodam: the cook calls it missing)
                 # the cooker refuses /Game/Maps/** packages (LegacyIterativeCook
                 # 'Unable to find package') - relocate the screenshot into the
                 # map-pak namespace which provably cooks

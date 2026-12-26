@@ -4,7 +4,7 @@
 One place for "client check + drop passed -> hold off, record ready".  It refuses unless, for the pak that is on disk NOW:
   - the newest check row (either loop) is PASS or WARN, missing=0, and was written after the pak;
   - dropq.log has a run of this very pak with VOLUME-CLIENT OK and every pawn alive and in place at the three lowest author nodes;
-  - a bot match of this very pak exists (headless.tsv or the client's botmatch file); no usable navigation always blocks, any other
+  - a bot match of this very pak exists (headless.tsv, the rows pulled from the other hosts, or the client's botmatch file); no usable navigation always blocks, any other
     failure needs --bots "<why it is no map fault>" (2026-12-25: Theatre was released over FAIL, Diesel without any match);
   - build findings (buildwarn, a WARN verdict) were looked at: --looked says what was found.
 A stair_ok.tsv line bound to an older pak is renewed when the level kept its geometry (repair: the status file says so).
@@ -19,10 +19,15 @@ def rd(p):
     try: return open(p, encoding="utf-8", errors="replace").read()
     except OSError: return ""
 if ((rec.get("paks") or {}).get("linux") or {}).get("sha256") != sha: bad.append("the record is about another pak")
+# version_gate.tsv: "<from, utc>\t<why>\t<Map,Map freed>": nothing built after that moment goes out while the converter version is unproven
+for g in (l.split("\t") for l in rd(B + "/version_gate.tsv").splitlines() if l.strip() and l[0] != "#"):
+    if time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(os.path.getmtime(P))) >= g[0] and M not in (g[2].split(",") if len(g) > 2 else []): bad.append("version gate: " + (g[1] if len(g) > 1 else "converter version not proven"))
+N3 = set(rd(D + "/batch59check-n3/results.tsv").splitlines()); l_n3 = lambda r: "\t".join(r) in N3
 rows = [l.split("\t") for l in rd(D + "/batch59check-n3/results.tsv").splitlines() if l.startswith(M + "\t")]
 if a.rows: rows += [l.split("\t") for l in sys.stdin.read().splitlines() if l.startswith(M + "\t")]          # the other loop's rows
 rows = [r for r in rows if len(r) > 8]; rows.sort(key=lambda r: r[8]); pt = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(os.path.getmtime(P)))
 r = rows[-1] if rows else None
+if r: note.append("client check of %s on %s, pictures %s" % (r[8], r[11] if len(r) > 11 else "?", "batch59check%s/%s/view/" % ("-n3" if l_n3(r) else "", M)))
 if not r or r[8] < pt: bad.append("no client check since the pak (%s)" % pt)
 elif r[1] not in ("PASS", "WARN") or r[3] not in ("0", "-"): bad.append("client check: %s missing=%s" % (r[1], r[3]))
 bw = re.sub(r"HOLD: [^;]*(;|$)", "", rd("%s/claims/%s/buildwarn" % (B, M)).replace("\n", "; ")).strip("; ")
@@ -37,16 +42,16 @@ else:
     pts = re.split(r"(?m)^-- ", b)[1:]; dead = [p.split("\n")[0] for p in pts if p.startswith("low") and ("NO-UTCharacter" in p or re.search(r"=-\d", p) or "MOVE_None" in p)]
     if "VOLUME-CLIENT OK" not in b: bad.append("volumes: " + (re.findall(r"VOLUME-CLIENT.*", b) or ["no line"])[0])
     if (dead or len(d) < 6) and not a.drop_ok: bad.append("drop %s: died or vanished at %s (%d samples)" % (run, dead, len(d)))
-    note.append("drop %s, %s" % (run, (re.findall(r"KillZ = \S+", b) or ["KillZ ?"])[0]))
+    note.append("drop %s%s, %s" % (run, " (host %s, provisional)" % re.search(r"host=(\S+)", b)[1] if "host=" in b.split("\n")[0] else "", (re.findall(r"KillZ = \S+", b) or ["KillZ ?"])[0]))
 # walks at places where the published pak killed players (volrisk/specs), repeated on THIS pak by dropq.sh
 if os.path.exists(D + "/verify59-n3/volrisk/specs/%s.json" % M):
     w = [b for b in re.split(r"(?m)^(?=== )", rd(D + "/verify59-n3/floor3/walkq.log")) if (" %s " % M) in b.split("\n")[0] and "pak=" + md5[:12] in b.split("\n")[0]]
     if not w: bad.append("no repeat of the walks (volrisk/specs) with this pak")
     else:
         note.append("walks " + w[-1].split("\n")[0].split()[3])
-        if "WALK-CHECK OK" not in w[-1] and not a.walk_ok: bad.append("walks: " + "; ".join(l for l in w[-1].split("\n") if l.startswith(("DIED", "FELL", "WALK-CHECK"))))
+        if "WALK-CHECK OK" not in w[-1] and not a.walk_ok: bad.append("walks: " + "; ".join(l for l in w[-1].split("\n") if l.startswith(("DIED", "FELL", "NOTJ", "WALK-CHECK"))))
 # the bot match of THIS pak
-bm = [(l.split("\t")[13], l.split("\t")[14]) for l in rd(B + "/headless.tsv").splitlines() if l.startswith("%s\t%s\t" % (M, sha)) and l.count("\t") > 13]
+bm = [(l.split("\t")[13], l.split("\t")[14]) for f in ("/headless.tsv", "/auto/pull/remote_headless.tsv") for l in rd(B + f).splitlines() if l.startswith("%s\t%s\t" % (M, sha)) and l.count("\t") > 13]
 bm += [(("FAIL" if "FAIL" in l else "NOTJUDGED" if "NOTJUDGED" in l else "PASS"), l.split("\t")[-1]) for l in rd("%s/botmatch/%s" % (B, M)).splitlines() if "\t%s\t" % sha in l]
 bm = [x for x in bm if x[0] not in ("NOTJUDGED", "CRASH")]          # a server crash or a cut-short match says nothing about the bots
 if not bm: bad.append("no judged bot match of this pak")
@@ -74,6 +79,10 @@ if L and not any(l[1] in ("*", sha) for l in L) and "repair without a bake" in r
     open(so, "a").write("%s\t%s\tsame geometry (repair without convert) as the pak tested before: %s\n" % (M, sha, L[-1][2]))
 if req: os.rename("%s/claims/%s/require" % (B, M), "%s/claims/%s/require.met-%s" % (B, M, time.strftime("%H%MZ", time.gmtime())))
 h = "%s/claims/%s/hold" % (B, M)
-if os.path.exists(h): os.rename(h, h + ".released-" + time.strftime("%H%MZ", time.gmtime()))
+h2 = h + ".released-" + time.strftime("%H%MZ", time.gmtime())
+if os.path.exists(h): os.rename(h, h2)
 why = "client check %s %s; %s; volumes 0 dead%s%s" % (r[1], r[8], "; ".join(note), "; looked at: " + a.looked if a.looked else "", "; drop: " + a.drop_ok if a.drop_ok else "") + ("; walks: " + a.walk_ok if a.walk_ok else "") + ("; condition met: " + a.met if a.met else "")
-sys.exit(subprocess.call([sys.executable, D + "/ut4-map-converter/ready_record.py", M, "--checked", "linux", "--release", why], cwd=D))
+env = dict(os.environ, MAPPORT_DATA=D, MAPPORT_WORK=W, MAPPORT_RECOVERED=D + "/recovered")
+rc = subprocess.call([sys.executable, D + "/ut4-map-converter/ready_record.py", M, "--checked", "linux", "--release", why], cwd=D, env=env)
+if rc and os.path.exists(h2) and not os.path.exists(h): os.rename(h2, h)          # not released: the hold comes back
+sys.exit(rc)

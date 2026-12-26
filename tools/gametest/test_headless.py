@@ -1,6 +1,6 @@
 """test_headless.py: headless.judge / analysis on saved server logs (testdata/*.log.gz, trimmed to the getall samples and the
 crash lines of real matches, 2026-12-25).  `python3 -m unittest test_headless -v` in tools/gametest."""
-import gzip, os, sys, time, unittest
+import gzip, os, subprocess, sys, time, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import analysis, headless
 
@@ -72,6 +72,98 @@ class Plumbing(unittest.TestCase):
         self.assertEqual([headless.game_of(x) for x in ("FR-Fort", "CTF-Face", "DM-Deadfall", "Dm-Mantle")], ["FlagRun", "CTF", "DM", "DM"])
 
 
+class Types(unittest.TestCase):
+    """a map of another mode is not judged as a Flag Run map any more (game_of used to answer FlagRun for everything but CTF and DM)"""
+    def test_every_catalog_type(self):
+        want = {"FlagRun": ("FlagRun", "FR", "PASS"), "CTF": ("CTF", "CTF", "PASS"), "Deathmatch": ("DM", "DM", "PASS"),
+                "TeamDeathmatch": ("TeamDeathmatch", "DM", "PASS"), "Duel": ("Duel", "DM", "PASS"), "Elimination": ("Elimination", "DM", "PASS"),
+                "Domination": ("Domination", "LOADOK", "LOAD-OK"), "BombingRun": ("BombingRun", "LOADOK", "LOAD-OK"),
+                "Assault": ("Assault", "LOADOK", "LOAD-OK"), "Clutch": ("Clutch", "LOADOK", "LOAD-OK"), "KnockOut": ("KnockOut", "LOADOK", "LOAD-OK"),
+                "BunnyTrack": ("BunnyTrack", "LOADOK", "LOAD-OK"), "Misc": ("Misc", "LOADOK", "LOAD-OK")}
+        for t, (g, typ, good) in want.items():
+            self.assertEqual(headless.game_of("X-Whatever", t), g, t); self.assertEqual(headless.type_of(g), typ, t); self.assertEqual(headless.good_verdict(g), good, t)
+
+    def test_index_beats_the_prefix_and_unknown_is_not_flagrun(self):
+        self.assertEqual(headless.game_of("DM-1v1-Shaft-b03", "Duel"), "Duel"); self.assertEqual(headless.game_of("DM-Cannon-DOM", "Domination"), "Domination")
+        self.assertEqual([headless.game_of(x) for x in ("AS-Bakara-2021", "BT-2P-DualRun", "BR-Anubis", "CL-ArchWays-B009", "KO-AW-BigTop-v8", "DOM-X", "Tdm-Y", "iCTF-Gauss")],
+                         ["Assault", "BunnyTrack", "BombingRun", "Clutch", "KnockOut", "Domination", "TeamDeathmatch", "CTF"])
+        self.assertEqual(headless.game_of("Hitscan Simulator"), "Misc"); self.assertEqual(headless.game_of("FR-Fort"), "FlagRun")
+
+    def test_score_steps_and_the_unearned_start_score(self):
+        import score_steps
+        def sample(n, scores, caps, obj, state="InProgress"):
+            L = ["[2026.12.26-04.00.00:000][%d]%d) UTTeamInfo /G.M:UTTeamInfo_%d.Score = %d" % (n, i, i, v) for i, v in enumerate(scores)]
+            L.append("[2026.12.26-04.00.00:001][%d]0) UTPlayerState /G.M:UTPlayerState_1.FlagCaptures = %d" % (n, caps))
+            L.append("[2026.12.26-04.00.00:002][%d]0) UTCarriedObject /G.M:F_1.ObjectState = %s" % (n, obj))
+            L.append("[2026.12.26-04.00.00:003][%d]0) UTGameState /G.M:G_1.MatchState = %s" % (n, state))
+            return L
+        L = sample(1, [0, 3], 0, "Home") + sample(2, [0, 4], 0, "Held") + sample(3, [3, 4], 1, "Held") + sample(4, [3, 4], 1, "Home")
+        self.assertEqual(score_steps.start_score(L), 3)
+        st = score_steps.steps(L)
+        self.assertEqual([(x["delta"], x["kind"]) for x in st], [(1, "timeout"), (3, "delivery")])
+        self.assertEqual(score_steps.steps(sample(1, [0, 3], 0, "Home") + sample(2, [3, 3], 0, "Home"))[0]["kind"], "round won without capture")
+
+    def test_route_proof_judges_deliveries_and_a_stopped_carrier(self):
+        import routeproof
+        def sample(n, scores, caps, obj, hold=None, pos=None):
+            L = ["[2026.12.26-04.00.00:000][%d]%d) UTTeamInfo /G.M:UTTeamInfo_%d.Score = %d" % (n, i, i, v) for i, v in enumerate(scores)]
+            L.append("[2026.12.26-04.00.00:001][%d]0) UTPlayerState /G.M:UTPlayerState_1.FlagCaptures = %d" % (n, caps))
+            L.append("[2026.12.26-04.00.00:002][%d]0) UTCarriedObject /G.M:F_1.ObjectState = %s" % (n, obj))
+            if hold:
+                L.append("[2026.12.26-04.00.00:003][%d]0) UTCarriedObject /G.M:G.M:PersistentLevel.F_1.HoldingPawn = /X.DefaultCharacter_C'/G.M:PersistentLevel.DefaultCharacter_C_%s'" % (n, hold))
+                L.append("[2026.12.26-04.00.00:004][%d]5) CapsuleComponent /G.M:PersistentLevel.DefaultCharacter_C_%s.CollisionCylinder.RelativeLocation = (X=%d.0,Y=2.0,Z=3.0)" % (n, hold, pos))
+            return L
+        ok = sample(1, [0, 0], 0, "Held", "11", 100) + sample(2, [3, 0], 1, "Home")
+        self.assertEqual(routeproof.judge(ok)["verdict"], "ROUTE-OK")
+        stop = sample(1, [0, 0], 0, "Held", "11", 100) + sample(2, [0, 0], 0, "Held", "11", 110) + sample(3, [0, 0], 0, "Held", "11", 105)
+        r = routeproof.judge(stop); self.assertEqual(r["verdict"], "ROUTE-STOP"); self.assertTrue(r["stopped"])
+        move = sample(1, [0, 0], 0, "Held", "11", 100) + sample(2, [0, 0], 0, "Held", "11", 5000)
+        self.assertEqual(routeproof.judge(move)["verdict"], "ROUTE-NO-DELIVERY")
+        self.assertEqual(routeproof.judge(sample(1, [0, 0], 0, "Home") + sample(2, [0, 0], 0, "Home"))["verdict"], "NO-CARRY")
+
+    def test_author_path_finds_the_route_with_the_smallest_jump(self):
+        import author_path
+        def node(i, paths, pois, specs=()):
+            return {"id": "UTPathNode_%d" % i, "props": {"Paths": paths, "POIs": [{"$ref": q} for q in pois]}, "sub": list(specs)}
+        spec = lambda i, rz, js: {"id": "Spec_%d" % i, "class": "/Script/UnrealTournament.UTReachSpec_HighJump", "props": {"RequiredJumpZ": rz, "JumpStart": js}}
+        P = lambda e, sp=None: dict(End={"$ref": "UTPathNode_%d" % e}, **({"Spec": {"$ref": "Spec_%d" % sp}} if sp is not None else {}))
+        nav = {"objects": [{"class": "UTRecastNavMesh", "sub": [
+            node(0, [], ["UTBlitzDeliveryPoint_1"]),
+            node(1, [P(2), P(0, 7)], ["UTBlitzFlagSpawner_1"], [spec(7, 950.0, {"X": 5.0, "Y": 6.0, "Z": 7.0})]),
+            node(2, [P(0, 8)], [], [spec(8, 1200.0, {"X": 1.0, "Y": 1.0, "Z": 1.0})])]}]}
+        g = author_path.A.graph(nav)
+        r = author_path.route(g, "UTBlitzFlagSpawner", "UTBlitzDeliveryPoint")
+        self.assertTrue(r["reachable"]); self.assertEqual(int(r["bottleneck"]), 950)
+        self.assertEqual([(a, b) for a, b, _ in r["hops"]], [("UTPathNode_1", "UTPathNode_0")])
+        self.assertTrue(r["hops"][0][2].startswith("HighJump/950"))
+
+    def test_there_is_no_default_image(self):          # the helper ran the released image when gametest/IMAGE was not read: sound crashes counted as map faults
+        self.assertEqual(headless.IMAGE, "")
+        with self.assertRaises(SystemExit): headless.need_image("")
+        self.assertEqual(headless.need_image("x:fix2"), "x:fix2")
+        with self.assertRaises(SystemExit): headless.run_container("n", None, "FR-A", "FlagRun", 10, 1, "1g", 128, "/dev/null", 10)
+        self.assertEqual(subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "headless_daemon.py"), "--home", "/nonexistent-x", "--once"],
+                                        capture_output=True).returncode, 1)
+
+    def test_server_game_alias_and_duel_player_count(self):
+        self.assertEqual([headless.server_game(g) for g in ("FlagRun", "CTF", "DM", "TeamDeathmatch", "Duel", "Elimination", "BunnyTrack")],
+                         ["FlagRun", "CTF", "DM", "TDM", "DUEL", "DM", "DM"])
+        self.assertIn("?Game=TDM?", headless.server_args("/Game/X", "TeamDeathmatch", 60)[1])
+
+    def test_load_ok_is_a_verdict_of_its_own(self):
+        r = headless.judge(log("fort_pass"), "LOADOK")          # a match with kills and movement
+        self.assertEqual(r["verdict"], "LOAD-OK"); self.assertNotEqual(r["verdict"], "PASS")
+        r = headless.judge(log("megapheus_falls"), "LOADOK")    # deaths without a killer stay FALLS
+        self.assertEqual(r["verdict"], "FALLS")
+        r = headless.judge(log("loh4_soundwave_crash"), "LOADOK")
+        self.assertEqual(r["verdict"], "CRASH")
+
+    def test_load_ok_is_routed_apart_from_phase3(self):
+        import headless_daemon
+        self.assertEqual(headless_daemon.classify(dict(verdict="LOAD-OK")), ("load-ok", "loadok"))
+        self.assertEqual(headless_daemon.CLASS_OF["PASS"][1], "phase3")
+
+
 class GraphCmp(unittest.TestCase):
     def test_sign_test(self):
         import graphcmp
@@ -79,8 +171,6 @@ class GraphCmp(unittest.TestCase):
         self.assertAlmostEqual(graphcmp.sign_p(5, 0), 0.0625)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class DaemonRules(unittest.TestCase):
@@ -111,6 +201,18 @@ class DaemonRules(unittest.TestCase):
         todo = self.d.todo("img")
         self.assertEqual(sorted(t[2]["sha256"][0] for t in todo), ["b", "c"])      # a was superseded, c is a published one
 
+    def test_a_table_row_older_than_its_result_is_made_again(self):
+        import json, headless
+        sha = "d" * 64; e = dict(map="FR-D", sha256=sha, pak="/x", ts="1")
+        self.queue(e)
+        res = dict(map="FR-D", sha256=sha, sample_v=headless.SAMPLE_VERSION, judge_v=headless.JUDGE_VERSION, image_id="img", verdict="WEAK", runs="PASS(8b)", **{"class": "weak"}, route="phase3", reason="", time="2026-12-26T00:01:11Z")
+        json.dump(res, open(self.d.result_path(e), "w"))
+        def table(t): open(self.d.tsv, "w").write("map\tsha256\n" + "\t".join(["FR-D", sha] + ["x"] * 13 + [t]) + "\n")
+        table("2026-12-25T23:37:22Z")                                       # the CRASH row of the earlier run is still there: stale
+        self.assertEqual([t[1] for t in self.d.todo("img")], ["rejudge"])
+        table("2026-12-26T00:01:12Z")                                       # row and result agree: nothing to do
+        self.assertEqual(self.d.todo("img"), [])
+
     def _screen(self, verdicts, spot=0, sha="f" * 64, **ek):
         """play the screening with a fake test_pak: verdicts = {fps: verdict}; returns (row, list of fps played)"""
         import headless
@@ -138,6 +240,24 @@ class DaemonRules(unittest.TestCase):
         row, played = self._screen({20: "PASS", 30: "WEAK"}, spot=100)
         self.assertEqual((row["verdict"], row["fps"], row["spot_disagree"]), ("WEAK", 30, 1))
         self.assertIn("PASS@20", open(self.d.p("routing", "spot_disagree.tsv")).read())
+
+    def test_a_sound_crash_is_repeated_once(self):
+        import headless
+        calls = []
+        def run(seq):
+            calls.clear()
+            def fake(pak, m, g, secs, out, cpus, mem, shares, runs, wall, fps, tag, image, stop_early=True):
+                calls.append(fps); return dict(seq[len(calls) - 1])
+            old = headless.test_pak; headless.test_pak = fake; self.d.a.spot_pct = 0
+            try: return self.d.screened("/x.pak", dict(map="FR-A", sha256="e" * 64, full=True))
+            finally: headless.test_pak = old
+        snd = dict(verdict="CRASH", fps=30, reason="LinkerLoad.cpp:5802 | reading StarterContent/Audio/Starter_Birds01.uasset: SoundWave: Serial size mismatch")
+        r = run([snd, dict(verdict="PASS", fps=30, reason="")])             # clean the second time: the map's verdict is the repeat
+        self.assertEqual((r["verdict"], len(calls)), ("PASS", 2)); self.assertIn("repeated once", r["reason"])
+        r = run([snd, snd])                                                 # a second crash stays a CRASH, no third run
+        self.assertEqual((r["verdict"], len(calls)), ("CRASH", 2)); self.assertIn("Starter_Birds01", r["reason"])
+        r = run([dict(verdict="CRASH", fps=30, reason="SIGSEGV: invalid attempt to write memory")])    # another crash is not repeated
+        self.assertEqual((r["verdict"], len(calls)), ("CRASH", 1))
 
     def test_lifts_without_lift_links_are_listed_once(self):
         r = dict(map="FR-A", sha256="a" * 64, verdict="PASS", route="phase3", time="t", reason="", **{"class": "pass"}, evidence=dict(lifts=3, nav=[5, 2, 0]))
@@ -169,3 +289,7 @@ class DaemonRules(unittest.TestCase):
         res["runs"] = ""
         res["judge_v"] = "0"; self.D.atomic_write(self.d.result_path(ent), json.dumps(res))
         self.assertEqual([t[1] for t in self.d.todo("img")], ["rejudge"])         # only the rules changed: saved logs are judged again
+
+
+if __name__ == "__main__":
+    unittest.main()

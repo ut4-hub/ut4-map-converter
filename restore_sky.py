@@ -212,7 +212,9 @@ if PL_CAP > 0:
 
 # ---- 4b. exposure compensation on the map's PostProcessVolume ----------------
 for a in eas.get_all_level_actors():
-    if a.get_class().get_name() == "PostProcessVolume":
+    # only the converter's own base volume: an authored volume's exposure (and every other authored setting) is never overwritten
+    # (FR-Serenity_UT4: the author fixed exposure at 2.0 and set the indirect lighting; ppv_fidelity.py / restore_ppv.py keep those)
+    if a.get_class().get_name() == "PostProcessVolume" and a.get_actor_label() == "PPV_Restored":
         st = a.get_editor_property("settings")
         try:
             st.set_editor_property("auto_exposure_bias", EXPO_BIAS)

@@ -500,7 +500,7 @@ if ! grep -q "^done fails=0" $W/${MAP}_vismesh.txt; then
   # we lost content the cooked pak had (REGRESSION, must fix); parity clean +
   # holes = the cooked ORIGINAL was itself incomplete (faithful to an incomplete
   # source, not our bug).  Hard mode (default) still FATALs.
-  if [ "${MAPPORT_VISMESH_SOFT:-0}" = "1" ] || [ -f "$W/VISMESH_SOFT" ]; then
+  if [ "${MAPPORT_VISMESH_HARD:-0}" != "1" ]; then       # first pass: the residual holds the release (NOMESH-CHECK / vismesh findings), the build goes on
     echo "WARN: visible-mesh residual for $MAP (soft mode -> exporting; parity check decides tier):"
     tail -5 $W/${MAP}_vismesh.txt
   else
@@ -617,6 +617,32 @@ if [ "${MAPPORT_BPPROPS:-0}" = 1 ] && [ -f "$SC/restore_bp_props.py" ]; then
   grep -a "^BPPROPS-SUMMARY\|^BPPROPS-CHECK\|^BPPROPS-ASSET-WARN\|^ADDED " $W/${MAP}_bpprops.txt | cut -c1-300
   grep -q "^done" $W/${MAP}_bpprops.txt || step_dead "restore_bp_props leg produced no done marker (the author's Blueprint settings are not carried)"
 fi
+# Doors a Matinee moves on a trigger (FR-Flux_UT4: 4 doorways shut for good, the level blueprint that played the matinee is not restored): where the bytecode of the source level
+# blueprint proves that anybody can pass at any time, the door stands open (open_trigger_doors.py, door_plan.py).  Input $W/<Map>-lvlevents.json = lvl_triggers.py on the level_funcs.json that
+# tools/levelscript writes from the source pak; without it the step does nothing (no proof, no change).  DOORS-CHECK FAIL holds the map (qa_findings.py), DOORS-FINDING lines name what a trigger
+# moves and was left alone.
+# The level-event file is made here when the source has a door-looking matinee mover and the file is missing: dumper `levelfuncs` on the source pak, then lvl_triggers.py.  A source without a
+# pak (mapsrc restore) has no bytecode: DOORS-CHECK FAIL no level events holds the map, so a map cannot pass with shut doors unnoticed.
+if [ ! -s "$W/$MAP-lvlevents.json" ] && [ "${MAPPORT_TRIGGER_DOORS:-1}" = 1 ] && [ -s "$MAPPORT_JSON" ]; then
+  DCAND=$(python3 $SC/door_plan.py candidates "$MAPPORT_JSON" 2>/dev/null || true)
+  if [ -n "$DCAND" ]; then
+    echo "=== [12.09] level events for the matinee doors: $(echo "$DCAND" | wc -l) mover(s)"
+    if [ -n "$PAK" ] && [ -d "$PAKDIR" ] && [ "$FROM_MAPSRC" != "1" ]; then
+      (cd $W/dumper && nix-shell -p dotnet-sdk_9 --run \
+        "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release --no-build levelfuncs '$PAKDIR' '$MAP' '$W/$MAP-level_funcs.json'") >/dev/null 2>&1 \
+        && python3 $SC/lvl_triggers.py "$W/$MAP-level_funcs.json" "$W/$MAP-lvlevents.json" >/dev/null 2>&1 || true
+    fi
+    if [ ! -s "$W/$MAP-lvlevents.json" ]; then
+      echo "DOORS-CHECK FAIL no level events: $(echo "$DCAND" | wc -l) matinee mover(s) of door-looking meshes ($(echo "$DCAND" | head -3 | tr '\n' ';')) and no $MAP-lvlevents.json could be made (no source pak bytecode): their doors would stand shut unnoticed" | tee $W/${MAP}_doors.txt
+    fi
+  fi
+fi
+if [ -s "$W/$MAP-lvlevents.json" ] && [ "${MAPPORT_TRIGGER_DOORS:-1}" = 1 ]; then
+  echo "=== [12.10] trigger doors (proof from the level blueprint bytecode)"
+  MAPPORT_LVLEVENTS="$W/$MAP-lvlevents.json" MAPPORT_STATUS=$W/${MAP}_doors.txt bash $SC/run_editor.sh $SC/open_trigger_doors.py $W/${MAP}_doors.log
+  grep -a "^DOORS-" $W/${MAP}_doors.txt | cut -c1-300
+  grep -q "^done" $W/${MAP}_doors.txt || step_dead "open_trigger_doors leg produced no done marker"
+fi
 
 echo "=== [13/16] navmesh (bounds + ticking-editor build)"
 ml_ran G4 navbounds || MAPPORT_STATUS=$W/${MAP}_navbounds.txt bash $SC/run_editor.sh $SC/build_navmesh.py $W/${MAP}_navbounds.log
@@ -700,7 +726,7 @@ if ! grep -q "QA-COLLISION: PASS" $W/${MAP}_cqa.txt; then
   # lost.  Hard mode (default) still FATALs.  A single unreachable nav node is a
   # bot-pathing gap, not missing content.
   if ! grep -q "QA-COLLISION: PASS" $W/${MAP}_cqa.txt; then
-    if [ "${MAPPORT_COLLISION_SOFT:-0}" = "1" ] || [ -f "$W/COLLISION_SOFT" ]; then
+    if [ "${MAPPORT_COLLISION_HARD:-0}" != "1" ]; then     # first pass: the residual holds the release (qa_findings.py CQA-CHECK FAIL), the build goes on
       echo "WARN: COLLISION QA residual for $MAP (soft mode -> exporting anyway):"
       grep -E "NODE-FAIL|CLIENT-PASSTHROUGH|TREAD-FAIL|GRID-FAIL" $W/${MAP}_cqa.txt | head -20 || true
     else
@@ -748,7 +774,9 @@ echo "=== [15.8] SELF-AUDIT (unified completeness + detector report; hard gate)"
 # once the batch restarts on the updated run_batch.sh.
 if ! python3 $SC/self_audit.py "$MAP" --workdir $W; then
   echo "SELF-AUDIT FAILED for $MAP"; tail -30 $W/$MAP-selfaudit.txt
-  if [ "${MAPPORT_AUDIT_SOFT:-0}" != "1" ] && [ ! -f "$W/AUDIT_SOFT" ]; then
+  # a gate failure of the FIRST pass holds the RELEASE (qa_findings.py: SELFAUDIT-CHECK FAIL), it does not stop the build: the converted level is cooked and packed for the phase-2 tests.
+  # MAPPORT_AUDIT_HARD=1 restores the old stop.
+  if [ "${MAPPORT_AUDIT_HARD:-0}" = "1" ]; then
     exit 24
   fi
 fi

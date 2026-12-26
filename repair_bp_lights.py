@@ -23,6 +23,7 @@ for _p in reversed((os.environ.get("MAPPORT_LEGS_DIR", ""), os.path.dirname(os.p
 import ue_compat as ue
 import bp_templates as bt
 import bp_ignore
+import bp_light_create as blc
 assert hasattr(bt, "LIGHT_ADD") and hasattr(bt, "blueprint_owned"), "old bp_templates.py on the path: " + str(getattr(bt, "__file__", "?"))
 
 PKG = os.environ["MAPPORT_OUTPKG"]
@@ -92,26 +93,7 @@ def main():
             if got is None:
                 if CHECK:
                     bad.append("%s.%s (no light)" % (pa["name"], c["name"])); continue
-                p = c["props"]
-                cls = unreal.PointLight if cl == "PointLightComponent" else unreal.SpotLight
-                s = eas.spawn_actor_from_class(cls, unreal.Vector(*wl), unreal.Rotator(roll=wr[2], pitch=wr[0], yaw=wr[1]))
-                s.set_actor_label(lab)
-                lc = s.get_component_by_class(unreal.PointLightComponent if cl == "PointLightComponent" else unreal.SpotLightComponent)
-                sset(lc, "mobility", unreal.ComponentMobility.MOVABLE)
-                sset(lc, "cast_shadows", False)
-                try: lc.set_editor_property("intensity_units", unreal.LightUnits.UNITLESS)
-                except Exception: pass
-                for k, prop, fn in (("Intensity", "intensity", float), ("AttenuationRadius", "attenuation_radius", float),
-                                    ("InnerConeAngle", "inner_cone_angle", float), ("OuterConeAngle", "outer_cone_angle", float),
-                                    ("LightFalloffExponent", "light_falloff_exponent", float), ("SourceRadius", "source_radius", float),
-                                    ("SourceLength", "source_length", float), ("MaxDrawDistance", "max_draw_distance", float),
-                                    ("bUseInverseSquaredFalloff", "use_inverse_squared_falloff", bool)):
-                    if k in p and (cl == "SpotLightComponent" or "ConeAngle" not in k):
-                        sset(lc, prop, fn(p[k]))
-                col = p.get("LightColor")
-                if col: sset(lc, "light_color", unreal.Color(r=int(col.get("R", 255)), g=int(col.get("G", 255)), b=int(col.get("B", 255)), a=int(col.get("A", 255))))
-                if p.get("bUseTemperature"):
-                    sset(lc, "use_temperature", True); sset(lc, "temperature", float(p.get("Temperature", 6500.0)))
+                s, lc = blc.create(unreal, eas, pa, c, bt.leaf, m)
                 live[lab] = s; added += 1; changed = True; got = lc
             else:
                 present += 1

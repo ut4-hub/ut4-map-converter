@@ -4,6 +4,8 @@
   p3spec.py drop <Map> [--write]   the dropq.list line   <Map>|<epoch>|x y z|x y z|x y z   (the three lowest standing points)
   p3spec.py walk <Map> [--write]   the walk/volume spec  (JSON list of warm / drop / walk steps, the format volrisk/mk.py reads)
   p3spec.py both <Map> [--write]
+  p3spec.py lint <Map>             the steps of the EXISTING spec (hand-made or made) whose pawn starts inside a team-safe / hazard volume of the source map: the other team's pawn
+                                   dies there in 4 frames (-875), the step tests nothing (FR-Chopse, FR-Diesel).  Exit 1 and one line per step; the spec is not changed.
 
 Directories (env or option): P3S_WORK  build outputs  <Map>_floorcheck.tsv, <Map>_cqa.txt, <Map>_killz.txt   (default <base>/work-mapport)
                              P3S_SRC   mapsrc output  <Map>/mapsrc/map.json, <Map>/bundle/level/nav.json.gz, bsp.json.gz   (default <base>/mapsrc-out)
@@ -177,19 +179,24 @@ def actor_boxes(a):
     return out
 
 
+TEST_TEAM = 1          # the team of the client's test pawn (UTPlayerState Team -> TeamInfo TeamIndex 1)
+
+
 def classify_volumes(srcmap):
     """({'hazard': [box], 'safe': [box], 'block': [(name, box)]}) from the source map's actors"""
-    hz, safe, block = [], [], []
+    hz, safe, block, safe_enemy = [], [], [], []
     for a in (srcmap or {}).get("actors", []):
         c = str(a.get("class", "")).split(".")[-1]; p = a.get("props") or {}
         if c in HAZARD_CLASSES or (c in PHYS_CLASSES and (p.get("bWaterVolume") or p.get("DamagePerSec"))) or (c == "UTGameVolume" and p.get("bWaterVolume")):
             hz += actor_boxes(a)
         elif c == "UTGameVolume" and p.get("bIsTeamSafeVolume"):
             safe += actor_boxes(a)
+            if int(p.get("TeamIndex", 0) or 0) != TEST_TEAM:
+                safe_enemy += actor_boxes(a)       # the other team's safe volume: it kills the test pawn within 10 frames (health -875), which looks like a map fault
         elif c == "BlockingVolume":
             for b in actor_boxes(a):
                 block.append((a.get("id") or a.get("name") or "BlockingVolume", b))
-    return {"hazard": hz, "safe": safe, "block": block}
+    return {"hazard": hz, "safe": safe, "safe_enemy": safe_enemy, "block": block}
 
 
 def in_boxes(x, y, z, boxes, pad=40, zlo=0, zhi=200):
@@ -269,17 +276,20 @@ def cmd_len(spec):
     return n + len(",%d:getall BrushComponent BrushBodySetup" % (f + 20))      # the second volume list at the end (p3_mkwalk.py)
 
 
-def first_start(srcmap, bad=()):
-    """the first player start of the map in actor order (what the hand-made specs warm up at); a UTTeamPlayerStart before a plain PlayerStart (a stray
-    PlayerStart at the origin is common in author maps: FR-Spacecadet_01 has one over nothing), and never one the floor check marked (bad = [(x, y)])"""
+def first_start(srcmap, bad=(), avoid=()):
+    """the warm point: a player start of the test pawn's own team (TeamNum 1) before any other, a UTTeamPlayerStart before a plain PlayerStart (a stray PlayerStart at the origin is
+    common in author maps: FR-Spacecadet_01 has one over nothing), never one the floor check marked (bad = [(x, y)]) and never one inside the other team's safe volume (avoid = boxes:
+    the pawn dies there within 10 frames, FR-Lifted01 UTGameVolume14_5, FR-FudgeFactory UTGameVolume2_4); the actor order decides among equals"""
     c = []
-    for a in (srcmap or {}).get("actors", []):
+    for i, a in enumerate((srcmap or {}).get("actors", [])):
         cl = str(a.get("class", "")).split(".")[-1]
         if "PlayerStart" in cl:
             l = actor_loc(a)
-            if l and not any(abs(l[0] - x) < 2 and abs(l[1] - y) < 2 for x, y in bad):
-                c.append((0 if cl.startswith("UTTeam") else 1, [round(l[0]), round(l[1]), round(l[2])]))
-    return min(c, key=lambda t: t[0])[1] if c else None
+            if not l or any(abs(l[0] - x) < 2 and abs(l[1] - y) < 2 for x, y in bad): continue
+            team = int((a.get("props") or {}).get("TeamNum", 0) or 0)
+            enemy = in_boxes(l[0], l[1], l[2] - 100, avoid, pad=0, zlo=-300, zhi=300) if avoid else False
+            c.append((1 if enemy else 0, 0 if team == TEST_TEAM else 1, 0 if cl.startswith("UTTeam") else 1, i, [round(l[0]), round(l[1]), round(l[2])]))
+    return min(c)[-1] if c else None
 
 
 def bsp_floor_grid(src, M):
@@ -374,8 +384,13 @@ def walk_spec(M, P):
     srcmap = _jload(os.path.join(P["src"], M, "mapsrc", "map.json"))
     vols = classify_volumes(srcmap)
     tsv = read_tsv(os.path.join(P["work"], M + "_floorcheck.tsv"))
-    start = first_start(srcmap, [(r["x"], r["y"]) for r in tsv if r["kind"] == "START" and r["verdict"] != "OK"])
+    start = first_start(srcmap, [(r["x"], r["y"]) for r in tsv if r["kind"] == "START" and r["verdict"] != "OK"], vols["safe_enemy"])
     notes = []
+    if srcmap and not start:
+        # every start is marked by the floor check (FR-RuinCombat_FlagRun_Demo: "nothing above KillZ" for all 11 starts, the floor is in a merged sublevel the check cannot see,
+        # while the client drop stands at z 14063): warm at the first start anyway, the client run decides
+        start = first_start(srcmap, (), vols["safe_enemy"])
+        if start: notes.append("every PlayerStart is marked by the floor check; warm at the first one anyway (the client run decides)")
     if not srcmap or not start:
         return None, ["no source map.json or no PlayerStart"]
     bad = vols["hazard"] + vols["safe"]
@@ -458,8 +473,32 @@ def write_spec(P, M, spec):
             pass
 
 
+def lint_spec(spec, vols):
+    """[(index, step, 'team-safe' | 'hazard')] of the drop / walk steps (not the warm-up, it is judged by nobody) whose pawn centre starts inside such a volume"""
+    out = []
+    for i, st in enumerate(spec):
+        if st.get("t") == "warm":
+            continue
+        x, y, z = st["p"]
+        for kind in ("safe", "hazard"):
+            if in_boxes(x, y, z - PLUG_LIFT, vols[kind]):
+                out.append((i, st, "team-safe" if kind == "safe" else "hazard")); break
+    return out
+
+
 def main(argv):
     a = [x for x in argv[1:] if not x.startswith("--")]; w = "--write" in argv
+    if len(a) == 2 and a[0] == "lint":
+        P = paths(); M = a[1]
+        try:
+            spec = json.load(open(os.path.join(P["specs"], M + ".json")))
+        except (OSError, ValueError) as ex:
+            print("no readable spec: %s" % ex); return 78
+        vols = classify_volumes(_jload(os.path.join(P["src"], M, "mapsrc", "map.json")))
+        bad = lint_spec(spec, vols)
+        for i, st, k in bad:
+            print("step %d %s %s from %s starts inside a %s volume: the other team's pawn dies there in 4 frames; move or drop the step" % (i, st["t"], st.get("l", ""), st["p"], k))
+        return 1 if bad else 0
     if len(a) != 2 or a[0] not in ("drop", "walk", "both"):
         print(__doc__.split("\n")[0]); return 2
     kind, M = a; P = paths(); rc = 0; why = []

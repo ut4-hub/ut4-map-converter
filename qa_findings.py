@@ -18,6 +18,8 @@ they reach claims/<Map>/buildwarn and the map is held.
   LANDSCAPE-CHECK FAIL ...      import_landscape.py's verdict, repeated
   KILLZ-CHECK FAIL ...          auto_killz.py's verdict (<Map>_killz.txt), repeated
   BVHULL-CHECK FAIL ...         rebuild_bv_from_hulls.py's verdict (<Map>_bvh.txt), repeated
+  BSP-MATERIAL-CHECK FAIL ...   rebuild_bsp_textured.py's verdict (<Map>_bsptex.txt): more than 2 % (MAPPORT_BSP_MATERIAL_FAIL_SHARE) of the polys that name an author
+      material ended on the fallback material (the walls show one sandstone texture); every game type, CTF and DM too
   SUBLEVEL-CHECK FAIL n streaming sublevel(s) ...   the source World streams other levels (LevelStreaming* exports in <Map>-actors.json); the dumper
       and every leg read the PERSISTENT level only, so what those levels hold (landscape, meshes, BSP: FR-RuinCombat_FlagRun_Demo streams
       FR-Ruins_Landscape and its whole play area at z 14000-16000 is missing: 302 of 303 deaths were falls) is not in the map.
@@ -131,10 +133,23 @@ def findings(W, M):
     l = last(bt, r"^BSP-CHECK") if os.path.exists(bt) else None
     if l and l.startswith("BSP-CHECK FAIL"):
         out.append(l[:300])
+    # ---- the BSP walls show the fallback material instead of the author's (rebuild_bsp_textured.py: BSP-MATERIAL-CHECK FAIL, more than 2 % of the polys that name an author material)
+    l = last(bt, r"^BSP-MATERIAL-CHECK") if os.path.exists(bt) else None
+    if l and l.startswith("BSP-MATERIAL-CHECK FAIL"):
+        out.append(l[:300])
     # ---- a visible mesh without a material slot (floor_check.py SLOT-CHECK): the terrain draws as the grey-blue default checkerboard
     fc = p("_floorcheck.txt")
     l = last(fc, r"^SLOT-CHECK") if os.path.exists(fc) else None
     if l and l.startswith("SLOT-CHECK FAIL"):
+        out.append(l[:300])
+    # ---- trigger doors left shut or blocked after the repair (open_trigger_doors.py: DOORS-CHECK FAIL)
+    dd = p("_doors.txt")
+    l = last(dd, r"^DOORS-CHECK") if os.path.exists(dd) else None
+    if l and l.startswith("DOORS-CHECK FAIL"):
+        out.append(l[:300])
+    # ---- a StaticMeshActor without a mesh stays invisible (floor_check.py NOMESH-CHECK, run at the end of the build; 14 fans of FR-Flux_UT4, 6 rocks of the published FR-FaceClassic-v04)
+    l = last(fc, r"^NOMESH-CHECK") if os.path.exists(fc) else None
+    if l and l.startswith("NOMESH-CHECK FAIL"):
         out.append(l[:300])
     # ---- streaming sublevels: not dumped, not converted
     sl = [x for x in sublevels(p("-actors.json")) if not x[2]]          # merged ones are in the map (merge_sublevels.py)

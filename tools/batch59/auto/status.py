@@ -7,6 +7,7 @@ import json, os, re, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import autolib as A
 import bq
+import catalog
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -186,6 +187,9 @@ def public_check(S):
     return ["## Public paks against their bot verdict", "", "- FR paks passing or with a written exception: %d; others: %d%s" % (ok, len(bad), " (see the alerts)" if bad else ""), ""], bad
 
 
+IDLE_HOST_S = 900
+
+
 def build(S, now=None):
     now = now or time.time()
     q = bq.load(S)
@@ -262,6 +266,26 @@ def build(S, now=None):
             alerts.append("lane %s: no heartbeat for %d min while it holds %s" % (n, age / 60, job["map"]))
         if job and l.get("container") and l.get("logmtime") and now - l["logmtime"] > 7200:
             alerts.append("lane %s: %s has a live container but its log did not change for %d min (stuck?)" % (n, job["map"], (now - l["logmtime"]) / 60))
+    # a HOST that has built nothing for 15 minutes while jobs wait for it: its own alert FILE (alerts/idle-host-<host>, shown here and watched by the coordinator) and ONE event line,
+    # not only a line of this page.  The idle time starts at the first round that finds the host idle with jobs waiting (S/idle/<host>, the page is made every 10 minutes).
+    for h in sorted(waiting):
+        if not h: continue
+        hl = [n for n, l in lanes.items() if l.get("host") == h]
+        busy = any(r["state"] == "running" and r["lane"] in hl for r in q)
+        ip, ap = os.path.join(S, "idle", h), os.path.join(S, "alerts", "idle-host-" + h)
+        if busy or not waiting[h]:
+            for p in (ip, ap):
+                try: os.remove(p)
+                except OSError: pass
+            continue
+        os.makedirs(os.path.join(S, "idle"), exist_ok=True); os.makedirs(os.path.join(S, "alerts"), exist_ok=True)
+        try: since = int(open(ip).read().strip())
+        except (OSError, ValueError): since = int(now); A.write_text(ip, "%d\n" % since)
+        if now - since >= IDLE_HOST_S:
+            nj = len(bq.candidates(q, h))
+            msg = "host %s has built nothing for %d min while %d job(s) wait for it" % (h, (now - since) / 60, nj)
+            if not os.path.exists(ap): bq.event(S, "ALERT " + msg)
+            A.write_text(ap, msg + "\n"); alerts.append(msg)
     for n in sorted({h[3] for h in hist}):
         mine = [h for h in hist if h[3] == n][-2:]
         if len(mine) == 2 and all(h[5] != "0" for h in mine):
@@ -278,6 +302,11 @@ def build(S, now=None):
     L += host_section(S, q, now, alerts)
     L += list_section(S, q, hist, tr, now)
     L += p3_section(S)
+    try:
+        import p3stats
+        L += p3stats.section(S, now, {r['map'] for r in q}, [m for m in p3], cur)
+    except Exception as e:
+        L.append('- phase 3 statistics: %s' % str(e)[:150])
     # test runner
     hb = None
     try:
@@ -314,6 +343,7 @@ def build(S, now=None):
     cn = {}
     for v in nav.values():
         cn[v[0]] = cn.get(v[0], 0) + 1
+    L += [""] + catalog.write(S, maps, pub)
     L += ["", "## Maps", "", "- nav graph (nav_links_check.py on recovered/<Map>/<Map>.umap): full %d, unfinished %d, unknown %d" % (cn.get("full", 0), cn.get("unfinished", 0), cn.get("unknown", 0)), "",
           "| map | phase | state | nav graph | last build | published |", "|---|---|---|---|---|---|"]
     order = {"building": 0, "queued": 1, "blocked": 2, "testing": 3, "trouble": 4, "phase3": 5}
@@ -338,6 +368,10 @@ def main(argv):
         pass
     import unpublished
     if not os.environ.get("AUTO_NO_FETCH"): unpublished.fetch(S)
+    try:
+        import autohold
+        for l in autohold.lift(S): bq.event(S, "HOLD-LIFTED " + l)
+    except Exception as e: print("autohold: %s %s" % (type(e).__name__, str(e)[:150]))
     text, alerts = build(S)
     A.write_text(os.path.join(S, "STATUS.md"), text)
     try: unpublished.write(S)

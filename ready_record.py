@@ -61,19 +61,28 @@ def level_author(d):
 # (Windows recooks from the re-staged hand-off).  Without this the publisher kept the old Mac pak beside the new Linux one.
 _lin = [q for q in glob.glob(os.path.join(D, "paks", "*-LinuxNoEditor.pak"))]
 _lin_t = max((os.path.getmtime(q) for q in _lin), default=None)
+def level_of(p):
+    """the level checksum beside a pak (<pak>.level_sha256, level_sha.sh), '' for a pak without one (older ones)"""
+    try: return open(p + ".level_sha256").readline().strip()
+    except OSError: return ""
+_lin_lv = next((level_of(q) for q in _lin if level_of(q)), "")
 stale = []
 for p in sorted(glob.glob(os.path.join(D, "paks", "*.pak"))):
-    if _lin_t is not None and not p.endswith("-LinuxNoEditor.pak") and os.path.getmtime(p) < _lin_t:
-        for q in (p, p + ".base_sha256"):
+    if p.endswith("-LinuxNoEditor.pak"): continue
+    # the level checksum decides when both paks have one (a pak-only rebuild of the Linux pak is newer than a right Mac pak: DM-Mik14b 2026-12-26); else the time rule as before
+    pl = level_of(p)
+    old = (pl != _lin_lv) if (pl and _lin_lv) else (_lin_t is not None and os.path.getmtime(p) < _lin_t)
+    if old:
+        for q in (p, p + ".base_sha256", p + ".level_sha256"):
             if os.path.exists(q): os.replace(q, q + ".stale")
         stale.append(os.path.basename(p))
-if stale: print("stale paks set aside (older than the Linux pak): %s" % ", ".join(stale))
+if stale: print("stale paks set aside (not the level of the Linux pak, or older than it): %s" % ", ".join(stale))
 for p in sorted(glob.glob(os.path.join(D, "paks", "*.pak"))) + a.pak:
     mm = re.search(r"-(Linux|Windows|Mac)NoEditor\.pak$", os.path.basename(p))
     if not mm or "-" not in os.path.basename(p): continue
     plat = {"Linux": "linux", "Windows": "win", "Mac": "mac"}[mm.group(1)]
     ok = grab(r"PAK %s (OK|FAILED)" % mm.group(1), st)
-    rec["paks"][plat] = {"path": p, "sha256": sha(p), "size": os.path.getsize(p), "cook": grab(r"COOK %s (OK|FAILED)" % mm.group(1), st), "pak": ok or ("OK" if (p in a.pak or os.path.exists(p + ".base_sha256")) else None),
+    rec["paks"][plat] = {"path": p, "sha256": sha(p), "size": os.path.getsize(p), "level_sha256": level_of(p) or None, "cook": grab(r"COOK %s (OK|FAILED)" % mm.group(1), st), "pak": ok or ("OK" if (p in a.pak or os.path.exists(p + ".base_sha256")) else None),
                          # which client base-pak file list the pak was packed against (a pak is only right for that client)
                          "base_sha256": (open(p + ".base_sha256").read().strip() if os.path.exists(p + ".base_sha256") else None) or (a.base_sha if p in a.pak else None) or grab(r"PAK %s base=\S+ files=\d+ base_sha256=([0-9a-f]{64})" % mm.group(1), st)}
 vp = os.path.join(D, "viewpoints.json")
@@ -214,12 +223,56 @@ def killz_gate():
             if len(g) >= 3 and g[0] == M and lin and g[1] == lin.get("sha256"): return None
     except OSError: pass
     return "KILLZ: %s" % why
+# KILLZ-PAK GATE (2026-12-26): FR-CWLv9d (-552 for -8050), FR-Megapheus-v01 (2230 for 0) and FR-Emberstorm (-711 for -1000) were published with a kill height of
+# their own: the leg that sets the author's value (auto_killz.py, rule=source) had not run on that level (converted by an older rule; a rebuild re-cooks the level and
+# never re-ran it).  The log of the leg proves nothing about the pak.  What the SERVER read from the WorldSettings of exactly this pak (batch59/headless.tsv,
+# column killz, row of this pak's sha256) must equal the author's KillZ when the source has one (killz_rule.pak_gate).  Not measured = no verdict here;
+# a reviewed acceptance is a line in batch59/killz_ok.tsv: <map> TAB <sha256 of the linux pak> TAB <reason>.
+def killz_pak_gate():
+    lin = (rec["paks"].get("linux") or {})
+    if not lin.get("sha256"): return None
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import killz_rule
+        ex = json.load(open(os.path.join(W, "%s-actors.json" % M), encoding="utf-8")); akz, authored = killz_rule.source_killz(ex); del ex
+    except Exception: return None
+    meas = None
+    try:
+        rows = [l.rstrip("\n").split("\t") for l in open(os.path.join(W, "batch59", "headless.tsv"), encoding="utf-8", errors="replace")]
+        h = rows[0]; im, isha, ik = h.index("map"), h.index("sha256"), h.index("killz")
+        try: rows += [l.rstrip("\n").split("\t") for l in open(os.path.join(W, "batch59", "auto", "pull", "remote_headless.tsv"), encoding="utf-8", errors="replace")]      # same columns, matches of the other hosts
+        except OSError: pass
+        for g in rows[1:]:
+            if len(g) > ik and g[im] == M and g[isha] == lin["sha256"]:
+                try: meas = float(g[ik])
+                except ValueError: pass
+    except (OSError, ValueError, IndexError): return None
+    why = killz_rule.pak_gate(authored, akz, meas)
+    if not why: return None
+    try:
+        for l in open(os.path.join(W, "batch59", "killz_ok.tsv"), encoding="utf-8"):
+            g = l.rstrip("\n").split("\t")
+            if len(g) >= 3 and g[0] == M and g[1] == lin["sha256"]: return None
+    except OSError: pass
+    return "KILLZ-PAK: %s" % why
 if rec["status"] == "ready" and rec["paks"] and rec.get("origin") == "mapsrc":
-    _kt = killz_gate()
+    _kt = killz_gate() or killz_pak_gate()
     if _kt: rec["status"] = "pending"; rec["reason"] = _kt
 if rec["status"] == "ready" and rec["paks"] and rec.get("origin") == "mapsrc":
     _vt = volume_gate()
     if _vt: rec["status"] = "pending"; rec["reason"] = _vt
+# HAND-OFF GATE (2026-12-26: 15 hand-offs older than their Linux pak; FR-Station's Mac and Windows paks were cooked from the old level and published).  A map that has a hand-off folder is never
+# ready while its level is not the one of the Linux pak (handoff_fresh.sh: level checksums, else the staging time): not by --from-checker, not by --release.  No folder = no Windows/Mac cook planned.
+def handoff_gate():
+    H = os.path.join(os.environ.get("MAPPORT_HANDOFF", "/mnt/ut4-ddc/handoff"), M)
+    if not os.path.isdir(H) or not _lin: return None
+    import subprocess
+    try:
+        r = subprocess.run(["bash", os.path.join(os.path.dirname(os.path.abspath(__file__)), "handoff_fresh.sh"), H, _lin_lv or "-", str(int(_lin_t)) if _lin_t else "-"], capture_output=True, text=True, timeout=60)
+    except Exception: return None
+    return ("HANDOFF: " + r.stdout.strip().replace("REFUSE ", "", 1)) if r.returncode == 1 else None
+if rec["status"] == "ready" and rec["paks"]:
+    _ht = handoff_gate()
+    if _ht: rec["status"] = "pending"; rec["reason"] = _ht
 if _alias_err and rec["status"] == "ready": rec["status"] = "pending"; rec["reason"] = "ALIAS: " + _alias_err
 os.makedirs(os.path.join(W, "ready"), exist_ok=True)
 out = os.path.join(W, "ready", M + a.suffix + ".json"); json.dump(rec, open(out, "w"), indent=1)
