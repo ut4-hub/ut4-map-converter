@@ -36,7 +36,9 @@ while read -r M; do
   ST="$MAPPORT_WORK/${M}_rebake.status"; g() { grep -aoE "$1" "$ST" 2>/dev/null | tail -1 | awk '{print $NF}'; }
   lit=$(g 'LIGHTING (OK|FAILED)'); cook=$(g 'COOK Linux (OK|FAILED)'); pak=$(g 'PAK Linux (OK|FAILED)')
   P="$MAPPORT_RECOVERED/$M/paks/$M-Recovered-LinuxNoEditor.pak"; mb=""; [ -s "$P" ] && mb=$(( $(stat -c %s "$P") / 1048576 ))
-  printf '%s\tw%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "$MAPPORT_WORKER_ID" "$rc" "${lit:--}" "${cook:--}" "${pak:--}" "$mb" "$(( $(date +%s)-t0 ))" "$(date -u +%FT%TZ)" >> "$TSV"
+  # a finding that holds the release is shown on the row (10th column, only when there is one): the build itself is not stopped
+  NOTE=$(bash "$SC/results_note.sh" "$ST" 2>/dev/null); TAB=$'\t'
+  printf '%s\tw%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s%s\n' "$M" "$MAPPORT_WORKER_ID" "$rc" "${lit:--}" "${cook:--}" "${pak:--}" "$mb" "$(( $(date +%s)-t0 ))" "$(date -u +%FT%TZ)" "${NOTE:+$TAB$NOTE}" >> "$TSV"
   if [ "$lit" = OK ] && [ "$cook" = OK ] && [ "$pak" = OK ] && [ -s "$P" ] && [ -s "$MAPPORT_RECOVERED/$M/viewpoints.json" ]; then
     python3 "$HERE/ready_record.py" "$M" --mapsrc "$ROOT/$M" --host "${MAPPORT_RECORD_HOST:-$(id -un)@$(hostname -I | awk '{print $1}')}" --hold "built; awaiting the client check" >/dev/null
     # a failed hand-off (share away, disk full) was ignored: the Windows/Mac cooks and every repair then have no level.  Three tries, then a finding that holds the map

@@ -561,6 +561,7 @@ if { has closure || has cook; } && [ "${MAPPORT_NAV_PROBE:-1}" = 1 ]; then
   nav_probe
   case "$NAVP" in "NAV-CHECK FAIL"*) if [ $NAV_BUILT = 0 ]; then say "  $NAVP"; nav_build "the saved map has no usable nav tiles"; nav_probe; fi;; esac
   say "  $NAVP"
+  NAVW=$(grep -a '^NAV-WARN' "$W/${MAP}_navprobe.txt" 2>/dev/null | tail -1); [ -z "$NAVW" ] || say "  $NAVW"          # some (not all) player starts off the mesh: a warning, never a hold
 fi
 
 # FLOOR (floor_check.py, read-only, on the saved map as it will be cooked): the pawn's capsule swept down on simple
