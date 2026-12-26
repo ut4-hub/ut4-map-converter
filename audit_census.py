@@ -282,6 +282,17 @@ def build_accounting(map_name, workdir=W, content_dir=None, registry_path=None,
         if b.get("kind") == "actor" and not b.get("mesh_expected", 0):
             return None
         return b
+    # volumes the volume reconstruction built (UTCustomPhysicsVolume ...): credited only when the SAVED level holds them at the author's place with the author's properties
+    # (volume_credit.py, <Map>-volumes.json from volume_record.py); a missing / moved / different one is a hard finding that names the volume.  No record = no credit.
+    vol_credited = {}
+    try:
+        import volume_credit as _vc
+        _vr = json.load(open(os.path.join(workdir, "%s-volumes.json" % map_name)))
+        vol_credited, _vprob = _vc.credit(dump, _vr)
+        for _t in _vprob:
+            hard_flags.append("VOLUME-CREDIT " + _t)
+    except (OSError, ValueError, ImportError):
+        pass
     type_by_name = {x.get("Name"): x.get("Type") for x in actors}
     for a in actors:
         cls, name = a.get("Type", "?"), a.get("Name", "?")
@@ -297,6 +308,8 @@ def build_accounting(map_name, workdir=W, content_dir=None, registry_path=None,
         elif name in faithful and cls not in handled:
             d = {"disposition": "handled", "leg": "faithful_restore",
                  "note": "restored as %s (%s)" % (faithful[name].get("class"), faithful[name].get("mode"))}
+        elif name in vol_credited:
+            d = {"disposition": "handled", "leg": "reconstruct_volumes", "note": "in the saved level at the author's place with the author's properties (volume_credit)"}
         elif cls in handled:
             d = {"disposition": "handled", "leg": handled[cls]}
         elif cls in substituted:

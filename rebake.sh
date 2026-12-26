@@ -716,6 +716,8 @@ fi
 if has cook && [ "${MAPPORT_VOLSET_CHECK:-1}" = 1 ] && [ -f "$SC/volume_set_check.py" ] && [ -s "$MAPPORT_JSON" ]; then
   rm -f "$W/${MAP}_volset.txt"
   MAPPORT_VOLREC_STATUS=$W/${MAP}_volrec.txt MAPPORT_STATUS=$W/${MAP}_volset.txt ed "$SC/volume_set_check.py" "$W/${MAP}_volset.log"
+  # the saved level's volumes (class, place, gameplay properties) for the census credit (volume_credit.py); read-only
+  if [ -f "$SC/volume_record.py" ]; then MAPPORT_STATUS=$W/${MAP}_volrecord.txt ed "$SC/volume_record.py" "$W/${MAP}_volrecord.log"; say "  $(grep -a '^VOLUME-RECORD' "$W/${MAP}_volrecord.txt" 2>/dev/null | tail -1 | cut -c1-200)"; fi
   VS="$(grep -a '^VOLUME-SET-CHECK' "$W/${MAP}_volset.txt" 2>/dev/null | tail -1 | cut -c1-500)"
   say "  ${VS:-VOLUME-SET-CHECK FAIL the check wrote no verdict (see ${MAP}_volset.log)}"
 fi
