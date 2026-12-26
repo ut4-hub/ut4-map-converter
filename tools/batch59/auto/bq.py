@@ -717,6 +717,18 @@ def c_required(S, args, out):
     return 0
 
 
+def c_req_sums(S, args, out):
+    """req-sums -> the lines of S/required.sums (the release in force: commit, repository path, sha256), rc 3 when the file is missing or unreadable.
+    A lane compares its installed scripts with it before every claim (req_sums.py check); written by `req_sums.py write` after a complete install."""
+    try:
+        with open(os.path.join(S, "required.sums")) as f:
+            for l in f.read().splitlines():
+                out(l)
+    except OSError:
+        return 3
+    return 0
+
+
 def c_scale(S, args, out):
     """scale HOST MAX RUNNING LAST_ACTION_EPOCH [--ram GB --step GB --bake GB --reserve GB] -> `up|down|hold <why>`
     up: a job waits for the host, RUNNING < MAX, the host was below 80 % busy for 10 minutes (samples since the last scale action only) and one more lane fits the memory rule
@@ -1229,7 +1241,7 @@ def c_list(S, args, out):
 
 
 COMMANDS = {"add": c_add, "claim": c_claim, "done": c_done, "requeue-class": c_requeue, "release-stale": c_release, "heartbeat": c_heartbeat,
-            "not-on": c_not_on, "lane-end": c_lane_end, "lane-why": c_lane_why, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "p3-first": c_p3_first, "p3-add": c_p3_add, "event": c_event, "p3-requeue": c_p3_requeue, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
+            "not-on": c_not_on, "lane-end": c_lane_end, "lane-why": c_lane_why, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "p3-first": c_p3_first, "p3-add": c_p3_add, "event": c_event, "p3-requeue": c_p3_requeue, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "req-sums": c_req_sums, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
 
 
 def main(argv):

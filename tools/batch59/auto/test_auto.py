@@ -424,6 +424,71 @@ def lane_end_to_end():
     assert json.load(open(os.path.join(S, "lanes", "lt1.json")))["state"] == "ended"
 
 @case
+def lane_script_drift_rule():
+    """before every claim the lane compares the scripts a job runs with S/required.sums (the release in force): same = claim; one file differs or is missing = no claim, ONE event,
+    the lane stays alive; after the repair it goes on by itself; no sums file = ONE event and it builds on"""
+    import hashlib, signal
+    rs = os.path.join(HERE, "req_sums.py")
+    def sha(t): return hashlib.sha256(t.encode()).hexdigest()
+    def setup(files, sums="ok"):
+        S = S_(); base = tempfile.mkdtemp(); bd = tempfile.mkdtemp(); W = os.path.join(base, "work-mapport"); CR = os.path.join(base, "ut4-map-converter")
+        os.makedirs(W); os.makedirs(CR)
+        conf = os.path.join(base, "lanes.conf"); put(conf, "#h\nlt9\thost-a\tlocal\t7\t%s\tlocal\t1\t/\t0\t-\t-\n" % base)
+        for n, t in files.items(): put(os.path.join(CR if n == "ready_record.py" else W, n), t)
+        if sums == "ok": put(os.path.join(S, "required.sums"), "# t\n" + "".join("abc1234567\t%s\t%s\n" % (n, sha(t)) for n, t in (("leg.py", "x=1\n"), ("ready_record.py", "r=1\n"))))
+        elif sums == "bad": put(os.path.join(S, "required.sums"), "nonsense\n")
+        Q(S, "add", "3", "full", "FR-D", "host-a", "1", "t")
+        job = 'mkdir -p "%s/recovered/$MAP/paks"; echo x > "%s/recovered/$MAP/paks/$MAP-Recovered-LinuxNoEditor.pak"' % (bd, bd)
+        env = dict(os.environ, AUTO_S=S, AUTO_LANES_CONF=conf, AUTO_FREE_GB="50", AUTO_FREE_DISK_GB="500", LANE_SLEEP="1", LANE_JOB_CMD=job, LANE_BD=bd, LANE_BH="x", LANE_DRIFT_SLEEP="1", LANE_HB_STEP="1")
+        return S, base, W, CR, env
+    def events(S):
+        try: return [l.split("\t", 1)[1].strip() for l in open(os.path.join(S, "events.log")) if "SCRIPT-DRIFT" in l]
+        except OSError: return []
+    def start(env): return subprocess.Popen(["bash", os.path.join(HERE, "lane.sh"), "lt9", "run"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    def wait(f, secs=40):
+        for _ in range(int(secs * 4)):
+            if f(): return True
+            time.sleep(0.25)
+        return False
+    good = {"leg.py": "x=1\n", "ready_record.py": "r=1\n"}
+    # same: claims, builds, no drift event
+    S, base, W, CR, env = setup(good); p = start(env); p.wait(timeout=60)
+    assert A.current_paks(S).get("FR-D") and not events(S), (events(S), p.stdout.read())
+    # one file differs: no claim, one event naming it, stays alive; repaired: goes on by itself, one more event for the return
+    S, base, W, CR, env = setup(dict(good, **{"leg.py": "x=2\n"})); p = start(env)
+    try:
+        assert wait(lambda: events(S)), "no event"; time.sleep(4)
+        assert p.poll() is None and [r["state"] for r in rows(S)] == ["queued"], "the lane claimed with a differing script, or ended"
+        ev = events(S); assert len(ev) == 1 and "1 files: leg.py" in ev[0] and "host-a" in ev[0], ev         # one event per state, not one per minute
+        assert "leg.py" in open(os.path.join(S, "lanes", "lt9.why")).read() if os.path.exists(os.path.join(S, "lanes", "lt9.why")) else True
+        put(os.path.join(W, "leg.py"), "x=1\n"); p.wait(timeout=60)
+        assert A.current_paks(S).get("FR-D") and len(events(S)) == 2 and " 0 files" in events(S)[1], events(S)
+    finally:
+        if p.poll() is None: p.terminate()
+    # a missing file counts; the clone-run file differs in the clone
+    S, base, W, CR, env = setup(good); os.remove(os.path.join(W, "leg.py")); put(os.path.join(CR, "ready_record.py"), "r=2\n"); p = start(env)
+    try:
+        assert wait(lambda: events(S)); time.sleep(3); ev = events(S)
+        assert p.poll() is None and len(ev) == 1 and "leg.py (missing)" in ev[0] and "ready_record.py" in ev[0] and "2 files" in ev[0], ev
+    finally:
+        if p.poll() is None: p.terminate()
+    # no sums file, or a broken one: ONE event saying so, and the lane builds on
+    for kind in ("none", "bad"):
+        S, base, W, CR, env = setup(good, kind); p = start(env); p.wait(timeout=60)
+        ev = events(S); assert A.current_paks(S).get("FR-D") and len(ev) == 1 and " NA " in ev[0] and "building on" in ev[0], (kind, ev)
+    # the list names: req_sums.py write refuses while a live file differs, and writes once the host is whole
+    sub = tempfile.mkdtemp(); 
+    subprocess.run("cd %s && git init -q && git config user.email t@t && git config user.name t && echo 'x=1' > leg.py && printf '#!/bin/sh\\n. ./leg.py\\n' > convert_map.sh && echo 'r=1' > ready_record.py && git add -A && git commit -qm c" % sub, shell=True, check=True)
+    Wd = os.path.join(sub, "w"); CRd = os.path.join(sub, "c"); os.makedirs(Wd); os.makedirs(CRd)
+    r = subprocess.run([sys.executable, rs, "write", "--commit", "HEAD", "--clone", sub, "--work", Wd, "--clone-run", CRd, "--out", os.path.join(sub, "o.sums")], capture_output=True, text=True)
+    assert r.returncode == 2 and "REFUSED" in r.stdout and "convert_map.sh (missing)" in r.stdout, r.stdout
+    for n in ("leg.py", "convert_map.sh"): shutil.copy(os.path.join(sub, n), Wd)
+    shutil.copy(os.path.join(sub, "ready_record.py"), CRd)
+    r = subprocess.run([sys.executable, rs, "write", "--commit", "HEAD", "--clone", sub, "--work", Wd, "--clone-run", CRd, "--out", os.path.join(sub, "o.sums")], capture_output=True, text=True)
+    assert r.returncode == 0 and "3 files" in r.stdout, r.stdout + r.stderr
+    r = subprocess.run([sys.executable, rs, "check", "--sums", os.path.join(sub, "o.sums"), "--work", Wd, "--clone-run", CRd, "--host", "h"], capture_output=True, text=True); assert r.returncode == 0, r.stdout
+
+@case
 def watch_starts_lane_and_stale():
     S = S_(); base = tempfile.mkdtemp(); bd = tempfile.mkdtemp()
     conf = os.path.join(base, "lanes.conf"); put(conf, "#h\nlt2\thost-a\tlocal\t8\t%s\tlocal\t1\t/\t0\t-\t-\n" % base)
