@@ -12,7 +12,7 @@ centre falls into that band is a hit: our kill height kills where the author's m
 (Ours at or below the author's: the band is empty, nothing to check.)
 
 Sources of standing / swimming places (centre = floor + CROUCH_HALF, as the KILLZ-CHECK guard does):
-  bsp        up-facing BSP faces of the level model (normal z > 0.7, area >= BSP_MIN_AREA, solid)
+  bsp        up-facing BSP faces of the level model (normal z > 0.7, area >= BSP_MIN_AREA, solid), and solid down-facing nearly horizontal ones that can carry a pawn (a slab wound downward)
   landscape  every height sample of the landscape components (16-bit heightmaps)
   mesh       static meshes with a known shape (engine basic shapes): top face;  other meshes have no geometry in the source:
              counted as mesh_unmeasured (pivot inside the band), listed, NOT a hit (needs a reviewer's look)
@@ -269,20 +269,78 @@ def author_killz(actors):
     return float(v)
 
 
-def bsp_floors(bsp):
-    """[(x, y, z_min)] of the up-facing solid faces of the level model (its biggest Model)."""
+# ---- BSP faces that wind DOWN but carry a player (FR-Farage 2026-12-26: a slab at z -150 under the floor, its top face wound downward; a pawn of the old pak stood on it) ----------
+PAWN_CROUCH_H = 2 * CROUCH_HALF      # the room a crouched pawn needs above a floor
+
+
+def _poly_xy_contains(P, x, y):
+    c = False
+    n = len(P)
+    for i in range(n):
+        x1, y1, x2, y2 = P[i][0], P[i][1], P[(i + 1) % n][0], P[(i + 1) % n][1]
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            c = not c
+    return c
+
+
+def down_floor_hits(faces):
+    """faces: [(P, nz)] of the SOLID, nearly horizontal (abs(nz) > 0.7) faces of the level model, P = [(x, y, z)].  -> [(x, y, z)] of the down-facing ones (nz < -0.7, area >= BSP_MIN_AREA)
+    that can carry a pawn: no other nearly horizontal solid face straight above the face's centre closer than a crouched pawn's height (PAWN_CROUCH_H: a ceiling underside has its roof
+    right above it; a slab under a floor 200 uu up has room).  Nothing above at all counts (when in doubt, count it: without an author value a false hit changes nothing, the result
+    is the engine default, which is what the author has)."""
+    cell = 1024.0
+    grid, big = {}, []
+    info = []
+    for k, (P, nz) in enumerate(faces):
+        xs, ys = [p[0] for p in P], [p[1] for p in P]
+        bb = (min(xs), min(ys), max(xs), max(ys)); z = sum(p[2] for p in P) / len(P)
+        info.append((bb, z))
+        nx, ny = int((bb[2] - bb[0]) // cell) + 1, int((bb[3] - bb[1]) // cell) + 1
+        if nx * ny > 400:
+            big.append(k); continue
+        for i in range(int(bb[0] // cell), int(bb[2] // cell) + 1):
+            for j in range(int(bb[1] // cell), int(bb[3] // cell) + 1):
+                grid.setdefault((i, j), []).append(k)
+    out = []
+    for k, (P, nz) in enumerate(faces):
+        if nz >= -0.7:
+            continue
+        a = abs(sum(P[i][0] * P[(i + 1) % len(P)][1] - P[(i + 1) % len(P)][0] * P[i][1] for i in range(len(P)))) / 2
+        z = min(p[2] for p in P)
+        if a < BSP_MIN_AREA or not math.isfinite(z):
+            continue
+        cx, cy = sum(p[0] for p in P) / len(P), sum(p[1] for p in P) / len(P)
+        best = None
+        for m in grid.get((int(cx // cell), int(cy // cell)), []) + big:
+            if m == k:
+                continue
+            bb, zm = info[m]
+            if zm <= z + 1.0 or not (bb[0] <= cx <= bb[2] and bb[1] <= cy <= bb[3]):
+                continue
+            if (best is None or zm < best[0]) and _poly_xy_contains(faces[m][0], cx, cy):
+                best = (zm, faces[m][1])
+        if best is not None and best[0] - z < PAWN_CROUCH_H:
+            continue
+        out.append((round(cx), round(cy), z))
+    return out
+
+
+def bsp_floors_split(bsp):
+    """[(x, y, z_min)] of the up-facing solid faces of the level model (its biggest Model), plus the solid DOWN-facing, nearly horizontal ones that can carry a pawn
+    (down_floor_hits: a slab whose top face winds downward, FR-Farage 2026-12-26)."""
     ms = [o for o in (bsp.get("objects") or []) if str(o.get("class", "")).endswith(".Model")
           and (o.get("data") or {}).get("VertexBuffer", {}).get("Vertices")]
     if not ms:
         raise Unreadable("no level Model in bsp.json.gz")
     wm = max(ms, key=lambda o: len(o["data"]["Nodes"]))["data"]
     V, surfs = wm["VertexBuffer"]["Vertices"], wm.get("Surfs") or []
-    out, off = [], 0
+    out, off, faces = [], 0, []
     for nd in wm.get("Nodes") or []:
         n = nd["NumVertices"]
         at = nd.get("iVertexIndex", off)
         off += n
-        if n < 3 or (nd.get("Plane") or {}).get("Z", 0.0) <= 0.7:
+        nz = (nd.get("Plane") or {}).get("Z", 0.0)
+        if n < 3 or abs(nz) <= 0.7:
             continue
         si = nd.get("iSurf", -1)
         if 0 <= si < len(surfs) and (surfs[si].get("PolyFlags", 0) & PF_NOTSOLID):
@@ -290,11 +348,21 @@ def bsp_floors(bsp):
         if at < 0 or at + n > len(V):
             raise Unreadable("bsp vertex index out of range")
         P = [V[at + i]["Position"] for i in range(n)]
-        area = abs(sum(P[i]["X"] * P[(i + 1) % n]["Y"] - P[(i + 1) % n]["X"] * P[i]["Y"] for i in range(n))) / 2
-        z = min(p["Z"] for p in P)
-        if area >= BSP_MIN_AREA and math.isfinite(z):
-            out.append((sum(p["X"] for p in P) / n, sum(p["Y"] for p in P) / n, z))
-    return out
+        if not all(math.isfinite(p["Z"]) for p in P):
+            continue
+        faces.append(([(p["X"], p["Y"], p["Z"]) for p in P], nz))
+        if nz > 0.7:
+            area = abs(sum(P[i]["X"] * P[(i + 1) % n]["Y"] - P[(i + 1) % n]["X"] * P[i]["Y"] for i in range(n))) / 2
+            z = min(p["Z"] for p in P)
+            if area >= BSP_MIN_AREA:
+                out.append((sum(p["X"] for p in P) / n, sum(p["Y"] for p in P) / n, z))
+    return out, down_floor_hits(faces)
+
+
+def bsp_floors(bsp):
+    """up-facing floors plus the down-facing candidates (what the build rule counts)."""
+    up, down = bsp_floors_split(bsp)
+    return up + down
 
 
 def nav_nodes(nav):
@@ -497,15 +565,19 @@ def check(mapdir, ours, author_override="auto"):
             if in_band(c) and not in_kill_box(x, y, f, boxes):
                 res["hits"].append(("node", x, y, c))
         ignored_far = 0
-        bsp_f = bsp_floors(bsp)
-        for x, y, z in bsp_f:
-            c = z + CROUCH_HALF
-            if not in_band(c) or in_kill_box(x, y, z, boxes):
-                continue
-            if z < ref_low - BSP_REACH:
-                ignored_far += 1
-                continue
-            (res["hits"] if in_box(x, y) else unsure_out).append(("bsp" if in_box(x, y) else "bsp(outside_play_box)", x, y, c))
+        bsp_up, bsp_down = bsp_floors_split(bsp)
+        for src, tagname in ((bsp_up, "bsp"), (bsp_down, "bsp_down")):
+            for x, y, z in src:
+                c = z + CROUCH_HALF
+                if not in_band(c) or in_kill_box(x, y, z, boxes):
+                    continue
+                if z < ref_low - BSP_REACH:
+                    ignored_far += 1
+                    continue
+                if tagname == "bsp_down":     # winding says floor, solid/empty is not provable from the export: a reviewer decides (UNSURE, never FAIL)
+                    unsure_out.append(("bsp_down(solid_empty_not_provable%s)" % ("" if in_box(x, y) else ",outside_play_box"), x, y, c))
+                else:
+                    (res["hits"] if in_box(x, y) else unsure_out).append(("bsp" if in_box(x, y) else "bsp(outside_play_box)", x, y, c))
         land, ncomp, lstep = landscape_samples(mapdir, actors)
         unsure_land = []
         if land:
@@ -573,7 +645,7 @@ def check(mapdir, ours, author_override="auto"):
         for x, y, z in land:
             if z + CROUCH_HALF >= K:
                 cover.setdefault((round(x / 300), round(y / 300)), []).append((x, y))
-        for x, y, z in bsp_f:
+        for x, y, z in bsp_up + bsp_down:
             if z + CROUCH_HALF >= K:
                 cover.setdefault((round(x / 300), round(y / 300)), []).append((x, y))
 
@@ -614,12 +686,21 @@ def check(mapdir, ours, author_override="auto"):
         res["verdict"] = "UNSURE"
         u = res["unsure"]
         res["details"] = "unsure=%d (mesh_with_collision_unknown_geometry_in_play_box=%d, landscape=%d, bsp_or_mesh_outside_play_box=%d) first=%s %s" % (
-            len(u), len(unsure_mesh), len(unsure_land), len(unsure_out), "; ".join("%s@(%.0f,%.0f,%.0f)" % (q[0], q[1], q[2], q[3]) for q in u[:4]), base)
+            len(u), len(unsure_mesh), len(unsure_land), len(unsure_out), "; ".join(_unsure_text(q, nodes) for q in u[:4]), base)
     else:
         res["verdict"], res["details"] = "OK", base
     if unmeasured and res["verdict"] != "UNSURE":
         res["details"] += " first_unmeasured=" + "; ".join("%s@(%.0f,%.0f,%.0f)" % u for u in unmeasured[:3])
     return res
+
+
+def _unsure_text(q, nodes):
+    """one unsure entry; a down-facing BSP candidate also names the nearest path node (horizontal distance, height of the pawn centre above it); room above is at least a crouched pawn by construction"""
+    t = "%s@(%.0f,%.0f,%.0f)" % (q[0], q[1], q[2], q[3])
+    if q[0].startswith("bsp_down") and nodes:
+        n = min(nodes, key=lambda p: (p[0] - q[1]) ** 2 + (p[1] - q[2]) ** 2)
+        t += "[nearest_path_node %.0f away, dz %+.0f, room_above>=%d]" % (math.hypot(n[0] - q[1], n[1] - q[2]), n[2] + CROUCH_HALF - q[3], 2 * CROUCH_HALF)
+    return t
 
 
 # ---------------------------------------------------------------- inputs: pak sha, measured kill height

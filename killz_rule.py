@@ -134,23 +134,86 @@ def path_node_floors(exports):
     return sorted(out, key=lambda q: q[2])
 
 
+# ---- BSP faces that wind DOWN but carry a player (FR-Farage 2026-12-26: a slab at z -150 under the floor, its top face wound downward; a pawn of the old pak stood on it) ----------
+PAWN_CROUCH_H = 2 * CROUCH_HALF      # the room a crouched pawn needs above a floor
+
+
+def _poly_xy_contains(P, x, y):
+    c = False
+    n = len(P)
+    for i in range(n):
+        x1, y1, x2, y2 = P[i][0], P[i][1], P[(i + 1) % n][0], P[(i + 1) % n][1]
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            c = not c
+    return c
+
+
+def down_floor_hits(faces):
+    """faces: [(P, nz)] of the SOLID, nearly horizontal (abs(nz) > 0.7) faces of the level model, P = [(x, y, z)].  -> [(x, y, z)] of the down-facing ones (nz < -0.7, area >= BSP_MIN_AREA)
+    that can carry a pawn: no other nearly horizontal solid face straight above the face's centre closer than a crouched pawn's height (PAWN_CROUCH_H: a ceiling underside has its roof
+    right above it; a slab under a floor 200 uu up has room).  Nothing above at all counts (when in doubt, count it: without an author value a false hit changes nothing, the result
+    is the engine default, which is what the author has)."""
+    cell = 1024.0
+    grid, big = {}, []
+    info = []
+    for k, (P, nz) in enumerate(faces):
+        xs, ys = [p[0] for p in P], [p[1] for p in P]
+        bb = (min(xs), min(ys), max(xs), max(ys)); z = sum(p[2] for p in P) / len(P)
+        info.append((bb, z))
+        nx, ny = int((bb[2] - bb[0]) // cell) + 1, int((bb[3] - bb[1]) // cell) + 1
+        if nx * ny > 400:
+            big.append(k); continue
+        for i in range(int(bb[0] // cell), int(bb[2] // cell) + 1):
+            for j in range(int(bb[1] // cell), int(bb[3] // cell) + 1):
+                grid.setdefault((i, j), []).append(k)
+    out = []
+    for k, (P, nz) in enumerate(faces):
+        if nz >= -0.7:
+            continue
+        a = abs(sum(P[i][0] * P[(i + 1) % len(P)][1] - P[(i + 1) % len(P)][0] * P[i][1] for i in range(len(P)))) / 2
+        z = min(p[2] for p in P)
+        if a < BSP_MIN_AREA or not math.isfinite(z):
+            continue
+        cx, cy = sum(p[0] for p in P) / len(P), sum(p[1] for p in P) / len(P)
+        best = None
+        for m in grid.get((int(cx // cell), int(cy // cell)), []) + big:
+            if m == k:
+                continue
+            bb, zm = info[m]
+            if zm <= z + 1.0 or not (bb[0] <= cx <= bb[2] and bb[1] <= cy <= bb[3]):
+                continue
+            if (best is None or zm < best[0]) and _poly_xy_contains(faces[m][0], cx, cy):
+                best = (zm, faces[m][1])
+        if best is not None and best[0] - z < PAWN_CROUCH_H:
+            continue
+        out.append((round(cx), round(cy), z))
+    return out
+
+
 def bsp_floors(exports):
-    """[(x, y, z)] of the upward faces (normal z > 0.7, area >= BSP_MIN_AREA) of the level model (its biggest Model)."""
+    """[(x, y, z)] of the upward faces (normal z > 0.7, area >= BSP_MIN_AREA) of the level model (its biggest Model), plus the solid DOWN-facing, nearly horizontal ones that can carry a
+    pawn (down_floor_hits: a slab whose top face winds downward, FR-Farage)."""
     ms = [e for e in exports if e.get("Type") == "Model" and (e.get("VertexBuffer") or {}).get("Vertices")]
     if not ms:
         return []
     wm = max(ms, key=lambda e: len(e["VertexBuffer"]["Vertices"]))
-    V = wm["VertexBuffer"]["Vertices"]
-    out, off = [], 0
+    V, surfs = wm["VertexBuffer"]["Vertices"], wm.get("Surfs") or []
+    out, off, faces = [], 0, []
     for nd in wm.get("Nodes") or []:
         n = nd["NumVertices"]
-        if n >= 3 and (nd.get("Plane") or {}).get("Z", 0.0) > 0.7:
+        nz = (nd.get("Plane") or {}).get("Z", 0.0)
+        if n >= 3 and abs(nz) > 0.7:
             P = [V[off + i]["Position"] for i in range(n)]
-            a = abs(sum(P[i]["X"] * P[(i + 1) % n]["Y"] - P[(i + 1) % n]["X"] * P[i]["Y"] for i in range(n))) / 2
-            z = min(p["Z"] for p in P)
-            if a >= BSP_MIN_AREA and math.isfinite(z):
-                out.append((round(sum(p["X"] for p in P) / n), round(sum(p["Y"] for p in P) / n), z))
+            if nz > 0.7:
+                a = abs(sum(P[i]["X"] * P[(i + 1) % n]["Y"] - P[(i + 1) % n]["X"] * P[i]["Y"] for i in range(n))) / 2
+                z = min(p["Z"] for p in P)
+                if a >= BSP_MIN_AREA and math.isfinite(z):
+                    out.append((round(sum(p["X"] for p in P) / n), round(sum(p["Y"] for p in P) / n), z))
+            si = nd.get("iSurf", -1)
+            if not (0 <= si < len(surfs) and int(surfs[si].get("PolyFlags", 0) or 0) & PF_NOTSOLID) and all(math.isfinite(p["Z"]) for p in P):
+                faces.append(([(p["X"], p["Y"], p["Z"]) for p in P], nz))
         off += n
+    out += down_floor_hits(faces)
     return sorted(out, key=lambda q: q[2])
 
 
