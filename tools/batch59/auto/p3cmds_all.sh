@@ -51,7 +51,7 @@ fi
 DARGS=(); WARGS=(); DO_D=0; DO_W=0
 if has drop; then
   if [ "$PAKOK" = 0 ]; then rc_ drop 78
-  elif n3 "grep -q ' $M .* pak=$PAKMD5' $D/verify59-n3/floor3/dropq.log"; then echo "drop: the check run already made the result"; rc_ drop 0
+  elif n3 "awk -v m=' $M ' -v p='pak=$PAKMD5 ' '/^== /{ok=(index(\$0,m) && index(\$0 \" \",p))} ok && /^-- low3/{f=1} END{exit !f}' $D/verify59-n3/floor3/dropq.log"; then echo "drop: the check run already made the result"; rc_ drop 0      # a block with this pak AND the three low points of a drop run: a hand probe's block never settles the row (2026-12-26 H21)
   else l=$(n3 "grep -m1 '^$M|' $D/verify59-n3/floor3/dropq.list")
     if [ -z "$l" ]; then g=$(gen drop 2>&1 | cut -c1-300); case "$g" in *"no floor check samples"*|*"tsv absent"*) NOPT=drop;; esac; l=$(n3 "grep -m1 '^$M|' $D/verify59-n3/floor3/dropq.list"); fi
     if [ -n "$l" ]; then IFS='|' read -r _ _ a b c <<< "$l"; DARGS=("$a" "$b" "$c"); DO_D=1; elif [ "${NOPT:-}" = drop ]; then echo "drop: no point list yet for $M (no path nodes, no floor check output): back in the queue, no try"; rc_ drop 77
@@ -75,7 +75,7 @@ blockcheck() {
   for k in drop walk; do
     has $k || continue; [ "$(cat "$OUTD/$k.rc" 2>/dev/null)" = 0 ] || continue
     LG=dropq.log; [ "$k" = walk ] && LG=walkq.log
-    n3 "grep -q '^== .* $M .*pak=$PAKMD5' $D/verify59-n3/floor3/$LG" || { echo "$k: no block of this pak ($PAKMD5) in $LG: not done"; rc_ $k 1; }
+    n3 "awk -v m=' $M ' -v p='pak=$PAKMD5 ' -v k=$k '/^== /{ok=(index(\$0,m) && index(\$0 \" \",p) && (k==\"walk\" || \$0 !~ / (hand|probe)/))} ok{f=1} END{exit !f}' $D/verify59-n3/floor3/$LG" || { echo "$k: no block of this pak ($PAKMD5) in $LG: not done"; rc_ $k 1; }
   done
 }
 [ "$DO_D$DO_W" = 00 ] && { echo "nothing to run in one client start (look: $( [ -f "$OUTD/look.rc" ] && cat "$OUTD/look.rc" || echo -))"; blockcheck; exit 0; }

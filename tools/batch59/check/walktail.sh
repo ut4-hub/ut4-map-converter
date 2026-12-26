@@ -34,7 +34,7 @@ print(",".join(out))' "$B" "$X")
     [ -n "$cut" ] || { echo "INCOMPLETE: the client never reached the walk part (no P3WALK marker in the log)"; exit 3; }
     D=$(mktemp); trap 'rm -f "$D"' EXIT
     GVD_TAIL=1 GVD_CUT="$cut" GVD_SIDE=after python3 -I "$(tool gvdigest.py)" "$L" > "$D"; [ -z "${DIGEST_OUT:-}" ] || cp "$D" "$DIGEST_OUT"
-    { echo "== $(date -u +%FT%TZ) $M $R pak=$(md5sum < "$PAK" | cut -c1-12)"; python3 -I "$(tool walk_judge.py)" "$SP" "$D"
+    { echo "== $(date -u +%FT%TZ) $M $R pak=$(md5sum < "$PAK" | cut -c1-12)"; python3 -I "$(tool walk_judge.py)" "$SP" "$D" "$(grep -a "KillZ = " "$L" | tail -1 | grep -o "[-0-9.]*$")"
       python3 -I "$(tool volume_client.py)" "$L"; grep -a "KillZ = " "$L" | tail -1 | grep -o "KillZ = .*"; } > "$D.res"; cat "$D.res"
     ! grep -q -E "^NORUN|WALK-CHECK INCONCLUSIVE" "$D.res" || { rm -f "$D.res"; echo "INCOMPLETE: the walk judge could not judge every step (the client ended early): repeat the run"; exit 3; }
     rm -f "$D.res";;

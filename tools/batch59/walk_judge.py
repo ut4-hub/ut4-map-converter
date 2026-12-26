@@ -3,6 +3,7 @@
 NOTJ: a step whose death is the author's team-safe volume (-875 within 10 frames) or a respawn more than 5000 uu away is not judged: WALK-CHECK NOT-JUDGED, never OK."""
 import sys, re, json, math
 spec = json.load(open(sys.argv[1])); dig = open(sys.argv[2], errors="replace").read()
+KILLZ = float(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3] not in ("", "-") else -1e9      # the map's kill height (optional third argument): a pawn that fell below it is gone
 if isinstance(spec, dict):      # a raw command spec ({"raw": "<frame>:<command>,...", "end": N}, made by hand for a special probe): there are no steps to judge, the digest is the evidence (it crashed with AttributeError on 2026-12-26)
     print("WALK-CHECK NOT-JUDGED raw command spec: no steps to judge, read the digest"); sys.exit(0)
 # by teleport target, not by count: a teleport line that is missing from the log (FR-CWLv9d wk-0513: frame 2600 gone) shifted every later step onto the NEXT step's pawn
@@ -22,7 +23,7 @@ def lost_line(f):
     return bool(a) and a == b
 POSE = [(f, l) for f, l in POSE if not ("NO-UTCharacter" in l and (lost_line(f) or "move=MOVE_" in l))]      # or its movement component is still listed
 secs = ["\n".join(l for f, l in POSE if F[i] <= f < E[i]) if F[i] is not None else "" for i in range(len(spec))]
-died = cut = notj = 0
+died = cut = notj = nlanded = 0
 last = max([i for i in range(len(spec)) if F[i] is not None], default=-1)      # entries after the last teleport found: the client ended early (memory limit, crash) - no verdict for the rest
 seen = last + 1
 for i, e in enumerate(spec):
@@ -46,7 +47,10 @@ for i, e in enumerate(spec):
     still = e["t"] == "walk" and not (bad or fell) and len(pts) >= 3 and max(math.hypot(q[0] - e["p"][0], q[1] - e["p"][1]) for q in pts) < 30
     nj = ("the pawn did not move at all (under 30 uu from the start in every sample): no walking input arrived" if still else "") or (("died within 10 frames of the start with -875 health: the start is inside a team-safe volume (the other team's pawn dies there by design)" if safe_death else
           "the last pawn alive is more than 5000 uu from the start: it died and respawned far away") if e["t"] != "warm" and (bad or fell) and (safe_death or far) else "")
+    # a pawn that fell far but LANDED (the last sample is the same live pawn, health above 0, above the kill height; also a pawn carried by a lift) is no fault of the map's floor by itself: "LANDED at z ..." (2026-12-26 CWLv9d: a drop of 700 uu into the open was reported as DIED)
+    landed = bool(fell and not bad and not nj and L and "NO-UTCharacter" not in L[-1] and not re.search(r"=-\d|=0 ", L[-1].split(" move=")[0].split("health=")[-1] + " ") and at and float(at[-1].split()[2]) > KILLZ)
+    if landed: fell = False; nlanded += 1
     if nj: bad = fell = False; notj += 1
     if e["t"] != "warm": died += bool(bad or fell)
-    print("%s %-5s %-22s from %s last alive at %s%s" % ("NOTJ " if nj else "BASE " if base else "DIED " if bad else "FELL " if fell else "alive", e["t"], e.get("l", ""), e["p"], at[-1] if at else "-", "  NOT-JUDGED: " + nj if nj else ""))
-print("WALK-CHECK %s died=%d of %d%s%s" % ("FAIL" if died else "INCONCLUSIVE" if cut else "NOT-JUDGED" if notj else "OK", died, sum(e["t"] != "warm" for e in spec), " not_run=%d" % cut if cut else "", " not_judged=%d" % notj if notj else ""))
+    print("%s %-5s %-22s from %s last alive at %s%s" % ("NOTJ " if nj else "BASE " if base else "DIED " if bad else "FELL " if fell else "LAND " if landed else "alive", e["t"], e.get("l", ""), e["p"], at[-1] if at else "-", "  NOT-JUDGED: " + nj if nj else "  (died in the author's team volume: not a fault)" if e["t"] == "warm" and safe_death else ""))
+print("WALK-CHECK %s died=%d of %d%s%s%s" % ("FAIL" if died else "INCONCLUSIVE" if cut else "NOT-JUDGED" if notj else "OK", died, sum(e["t"] != "warm" for e in spec), " not_run=%d" % cut if cut else "", " not_judged=%d" % notj if notj else "", " landed=%d" % nlanded if nlanded else ""))

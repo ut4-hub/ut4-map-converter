@@ -59,7 +59,7 @@ elif [ "$K" = drop ]; then
   DIGEST_OUT="digest_$R.txt" bash "$(tool droptail.sh)" res "$L" "$M" "$R" "$PAK" "${PTS[@]}" > "drop_$R.res"; cat "drop_$R.res"
 else
   python3 -I "$(tool gvdigest.py)" "$L" > "digest_$R.txt"
-  { echo "== $(date -u +%FT%TZ) $M $R pak=$(md5sum < "$PAK" | cut -c1-12)"; python3 -I "$(tool walk_judge.py)" "$1" "digest_$R.txt"
+  { echo "== $(date -u +%FT%TZ) $M $R pak=$(md5sum < "$PAK" | cut -c1-12)"; python3 -I "$(tool walk_judge.py)" "$1" "digest_$R.txt" "$(grep -a "KillZ = " "$L" | tail -1 | grep -o "[-0-9.]*$")"
     python3 -I "$(tool volume_client.py)" "$L"; grep -a "KillZ = " "$L" | tail -1 | grep -o "KillZ = .*"; } > "walk_$R.res"; cat "walk_$R.res"
 fi
 exit 0
