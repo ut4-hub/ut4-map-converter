@@ -74,7 +74,9 @@ hsh "rm -f $BD/state/$M.rc $BD/work-mapport/${M}_rebake.status; ( $(henv "setsid
 rc=""; miss=0
 until [ -n "$rc" ]; do
   sleep "$POLL"; rc=$(ssh "${SSHO[@]}" -n "$BH" "cat $BD/state/'$M'.rc 2>/dev/null" 2>/dev/null | tr -d ' \r\n'); rcs=$?
-  [ -n "$rc" ] && break; ssh "${SSHO[@]}" -n "$BH" true 2>/dev/null && miss=0 || miss=$((miss+1))
+  [ -n "$rc" ] && break
+  # the queue judges a job by this host's build log and its mtime (no container runs HERE): each poll that reaches the build host copies the log and touches it
+  if ssh "${SSHO[@]}" -n "$BH" true 2>/dev/null; then miss=0; rsync -q -e "ssh ${SSHO[*]}" "$BH:$BD/work-mapport/batch59/logs/$M.log" "$B/logs/" 2>/dev/null; touch "$B/logs/$M.log"; else miss=$((miss+1)); fi
   [ $miss -ge 60 ] && { alert "$BH unreachable for $miss polls while building; the build may still run, claim and outputs stay"; exit 254; }
 done
 say "build ended rc=$rc after $(( $(date +%s)-t0 )) s"
