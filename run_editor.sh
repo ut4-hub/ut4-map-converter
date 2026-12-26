@@ -27,6 +27,9 @@ if [ $rc -eq 143 ] || [ $rc -eq 137 ]; then
   case "$SCRIPT" in *landscape*) [ $_next -lt 24 ] && _next=24;; esac
   [ $_big -gt $_next ] && _next=$_big
   [ $_next -le $_was ] && _next=$(( _was + 8 ))
+  # never more than the host has free now (6 GB stay for the rest); a try that cannot get more than the killed one is still made, at that cap, and fails for the lane to judge
+  _av=$(( $(awk '/^MemAvailable/{print $2}' "${MAPPORT_MEMINFO:-/proc/meminfo}" 2>/dev/null || echo 0) / 1048576 - 6 ))
+  [ $_av -gt 0 ] && [ $_next -gt $_av ] && _next=$(( _av > _was ? _av : _was ))
   MAPPORT_MEM="${_next}g"; echo "  second try with $MAPPORT_MEM (was ${_was}g killed by the host's out-of-memory killer: not infra, a bigger cap)" >&2; launch; rc=$?
   [ $rc -eq 143 ] || [ $rc -eq 137 ] && echo "KILLED-LOWMEM again rc=$rc: $SCRIPT" >&2
 fi
