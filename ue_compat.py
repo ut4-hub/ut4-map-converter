@@ -428,9 +428,9 @@ def _unshared_copy(sm, folder, name):
 
 def mesh_cas_unreadable(sm):
     """True for a mesh whose collision is the render triangles only (complex-as-simple, no simple shape) and that lacks
-    double_sided_geometry or allow_cpu_access.  Such a mesh gives Recast no walkable surface (SteakIsland: 2 of 13 starts
-    on the nav mesh; with both flags 13 of 13, same level) and is suspected of letting pawns through in the cooked
-    client (BrokenStreet Tentacle2_N).  Anything unreadable counts as fine."""
+    allow_cpu_access.  Such a mesh gives Recast no walkable surface (SteakIsland, same level and path step: unchanged 2 of 13
+    starts on the nav mesh, double_sided_geometry alone 2 of 13, allow_cpu_access alone 13 of 13) and is suspected of
+    letting pawns through in the cooked client (BrokenStreet Tentacle2_N: not tested).  Anything unreadable counts as fine."""
     try:
         bs = sm.get_editor_property("body_setup")
         if bs is None or "COMPLEX_AS_SIMPLE" not in str(bs.get_editor_property("collision_trace_flag")).upper(): return False
