@@ -888,7 +888,10 @@ def nav_links_original():
         v, why = N.verdict(dict(ours, lift=4), N.original_counts("/c/FR-Had.umap")); assert v == "OK", (v, why)
         v, why = N.verdict(dict(ours, team=0, lift=0, pad=1, pads=0, lifts=0), N.original_counts("/c/FR-None.umap")); assert v == "OK", "original had no team link: ours has none, never a reason to hold"
         v, why = N.verdict(dict(ours, pad=0), N.original_counts("/c/FR-None.umap")); assert v == "FAIL" and "1 pad links" in why, (v, why)
-        v, why = N.verdict(dict(ours, lift=2), N.original_counts("/c/FR-Had.umap")); assert v == "INFO" and "under half" in why and "lift" in why, (v, why)      # 2 of 6
+        v, why = N.verdict(dict(ours, lift=2), N.original_counts("/c/FR-Had.umap")); assert v == "FAIL" and "under half" in why and "lift links" in why, (v, why)      # 2 of 6 lifts holds the map (2026-12-26)
+        v, why = N.verdict(dict(ours, lift=3), N.original_counts("/c/FR-Had.umap")); assert v == "OK", (v, why)      # exactly half is enough
+        put("FR-Pads", ["UTPathNode"] + ["UTReachSpec_JumpPad"] * 6 + ["UTReachSpec_Lift"] * 2)
+        v, why = N.verdict(dict(ours, pad=2, lift=2), N.original_counts("/c/FR-Pads.umap")); assert v == "INFO" and "pad" in why and "lift" not in why.split("(ours")[0], (v, why)      # pads under half stay a note here (pad rule: another change)
         v, why = N.verdict(dict(ours, team=0, pad=0), N.original_counts("/c/FR-None.umap")); assert v == "FAIL", (v, why)      # no link of any kind is left
         assert N.original_counts("/c/FR-Nofile.umap") is None and N.verdict(dict(ours, team=0), None)[0] == "FAIL", "without the original the old rule stays (doors without team links)"
     finally:

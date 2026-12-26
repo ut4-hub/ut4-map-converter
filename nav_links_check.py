@@ -62,6 +62,9 @@ def verdict(c, orig=None):
         lost = ["%d %s links" % (a, k) for k, (o, a) in per.items() if a > 0 and o == 0]
         if lost: return "FAIL", "the original had %s, ours has 0 (ours/original: %s)" % (" and ".join(lost), txt)
         low = [k for k, (o, a) in per.items() if a > 0 and o * 2 < a]
+        # lifts (2026-12-26): under half of the author's lift links holds the map as well (a lift no bot can ride is a play fault: FR-Coastal 3 of 9, FR-CaveAssault 3 of 15);
+        # the nav build places the author's lift exits (lift_exits.py) so that the author's number is reachable.  Pads and team links stay a note.
+        if "lift" in low: return "FAIL", "under half of the original's lift links (ours/original: %s)" % txt
         if low: return "INFO", "under half of the original's links: %s (ours/original: %s)" % (", ".join(low), txt)
         return "OK", "ours/original: %s" % txt
     if c["doors"] and not c["team"]: return "FAIL", "team doors without any link: bots cannot use doors, pads or lifts"
