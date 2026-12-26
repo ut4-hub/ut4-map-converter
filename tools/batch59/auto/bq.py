@@ -16,6 +16,7 @@
   bq.py lane-end LANE REASON | block MAP REASON | unblock MAP | wants HOST | list [--json]
   bq.py rm MAP     take a queued/blocked map out (not a running one)
 Exit 2 = bad arguments.  All tables are rewritten atomically; a half-written line is ignored."""
+import calendar
 import json, os, re, sys, time, hashlib, subprocess
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -513,6 +514,11 @@ def c_lane_why(S, args, out):
     return 0
 
 
+def since_epoch(r):
+    try: return calendar.timegm(time.strptime(r["since"], "%Y-%m-%dT%H:%M:%SZ"))
+    except (ValueError, KeyError): return 0
+
+
 def c_release(S, args, out):
     hb = int(opt(args, "--hb-max", "1800"))
     lm = int(opt(args, "--log-max", "7200"))
@@ -525,12 +531,13 @@ def c_release(S, args, out):
         if l is None or now - l.get("seen", 0) > hb:
             why = "owner dead: no heartbeat from lane %s for %s min" % (r["lane"], "?" if l is None else int((now - l.get("seen", 0)) / 60))
         elif l.get("map") != r["map"]:
+            if now - since_epoch(r) < 300: continue      # just claimed: the lane's report is still the one of its last job (a1-1 2026-12-26: a claim taken away in the same second)
             if l.get("container"):
                 out("NOT released %s: lane %s reports no such job but a container of its worker id still runs" % (r["map"], r["lane"]))
                 continue
             why = "owner dead: lane %s works on %s now" % (r["lane"], l.get("map") or "nothing")
-        elif not l.get("container") and l.get("logmtime", 0) and now - l["logmtime"] > lm:
-            why = "log unchanged for %d min and no container runs" % int((now - l["logmtime"]) / 60)
+        elif not l.get("container") and l.get("logmtime", 0) and now - max(l["logmtime"], since_epoch(r)) > lm:      # a fresh claim still shows the map's old log
+            why = "log unchanged for %d min and no container runs" % int((now - max(l["logmtime"], since_epoch(r))) / 60)
         if why:
             r.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", note="released: " + why)
             n += 1

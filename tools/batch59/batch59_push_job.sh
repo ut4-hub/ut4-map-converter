@@ -22,6 +22,9 @@
 _HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
 hostenv_need SSH_TEST PUSH_BD_DEFAULT
 if [ "${1:-}" = --check ]; then          # dry check of the build host's tools, no job (lane.sh runs it before the first claim): batch59_push_job.sh --check <worker id>
+  # this side first: what the job itself needs here (2026-12-26: a missing helper ended two maps in a second each)
+  _L="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"; _D=${MAPPORT_DATA:-$PWD}; [ -f "$_D/mapport_host.env" ] || _D=/mnt/nvme/ut4/mapport
+  for _f in mapport_env.sh map_name_ok.sh ready_record.py; do [ -f "$_L/$_f" ] || [ -f "$_D/ut4-map-converter/$_f" ] || { echo "LOCAL-MISSING $_f"; exit 10; }; done
   _B="${PUSH_BD:-$PUSH_BD_DEFAULT}"; _H="${PUSH_BH:-$SSH_TEST}"
   _C='cd '"$_B"' || exit 11; for f in work-mapport/rebake.sh work-mapport/nav_editor_build.py work-mapport/job_scripts.sh ut4-map-converter/build_from_mapsrc.sh ut4-map-converter/stage_handoff.sh mapport_host.env mapport_mounts.sh; do [ -e $f ] || { echo MISSING $f; exit 12; }; done
     grep -q "2 \* specs().get" work-mapport/nav_editor_build.py || { echo OLD nav_editor_build.py; exit 13; }; grep -q ShaderWorkingDir work-mapport/mapport_env.sh || { echo OLD mapport_env.sh; exit 13; }
@@ -34,7 +37,8 @@ M="${1:?map}"; TYPE="${2:?first|full|repair}"; WID="${3:?worker id}"
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"; [ -f "$HERE/mapport_env.sh" ] || HERE="$(cd "$HERE/../.." && pwd)"
 D=${MAPPORT_DATA:-$PWD}; [ -f "$D/mapport_host.env" ] || D=/mnt/nvme/ut4/mapport
 cd "$D" && . ./mapport_host.env || { echo "batch59_push_job.sh: cannot use $D (no mapport_host.env)" >&2; exit 2; }
-. "$HERE/mapport_env.sh"; . "$HERE/map_name_ok.sh"
+. "$HERE/mapport_env.sh"; for _n in "$HERE" "$D/ut4-map-converter"; do [ -f "$_n/map_name_ok.sh" ] && { . "$_n/map_name_ok.sh"; break; }; done
+type map_name_ok >/dev/null 2>&1 || { echo "batch59_push_job.sh: map_name_ok.sh not found in $HERE or $D/ut4-map-converter" >&2; exit 2; }
 map_name_ok "$M" || exit 2
 case "$TYPE" in first|full) ;; repair) echo "batch59_push_job.sh: repair is not supported for a push host (needs reconvert_map.sh repair mode on the host with the map's editor assets)"; exit 64;; *) exit 2;; esac
 export MAPPORT_WORKER_ID="$WID"

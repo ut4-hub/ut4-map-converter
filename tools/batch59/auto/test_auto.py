@@ -152,6 +152,11 @@ def release_stale_rules():
     Q(S, "heartbeat", "l2", "host-a", "1", "-", "-", "0", "0")                                                      # the lane works on nothing, no container: released
     Q(S, "heartbeat", "l3", "host-a", "1", "FR-Hung", "x", str(now - 8000), "0")                                    # log 2 h+ old, no container: released
     Q(S, "heartbeat", "l4", "host-a", "1", "FR-Fresh", "x", str(now - 60), "1")
+    Q(S, "release-stale"); st = {r["map"]: r["state"] for r in rows(S)}
+    assert [m for m in st if st[m] == "queued"] == ["FR-Dead"], ("a claim of this minute is not taken away for the lane's last report or the map's old log (FR-Gardens01, FR-Crescendo)", st)
+    q = bq.load(S)
+    for r in q: r["since"] = r["since"] and "2026-01-01T00:00:00Z"
+    bq.save(S, q)
     rc, o = Q(S, "release-stale"); st = {r["map"]: r["state"] for r in rows(S)}
     assert st == {"FR-Dead": "queued", "FR-Live": "running", "FR-Idle": "queued", "FR-Hung": "queued", "FR-Fresh": "running"}, (st, o)
     assert Q(S, "done", "FR-Dead", "0", "--lane", "l0", "--pak", "/nonexistent")[0] == 5                          # the dead lane reports late: ignored, nothing changes
