@@ -52,7 +52,7 @@ def backup(fp):
         if os.path.exists(p):
             rel = os.path.relpath(p, CONTENT); dst = os.path.join(BACKUP, rel)
             if not os.path.exists(dst):
-                os.makedirs(os.path.dirname(dst), exist_ok=True); shutil.copy2(p, dst)
+                os.makedirs(os.path.dirname(dst), exist_ok=True); shutil.copy2(p, dst); os.chmod(dst, os.stat(dst).st_mode | 0o200)
 
 def fix_flat(target, j):
     """plain-colour author Material held as a sandstone instance -> flat instance with the author's colour and roughness"""

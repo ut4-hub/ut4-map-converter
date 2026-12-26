@@ -113,6 +113,7 @@ if { has cook || has pak; } && ! has bake && [ "${MAPPORT_ALLOW_NOBAKE:-0}" != 1
   fi
 fi
 [ -n "$LVL" ] && echo "$(date -u +%FT%TZ) steps=$LVL" > "$NEEDSBAKE"
+wp=$(mapport_write_probe) || { echo "$wp"; say "REBAKE STOPPED rc=29 WRONG-HOST: a folder this build writes to is not writable here:${wp#WRITE-PROBE FAIL}"; exit 29; }
 # A read-only level or mesh is skipped by the commandlets without an error ("Skipping read-only file", 0/1 packages considered, rc=0): the light build
 # then "fails" in two seconds and the nav build goes on over an unlit level (FR-Mars 2026-12-26: a restored copy kept mode r--r--r--).  Stop before anything runs.
 if has lights || has volumes || has prep || has bake || has nav; then
@@ -745,7 +746,7 @@ for line in open(sys.argv[1]):
     m = re.match(r'"([^"]+)" "\.\./\.\./\.\./([^"]+)"', line)
     if not m or not os.path.isfile(m.group(1)): continue
     d = os.path.join(sys.argv[2], m.group(2)); os.makedirs(os.path.dirname(d), exist_ok=True)
-    if not os.path.exists(d): shutil.copy2(m.group(1), d); n += 1
+    if not os.path.exists(d): shutil.copy2(m.group(1), d); os.chmod(d, os.stat(d).st_mode | 0o200); n += 1
 print(n)
 PY
       [ -f "$SC/nav_links_check.py" ] && say "  $(python3 "$SC/nav_links_check.py" "$CU" --cooked "--log=$W/${MAP}_naved.txt" | tail -1)"      # what the game loads; FAIL holds the map

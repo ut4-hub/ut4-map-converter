@@ -118,6 +118,26 @@ mapport_wait_budget() {
     sleep 15; t=$((t+15))
   done
 }
+# mapport_rw <path>...: write rights for the owner on files and folders (-R).  Every copy that PUTS BACK or STAGES a level or asset (cp -p, cp -a, rsync -a, shutil.copy2 carry the
+# mode of the source along) calls it afterwards: a level that came back as r--r--r-- was skipped by every commandlet without an error (FR-Mars 2026-12-26, "Skipping read-only file").
+mapport_rw() { local p; for p in "$@"; do [ -e "$p" ] && chmod -R u+w "$p" 2>/dev/null; done; return 0; }
+# mapport_write_probe: before a build, in a one-second container with the editor's own mounts, every folder the build writes to takes a file.  0 = all writable;
+# 1 = one line "WRITE-PROBE FAIL <folder>..." on stdout (the caller ends the build with exit 29 WRONG-HOST: the queue gives the map to another host, no try used).
+# Folders (inside the container): the content folder RecoveredMaps (not on a host with MAPPORT_CONTENT_RO=1: read-only content by design), the project Saved folder, /uehome,
+# the recovered and work folders, the local DDC layer.  MAPPORT_WRITE_PROBE_DIRS replaces the list (tests), MAPPORT_WRITE_PROBE=0 switches it off.
+mapport_write_probe() {
+  [ "${MAPPORT_WRITE_PROBE:-1}" = 0 ] && return 0
+  local dirs out rc
+  if [ -n "${MAPPORT_WRITE_PROBE_DIRS:-}" ]; then dirs="$MAPPORT_WRITE_PROBE_DIRS"
+  else dirs="/ue/UnrealTournament/Saved /uehome $MAPPORT_RECOVERED $MAPPORT_WORK${MAPPORT_DDC_LOCAL:+ $MAPPORT_DDC_LOCAL}"
+    [ "${MAPPORT_CONTENT_RO:-0}" = 1 ] || dirs="/ue/UnrealTournament/Content/RecoveredMaps $dirs"; fi
+  out=$(timeout "${MAPPORT_WRITE_PROBE_SECS:-90}" docker run --rm --network none --memory 256m --cpus 1 \
+    -v "$MAPPORT_UE:/ue" -v "$MAPPORT_CONTENT:/ue/UnrealTournament/Content" -v "$MAPPORT_DATA:$MAPPORT_DATA" -v "$MAPPORT_UEHOME:/uehome" -w /ue -u "$(id -u):$(id -g)" -e HOME=/uehome \
+    ${MAPPORT_DOCKER_ARGS:-} ${MAPPORT_DOCKER_EXTRA:-} --entrypoint sh "$MAPPORT_EDITOR_IMAGE" \
+    -c 'bad=""; for d in "$@"; do mkdir -p "$d" 2>/dev/null; t="$d/.wprobe.$$"; if ( : > "$t" ) 2>/dev/null; then rm -f "$t"; else bad="$bad $d"; fi; done; [ -z "$bad" ] || { echo "WRITE-PROBE FAIL$bad"; exit 1; }' _ $dirs 2>&1); rc=$?
+  if [ $rc != 0 ]; then echo "${out:-WRITE-PROBE FAIL the probe container did not run (rc $rc)}" | tail -n 1; return 1; fi
+  return 0
+}
 # mapport_docker <container-name> <args...>: run something inside the editor
 # image with the engine at /ue, the uncooked content tree mounted over the
 # project Content dir, and the data volume at its host path.
