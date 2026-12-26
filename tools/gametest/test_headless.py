@@ -11,6 +11,23 @@ def log(name):
     return list(gzip.open(os.path.join(D, name + ".log.gz"), "rt"))
 
 
+class Roles(unittest.TestCase):
+    def test_basilica_rounds(self):                         # 10 bots, 5 per team: odd rounds team 0 attacks, even rounds team 1; both leave their rooms
+        import rounds
+        rs = rounds.rounds(log("basilica_roles"))
+        self.assertEqual([r["att"] for r in rs], ["0", "1", "0", "1"])
+        self.assertEqual([r["teams"]["0"]["cap"] for r in rs][:3], [1, 0, 1]); self.assertEqual([r["teams"]["1"]["cap"] for r in rs][:2], [0, 1])
+        self.assertTrue(all(v["left"] == v["bots"] == 5 for r in rs for v in r["teams"].values()))
+        self.assertTrue(rounds.summary(log("basilica_roles")).startswith("R1@30s att=0 [t0 left 5/5"))
+
+    def test_no_team_data(self):                            # old logs have no team lines: said so, never a guess
+        import rounds
+        self.assertEqual(rounds.summary(log("fort_pass")), "teams n/a")
+
+    def test_judge_carries_roles(self):
+        self.assertIn("att=", headless.judge(log("basilica_roles"), "FR")["roles"])
+
+
 class Judge(unittest.TestCase):
     def test_stock_fort_passes(self):                       # stock FR-Fort, 6 bots, 600 s: 3 captures
         r = headless.judge(log("fort_pass"), "FR")

@@ -24,7 +24,7 @@ import argparse, math, concurrent.futures as cf, glob, hashlib, json, os, re, st
 HERE = os.path.dirname(os.path.abspath(__file__))
 for _p in (os.path.join(HERE, "..", ".."), HERE):
     sys.path.insert(0, os.path.abspath(_p))
-import analysis, pakindex, score_digest, score_steps                                    # the converter's rules, one copy (repo root)
+import analysis, pakindex, rounds, score_digest, score_steps                                    # the converter's rules, one copy (repo root)
 
 IMAGE = ""        # no default: the released server image has no SoundWave fix (FR-City / FR-Scrapyard / FR-District-v5 crashed on it as "map faults").  Every run names its test image.
 SERVER = "/server/UnrealTournament/Binaries/Linux/UnrealTournamentServer"
@@ -35,7 +35,8 @@ SAMPLE = ["UTGameState MatchState", "UTFlagRunGameState CTFRound", "UTTeamInfo S
           "UTPlayerState Kills", "UTPlayerState Deaths", "CapsuleComponent RelativeLocation"]
 HEADER = ["UTGameObjective bHidden", "UTFlagRunGameState DeliveryPoint", "UTFlagRunGameState FlagSpawner",
           "UTWorldSettings KillZ", "SceneComponent RelativeLocation", "UTPathNode NearbyDeaths",
-          "UTReachSpec_Team Distance", "UTReachSpec_JumpPad Distance", "UTReachSpec_Lift Distance"]   # once: kill height, door/start positions, node count
+          "UTReachSpec_Team Distance", "UTReachSpec_JumpPad Distance", "UTReachSpec_Lift Distance",
+          "UTBot PlayerState", "UTPlayerState Team", "UTTeamInfo TeamIndex"]   # once: kill height, door/start positions, node count, bot -> team (rounds.py)
 PROBE_SAMPLE = ["UTGameState MatchState", "CapsuleComponent RelativeLocation"]   # lift probe: pawn positions only, every few game seconds
 PROBE = False
 MUTE = ["LogNetLifecycle", "LogStreaming", "LogConfig", "LogAnimMarkerSync", "LogStaticMesh"]
@@ -207,6 +208,7 @@ def judge(lines, typ="FR", secs=None):
              lost_share=round(I("lost") / goals, 2) if goals else 0.0, game_s=I("last_game_s"), digest=line,
              start="CRASH" if crash else "OK")
     r["match_ended"] = ended; r["end_crash"] = end_crash
+    r["roles"] = rounds.summary(lines) if typ == "FR" else ""     # who attacked in each round: written, never judged
     held = I("held_samples") > 0 or r["pickups"] > 0
     an = analysis.analyze(lines, held)
     nav = {k: 0 for k in ("UTReachSpec_Team", "UTReachSpec_JumpPad", "UTReachSpec_Lift")}
@@ -376,7 +378,7 @@ def test_pak(pak, mapname, game, secs, outdir, cpus=1, mem="3g", shares=128, run
     """Standard: 4 runs with different settings.  PASS = a PASS run in >= 2 of them, WEAK = in exactly 1, else the best
     other verdict (NO-CAPTURE > NOTJUDGED > FAIL > CRASH).  A server that dies while loading is not repeated."""
     sha = sha256(pak) if pak else "stock"
-    typ = type_of(game); res = None; seq = []; peak = 0.0; npass = 0; n = 0; detail = []; good = good_verdict(game)
+    typ = type_of(game); res = None; seq = []; roles = []; peak = 0.0; npass = 0; n = 0; detail = []; good = good_verdict(game)
     for i in range(runs):
         n += 1; v = variant(i, typ)
         log = os.path.join(outdir, "%s-%s-%d.log" % (mapname, sha[:12], n))
@@ -392,6 +394,7 @@ def test_pak(pak, mapname, game, secs, outdir, cpus=1, mem="3g", shares=128, run
         if rc == 124 and r["verdict"] != "CRASH": r["reason"] = (r["reason"] + " [wall timeout]").strip()
         detail.append(dict(verdict=r["verdict"], bots=v["bots"], fps=fps, captures=r.get("captures", 0), pickups=r.get("pickups", 0), kills=r.get("kills", 0),
                            deaths=r.get("deaths", 0), stuck_bots=len({x for x in str(r.get("stuck", "")).split(";")[1:]}) if r.get("stuck") else 0))
+        roles.append("run %d (%db): %s" % (n, v["bots"], r.get("roles", ""))) if r.get("roles") else None
         seq.append("%s(%db)" % (r["verdict"], v["bots"])); peak = max(peak, mb); npass += r["verdict"] == good
         res = r if res is None or RANK[r["verdict"]] > RANK[res["verdict"]] else res
         if r["verdict"] == "CRASH" and r["game_s"] == 0:      # died while loading: deterministic
@@ -402,7 +405,7 @@ def test_pak(pak, mapname, game, secs, outdir, cpus=1, mem="3g", shares=128, run
     elif npass == 1 and good == "LOAD-OK": res["reason"] = "loaded in 1 of %d runs" % n    # no WEAK for a mode without a PASS: the best other verdict stands
     elif npass == 1: res["verdict"] = "WEAK"; res["reason"] = "capture and kills in 1 of %d runs" % n
     res.update(map=mapname, sha256=sha, game=game, secs=secs, runs=n, time=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-               mem_mb=int(peak), fps=fps, run_detail=detail, run_verdicts=",".join(seq), pass_runs="%d/%d" % (npass, n))
+               mem_mb=int(peak), fps=fps, run_detail=detail, roles_runs=roles, run_verdicts=",".join(seq), pass_runs="%d/%d" % (npass, n))
     return res
 
 
