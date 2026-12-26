@@ -33,6 +33,12 @@ level_sha256 "$S/content/RecoveredMaps/FR-X.umap" "$S/content/RecoveredMaps/FR-X
 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" >/dev/null 2>&1; [ $? = 0 ] && [ -f "$S/out/FR-X/STAGED" ]; ok $? "the level is the pak's: staged"
 echo umapB > "$S/content/RecoveredMaps/FR-X.umap"; bash "$S/scr/stage_handoff.sh" FR-X "$S/out" > "$S/o.txt" 2>&1; [ $? = 4 ] && grep -q "is not the level the Linux pak" "$S/o.txt" && [ ! -e "$S/out/FR-X/STAGED" ]; ok $? "the tree's level is NOT the pak's (a later repair saved it): FATAL 4, no STAGED"
 HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" >/dev/null 2>&1; [ $? = 0 ]; ok $? "... HANDOFF_ANY_LEVEL=1 (looked at): staged"
+# a package the Linux cook wrote (here MatFix/M_New) that the closure lacks: taken from the host's Content; not there either = FATAL 5
+CKD="$S/rec/FR-X/cooked/Linux/UnrealTournament/Content/RecoveredMaps/MatFix"; mkdir -p "$CKD" "$S/content/RecoveredMaps/MatFix"; touch "$CKD/M_New.uasset" "$CKD/M_New.uexp"; echo mA > "$S/content/RecoveredMaps/MatFix/M_New.uasset"
+HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" > "$S/o.txt" 2>&1; [ $? = 0 ] && [ -f "$S/out/FR-X/Content/RecoveredMaps/MatFix/M_New.uasset" ]; ok $? "a package of the Linux cook that the closure lacks is staged from the host's Content"
+rm -f "$S/content/RecoveredMaps/MatFix/M_New.uasset"; touch "$CKD/M_Gone.uasset"
+HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" > "$S/o.txt" 2>&1; [ $? = 5 ] && grep -q "M_Gone" "$S/o.txt" && [ ! -e "$S/out/FR-X/STAGED" ]; ok $? "a package of the Linux cook that this host does not have = FATAL 5, no STAGED"
+rm -rf "$S/rec/FR-X/cooked"
 # --- handoff_deliver (fake ssh: runs the command here)
 mkdir -p "$T/bin"; cat > "$T/bin/ssh" <<'FS'
 #!/bin/bash
