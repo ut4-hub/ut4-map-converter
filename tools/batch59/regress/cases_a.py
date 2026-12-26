@@ -1011,11 +1011,12 @@ def p3cmp_death_and_missing_pose():
         c = w("c", "== h\nKillZ = -1\n-- low2\n" + row(10, "1 2 3", 100) + row(20, "50 60 70", 100))
         assert p3cmp.compare(a, c), "the death is compared"
         e = w("e", "== h\nKillZ = -1\n-- low2\n" + row(10, "?", 100) + row(20, "50 60 70", 100)); assert any("REPEAT" in v for v in p3cmp.compare(c, e)), "no pose line: repeat"
+        inc = w("inc", "== h\nKillZ = -1\n-- low2\n" + row(10, "1 2 3", 100) + "INCOMPLETE: 1 sample row(s) missing in the log (a log line was cut): repeat the run\n"); assert any("REPEAT" in v for v in p3cmp.compare(c, inc)), "an incomplete result is a repeat"
         sa = w("sa", "== h\nDIED  warm      from [1, 2, 3] last alive at 1 1 1\nalive drop x from [1, 2, 3] last alive at 5 5 5\n")
         sb = w("sb", "== h\nDIED  warm      from [1, 2, 3] last alive at 99 1 1\nalive drop x from [1, 2, 3] last alive at 5 5 5\n")
         assert p3cmp.compare(sa, sb) == [] and any("DIED step" in n for n in p3cmp.NOTES)
     finally: shutil.rmtree(d)
-    t = read("tools/batch59/check/droptail.sh"); assert "pose=(?)" in t and "REPEAT" not in t.split("res)")[0] and "repeat the run" in t
+    t = read("tools/batch59/check/droptail.sh"); assert "pose=(?)" in t and "sample row(s) missing" in t and "REPEAT" not in t.split("res)")[0] and "repeat the run" in t
 
 def push_jobs_answer_the_lane():
     """2026-12-26: lane.sh asks every push job for --heat and --sync before a claim; a push job that does not know them keeps its lanes waiting for ever"""
