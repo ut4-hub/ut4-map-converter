@@ -440,6 +440,7 @@ def make_typed(target, j, kind):
 # ---- colour source of a rebuilt author material (matcolor.py) ---------------------------------------------------------
 MAT_COLOR = os.environ.get("MAPPORT_MAT_COLOR", "1") == "1" and matcolor is not None    # 0: the old texture choice everywhere
 FLAT_TAG = "MapportFlatColor"        # metadata tag on a stand-in whose colour is a flat Tint (value = why)
+_RUN_T0 = __import__("time").time()
 colour_gaps = []                     # rebuilt opaque Materials that end without any colour source (the MATERIAL-COLOR-CHECK line)
 _TC_NAMES = {"TC_NORMALMAP": "TC_Normalmap", "TC_MASKS": "TC_Masks", "TC_GRAYSCALE": "TC_Grayscale", "TC_ALPHA": "TC_Alpha", "TC_HDR": "TC_HDR",
              "TC_DISTANCEFIELDFONT": "TC_DistanceFieldFont", "TC_VECTORDISPLACEMENTMAP": "TC_VectorDisplacementmap", "TC_DISPLACEMENTMAP": "TC_Displacementmap"}
@@ -952,6 +953,19 @@ m("processed meshes=%d textures=%d materials=%d not-in-pak=%d created=%d present
 # report only: opaque stand-ins that ended on the sandstone default or on a normal map alone (nothing says what colour they were)
 m("MATERIAL-COLOR-CHECK %s %d materials without a colour source%s" % (
     "FAIL" if colour_gaps else "OK", len(colour_gaps), (": " + ", ".join(g.rsplit("/", 1)[-1] for g in colour_gaps[:12]) + (" ..." if len(colour_gaps) > 12 else "")) if colour_gaps else ""))
+# every asset this run made must be a file on disk: FR-TheObservatory's recover leg ran on a content tree whose MyContent folder was read-only, 'save_asset'
+# did not raise, the log said INSTANCE-ON-STANDIN, and the next step found no 'Black' (92 % of the BSP polys lost their material)
+_unsaved = []
+try:
+    _croot = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())
+    for _t in created:
+        _f = os.path.join(_croot, _t[len("/Game/"):] + ".uasset")
+        # a rebuilt asset whose old file stays because the write failed (FR-TheObservatory Black) has a file but an old time
+        if _t.startswith("/Game/") and not (os.path.exists(_f) and os.path.getmtime(_f) >= _RUN_T0 - 5): _unsaved.append(_t)
+except Exception as _ex:
+    m("RECOVER-SAVE-CHECK skipped: %r" % (_ex,))
+m("RECOVER-SAVE-CHECK %s %d of %d new assets are not on disk%s" % (
+    ("FAIL ALL-LOST" if created and len(_unsaved) == len(created) else "FAIL") if _unsaved else "OK", len(_unsaved), len(created), (": " + ", ".join(g.rsplit("/", 1)[-1] for g in _unsaved[:12]) + (" ..." if len(_unsaved) > 12 else "")) if _unsaved else ""))
 if CREATED_OUT:
     with open(CREATED_OUT, "w") as f:
         f.write("\n".join(present) + ("\n" if present else ""))

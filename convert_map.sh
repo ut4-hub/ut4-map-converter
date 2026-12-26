@@ -158,6 +158,9 @@ PYEOF3
   MAPPORT_RECOVER_DIR="$RDIR" MAPPORT_RECOVER_CREATED=$W/$MAP-recovered-created.txt \
     MAPPORT_STATUS=$W/${MAP}_recovered.txt bash $SC/run_editor.sh $SC/import_recovered.py $W/${MAP}_recovered.log
   grep -q "^done" $W/${MAP}_recovered.txt || step_dead "recover leg produced no done marker"
+  grep -a "^RECOVER-SAVE-CHECK" $W/${MAP}_recovered.txt | cut -c1-300
+  # a failed save stops the build (main's rule): a material, level or lightmap that did not reach the disk is replaced by a substitute and nobody sees it
+  grep -aq "^RECOVER-SAVE-CHECK FAIL" $W/${MAP}_recovered.txt && step_dead "recover leg: new assets did not reach the disk (read-only content folder?), see RECOVER-SAVE-CHECK"
 elif [ -s "$W/$MAP-recover.txt" ]; then
   mkdir -p "$RDIR"
   RPAKDIR=$(mktemp -d "$W/rec.XXXX")

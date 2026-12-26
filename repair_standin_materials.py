@@ -78,6 +78,7 @@ def fix_flat(target, j):
     EAL.save_loaded_asset(mic)
     nl = os.stat(fp).st_nlink if os.path.exists(fp) else -1
     v, why = (ms.flat_verdict(j, open(fp, "rb").read()) or ("ok", []))
+    m("MATSTANDIN-FIX %s: brightness assumed (%s is the dump's input default; the expression value is not in the dump)" % (target.rsplit("/", 1)[-1], fl["hex"]))
     m("MATSTANDIN-FIX %s: flat tint=(%.3f, %.3f, %.3f) roughness=%.2f links=%d content %s" % (target.rsplit("/", 1)[-1], t[0], t[1], t[2], fl["rough"], nl, v))
     if nl != 1 or v != "ok": failed.append(target)
     return True
