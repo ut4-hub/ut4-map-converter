@@ -877,6 +877,22 @@ def p3_held_map_gets_no_job_unless_named():
 
 
 @case
+def p3lane_missing_tool_never_burns_a_job():
+    S = S_(); base = tempfile.mkdtemp(); d = tempfile.mkdtemp(); ms = ("FR-B1", "FR-B2", "FR-B3")
+    for i, m in enumerate(ms):
+        A.append_line(os.path.join(S, "test.queue"), [m, os.path.join(d, m + ".pak"), "%064x" % i, "c0", "2026-12-25T10:00:0%dZ" % i])
+    A.write_tsv(os.path.join(S, "phase3.list"), [[m, "%064x" % i, "pass", "t"] for i, m in enumerate(ms)])
+    conf = os.path.join(base, "lanes.conf"); hc = os.path.join(base, "hosts.conf"); pc = os.path.join(base, "p3.conf")
+    put(conf, "#h\nn3\thost-b\tlocal\t1\t%s\tlocal\t1\t/\t0\t-\t-\n" % base); put(hc, "host-b\t4\t0\t1\tdrop\t100\n"); put(pc, "drop\techo 'no p3run.sh in /x'; sleep 31; exit 2\n")
+    env = dict(os.environ, AUTO_S=S, AUTO_LANES_CONF=conf, AUTO_HOSTS_CONF=hc, AUTO_P3_CONF=pc, BASE=base, BQ="local")
+    subprocess.run(["bash", os.path.join(HERE, "p3lane.sh"), "host-b", "1", "run"], env=env, capture_output=True, text=True, timeout=120)      # slow (31 s) so it is the rc, not the speed
+    rows = [r for r in bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5) if r["kind"] == "drop"]
+    assert [r["state"] for r in rows].count("queued") == 3 and all(r["tries"] == "0" for r in rows), rows           # two ran, both went back without a try
+    assert "no p3run.sh" in open(os.path.join(S, "alerts", "p3lane-host-b-p1")).read()                              # STATUS.md shows alerts
+    t = open(os.path.join(HERE, "p3lane.sh")).read(); assert "P3_SELFTEST=1" in t and "self-test failed" in t
+
+
+@case
 def p3_skipped_is_its_own_state_and_comes_back():
     import time as _t
     S = S_(); d = tempfile.mkdtemp(); pub = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = pub

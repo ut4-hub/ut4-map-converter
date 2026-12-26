@@ -9,6 +9,15 @@ set -u
 _HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to $0" >&2; exit 2; }
 hostenv_need SSH_BATCH
 [ -e "${P3_DIR:-/mnt/nvme/ut4/verify59/p3}/claims/${P3_MAP:-}" ] && { echo "skipped: the phase 3 worker has ${P3_MAP} (claims/${P3_MAP})"; exit 78; }
+# P3_SELFTEST=1 (p3lane.sh runs it before the first claim): the tools, the client and the graphics device are there; rc 2 and one clear line when not
+if [ -n "${P3_SELFTEST:-}" ]; then
+  HID="${P3_HOST:-}"; CK="${CHECKTOOLS:-$(hostenv_var "$HID" CHECKTOOLS)}"; CK="${CK:-$_HD/../check}"; CL="${P3R_CLIENT:-$(hostenv_var "$HID" CLIENT)}"
+  for f in p3run.sh ut4view.sh droptail.sh walktail.sh client_queue.sh p3_mkwalk.py gvdigest.py walk_judge.py volume_client.py; do [ -f "$CK/$f" ] || { echo "SELFTEST: $f is missing in $CK (H_${HID}_CHECKTOOLS)"; exit 2; }; done
+  [ -e "${CL:-/nonexistent}/UnrealTournament/Binaries/Linux/UnrealTournament" ] || { echo "SELFTEST: no client in '${CL:-}' (H_${HID}_CLIENT)"; exit 2; }
+  docker info >/dev/null 2>&1 || { echo "SELFTEST: docker does not answer"; exit 2; }
+  ls /dev/dri/renderD* >/dev/null 2>&1 || { echo "SELFTEST: no graphics render device in /dev/dri"; exit 2; }
+  echo "SELFTEST ok: tools in $CK, client in $CL"; exit 0
+fi
 M="${P3_MAP:?}"; SHA="${P3_SHA:?}"; B="${P3_BASE:?P3_BASE}"; KS="${P3_KINDS_CLAIMED:-${1:?kind(s) or P3_KINDS_CLAIMED}}"; OUTD="${P3_OUT:?}"; N3="${N3:-$SSH_BATCH}"; D="${N3DIR:-/mnt/nvme/ut4/mapport}"
 W="$B/p3slot"; mkdir -p "$W/paks" "$W/out/vp"
 # per-host settings of the local file (hosts.local.env: H_<id>_CHECKTOOLS = dir with p3run.sh ut4view.sh droptail.sh walktail.sh ..., H_<id>_CLIENT = client dir, H_<id>_P3MEM = container cap)
