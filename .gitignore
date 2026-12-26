@@ -38,3 +38,4 @@ __pycache__/
 !bakes/**/SHA256SUMS
 !bakes/**/unresolved-refs.txt
 !bakes/**/PASS
+tools/gametest/*.local.json
