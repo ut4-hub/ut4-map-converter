@@ -297,6 +297,8 @@ line=$(printf '%s\tr%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s' "$M" "$MAPPORT_WORKER_ID" "$
 if [ "${RECONVERT_MODE:-full}" = full ] && [ $rc != 0 ] && command -v resume_save >/dev/null 2>&1; then resume_save "$BK" "$MAPPORT_CONTENT/RecoveredMaps" "$M" "$ST" "$SC" "$ROOT/$M/mapsrc" 2>&1 | tee -a $B/logs/$M.log | sed 's/^/ /' >> $L; fi
 ok=0; case "${RECONVERT_MODE:-full}" in repair|finish|resume) [ $rc = 0 ] || lit=FAILED;; esac
 [ "$lit" = OK ] && [ "$cook" = OK ] && [ "$pak" = OK ] && [ -s $P ] && [ -s $VP ] && ok=1
+# the pak keeps the status of the run that made it (<pak>.status): a later aborted run overwrites <Map>_rebake.status, the record must not read that (ready_record.py)
+[ $ok = 1 ] && { grep -aE '^ *(LIGHTING|COOK Linux|PAK Linux)' "$ST" > "$P.status.tmp" 2>/dev/null && mv -f "$P.status.tmp" "$P.status" || rm -f "$P.status.tmp"; }
 [ $REMOTE = 1 ] || printf '%s\n' "$line" >> $B/results.tsv
 if [ $ok = 1 ] && [ "${FINISH_KEEP_VIEWPOINTS:-1}" = 1 ] && [ -s $VPB ] && ! cmp -s $VP $VPB; then
   cp -p $VP $B/logs/$M.viewpoints.regenerated.json; cp -p $VPB $VP.tmp && mv $VP.tmp $VP; say "viewpoints.json differed from the previous build's: previous one put back"
