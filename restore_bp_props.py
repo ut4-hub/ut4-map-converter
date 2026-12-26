@@ -106,6 +106,13 @@ def live_of(ai):
                 break
         if r is None and cands:
             r = cands[0]
+        if r is None:                                  # a class an earlier step replaced: the label, at the place
+            for lab in ("RESTORED_" + str(e.get("Name")), str(e.get("Name"))):
+                for a in by_label.get(lab, []):
+                    if near(a, 50.0):
+                        r = a; break
+                if r is not None:
+                    break
     else:
         for lab in ("RESTORED_" + str(e.get("Name")), str(e.get("Name"))):
             for a in by_label.get(lab, []):

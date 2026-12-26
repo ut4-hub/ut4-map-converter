@@ -250,6 +250,15 @@ by_cls = {}
 for a in live_all:
     by_cls.setdefault(a.get_class().get_name(), []).append(a)
 
+def _twin_cls(cn):
+    """the stock class that stands in for a map-local lift class (import_gameplay SPAWN-TWIN)"""
+    try:
+        import bp_props
+        fam = bp_props.stock_twin(cn[:-2] if cn.endswith("_C") else cn, {"Generic_Lift"})
+        return fam + "_C" if fam else "-"
+    except Exception:
+        return "-"
+
 def find_live(sa):
     """the live actor of a source actor.  The PLACE decides: an earlier step may have renamed actors (Aycombohon's lifts carry the labels
     of their neighbours), so a label is believed only where the actor stands at the source position (2 uu); no known position: the label."""
@@ -263,7 +272,7 @@ def find_live(sa):
             rc = (s.get("props") or {}).get("RelativeLocation")
     if rc:
         cands = []
-        for a in by_cls.get(cn, []):
+        for a in by_cls.get(cn, []) + by_cls.get(_twin_cls(cn), []):
             l = a.get_actor_location()
             if abs(l.x - rc["X"]) + abs(l.y - rc["Y"]) + abs(l.z - rc["Z"]) <= 2.0:
                 cands.append(a)
@@ -271,7 +280,14 @@ def find_live(sa):
             for a in cands:
                 if a.get_actor_label() == lab:
                     return a
-        return cands[0] if cands else None
+        if cands:
+            return cands[0]
+        for lab in ("RESTORED_" + str(n), str(n)):       # a class an earlier step replaced (stock pickup for a map-local one): the label, at the place
+            for a in by_label.get(lab, []):
+                l = a.get_actor_location()
+                if abs(l.x - rc["X"]) + abs(l.y - rc["Y"]) + abs(l.z - rc["Z"]) <= 50.0:
+                    return a
+        return None
     for lab in ("RESTORED_" + str(n), str(n)):
         for a in by_label.get(lab, []):
             return a
