@@ -24,3 +24,13 @@ cq_lock() {
     sleep "${CQ_POLL_S:-2}"
   done
 }
+
+# Run as a command (not sourced): client_queue.sh run <map or label> [lock file] -- <command ...>
+# takes its turn in the queue, holds the client lock for the whole command, then ends.  For every client that does not go through ut4view.sh (join tests, hand runs):
+#   bash client_queue.sh run FR-Foo -- ./join.sh        (lock file default: $UT4_CLIENT_LOCK or /tmp/ut4-client.lock)
+if [ "${BASH_SOURCE[0]}" = "$0" ] && [ "${1:-}" = run ]; then
+  shift; _m="${1:?map or label}"; shift; _l="${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}"
+  [ "${1:-}" = -- ] || { _l="${1:?lock file or --}"; shift; }; [ "${1:-}" = -- ] && shift; [ $# -gt 0 ] || { echo "usage: client_queue.sh run <map> [lock] -- cmd..." >&2; exit 2; }
+  exec 9>>"$_l"; cq_lock 9 "$_l" "$_m"; echo "$$ $_m $(date -u +%FT%TZ)" > "$_l.owner" 2>/dev/null
+  "$@"; exit $?
+fi
