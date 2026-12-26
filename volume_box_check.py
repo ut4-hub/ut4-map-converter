@@ -84,6 +84,18 @@ def coverage_problems(label, share, need=0.90):
     """VOLUME-SET-CHECK size side: of the author's own zone (points of its hull) at least `need` lies inside ours (Nova_WIP2: a default 200 cube, 3 percent of the cylinder)"""
     return ["%s: covers only %.0f percent of the author's zone (need %.0f)" % (label, 100 * share, 100 * need)] if share < need else []
 
+MIN_SURFACE_SHARE = 0.5
+
+def surface_clip_share(size, sex, sey):
+    """share of the volume's xy footprint that a flat liquid-surface mesh (half extents sex, sey) covers when the volume is clipped to it (reconstruct_volumes.extend_to_surface).
+    Nemphis-V5 UTWaterVolume4 (1861 x 2312), Villa River_Water, U-Party UTWaterVolume2_3 and Heist+ BoxBrush279 were clipped to a small mesh found inside the footprint (1 percent of the zone left)."""
+    a = size[0] * size[1]
+    return 1.0 if a <= 0 else min(1.0, (2.0 * min(sex, size[0] / 2.0)) * (2.0 * min(sey, size[1] / 2.0)) / a)
+
+def surface_clip_ok(size, sex, sey, need=MIN_SURFACE_SHARE):
+    """clip to the surface only where the surface is (about) the pool: the matched mesh covers at least `need` of the volume's footprint, else the author's box stays"""
+    return surface_clip_share(size, sex, sey) >= need
+
 def water_flag_problems(label, cls, water, author_type, author_water):
     """VOLUME-SET-CHECK: a UTPainVolume / PainCausingVolume that stands for the author's pain volume has the author's bWaterVolume (where the dump lacks it: the class default, True for UTPainVolume, False for PainCausingVolume).  CastleTest03: the author's False, ours True = the pawn swims.  water None = not read = a finding."""
     if cls not in PAIN_AUTHOR or author_type not in PAIN_AUTHOR: return []

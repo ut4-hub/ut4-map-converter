@@ -252,6 +252,14 @@ def extend_to_surface(center, size):
     if best is None:
         return center, size, None
     sx, sy, stopz, sex, sey = best
+    try:
+        import volume_box_check as _vbc0
+        _sh = _vbc0.surface_clip_share(size, sex, sey)
+        if _sh < _vbc0.MIN_SURFACE_SHARE:
+            m("  surface mesh covers only %.0f percent of the volume's footprint: the author's box stays (no clip to the surface)" % (100 * _sh))
+            return center, size, None
+    except ImportError:
+        pass
     top = stopz + SURF_MARGIN
     if top <= floor:
         top = floor + 50.0
