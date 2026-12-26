@@ -106,6 +106,9 @@ def findings(W, M):
             for line in open(cqa, errors="ignore"):
                 m3 = re.match(r"NODE-NOSOURCE (\S+) \((-?\d+),\s*(-?\d+),\s*(-?\d+)\)", line)
                 if m3: srcnames.append("%s(%s,%s,%s)" % (m3.group(1).replace("UTPathNode_", "n"), m3.group(2), m3.group(3), m3.group(4)))
+        rv = p("_rebuildvols.txt")      # the volume bodies step of the same repair (rebake.sh [1b/7]): a check older than it saw volumes without bodies (FR-Cheops n362 on BlockingVolume3_3: 19 bodies at the check, 21 after)
+        if n > 0 and os.path.exists(cqa) and os.path.exists(rv) and os.path.getmtime(cqa) < os.path.getmtime(rv):
+            extra += " (STALE: this collision check ran before the volume bodies step of the same repair; repeat it: rebake.sh does so after [1b/7])"
         if n > 0:
             out.append("FLOORNODE-CHECK FAIL %d of %d author path nodes have no pawn floor: %s%s%s" % (n, N, " ".join(names[:3]), tail, extra))
         else:
