@@ -1,10 +1,10 @@
-"""auto_killz.py -- world KillZ of a converted map (convert leg 11.95).  The decision is killz_rule.py (pure Python):
-the author's own KillZ (actors dump, else mapsrc/map.json) exactly; no author value = the engine default, except when a
-'ghost' BSP face lies below every walkable floor (two-sided converted collision: a pawn that falls off lands alive on a face the original lets through):
-then just above the highest ghost face, below every floor and liquid bottom.
-Neither source readable = this step FAILS (no guess).  The old 'lowest walkable reference - margin' rule is gone: it was added
-(5c1326f) so a pawn that fell through a BSP collision seam would not snag on a BSP underside far above a very low default kill
-plane; it also cut off real floors and water, and replaced author values (FR-District-v5: -819.7 for the author's -1000).
+"""auto_killz.py -- world KillZ of a converted map (convert leg 11.95).  The decision is killz_rule.decide_final (pure Python):
+  1. the author's own KillZ (actors dump, else mapsrc/map.json): exactly that (source=author);
+  2. no author value: the value of the old rule (lowest walkable reference - margin, below every liquid / pain volume bottom - margin) is KEPT
+     (source=kept) when no known walkable floor, path node, start, pickup or water lies at or below it and KILLZ-REACH finds nothing below it;
+  3. else a separable ghost BSP face (the converted collision is two-sided; the original lets a pawn through it): just above that face (source=ghost-face);
+  4. else the engine default (source=engine-default).
+Neither source of the author's value readable = this step FAILS (no guess).  The line "KILLZ-SET <value> source=... reason=..." says which and why.
 
 env: MAPPORT_OUTPKG, MAPPORT_STATUS,
      MAPPORT_JSON          actor dump <Map>-actors.json (first source of the author's value),
@@ -44,7 +44,7 @@ try:
 except killz_rule.KillZUnreadable as ex:
     fail("%s (MAPPORT_JSON=%r, mapsrc=%r)" % (ex, JSON_IN, MAPSRC))
 for n in notes: m("NOTE "+n)
-m("author KillZ: %s (from %s)" % ("none: engine default" if author is None else "%.1f" % author, asrc))
+m("author KillZ: %s (from %s)" % ("none: the rule decides" if author is None else "%.1f" % author, asrc))
 # evidence: path nodes, the author's kill volumes, BSP floors + faces, liquid / pain volume bottoms (dump hulls + live volumes below)
 nodes=[]; boxes=[]; floors=[]; faces=None; vols=[]
 if exports is not None:
