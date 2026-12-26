@@ -378,6 +378,11 @@ def walk_spec(M, P):
     tsv = read_tsv(os.path.join(P["work"], M + "_floorcheck.tsv"))
     start = first_start(srcmap, [(r["x"], r["y"]) for r in tsv if r["kind"] == "START" and r["verdict"] != "OK"])
     notes = []
+    if srcmap and not start:
+        # every start is marked by the floor check (FR-RuinCombat_FlagRun_Demo: "nothing above KillZ" for all 11 starts, the floor is in a merged sublevel the check cannot see,
+        # while the client drop stands at z 14063): warm at the first start anyway, the client run decides
+        start = first_start(srcmap)
+        if start: notes.append("every PlayerStart is marked by the floor check; warm at the first one anyway (the client run decides)")
     if not srcmap or not start:
         return None, ["no source map.json or no PlayerStart"]
     bad = vols["hazard"] + vols["safe"]
