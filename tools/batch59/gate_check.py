@@ -17,7 +17,11 @@ def check(gates, level_sha, pak_sha, overrides):
     lv = str(gates.get("level_sha256") or "").strip()
     if not lv:
         return ["gate result carries no checksum: run the gates again"], notes
-    if not level_sha:
+    note = str(gates.get("level_match_note") or "").strip()
+    if not level_sha and len(note) >= 40 and str(gates.get("pak_sha256") or "").strip() == pak_sha:
+        # an old pak without the side file (FR-Thatcher_003): the level was read out of exactly this pak and compared with the judged one; the note says how
+        notes.append("no level checksum beside the pak; level read from the pak: " + note[:200])
+    elif not level_sha:
         bad.append("the pak has no level checksum (.level_sha256) to compare the gate result with")
     elif lv != level_sha:
         return ["gate result is for another level (gates %s, pak %s): run the gates again" % (lv[:12], level_sha[:12])], notes

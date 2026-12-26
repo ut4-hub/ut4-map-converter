@@ -3497,6 +3497,11 @@ def release_gate_result_is_for_this_pak():
     b, n = gate_check.check(softfail, LV, PS, {}); assert b and "G10" in b[0], b                                                  # every FAIL refuses
     b, n = gate_check.check(ok, LV, PS, {}); assert not b and n and "PASS" in n[0], (b, n)                                         # PASS
     b, n = gate_check.check(ok, "", PS, {}); assert b, b                                                                           # the pak has no level checksum
+    lnote = "level read from the pak (umap and uexp): same exports as the judged level except editor-only components"               # an old pak: the level was read out of it
+    b, n = gate_check.check(dict(ok, level_match_note=lnote), "", PS, {}); assert not b and any("read from the pak" in x for x in n), (b, n)
+    b, n = gate_check.check(dict(ok, level_match_note=lnote), "", "e" * 64, {}); assert b, "the note counts for exactly the pak it names"
+    b, n = gate_check.check(dict({k: v for k, v in ok.items() if k != "pak_sha256"}, level_match_note=lnote), "", PS, {}); assert b, "no pak checksum in the result: refused"
+    b, n = gate_check.check(dict(ok, level_match_note="ok"), "", PS, {}); assert b, "a note without a reason is none"
     r = read("tools/batch59/release_map.py"); assert "gate_check.check(" in r and '"--gate-ok"' in r and 'M.startswith("FR-")' in r
     g = read("gates/blitz_gates.py"); assert "def level_checksums" in g and '"pak_sha256"' in g and "MAPPORT_CONTENT" in g
 
