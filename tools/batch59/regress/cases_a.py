@@ -4219,3 +4219,61 @@ def mover_leg_is_wired_into_the_bp_actors_leg_and_the_build():
     c = read("convert_map.sh"); assert "lvl_calls.py" in c and "$MAP-lvlcalls.json" in c and c.index("lvl_calls.py") < c.index("=== [12.9] actors of map-local Blueprint classes"), "level calls are made before the leg"
 
 CASES.append(("mover_leg_is_wired_into_the_bp_actors_leg_and_the_build", mover_leg_is_wired_into_the_bp_actors_leg_and_the_build))
+
+
+def matinee_pairs_and_rises_are_planned():
+    """door_plan.py (made-up dump): two door leaves moved (and turned) by ONE matinee that one unconditional volume Plays stand at their last keys; a mesh that is only raised, up/wait/down,
+    becomes a 'rise' (lift or plate decided in the editor); a rise that Reverses, turns, or whose first key is not the placed pose is a finding; sounds on the way are harmless"""
+    sys.path.insert(0, ROOT); import importlib, door_plan as DP; importlib.reload(DP)
+    ex = []
+    def add(e):
+        ex.append(e); return len(ex) - 1
+    ref = lambda i: {"ObjectPath": "x.%d" % i}
+    def mesh_actor(name, mesh, loc, rot=(0, 0, 0)):
+        root = add({"Type": "SceneComponent", "Name": name + "_root", "Properties": {"RelativeLocation": dict(zip("XYZ", loc)), "RelativeRotation": {"Pitch": rot[0], "Yaw": rot[1], "Roll": rot[2]}}})
+        a = add({"Type": "StaticMeshActor", "Name": name, "Properties": {"RootComponent": ref(root)}})
+        add({"Type": "StaticMeshComponent", "Name": name + "_c", "Outer": name, "Properties": {"Mobility": "EComponentMobility::Movable", "StaticMesh": {"ObjectName": "StaticMesh'%s'" % mesh}, "BodyInstance": {"CollisionProfileName": "BlockAll"}}})
+        return a
+    def track(pos, eul=None, extra=()):
+        pts = [{"InVal": t, "OutVal": dict(zip("XYZ", v))} for t, v in pos]
+        tp = {"PosTrack": {"Points": pts}}
+        if eul:
+            tp["EulerTrack"] = {"Points": [{"InVal": t, "OutVal": dict(zip("XYZ", v))} for t, v in eul]}
+        t1 = add({"Type": "InterpTrackMove", "Name": "mv", "Properties": tp})
+        ids = [t1] + [add({"Type": x, "Name": x}) for x in extra]
+        return ids
+    def matinee(name, parts):
+        groups, infos = [], []
+        for i, (act, tr) in enumerate(parts):
+            g = add({"Type": "InterpGroup", "Name": "InterpGroup_%d" % i, "Properties": {"InterpTracks": [ref(t) for t in tr]}})
+            groups.append(ref(g)); infos.append({"Actors": [ref(act)], "ObjectName": "InterpGroup_%d" % i})
+        data = add({"Type": "InterpData", "Name": name + "_d", "Properties": {"InterpGroups": groups}})
+        return add({"Type": "MatineeActor", "Name": name, "Properties": {"GroupActorInfos": infos, "MatineeData": ref(data)}})
+    add({"Type": "Pad", "Name": "pad"})
+    for v in ("VolPair", "VolLift", "VolRev", "VolTurn"):
+        add({"Type": "TriggerVolume", "Name": v})
+    d1 = mesh_actor("Door_L", "SM_Door", (0, 100, 12)); d2 = mesh_actor("Door_R", "SM_Door", (0, -100, 12), (0, 180, 0))
+    matinee("MatPair", [(d1, track([(0, (0, 100, 12)), (1, (0, 100, 12))], [(0, (0, 0, 0)), (1, (0, 0, 90))])), (d2, track([(0, (0, -100, 12)), (1, (0, -100, 12))], [(0, (0, 0, 180)), (1, (0, 0, 90))]))])
+    lift = mesh_actor("G_Lift_A", "G_Lift_SM", (500, 0, 90))
+    matinee("MatLift", [(lift, track([(0, (500, 0, 90)), (2, (500, 0, 2360)), (4, (500, 0, 2360)), (6, (500, 0, 90))], None, ("InterpTrackSound",)))])
+    rev = mesh_actor("Pillar_B", "SM_Pillar", (900, 0, -1000))
+    matinee("MatRev", [(rev, track([(0, (900, 0, -1000)), (2, (900, 0, -14))]))])
+    off = mesh_actor("Pillar_C", "SM_Pillar", (1500, 0, -1000))
+    matinee("MatOff", [(off, track([(0, (1500, 40, -1000)), (2, (1500, 40, -14))]))])
+    plain = lambda vol, mat, extra=(): {"volume": vol, "event": "ActorBeginOverlap", "unconditional": True, "other": [], "steps": [{"t": 0.0, "op": "Play", "matinee": mat}] + list(extra)}
+    evs = [plain("VolPair", "MatPair"), plain("VolLift", "MatLift"), plain("VolRev", "MatRev", [{"t": 3.0, "op": "Reverse", "matinee": "MatRev"}]), plain("VolTurn", "MatOff")]
+    pl = DP.plan(ex, evs)
+    assert sorted(x["actor"] for x in pl["open"]) == ["Door_L", "Door_R"], pl
+    left = next(x for x in pl["open"] if x["actor"] == "Door_L"); right = next(x for x in pl["open"] if x["actor"] == "Door_R")
+    assert left["to_rot"] == [0.0, 90.0, 0.0] and right["to_rot"] == [0.0, 90.0, 0.0] and left["from_rot"] == [0.0, 0.0, 0.0] and right["from_rot"] == [0.0, 180.0, 0.0], pl["open"]
+    r = pl["rises"]; assert [x["actor"] for x in r] == ["G_Lift_A"], pl
+    assert r[0]["up"] == 2270.0 and r[0]["seconds"] == 2.0 and r[0]["hold"] == 2.0 and r[0]["down"] == 2.0 and r[0]["returns"], r
+    fs = {f["actor"]: f["reason"] for f in pl["findings"]}
+    assert "Reverses" in fs["Pillar_B"] and "first key" in fs["Pillar_C"], fs
+    # a leaf that is not door-named, or a pair behind a conditional event, is not repaired
+    evs2 = [dict(evs[0], unconditional=False, other=["JumpIfNot"])]
+    assert not DP.plan(ex, evs2)["open"]
+    ot = read("open_trigger_doors.py")
+    assert "LIFT-TWIN" in ot and "PLATE-OPEN" in ot and "Generic_Lift" in ot and "lift_destination" in ot and "to_rot" in ot, "editor step"
+
+CASES.append(("matinee_pairs_and_rises_are_planned", matinee_pairs_and_rises_are_planned))
