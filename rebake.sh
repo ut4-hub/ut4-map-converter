@@ -113,6 +113,18 @@ if { has cook || has pak; } && ! has bake && [ "${MAPPORT_ALLOW_NOBAKE:-0}" != 1
   fi
 fi
 [ -n "$LVL" ] && echo "$(date -u +%FT%TZ) steps=$LVL" > "$NEEDSBAKE"
+# A read-only level or mesh is skipped by the commandlets without an error ("Skipping read-only file", 0/1 packages considered, rc=0): the light build
+# then "fails" in two seconds and the nav build goes on over an unlit level (FR-Mars 2026-12-26: a restored copy kept mode r--r--r--).  Stop before anything runs.
+if has lights || has volumes || has prep || has bake || has nav; then
+  ROF=""
+  for f in "$UMAP" "$BUILT" "$MAPPORT_CONTENT/RecoveredMaps/SM_${MAP//-/_}"_*.uasset; do
+    [ -f "$f" ] || continue
+    [ $(( 8#$(stat -c %a "$f") & 8#200 )) -eq 0 ] && ROF="$ROF ${f##*/}"
+  done
+  if [ -n "$ROF" ] && [ "${MAPPORT_READONLY_OK:-0}" != 1 ]; then
+    say "REBAKE STOPPED rc=35: read-only level files (the commandlets skip them without an error): ${ROF# } (chmod u+w on the live files, not on a secured copy)"; exit 35
+  fi
+fi
 
 # A run without the lights step after a fresh convert: the convert's own faithful restore (convert_map.sh 12.8) was
 # the last T3D import into this level, and its guard lines are in no status a worker reads.  Repeat them here so that
