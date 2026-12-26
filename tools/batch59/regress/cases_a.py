@@ -4278,3 +4278,11 @@ def surface_clip_keeps_the_authors_water_kingscoast01():
     assert "box_overlap_share" in b and b.index("box_overlap_share") > b.index("EDGE_INSET)") and "return nc, ns, stopz" in b
 
 CASES.append(("surface_clip_keeps_the_authors_water_kingscoast01", surface_clip_keeps_the_authors_water_kingscoast01))
+
+
+def rebuilt_volumes_keep_their_size_in_the_transform_pass():
+    """FR-CWLv9d: the transform pass of faithful_restore.py gave Recon_Vol_PainCausingVolume_* the author's scale 1; their size is in the scale, 18 of 25 pain zones became 200 cubes"""
+    r = read("faithful_restore.py"); i = r.index("# root transform (rotation/scale drift"); j = r.index("a.set_actor_transform(unreal.Transform(loc if", i); b = r[i:j]
+    assert 'not str(a.get_actor_label()).startswith("Recon_Vol_")' in b, "rebuilt volumes must be left alone by the transform pass"
+
+CASES.append(("rebuilt_volumes_keep_their_size_in_the_transform_pass", rebuilt_volumes_keep_their_size_in_the_transform_pass))

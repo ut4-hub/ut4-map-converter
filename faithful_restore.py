@@ -1112,7 +1112,9 @@ def main():
                     continue
             apply(a, k, v, a, cn)
         # root transform (rotation/scale drift; location only when clearly this actor)
-        if root_ci is not None and a.get_class().get_name() == cn:
+        # Recon_Vol_*: a box volume rebuilt by reconstruct_volumes.py has its size in the actor scale; the author's scale (mostly 1, the size sits in his brush) would shrink it to
+        # the 200 cube of the default brush (FR-CWLv9d 2026-12-26: 18 of 25 pain zones, FR-RAILROADS and FR-Nova_WIP2 one each)
+        if root_ci is not None and a.get_class().get_name() == cn and not str(a.get_actor_label()).startswith("Recon_Vol_"):
             rp = ck.ex[root_ci].get("Properties") or {}
             if "AttachParent" not in rp or not is_level_ref(rp.get("AttachParent")) or \
                ref_parts(rp["AttachParent"])[1].split(":PersistentLevel.", 1)[-1].split(".")[0] == e["Name"]:
