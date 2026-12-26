@@ -36,7 +36,9 @@ elif r[1] not in ("PASS", "WARN") or r[3] not in ("0", "-"): bad.append("client 
 bw = re.sub(r"HOLD: [^;]*(;|$)", "", rd("%s/claims/%s/buildwarn" % (B, M)).replace("\n", "; ")).strip("; ")
 # the checker adds findings of its own (unhandled actor classes, default materials, darkness): they stand in the record's reason
 x = re.search(r"build: (.*?)(?:; client exe|$)", str(rec.get("reason") or ""), re.S)
-if x: bw = "; ".join(y for y in (bw, re.sub(r"HOLD: .*?(?=; [A-Za-z ]+(?:CHECK|HARD|material|gap)|$)", "", x[1], flags=re.S).strip("; ")) if y and y not in bw)
+if x:
+    _x = re.sub(r"HOLD: .*?(?=; [A-Za-z ]+(?:CHECK|HARD|material|gap)|$)", "", x[1], flags=re.S).strip("; ")
+    bw = "; ".join(y for y in (bw, _x if _x and _x not in bw else "") if y)     # the claim's buildwarn stays (it was dropped: 'y not in bw' is false for bw itself; FR-Megapheus-v01 VOLUME-SET-CHECK FAIL was not shown)
 if ((r and r[1] == "WARN") or bw) and not a.looked: bad.append("needs a look: %s %s" % (r[1] if r else "", bw[:300]))
 blk = [b for b in re.split(r"(?m)^(?=== )", rd(D + "/verify59-n3/floor3/dropq.log")) if (" %s " % M) in b.split("\n")[0] and "pak=" + md5[:12] in b.split("\n")[0]]
 if not blk: bad.append("no drop run of this pak")
