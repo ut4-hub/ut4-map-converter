@@ -536,7 +536,7 @@ def lift_platforms():
             cn = a.get_class().get_name()
         except Exception:
             continue
-        if not bp.lift_class(cn) or cn in ("Actor",):
+        if not bp.lift_class(cn) or cn in ("Actor",) or "Exit" in cn:   # an exit marker has no platform
             continue
         mesh_c = None
         for lc in a.get_components_by_class(unreal.StaticMeshComponent):
@@ -558,6 +558,15 @@ def lift_platforms():
             if asset is None:
                 T.skip("set-failed", cn, "Mesh", "(platform body copy)"); continue
             mesh_c.set_static_mesh(asset)
+            # the lift's construction script builds the platform from its "Lift Mesh" property on every load: the property gets
+            # the copy too, otherwise the next load puts the author's mesh (no body) back
+            for pn in ("lift_mesh", "LiftMesh"):
+                try:
+                    cur = a.get_editor_property(pn)
+                except Exception:
+                    continue
+                if cur is not None:
+                    a.set_editor_property(pn, asset); break
             if mesh_c.get_collision_enabled() == unreal.CollisionEnabled.NO_COLLISION:
                 mesh_c.set_collision_enabled(unreal.CollisionEnabled.QUERY_AND_PHYSICS)
             changed[0] += 1; T.ok("set"); m("  SET %s platform body: %s -> %s (complex as simple)" % (a.get_actor_label(), sm.get_name(), asset.get_name()))

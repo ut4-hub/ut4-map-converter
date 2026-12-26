@@ -159,7 +159,7 @@ def _orphan_at(cls, loc):
                 return x
     return None
 for e in exports:
-    if e.get("Type") != "UObject" or e.get("Outer") != "PersistentLevel":
+    if (e.get("Type") != "UObject" and not (ONLY and str(e.get("Type") or "").endswith("_C"))) or e.get("Outer") != "PersistentLevel":
         continue
     if ONLY and not any(o in (e.get("ClassPath") or "").rsplit(".", 1)[-1] for o in ONLY):
         continue
