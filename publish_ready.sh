@@ -72,6 +72,7 @@ _pk = r.get("paks") or {}; _ll = (_pk.get("linux") or {}).get("level_sha256")
 _bad = [k for k, v in _pk.items() if k != "linux" and _ll and v.get("level_sha256") and v["level_sha256"] != _ll]
 print("PAKS=%s" % q(" ".join("%s|%s|%s|%s" % (k, v["path"], v["sha256"], v.get("base_sha256") or "none") for k, v in sorted(_pk.items()) if v.get("pak") != "FAILED" and k not in _bad)))
 print("LVBAD=%s" % q(" ".join(_bad)))
+print("RLSHA=%s" % q(((_pk.get("linux") or {}).get("sha256")) or ""))
 print("REASON=%s" % q(str(r.get("reason") or "")[:200]))
 print("PAKFAIL=%s" % q(" ".join("paks.%s.%s" % (k, f) for k, v in sorted(_pk.items()) for f in ("cook", "pak") if v.get(f) == "FAILED")))
 PY
@@ -88,6 +89,11 @@ PY
   # ---- paks: fetch -> verify sha -> GitHub (helper) -> master archive on $ARCHIVE_HOST -> SHA256SUMS
   for e in $PAKS; do
     plat=${e%%|*}; rest=${e#*|}; ppath=${rest%%|*}; rest=${rest#*|}; psha=${rest%%|*}; pbase=${rest#*|}; pn=$(basename "$ppath")
+    # Mac and Windows never go up alone: while the Linux pak of this record is not public (FAILED in the record, refused, held, upload failed), the others of the
+    # same level wait (2026-12-26 FudgeFactory: Linux skipped for a FAILED cook status, the Mac pak of the new level went up; two levels online)
+    if [ "$plat" = linux ]; then [ $DRY = 1 ] && DRYLIN="$MAP"
+    elif [ -n "$RLSHA" ] && [ "$(st_get "pak:$MAP:linux")" != "$RLSHA" ] && [ "${DRYLIN:-}" != "$MAP" ]; then
+      say "hold $MAP $plat: the Linux pak of this record (${RLSHA:0:12}) is not public; the other systems wait for it"; n_hold=$((n_hold+1)); continue; fi
     # a pak is only right for the client whose base pak it was packed against:
     # refuse anything not built against the CURRENT published base list for this OS
     want=$(base_sha "$plat")
