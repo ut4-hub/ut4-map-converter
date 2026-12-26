@@ -43,6 +43,7 @@ _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+import class_rot_default
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 JSON_IN = os.environ.get("MAPPORT_JSON", "")
@@ -217,12 +218,11 @@ for name, p in sorted(dump_spots.items()):
         m("spot %s already present" % label)
         continue
     loc = p.get("RelativeLocation") or {}
-    rot = p.get("RelativeRotation") or {}
+    _rp, _ry, _rr = class_rot_default.expected("SpotLight", p.get("RelativeRotation"))      # not in the dump = the class default (-90), not 0
     s = eas.spawn_actor_from_class(
         unreal.SpotLight,
         unreal.Vector(float(loc.get("X", 0)), float(loc.get("Y", 0)), float(loc.get("Z", 0))),
-        unreal.Rotator(roll=float(rot.get("Roll", 0)), pitch=float(rot.get("Pitch", 0)),
-                       yaw=float(rot.get("Yaw", 0))))
+        unreal.Rotator(roll=_rr, pitch=_rp, yaw=_ry))
     s.set_actor_label(label)
     c = s.get_editor_property("spot_light_component")
     sset(c, "mobility", MOV)

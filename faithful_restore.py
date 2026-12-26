@@ -178,6 +178,7 @@ def ue_text(v, asset_ok=None, depth=0):
 # polygons in their brushes).  MAPPORT_HULL_FACES=brute brings it back.
 import hull_geom
 import xform_chain
+import class_rot_default
 # default = the new extraction since the FR-Chill_V2 proof (04:49Z 12-25: 913 of 913 volumes live, pawn held on 4 of 4
 # sampled tops in the rebuilt pak, check PASS); MAPPORT_HULL_FACES=brute is the old one
 _HULL_BRUTE = os.environ.get("MAPPORT_HULL_FACES", "fast").lower() == "brute"
@@ -1116,6 +1117,8 @@ def main():
                 try:
                     L0 = rp.get("RelativeLocation") or {}
                     R0 = rp.get("RelativeRotation") or {}
+                    if not R0 and cn in class_rot_default.DEFAULT_ROT:       # not in the dump = the class default, not 0 (class_rot_default.py)
+                        _d = class_rot_default.DEFAULT_ROT[cn]; R0 = {"Pitch": _d[0], "Yaw": _d[1], "Roll": _d[2]}
                     S0 = rp.get("RelativeScale3D") or {}
                     loc = unreal.Vector(float(L0.get("X", 0)), float(L0.get("Y", 0)), float(L0.get("Z", 0)))
                     rot = unreal.Rotator(roll=float(R0.get("Roll", 0)), pitch=float(R0.get("Pitch", 0)), yaw=float(R0.get("Yaw", 0)))
