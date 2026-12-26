@@ -132,6 +132,8 @@ def load_dmgtype(ref):
             pass
     return getattr(unreal, cn, None)
 
+_expect = {}
+
 def spawn_box_volume(cls, center, size, label, rot=None):
     """Spawn a volume and size its default cube brush to the target AABB via
     actor scale (BrushBuilder has no python build(); the default cube is a
@@ -140,6 +142,7 @@ def spawn_box_volume(cls, center, size, label, rot=None):
     if vol is None:
         return None
     vol.set_actor_label(label)
+    _expect[label] = (center, size, rot)
     vol.set_actor_scale3d(unreal.Vector(1, 1, 1))
     e0 = vol.get_actor_bounds(False)[1]
     sx = size[0] / (2.0 * e0.x) if e0.x > 1.0 else 1.0
@@ -349,6 +352,19 @@ for (e, center, size, rot) in vols["KillZVolume"]:
     if vol is not None:
         made["KillZVolume"] += 1
         m("built KillZVolume '%s' center=(%.0f,%.0f,%.0f)" % (e.get("Name"), center.x, center.y, center.z))
+
+# --- VOLUME-BOX-CHECK: each built box against the source brush (centre, oriented extent, rotation); volume_box_check.py ---
+try:
+    import volume_box_check as _vbc
+    _bad = []; _n = 0
+    for _lab, (_c, _sz, _rot) in _expect.items():
+        _a = next((a for a in eas.get_all_level_actors() if a.get_actor_label() == _lab), None)
+        if _a is None: continue
+        _o, _x = _a.get_actor_bounds(False); _r = _a.get_actor_rotation(); _n += 1
+        _bad += _vbc.problems(_lab, (_c.x, _c.y, _c.z), _sz, _rot, (_o.x, _o.y, _o.z), (_x.x, _x.y, _x.z), (_r.pitch, _r.yaw, _r.roll))
+    m("VOLUME-BOX-CHECK %s volumes=%d%s" % ("FAIL" if _bad else "OK", _n, (": " + "; ".join(_bad[:8])) if _bad else ""))
+except Exception as _ex:
+    m("VOLUME-BOX-CHECK INFO not run: %r" % (_ex,))
 
 ok = ue.save_map(world, PKG)
 m("reconstructed volumes: %s  map saved=%s" % (made, ok))
