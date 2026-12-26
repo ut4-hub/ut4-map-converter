@@ -18,13 +18,26 @@ Layout under DIR (created on demand):
 A pak is skipped when a result with the same (sha256, SAMPLE_VERSION, image id) and JUDGE_VERSION exists; with an older
 JUDGE_VERSION its saved logs are judged again (no new match); with another SAMPLE_VERSION or image id it runs again at low priority
 behind new paks.  Infrastructure errors and server crashes get ONE retry, then class error / crash-*."""
-import argparse, concurrent.futures as cf, fcntl, glob, json, os, re, shutil, subprocess, sys, threading, time
+import argparse, calendar, concurrent.futures as cf, fcntl, glob, json, os, re, shutil, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import headless as H
 
 CLASS_OF = {"PASS": ("pass", "phase3"), "WEAK": ("weak", "phase3"), "DOOR": ("door", "phase3"), "NO-CAPTURE": ("no-capture", "trouble"),
-            "FALLS": ("falls", "trouble"), "STUCK": ("stuck", "trouble"), "NOTJUDGED": ("notjudged", "trouble")}
+            "LOAD-OK": ("load-ok", "loadok"), "FALLS": ("falls", "trouble"), "STUCK": ("stuck", "trouble"), "NOTJUDGED": ("notjudged", "trouble")}
+
+
+SOUND_RX = re.compile(r"/Audio/|SoundWave|Sound|Starter_Birds")
+
+
+def sound_crash(r):
+    return r.get("verdict") == "CRASH" and bool(SOUND_RX.search(r.get("reason", "")))
+
+
+def _plus(t, secs):
+    """UTC time string + secs (string compare is then enough)"""
+    try: return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(calendar.timegm(time.strptime(t, "%Y-%m-%dT%H:%M:%SZ")) + secs))
+    except ValueError: return t
 
 
 def now():
@@ -37,7 +50,7 @@ def classify(r):
     if v in CLASS_OF:
         return CLASS_OF[v]
     if v == "CRASH":
-        return ("crash-soundwave" if re.search(r"/Audio/|SoundWave|Sound", r.get("reason", "")) else "crash-other", "trouble")
+        return ("crash-soundwave" if SOUND_RX.search(r.get("reason", "")) else "crash-other", "trouble")
     if v == "INFRA":
         return ("error", "trouble")
     why = r.get("reason", "")
@@ -81,6 +94,7 @@ class Daemon:
     def __init__(self, a):
         self.a = a; self.home = os.path.abspath(a.home); self.running = {}; self.done_times = []; self.last = ""
         self.lock = threading.Lock(); self.tsvlock = threading.Lock(); self.state = "starting"; self.image = a.image
+        self.types = H.load_types(a.types) if getattr(a, "types", "") else {}
         for d in ("queue", "inbox", "results", "routing", "heartbeat", "res"):
             os.makedirs(os.path.join(self.home, d), exist_ok=True)
         self.tsv = os.path.join(self.home, "headless.tsv")
@@ -132,9 +146,20 @@ class Daemon:
         try: return {tuple(l.split("\t")[:2]) for l in open(self.tsv).read().splitlines()[1:]}
         except FileNotFoundError: return set()
 
+    def table_times(self):
+        """(map, sha256) -> UTC time of its row in headless.tsv"""
+        try: return {tuple(l.split("\t")[:2]): (l.split("\t") + [""] * 16)[15] for l in open(self.tsv).read().splitlines()[1:]}
+        except FileNotFoundError: return {}
+
+    def row_is_stale(self, r, tt):
+        """the saved result is more than 2 minutes newer than its table row (FR-District-v5: WEAK in the result file, the CRASH of an earlier run still in the table, and the
+        publishing gate went by the table): the row is made again from the saved logs"""
+        t = tt.get((r["map"], r["sha256"]))
+        return t is not None and bool(t) and str(r.get("time", "")) > _plus(t, 120)
+
     def todo(self, img_id):
         """-> list of (priority, kind, entry): kind = run | rejudge | route."""
-        out = []; latest = {}
+        out = []; latest = {}; tt = self.table_times()
         for e in self.entries(): latest.setdefault(e["map"], []).append(e)
         for m, es in latest.items():                       # "all" lines (published paks) neither supersede nor are superseded
             es.sort(key=lambda x: (1 if x.get("all") else 0, x.get("ts", "")))
@@ -150,7 +175,7 @@ class Daemon:
                         out.append((e.get("prio", 0), "run", e))
                 elif r.get("sample_v") != H.SAMPLE_VERSION or (r.get("image_id") != img_id and ("CRASH" in r.get("runs", "") or r.get("class", "").startswith("crash"))):
                     if e["_last"] or e.get("all"): out.append((5, "run", e))
-                elif r.get("judge_v") != H.JUDGE_VERSION or (e["map"], e["sha256"]) not in self.table_keys():
+                elif r.get("judge_v") != H.JUDGE_VERSION or (e["map"], e["sha256"]) not in tt or self.row_is_stale(r, tt):
                     # (a result whose table row was lost is judged again from its saved logs)
                     out.append((4, "rejudge", e))
                 else:
@@ -162,9 +187,9 @@ class Daemon:
     def route(self, r):
         key = "%s\t%s" % (r["map"], r["sha256"])
         tag = self.p("routing", ".done-%s-%s" % (r["map"], r["sha256"][:12]))
-        f = self.p("routing", "phase3.tsv" if r["route"] == "phase3" else "trouble.tsv")
+        f = self.p("routing", {"phase3": "phase3.tsv", "loadok": "loadok.tsv"}.get(r["route"], "trouble.tsv"))
         if os.path.exists(tag) and open(tag).read().strip() == r["class"]: return
-        if r["route"] == "phase3":
+        if r["route"] in ("phase3", "loadok"):
             append_line(f, "\t".join([r["map"], r["sha256"], r["verdict"], r["class"], r["time"]]))
         else:
             append_line(f, "\t".join([r["map"], r["sha256"], r["class"], r["reason"][:300].replace("\t", " "), r.get("replay_cmd", ""), r.get("log", "")]))
@@ -200,6 +225,10 @@ class Daemon:
             self.done_times.append(time.time()); self.last = "%s %s" % (e["map"], row["verdict"])
 
     # --- one pak -------------------------------------------------------------------------------------------
+    def game(self, e):
+        """the game of a queue entry: its own `gametype`, else the UTCC index (--types), else the name prefix (Misc when unknown, never FlagRun)"""
+        return H.game_of(e["map"], e.get("gametype") or self.types.get(e["map"]))
+
     def spot_selected(self, e):
         """a fixed share of the PASS maps (by pak hash, so a rerun picks the same ones) is also played at the full frame rate"""
         return self.a.spot_pct > 0 and int(e["sha256"][:6], 16) % 100 < self.a.spot_pct
@@ -211,23 +240,28 @@ class Daemon:
         a = self.a
         def play(fps, tag):
             out = self.p("res", "screen") if tag else self.p("res"); os.makedirs(out, exist_ok=True)      # screening logs do not overwrite the normal ones
-            r = H.test_pak(pak, e["map"], H.game_of(e["map"]), a.secs, out, a.cpus, a.mem, 128, 4, a.wall, fps, tag, self.image)
+            r = H.test_pak(pak, e["map"], self.game(e), a.secs, out, a.cpus, a.mem, 128, 4, a.wall, fps, tag, self.image)
+            if sound_crash(r):         # a crash while reading a sound that only the map pak has is an infrastructure fault (the image / host that read it): ONE repeat; a second one stays a CRASH
+                first = r["reason"]
+                r = H.test_pak(pak, e["map"], self.game(e), a.secs, out, a.cpus, a.mem, 128, 4, a.wall, fps, tag, self.image)
+                r["reason"] = ("%s [repeated once: the first run crashed reading a sound: %s]" % (r["reason"], first[:120])).strip()
             r["log"] = os.path.join(out, "%s-%s-1.log" % (e["map"], e["sha256"][:12]))
             return r
         if not a.screen_fps or a.screen_fps == a.fps or e.get("full"):
             return play(a.fps, "")
         r = play(a.screen_fps, "_s")
-        if r["verdict"] == "PASS":
+        good = H.good_verdict(self.game(e))
+        if r["verdict"] == good:
             if not self.spot_selected(e):
-                r["screen"] = "%d:PASS" % a.screen_fps; return r
+                r["screen"] = "%d:%s" % (a.screen_fps, good); return r
             full = play(a.fps, "")
-            full["screen"] = "%d:PASS spot" % a.screen_fps
-            if full["verdict"] != "PASS":
+            full["screen"] = "%d:%s spot" % (a.screen_fps, good)
+            if full["verdict"] != good:
                 full["spot_disagree"] = 1
                 append_line(self.p("routing", "spot_disagree.tsv"), "%s\t%s\t%s@%d\t%s@%d\t%s" % (
                     e["map"], e["sha256"], r["verdict"], a.screen_fps, full["verdict"], a.fps, now()))
                 return full
-            r["screen"] = "%d:PASS spot ok" % a.screen_fps; return r
+            r["screen"] = "%d:%s spot ok" % (a.screen_fps, good); return r
         full = play(a.fps, "")
         full["screen"] = "%d:%s" % (a.screen_fps, r["verdict"]); return full
 
@@ -246,24 +280,24 @@ class Daemon:
                 self.finish(e, row, img_id); break
             except Exception as ex:                           # host, copy or container trouble: says nothing about the map
                 if attempt == 1: time.sleep(5); continue
-                self.finish(e, dict(map=e["map"], sha256=e["sha256"], game=H.game_of(e["map"]), secs=self.a.secs, runs=0, start="INFRA",
+                self.finish(e, dict(map=e["map"], sha256=e["sha256"], game=self.game(e), secs=self.a.secs, runs=0, start="INFRA",
                                     verdict="INFRA", reason=("infrastructure: %s" % ex)[:200], kills=0, deaths=0, pickups=0, captures=0,
                                     rounds=0, lost_share=0, speed=0, time=now()), img_id)
         self.disk_cleanup(pak)
 
     def rejudge(self, e, img_id):
-        r = self.load_result(e); typ = H.type_of(H.game_of(e["map"])); best = None; seq = []; npass = 0
+        r = self.load_result(e); typ = H.type_of(self.game(e)); best = None; seq = []; npass = 0
         fps = r.get("fps") or 30; base = self.p("res", "screen") if fps != self.a.fps else self.p("res")      # a screened PASS keeps its logs apart
         for i in range(4):
             f = os.path.join(base, "%s-%s-%d.log" % (e["map"], e["sha256"][:12], i + 1))
             if not os.path.exists(f): break
-            j = H.judge(open(f, errors="replace"), typ); seq.append("%s(%db)" % (j["verdict"], H.variant(i)["bots"])); npass += j["verdict"] == "PASS"
+            j = H.judge(open(f, errors="replace"), typ); seq.append("%s(%db)" % (j["verdict"], H.variant(i)["bots"])); npass += j["verdict"] == H.good_verdict(self.game(e))
             if best is None or H.RANK[j["verdict"]] > H.RANK[best["verdict"]]: best = j
         if best is None:
             return
-        if npass >= 2: best["verdict"] = "PASS"
+        if npass >= 2: best["verdict"] = H.good_verdict(self.game(e))
         elif npass == 1: best.update(verdict="WEAK", reason="capture and kills in 1 of %d runs" % len(seq))
-        best.update(map=e["map"], sha256=e["sha256"], game=H.game_of(e["map"]), secs=r.get("secs", 600), runs=len(seq), time=now(), mem_mb=r.get("mem_mb", 0),
+        best.update(map=e["map"], sha256=e["sha256"], game=self.game(e), secs=r.get("secs", 600), runs=len(seq), time=now(), mem_mb=r.get("mem_mb", 0),
                     fps=fps, screen=r.get("screen", ""), run_verdicts=",".join(seq), pass_runs="%d/%d" % (npass, len(seq)), speed=r.get("speed", 0), log=r.get("log", ""))
         self.finish(e, best, r.get("image_id", img_id))
 
@@ -322,14 +356,16 @@ class Daemon:
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--home", required=True); ap.add_argument("--jobs", type=int, default=9)
-    ap.add_argument("--image", default=H.IMAGE); ap.add_argument("--secs", type=int, default=600)
+    ap.add_argument("--image", default=H.IMAGE, help="the test image (required: there is no default)"); ap.add_argument("--secs", type=int, default=600)
     ap.add_argument("--cpus", type=float, default=1); ap.add_argument("--mem", default="3g"); ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--screen-fps", type=int, default=20, help="first pass at this rate with the early stop; 0 = off (everything at --fps)")
+    ap.add_argument("--types", default="", help="the UTCC index (index.tsv): the game type of a map, where its name does not say it")
     ap.add_argument("--spot-pct", type=int, default=5, help="percent of the screened PASS maps that are also played at --fps")
     ap.add_argument("--wall", type=int, default=900); ap.add_argument("--min-mem-gb", type=float, default=6)
     ap.add_argument("--floor-gb", type=float, default=20); ap.add_argument("--keep-margin-gb", type=float, default=8)
     ap.add_argument("--poll", type=float, default=10); ap.add_argument("--once", action="store_true")
     a = ap.parse_args()
+    H.need_image(a.image)
     sys.exit(Daemon(a).loop())
 
 

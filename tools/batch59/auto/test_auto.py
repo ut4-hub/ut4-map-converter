@@ -259,6 +259,12 @@ def sync_push_pull():
     route.route(S); assert [r[0] for r in A.read_tsv(os.path.join(S, "phase3.list"), 4)] == ["FR-Heist+"]
     assert os.path.exists(os.path.join(os.path.dirname(S), "headless.tsv"))
     os.remove(os.path.join(os.path.dirname(S), "headless.tsv"))
+    # a result the test host wrote AGAIN (retest on another image) replaces the pulled copy; an unchanged one is not fetched again
+    rf = os.path.join(hl, "results", "FR-Heist+-%s.json" % sha[:12]); put(rf, '{"verdict": "CRASH"}'); os.utime(rf, (1000000000, 1000000000)); sync_tests.pull(S, rem)
+    pf = os.path.join(S, "pull", "results", os.path.basename(rf)); assert open(pf).read() == '{"verdict": "CRASH"}'
+    put(rf, '{"verdict": "WEAK"}'); os.utime(rf, (1000000500, 1000000500)); sync_tests.pull(S, rem)
+    assert open(pf).read() == '{"verdict": "WEAK"}', "the newer result of the test host must replace the old copy"
+    n = sync_tests.pull(S, rem); assert open(pf).read() == '{"verdict": "WEAK"}'
 
 @case
 def status_alerts():
@@ -776,6 +782,34 @@ def not_on_keeps_a_map_off_one_host():
     assert Q(S, "claim", "l1", "host-c", *mem)[0] == 1
     rc, o = Q(S, "claim", "l2", "host-a", *mem); assert rc == 0 and o.startswith("FR-X"), o
     assert Q(S, "not-on", "FR-X", "host-c", "x")[0] == 1      # running: left alone
+
+@case
+def catalog_columns_add_up_to_the_catalog():
+    """STATUS.md "Catalog": every map of the catalog (index + Blitz list + left out) is in exactly one column; LEFTOUT.md lists the left out and the blocked"""
+    import catalog
+    S = S_()
+    put(os.path.join(S, "catalog.tsv"), "map\tstatus\tgametype\nDM-A\tready\tDeathmatch\nDM-B\tready\tDeathmatch\nDM-C\tready\tDuel\nCTF-D\tready\tCTF\nAS-E\tready\tAssault\nDM-F\tready\tDeathmatch\nCTF-G\tready\tCTF\n")
+    put(os.path.join(S, "universe.txt"), "FR-Fort\nFR-Heist+\nFR-Lost\n")
+    put(os.path.join(S, "leftout.tsv"), "map\ttype\treason\nDM-Gone\tDeathmatch\tno download\naaa\t\tno prefix, no download\n")
+    put(os.path.join(S, "catalog_blocked.tsv"), "AS-E\tgame mode content missing (/Game/Assault/UTASGameMode)\n")
+    assert Q(S, "add", "5", "full", "DM-A", "host-a", "5", "t")[0] == 0 and Q(S, "add", "5", "full", "DM-B__utcc12", "host-a", "5", "t")[0] == 0     # DM-B under its alias
+    put(os.path.join(S, "phase3.list"), "CTF-D\tx\tPASS\tz\n"); put(os.path.join(S, "test.queue"), "")
+    mkpak(S, "FR-Fort"); put(os.path.join(S, "test.queue"), "FR-Fort\tt\t%s\tx\t%s\n" % ("a" * 64, A.utc()))
+    maps = {"DM-A": ("queued", "x"), "DM-B__utcc12": ("building", "x"), "CTF-D": ("phase3", "x"), "FR-Fort": ("testing", "pak"), "DM-F": ("blocked", "blocked: note")}
+    cat, left, blk = catalog.load(S)
+    assert cat["DM-Gone"] == "Deathmatch" and cat["aaa"] == "Misc" and cat["FR-Heist+"] == "FlagRun" and len(cat) == 12, (len(cat), cat)
+    t, where = catalog.table(cat, maps, {"FR-Heist+"}, set(), left, blk)
+    assert where["DM-A"] == "queued" and where["DM-B"] == "building" and where["CTF-D"] == "tested" and where["FR-Fort"] == "built", where
+    assert where["FR-Heist+"] == "public" and where["DM-F"] == "blocked" and where["AS-E"] == "blocked" and where["DM-Gone"] == "left out" and where["aaa"] == "left out", where
+    assert where["CTF-G"] == "no list" and where["FR-Lost"] == "no list", where
+    assert sum(sum(r.values()) for r in t.values()) == len(cat)                                           # the columns add up
+    for g, r in t.items(): assert sum(r.values()) == sum(1 for m in cat if cat[m] == g), g
+    L = "\n".join(catalog.lines(cat, t)); assert "| **total** | 12 | " in L and "| FlagRun | 3 |" in L, L
+    status.AUTO_NO_FETCH = True; os.environ["AUTO_NAV"] = "0"
+    L2 = catalog.write(S, maps, {"FR-Heist+"}); assert L2 and "LEFTOUT.md" in "\n".join(L2)
+    md = open(os.path.join(S, "LEFTOUT.md")).read()
+    assert "| DM-Gone | Deathmatch | no download |" in md and "| AS-E | Assault | game mode content missing (/Game/Assault/UTASGameMode) |" in md and "| DM-F | Deathmatch | blocked: note |" in md, md
+    assert "| Assault | /Game/Assault/UTASGameMode | 1 |" in md, md
 
 def main():
     bad = 0

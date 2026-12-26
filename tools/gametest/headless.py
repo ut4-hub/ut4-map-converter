@@ -26,7 +26,7 @@ for _p in (os.path.join(HERE, "..", ".."), HERE):
     sys.path.insert(0, os.path.abspath(_p))
 import analysis, pakindex, score_digest                                    # the converter's rules, one copy (repo root)
 
-IMAGE = "ghcr.io/ut4-hub/ut4-install:server-5.9"
+IMAGE = ""        # no default: the released server image has no SoundWave fix (FR-City / FR-Scrapyard / FR-District-v5 crashed on it as "map faults").  Every run names its test image.
 SERVER = "/server/UnrealTournament/Binaries/Linux/UnrealTournamentServer"
 PAKDIR = "/server/UnrealTournament/Content/Paks"
 # same objects as batch59_score_check.sh (+ Deaths) so score_digest reads the log unchanged
@@ -42,7 +42,7 @@ MUTE = ["LogNetLifecycle", "LogStreaming", "LogConfig", "LogAnimMarkerSync", "Lo
 MAX_CMDLINE = 15000
 SAMPLE_VERSION = "1"   # bump when the command set or the run variants change: matches run again
 JUDGE_VERSION = "2"    # bump when only the rules change: saved logs are judged again
-RANK = {"INFRA": 0, "PASS": 9, "WEAK": 8, "NO-CAPTURE": 7, "STUCK": 6, "DOOR": 5, "NOTJUDGED": 4, "FALLS": 3, "FAIL": 2, "CRASH": 1}
+RANK = {"INFRA": 0, "PASS": 9, "LOAD-OK": 9, "WEAK": 8, "NO-CAPTURE": 7, "STUCK": 6, "DOOR": 5, "NOTJUDGED": 4, "FALLS": 3, "FAIL": 2, "CRASH": 1}
 STUCK_BOTS = 3        # distinct non-defender bots standing still ...
 STUCK_SECS = 150      # ... for this many game seconds = STUCK (no capture, or a capture without any fight)
 FALLS_MIN = 8          # deaths without a killer, and
@@ -52,13 +52,55 @@ COLS = ["map", "sha256", "game", "secs", "runs", "start", "kills", "deaths", "pi
         "env_deaths", "env_share", "killz", "stuck", "door", "cells", "nodes"]
 
 
-def game_of(name):
+# game (the `game` column of a row) -> (server alias of ?Game=, judge type).  Aliases are the stock ones (DefaultEngine.ini GameModeClassAliases:
+# DM, TDM, CTF, FLAGRUN, DUEL, SHOWDOWN, ...).  Judge types: FR, CTF, DM = the rules with a PASS; LOADOK = a mode this server has no class
+# for (Elimination, Domination, BombingRun) or whose own content we lack (Assault, BunnyTrack, Clutch, KnockOut): the map is only played as a DM
+# arena and gets the verdict LOAD-OK, never PASS.  Duel is played with the stock player count (2), see DUEL_BOTS.
+GAMES = {"FlagRun": ("FlagRun", "FR"), "CTF": ("CTF", "CTF"), "DM": ("DM", "DM"), "TeamDeathmatch": ("TDM", "DM"), "Duel": ("DUEL", "DM"),
+         "Elimination": ("DM", "DM"), "Domination": ("DM", "LOADOK"), "BombingRun": ("DM", "LOADOK"), "Assault": ("DM", "LOADOK"),
+         "Clutch": ("DM", "LOADOK"), "KnockOut": ("DM", "LOADOK"), "BunnyTrack": ("DM", "LOADOK"), "Misc": ("DM", "LOADOK")}
+INDEX_GAME = {"Deathmatch": "DM"}                       # the UTCC index's gametype column -> the game name above (all other names are the same)
+PREFIX_GAME = (("fr-", "FlagRun"), ("ctf-", "CTF"), ("ictf-", "CTF"), ("dm-", "DM"), ("dm_", "DM"), ("tdm-", "TeamDeathmatch"), ("duel-", "Duel"),
+               ("dom-", "Domination"), ("br-", "BombingRun"), ("as-", "Assault"), ("as2-", "Assault"), ("bt-", "BunnyTrack"), ("cl-", "Clutch"),
+               ("ko-", "KnockOut"))
+DUEL_BOTS = 2
+
+
+def game_of(name, gametype=None):
+    """The game of a map: the UTCC index's gametype when it is known (a DM-* map can be a Duel, Elimination or Domination map), else the name
+    prefix.  An unknown prefix is Misc (LOAD-OK only), never FlagRun: a map of another mode would be judged by the wrong rule."""
+    if gametype:
+        g = INDEX_GAME.get(gametype, gametype)
+        if g in GAMES: return g
     n = name.lower()
-    return "FlagRun" if n.startswith("fr-") else "CTF" if n.startswith("ctf-") else "DM" if n.startswith(("dm-", "dm_")) else "FlagRun"
+    for pre, g in PREFIX_GAME:
+        if n.startswith(pre): return g
+    return "Misc"
+
+
+def load_types(path):
+    """map -> game from the UTCC index (tab separated: map, status, gametype, ...)"""
+    out = {}
+    try:
+        for i, l in enumerate(open(path, encoding="utf-8", errors="replace")):
+            f = l.rstrip("\n").split("\t")
+            if i and len(f) > 2 and f[0]: out[f[0]] = game_of(f[0], f[2])
+    except OSError:
+        pass
+    return out
 
 
 def type_of(game):
-    return {"FlagRun": "FR", "CTF": "CTF", "DM": "DM"}[game]
+    return GAMES[game][1]
+
+
+def server_game(game):
+    return GAMES[game][0]
+
+
+def good_verdict(game):
+    """the best verdict of a game: PASS, or LOAD-OK for the modes that are only loaded"""
+    return "LOAD-OK" if type_of(game) == "LOADOK" else "PASS"
 
 
 def exec_cmds(secs, samples=24, start_frame=60, fps=30):
@@ -79,7 +121,7 @@ def exec_cmds(secs, samples=24, start_frame=60, fps=30):
 
 def server_args(url, game, secs, bots=6, fps=30, start_frame=60):
     ini = "-ini:Engine:[Core.Log]:Global=Log," + ",".join("[Core.Log]:%s=Error" % m for m in MUTE)
-    a = ["UnrealTournament", "%s?Game=%s?BotFill=%d" % (url, game, bots), "-unattended", "-log", "-stdout", "-nosound",
+    a = ["UnrealTournament", "%s?Game=%s?BotFill=%d" % (url, server_game(game) if game in GAMES else game, bots), "-unattended", "-log", "-stdout", "-nosound",
          "-benchmark", "-fps=%d" % fps, "-benchmarkseconds=%d" % (secs + 5), "-csvCaptureFrames=%d" % (secs * fps),
          "-csvExecCmds=" + exec_cmds(secs, start_frame=start_frame, fps=fps), ini, "-FullStdOutLogOutput"]
     n = sum(len(x) + 1 for x in a)
@@ -148,7 +190,7 @@ def judge(lines, typ="FR", secs=None):
         # the engine's end-of-match navmesh save trips an archive assertion on every
         # dedicated server: the match HAD ended, so it is judged from its samples and the crash is only noted
         end_crash = "match ended, server then crashed saving navigation data (Archive.cpp:172)"; crash = None
-    ok, line = score_digest.digest(iter(lines), typ=typ)
+    ok, line = score_digest.digest(iter(lines), typ="DM" if typ == "LOADOK" else typ)
     info = line.split(" captures=", 1)[1] if " captures=" in line else ""
     kv = dict(re.findall(r"(\w+)=(\S+)", " captures=" + info))
     I = lambda k: int(kv.get(k, "0").split("/")[0] or 0)
@@ -184,6 +226,11 @@ def judge(lines, typ="FR", secs=None):
         r.update(verdict="NOTJUDGED", reason=body)
     elif "never in progress" in line:
         r.update(verdict="FAIL", reason="match never in progress (no samples)")
+    elif typ == "LOADOK":                  # a mode we cannot judge: it loaded, the bots spawned, moved and fought; never PASS
+        if r["kills"] >= 1 and r["cells"] >= 3:
+            r.update(verdict="LOAD-OK", reason="played as a DM arena: kills %d, deaths %d, %d cells visited" % (r["kills"], nd, r["cells"]))
+        else:
+            r.update(verdict="FAIL", reason="bots did not play: kills %d, %d cells visited" % (r["kills"], r["cells"]))
     elif typ == "DM":
         if ok and nd >= 3:
             r.update(verdict="PASS", reason="")
@@ -200,11 +247,11 @@ def judge(lines, typ="FR", secs=None):
         r.update(verdict="FAIL", reason=body if not ok else "no capture")
         if r["kills"] == 0 and not held and "never leave" not in body and "no route" not in body:
             r["reason"] = "flag never held, no kills"
-    if typ != "DM" and r["verdict"] == "FAIL" and not held and dr["door_case"]:
+    if typ in ("FR", "CTF") and r["verdict"] == "FAIL" and not held and dr["door_case"]:
         r.update(verdict="DOOR", reason="%d bots within %d uu of %s for %d s, flag never held (locked team door)" % (
             dr["bots"], analysis.DOOR_R, dr["door"], dr["seconds"]))
     st150 = sorted({x["bot"] for x in st if x["seconds"] >= STUCK_SECS})
-    if (typ != "DM" and len(st150) >= STUCK_BOTS and "no route" not in r["reason"]
+    if (typ in ("FR", "CTF") and len(st150) >= STUCK_BOTS and "no route" not in r["reason"]
             and (r["verdict"] in ("NO-CAPTURE", "FAIL") or (r["verdict"] == "FAIL" and r["captures"] > 0))):
         top = max((x for x in st if x["seconds"] >= STUCK_SECS), key=lambda x: x["seconds"])
         nd = min(((math.dist(top["at"], v), k) for k, v in an["door_pos"].items()), default=None)
@@ -229,12 +276,20 @@ def parse_mb(t):
     return float(m.group(1)) * {"K": 1 / 1024, "M": 1, "G": 1024}[m.group(2)[0]] if m else 0.0
 
 
+def need_image(image):
+    if not image:
+        raise SystemExit("no test image: give --image (the helper runner reads gametest/IMAGE); there is no default, the released image lacks the server fixes")
+    return image
+
+
 def run_container(name, pak, mapname, game, secs, cpus, mem, shares, logpath, wall_timeout, bots=6, fps=30, start_frame=60,
                   image=IMAGE):
     """Run the server once.  -> (rc, wall seconds, map url, peak memory MB).  The match is deterministic for fixed
     (pak, bots, fps, start_frame, cpus-independent): repeating with the same values proves nothing, so callers vary them."""
     url = mapname
     mount = []
+    need_image(image)
+    if game == "Duel": bots = DUEL_BOTS                  # the stock mode's player count
     if pak:
         url = umap_url(pak) or "/Game/RecoveredMaps/" + mapname
         mount = ["-v", "%s:%s/%s-Recovered-LinuxNoEditor.pak:ro" % (os.path.abspath(pak), PAKDIR, mapname)]
@@ -271,7 +326,7 @@ def test_pak(pak, mapname, game, secs, outdir, cpus=1, mem="3g", shares=128, run
     """Standard: 4 runs with different settings.  PASS = a PASS run in >= 2 of them, WEAK = in exactly 1, else the best
     other verdict (NO-CAPTURE > NOTJUDGED > FAIL > CRASH).  A server that dies while loading is not repeated."""
     sha = sha256(pak) if pak else "stock"
-    typ = type_of(game); res = None; seq = []; peak = 0.0; npass = 0; n = 0; detail = []
+    typ = type_of(game); res = None; seq = []; peak = 0.0; npass = 0; n = 0; detail = []; good = good_verdict(game)
     for i in range(runs):
         n += 1; v = variant(i)
         log = os.path.join(outdir, "%s-%s-%d.log" % (mapname, sha[:12], n))
@@ -285,13 +340,14 @@ def test_pak(pak, mapname, game, secs, outdir, cpus=1, mem="3g", shares=128, run
         if rc == 124 and r["verdict"] != "CRASH": r["reason"] = (r["reason"] + " [wall timeout]").strip()
         detail.append(dict(verdict=r["verdict"], bots=v["bots"], fps=fps, captures=r.get("captures", 0), pickups=r.get("pickups", 0), kills=r.get("kills", 0),
                            deaths=r.get("deaths", 0), stuck_bots=len({x for x in str(r.get("stuck", "")).split(";")[1:]}) if r.get("stuck") else 0))
-        seq.append("%s(%db)" % (r["verdict"], v["bots"])); peak = max(peak, mb); npass += r["verdict"] == "PASS"
+        seq.append("%s(%db)" % (r["verdict"], v["bots"])); peak = max(peak, mb); npass += r["verdict"] == good
         res = r if res is None or RANK[r["verdict"]] > RANK[res["verdict"]] else res
         if r["verdict"] == "CRASH" and r["game_s"] == 0:      # died while loading: deterministic
             break
         if npass >= 2 and stop_early:
             break
-    if npass >= 2: res["verdict"] = "PASS"
+    if npass >= 2: res["verdict"] = good
+    elif npass == 1 and good == "LOAD-OK": res["reason"] = "loaded in 1 of %d runs" % n    # no WEAK for a mode without a PASS: the best other verdict stands
     elif npass == 1: res["verdict"] = "WEAK"; res["reason"] = "capture and kills in 1 of %d runs" % n
     res.update(map=mapname, sha256=sha, game=game, secs=secs, runs=n, time=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                mem_mb=int(peak), fps=fps, run_detail=detail, run_verdicts=",".join(seq), pass_runs="%d/%d" % (npass, n))
@@ -420,7 +476,7 @@ def main():
     m = a.map or mapname_of(a.pak); g = a.game or game_of(m)
     res = test_pak(a.pak, m, g, a.secs, a.out, a.cpus, a.mem, a.shares, a.runs, a.wall, a.fps, a.tag, a.image, not a.no_early_stop)
     print("\t".join(COLS)); print(row(res))
-    sys.exit(0 if res["verdict"] == "PASS" else 4 if res["verdict"] == "NOTJUDGED" else 3)
+    sys.exit(0 if res["verdict"] in ("PASS", "LOAD-OK") else 4 if res["verdict"] == "NOTJUDGED" else 3)
 
 
 if __name__ == "__main__":

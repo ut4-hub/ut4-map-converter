@@ -161,10 +161,17 @@ def pull(S, rem):
     for src, dst in (("headless.tsv", os.path.join(os.path.dirname(S), "headless.tsv")), ("routing/phase3.tsv", os.path.join(P, "phase3.tsv")),
                      ("routing/trouble.tsv", os.path.join(P, "trouble.tsv")), ("routing/need_resend.tsv", os.path.join(P, "need_resend.tsv")), ("heartbeat/heartbeat.json", os.path.join(P, "heartbeat.json"))):
         got += rem.get("%s/%s" % (HL_DIR, src), dst)
-    for f in rem.listdir("%s/results" % HL_DIR):
+    # a result file is fetched again when the test host wrote it again (a map retested on another image: FR-District-v5 kept its old CRASH here although the
+    # host's WEAK was newer); the local copy gets the remote modification time, so "newer" is a plain comparison
+    r = rem.sh("cd %s/results 2>/dev/null && for f in *.json; do [ -f \"$f\" ] && echo \"$(stat -c %%Y \"$f\" 2>/dev/null || stat -f %%m \"$f\")|$f\"; done" % shlex.quote(HL_DIR.rstrip("/")))
+    for l in r.stdout.splitlines():
+        t, _, f = l.partition("|")
+        if not (t.isdigit() and f.endswith(".json")):
+            continue
         d = os.path.join(P, "results", f)
-        if f.endswith(".json") and not os.path.exists(d):
-            got += rem.get("%s/results/%s" % (HL_DIR, f), d)
+        if not os.path.exists(d) or int(os.path.getmtime(d)) != int(t):
+            if rem.get("%s/results/%s" % (HL_DIR, f), d):
+                got += 1; os.utime(d, (int(t), int(t)))
     return got
 
 
