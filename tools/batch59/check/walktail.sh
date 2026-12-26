@@ -8,6 +8,9 @@
 set -u
 HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 tool() { for d in "${P3R_TOOLS:-$HD}" "$HD" "$HD/.." "$HD/../../.."; do [ -f "$d/$1" ] && { echo "$d/$1"; return; }; done; echo "$HD/$1"; }
+# the game's own log file (saved/Logs/UnrealTournament.log next to stdout.log) is the source of every evaluation: the engine prints "UE_PROFILER!BUGIT" straight to stdout and that cuts through lines written at the same
+# time (21 cut pose lines in one run, 2026-12-26: complete runs were repeated for 7 minutes each).  stdout.log only when the file is missing or empty (then the note says so).
+glog() { local d; d=$(dirname "$1"); if [ -s "$d/saved/Logs/UnrealTournament.log" ]; then echo "$d/saved/Logs/UnrealTournament.log"; else echo "$1"; fi; }
 case "${1:-}" in
   cmds) shift; SP="${1:?spec.json}"; B="${BASE:-0}"
     { read -r F; read -r X; } < <(python3 -I "$(tool p3_mkwalk.py)" "$SP")
@@ -26,6 +29,7 @@ print(",".join(out))' "$B" "$X")
     [ "${WT_FIRST:-0}" = 1 ] && [ "${LOOKS_BEFORE:-0}" = 1 ] && X="$X,$((B+5)):ke * SetWeaponHand HAND_Hidden,$((B+5)):God,$((B+5)):set CharacterMovementComponent GravityScale 1,$((B+5)):ShowFlag.SkeletalMeshes 1,$((B+5)):ShowHUD"
     printf '%s\n%s\n' "$X" "$((F - 1800 + 10 + 200))";;
   res) shift; L="${1:?stdout.log}"; M="${2:?Map}"; R="${3:?run id}"; PAK="${4:?pak}"; SP="${5:?spec.json}"
+    L0="$L"; L=$(glog "$L"); [ "$L" = "$L0" ] && echo "NOTE: no game log file next to $L0: read it as it is (lines may be cut)" >&2
     cut=$(grep -a -o 'CsvExecCommand : echo P3WALK" \[Frame [0-9]*\]' "$L" | head -1 | grep -o '[0-9]*\]' | tr -d ']')
     [ -n "$cut" ] || { echo "INCOMPLETE: the client never reached the walk part (no P3WALK marker in the log)"; exit 3; }
     D=$(mktemp); trap 'rm -f "$D"' EXIT

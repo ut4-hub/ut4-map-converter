@@ -48,6 +48,8 @@ UT4VIEW_DOCKER_ARGS="--memory ${P3R_MEM:-8g} --memory-swap ${P3R_MEM:-8g} --cpu-
   bash "$(tool ut4view.sh)" -w $(( (f+900)/20 + 400 )) -P "$PAK" -o "$O/view" -r "$R" "$C" "$M" "$VP" > "view_$R.log" 2>&1
 echo "$(date -u +%FT%TZ) end $R $(grep -E 'client rc=|PASS|FAIL|WARN' "view_$R.log" | tr '\n' ' ' | cut -c1-200)"
 L="view/$R/$M/stdout.log"
+# the game's own log file is the source (stdout.log has lines cut through by the engine's BUGIT prints); stdout.log only when the file is missing
+[ -s "view/$R/$M/saved/Logs/UnrealTournament.log" ] && L="view/$R/$M/saved/Logs/UnrealTournament.log" || echo "NOTE: the game log file is missing: read stdout.log (lines may be cut)"
 if [ "$K" = all ]; then
   cut=$(grep -a -o 'CsvExecCommand : echo P3WALK" \[Frame [0-9]*\]' "$L" | head -1 | grep -o '[0-9]*\]' | tr -d ']')
   [ -n "$cut" ] || { echo "INCOMPLETE: the client never reached the walk part"; echo "INCOMPLETE: no P3WALK marker" > "walk_$R.res"; cut=999999999; }
