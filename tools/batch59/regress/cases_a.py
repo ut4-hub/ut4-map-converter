@@ -653,6 +653,25 @@ def p3spec_walk_scrapyard():
         for s in spec[1:]: assert s["p"][2] > -1000, s          # nothing at or under the kill height
     finally: shutil.rmtree(T)
 
+def p3spec_walk_all_starts_marked():
+    """every start marked FALL by the floor check (RuinCombat: floor in a merged sublevel): the spec still warms at the first start, with a note, instead of "no PlayerStart" """
+    p3spec, P, T = _p3tree(("FR-Scrapyard",))
+    try:
+        f = P["work"] + "/FR-Scrapyard_floorcheck.tsv"; rows = open(f).read().split("\n"); h = rows[0].split("\t"); out = [rows[0]]
+        for r in rows[1:]:
+            c = r.split("\t")
+            if len(c) == len(h) and c[0] == "START": c[h.index("verdict")] = "FALL"
+            out.append("\t".join(c))
+        out = [o for o in out if o.split("\t")[0] != "START"]
+        for lab, x, y in (("PlayerStart_a", -530, -3066),):                       # the fixture's first start
+            row = {"kind": "START", "label": lab, "x": str(x), "y": str(y), "z_pawn_centre": "215", "verdict": "FALL", "drop": "0", "note": "nothing above KillZ"}
+            out.append("\t".join(row.get(k, "") for k in h))
+        open(f, "w").write("\n".join(out) + "\n")
+        spec, notes = p3spec.walk_spec("FR-Scrapyard", P)
+        assert spec and spec[0]["t"] == "warm" and spec[0]["p"] == [-530, -3066, 215], (spec and spec[0], notes)
+        assert any("marked by the floor check" in n for n in notes), notes
+    finally: shutil.rmtree(T)
+
 def p3spec_walk_nothing_to_test():
     """FR-Station: no finding, no node without floor, no plug: no spec (a spec of a warm step alone tests nothing), and the reason is the last line"""
     p3spec, P, T = _p3tree(("FR-Station",))
@@ -1491,4 +1510,4 @@ CASES = [("material_step_rebuilds_on_decision_mismatch", material_step_rebuilds_
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
          ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("sublevel_merge", sublevel_merge), ("volume_properties_chocolate", volume_properties_chocolate),
-         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("looks_and_drops_one_start", looks_and_drops_one_start), ("volume_client_lost_rows", volume_client_lost_rows), ("p3cmp_death_and_missing_pose", p3cmp_death_and_missing_pose)]
+         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_all_starts_marked", p3spec_walk_all_starts_marked), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("looks_and_drops_one_start", looks_and_drops_one_start), ("volume_client_lost_rows", volume_client_lost_rows), ("p3cmp_death_and_missing_pose", p3cmp_death_and_missing_pose)]
