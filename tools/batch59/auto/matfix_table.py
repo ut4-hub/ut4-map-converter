@@ -24,15 +24,46 @@ def known(S):
     return {r[0]: int(r[1]) for r in A.read_tsv(os.path.join(S, "matfix.tsv"), 3, False) if r[1].isdigit()}
 
 
+BSP_LIMIT = 2.0     # percent: the build's own BSP-MATERIAL-CHECK limit (rebuild_bsp_textured.py)
+
+
+def treelist():
+    """MATFIX_TREELIST: the host's content tree as one /Game/... package path per line (the laptop's own, made there); without it the BSP measure cannot be taken"""
+    p = os.environ.get("MATFIX_TREELIST", "")
+    return p if p and os.path.isfile(p) else ""
+
+
+def bsp_share(S, m):
+    """percent of the BSP surfaces of the map that name a material the host's tree (and the base pak) does not have = what BSP-MATERIAL-CHECK would find after the build;
+    None = cannot be told here (no bundle or no tree list)"""
+    import json, matfix_bsp
+    b = base(S); d = os.path.join(b, "mapsrc-out", m)
+    try:
+        f = json.load(open(os.path.join(d, "mapsrc", "bundle.json")))["file"]
+    except Exception:
+        return None
+    bundle = os.path.join(d, f); tl = treelist()
+    if not os.path.isfile(bundle) or not tl: return None
+    try:
+        named, miss = matfix_bsp.share(bundle, matfix_bsp.present_fn(tl, os.path.join(b, "work-mapport", "basepak-mac.list")))
+    except Exception:
+        return None
+    return 100.0 * miss / named if named else 0.0
+
+
 def count(S, m):
-    """number of materials of the map that would have to be written; None = cannot be told here (no source or no content tree)"""
+    """what keeps a read-only host from this map: the materials that would have to be written (matstandin.scan) plus 1 when more than BSP_LIMIT percent of its BSP surfaces name a
+    material the tree lacks (2026-12-26 CTF-Beatitude-UT99_metal-4, Gauntlet, CheckMate: 100 percent of the surfaces ended on the fallback); None = cannot be told here"""
     src = os.path.join(base(S), "mapsrc-out", m, "mapsrc"); cr = content_root(S)
     if not os.path.isdir(os.path.join(src, "materials")) or not cr or not os.path.isdir(cr): return None
     try:
         import matstandin
-        return sum(1 for x in matstandin.scan(src, cr) if x[2] != "ok")
+        n = sum(1 for x in matstandin.scan(src, cr) if x[2] != "ok")
     except Exception:
         return None
+    sh = bsp_share(S, m)
+    if sh is None: return None
+    return n + (1 if sh > BSP_LIMIT else 0)
 
 
 def ensure(S, m):

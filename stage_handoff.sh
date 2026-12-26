@@ -22,6 +22,15 @@ done
 { grep -v "^/Game/RecoveredMaps/\|^/Game/RestrictedAssets/\|^/Engine/\|^/Game/EpicInternal/" "$H/closure.txt" || true; } | { grep "^/Game/" || true; } | sed 's#^/Game/##' | while read -r r; do
   for e in uasset umap; do if [ -f "$C/$r.$e" ] && ! grep -qxF "UnrealTournament/Content/$r.$e" "${MAPPORT_BASEPAK_LIST:-/dev/null}" 2>/dev/null; then mkdir -p "$H/Content/$(dirname "$r")"; cp "$C/$r.$e" "$H/Content/$r.$e"; fi; done
 done
+# packages this build created in a worker's writable content layer (rootless_layer_harvest.sh): they exist nowhere else, whatever folder they sit in
+# (RestrictedAssets/Maps/WIP/<map>/..., a base-game sub folder): staged unconditionally, each with the sha256 the harvest took
+if [ -n "${MAPPORT_LAYER_NEW:-}" ] && [ -s "$MAPPORT_LAYER_NEW" ]; then
+  while IFS=$'\t' read -r _sha _sz _rel; do
+    [ -f "$C/$_rel" ] || { echo "MISSING layer package $_rel"; exit 3; }
+    [ "$(sha256sum "$C/$_rel" | cut -c1-64)" = "$_sha" ] || { echo "LAYER package $_rel changed since the harvest"; exit 3; }
+    mkdir -p "$H/Content/$(dirname "$_rel")"; cp "$C/$_rel" "$H/Content/$_rel"
+  done < "$MAPPORT_LAYER_NEW"
+fi
 [ -f "$H/Content/RecoveredMaps/$MAP.umap" ] || { echo "FATAL: $MAP.umap not staged"; exit 3; }
 # every RecoveredMaps package the Linux cook of this map wrote must be in the hand-off too: the Windows and Mac cooks read CollFix/MatFix from their own project folders, and a package that only this
 # host made (FR-Canyon_MMT 2026-12-26: MatFix/M_Proc_RK_Rock_PLR_Rebuilt) is then missing from their paks.  Taken from this host's Content; not there either = FATAL 5 (HANDOFF_ANY_CLOSURE=1 = looked at).
