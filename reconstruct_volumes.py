@@ -69,7 +69,10 @@ def rot_pt(pitch, yaw, roll, x, y, z):
     return v.x, v.y, v.z
 
 def world_bbox(e):
-    """World AABB of a volume brush from its baked ConvexElems. -> (center, size) or None."""
+    """Oriented box of a volume brush from its baked ConvexElems. -> (centre, size, rot) or None.
+    centre = world centre of the box; size = its LOCAL extents (after the brush scale); rot = (pitch, yaw, roll) of the brush component.
+    Before 2026-12-26 this was the world AABB of the rotated hull: a thin slab at yaw -45 (FR-Megapheus-v01's five KillZVolumes, 51600 x 3450 uu)
+    became a box over the whole arena and killed every pawn."""
     P = e.get("Properties", {}) or {}
     bc = resolve_ref(P.get("BrushComponent"))
     bcp = (bc.get("Properties", {}) if bc else {}) or {}
@@ -85,16 +88,23 @@ def world_bbox(e):
     for ce in (ag.get("ConvexElems") or []):
         for v in (ce.get("VertexData") or []):
             x, y, z = float(v.get("X", 0)) * sx, float(v.get("Y", 0)) * sy, float(v.get("Z", 0)) * sz
-            x, y, z = rot_pt(rp, ry, rr, x, y, z)
-            x, y, z = x + lx, y + ly, z + lz
             if math.isfinite(x) and math.isfinite(y) and math.isfinite(z):
                 pts.append((x, y, z))
     if len(pts) < 4:
         return None
     xs = [p[0] for p in pts]; ys = [p[1] for p in pts]; zs = [p[2] for p in pts]
-    center = unreal.Vector((min(xs)+max(xs))/2, (min(ys)+max(ys))/2, (min(zs)+max(zs))/2)
+    c = ((min(xs)+max(xs))/2, (min(ys)+max(ys))/2, (min(zs)+max(zs))/2)
+    cx, cy, cz = rot_pt(rp, ry, rr, c[0], c[1], c[2])
+    center = unreal.Vector(cx + lx, cy + ly, cz + lz)
     size = (max(1.0, max(xs)-min(xs)), max(1.0, max(ys)-min(ys)), max(1.0, max(zs)-min(zs)))
-    return center, size
+    return center, size, (rp, ry, rr)
+
+def rotated(rot):
+    return bool(rot) and any(abs(a) > 0.01 for a in rot)
+
+def set_rot(vol, rot):
+    if rotated(rot):
+        vol.set_actor_rotation(unreal.Rotator(roll=rot[2], pitch=rot[0], yaw=rot[1]), False)
 
 world = ue.load_map(PKG)
 eas = ue.actors()
@@ -122,7 +132,9 @@ def load_dmgtype(ref):
             pass
     return getattr(unreal, cn, None)
 
-def spawn_box_volume(cls, center, size, label):
+_expect = {}
+
+def spawn_box_volume(cls, center, size, label, rot=None):
     """Spawn a volume and size its default cube brush to the target AABB via
     actor scale (BrushBuilder has no python build(); the default cube is a
     fixed build-dependent size, so measure-then-scale)."""
@@ -130,12 +142,14 @@ def spawn_box_volume(cls, center, size, label):
     if vol is None:
         return None
     vol.set_actor_label(label)
+    _expect[label] = (center, size, rot)
     vol.set_actor_scale3d(unreal.Vector(1, 1, 1))
     e0 = vol.get_actor_bounds(False)[1]
     sx = size[0] / (2.0 * e0.x) if e0.x > 1.0 else 1.0
     sy = size[1] / (2.0 * e0.y) if e0.y > 1.0 else 1.0
     sz = size[2] / (2.0 * e0.z) if e0.z > 1.0 else 1.0
     vol.set_actor_scale3d(unreal.Vector(sx, sy, sz))
+    set_rot(vol, rot)
     vol.set_actor_location(center, False, False)
     return vol
 
@@ -227,7 +241,25 @@ for e in exports:
     if bb is None:
         m("SKIP %s %s: no recoverable brush hull" % (t, e.get("Name")))
         continue
-    vols[t].append((e, bb[0], bb[1]))
+    vols[t].append((e, bb[0], bb[1], bb[2]))
+    if rotated(bb[2]):
+        m("ROTATED %s %s: yaw %.1f pitch %.1f roll %.1f, oriented box %.0f x %.0f x %.0f uu (the old world AABB would be larger by the rotation)" % (t, e.get("Name"), bb[2][1], bb[2][0], bb[2][2], bb[1][0], bb[1][1], bb[1][2]))
+
+# --- VOLUME-CLASSES: what this leg rebuilds and what it leaves to the T3D import (rebuild_volumes.py gives those their bodies), counted, never silent ---
+_other = {}
+for e in exports:
+    t = e.get("Type") or ""
+    if t.endswith("Volume") and t not in vols and t not in ("LightmassImportanceVolume", "NavMeshBoundsVolume", "PostProcessVolume", "LightmassCharacterIndirectDetailVolume", "AudioVolume"):
+        _other[t] = _other.get(t, 0) + 1
+_parented = []
+for t in vols:
+    for (e, c, sz, rot) in vols[t]:
+        bc = resolve_ref((e.get("Properties") or {}).get("BrushComponent"))
+        ap = ((bc.get("Properties", {}) if bc else {}) or {}).get("AttachParent")
+        if ap: _parented.append(str(e.get("Name")))
+m("VOLUME-CLASSES INFO rebuilt here: %s; not rebuilt here (T3D import keeps the source transform, rotation included; bodies by rebuild_volumes.py): %s; with an AttachParent (relative transform used as world, a rotated parent is NOT handled): %d%s" % (
+    ", ".join("%s=%d" % (t, len(v)) for t, v in sorted(vols.items())), ", ".join("%s=%d" % kv for kv in sorted(_other.items())) or "none",
+    len(_parented), (" (" + ", ".join(_parented[:6]) + ")") if _parented else ""))
 
 def covered_by_pain(wc, we):
     """A water volume is redundant if a pain volume's centre sits inside it --
@@ -236,7 +268,7 @@ def covered_by_pain(wc, we):
     plain UTWaterVolume would only compete for the pawn's current physics volume
     and (winning on priority) suppress the pain -> pawn takes damage but never
     sinks.  So drop the water and let the pain volume own the region."""
-    for (pe, pc, pex) in vols["UTPainVolume"]:
+    for (pe, pc, pex, _r) in vols["UTPainVolume"]:
         if (abs(pc.x - wc.x) <= we[0] and abs(pc.y - wc.y) <= we[1]
                 and abs(pc.z - wc.z) <= we[2]):
             return pe
@@ -253,7 +285,7 @@ made = {"UTBoxWaterVolume": 0, "KillZVolume": 0, "skipped_water": 0, "brush_fall
 BOXVOL = getattr(unreal, "UTBoxWaterVolume", None)
 m("UTBoxWaterVolume available=%s" % (BOXVOL is not None))
 
-def spawn_box_water(center, size, dmg, label, contact):
+def spawn_box_water(center, size, dmg, label, contact, rot=None):
     vol = eas.spawn_actor_from_class(BOXVOL, center)
     if vol is None:
         return None
@@ -285,6 +317,7 @@ def spawn_box_water(center, size, dmg, label, contact):
         vol.set_editor_property("physics_on_contact", bool(contact))
     except Exception as ex:
         m("  WARN could not set physics_on_contact (%r)" % ex)
+    set_rot(vol, rot)
     vol.set_actor_location(center, False, False)
     return vol
 
@@ -298,31 +331,31 @@ def spawn_box_water(center, size, dmg, label, contact):
 # Build a merged region list: each pain volume (with its damage), plus each water
 # volume NOT covered by a pain volume (damage 0 = pure water).
 regions = []
-for (e, center, size) in vols["UTPainVolume"]:
+for (e, center, size, rot) in vols["UTPainVolume"]:
     dmg = float((e.get("Properties", {}) or {}).get("DamagePerSec") or 25.0)
-    regions.append((e, center, size, dmg))
-for (e, center, size) in vols["UTWaterVolume"]:
+    regions.append((e, center, size, dmg, rot))
+for (e, center, size, rot) in vols["UTWaterVolume"]:
     if covered_by_pain(center, size) is not None:
         made["skipped_water"] += 1
         m("skip redundant UTWaterVolume '%s' (a pain box already covers it)" % e.get("Name"))
         continue
-    regions.append((e, center, size, 0.0))
+    regions.append((e, center, size, 0.0, rot))
 
-for (e, center, size, dmg) in regions:
-    center, size, surf = extend_to_surface(center, size)
+for (e, center, size, dmg, rot) in regions:
+    center, size, surf = extend_to_surface(center, size) if not rotated(rot) else (center, size, None)    # a rotated pool keeps its oriented box
     if surf is not None:
         m("  '%s' surfaceZ=%.0f -> box top extended to %.0f (pawn enters -> sink+swim+splash%s)"
           % (e.get("Name"), surf, center.z + size[2] / 2.0, "+pain" if dmg > 0 else ""))
     if BOXVOL is not None:
         vol = spawn_box_water(center, size, dmg, "Recon_Vol_" + str(e.get("Name")),
-                              contact=(surf is not None))
+                              contact=(surf is not None), rot=rot)
         if vol is not None:
             made["UTBoxWaterVolume"] += 1
             m("built UTBoxWaterVolume '%s' center=(%.0f,%.0f,%.0f) half-extent=(%.0f,%.0f,%.0f) dmg=%.0f"
               % (e.get("Name"), center.x, center.y, center.z, size[0] / 2, size[1] / 2, size[2] / 2, dmg))
             continue
     # fallback (editor without the native class): the old brush UTPainVolume
-    vol = spawn_box_volume(unreal.UTPainVolume, center, size, "Recon_Vol_" + str(e.get("Name")))
+    vol = spawn_box_volume(unreal.UTPainVolume, center, size, "Recon_Vol_" + str(e.get("Name")), rot)
     if vol is not None:
         try: vol.set_editor_property("damage_per_sec", dmg)
         except Exception: pass
@@ -330,11 +363,24 @@ for (e, center, size, dmg) in regions:
         m("built brush-fallback UTPainVolume '%s' (UTBoxWaterVolume unavailable)" % e.get("Name"))
 
 # --- KillZVolume ---
-for (e, center, size) in vols["KillZVolume"]:
-    vol = spawn_box_volume(unreal.KillZVolume, center, size, "Recon_Vol_" + str(e.get("Name")))
+for (e, center, size, rot) in vols["KillZVolume"]:
+    vol = spawn_box_volume(unreal.KillZVolume, center, size, "Recon_Vol_" + str(e.get("Name")), rot)
     if vol is not None:
         made["KillZVolume"] += 1
         m("built KillZVolume '%s' center=(%.0f,%.0f,%.0f)" % (e.get("Name"), center.x, center.y, center.z))
+
+# --- VOLUME-BOX-CHECK: each built box against the source brush (centre, oriented extent, rotation); volume_box_check.py ---
+try:
+    import volume_box_check as _vbc
+    _bad = []; _n = 0
+    for _lab, (_c, _sz, _rot) in _expect.items():
+        _a = next((a for a in eas.get_all_level_actors() if a.get_actor_label() == _lab), None)
+        if _a is None: continue
+        _o, _x = _a.get_actor_bounds(False); _r = _a.get_actor_rotation(); _n += 1
+        _bad += _vbc.problems(_lab, (_c.x, _c.y, _c.z), _sz, _rot, (_o.x, _o.y, _o.z), (_x.x, _x.y, _x.z), (_r.pitch, _r.yaw, _r.roll))
+    m("VOLUME-BOX-CHECK %s volumes=%d%s" % ("FAIL" if _bad else "OK", _n, (": " + "; ".join(_bad[:8])) if _bad else ""))
+except Exception as _ex:
+    m("VOLUME-BOX-CHECK INFO not run: %r" % (_ex,))
 
 ok = ue.save_map(world, PKG)
 m("reconstructed volumes: %s  map saved=%s" % (made, ok))
