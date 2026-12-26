@@ -255,8 +255,10 @@ try:
                 was = (st.auto_exposure_bias, st.auto_exposure_min_brightness, st.auto_exposure_max_brightness, st.override_auto_exposure_bias)
                 for k in ("override_auto_exposure_min_brightness", "override_auto_exposure_max_brightness", "override_auto_exposure_bias", "override_auto_exposure_method"):
                     st.set_editor_property(k, False)
+                # the stored values go neutral too (the project default: fixed exposure, bias 1.0), so that a later step that sets an override flag cannot bring the -1.5 back
+                st.set_editor_property("auto_exposure_bias", 1.0); st.set_editor_property("auto_exposure_min_brightness", 1.0); st.set_editor_property("auto_exposure_max_brightness", 1.0)
                 a.set_editor_property("settings", st)
-                m("exposure: source map has no PostProcessVolume -> cleared the converter's exposure pin on PPV_Restored (was bias,min,max,override=%s)" % (was,))
+                m("exposure: source map has no PostProcessVolume -> cleared the converter's exposure pin on PPV_Restored and set its stored values neutral (1.0/1.0/1.0; was bias,min,max,override=%s)" % (was,))
 except Exception as ex:
     m("exposure pin check skipped %r" % ex)
 

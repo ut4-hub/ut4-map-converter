@@ -7,8 +7,12 @@ CLASSES = ("PointLightComponent", "SpotLightComponent")      # compared; a direc
 TOL = 0.01
 
 def norm(s):
-    """actor / component names compared without underscores and case (the level writes PointLight4 for the dump's PointLight_4)"""
-    return str(s or "").replace("_", "").lower()
+    """actor / component names compared without case"""
+    return str(s or "").lower()
+
+def nu(s):
+    """... and without underscores (the level writes PointLight4 for the dump's PointLight_4; the author's map has both PointLight7 and PointLight_7, so exact comes first)"""
+    return norm(s).replace("_", "")
 
 def source_sums(exports, keys=None):
     """{class: (count, sum of Intensity)} of the dump's light components THAT CARRY an Intensity.  A light without one (a Blueprint's own lamp, a plain
@@ -31,14 +35,36 @@ def source_sums(exports, keys=None):
         out[t] = (n + 1, s + v)
     return out
 
+def _strip(lab):
+    """the converter's prefixes on a restored Blueprint actor's label"""
+    for pre in ("BPVAL_RESTORED_", "BPVAL_", "RESTORED_"):
+        if str(lab).startswith(pre): return str(lab)[len(pre):]
+    return str(lab)
+
 def level_sums(rows, keys):
-    """{class: (count, sum)} of the level's lights that the source gave a value: rows = (actor label, actor name, component name, class, intensity);
-    a convert-added light (fill light, sky) is not in `keys` and is not compared."""
-    out = {}
+    """{class: (count, sum)} of the level's lights that the source gave a value: rows = (actor label, actor name, component name, class, intensity).
+    Each source key (actor, component) is claimed by ONE level light: first an exact name (label or actor name, component name), then the restored
+    Blueprint forms (label RESTORED_<actor>, or BPVAL_RESTORED_<actor>_<component> for a lamp spawned for the author's value), then a restored actor
+    whose source has exactly one valued lamp (the component names differ).  A convert-added light (fill light, sky) claims nothing and is not compared."""
+    out, claimed = {}, set()
+    per_outer = {}
+    for o, c in keys: per_outer.setdefault(o, []).append((o, c))
+    joined = {norm(o + "_" + c): (o, c) for o, c in keys}
+    def take(k, cls, v):
+        if k in claimed: return False
+        claimed.add(k); n, s = out.get(cls, (0, 0.0)); out[cls] = (n + 1, s + float(v)); return True
+    rest = []
     for lab, nm, comp, cls, v in rows:
-        if (norm(lab), norm(comp)) not in keys and (norm(nm), norm(comp)) not in keys:
-            continue
-        n, s = out.get(cls, (0, 0.0)); out[cls] = (n + 1, s + float(v))
+        k = next((x for x in ((norm(lab), norm(comp)), (norm(nm), norm(comp)), (norm(_strip(lab)), norm(comp))) if x in keys), None)
+        if k is None and str(lab).startswith("BPVAL_"): k = joined.get(norm(_strip(lab)))
+        if k is None or not take(k, cls, v): rest.append((lab, nm, comp, cls, v))
+    rest2 = []
+    for lab, nm, comp, cls, v in rest:                    # the same names without underscores, among the keys no exact name claimed
+        k = next((kk for kk in keys if kk not in claimed and (nu(kk[0]), nu(kk[1])) in ((nu(lab), nu(comp)), (nu(nm), nu(comp)), (nu(_strip(lab)), nu(comp)))), None)
+        if k is None or not take(k, cls, v): rest2.append((lab, nm, comp, cls, v))
+    for lab, nm, comp, cls, v in rest2:                   # a restored actor whose one valued lamp has another component name
+        for o in (norm(_strip(lab)), norm(nm)):
+            if len(per_outer.get(o, ())) == 1 and take(per_outer[o][0], cls, v): break
     return out
 
 def verdict(src, lvl, tol=TOL):
