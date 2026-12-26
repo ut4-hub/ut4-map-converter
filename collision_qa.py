@@ -469,7 +469,7 @@ def run_probes():
     # passed VACUOUSLY.  The reachspecs outered to each node DO carry world
     # positions (JumpStart/JumpEnd), so those are the stood-here points.
     node_fail = []
-    node_hazard = []; node_nosrc = []; node_lip = []
+    node_hazard = []; node_nosrc = []; node_lip = []; node_volfloor = []
     nodes = 0
     reach_fail = []
     reach_edges = reach_direct = reach_astar = reach_skip = 0
@@ -526,6 +526,24 @@ def run_probes():
                     _bnd[_a.get_actor_label()] = ((_o.x - _e.x, _o.y - _e.y, _o.z - _e.z), (_o.x + _e.x, _o.y + _e.y, _o.z + _e.z))
                 except Exception:
                     pass
+            # a BlockingVolume top is the floor (volume_floor.py): the editor's traces cannot see brush volumes
+            try:
+                import volume_floor
+                _vols = []
+                for _a in actors:
+                    try:
+                        if "BlockingVolume" not in _a.get_class().get_name(): continue
+                        _r = _a.get_actor_rotation()
+                        if not volume_floor.box_ok((_r.pitch, _r.yaw, _r.roll)) or _a.get_actor_label() not in _bnd: continue
+                        _vols.append((_a.get_actor_label(),) + _bnd[_a.get_actor_label()])
+                    except Exception:
+                        pass
+                for _n in list(node_fail):
+                    _vf = volume_floor.judge(_n[1], _n[2], _n[3], _vols)
+                    if _vf:
+                        node_volfloor.append((_n, _vf)); node_fail.remove(_n)
+            except Exception as _e:
+                m("NODE-VOLFLOOR skipped: %s" % _e)
             _cls = source_floor.classify_nodes(node_fail, dump, _bnd)
             node_hazard = [n for n in node_fail if _cls.get(n[0]) == "hazard"]
             node_nosrc = [n for n in node_fail if _cls.get(n[0]) == "nosource"]
@@ -560,7 +578,9 @@ def run_probes():
         _bad = sorted(set(lift_problem(c) for c in list(LIFT_ACT) if lift_problem(c)))
         for _w in _bad[:20]: m("LIFT-BAD %s" % _w)
         m("LIFT-CHECK %s %d of %d lift columns of our level cannot carry a pawn%s" % ("FAIL" if _bad else "OK", len(_bad), len(LIFT_COLS), (": " + "; ".join(_bad[:3])) if _bad else ""))
-        m("ORIGINAL-WALKABLE oracle: nodes=%d no-floor=%d in-author-hazard=%d no-floor-in-source=%d lip=%d" % (nodes, len(node_fail), len(node_hazard), len(node_nosrc), len(node_lip)))
+        m("ORIGINAL-WALKABLE oracle: nodes=%d no-floor=%d in-author-hazard=%d no-floor-in-source=%d lip=%d volfloor=%d" % (nodes, len(node_fail), len(node_hazard), len(node_nosrc), len(node_lip), len(node_volfloor)))
+        for (nm, x, y, z), (vl, vt) in node_volfloor[:60]:
+            m("NODE-VOLFLOOR %s (%.0f,%.0f,%.0f) - floor is the top of BlockingVolume %s (z %.0f); editor traces do not hit volumes" % (nm, x, y, z, vl, vt))
         for (nm, x, y, z), inf in node_lip[:60]:
             m("NODE-LIP %s (%.0f,%.0f,%.0f) floor=(%.0f,%.0f,%.0f) d=%.0f dz=%.0f - lip of a platform: pawn floor nearby, none in the source under the point" % (nm, x, y, z, inf["floor"][0], inf["floor"][1], inf["floor"][2], inf["d"], inf["dz"]))
         for nm, x, y, z in node_hazard[:40]:
@@ -785,8 +805,8 @@ def run_probes():
         pass_through = _hard
     fails = (len(client_bad) + len(stair_fail) + len(pass_through) + len(node_fail)
              + len(hover_hard) + len(reach_fail))
-    m("QA-COLLISION: %s client_passthrough_meshes=%d stairs_fail=%d grid_passthrough=%d grid_hover=%d nodes_nofloor=%d/%d nodes_hazard=%d nodes_nosource=%d reach_fail=%d/%d nodes_lip=%d (allowed %d)"
-      % ("PASS" if fails <= MAXFAIL else "FAIL", len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(node_hazard), len(node_nosrc), len(reach_fail), reach_edges, len(node_lip), MAXFAIL))
+    m("QA-COLLISION: %s client_passthrough_meshes=%d stairs_fail=%d grid_passthrough=%d grid_hover=%d nodes_nofloor=%d/%d nodes_hazard=%d nodes_nosource=%d reach_fail=%d/%d nodes_lip=%d nodes_volfloor=%d (allowed %d)"
+      % ("PASS" if fails <= MAXFAIL else "FAIL", len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(node_hazard), len(node_nosrc), len(reach_fail), reach_edges, len(node_lip), len(node_volfloor), MAXFAIL))
     m("done")
 
 

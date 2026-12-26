@@ -13,6 +13,7 @@ they reach claims/<Map>/buildwarn and the map is held.
       Reviewed case: claims/<Map>/acceptfloornodes (first line = reason; applied by batch59_check.sh).
   FLOORNODE-CHECK OK 0 of N author path nodes without pawn floor
   LIFT-CHECK FAIL n of m lift columns of our level cannot carry a pawn: <lift>: <why> ...   (collision_qa.py lift_problem; holds the map)
+  FLOORNODE-VOLUME-CHECK OK k of N author path nodes stand on the top of a BlockingVolume (volume_floor.py; information)
   FLOORNODE-LIP-CHECK OK k of N author path nodes sit on the lip of a platform: <name>(x,y,z)->floor(x,y,z) ...   (information; lip_node.py)
   HOLEPATCH-CHECK FAIL k invisible HolePatch colliders in the map stand in for missing ground: (x,y) ...
       patch_nofloor.py's old behaviour (MAPPORT_HOLEPATCH=1), or a map built before the leg became report-only.
@@ -113,6 +114,12 @@ def findings(W, M):
             if m4: lips.append("%s(%s,%s,%s)->floor(%s,%s,%s)" % ((m4.group(1).replace("UTPathNode_", "n"),) + m4.groups()[1:]))
         if lips:
             out.append("FLOORNODE-LIP-CHECK OK %d of %d author path nodes sit on the lip of a platform (pawn floor within 200 uu and 80 in height, none in the source under the point): %s" % (len(lips), N, " ".join(lips[:12])))
+        vfs = []
+        for line in open(cqa, errors="ignore"):      # nodes whose floor is a BlockingVolume top (volume_floor.py): information, the editor cannot see volumes
+            m5 = re.match(r"NODE-VOLFLOOR (\S+) \((-?\d+),\s*(-?\d+),\s*(-?\d+)\) - floor is the top of BlockingVolume (\S+) \(z (-?\d+)\)", line)
+            if m5: vfs.append("%s(%s,%s,%s)->%s@%s" % (m5.group(1).replace("UTPathNode_", "n"), m5.group(2), m5.group(3), m5.group(4), m5.group(5), m5.group(6)))
+        if vfs:
+            out.append("FLOORNODE-VOLUME-CHECK OK %d of %d author path nodes stand on the top of a BlockingVolume (invisible floor; the editor's traces do not hit volumes): %s" % (len(vfs), N, " ".join(vfs[:12])))
         if nsrc:      # the source has no floor there either: a human looks (FR-MiddlePoint 40 of 40); accept with claims/<Map>/acceptfloornodes
             out.append("FLOORNODE-NOSOURCE-CHECK FAIL %d of %d author path nodes have no floor in the source either (no BSP plane, landscape or mesh bounds under them) - needs a look: %s" % (nsrc, N, " ".join(srcnames[:3])))
     elif os.path.exists(cqa):
