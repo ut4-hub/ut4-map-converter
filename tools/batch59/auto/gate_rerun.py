@@ -13,7 +13,7 @@
   5. Installed into the work dir ($GR_W/<Map>-blitz_gates.json) ONLY when the file's pak_sha256 is this pak's AND its level_sha256 is this pak's level, and no gate is FAIL.  A FAIL file is
      reported with every finding in full and stays in the driver's directory.
 Output lines: RESULT <Map> pak <12> level <12>: <verdict> <summary>; one FINDING line per failed/not-judged gate (full text); INSTALLED / NOT INSTALLED.  Exit 0 done, 1 refused, 4 same result, 79 later.
-Env: GR_REC, GR_W (work-mapport), GR_HANDOFF, GR_DRIVER, GR_RESULT, GR_COMPLETE_CMD, GR_ROWS."""
+Env: GR_REC, GR_W (work-mapport), GR_HANDOFF, GR_DRIVER (default: gates_driver.sh beside this file), GR_RESULT (default: GD_S/gc/W3-{M}/{M}-blitz_gates.json), GR_COMPLETE_CMD, GR_ROWS."""
 import argparse, datetime, hashlib, json, os, shutil, subprocess, sys, time
 
 REC = os.environ.get("GR_REC", "/mnt/nvme/ut4/mapport/recovered"); W = os.environ.get("GR_W", "/mnt/nvme/ut4/mapport/work-mapport")
@@ -66,8 +66,9 @@ def result_word(d):
 
 
 def run_driver(m):
-    subprocess.run(os.environ["GR_DRIVER"] + " " + m, shell=True, stdin=subprocess.DEVNULL, capture_output=True, text=True)
-    p = os.environ["GR_RESULT"].replace("{M}", m)
+    drv = os.environ.get("GR_DRIVER") or "bash " + os.path.join(os.path.dirname(os.path.abspath(__file__)), "gates_driver.sh")
+    subprocess.run(drv + " " + m, shell=True, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    p = (os.environ.get("GR_RESULT") or os.path.join(os.environ.get("GD_S", "/mnt/nvme/ut4/mapport/bpprops-scratch2"), "gc", "W3-{M}", "{M}-blitz_gates.json")).replace("{M}", m)
     return json.load(open(p)), p
 
 

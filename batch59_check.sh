@@ -151,6 +151,8 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
   # one check per request: this loop's own last row of the map is newer than the queue entry (a request, a new pak, a rebuild touches the entry later): the entry is a duplicate (a look repeated 3 min after its PASS, 2026-12-26)
   _lr=$(awk -F'\t' -v m="$M" '$1==m && $2!="botmatch" {t=$9} END{print t}' "$RES" 2>/dev/null); _ls=$(date -u -d "${_lr:-1970-01-01T00:00:00Z}" +%s 2>/dev/null || echo 0); _qs=$(bh "stat -c %Y $Q/$M 2>/dev/null" | head -1)
   if [ "${CHECK_DEDUP:-1}" = 1 ] && [ "$Q" = "$Q0" ] && [ "${_ls:-0}" -gt 0 ] && [ "${_qs:-9999999999}" -le "$_ls" ]; then echo "[check] $M: the queue entry is older than this loop's last result ($_lr): dropped as a duplicate"; bh "$(qdrop); $(qrel)"; cd "$OUT"; continue; fi
+  # the two loop steps for this pak with no agent alive (collision row + gate rerun, auto/loop_steps.sh): detached, time-limited, one at a time, a failure never reaches this loop; LOOP_STEPS=0 switches it off
+  [ "${LOOP_STEPS:-1}" = 1 ] && [ -f "$HERE/auto/loop_steps.sh" ] && { ( cd "$OUT" && nohup setsid bash "$HERE/auto/loop_steps.sh" "$M" "$BH" "$BD" "${BH_LOCAL:-0}" >> "$OUT/loop_steps.log" 2>&1 < /dev/null & ) 2>/dev/null; true; }
   mkdir -p "$OUT/$M"; cd "$OUT/$M"
   IFS=$'\t' read -r PAKF RORIGIN RMAPSRC <<<"$(bh "$(recinfo)" | head -1)"
   PAKF=${PAKF:-$M-Recovered-LinuxNoEditor.pak}; RORIGIN=${RORIGIN:-mapsrc}; RMAPSRC=${RMAPSRC:-$BD/mapsrc-out/$M}

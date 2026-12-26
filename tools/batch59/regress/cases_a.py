@@ -4326,6 +4326,10 @@ def cc_admit_row_only_for_a_complete_pak_and_holds_stay():
         p, W, log, sha = go("pull", "pak-pull", "PULL from the other host\n")
         assert p.returncode == 0 and "FR-X\t%s" % sha in open(W + "/batch59/collision_ok.tsv").read(), "the result row is written"
         assert open(W + "/batch59/claims/FR-X/hold").read() == "PULL from the other host\n" and not os.path.exists(log), "a PULL hold is not touched, no p3-add"
+        p, W, log, sha = go("parked", "pak-parked", "PARKED: repair queued, do not touch\n")
+        assert p.returncode == 0 and open(W + "/batch59/claims/FR-X/hold").read() == "PARKED: repair queued, do not touch\n" and not os.path.exists(log), "a PARKED hold is not touched either, no p3-add"
+        p, W, log, sha = go("waitother", "pak-waitother", "WAIT for the volume repair\n")
+        assert open(W + "/batch59/claims/FR-X/hold").read() == "WAIT for the volume repair\n" and not os.path.exists(log), "only the plain WAIT build cache hold may move, another WAIT hold stays"
         p, W, log, sha = go("wrong", "pak-wrong", None, arg="deadbeefdead")
         assert p.returncode == 1 and "REFUSED" in p.stdout and "FR-X\t" not in open(W + "/batch59/collision_ok.tsv").read()
         code = "\n".join(l for l in read("tools/batch59/auto/cc_admit.sh").splitlines() if not l.lstrip().startswith("#"))
@@ -4387,3 +4391,51 @@ def gate_rerun_waits_for_the_handoff_and_never_softens():
     finally: shutil.rmtree(T)
 
 CASES.append(("gate_rerun_waits_for_the_handoff_and_never_softens", gate_rerun_waits_for_the_handoff_and_never_softens))
+
+
+def loop_steps_run_detached_once_per_pak_and_never_stop_the_loop():
+    """auto/loop_steps.sh, called by batch59_check.sh for every claimed pak: collision row + gate result for the CURRENT pak; a pak that was handled is not handled again; the hand-off not visible = 'later' (not noted);
+    a CTF map gets the row only (hold and queue untouched); an unreachable host or a failing step = one TROUBLE line and exit 0; the loop calls it detached and can switch it off."""
+    S = os.path.join(ROOT, "tools", "batch59", "auto", "loop_steps.sh")
+    T = tempfile.mkdtemp()
+    try:
+        BD = T + "/bd"; W = BD + "/work-mapport"; os.makedirs(W + "/auto"); os.makedirs(W + "/batch59/claims/FR-X"); os.makedirs(W + "/batch59/claims/CTF-X"); os.makedirs(T + "/ho/FR-X"); os.makedirs(T + "/ho/CTF-X")
+        shutil.copy(os.path.join(ROOT, "tools", "batch59", "auto", "gate_rerun.py"), W + "/auto/gate_rerun.py")
+        open(W + "/batch59/collision_ok.tsv", "w").write("#h\n")
+        shas = {}
+        for m, pk in (("FR-X", "pak-fr"), ("CTF-X", "pak-ctf")):
+            os.makedirs("%s/recovered/%s/paks" % (BD, m)); p = "%s/recovered/%s/paks/%s-Recovered-LinuxNoEditor.pak" % (BD, m, m)
+            open(p, "w").write(pk); open(p + ".level_sha256", "w").write(("L" if m == "FR-X" else "K") * 64 + "\n"); shas[m] = hashlib.sha256(pk.encode()).hexdigest()
+            open("%s/batch59/claims/%s/hold" % (W, m), "w").write("WAIT build cache\n")
+        def gates(m):
+            g = {"G%d" % i: {"status": "PASS", "detail": "ok", "hard": True, "evidence": {}} for i in range(1, 10)}
+            json.dump({"level_sha256": ("L" if m == "FR-X" else "K") * 64, "pak_sha256": shas[m], "verdict": "PASS", "gate_summary": "G1:PASS", "gates": g}, open("%s/res-%s.json" % (T, m), "w"))
+        chk = T + "/chk.sh"; open(chk, "w").write('s=$(sha256sum "$4" | cut -c1-12)\necho "$s PLAYER-COLLISION complete, 3 meshes"\necho "NAV: all ok"\n')
+        bq = T + "/bq.sh"; open(bq, "w").write('echo "$@" >> %s/bq.log\n' % T)
+        def go(m, handoff=True, loc="1", bh="nowhere.invalid", checkcmd=None):
+            gates(m); open("%s/ho/%s/LEVEL_SHA256" % (T, m), "w").write((("L" if m == "FR-X" else "K") * 64 if handoff else "O" * 64) + "\n")
+            env = dict(LOOP_STEPS_LOCK=T + "/lock", CCA_CHECK_CMD=checkcmd or ("bash " + chk), CCA_BQ="bash " + bq, CCA_TMP=T + "/tmp", GR_REC=BD + "/recovered", GR_W=W, GR_HANDOFF=T + "/ho",
+                       GR_DRIVER="true", GR_RESULT=T + "/res-%s.json" % m, GR_ROWS=W + "/batch59/gate_rerun.tsv", LOOP_GATE_WAIT="0", LOOP_CC_S="60", LOOP_GATE_S="120")
+            return _run(["bash", S, m, bh, BD, loc], env)
+        p = go("FR-X")
+        assert p.returncode == 0 and "collision step rc=0" in p.stdout and "INSTALLED" in p.stdout, (p.stdout, p.stderr)
+        assert "FR-X\t%s" % shas["FR-X"] in open(W + "/batch59/collision_ok.tsv").read() and os.path.exists(W + "/FR-X-blitz_gates.json"), "row and gate file"
+        assert not os.path.exists(W + "/batch59/claims/FR-X/hold") and "p3-add look,drop,walk FR-X" in open(T + "/bq.log").read(), "WAIT hold gone, phase 3 queued"
+        assert open(W + "/batch59/loop_steps.tsv").read().startswith("FR-X\t%s\t%s\t" % (shas["FR-X"][:12], "L" * 12)), "the pak is noted"
+        p = go("FR-X"); assert "already handled" in p.stdout and open(T + "/bq.log").read().count("FR-X") == 1, "not handled again"
+        p = go("CTF-X")
+        assert "row only" in p.stdout and "CTF-X\t%s" % shas["CTF-X"] in open(W + "/batch59/collision_ok.tsv").read(), p.stdout
+        assert open(W + "/batch59/claims/CTF-X/hold").read() == "WAIT build cache\n" and "CTF-X" not in open(T + "/bq.log").read(), "a CTF map: no hold touched, nothing queued"
+        os.remove(W + "/batch59/loop_steps.tsv"); os.remove(W + "/batch59/gate_rerun.tsv"); os.remove(W + "/FR-X-blitz_gates.json")
+        p = go("FR-X", handoff=False)
+        assert p.returncode == 0 and "later" in p.stdout and not os.path.exists(W + "/batch59/loop_steps.tsv") and not os.path.exists(W + "/FR-X-blitz_gates.json"), "no hand-off: later, nothing noted, no result"
+        p = go("FR-X", checkcmd="false")
+        assert p.returncode == 0 and "handled" not in p.stdout.split("collision step")[0], p.stdout
+        p = go("FR-X", loc="0", bh="nobody@host-that-does-not-exist.invalid")
+        assert p.returncode == 0 and "TROUBLE" in p.stdout, "an unreachable host: one TROUBLE line, exit 0: %s" % p.stdout
+        chkl = read("batch59_check.sh"); assert 'loop_steps.sh" "$M" "$BH" "$BD"' in chkl and "nohup setsid" in chkl and "LOOP_STEPS:-1" in chkl, "the check loop calls it detached"
+        code = "\n".join(l for l in read("tools/batch59/auto/loop_steps.sh").splitlines() if not l.lstrip().startswith("#"))
+        assert not re.search(r"pkill|killall|kill ", code)
+    finally: shutil.rmtree(T)
+
+CASES.append(("loop_steps_run_detached_once_per_pak_and_never_stop_the_loop", loop_steps_run_detached_once_per_pak_and_never_stop_the_loop))
