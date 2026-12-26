@@ -22,6 +22,9 @@ def stale(mat_dir, content_dir, decide=None):
         a = d.get("action")
         if a not in ("TWIN", "REBASE"): continue
         t = (j.get("target") or "").replace("/Game/", "", 1); p = os.path.join(content_dir, t + ".uasset")
+        try:
+            import case_fold; p = case_fold.asset_file(content_dir, "/Game/" + t)
+        except ImportError: pass
         if not os.path.exists(p) and t.startswith("maps/"): p = os.path.join(content_dir, "Maps/" + t[5:] + ".uasset")
         if not os.path.exists(p): continue
         n += 1; data = open(p, "rb").read()
