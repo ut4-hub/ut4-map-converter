@@ -62,6 +62,10 @@ hb() { local m="${1:--}" c=0; container_up && c=1; bq heartbeat "$LANE" "$HOSTN"
 batch() { if [ "$KIND" = local ] || [ "$BQ" = local ]; then bash -c "$1"; else ssh -o BatchMode=yes -o ConnectTimeout=20 "$BH" "$1"; fi; }
 sleep_hb() { local t=0; while [ $t -lt "$1" ]; do hb -; sleep 30; t=$((t+30)); [ -f "$STOPF" ] && return; done; }
 
+# a lent host takes no job before its tools passed one dry check (framepick 2026-12-26: two maps failed at once on a wrapper fault)
+if [ "$KIND" = push ] && [ -z "${LANE_JOB_CMD:-}" ]; then
+  until chk=$("$(extra PUSH_JOB)" --check "$WID" 2>&1); do say "WAIT the dry check of worker $WID fails: $(echo "$chk" | tail -1)"; [ -f "$STOPF" ] && break; sleep_hb "$SLEEP"; done; say "dry check: $(echo "$chk" | tail -1)"
+fi
 while :; do
   if [ -f "$STOPF" ]; then say "stop file: ending"; bq lane-end "$LANE" "stopped by the stop file" >/dev/null 2>&1; break; fi
   if [ -x "$BASE/mapport_mounts.sh" ] && ! ( cd "$BASE"; . ./mapport_host.env 2>/dev/null; ./mapport_mounts.sh ) >> "$LOG" 2>&1; then say "WAIT mounts not ready"; sleep_hb "$SLEEP"; continue; fi
