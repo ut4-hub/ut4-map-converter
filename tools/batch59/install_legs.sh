@@ -70,7 +70,9 @@ if [ "$MODE" = install ] && [ -z "${REGRESS_INNER:-}" ]; then
   STAMPS="${REGRESS_STAMPS:-$HOME/.cache/ut4-regress}"; mkdir -p "$STAMPS"
   if [ ! -f "$STAMPS/$C.A" ]; then
     RT=$(mktemp -d); git archive "$C" | tar -x -C "$RT"
-    if [ -f "$RT/tools/batch59/regress/run_regress.py" ] && (cd "$RT" && env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-C}" REGRESS_INNER=1 python3 tools/batch59/regress/run_regress.py > "$RT/regress.out" 2>&1); then
+    # a commit with folders (runtime.sh) is tested in its flat run folder, an older one as it lies; clean RT/flat is a new folder beside the archive
+    RUNDIR="$RT"; if [ -f "$RT/runtime.sh" ]; then RUNDIR=$(mktemp -d)/flat; bash "$RT/runtime.sh" "$RUNDIR" "$RT" > "$RT/runtime.out" 2>&1 || { echo "REFUSED: the flat run folder of ${C:0:10} cannot be built: $(tail -2 "$RT/runtime.out")"; rm -rf "$RT"; exit 8; }; fi
+    if [ -f "$RUNDIR/tools/batch59/regress/run_regress.py" ] && (cd "$RUNDIR" && env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-C}" REGRESS_INNER=1 python3 tools/batch59/regress/run_regress.py > "$RT/regress.out" 2>&1); then
       date -u +%FT%TZ > "$STAMPS/$C.A"; echo "regression level A passed for ${C:0:10} ($(tail -1 "$RT/regress.out"))"
     elif [ -n "${REGRESS_OVERRIDE:-}" ]; then
       printf '%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "${C:0:10}" "$WHO" "$REGRESS_OVERRIDE" >> "$STAMPS/override.log"
@@ -79,7 +81,7 @@ if [ "$MODE" = install ] && [ -z "${REGRESS_INNER:-}" ]; then
       echo "REFUSED: regression level A did not pass for ${C:0:10} (or the commit has no regress set):"; { grep -E '^FAIL|level A' "$RT/regress.out" 2>/dev/null | head -8; } || true; rm -rf "$RT"
       echo "fix it, or install on purpose with REGRESS_OVERRIDE=\"<reason>\" (logged)"; exit 8
     fi
-    rm -rf "$RT"
+    rm -rf "$RT"; [ "$RUNDIR" = "$RT" ] || rm -rf "$(dirname "$RUNDIR")"
   fi
 fi
 # host-d has no clone with access to the repository: the pushed branch travels as a git bundle into a private repository
@@ -88,7 +90,7 @@ CLONE_RUN_DEST="${INSTALL_CLONE_DEST:-$(hostenv_var "$H" CLONE_RUN)}"; [ -z "$CL
 CHECKDIRS="${INSTALL_CHECKDIRS:-$(hostenv_var "$H" CHECKDIRS)}"
 [ "$MODE" = local ] && { copy_local; exit 0; }
 if [ "$MODE" = install ]; then for f in "$@"; do
-  case "$f" in ready_record.py|batch59_worker.sh|batch59_worker_remote.sh|batch59_remote_lib.sh|build_from_mapsrc.sh|mapsrc.py|stage_handoff.sh|map_aliases.json|map_name_ok.sh)
+  case "$(basename "$f")" in ready_record.py|batch59_worker.sh|batch59_worker_remote.sh|batch59_remote_lib.sh|build_from_mapsrc.sh|mapsrc.py|stage_handoff.sh|map_aliases.json|map_name_ok.sh)
     [ -n "$CLONE_RUN_DEST" ] || { echo "REFUSED: $f runs from the clone and $H has no clone destination (set INSTALL_CLONE_DEST)"; exit 2; };; esac
 done; fi
 if [ -n "$BUNDLE" ]; then
@@ -113,24 +115,37 @@ git merge-base --is-ancestor "$C" origin/fidelity-v4 || { echo "REFUSED: $C is n
 FULL=$(git rev-parse "$C"); T=$(mktemp -d "$W/.install.XXXXXX"); trap 'rm -rf "$T"' EXIT
 # where a file lives in the work dir: flat, except the gate suite, which keeps its gates/ subdirectory
 live_name() { case "$1" in gates/*) echo "$1";; *) basename "$1";; esac; }
+# a file may be named by its bare name (the flat run folder's name) or by its repository path; at a commit with folders (runtime.sh) the bare name is looked up
+# in those folders.  repo_path <commit> <name|path> prints the repository path at that commit, nothing when there is none or it is ambiguous.
+repo_path() {
+  local c=$1 f=$2 fl h n
+  git cat-file -e "$c:$f" 2>/dev/null && { echo "$f"; return 0; }
+  case "$f" in */*) return 1;; esac
+  fl=$(git show "$c:runtime.sh" 2>/dev/null | sed -n 's/^FOLDERS="\(.*\)"$/\1/p'); h=""; n=0
+  for d in $fl; do git cat-file -e "$c:$d/$f" 2>/dev/null && { h="$d/$f"; n=$((n+1)); }; done
+  [ "$n" = 1 ] && { echo "$h"; return 0; }; return 1
+}
+# the content of a file at an older commit, wherever it lay then (its path of today, or the bare name at the top level before the folders)
+blob_at() { local p; p=$(repo_path "$1" "$2" || repo_path "$1" "$(basename "$2")") || return 1; git show "$1:$p"; }
 # clone-run files install into the clone (CD) at the same repo path, everything else into the work dir
-is_clone_run() { case "$1" in ready_record.py|batch59_worker.sh|batch59_worker_remote.sh|batch59_remote_lib.sh|build_from_mapsrc.sh|mapsrc.py|stage_handoff.sh|map_aliases.json|map_name_ok.sh) return 0;; *) return 1;; esac; }
-dest_of() { if is_clone_run "$1"; then echo "$CD/$1"; else echo "$W/$(live_name "$1")"; fi; }
+is_clone_run() { case "$(basename "$1")" in ready_record.py|batch59_worker.sh|batch59_worker_remote.sh|batch59_remote_lib.sh|build_from_mapsrc.sh|mapsrc.py|stage_handoff.sh|map_aliases.json|map_name_ok.sh) return 0;; *) return 1;; esac; }
+dest_of() { if is_clone_run "$1"; then echo "$CD/$(basename "$1")"; else echo "$W/$(live_name "$1")"; fi; }
+ARGS=(); for f in "$@"; do p=$(repo_path "$FULL" "$f") || { echo "REFUSED: $f not in $C"; exit 4; }; ARGS+=("$p"); done; set -- "${ARGS[@]}"
 for f in "$@"; do is_clone_run "$f" && [ -z "$CD" ] && { echo "REFUSED: $f runs from the clone and this host has no clone destination (set INSTALL_CLONE_DEST)"; exit 2; }; done
 for f in "$@"; do
-  mkdir -p "$T/$(dirname "$f")"; git show "$FULL:$f" > "$T/$f" || { echo "REFUSED: $f not in $C"; exit 4; }
+  mkdir -p "$T/$(dirname "$(live_name "$f")")"; git show "$FULL:$f" > "$T/$(live_name "$f")" || { echo "REFUSED: $f not in $C"; exit 4; }
   case "$f" in
-    *.py) python3 -m py_compile "$T/$f" || { echo "REFUSED: $f does not compile"; exit 5; };;
-    *.sh) bash -n "$T/$f" || { echo "REFUSED: $f has a shell syntax error"; exit 5; };;
+    *.py) python3 -m py_compile "$T/$(live_name "$f")" || { echo "REFUSED: $f does not compile"; exit 5; };;
+    *.sh) bash -n "$T/$(live_name "$f")" || { echo "REFUSED: $f has a shell syntax error"; exit 5; };;
   esac
 done
 # import smoke test for pure-Python modules, against the staged set first and the live work dir second
 for f in "$@"; do
-  case "$f" in *.py) if ! grep -qE '^\s*(import|from) ([A-Za-z_., ]*[ ,])?unreal' "$T/$f"; then
-      (cd "$T" && PYTHONPATH="$T:$W" python3 -I -c "import importlib.util,sys; sys.path[:0]=['$T','$W','${CD:-$W}','$T/tools/batch59/auto','$W/auto']; s=importlib.util.spec_from_file_location('m','$T/$f'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m)" >/dev/null 2>"$T/err") \
+  case "$f" in *.py) if ! grep -qE '^\s*(import|from) ([A-Za-z_., ]*[ ,])?unreal' "$T/$(live_name "$f")"; then
+      (cd "$T" && PYTHONPATH="$T:$W" python3 -I -c "import importlib.util,sys; sys.path[:0]=['$T','$W','${CD:-$W}','$T/tools/batch59/auto','$W/auto']; s=importlib.util.spec_from_file_location('m','$T/$(live_name "$f")'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m)" >/dev/null 2>"$T/err") \
         || { if grep -q "SystemExit\|usage\|argv" "$T/err"; then :; else echo "REFUSED: $f fails to import: $(tail -1 "$T/err")"; exit 6; fi; }
     else   # editor leg: every non-unreal module it imports at top level must exist in the staged set or the work dir
-      for m in $(grep -E '^(import [A-Za-z_][A-Za-z0-9_.]*( as [A-Za-z_][A-Za-z0-9_]*)?(, *[A-Za-z_][A-Za-z0-9_.]*)* *(#.*)?$|from [A-Za-z_][A-Za-z0-9_.]* import )' "$T/$f" | awk '{print $2}' | cut -d. -f1 | tr -d ',' | sort -u); do   # real import statements only (a docstring line starting with "from the ..." is not one)
+      for m in $(grep -E '^(import [A-Za-z_][A-Za-z0-9_.]*( as [A-Za-z_][A-Za-z0-9_]*)?(, *[A-Za-z_][A-Za-z0-9_.]*)* *(#.*)?$|from [A-Za-z_][A-Za-z0-9_.]* import )' "$T/$(live_name "$f")" | awk '{print $2}' | cut -d. -f1 | tr -d ',' | sort -u); do   # real import statements only (a docstring line starting with "from the ..." is not one)
         [ "$m" = unreal ] && continue
         python3 -c "import $m" 2>/dev/null || [ -f "$T/$m.py" ] || [ -f "$W/$m.py" ] || [ -f "$T/$(dirname "$f")/$m.py" ] || [ -f "$W/$(dirname "$f")/$m.py" ] || { echo "REFUSED: $f imports $m, which is neither staged nor in $W"; exit 6; }
       done
@@ -140,12 +155,12 @@ done
 # (an unproven hunk of another agent in the same file would go live with it: read this list BEFORE relying on the install)
 for f in "$@"; do
   b=$(live_name "$f"); lp=$(dest_of "$f"); [ -f "$lp" ] || continue; live=$(sha1sum "$lp" | cut -d' ' -f1); base=""
-  for c in $(git log --format=%H -40 "$FULL" -- "$f"); do [ "$(git show "$c:$f" | sha1sum | cut -d' ' -f1)" = "$live" ] && { base=$c; break; }; done
+  for c in $(git log --format=%H -40 "$FULL" -- "$f" "$(basename "$f")"); do [ "$(blob_at "$c" "$f" | sha1sum | cut -d' ' -f1)" = "$live" ] && { base=$c; break; }; done
   if [ -z "$base" ]; then echo "NOTE $b: the live copy matches none of the last 40 commits of this file (hand-edited or older)";
-  elif [ "$base" != "$(git log --format=%H -1 "$FULL" -- "$f")" ]; then echo "RIDES ALONG in $b since the live version ${base:0:8}:"; git log --format='   %h %s' "$base..$FULL" -- "$f" | cut -c1-150
+  elif [ "$base" != "$(git log --format=%H -1 "$FULL" -- "$f" "$(basename "$f")")" ]; then echo "RIDES ALONG in $b since the live version ${base:0:8}:"; git log --format='   %h %s' "$base..$FULL" -- "$f" "$(basename "$f")" | cut -c1-150
     # more than one commit = somebody else's change may be in the file: the caller must name every one of them in
     # INSTALL_ACK (comma/space separated short hashes) to show the list was read; a single commit needs no ack
-    n=0; miss=""; for h in $(git log --format=%h "$base..$FULL" -- "$f"); do n=$((n+1)); case " $(printf '%s' "$ACK" | tr ',' ' ') " in *" $h "*) ;; *) miss="$miss $h";; esac; done
+    n=0; miss=""; for h in $(git log --format=%h "$base..$FULL" -- "$f" "$(basename "$f")"); do n=$((n+1)); case " $(printf '%s' "$ACK" | tr ',' ' ') " in *" $h "*) ;; *) miss="$miss $h";; esac; done
     [ $n -le 1 ] || [ -z "$miss" ] || { echo "REFUSED: $b carries $n commits since its live version; acknowledge each with INSTALL_ACK (missing:$miss)"; exit 7; }
   fi
 done
@@ -167,8 +182,8 @@ done < <(lane_roots)
 # a job copies the scripts at its start (job_scripts.sh) under the shared side of this lock: it gets the set before or after this install, never a mixture
 if command -v flock >/dev/null 2>&1; then exec 8> "$W/.scripts.lock"; flock -w 120 8 || { echo "REFUSED: a job has been copying the scripts for 2 minutes ($W/.scripts.lock)"; exit 10; }; fi
 for f in "$@"; do
-  b=$(live_name "$f"); dst=$(dest_of "$f"); is_clone_run "$f" && b="clone:$f"; mkdir -p "$(dirname "$dst")"; [ -f "$dst" ] && chmod --reference="$dst" "$T/$f" 2>/dev/null || true
-  cp "$T/$f" "$dst.new.$$"; mv "$dst.new.$$" "$dst"
+  b=$(live_name "$f"); dst=$(dest_of "$f"); is_clone_run "$f" && b="clone:$f"; mkdir -p "$(dirname "$dst")"; [ -f "$dst" ] && chmod --reference="$dst" "$T/$(live_name "$f")" 2>/dev/null || true
+  cp "$T/$(live_name "$f")" "$dst.new.$$"; mv "$dst.new.$$" "$dst"
   printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "${FULL:0:10}" "$b" "$(sha256sum "$dst" | cut -c1-16)" "$WHO" >> "$W/install.log"
   echo "installed $b @ ${FULL:0:10}"
   if is_clone_run "$f"; then      # the twin: a second copy of a clone-run file in the work dir / a check folder is replaced by the same version, the old one kept under a name

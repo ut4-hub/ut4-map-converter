@@ -22,6 +22,39 @@ Windows VM / no Wine); the final Mac cook + client verification is a separate Ma
 
 ---
 
+## Folders and the flat run folder
+
+The scripts lie in folders by purpose.  They call each other by name from their own folder (`$HERE/x.py`, `import x`), so they RUN from a flat
+folder with every file side by side, as on the build hosts (`work-mapport/`).  **Build it from a checkout and run from it, not from the checkout:**
+
+    bash runtime.sh /path/to/run          # <dir> must be new or empty; refuses when two files would get the same name
+    cd /path/to/run && python3 tools/batch59/regress/run_regress.py --level A     # the regression set runs from the flat folder
+
+`runtime.sh` copies every file of the folders below to the top level of `<dir>`, and everything else (`tools/`, `gates/`, `dumper/`, `oracle/`, data files,
+README) to the same relative place.  The result is byte-identical to the old loose layout.  A tree without git (`git archive`) works too: `bash runtime.sh <dir> <repo dir>`.
+The installers (`tools/batch59/install_legs.sh`, `auto/fp_sync.sh`, `script_drift.py`, `req_sums.py`) take the flat names: `install_legs.sh <host> <commit> convert_map.sh`
+finds the file in its folder at that commit and installs it flat, as before; a host with an older flat install keeps working.
+
+| Folder | What |
+|--------|------|
+| `convert/` | The per-map pipeline: `convert_map.sh`, `import_*`, mapsrc, T3D export/import, editor launchers, rebake driver. |
+| `restore/` | Restoring authored content: doors, lineups, Blueprint gadgets/static, sublevels, viewpoints, Blitz fixes. |
+| `materials/` | Materials, textures, sky, lights, post-process, UV/lightmap and landscape colour. |
+| `collision/` | BSP/BlockingVolume/convex collision, floors, windings, kill-Z, volume checks and builders. |
+| `nav/` | Navmesh, links, reachability, routes, lifts, objectives. |
+| `cook/` | Cook and pak: pak reading/listing/verification, dependency closure, cooked-package checks, the Mac cook scripts. |
+| `batch/` | Batch runners and workers, hand-off and publish, scoring/status notes, result install. |
+| `checks/` | Census, audit and verify scripts that judge a finished map. |
+| `lib/` | Shared modules and shell libraries (`ue_compat`, `hull_*`, `xform_chain`, `mapport_env.sh`, `hostenv.sh`, ...). |
+| `tests/` | The unit tests (`test_*`) with their data. |
+| `probes/` | One-off probes, experiments and old map-specific scripts (Horus, Masterchief, ...). |
+| `docs/` | `HANDOFF-5.9.md`, `VERIFY-5.9.md`. |
+| `tools/`, `gates/`, `dumper/`, `oracle/`, `mapport-mac/`, `docker/`, `bakes/`, `testdata/` | Unchanged: they keep their place in the flat folder, too. |
+
+Paths in the rest of this README name files as they lie in the flat folder (`convert_map.sh` is `convert/convert_map.sh` in git).
+
+---
+
 ## Repository layout
 
 | Path | What |
@@ -33,7 +66,7 @@ Windows VM / no Wine); the final Mac cook + client verification is a separate Ma
 | `oracle/` | Ground-truth oracle: score a reconstruction against real uncooked source. |
 | `mapport_env.sh`, `install_workdir.sh`, `docker/Dockerfile.editor` | Host configuration, work-dir sync, editor runtime image. |
 | `run_editor.sh`, `run_editor_mainloop.sh` | Launch the UT5.8 editor headless in the cook Docker image. `run_editor.sh` = one-shot `-run=pythonscript` commandlet; `run_editor_mainloop.sh` = the **full ticking editor main loop** under `-nullrhi` (the only headless way to get UT's nav node graph and live physics for QA). |
-| `*.py` | The pipeline legs + probes/verifiers (see below). |
+| `*.py` (in the folders above) | The pipeline legs + probes/verifiers (see below). |
 | `dumper/` | C# CUE4Parse-based dumper (`Program.cs`, `dumper.csproj`). Reads the cooked 4.15 pak and emits actor JSON, and does asset recovery (meshes→geometry JSON, textures→PNG, materials→params, landscape heightmaps→grids, arbitrary package export incl. `BodySetup`/`ConvexElems`). `patch_dumper*.py` apply source patches. |
 | `mapport-mac/` | The **Mac cook + ship** half: `recook_mac.sh` (sync → iterative cook → recursive dependency-closure pak → deploy → re-sign), `mac_make_paklist.py` (recursive closure pak list, Mac variant), `unsandboxed.entitlements`. |
 | `basepak-mac.list` | Manifest of every package already shipped in the base client pak — used by the deps/closure legs so the map pak ships only the packages the base pak lacks. |
