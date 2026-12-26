@@ -247,6 +247,25 @@ for e in exports:
     if rotated(bb[2]):
         m("ROTATED %s %s: yaw %.1f pitch %.1f roll %.1f, oriented box %.0f x %.0f x %.0f uu (the old world AABB would be larger by the rotation)" % (t, e.get("Name"), bb[2][1], bb[2][0], bb[2][2], bb[1][0], bb[1][1], bb[1][2]))
 
+# --- the other volume classes (PainCausingVolume, PhysicsVolume, UTCustomPhysicsVolume, UTKillZVolume): the T3D import makes them (faithful_restore.py, MAPPORT_FAITHFUL_PHYSVOLS);
+# a level without one (FR-Cheops, Cheops-v01, Chopse: PainCausingVolume gone) gets it here, as Recon_Vol_<name>, from the author's brush (oriented box); the volume-body leg
+# (rebuild_volumes.py) then sets DamagePerSec, bPainCausing, PainInterval, priority, water flag, ... by name from the dump. One that is in the level is left alone.
+OTHER_CLASSES = ("PainCausingVolume", "PhysicsVolume", "UTCustomPhysicsVolume", "UTKillZVolume")
+_level_labels = set()
+for _a in eas.get_all_level_actors():
+    try: _level_labels.add(_a.get_actor_label())
+    except Exception: pass
+extra_vols = []
+for e in exports:
+    t = e.get("Type")
+    if t not in OTHER_CLASSES or str(e.get("Name")) == "DefaultPhysicsVolume": continue
+    n = str(e.get("Name"))
+    if n in _level_labels or ("RESTORED_" + n) in _level_labels: continue
+    bb = world_bbox(e)
+    if bb is None:
+        m("SKIP %s %s: no recoverable brush hull" % (t, n)); continue
+    extra_vols.append((e, bb[0], bb[1], bb[2]))
+
 # --- VOLUME-CLASSES: what this leg rebuilds and what it leaves to the T3D import (rebuild_volumes.py gives those their bodies), counted, never silent ---
 _other = {}
 for e in exports:
@@ -370,6 +389,25 @@ for (e, center, size, rot) in vols["KillZVolume"]:
     if vol is not None:
         made["KillZVolume"] += 1
         m("built KillZVolume '%s' center=(%.0f,%.0f,%.0f)" % (e.get("Name"), center.x, center.y, center.z))
+
+# --- the other classes that the level lacks ---
+made["other"] = 0
+for (e, center, size, rot) in extra_vols:
+    t = e.get("Type"); cls = getattr(unreal, t, None)
+    if cls is None:
+        m("SKIP %s %s: this editor has no class %s" % (t, e.get("Name"), t)); continue
+    vol = spawn_box_volume(cls, center, size, "Recon_Vol_" + str(e.get("Name")), rot)
+    if vol is None: continue
+    P_ = e.get("Properties", {}) or {}
+    if P_.get("DamagePerSec") is not None:
+        try: vol.set_editor_property("damage_per_sec", float(P_["DamagePerSec"]))
+        except Exception: pass
+    if t == "PainCausingVolume":
+        try: vol.set_editor_property("pain_causing", True)
+        except Exception: pass
+    made["other"] += 1
+    m("built missing %s '%s' center=(%.0f,%.0f,%.0f) box %.0f x %.0f x %.0f yaw %.1f dmg=%s (oriented box of the author's hull; properties from the dump by the volume-body leg)" % (
+        t, e.get("Name"), center.x, center.y, center.z, size[0], size[1], size[2], (rot or (0, 0, 0))[1], P_.get("DamagePerSec")))
 
 # --- VOLUME-BOX-CHECK: each built box against the source brush (centre, oriented extent, rotation); volume_box_check.py ---
 try:

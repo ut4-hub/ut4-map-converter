@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # p3cmds_all.sh [kind]   the "all" command of a phase 3 slot that claimed several kinds of ONE map at once (p3lane.sh with P3_ALL=1, bq.py p3-claim --all-kinds; env P3_KINDS_CLAIMED = "look,drop,walk" or a subset).
 # ONE client start does the drop and the walk (p3run.sh all: one cold start, one map load, one lock turn instead of two), the look is taken from the check loop's pictures as p3cmds.sh does.
-# Result per kind: <P3_OUT>/<kind>.rc (0 done, 77 no point list yet = queued again with a cool-down and no try, 78 skipped, 79 later, other failed; p3lane.sh passes each to bq.py p3-done) and the result files appended to host-a's dropq.log / walkq.log as before.
+# Result per kind: <P3_OUT>/<kind>.rc (0 done, 77 no point list yet = queued again with a cool-down and no try, 78 skipped, 74 done with a FINDING (a walk with falls / dead pawns / steps not judged), 79 later, other failed; p3lane.sh passes each to bq.py p3-done) and the result files appended to host-a's dropq.log / walkq.log as before.
 # Needs: P3_MAP P3_PAK P3_SHA P3_OUT P3_HOST P3_BASE P3_KINDS_CLAIMED; env as p3cmds_rl.sh (N3 N3DIR P3R_CLIENT P3R_MEM; CHECKTOOLS = dir with p3run.sh, ut4view.sh ...).  P3_GUARD=1 runs the client through client_guard.sh
 # (a host with a bake lock: the rootless build host); without it the client lock of ut4view.sh orders the run (first come, first served).
 # A kind that cannot be run (no drop point list, no walk spec, pak is not the one that passed) is skipped on its own; the other kind still runs.  When only one of drop / walk can run, p3run.sh runs that one.
@@ -58,7 +58,8 @@ if has drop; then
 fi
 if has walk; then
   if [ "$PAKOK" = 0 ]; then rc_ walk 78
-  else n3 "test -f $D/verify59-n3/volrisk/specs/$M.json" || { g=$(gen walk 2>&1 | cut -c1-300); }
+  else sg=$(gen stale 2>&1 | tail -2 | tr '\n' ' ' | cut -c1-200); case "$sg" in *"set aside"*) echo "walk: $sg";; esac    # a spec of an older generator whose warm-up point is a red start: made again below
+    n3 "test -f $D/verify59-n3/volrisk/specs/$M.json" || { g=$(gen walk 2>&1 | cut -c1-300); }
     if n3 "test -f $D/verify59-n3/volrisk/specs/$M.json"; then scp -q -o BatchMode=yes "$N3:$D/verify59-n3/volrisk/specs/$M.json" "$W/$M.spec.json" && { WARGS=("$W/$M.spec.json"); DO_W=1; } || rc_ walk 1
     elif case "$g" in *"nothing to test"*"tsv present"*) true;; *) false;; esac; then echo "walk: nothing to walk: the floor check exists and has no findings ($g)"; rc_ walk 0
     elif case "${g:-}" in *"no floor check samples"*|*"tsv absent"*) true;; *) false;; esac; then echo "walk: no point list yet for $M (no floor check output): back in the queue, no try"; rc_ walk 77
@@ -89,5 +90,8 @@ for k in drop walk; do
   sed -i "1s/\$/ host=$P3_HOST one-start/" "$RES"; cp "$RES" "$OUTD/"
   n3 "cat >> $D/verify59-n3/floor3/$LOGF" < "$RES" || { rc_ $k 1; continue; }
   echo "$k: $(tail -1 "$RES" | cut -c1-100)"
+  # a walk with falls, dead pawns or steps nobody could judge is a FINDING, not "done and fine": rc 74 (the row is done, the note says FINDING; the result is in walkq.log)
+  if [ "$k" = walk ]; then wc=$(grep -m1 '^WALK-CHECK' "$RES" | cut -c1-110); case "$wc" in ""|"WALK-CHECK OK"*) ;; *) rc_ walk 74; echo "walk: FINDING: $wc";; esac; fi
 done
+[ "$(cat "$OUTD/walk.rc" 2>/dev/null)" = 74 ] && case "$KS" in *,*) ;; *) exit 74;; esac    # one kind claimed: the lane takes the exit code of the script
 exit 0

@@ -7,7 +7,10 @@ def samp(f,full=True):
 X="1690:ke * SetWeaponHand HAND_Hidden"+samp(1700)
 X+=",1796:getall BrushComponent BrushBodySetup,1797:getall UTWorldSettings KillZ"
 f=1800
+team=1       # the test pawn is blue (team 1); a step with "team": T starts in a safe volume of team T: ke * ChangeTeam T (a plain console ChangeTeam did not take), the pawn dies and respawns at its team's own start after 90-110 frames, the teleport follows 250 frames later
 for it in S:
+    if it.get("team") is not None and it["team"]!=team and "p" in it:
+        X+=",%d:ke * ChangeTeam %d"%(f,it["team"]); team=it["team"]; f+=250
     if "p" not in it:      # a warm item may name no position (hand-written spec): no teleport, the frame slot is kept
         f+=200; continue
     p=" ".join(str(v) for v in it["p"])

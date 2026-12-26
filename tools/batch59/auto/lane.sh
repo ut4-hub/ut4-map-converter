@@ -83,7 +83,10 @@ while :; do
   # a module the set imports but does not contain stops the lane with an alert (nothing was installed)
   if [ "$KIND" = push ] && [ -z "${LANE_JOB_CMD:-}" ]; then sout=$("$(extra PUSH_JOB)" --sync "$WID" 2>&1); src=$?
     case $src in
-      0) say "SET $(echo "$sout" | tail -n 1 | cut -c1-120)";;
+      0) say "SET $(echo "$sout" | tail -n 1 | cut -c1-120)"
+         # the installed set must be whole and the commit it says (core files = install.log, SC and leg_done defined): else the lane claims nothing and stops with the reason
+         cout=$("$(extra PUSH_JOB)" --setcheck "$WID" 2>&1); crc=$?
+         if [ $crc = 3 ]; then say "STOP $cout"; bq alert "lane-set-$LANE" "$LANE: $(echo "$cout" | tail -n 1 | cut -c1-240)" >/dev/null 2>&1; bq lane-end "$LANE" "script set broken" >/dev/null 2>&1; break; fi;;
       3) say "STOP the script set of worker $WID is incomplete: $(echo "$sout" | tail -n 1)"; bq alert "lane-set-$LANE" "$LANE: script set incomplete ($(echo "$sout" | tail -n 1 | cut -c1-200))" >/dev/null 2>&1; bq lane-end "$LANE" "script set incomplete" >/dev/null 2>&1; break;;
       *) say "WAIT script set sync rc=$src: $(echo "$sout" | tail -n 1)"; sleep_hb "$SLEEP"; continue;;
     esac; fi

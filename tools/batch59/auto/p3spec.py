@@ -184,19 +184,20 @@ TEST_TEAM = 1          # the team of the client's test pawn (UTPlayerState Team 
 
 def classify_volumes(srcmap):
     """({'hazard': [box], 'safe': [box], 'block': [(name, box)]}) from the source map's actors"""
-    hz, safe, block, safe_enemy = [], [], [], []
+    hz, safe, block, safe_enemy, safe_team = [], [], [], [], []
     for a in (srcmap or {}).get("actors", []):
         c = str(a.get("class", "")).split(".")[-1]; p = a.get("props") or {}
         if c in HAZARD_CLASSES or (c in PHYS_CLASSES and (p.get("bWaterVolume") or p.get("DamagePerSec"))) or (c == "UTGameVolume" and p.get("bWaterVolume")):
             hz += actor_boxes(a)
         elif c == "UTGameVolume" and p.get("bIsTeamSafeVolume"):
             safe += actor_boxes(a)
+            safe_team += [(b, int(p.get("TeamIndex", 0) or 0)) for b in actor_boxes(a)]
             if int(p.get("TeamIndex", 0) or 0) != TEST_TEAM:
                 safe_enemy += actor_boxes(a)       # the other team's safe volume: it kills the test pawn within 10 frames (health -875), which looks like a map fault
         elif c == "BlockingVolume":
             for b in actor_boxes(a):
                 block.append((a.get("id") or a.get("name") or "BlockingVolume", b))
-    return {"hazard": hz, "safe": safe, "safe_enemy": safe_enemy, "block": block}
+    return {"hazard": hz, "safe": safe, "safe_enemy": safe_enemy, "safe_team": safe_team, "block": block}
 
 
 def in_boxes(x, y, z, boxes, pad=40, zlo=0, zhi=200):
@@ -263,8 +264,11 @@ def samp_len(f):
 def cmd_len(spec):
     """the length of mk.py's command string for a spec (same layout: 200 frames per step)"""
     n = len("1690:ke * SetWeaponHand HAND_Hidden") + samp_len(1700) + len(",1796:getall BrushComponent BrushBodySetup,1797:getall UTWorldSettings KillZ"); f = 1800
+    team = TEST_TEAM
     for it in spec:
         p = " ".join(str(v) for v in it["p"])
+        if it.get("team") is not None and it["team"] != team:
+            n += len(",%d:ke * ChangeTeam %d" % (f, it["team"])); team = it["team"]; f += 250
         if it["t"] in ("warm", "drop"):
             n += len(",%d:BugItGo %s 0 0 0" % (f, p)) + 3 * samp_len(f + 4)
         else:
@@ -290,6 +294,44 @@ def first_start(srcmap, bad=(), avoid=()):
             enemy = in_boxes(l[0], l[1], l[2] - 100, avoid, pad=0, zlo=-300, zhi=300) if avoid else False
             c.append((1 if enemy else 0, 0 if team == TEST_TEAM else 1, 0 if cl.startswith("UTTeam") else 1, i, [round(l[0]), round(l[1]), round(l[2])]))
     return min(c)[-1] if c else None
+
+
+def tag_teams(spec, vols):
+    """a step whose pawn starts inside a team-safe volume of team T needs a pawn of team T there (the game kills the other team's pawn within 10 frames: FR-Ceres, red start room).
+    The step gets "team": T; p3_mkwalk.py sends ChangeTeam before it and keeps the pawn on that team until a step names another one.  Returns a new list."""
+    out = []
+    for it in spec:
+        it = dict(it)
+        if it.get("p"):
+            x, y, z = it["p"]
+            for b, t in vols.get("safe_team", []):
+                if in_boxes(x, y, z - 100, [b], pad=40, zlo=-300, zhi=300):
+                    it["team"] = t; break
+        out.append(it)
+    cur = TEST_TEAM; keep = False             # "team" is kept from the first step that leaves the test team on (and then on every tagged step, to switch back)
+    for it in out:
+        if it.get("team") is not None:
+            if it["team"] != cur: keep = True; cur = it["team"]
+            if not keep: del it["team"]
+    return out
+
+
+def warm_is_stale(spec, srcmap):
+    """True when a spec's warm-up point is a start the test pawn (team TEST_TEAM) dies at: inside the other team's safe volume, or a start of the other team while the map has starts of the test team
+    (made by an older generator: FR-Ceres wrote (4750,18449,-208), a red start with no TeamNum = team 0, on 2026-12-25).  Hand-made points elsewhere are left alone."""
+    w = next((it for it in spec if it.get("t") == "warm" and it.get("p")), None)
+    if not w or not srcmap: return False
+    vols = classify_volumes(srcmap); x, y, z = w["p"]
+    if in_boxes(x, y, z - 100, vols["safe_enemy"], pad=0, zlo=-300, zhi=300): return True
+    own = other = False
+    for a in srcmap.get("actors", []):
+        if "PlayerStart" in str(a.get("class", "")):
+            l = actor_loc(a)
+            if not l: continue
+            team = int((a.get("props") or {}).get("TeamNum", 0) or 0)
+            if abs(l[0] - x) < 2 and abs(l[1] - y) < 2 and team != TEST_TEAM: other = True
+            if team == TEST_TEAM: own = True
+    return other and own
 
 
 def bsp_floor_grid(src, M):
@@ -426,10 +468,10 @@ def walk_spec(M, P):
             steps.append({"t": "drop", "p": [round(r["x"]), round(r["y"]), z], "l": "plug " + r["hit_actor"]})
     # 4. rails
     walks = [s for _, s in rails(M, P, vols)[:MAX_WALKS] if ok(s["p"][0], s["p"][1], s["p"][2])]
-    spec = [{"t": "warm", "p": start}]
+    spec = tag_teams([{"t": "warm", "p": start}], vols)
     # walks first (they decide the budget), then drops in the order above
     for s in walks + steps:
-        trial = spec + [s]
+        trial = tag_teams(spec + [s], vols)
         if cmd_len(trial) <= CMD_LIMIT:
             spec = trial
     if len(spec) == 1:
@@ -499,6 +541,18 @@ def main(argv):
         for i, st, k in bad:
             print("step %d %s %s from %s starts inside a %s volume: the other team's pawn dies there in 4 frames; move or drop the step" % (i, st["t"], st.get("l", ""), st["p"], k))
         return 1 if bad else 0
+    if len(a) == 2 and a[0] == "stale":          # stale M [--write]: an existing spec whose warm-up point is a start of the other team: set aside (--write), the walk spec is made again
+        P = paths(); M = a[1]; sp = os.path.join(P["specs"], M + ".json")
+        try:
+            spec = json.load(open(sp))
+        except (OSError, ValueError):
+            print("no spec"); return 0
+        if not warm_is_stale(spec, _jload(os.path.join(P["src"], M, "mapsrc", "map.json"))):
+            print("spec ok"); return 0
+        print("stale: the warm-up point %s is a start the blue test pawn dies at (other team's safe volume or a red start)" % (next(it["p"] for it in spec if it.get("t") == "warm"),))
+        if w:
+            os.replace(sp, sp + ".stale-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())); print("set aside")
+        return 0
     if len(a) != 2 or a[0] not in ("drop", "walk", "both"):
         print(__doc__.split("\n")[0]); return 2
     kind, M = a; P = paths(); rc = 0; why = []
