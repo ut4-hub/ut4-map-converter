@@ -354,6 +354,8 @@ if has prep; then
   if [ "${LT:-0}" -ge 1000000 ] && ! grep -aq 'landscape normals: split back vertices' "$W/${MAP}_land.txt" 2>/dev/null; then
     case "$MAPPORT_MEM" in 8g|4g|6g|[0-9]g|1[0-5]g) PREP_FIRST="${MAPPORT_PREP_MEM:-16g}"; say "  bake prep: largest landscape block has $LT triangles: first try at $PREP_FIRST";; esac
   fi
+  # a cap that the job or the person running it SETS for the prep (MAPPORT_PREP_MEM, e.g. from the queue row) wins over the lane's cap: it is the first try, never only a later one
+  if [ -n "${MAPPORT_PREP_MEM:-}" ] && [ "${MAPPORT_PREP_MEM%g}" -gt "${PREP_FIRST%g}" ] 2>/dev/null; then PREP_FIRST="$MAPPORT_PREP_MEM"; say "  bake prep: first try at $PREP_FIRST (MAPPORT_PREP_MEM)"; fi
   [ "$PREP_FIRST" = "$MAPPORT_MEM" ] || bake_lock
   ml_ran R1 prep || MAPPORT_MEM="$PREP_FIRST" MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ed "$SC/rebake_prep.py" "$W/${MAP}_rebakeprep.log"
   [ "$PREP_FIRST" = "$MAPPORT_MEM" ] || bake_unlock
