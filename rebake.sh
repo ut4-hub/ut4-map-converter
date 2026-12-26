@@ -68,6 +68,12 @@ export MAPPORT_OUTPKG="$PKG" MAPPORT_JSON="$W/$MAP-actors.json"
 [ -f "$UMAP" ] || { echo "FATAL: $UMAP not found (run convert_map.sh $MAP first)"; exit 2; }
 mkdir -p "$OUT"; : > "$ST"
 say() { echo "$*" | tee -a "$ST"; }
+# the map's own meshes and materials in the tree the editor loads must be the hand-off's before a repair works on the level (handoff_files_check.py:
+# CollFix, the level and its BuiltData are not compared; nothing is copied; MAPPORT_HANDOFF_CHECK=0 turns it off, MAPPORT_HANDOFF_ROOT sets the folder)
+if [ "${MAPPORT_HANDOFF_CHECK:-1}" != 0 ] && [ -f "$SC/handoff_files_check.py" ] && [ -d "${MAPPORT_HANDOFF_ROOT:-/mnt/ut4-ddc/handoff}" ]; then
+  HFC=$(python3 "$SC/handoff_files_check.py" "$MAP" "$MAPPORT_CONTENT/RecoveredMaps" "${MAPPORT_HANDOFF_ROOT:-/mnt/ut4-ddc/handoff}" 2>&1 | tail -1); say "  $HFC"
+  case "$HFC" in "HANDOFF-FILES FAIL"*) say "REFUSED: the repair does not start on files that are not the hand-off's (nothing was copied; take the hand-off's files over or say so with MAPPORT_HANDOFF_CHECK=0)"; exit 6;; esac
+fi
 # the host's bake lock, with its owner beside it (<lock>.owner: pid, map, worker, since).  A waiter says every 10 minutes who holds it; watch.sh raises an alert when the
 # holder is not a living build (host-d 2026-12-26: a helper process held it from outside and one bake waited 20 minutes without a word)
 bake_lock() { [ -n "${MAPPORT_BAKE_LOCK:-}" ] || return 0; local n=0; exec 9>>"$MAPPORT_BAKE_LOCK"
