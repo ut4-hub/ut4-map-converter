@@ -122,6 +122,10 @@ def push(S, rem):
             A.append_line(os.path.join(S, "test.pushed"), [r["map"], r["sha256"], "BUILD-INCOMPLETE", A.utc()])
             A.write_text(os.path.join(S, "alerts", "push-%s" % r["sha256"][:12]), "%s: the pak %s is not a finished build, not tested: %s\n" % (r["map"], r["pak"], bad))
             continue
+        g = bq.gate_late(S, r["map"], r["pak"])
+        if g:
+            A.append_line(os.path.join(S, "test.pushed"), [r["map"], r["sha256"], "GATE " + g, A.utc()])
+            continue
         free = rem.free_gb()
         if 0 <= free < MIN_FREE_GB:
             A.write_text(os.path.join(S, "alerts", "node1-disk"), "node1 has %.1f GB free (< %.0f): pushes wait\n" % (free, MIN_FREE_GB))

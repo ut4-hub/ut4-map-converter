@@ -76,6 +76,9 @@ def gate_before_the_bot_test():
         assert "start-no-floor" in go("FR-F", "whole", "p4")[1]
         put(os.path.join(os.path.dirname(S), "claims", "FR-F", "acceptfloor"), "author"); assert "test queued" in go("FR-F", "whole", "p5")[1]
         assert [t["map"] for t in A.table(os.path.join(S, "test.queue"), A.TEST_COLS)] == ["FR-OK", "FR-F"]
+        p = mkpak(d, "FR-L", "p6"); put(os.path.join(d, "recovered", "FR-L", "FR-L.umap"), "half"); bq.set_home(S, "FR-L", "node2")      # a pak that did not come through done
+        assert bq.gate_late(S, "FR-L", p) == "nav-links" and [r["env"] for r in rows(S) if r["map"] == "FR-L"] == ["REPAIR_ONLY=nav"]
+        assert bq.gate_late(S, "FR-OK", p.replace("FR-L", "FR-OK")) == ""
     finally: del os.environ["AUTO_NAVCHECK"]
 
 @case

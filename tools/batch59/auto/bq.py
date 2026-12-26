@@ -222,6 +222,29 @@ def last_test_sha(S, m):
     return c["sha256"] if c else ""
 
 
+def gate_late(S, m, pak):
+    """the same gate for a pak that did not come through c_done (loops from before the queue, a line added by hand): sync_tests.py asks before the push.
+    "" = to the test; otherwise the class: the graph repair is queued (once) or the map is in trouble, and the pak gets no bot test."""
+    gcls, gwhy, _ = pak_gate.gate(S, m, pak)
+    if not gcls:
+        return ""
+    with A.lock(S):
+        rows = load(S)
+        hist = os.path.join(S, "build.done.tsv")
+        again = any(h[1] == m and h[8] == "gate nav-links" for h in A.read_tsv(hist, 9, False)[-400:])
+        A.append_line(hist, [A.utc(), m, "-", "-", "-", "0", "0", "-", "gate " + gcls])
+        if any(r["map"] == m for r in rows):
+            event(S, "GATE %s %s: no bot test; its next build waits already" % (m, gcls))
+        elif gcls == "nav-links" and not again and homes(S).get(m):
+            rows.append(new_row("2.5", "repair", m, homes(S)[m], "10", "gate: " + gwhy[:120].replace("\t", " "), "REPAIR_ONLY=nav"))
+            save(S, rows)
+            event(S, "GATE %s %s: graph repair queued, no bot test" % (m, gcls))
+        else:
+            trouble_add(S, m, "-", gcls, gwhy, "-")
+            event(S, "TROUBLE %s %s (gate, no bot test)" % (m, gcls))
+    return gcls
+
+
 def c_done(S, args, out):
     lane = opt(args, "--lane", "")
     pak = opt(args, "--pak", "")
