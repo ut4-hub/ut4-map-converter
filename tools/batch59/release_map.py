@@ -46,7 +46,7 @@ if os.path.exists(D + "/verify59-n3/volrisk/specs/%s.json" % M):
     if not w: bad.append("no repeat of the walks (volrisk/specs) with this pak")
     else:
         note.append("walks " + w[-1].split("\n")[0].split()[3])
-        if "WALK-CHECK OK" not in w[-1] and not a.walk_ok: bad.append("walks: " + "; ".join(l for l in w[-1].split("\n") if l.startswith(("DIED", "FELL", "WALK-CHECK"))))
+        if "WALK-CHECK OK" not in w[-1] and not a.walk_ok: bad.append("walks: " + "; ".join(l for l in w[-1].split("\n") if l.startswith(("DIED", "FELL", "NOTJ", "WALK-CHECK"))))
 # the bot match of THIS pak
 bm = [(l.split("\t")[13], l.split("\t")[14]) for l in rd(B + "/headless.tsv").splitlines() if l.startswith("%s\t%s\t" % (M, sha)) and l.count("\t") > 13]
 bm += [(("FAIL" if "FAIL" in l else "NOTJUDGED" if "NOTJUDGED" in l else "PASS"), l.split("\t")[-1]) for l in rd("%s/botmatch/%s" % (B, M)).splitlines() if "\t%s\t" % sha in l]
