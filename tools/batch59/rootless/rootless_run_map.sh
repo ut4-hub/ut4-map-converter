@@ -42,6 +42,8 @@ fi
 if [ "${RL_ONLY:-all}" != rebake ]; then
   rm -f "$W/${M}_rebake.status" "$W/${M}_rebake.status.bake"
   nice -n "${RL_NICE:-10}" bash "$BF" "$SRC" --engine "$MAPPORT_UE" --platform Linux --steps restore,import || rc=$?
+  # exit 29 = WRONG-HOST (read-only content here, convert_map.sh step 3.01): the level was saved by the import before that step, so the umap check below would pass; end now, no bake
+  [ "$rc" = 29 ] && { echo "WRONG-HOST: the convert ended with 29, no bake on this host"; exit 29; }
   [ -f "$MAPPORT_CONTENT/RecoveredMaps/$M.umap" ] || { echo "CONVERT produced no umap (rc=$rc)"; exit ${rc:-1}; }
   BSTEPS=lights,prep,bake
 else BSTEPS="${RL_BAKE_STEPS:-bake}"; fi
