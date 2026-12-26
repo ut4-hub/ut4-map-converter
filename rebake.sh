@@ -497,7 +497,7 @@ nav_build() {
   say "=== [4/7] NAV: ticking-editor nav build ($1)"
   # UT adds its jump links one path node per editor tick: no background throttle (2-3 ticks/s) and no automatic second build (see nav_editor_build.py)
   MAPPORT_EDITOR_ARGS="${MAPPORT_EDITOR_ARGS:-} -ini:EditorSettings:[/Script/UnrealEd.EditorPerformanceSettings]:bThrottleCPUWhenNotForeground=False -ini:EditorPerProjectUserSettings:[/Script/UnrealEd.LevelEditorMiscSettings]:bNavigationAutoUpdate=False" \
-  MAPPORT_MAINLOOP_TIMEOUT="${MAPPORT_NAV_TIMEOUT:-3600}" MAPPORT_DOCKER_NAME=ut4-rebake-loop bash "$SC/run_editor_mainloop.sh" "$SC/nav_editor_build.py" "$W/${MAP}_naved.log" "$W/${MAP}_naved.txt" >/dev/null
+  MAPPORT_NAV_MEM="${MAPPORT_NAV_MEM:-$(navmem_from_landscape "$W/${MAP}_land.txt")}" MAPPORT_MAINLOOP_TIMEOUT="${MAPPORT_NAV_TIMEOUT:-3600}" MAPPORT_DOCKER_NAME=ut4-rebake-loop bash "$SC/run_editor_mainloop.sh" "$SC/nav_editor_build.py" "$W/${MAP}_naved.log" "$W/${MAP}_naved.txt" >/dev/null
   # NAV-BOUNDS-CHECK FAIL (nav_bounds_guard.py, before the wait): the level carries the arena box although the source has its own NavMeshBoundsVolumes
   # (a repair keeps the box of the first build).  The bounds are refreshed with build_navmesh.py, then the graph is built, once.
   NBC=$(grep -a "^NAV-BOUNDS-CHECK" "$W/${MAP}_naved.txt" | tail -1)
@@ -512,6 +512,13 @@ nav_build() {
   esac
   # NAV-FAIL = the graph was not finished, so nothing was saved
   NAVF=$(grep -a "^NAV-FAIL" "$W/${MAP}_naved.txt" | tail -1); [ -z "$NAVF" ] || say "  $NAVF"
+  # the nav editor was killed by the memory cap twice: nothing is known about the graph.  Said so, and not built a third and fourth time at the same cap
+  NAVMEM=$(grep -a "^NOT-CHECKED memory" "$W/${MAP}_naved.txt" 2>/dev/null | tail -1)
+  if [ -n "$NAVMEM" ]; then
+    echo nav_incomplete > "$W/${MAP}_navstatus.txt"; NAV_BUILT=1
+    say "  NAV NOT CHECKED: $NAVMEM (bots cannot path until it runs with more memory; this is not 'no path nodes')"
+    say "  saved map: nav links NA not checked: memory"; return 0
+  fi
   if [ -z "$NAVF" ] && grep -q "done - quitting" "$W/${MAP}_naved.txt"; then echo nav_complete > "$W/${MAP}_navstatus.txt"; say "  NAV OK";
   else echo nav_incomplete > "$W/${MAP}_navstatus.txt"; say "  NAV INCOMPLETE (bots cannot path; map still playable)"; fi
   NAV_BUILT=1

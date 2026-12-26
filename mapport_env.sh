@@ -148,3 +148,12 @@ mapport_docker() {
     ${MAPPORT_DOCKER_ARGS:-} ${MAPPORT_DOCKER_EXTRA:-} \
     "$MAPPORT_EDITOR_IMAGE" "$@"
 }
+
+navmem_from_landscape() { # <land.txt>: 18g when the landscape has a block of 1 M triangles or more, or 3 M in all (FR-U-Party 5.6 M, FR-Mars 16 M, Decimatus: killed at 8 GB)
+  python3 - "$1" <<'PY'
+import re, sys
+try: t = [int(x) for x in re.findall(r"tris=(\d+)", open(sys.argv[1], errors="ignore").read())]
+except OSError: t = []
+print("18g" if t and (max(t) >= 1000000 or sum(t) >= 3000000) else "")
+PY
+}
