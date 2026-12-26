@@ -56,11 +56,11 @@ def _find_nav(b, upto):
     found = []; L = len(b)
     for o in range(0, upto):
         n, = struct.unpack_from("<i", b, o)
-        if not 3 <= n < 40000000: continue
+        if not 3 <= n < 4000000: continue
         e = o + 4 + 24 * n
         if e + 4 > L: continue
         m, = struct.unpack_from("<i", b, e)
-        if not 3 <= m < 40000000 or m % 3 or e + 4 + 4 * m > L: continue
+        if not 3 <= m < 12000000 or m % 3 or e + 4 + 4 * m > L: continue
         ix = struct.unpack_from("<%di" % m, b, e + 4)
         if min(ix) < 0 or max(ix) >= n: continue
         v = struct.unpack_from("<%dd" % (3 * n), b, o + 4)

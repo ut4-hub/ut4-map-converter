@@ -54,30 +54,6 @@ def source_volumes(path):
     return out
 
 
-DROP_MARGIN = 200.0        # an objective or start counts as covered only when the box reaches this far below it (the floor lies at or under the point)
-
-
-def extend_boxes(boxes, points):
-    """boxes [(name, centre (x, y, z), rot (pitch, yaw, roll), half (x, y, z))], points [(label, (x, y, z))] -> (new boxes, findings).
-    A point whose x and y lie inside an unrotated box but whose floor lies below the bottom of it (FR-Thatcher_003: the author's volume ends at z -850, the delivery
-    floor is -940, no nav polygon in the whole bowl) makes that box reach DROP_MARGIN below the point.  Findings: [(label, point, old_bottom, new_bottom)].
-    A point outside every box in x and y, or under a rotated box, is not moved here (the caller's starts-inside test judges the boxes as a whole)."""
-    out, found = [list(b) for b in boxes], []
-    for label, p in points:
-        for b in out:
-            c, rot, half = b[1], b[2], b[3]
-            if any(abs(r) > 0.5 for r in rot): continue
-            if abs(p[0] - c[0]) > half[0] or abs(p[1] - c[1]) > half[1]: continue
-            bottom, top = c[2] - half[2], c[2] + half[2]
-            want = p[2] - DROP_MARGIN
-            if want >= bottom or p[2] > top: continue
-            nb = want                                   # new bottom, the top stays
-            b[1] = (c[0], c[1], (nb + top) / 2.0); b[3] = (half[0], half[1], (top - nb) / 2.0)
-            found.append((label, p, bottom, nb))
-            break
-    return [tuple(b) for b in out], found
-
-
 def bounds_verdict(labels, src_halves):
     labels = list(labels)
     if not labels:

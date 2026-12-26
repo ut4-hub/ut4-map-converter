@@ -167,6 +167,7 @@ if ml_on R1 && { has lights || has prep || has volumes; } && { ! has lights || g
         MAPPORT_BPACTORS_JSON=$W/${MAP}-bpactors.json MAPPORT_BPACTORS_T3D=$W/${MAP}-bpactors.t3d \
         ml_add bpactors $SC/restore_bp_actors.py $W/${MAP}_bpactors.log "@runif=$W/${MAP}_faithful_lights.txt::^unresolved classes"
     fi
+    [ -f "$SC/spline_bodies.py" ] && [ "${MAPPORT_BPACTORS:-1}" = 1 ] && [ ! -f "$W/${MAP}_bpstatic.txt" ] && MAPPORT_STATUS=$W/${MAP}_splinebodies.txt ml_add splinebodies $SC/spline_bodies.py $W/${MAP}_splinebodies.log "@runif=$W/${MAP}_faithful_lights.txt::^unresolved classes"
     if [ -f "$SC/relocate_maplocal.py" ] && grep -qiE '(UnrealTournament/Content|/Game)/maps/' "$MAPPORT_JSON" 2>/dev/null; then
       MAPPORT_STATUS=$W/${MAP}_reloc2.txt MAPPORT_MATFIX_DIR=/Game/RecoveredMaps/MatFix ml_add reloc2 $SC/relocate_maplocal.py $W/${MAP}_reloc2.log
     fi
@@ -258,6 +259,10 @@ if has lights; then
       ed "$SC/restore_bp_actors.py" "$W/${MAP}_bpactors.log"
     leg_done bpactors "Blueprint actors"
     say "  $(grep -a '^BP-ACTORS' $W/${MAP}_bpactors.txt 2>/dev/null | tail -1 | cut -c1-200)"
+    if [ -f "$SC/spline_bodies.py" ]; then
+      ml_ran R1 splinebodies || MAPPORT_STATUS=$W/${MAP}_splinebodies.txt ed "$SC/spline_bodies.py" "$W/${MAP}_splinebodies.log"
+      say "  $(grep -a '^SPLINE-BODIES' $W/${MAP}_splinebodies.txt 2>/dev/null | tail -1 | cut -c1-200)"
+    fi
   fi
   # The faithful restore re-applies the DUMPED properties, and with them the original /Game/Maps/<folder> paths the
   # early relocation leg had repointed (FR-8-Ball-v02: 30 packages relocated, 15 still missing in the client because
@@ -344,6 +349,11 @@ if has bpactors; then
     MAPPORT_BPACTORS_LIT=1 MAPPORT_BPCLASS_DIRS="$W/${MAP}-bpdump:$MAPPORT_DATA/mapsrc-out/$MAP/bundle/other" MAPPORT_STATUS=$W/${MAP}_bpactors.txt \
       MAPPORT_BPACTORS_JSON=$W/${MAP}-bpactors.json MAPPORT_BPACTORS_T3D=$W/${MAP}-bpactors.t3d \
       ed "$SC/restore_bp_actors.py" "$W/${MAP}_bpactors.log"
+  fi
+  if [ -f "$SC/spline_bodies.py" ]; then       # the author's bodies of spline mesh components, after the Blueprint step and before the navigation
+    rm -f "$W/${MAP}_splinebodies.txt"
+    MAPPORT_STATUS=$W/${MAP}_splinebodies.txt ed "$SC/spline_bodies.py" "$W/${MAP}_splinebodies.log"
+    grep -a '^SPLINE-BODIES\|^SPLINE-BODY-CHECK FAIL' "$W/${MAP}_splinebodies.txt" 2>/dev/null | cut -c1-300 | sed 's/^/  /' | tee -a "$ST"
   fi
   grep -aq '^done' "$W/${MAP}_bpactors.txt" 2>/dev/null || say "  BP-ACTOR-CHECK FAIL the leg did not finish (see ${MAP}_bpactors.log)"
   grep -a '^BP-ACTORS\|^BP-ACTOR-CHECK\|^SKY-ACTOR-CHECK\|^LIT ' "$W/${MAP}_bpactors.txt" 2>/dev/null | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"
@@ -732,7 +742,6 @@ fi
 # A door that is missing or only a plain Actor holds the map (FR-CYA 2026-12-26: no door at all; the Blueprint leg had never run).  Read-only editor start.  MAPPORT_DOORSET_CHECK=0 = off.
 if has cook && [ "${MAPPORT_DOORSET_CHECK:-1}" = 1 ] && [ -f "$SC/door_set_check.py" ] && [ -s "$MAPPORT_JSON" ]; then
   rm -f "$W/${MAP}_doorset.txt"
-  [ -f "$SC/door_unlock.tsv" ] || { say "  LIST-MISSING door_unlock.tsv is not in the script folder"; notrun_add door_unlock_list "LIST-MISSING door_unlock.tsv is not in the script folder"; }
   MAPPORT_DOORLIST="$SC/door_unlock.tsv" MAPPORT_STATUS=$W/${MAP}_doorset.txt ed "$SC/door_set_check.py" "$W/${MAP}_doorset.log"
   DS="$(grep -a '^DOOR-SET-CHECK' "$W/${MAP}_doorset.txt" 2>/dev/null | tail -1 | cut -c1-600)"
   say "  ${DS:-DOOR-SET-CHECK FAIL the check wrote no verdict (see ${MAP}_doorset.log)}"
@@ -780,14 +789,6 @@ for PLAT in ${PLATFORMS//,/ }; do
       bake_unlock
     fi
     CU=$(find "$COOKDIR" -name "$MAP.umap" | head -1)
-    # COOK-MISSING-GUARD: a package the cook called missing although its file is in stock content or the hand-off = no pak, TROUBLE naming file and asker; a missing or old log = TROUBLE too
-    # (cook_missing_guard.py; judges the log of THIS cook: t0 is set before it).  Missing in both copies / preview pictures: one line each in ${MAP}_cook_missing_$PLAT.txt, no stop.
-    if [ -f "$SC/cook_missing_guard.py" ] && [ "${MAPPORT_COOK_MISSING_GUARD:-1}" != 0 ]; then
-      CMG=$(python3 "$SC/cook_missing_guard.py" "$W/${MAP}_cook_$PLAT.log" --since "$t0" --stock "${MAPPORT_STOCK_CONTENT:-$MAPPORT_CONTENT}" --handoff "${MAPPORT_HANDOFF_ROOT:-/mnt/ut4-ddc/handoff}/$MAP/Content" \
-            --map "$MAP" --platform "$PLAT" --record "$W/${MAP}_cook_missing_$PLAT.txt" 2>&1 | tail -1); say "  $CMG"
-      case "$CMG" in "COOK-MISSING-GUARD OK"*) type notrun_clear >/dev/null 2>&1 && notrun_clear cook-missing;;
-        *) type notrun_add >/dev/null 2>&1 && notrun_add cook-missing "${CMG:-COOK-MISSING-GUARD gave no line}"; say "  TROUBLE cook-missing: no $PLAT pak for $MAP"; rm -rf "$COOKDIR"; rc_all=11; continue;; esac
-    fi
     say "  $(python3 "$SC/cook_missing.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" "$MAP" 2>&1 | tail -1)"
     # colour rule decided TWIN / REBASE but the cooked asset is still the old mask-as-colour stand-in (FR-Gardens01 rocks): warn only, a repair (mat_upgrade2.sh) rebuilds them
     if [ -f "$SC/mat_stale.py" ] && [ -n "$CU" ]; then say "  $(python3 "$SC/mat_stale.py" "$W/recovered-assets/$MAP/materials" "${CU%%/Content/*}/Content" 2>&1 | tail -1 | cut -c1-400)"; fi

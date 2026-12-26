@@ -114,14 +114,7 @@ if [ "$T" = repair ]; then
   # the hand-off must be the level of the LAST build: a build on another host does not always re-stage it (FR-CanyonWIP4 2026-12-26: hand-off from 11:40Z, last build 02:14Z the next day,
   # with its path links; the repair rebuilt the old level and its pak lost them).  Staged before the record's built_utc = refused.
   hs=$(bh "cat '$HAND/$M/STAGED' 2>/dev/null | head -n 1" | tr -d ' \r\n'); bu=$(bh "python3 -c \"import json,sys; print(json.load(open('$W/ready/$M.json')).get('built_utc',''))\" 2>/dev/null" | tr -d ' \r\n')
-  # the exact test first: the hand-off's LEVEL_SHA256 against the record's Linux pak level_sha256 (a build stages the level, then cooks: built_utc is minutes AFTER STAGED, so the time rule alone
-  # refused every fresh build, 2026-12-26 LostTree_Test and Nemphis-V5, 8 AWAYs each).  Equal = the pak was cooked from this level = start; both known and different = refuse; else the time rule.
-  hl=$(bh "head -n 1 '$HAND/$M/LEVEL_SHA256' 2>/dev/null" | tr -d ' \r\n'); rl=$(bh "python3 -c \"import json; print(json.load(open('$W/ready/$M.json')).get('paks',{}).get('linux',{}).get('level_sha256',''))\" 2>/dev/null" | tr -d ' \r\n')
-  if [ -n "$hl" ] && [ -n "$rl" ]; then
-    [ "$hl" = "$rl" ] || refuse "the hand-off level (${hl:0:12}) is not the level of the last Linux pak (${rl:0:12}): the repair would start from another level"
-  else
   [ -n "$hs" ] && [ -n "$bu" ] && [ "$hs" \> "$bu" -o "$hs" = "$bu" ] || refuse "the hand-off (staged ${hs:-?}) is not newer than the last build (${bu:-no record}): the repair would start from an old level"
-  fi
 fi
 # ---- leftovers of an earlier lost job of this worker: containers by exact name, per-map scratch (unless it is THIS map's finished build)
 have_rc=$(fp "cat '$WB/state/$M.rc' 2>/dev/null; [ -d '$WB/recovered/$M' ] || echo; true" | head -1 | tr -d ' \n')

@@ -133,7 +133,7 @@ def _inside(p, box):
 
 GAME = ("PlayerStart", "Pickup", "WeaponBase", "PowerupBase", "ArmorBase", "Health_", "JumpPad", "_Lift", "FlagBase",
         "FlagSpawner", "DeliveryPoint", "RallyPoint", "WeaponLocker", "SupplyChest")
-game_pts, start_pts, key_pts = [], [], []
+game_pts, start_pts = [], []
 for a in actors:
     try:
         cn = a.get_class().get_name()
@@ -141,8 +141,6 @@ for a in actors:
             l = a.get_actor_location(); game_pts.append((l.x, l.y, l.z))
             if "PlayerStart" in cn:
                 start_pts.append((l.x, l.y, l.z))
-            if any(k in cn for k in ("PlayerStart", "FlagBase", "FlagSpawner", "DeliveryPoint", "RallyPoint")):
-                key_pts.append((a.get_actor_label(), (l.x, l.y, l.z)))
     except Exception:
         pass
 
@@ -176,15 +174,6 @@ else:
         m("source NavMeshBoundsVolumes=%d player starts inside=%d/%d" % (len(boxes), ins, len(start_pts)))
         if ins == 0:
             boxes = []                           # wrong place: do not trust them
-    if boxes and src == "source":
-        # the author's volume can end above the floor of an objective (Thatcher_003: bounds bottom -850, delivery floor -940): reach below it, and say so
-        try:
-            import nav_bounds_guard as _nbg
-            boxes, _found = _nbg.extend_boxes(boxes, key_pts)
-            for _l, _p, _o, _n in _found:
-                m("NAV-BOUNDS-FINDING %s at z %.0f is below the source volume (bottom %.0f): volume now reaches z %.0f" % (_l, _p[2], _o, _n))
-        except Exception as _ex:
-            m("NAV-BOUNDS-FINDING not judged: %r" % (_ex,))
     if not boxes and len(game_pts) >= 4:
         PAD = (float(os.environ.get("MAPPORT_NAV_PAD_XY", "2500")),) * 2 + (float(os.environ.get("MAPPORT_NAV_PAD_Z", "1500")),)
         lo = [max(mins[i] - 200.0, min(p[i] for p in game_pts) - PAD[i]) for i in range(3)]

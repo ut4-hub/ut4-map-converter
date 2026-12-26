@@ -29,4 +29,16 @@ check("no snapshot list fails with the reason", g.stock_unchanged("/Game/Restric
 import tempfile, os
 _t = tempfile.mktemp(); open(_t, "w").write("a/b.uasset\t10\t5\t" + "c" * 64 + "\nx.uasset\t" + "d" * 64 + "\n")
 check("load_sums reads manifest (4 columns) and pristine list (2 columns)", g.load_sums(_t) == {"a/b.uasset": "c" * 64, "x.uasset": "d" * 64}); os.remove(_t)
+v1 = [(0, 0, 0), (10, 0, 0), (0, 10, 0), (10, 10, 5)]
+f1 = g.mesh_fingerprint(v1, [0, 1, 2, 1, 3, 2])
+v2 = [(10, 10, 5), (0, 10, 0), (10, 0, 0), (0, 0, 0)]       # other vertex order, other index order, rotated triangles
+f2 = g.mesh_fingerprint(v2, [2, 1, 3, 1, 2, 0])   # rotated triangles
+check("fingerprint ignores vertex order and triangle rotation", f1 == f2 and f1[0] == 2)
+v3 = [(0, 0, 0), (10, 0, 0), (0, 10, 0), (10, 10, 9)]       # one vertex moved by 4 uu
+check("counter-case: one moved vertex changes the fingerprint", g.mesh_fingerprint(v3, [0, 1, 2, 1, 3, 2]) != f1)
+check("CollFix copy: one stock candidate by name", g.stock_candidates("/Game/RecoveredMaps/CollFix/SM_Rock", ["/Game/RestrictedAssets/X/SM_Rock", "/Game/tidu/Y/SM_Rock"]) == ["/Game/RestrictedAssets/X/SM_Rock"])
+check("not a CollFix copy: no candidates", g.stock_candidates("/Game/tidu/Y/SM_Rock", ["/Game/RestrictedAssets/X/SM_Rock"]) == [])
+S2 = {"RestrictedAssets/T/Tree.uasset": "a" * 64, "RestrictedAssets/T/Tree.uexp": "e" * 64}
+check("data file changed (.uexp) = fails even when the header is equal", g.stock_unchanged("/Game/RestrictedAssets/T/Tree", S2, lambda r: {"RestrictedAssets/T/Tree.uasset": "a" * 64}.get(r, "x" * 64))[0] is False)
+check("both files equal = unchanged", g.stock_unchanged("/Game/RestrictedAssets/T/Tree", S2, lambda r: S2[r])[0])
 print("%d passed, %d failed" % (ok, bad)); sys.exit(1 if bad else 0)

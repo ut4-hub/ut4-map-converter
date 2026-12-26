@@ -46,14 +46,6 @@ def _cond(stmt, inst):
     return out
 
 
-def _what(e):
-    """the shape of an object expression nobody could name: its instruction kinds and the property names inside it, for the finding"""
-    txt = json.dumps(e) if e is not None else ""
-    kinds = re.findall(r'"Inst": "EX_(\w+)"', txt)[:4]
-    props = [x for x in re.findall(r'"(?:PropertyName|Name|ObjectName)": "([^"]{2,60})"', txt) if not x.startswith("Default__")][:4]
-    return "%s %s" % ("/".join(kinds), ",".join(props))
-
-
 def _walk(uber, entry, custom, depth=0, seen_ev=(), t0=0.0, via=""):
     stm = L._statements(uber)
     at = {int(s["StatementIndex"]): i for i, s in enumerate(stm)}
@@ -93,7 +85,7 @@ def _walk(uber, entry, custom, depth=0, seen_ev=(), t0=0.0, via=""):
                 elif inst == "EX_Context" and short in CALL_FNS:
                     tg = _target(s.get("ObjectExpression"))
                     if tg: calls.append({"target": tg, "fn": short, "t": t, "via": via, "when": sorted(cs)})
-                    else: bad.append("%s on an object this reader cannot name (%s)" % (short, _what(s.get("ObjectExpression"))))
+                    else: bad.append("%s on an object this reader cannot name" % short)
                 elif fn in custom and fn not in seen_ev and depth < 4:
                     c2, k2, b2 = _walk(uber, custom[fn], custom, depth + 1, seen_ev + (fn,), t, fn)
                     for x in c2: x["when"] = sorted(set(x["when"]) | cs)

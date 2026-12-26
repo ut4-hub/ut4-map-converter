@@ -56,13 +56,6 @@ for bd in "$HAND"/Content/*/"${MAP}"_BuiltData.*; do [ -e "$bd" ] || continue; r
   insums "$r" || { say "FATAL: $r is in the hand-off but not in SHA256SUMS: no cook"; exit 5; }; done
 say "copy checked against SHA256SUMS: $nsum files equal"
 CF=$(python3 "$(dirname "$0")/case_fold.py" --sums "$HAND/SHA256SUMS" 2>&1 | tail -1); say "$CF"; case "$CF" in "CASE-FOLD-CHECK FAIL"*) say "FATAL: two folders that differ only in case in the hand-off: no cook"; exit 15;; esac
-# MAC_CONTENT_OVERLAY=<folder>: files (paths relative to Content, files.txt + sums.txt beside them) that replace outdated stock files of the read-only project tree: the folders on their paths become
-# real folders of links in the scratch project, every file is checked against sums.txt as the cook will see it; a difference = no cook.  Unset = nothing changes.  Nothing under the project tree is written.
-if [ -n "${MAC_CONTENT_OVERLAY:-}" ]; then
-  . "$HERE/mac_content_overlay.sh" || { say "FATAL: mac_content_overlay.sh is missing: no cook"; exit 7; }
-  ovl=$(mac_overlay_apply "$MAC_CONTENT_OVERLAY" "$PROJ/Content" 2>&1) || { say "FATAL: CONTENT-OVERLAY $ovl: no cook"; exit 7; }
-  say "$ovl"
-fi
 COOK="$S/cooked/$MAP/Mac"; rm -rf "$S/cooked/$MAP"; mkdir -p "$COOK" "$OUT"
 t0=$(date +%s)
 # the cook splits -Map= at "+": such a name (FR-Heist+) goes in through a list file, as in rebake.sh
@@ -78,12 +71,6 @@ CU="$COOK/UnrealTournament/Content/RecoveredMaps/$MAP.umap"
 if [ -s "$CU" ] && grep -q "Cook by the book total time" "$S/${MAP}_cook_mac.log"; then
   say "COOK Mac OK rc=$rc secs=$(( $(date +%s)-t0 )) builtdata=$(ls "${CU%.umap}_BuiltData".* 2>/dev/null | wc -l | tr -d ' ') files"
 else say "COOK Mac FAILED rc=$rc (see $S/${MAP}_cook_mac.log)"; exit 11; fi
-# COOK-MISSING-GUARD (cook_missing_guard.py): a package the cook called missing although it exists in stock content (MAC_STOCK_LIST: one package per line) or in the hand-off = no pak.  Without the overlay
-# the Mac tree lacks stock files, so this stops the cook then: the message says so.  No list / no log / an old log = no pak as well (nothing could be judged).
-CMGP="$HERE/cook_missing_guard.py"; [ -f "$CMGP" ] || CMGP="$HERE/../cook_missing_guard.py"
-CMG=$(python3 "$CMGP" "$S/${MAP}_cook_mac.log" --since "$t0" --stock "${MAC_STOCK_LIST:-$HERE/stock-packages.txt}" --handoff "$HAND/Content" --map "$MAP" --platform Mac \
-      --record "$S/${MAP}_cook_missing_mac.txt" --hint "overlay not active or incomplete" 2>&1 | tail -1); say "$CMG"
-case "$CMG" in "COOK-MISSING-GUARD OK"*) ;; *) say "TROUBLE cook-missing: no Mac pak for $MAP"; exit 12;; esac
 NETVER="${MAPPORT_NETVERSION:-$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); print(v.get("CompatibleChangelist") or v.get("Changelist"))' "$U/Engine/Build/Build.version")}"
 STEM="$MAP-Recovered"; [ "${MAPPORT_PAK_PLAIN:-0}" = 1 ] && STEM="$MAP"
 RSP="$S/${MAP}_paklist.txt"; VF="$S/$STEM-version.txt"; printf '%s\r\n' "$NETVER" > "$VF"

@@ -30,7 +30,6 @@ HOSTS_NEVER_REPAIR_ELSEWHERE = True
 INFRA_RC = {3, 4, 137, 143, 255}
 QUICK_SECS = float(os.environ.get("AUTO_QUICK_SECS", "120"))
 SICK_SECS = float(os.environ.get("AUTO_SICK_SECS", "60"))      # a job that fails within this many seconds of its claim, for a host reason, did not start
-AWAY_QUICK_SECS = float(os.environ.get("AUTO_AWAY_QUICK_SECS", "10"))   # an AWAY ended this soon after its claim counts as a quick host failure
 SICK_PAUSE = float(os.environ.get("AUTO_SICK_PAUSE", "300"))   # the lane claims nothing for this long after two such failures in a row
 SICK_MAX = int(os.environ.get("AUTO_SICK_MAX", "3"))           # pauses, then the lane stops
 PREFLIGHT_RC = 253    # the build host's own preflight refused before the build started: a state of the HOST, the row goes back untouched (tries as before the claim)
@@ -126,8 +125,6 @@ def run(S, argv, out=print):
         out(__doc__)
         return 2
     cmd, args = argv[0], list(argv[1:])
-    if cmd == "testq-hash":                                      # hashes paks: never under the queue lock
-        return c_testq_hash(S, args, out)
     with A.lock(S):
         return COMMANDS[cmd](S, args, out) if cmd in COMMANDS else (out("unknown command %s" % cmd) or 2)
 
@@ -389,8 +386,7 @@ def c_done(S, args, out):
         event(S, "DONE-IGNORED %s rc=%s lane=%s (not the owner)" % (m, rc, lane))
         return 5
     hist = os.path.join(S, "build.done.tsv")
-    quick_away = rc == AWAY_RC and secs_given and num(secs, 1e9) < AWAY_QUICK_SECS
-    if not (rc == PREFLIGHT_RC or quick_away or (rc in INFRA_RC and secs_given and num(secs, 1e9) < SICK_SECS)):           # anything else ends a run of host refusals
+    if not (rc == PREFLIGHT_RC or (rc in INFRA_RC and secs_given and num(secs, 1e9) < SICK_SECS)):           # anything else ends a run of host refusals
         _st = _sick_state(S, lane)
         if _st["streak"] or (rc == 0 and _st.get("pauses")):
             _st["streak"] = []; _st["pauses"] = 0 if rc == 0 else _st.get("pauses", 0); _sick_save(S, lane, _st)
@@ -467,10 +463,6 @@ def c_done(S, args, out):
         # the job ended within SICK_SECS of its claim for a reason of the HOST (its own preflight refused = 253, or an infrastructure code before anything was built): the map did
         # nothing, so no try and no trouble: the row goes back as it was (priority, note, not-on).  Two such failures in a row on one lane = the lane is sick: it pauses
         # SICK_PAUSE seconds (claim answers nothing), ONE LANE-SICK event with the last error line; after SICK_MAX pauses the lane stops (exit 8) with an alert.
-        return lane_sick(S, rows, row, lane, m, rc, secs, tail, why_arg, out)
-    if rc == AWAY_RC and "AWAY: CPU" not in tail[-3000:] and secs_given and num(secs, 1e9) < AWAY_QUICK_SECS:
-        # an AWAY within seconds of the claim (a refusal of the push job: kept scratch, an old hand-off, a start check) did nothing; it counts like a quick host failure: two in a row = the
-        # lane pauses SICK_PAUSE seconds with the reason in the event line (2026-12-26: two lanes handed two maps back 8 times each within 2 s, 16 rows of history)
         return lane_sick(S, rows, row, lane, m, rc, secs, tail, why_arg, out)
     if rc == AWAY_RC:          # the build host vanished (laptop taken away): not the map's fault and not the retry's either
         row.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", note="host away (rc %d): back in the queue" % AWAY_RC)
@@ -898,81 +890,6 @@ def tests_known(S):
         for r in A.read_tsv(os.path.join(S, f), 2, False):
             k.add((r[0], r[1]))
     return k
-
-
-def _ready_paks(S):
-    """(map, linux pak path) of every ready record, whoever built it and on whichever host (AUTO_READY_DIR, default S/../../ready)"""
-    d = os.environ.get("AUTO_READY_DIR", os.path.normpath(os.path.join(S, "..", "..", "ready")))
-    out_ = []
-    for f in sorted(glob.glob(os.path.join(d, "*.json"))):
-        try:
-            j = json.load(open(f))
-            p = ((j.get("paks") or {}).get("linux") or {}).get("path") or ""
-        except Exception:
-            continue
-        if p:
-            out_.append((j.get("map") or os.path.basename(f)[:-5], p))
-    return out_
-
-
-def _testq_cache(S):
-    c = {}
-    for r in A.read_tsv(os.path.join(S, "testq_sha.cache"), 4, False):
-        c[r[0]] = r                                                  # the last line of a path wins
-    return c
-
-
-def _sig(p):
-    st = os.stat(p)
-    return "%d:%d" % (st.st_size, int(st.st_mtime)), st.st_mtime
-
-
-def c_testq_hash(S, args, out):
-    """testq-hash : runs WITHOUT the queue lock (hashing a pak takes seconds): sha256 of every ready record's linux pak that is not in S/testq_sha.cache
-    with the pak's present size and mtime; appends the lines.  testq-compare reads only this cache."""
-    cache = _testq_cache(S); n = 0
-    for m, p in _ready_paks(S):
-        if not os.path.isfile(p):
-            continue
-        sig, _ = _sig(p)
-        c = cache.get(p)
-        if c and c[1] == sig:
-            continue
-        A.append_line(os.path.join(S, "testq_sha.cache"), [p, sig, sha256(p), A.utc()]); n += 1
-        cache[p] = [p, sig, "", ""]
-    out("%d pak(s) hashed" % n)
-    return 0
-
-
-def c_testq_compare(S, args, out):
-    """testq-compare [--apply] : the test queue by comparison, not by event: every pak (of a ready record, any host, any builder) whose sha256 has no
-    verdict row (tests_known) and no line in test.queue gets a line in test.queue (built_utc = the pak's mtime).  Without --apply it only lists them.
-    Holds the queue lock only for reading small files: it NEVER hashes a pak, it takes the sha256 from S/testq_sha.cache (testq-hash fills it, unlocked);
-    a pak without a cache line for its present size and mtime is listed as UNHASHED and skipped."""
-    apply_ = "--apply" in args
-    known = tests_known(S)
-    queued = {(r["map"], r["sha256"]) for r in A.table(os.path.join(S, "test.queue"), A.TEST_COLS, 5)}
-    cache = _testq_cache(S)
-    add, seen, unh = [], set(), 0
-    for m, p in _ready_paks(S):
-        if not os.path.isfile(p) or (m, p) in seen:
-            continue
-        seen.add((m, p))
-        sig, mt = _sig(p)
-        c = cache.get(p)
-        if not c or c[1] != sig:
-            unh += 1; out("UNHASHED %s %s" % (m, p)); continue
-        sha = c[2]
-        if (m, sha) in known or (m, sha) in queued:
-            continue
-        add.append((m, p, sha, A.utc(mt)))
-    for m, p, sha, bu in add:
-        out("%s %s %s %s" % ("ADD" if apply_ else "WOULD-ADD", m, sha[:12], p))
-        if apply_:
-            A.append_line(os.path.join(S, "test.queue"), [m, p, sha, "-", bu])
-            event(S, "TESTQ-COMPARE %s %s: no verdict row, put in test.queue" % (m, sha[:12]))
-    out("%d pak(s) %s, %d unhashed (run testq-hash)" % (len(add), "added" if apply_ else "would be added", unh))
-    return 0
 
 
 def c_test_claim(S, args, out):
@@ -1412,7 +1329,7 @@ def c_list(S, args, out):
 
 
 COMMANDS = {"add": c_add, "claim": c_claim, "done": c_done, "requeue-class": c_requeue, "release-stale": c_release, "heartbeat": c_heartbeat,
-            "not-on": c_not_on, "lane-end": c_lane_end, "lane-why": c_lane_why, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "p3-first": c_p3_first, "p3-add": c_p3_add, "p3-rm": c_p3_rm, "event": c_event, "p3-requeue": c_p3_requeue, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "testq-compare": c_testq_compare, "testq-hash": c_testq_hash, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "req-sums": c_req_sums, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
+            "not-on": c_not_on, "lane-end": c_lane_end, "lane-why": c_lane_why, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "p3-first": c_p3_first, "p3-add": c_p3_add, "p3-rm": c_p3_rm, "event": c_event, "p3-requeue": c_p3_requeue, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "req-sums": c_req_sums, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
 
 
 def main(argv):

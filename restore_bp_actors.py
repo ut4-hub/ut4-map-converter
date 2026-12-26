@@ -455,6 +455,17 @@ def main():
             st["exp"] += want
             continue
         got, worst, lgot, loff = 0, 0.0, 0, 0.0
+        # the Blueprint's construction script made some components (spline-mesh ramps, ledges, walkways): when nothing runs that script in the
+        # level (a plain Actor / native class), the actor must carry them from the instance data, and their meshes count as expected
+        built_as = la.get_class().get_path_name()
+        ucs_want = set(bt.ucs_expected(a, built_as))
+        want += sum(1 for c in a["comps"] if c.get("mesh") and c["name"] in ucs_want and c["name"] not in gapm)
+        try:
+            live_names_ = set(x_.get_name() for x_ in la.get_components_by_class(unreal.ActorComponent))
+        except Exception:
+            live_names_ = set()
+        st["ucs_exp"] = st.get("ucs_exp", 0) + len(ucs_want)
+        st["ucs_got"] = st.get("ucs_got", 0) + len(ucs_want) - len(bt.ucs_missing(a, built_as, live_names_))
         live_lights = []
         lwant = sum(1 for c in a["comps"] if bt.leaf(c["class"]) in bt.LIGHT_ADD and c["method"] != "UserConstructionScript" and not c.get("stock_inherited"))
         src = dict((bt.safe_name(c["name"]), c) for c in a["comps"])
@@ -522,13 +533,13 @@ def main():
             rec["gaps"][cp] = gaps
             for g_ in gaps:
                 m("BP-ACTOR-GAP %s x%d %s (no geometry in the bundle: known gap, the actor stands without it)" % (bt.leaf(cp), st["n"], g_))
-        bad = st["built"] < st["n"] or st["got"] < st["exp"] or st["off"] > 5.0 or st["lgot"] < st["lexp"] or bool(lost)
+        bad = st["built"] < st["n"] or st["got"] < st["exp"] or st["off"] > 5.0 or st["lgot"] < st["lexp"] or bool(lost) or st.get("ucs_got", 0) < st.get("ucs_exp", 0)
         short += 1 if bad else 0
         st["assets_missing"] = lost
         rec["classes"][cp] = st
-        m("BP-ACTOR %s %s x%d built=%d as=%s kind=%s meshes=%d/%d lights=%d/%d max_offset=%.1f timeline=%s%s" % (
-            "SHORT" if bad else "ok", cp, st["n"], st["built"], st["as"], st["kind"], st["got"], st["exp"], st["lgot"], st["lexp"], st["off"],
-            st["timeline"], (" assets_missing=" + ",".join(lost)) if lost else ""))
+        m("BP-ACTOR %s %s x%d built=%d as=%s kind=%s meshes=%d/%d lights=%d/%d script_made=%d/%d max_offset=%.1f timeline=%s%s" % (
+            "SHORT" if bad else "ok", cp, st["n"], st["built"], st["as"], st["kind"], st["got"], st["exp"], st["lgot"], st["lexp"],
+            st.get("ucs_got", 0), st.get("ucs_exp", 0), st["off"], st["timeline"], (" assets_missing=" + ",".join(lost)) if lost else ""))
     for x in light_debug:
         m("LIGHT-MISSING " + x)
     rec["ignored"] = dict((bt.leaf(c), {"kind": v[0], "reason": v[1], "n": v[2]}) for c, v in ign.items())
@@ -540,7 +551,8 @@ def main():
         "FAIL" if (rec["missing"] or short) else "OK", len(per), len(plan), len(rec["built"]), len(rec["missing"]), short, REC))
     # the build guard line (buildwarn_lines.sh picks "<NAME>-CHECK FAIL"): the classes that are still short, by name
     bad_cls = ["%s x%d" % (bt.leaf(c), st["n"]) for c, st in sorted(per.items()) if c in rec["classes"] and (
-        st["built"] < st["n"] or st["got"] < st["exp"] or st["off"] > 5.0 or st["lgot"] < st["lexp"] or st.get("assets_missing"))]
+        st["built"] < st["n"] or st["got"] < st["exp"] or st["off"] > 5.0 or st["lgot"] < st["lexp"] or st.get("assets_missing")
+        or st.get("ucs_got", 0) < st.get("ucs_exp", 0))]
     m("BP-ACTOR-CHECK %s %s" % ("FAIL" if bad_cls else "OK", ("%d class(es) short: %s" % (len(bad_cls), ", ".join(bad_cls))) if bad_cls
                                 else "every Blueprint actor class built with its meshes and lights%s" % (
                                     " (known gaps, named in BP-ACTOR-GAP: %d)" % sum(len(v) for v in rec["gaps"].values()) if rec["gaps"] else "")))
