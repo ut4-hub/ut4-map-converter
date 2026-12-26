@@ -12,7 +12,7 @@ Without --do it only prints the verdict.  ready_record.py's own gates still appl
 """
 import sys, os, re, json, glob, hashlib, subprocess, time, argparse
 ap = argparse.ArgumentParser(); ap.add_argument("map"); ap.add_argument("--do", action="store_true"); ap.add_argument("--nav-ok", help="why an unfinished path graph is fine (e.g. the original has none either)"); ap.add_argument("--rows", action="store_true", help="stdin has the check rows of the other loop"); ap.add_argument("--bots", help="why a bot match that is not OK is no map fault (never accepted for no-route)"); ap.add_argument("--looked"); ap.add_argument("--drop-ok", dest="drop_ok"); ap.add_argument("--walk-ok", dest="walk_ok"); ap.add_argument("--met")
-a = ap.parse_args(); M = a.map; D = os.environ.get("MAPPORT_DATA", "/mnt/nvme/ut4/mapport"); W = D + "/work-mapport"; B = W + "/batch59"
+ap.add_argument("--killz-ok", help="why a kill-height check that is UNSURE is fine for exactly this pak (written to killz_ok.tsv as KILLZ-REACH ACCEPTED with the pak sha; never covers FAIL)"); ap.add_argument("--text", help="the release text that goes out (its sentences)"); ap.add_argument("--standin-ok", help="why no stand-in sentence is needed although the share is 5 percent or more (the look decides)"); ap.add_argument("--gate-ok", action="append", default=[], help='one waived gate with its written reason, e.g. "G7=author\'s own volume, 100 percent both ways" (repeatable; only a gate that is not PASS)'); a = ap.parse_args(); M = a.map; D = os.environ.get("MAPPORT_DATA", "/mnt/nvme/ut4/mapport"); W = D + "/work-mapport"; B = W + "/batch59"
 P = "%s/recovered/%s/paks/%s-Recovered-LinuxNoEditor.pak" % (D, M, M); raw = open(P, "rb").read(); sha = hashlib.sha256(raw).hexdigest(); md5 = hashlib.md5(raw).hexdigest(); del raw
 rec = json.load(open("%s/ready/%s.json" % (W, M))); bad = []; note = []
 def rd(p):
@@ -75,6 +75,20 @@ else:          # no walk list: only valid if the floor check TABLE of this pak's
     _tx, _ts = "%s/%s_floorcheck.txt" % (W, M), "%s/%s_floorcheck.tsv" % (W, M)
     if not (os.path.exists(_tx) and os.path.exists(_ts) and abs(os.path.getmtime(_ts) - os.path.getmtime(_tx)) <= 600):
         if not a.walk_ok: bad.append("no walk list and no floor check table of this pak's build run (%s_floorcheck.tsv missing or not from the run of its _floorcheck.txt): a 'nothing to walk' block without it is not accepted" % M)
+# FR- (Blitz) maps: the newest gate result must be for exactly this pak (level checksum written by the gates step) and PASS; a waiver needs a written reason per gate
+if M.startswith("FR-"):
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import gate_check
+        _g = json.loads(rd("%s/%s-blitz_gates.json" % (os.environ.get("MAPPORT_GATE_RESULTS_DIR") or W, M)) or "null")
+        _gb, _gn = gate_check.check(_g, rd(P + ".level_sha256").strip()[:64], sha, gate_check.parse_overrides(a.gate_ok))
+        bad += _gb; note += _gn
+    except ValueError as _e: bad.append("gate result unreadable: %s" % _e)
+# the stand-in share (note of the record, ready_record.py / qa_findings.standin_share): from 5 percent the release text must say so, unless the look says otherwise
+_ss = rec.get("standin_share") or {}
+if _ss:
+    note.append("stand-in share %.1f%% (%d fallback + %d stand-in-content of %d BSP polys, by polys)" % (_ss.get("pct", 0), _ss.get("fallback_polys", 0), _ss.get("stand_in_content_polys", 0), _ss.get("polys", 0)))
+    if _ss.get("pct", 0) >= 5.0 and "stand-in material" not in (a.text or "") and not a.standin_ok:
+        bad.append("stand-in share %.1f%% and the release text has no stand-in sentence (--text must contain: %s) or give --standin-ok \"why\"" % (_ss["pct"], _ss.get("sentence") or "some walls and floors show a stand-in material."))
 # the bot match of THIS pak
 rows_b = sorted((l.split("\t") for f in ("/headless.tsv", "/auto/pull/remote_headless.tsv") for l in rd(B + f).splitlines() if l.startswith("%s\t%s\t" % (M, sha)) and l.count("\t") > 14), key=lambda x: x[15])
 bm = [(x[13], x[14]) for x in rows_b if x[13] not in ("NOTJUDGED", "CRASH")]          # a server crash or a cut-short match says nothing about the bots
@@ -99,6 +113,10 @@ if rec.get("origin") == "mapsrc":
         kv = kr.gate(D + "/mapsrc-out", B, M, sha, rd(B + "/killz_ok.tsv"))
     except Exception as e: kv = (False, "killz-reach: UNREADABLE tool: %s: %s" % (type(e).__name__, e), None)
     if kv[0]: note.append(kv[1])
+    elif a.killz_ok and a.killz_ok.strip() and "KILLZ-REACH UNSURE" in kv[1]:
+        note.append("kill height accepted for this pak: " + a.killz_ok.strip())
+        if a.do and not any(l.split("\t")[:2] == [M, sha] and l.split("\t")[2:3] and l.split("\t")[2].startswith("KILLZ-REACH ACCEPTED") for l in rd(B + "/killz_ok.tsv").splitlines()):
+            with open(B + "/killz_ok.tsv", "a") as f: f.write("%s\t%s\tKILLZ-REACH ACCEPTED %s\n" % (M, sha, a.killz_ok.strip().replace("\t", " ").replace("\n", " ")))
     else: bad.append(kv[1])
 # an open condition written down for this map (claims/<Map>/require): --met says how it was met
 req = rd("%s/claims/%s/require" % (B, M)).strip()
