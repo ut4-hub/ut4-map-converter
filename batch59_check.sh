@@ -182,7 +182,7 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
       bh "test -f $WQ/volrisk/specs/$M.json" || { [ -f "$HERE/p3spec.py" ] && bhin "P3S_BASE=$BD python3 - walk $M --write" < "$HERE/p3spec.py" > /dev/null 2>&1; }
       if bh "cat $WQ/volrisk/specs/$M.json" > walk.spec.json 2>/dev/null && [ -s walk.spec.json ]; then
         { read -r WX; read -r WF; } < <(BASE="${TF:-0}" WT_FIRST=$([ "$DROPON" = 1 ] && echo 0 || echo 1) LOOKS_BEFORE=1 bash "$HERE/walktail.sh" cmds walk.spec.json)
-        if [ -n "${WF:-}" ] && [ "$(( ${#TX:-} + ${#WX} ))" -lt 12000 ]; then TX="${TX:+$TX,}$WX"; TF=$(( ${TF:-0} + WF )); TAILON=1; WALKON=1; export UT4VIEW_TAIL_CMDS="$TX" UT4VIEW_TAIL_FRAMES="$TF"; fi
+        if [ -n "${WF:-}" ] && [ "$(( ${#TX} + ${#WX} ))" -lt 12000 ]; then TX="${TX:+$TX,}$WX"; TF=$(( ${TF:-0} + WF )); TAILON=1; WALKON=1; export UT4VIEW_TAIL_CMDS="$TX" UT4VIEW_TAIL_FRAMES="$TF"; fi
       fi
     fi
   fi
