@@ -505,6 +505,60 @@ for ai in ck.actors:
             if k not in ("StaticMesh", "OverrideMaterials", "BodyInstance"):
                 put(lc, cls + "/" + ccn, c["Name"], k, v, quiet=True)
 
+# ---- lifts carry players: the platform mesh has a body the pawn stands on ---------------------------------------------------
+def has_simple(sm):
+    """does a pawn's sweep find this mesh?  simple collision elements, or complex-as-simple"""
+    bs = sm.get_editor_property("body_setup")
+    if bs is None:
+        return False
+    try:
+        if bs.get_editor_property("collision_trace_flag") == unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE:
+            return True
+    except Exception:
+        pass
+    g = bs.get_editor_property("agg_geom")
+    return any(len(g.get_editor_property(k)) for k in ("convex_elems", "box_elems", "sphere_elems", "sphyl_elems"))
+
+def lift_platforms():
+    try:
+        import collfix
+    except Exception as ex:
+        m("BPPROPS-WARN no collfix (%s): lift platform bodies not checked" % str(ex)[:60]); return
+    for a in acts:
+        try:
+            cn = a.get_class().get_name()
+        except Exception:
+            continue
+        if not bp.lift_class(cn) or cn in ("Actor",):
+            continue
+        mesh_c = None
+        for lc in a.get_components_by_class(unreal.StaticMeshComponent):
+            if not lc.get_name().startswith(("Top", "Preview")):
+                mesh_c = lc
+                if lc.get_name() == "Mesh":
+                    break
+        if mesh_c is None:
+            T.skip("no-live-comp", cn, "Mesh", "(platform)"); continue
+        try:
+            sm = mesh_c.get_editor_property("static_mesh")
+            if sm is None:
+                T.skip("no-live-comp", cn, "Mesh", "(platform mesh None)"); continue
+            if has_simple(sm):
+                T.ok("same"); continue
+            if DRY:
+                T.ok("would-set"); m("  WOULD-SET %s platform body %s" % (a.get_actor_label(), sm.get_name())); continue
+            pkg, asset, _made = collfix.copy_for(sm.get_path_name().split(".")[0], sm)
+            if asset is None:
+                T.skip("set-failed", cn, "Mesh", "(platform body copy)"); continue
+            mesh_c.set_static_mesh(asset)
+            if mesh_c.get_collision_enabled() == unreal.CollisionEnabled.NO_COLLISION:
+                mesh_c.set_collision_enabled(unreal.CollisionEnabled.QUERY_AND_PHYSICS)
+            changed[0] += 1; T.ok("set"); m("  SET %s platform body: %s -> %s (complex as simple)" % (a.get_actor_label(), sm.get_name(), asset.get_name()))
+        except Exception as ex:
+            T.skip("set-failed", cn, "Mesh", "(platform body)"); m("  platform body failed %s: %s" % (a.get_actor_label(), str(ex)[:100]))
+
+lift_platforms()
+
 m("BPPROPS-SUMMARY source_bp_actors=%d changed=%d %s dry=%s" % (n_actors, changed[0], dict(T.done), DRY))
 for line in T.lines():
     m(line)

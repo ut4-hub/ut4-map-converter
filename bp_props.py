@@ -155,3 +155,21 @@ class Tally(object):
             names = ", ".join("%s %s.%s x%d" % (k[0], k[1], k[3], n) for k, n in h[:8])
             return "BPPROPS-CHECK FAIL %d play-relevant Blueprint setting(s) of the author not carried (%s)" % (sum(n for _, n in h), names)
         return "BPPROPS-CHECK OK skipped=%d (none play-relevant) %s" % (total, dict(self.done))
+
+
+# A map-local Blueprint of the lift family (Generic_Lift_2way ...) derives from the same native UTLift as the stock Generic_Lift and has
+# the same functions and properties; when its own class does not load, the stock class stands in with the author's values
+# (Lift Destination, Lift Mesh, Mesh Scale, times, sounds).  A plain Actor must never stand in for it (no lift logic, no body).
+TWIN_FAMILIES = ("Generic_Lift",)
+
+def stock_twin(base, stock_names):
+    """base: class name without _C; stock_names: the shipped Blueprint names.  The stock family member whose name the base starts with."""
+    for fam in TWIN_FAMILIES:
+        if base != fam and base.startswith(fam) and fam in stock_names:
+            return fam
+    return None
+
+LIFT_RE = re.compile(r"Lift|Elevator", re.I)
+
+def lift_class(cls):
+    return bool(LIFT_RE.search(str(cls or "")))

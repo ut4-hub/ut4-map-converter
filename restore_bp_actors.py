@@ -59,6 +59,12 @@ def m(s):
     with open(SF, "a") as fh: fh.write(str(s) + "\n")
     unreal.log("BPACTORS: " + str(s))
 
+try:
+    import bp_props as _bpp
+    _play_cls = lambda cp: _bpp.play_class(bt.leaf(cp))
+except Exception:
+    _play_cls = lambda cp: False
+
 def main():
     exports = json.load(open(JSON_IN, encoding="utf-8"))
     cd = bt.ClassDumps(DIRS)
@@ -323,8 +329,8 @@ def main():
         st["built"] += 1; st["exp"] += want; st["got"] += got; st["off"] = max(st["off"], worst)
         # a plain Actor stands in for a class whose meshes only its construction script makes (spline ramps ...): it is EMPTY, not built
         ucs_meshes = sum(1 for c in a["comps"] if c["method"] == "UserConstructionScript" and bt.leaf(c["class"]) in ("SplineMeshComponent", "StaticMeshComponent", "InstancedStaticMeshComponent", "HierarchicalInstancedStaticMeshComponent"))
-        if ucs_meshes and got == 0 and la.get_class().get_path_name() == "/Script/Engine.Actor":
-            st["empty"] = st.get("empty", 0) + 1
+        if la.get_class().get_path_name() == "/Script/Engine.Actor" and ((ucs_meshes and got == 0) or _play_cls(a["class"])):
+            st["empty"] = st.get("empty", 0) + 1     # a lift / door / pad as a plain Actor has no logic and no body: that is a lost class, not "ok"
         st["lexp"] += lwant; st["lgot"] += lgot
         if kind == "existing":
             st["as"] = la.get_class().get_path_name()

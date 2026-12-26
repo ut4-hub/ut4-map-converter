@@ -4,6 +4,7 @@
 # The level is copied to a scratch name under RecoveredMaps/_Regress, opened in one editor (niced, waits for free memory, 6 GB cap
 # by default), the scratch copy is removed at the end.  Without BPP_REPAIR nothing is saved.  Result: $BPP_OUT/<Map>.bpp.txt
 # (last line: BP-PROPS-CHECK OK|FAIL).
+#   BPP_GAMEPLAY_ONLY=Name,..  with BPP_REPAIR: run import_gameplay.py on the copy for these classes first (twin / repair proof)
 #   BPP_REPAIR=1  first run restore_bp_props.py on the scratch copy (saves the COPY only; needs $MAPPORT_WORK/<Map>-actors.json),
 #                 check, run the leg a second time (idempotence: it must set nothing), check again -> <Map>.bpp2.txt;
 #                 BPP_NOSECOND=1 skips that second run; BPP_BEFORE=1 also checks once before the repair -> <Map>.bpp0.txt
@@ -15,7 +16,7 @@ OUT=${BPP_OUT:-$MAPPORT_DATA/bpprops-scratch}; mkdir -p "$OUT"
 SRCUMAP=${2:-$MAPPORT_RECOVERED/$M/$M.umap}; [ -f "$SRCUMAP" ] || SRCUMAP=$MAPPORT_CONTENT/RecoveredMaps/$M.umap
 DEST=$MAPPORT_CONTENT/RecoveredMaps/_Regress/${M}_bpp.umap; mkdir -p "$(dirname "$DEST")"
 cp "$SRCUMAP" "$DEST" || exit 1
-[ "$H" = "$OUT" ] || cp "$H"/bp_props_check.py "$H"/restore_bp_props.py "$H"/bp_props.py "$H"/faithful_restore.py "$OUT/" 2>/dev/null
+[ "$H" = "$OUT" ] || cp "$H"/bp_props_check.py "$H"/restore_bp_props.py "$H"/bp_props.py "$H"/faithful_restore.py "$H"/import_gameplay.py "$H"/collfix.py "$OUT/" 2>/dev/null
 for f in ue_compat.py hull_geom.py xform_chain.py; do [ -f "$H/$f" ] && cp "$H/$f" "$OUT/" || cp "$MAPPORT_WORK/$f" "$OUT/"; done   # the helpers the scripts import (the scratch dir replaces the work dir on the path)
 ed() { # script status log [env...]
   s=$1; st=$2; lg=$3; shift 3
@@ -25,6 +26,7 @@ ed() { # script status log [env...]
 }
 if [ "${BPP_REPAIR:-0}" = 1 ]; then
   [ "${BPP_BEFORE:-0}" = 1 ] && ed bp_props_check.py $OUT/$M.bpp0.txt $OUT/$M.bpp0.log
+  [ -n "${BPP_GAMEPLAY_ONLY:-}" ] && ed import_gameplay.py $OUT/$M.gp.txt $OUT/$M.gp.log MAPPORT_GAMEPLAY_ONLY="$BPP_GAMEPLAY_ONLY"   # repair of named classes by the gameplay leg first
   ed restore_bp_props.py $OUT/$M.fix1.txt $OUT/$M.fix1.log
   ed bp_props_check.py $OUT/$M.bpp.txt $OUT/$M.bpp.log
   if [ "${BPP_NOSECOND:-0}" != 1 ]; then

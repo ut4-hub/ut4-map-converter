@@ -23,6 +23,11 @@ _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+try:
+    import bp_props
+except Exception:                       # the pure rules are optional here: without them no twin is looked for
+    class bp_props:
+        stock_twin = staticmethod(lambda base, names: None)
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 JSON_IN = os.environ["MAPPORT_JSON"]
@@ -185,11 +190,21 @@ for e in exports:
     if b in subs and not pak_index.get(b):
         b = subs[b]
     cands = pak_index.get(b, [])
+    _twin_used = False
     cls = true_cls
     if cls is None and len(cands) >= 1:
         # prefer Blueprints/Pickups paths on ambiguity
         cands = sorted(cands, key=lambda p: ("/Blueprints/" not in p and "/Pickups/" not in p, len(p)))
         cls = ue.assets.load_blueprint_class(cands[0])
+    if cls is None:
+        # a map-local Blueprint of the Generic_Lift family whose own class does not load: the stock lift stands in with the author's values
+        _fam = bp_props.stock_twin(b, set(pak_index))
+        if _fam and pak_index.get(_fam):
+            _c = sorted(pak_index[_fam], key=lambda p: ("/Blueprints/" not in p, len(p)))
+            cls = ue.assets.load_blueprint_class(_c[0])
+            if cls is not None:
+                m("SPAWN-TWIN %s (%s): the class does not load, the stock %s stands in" % (name, b, _fam))
+                _twin_used = True
     if cls is None:
         cls = getattr(unreal, b, None)          # native class fallback
         try:
@@ -227,6 +242,19 @@ for e in exports:
             continue
         m("SPAWN-ADOPT %s (%s): construction script raised (%s); actor %s kept and configured" % (name, b, str(ex)[:120], a.get_name()))
         adopted.append(a)
+    if a is not None and _twin_used:
+        # an earlier step left a plain Actor of the same name at this place (no logic, no body): the twin replaces it
+        for x in list(eas.get_all_level_actors()):
+            try:
+                if x is a or x.get_class().get_path_name() != "/Script/Engine.Actor":
+                    continue
+                if x.get_actor_label() not in (name, "RESTORED_" + name):
+                    continue
+                l = x.get_actor_location()
+                if abs(l.x - loc.x) + abs(l.y - loc.y) + abs(l.z - loc.z) <= 2.0:
+                    eas.destroy_actor(x); m("SPAWN-TWIN removed the plain stand-in %s" % x.get_actor_label())
+            except Exception:
+                pass
     if a is None:
         m("SPAWN-NONE %s (%s)" % (name, b))
         skipped[b] = skipped.get(b, 0) + 1
