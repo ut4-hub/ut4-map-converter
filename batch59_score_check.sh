@@ -45,7 +45,12 @@ others() { docker ps --format "{{.Names}}" | grep -E "^ut4(view|ct)-" | grep -v 
 # one client at a time on a host: the "wait until no client runs" gates let several waiters start in the same moment
 # (2026-12-25: four at once on node3, one died in the GPU driver).  The lock is held until this script ends; a caller
 # that switched the gate off (SCORE_GATE=0) does not take it.  SCORE_GATE_WAIT_S limits the wait here too.
-if [ "${SCORE_GATE:-1}" = 1 ]; then exec 9>"${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}"; flock ${SCORE_GATE_WAIT_S:+-w "$SCORE_GATE_WAIT_S"} 9 || echo "client lock: still busy, starting anyway" >&2; fi
+if [ "${SCORE_GATE:-1}" = 1 ]; then L="${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}"; exec 9>>"$L"; l0=$(date +%s)
+  # only the caller's own time limit starts a run without the lock; a killed waiter waits again (2026-12-25)
+  until flock -w "${SCORE_GATE_WAIT_S:-600}" 9; do
+    [ -n "${SCORE_GATE_WAIT_S:-}" ] && [ $(( $(date +%s) - l0 )) -ge "$SCORE_GATE_WAIT_S" ] && { echo "client lock: still busy after $SCORE_GATE_WAIT_S s, starting anyway" >&2; break; }
+    echo "client lock still held by: $(cat "$L.owner" 2>/dev/null || echo unknown)" >&2; sleep 1; done
+  echo "$$ ut4view-$R $(date -u +%FT%TZ)" > "$L.owner" 2>/dev/null; fi
 # wait for a free GPU, at most SCORE_GATE_WAIT_S seconds when that is set (a check loop must not stall behind testers' runs)
 if [ "${SCORE_GATE:-1}" = 1 ]; then g0=$(date +%s); while [ -n "$(others)" ]; do [ -n "${SCORE_GATE_WAIT_S:-}" ] && [ $(( $(date +%s) - g0 )) -ge "$SCORE_GATE_WAIT_S" ] && break; sleep 0.7; done; fi
 ( while sleep 5; do o=$(others | tr "\n" " "); [ -n "$o" ] && echo "$(date -u +%FT%TZ) OVERLAP $o"; done ) > "$MD/overlap.log" 2>&1 9>&- & WP=$!

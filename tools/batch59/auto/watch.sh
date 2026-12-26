@@ -94,8 +94,23 @@ p3_slots() {
   say "phase 3 preparation waits: starting client slot $free_slot ($n running, cpu ${cpu}%, kinds $kinds)"
   AUTO_S="$S" BQ="$BQ" BASE="$BASE" bash "$HERE/p3lane.sh" "$HOSTN" "$free_slot" start >> "$LOG" 2>&1 8>&-
 }
+# who holds the host's bake lock?  A holder that is no living build (no owner file, or its pid is gone) for 10 minutes, or one that holds it for 3 hours: an alert.
+# Nothing is killed: a person decides.
+BLK="$BASE/work-mapport/batch59/bake.lock"
+bake_lock_check() {
+  command -v flock >/dev/null 2>&1 && [ -e "$BLK" ] || return 0
+  local now o p since bad=""; now=$(date +%s)
+  if flock -n "$BLK" true 8>&-; then rm -f "$LD/bakelock.bad" "$LD/bakelock.since"; [ -f "$LD/bakelock.alert" ] && { rm -f "$LD/bakelock.alert"; bq alert-clear "bakelock-$HOSTN" >/dev/null 2>&1; }; return 0; fi
+  o=$(cat "$BLK.owner" 2>/dev/null); p="${o%% *}"
+  if [ -z "$o" ] || ! kill -0 "$p" 2>/dev/null; then [ -f "$LD/bakelock.bad" ] || echo "$now" > "$LD/bakelock.bad"; [ $(( now - $(cat "$LD/bakelock.bad") )) -ge "${BAKELOCK_BAD_S:-600}" ] && bad="its holder is not a living build (owner file: ${o:-none})"
+  else rm -f "$LD/bakelock.bad"; [ "$(cut -d' ' -f1-3 "$LD/bakelock.since" 2>/dev/null)" = "$(echo "$o" | cut -d' ' -f1-3)" ] || echo "$(echo "$o" | cut -d' ' -f1-3) $now" > "$LD/bakelock.since"
+    since=$(awk '{print $4}' "$LD/bakelock.since"); [ $(( now - since )) -ge "${BAKELOCK_LONG_S:-10800}" ] && bad="held for more than 3 hours by $o"; fi
+  [ -n "$bad" ] && [ ! -f "$LD/bakelock.alert" ] && { touch "$LD/bakelock.alert"; say "bake lock: $bad"; bq alert "bakelock-$HOSTN" "$HOSTN: the bake lock $BLK: $bad; bakes there wait" >/dev/null 2>&1; }
+  return 0
+}
 last_status=0
 while :; do
+  bake_lock_check
   mounts_ok=1
   if [ -x "$BASE/mapport_mounts.sh" ] && ! ( cd "$BASE"; . ./mapport_host.env 2>/dev/null; ./mapport_mounts.sh ) >> "$LOG" 2>&1; then mounts_ok=0; say "mounts not ready: no lane is started"; fi
   [ $mounts_ok = 1 ] && scale_lanes

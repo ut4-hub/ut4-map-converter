@@ -381,7 +381,18 @@ def cook_killed_retries_with_bake_cap():
     sh = 'say(){ echo "$*"; }; mapport_docker(){ echo run $MAPPORT_MEM >> %s/n; [ "$MAPPORT_MEM" = 16g ] && return 0; return 137; }\nW=%s MAP=M PLAT=Linux COOKDIR=%s/c COOK_GPU_ARGS= COOK_MAP_ARG=-Map=x MAPPORT_MEM=8g MAPPORT_BAKE_MEM=16g\n%s\necho rc=$rc mem=$MAPPORT_MEM' % (d, d, d, r[i:j])
     o = subprocess.run(["bash", "-c", sh], capture_output=True, text=True).stdout; assert "rc=0" in o and "killed at 8g" in o, o
     assert open(d + "/n").read().split("\n")[:2] == ["run 8g", "run 16g"]
-CASES = [("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def locks_wait_and_name_their_owner():
+    """nixtop 2026-12-26: a bake waited 20 minutes for a lock held from outside without a word; node2: a killed waiter started a client without the lock"""
+    import subprocess, tempfile
+    d = tempfile.mkdtemp(); f = os.path.join(d, "flock"); open(f, "w").write('#!/bin/bash\n[ "$1" = -u ] && exit 0\nn=$(cat %s/n 2>/dev/null || echo 0); echo $((n+1)) > %s/n; [ $n -ge 2 ]\n' % (d, d)); os.chmod(f, 0o755)
+    env = dict(os.environ, PATH=d + ":" + os.environ["PATH"], BAKE_LOCK_PAUSE_S="0", MAPPORT_BAKE_LOCK=d + "/b.lock", MAP="FR-T", MAPPORT_WORKER_ID="7")
+    r = open(os.path.join(ROOT, "rebake.sh")).read(); i = r.index("bake_lock() {"); j = r.index("\n", r.index("bake_unlock() {", i))
+    o = subprocess.run(["bash", "-c", 'say(){ echo "$*"; }; %s\nbake_lock; cat $MAPPORT_BAKE_LOCK.owner; bake_unlock; ls $MAPPORT_BAKE_LOCK.owner 2>/dev/null; echo end' % r[i:j]], capture_output=True, text=True, env=env).stdout
+    assert o.count("WAIT for the bake lock") == 2 and " FR-T w7 " in o and "owner\n" not in o.split("w7")[1], o
+    for p, a in (("tools/batch59/check/ut4view.sh", "UT4VIEW_GATE"), ("batch59_score_check.sh", "SCORE_GATE")):
+        s = open(os.path.join(ROOT, p)).read(); i = s.index('if [ "${%s:-1}" = 1 ]; then ' % a); j = s.index("\n", s.index('L.owner" 2>/dev/null; fi', i)); os.path.exists(d + "/n") and os.remove(d + "/n")
+        q = subprocess.run(["bash", "-c", "R=r RUN=r MAP=m; %s\necho go; cat $L.owner" % s[i:j]], capture_output=True, text=True, env=dict(env, UT4_CLIENT_LOCK=d + "/c.lock")); assert q.stderr.count("still held by") == 2 and "starting anyway" not in q.stderr and "go" in q.stdout, (p, q)
+CASES = [("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),

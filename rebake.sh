@@ -66,6 +66,12 @@ export MAPPORT_OUTPKG="$PKG" MAPPORT_JSON="$W/$MAP-actors.json"
 [ -f "$UMAP" ] || { echo "FATAL: $UMAP not found (run convert_map.sh $MAP first)"; exit 2; }
 mkdir -p "$OUT"; : > "$ST"
 say() { echo "$*" | tee -a "$ST"; }
+# the host's bake lock, with its owner beside it (<lock>.owner: pid, map, worker, since).  A waiter says every 10 minutes who holds it; watch.sh raises an alert when the
+# holder is not a living build (nixtop 2026-12-26: a helper process held it from outside and one bake waited 20 minutes without a word)
+bake_lock() { [ -n "${MAPPORT_BAKE_LOCK:-}" ] || return 0; local n=0; exec 9>>"$MAPPORT_BAKE_LOCK"
+  until flock -w "${BAKE_LOCK_SAY_S:-600}" 9; do n=$((n+1)); say "  WAIT for the bake lock ($n x ${BAKE_LOCK_SAY_S:-600} s), held by: $(cat "$MAPPORT_BAKE_LOCK.owner" 2>/dev/null || echo "unknown, no owner file")"; sleep "${BAKE_LOCK_PAUSE_S:-1}"; done
+  echo "$$ $MAP w${MAPPORT_WORKER_ID:-?} $(date -u +%FT%TZ)" > "$MAPPORT_BAKE_LOCK.owner"; }
+bake_unlock() { [ -n "${MAPPORT_BAKE_LOCK:-}" ] || return 0; rm -f "$MAPPORT_BAKE_LOCK.owner"; flock -u 9; exec 9>&-; }
 has() { case "$STEPS" in *",$1,"*) return 0;; *) return 1;; esac; }
 ed()  { MAPPORT_DOCKER_NAME=ut4-rebake bash "$W/run_editor.sh" "$@" >/dev/null; }
 # MAPPORT_MULTI_LEGS=1 or "R1": the pre-bake legs (faithful restore with lights, Blueprint actors, relocation pass, volume bodies, collision copy,
@@ -297,7 +303,7 @@ if has bake; then
   BAKE_NET="${MAPPORT_BAKE_NET:-bridge}"
   # Lightmass uses every core: with several workers on the host, bakes take turns (MAPPORT_BAKE_LOCK: ONE file per host, work-mapport/batch59/bake.lock,
   # the same for every lane).  The bake container alone gets MAPPORT_BAKE_MEM (the lane's big cap); every other step MAPPORT_MEM.
-  if [ -n "${MAPPORT_BAKE_LOCK:-}" ]; then exec 9>"$MAPPORT_BAKE_LOCK"; flock 9; t0=$(date +%s); fi
+  bake_lock; t0=$(date +%s)
   # the bake starts only with MAPPORT_BAKE_MIN_AVAIL_MB available (the other legs: MAPPORT_MIN_AVAIL_MB); after the lock, so the figure is the one that holds now
   [ -n "${MAPPORT_BAKE_MIN_AVAIL_MB:-}" ] && { mapport_wait_mem "$MAPPORT_BAKE_MIN_AVAIL_MB" || say "  WAIT the bake started with less than $MAPPORT_BAKE_MIN_AVAIL_MB MB available after the wait"; }
   # A Lightmass that crashes or stops working does not end the editor: it waits for ever and keeps the host's bake lock
@@ -314,7 +320,7 @@ if has bake; then
     -run=ResavePackages -buildlighting -buildreflectioncaptures -AllowCommandletRendering -RenderOffscreen \
     -Quality="$QUALITY" "$BAKE_MAP_ARG" -Messaging -UDPMESSAGING_TRANSPORT_UNICAST=127.0.0.1:16665 \
     -unattended -onethread -stdout -NoLogTimes -filemapcachesize=0 $RHI_ARGS $MAPPORT_DDC_ARGS $MAPPORT_COLLISION_ARGS > "$W/${MAP}_lightmass.log" 2>&1
-  rc=$?; [ -n "${MAPPORT_BAKE_LOCK:-}" ] && { flock -u 9; exec 9>&-; }
+  rc=$?; bake_unlock
   [ -n "$WD" ] && { kill "$WD" 2>/dev/null; wait "$WD" 2>/dev/null; }
   # the commandlet must have resaved THIS map and no other one
   other=$(grep -aoE "Resaving package \[[^]]*" "$W/${MAP}_lightmass.log" | sed 's/.*\[//' | grep -vF "/RecoveredMaps/$MAP.umap" | head -1)
@@ -492,9 +498,9 @@ for PLAT in ${PLATFORMS//,/ }; do
     if [ $rc -eq 137 ] && [ -n "${MAPPORT_BAKE_MEM:-}" ] && [ "$MAPPORT_BAKE_MEM" != "$MAPPORT_MEM" ]; then
       say "  COOK $PLAT killed at $MAPPORT_MEM: again with $MAPPORT_BAKE_MEM (one at a time on this host)"
       cp "$W/${MAP}_cook_$PLAT.log" "$W/${MAP}_cook_$PLAT.killed.log"; rm -rf "$COOKDIR"; mkdir -p "$COOKDIR"
-      if [ -n "${MAPPORT_BAKE_LOCK:-}" ]; then exec 9>"$MAPPORT_BAKE_LOCK"; flock 9; fi
+      bake_lock
       MAPPORT_MEM="$MAPPORT_BAKE_MEM" cook_run; rc=$?
-      [ -n "${MAPPORT_BAKE_LOCK:-}" ] && { flock -u 9; exec 9>&-; }
+      bake_unlock
     fi
     CU=$(find "$COOKDIR" -name "$MAP.umap" | head -1)
     say "  $(python3 "$W/cook_missing.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" 2>&1 | tail -1)"

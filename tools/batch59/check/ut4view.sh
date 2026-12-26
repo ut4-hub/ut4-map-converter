@@ -77,7 +77,10 @@ echo "[ut4view] $MAP mode=$MODE viewpoints=$NVP res=$RES frames=$FRAMES"
 # one client at a time on a host: the "wait until no client runs" gates let several waiters start in the same moment
 # (2026-12-25: four at once on node3, one died in the GPU driver).  The lock is held until this script ends; a caller
 # that switched the gate off (UT4VIEW_GATE=0) does not take it.
-if [ "${UT4VIEW_GATE:-1}" = 1 ]; then exec 9>"${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}"; flock 9 || echo "client lock: still busy, starting anyway" >&2; fi
+if [ "${UT4VIEW_GATE:-1}" = 1 ]; then exec 9>>"${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}"; L="${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}"
+  # a killed waiter must not let the run start without the lock (two looks on node2, 2026-12-25): it waits again, and says every 10 minutes who holds it
+  until flock -w "${CLIENT_LOCK_SAY_S:-600}" 9; do echo "[ut4view] client lock still held by: $(cat "$L.owner" 2>/dev/null || echo unknown)" >&2; sleep 1; done
+  echo "$$ ut4view-$RUN-$MAP $(date -u +%FT%TZ)" > "$L.owner" 2>/dev/null; fi
 START=$(date +%s)
 docker rm -f "ut4view-$RUN-$MAP" >/dev/null 2>&1
 ENVA=(); for kv in ${UT4VIEW_ENV:-}; do ENVA+=(-e "$kv"); done
