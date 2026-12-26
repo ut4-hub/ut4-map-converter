@@ -426,13 +426,19 @@ def walk_judge_cut_run():
     d = tempfile.mkdtemp(); sp, dg = os.path.join(d, "s.json"), os.path.join(d, "d.txt")
     E = [{"t": "warm", "p": [0, 0, 200], "l": "a"}, {"t": "drop", "p": [0, 0, 200], "l": "a"}, {"t": "drop", "p": [900, 0, 200], "l": "b"}]
     json.dump(E, open(sp, "w"))
-    def tp(f, x, z): return "== frame %d teleport BugItGo\n" % f + "".join("   f%d  pose=(%d 0 %d) health=DefaultCharacter_C_21=100 move=MOVE_Walking\n" % (f + k, x, z) for k in (4, 70, 170))
+    def tp(f, x, z): return "== frame %d teleport BugItGo %d 0 200 0 0 0 -> %d 0 200 0 0 0\n" % (f, x, x) + "".join("   f%d  pose=(%d 0 %d) health=DefaultCharacter_C_21=100 move=MOVE_Walking\n" % (f + k, x, z) for k in (4, 70, 170))
     def run(t):
         open(dg, "w").write(t)
         return subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools/batch59/walk_judge.py"), sp, dg], capture_output=True, text=True).stdout
     assert "WALK-CHECK OK died=0 of 2" in run(tp(1800, 0, 180) + tp(2000, 0, 180) + tp(2200, 900, 180))
     assert "WALK-CHECK INCONCLUSIVE died=0 of 2 not_run=1" in run(tp(1800, 0, 180) + tp(2000, 0, 180))
     assert "WALK-CHECK FAIL died=1 of 2" in run(tp(1800, 0, 180) + tp(2000, 0, -400) + tp(2200, 900, 180))
+    # FR-CWLv9d wk-0513: the teleport line of the 2nd drop is missing from the log: its step has no verdict and must NOT read the next step's pawn (that gave 'died' for pawns alive at their own start)
+    r = run(tp(1800, 0, 180) + tp(2200, 900, 180))
+    assert "NORUN drop  b" not in r and "teleport line is not in the log" in r and "died=0" in r and "INCONCLUSIVE" in r, r
+    E.append({"t": "drop", "p": [1800, 0, 200], "l": "c"}); json.dump(E, open(sp, "w"))
+    r = run(tp(1800, 0, 180) + tp(2000, 0, 180) + tp(2400, 1800, 180))
+    assert "alive drop  c" in r and "teleport line is not in the log" in r and "died=0" in r, r
 def nav_links_diesel():
     """FR-Diesel's two paks of 2026-12-25 (cooked counts) + maps without doors; a name-table read of a saved map; the build loop is wired."""
     import nav_links_check as N, tempfile
@@ -672,6 +678,42 @@ def p3spec_walk_scrapyard():
         assert json.loads(json.dumps(spec)) == spec
         for s in spec[1:]: assert s["p"][2] > -1000, s          # nothing at or under the kill height
     finally: shutil.rmtree(T)
+
+def p3spec_walk_all_starts_marked():
+    """every start marked FALL by the floor check (RuinCombat: floor in a merged sublevel): the spec still warms at the first start, with a note, instead of "no PlayerStart" """
+    p3spec, P, T = _p3tree(("FR-Scrapyard",))
+    try:
+        f = P["work"] + "/FR-Scrapyard_floorcheck.tsv"; rows = open(f).read().split("\n"); h = rows[0].split("\t"); out = [rows[0]]
+        for r in rows[1:]:
+            c = r.split("\t")
+            if len(c) == len(h) and c[0] == "START": c[h.index("verdict")] = "FALL"
+            out.append("\t".join(c))
+        out = [o for o in out if o.split("\t")[0] != "START"]
+        for lab, x, y in (("PlayerStart_a", -530, -3066),):                       # the fixture's first start
+            row = {"kind": "START", "label": lab, "x": str(x), "y": str(y), "z_pawn_centre": "215", "verdict": "FALL", "drop": "0", "note": "nothing above KillZ"}
+            out.append("\t".join(row.get(k, "") for k in h))
+        open(f, "w").write("\n".join(out) + "\n")
+        spec, notes = p3spec.walk_spec("FR-Scrapyard", P)
+        assert spec and spec[0]["t"] == "warm" and spec[0]["p"] == [-530, -3066, 215], (spec and spec[0], notes)
+        assert any("marked by the floor check" in n for n in notes), notes
+    finally: shutil.rmtree(T)
+
+def _start(name, x, y, z, team=0):
+    return {"class": "/Script/UnrealTournament.UTTeamPlayerStart", "id": name, "name": name, "props": ({"TeamNum": team} if team else {}), "sub": [{"class": "/Script/Engine.CapsuleComponent", "props": {"RelativeLocation": {"X": x, "Y": y, "Z": z}}}]}
+
+def p3spec_warm_not_in_enemy_safe_volume():
+    """FR-Lifted01 (UTGameVolume14_5) and FR-FudgeFactory (UTGameVolume2_4): the first start lies in team 0's safe volume, the test pawn is team 1 and dies there (-875 in 10 frames): warm at a start of team 1,
+    or else at one outside the enemy volume; a safe volume of team 1 itself is no problem.  Synthetic cases on the Scrapyard fixture (first start (-530,-3066,215))"""
+    # the fixture's own first start (-530,-3066,215) already lies in a team 0 safe volume of FR-Scrapyard
+    vol = lambda ti, x: _box_volume("UTGameVolume", x - 300, x - 300, 0, x + 300, x + 300, 600, bIsTeamSafeVolume=True, TeamIndex=ti)
+    for extra, want in (([_start("S_team1", 5000, 5000, 215, 1), _start("S_zero", 7000, 7000, 215)], [5000, 5000, 215]),             # own team start wins over an earlier-listed team 0 one
+                        ([vol(0, 5000), _start("S_in", 5000, 5000, 215), _start("S_out", 7000, 7000, 215)], [7000, 7000, 215]),      # the first start outside the enemy volume
+                        ([vol(1, 5000), _start("S_own", 5000, 5000, 215)], [5000, 5000, 215])):                                       # a safe volume of the pawn's own team is no problem
+        p3spec, P, T = _p3tree(("FR-Scrapyard",), extra)
+        try:
+            spec, notes = p3spec.walk_spec("FR-Scrapyard", P)
+            assert spec and spec[0] == {"t": "warm", "p": want}, (want, spec and spec[0])
+        finally: shutil.rmtree(T)
 
 def p3spec_walk_nothing_to_test():
     """FR-Station: no finding, no node without floor, no plug: no spec (a spec of a warm step alone tests nothing), and the reason is the last line"""
@@ -1535,4 +1577,4 @@ CASES = [("bsp_material_own_path_and_screenshot", bsp_material_own_path_and_scre
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
          ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("sublevel_merge", sublevel_merge), ("volume_properties_chocolate", volume_properties_chocolate),
-         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("looks_and_drops_one_start", looks_and_drops_one_start), ("volume_client_lost_rows", volume_client_lost_rows), ("p3cmp_death_and_missing_pose", p3cmp_death_and_missing_pose)]
+         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_all_starts_marked", p3spec_walk_all_starts_marked), ("p3spec_warm_not_in_enemy_safe_volume", p3spec_warm_not_in_enemy_safe_volume), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("looks_and_drops_one_start", looks_and_drops_one_start), ("volume_client_lost_rows", volume_client_lost_rows), ("p3cmp_death_and_missing_pose", p3cmp_death_and_missing_pose)]
