@@ -141,6 +141,28 @@ mapport_write_probe() {
   if [ $rc != 0 ]; then echo "${out:-WRITE-PROBE FAIL the probe container did not run (rc $rc)}" | tail -n 1; return 1; fi
   return 0
 }
+# ---- a build step that did not run is never DONE (notrun.py).  One file per job (MAPPORT_NOTRUN_FILE: the lane hands it down, the drivers make their own when run by hand): a line per
+# step that was refused (memory gate), not started (docker 125 to 127) or ended without its done marker.  A later successful run of the same step removes its line; at the end of the job
+# the lane / reconvert_map.sh looks: any line left (not on the allowlist in notrun.py) = TROUBLE "step not run: names", also with rc 0.
+export MAPPORT_NOTRUN_PY="${MAPPORT_NOTRUN_PY:-$(dirname "${BASH_SOURCE[0]}")/notrun.py}"
+_notrun_py() { local p="$MAPPORT_NOTRUN_PY"; [ -f "$p" ] || p="${SC:-${MAPPORT_WORK:-.}}/notrun.py"
+  [ -f "$p" ] && { echo "$p"; return 0; }
+  echo "NOTRUN-TOOL notrun.py not found ($MAPPORT_NOTRUN_PY): the step records are OFF for this start" >&2; return 1; }
+notrun_init() { [ -n "${MAPPORT_NOTRUN_FILE:-}" ] && return 0; MAPPORT_NOTRUN_FILE="$1"; mkdir -p "$(dirname "$1")" 2>/dev/null; : > "$1"; export MAPPORT_NOTRUN_FILE; }
+notrun_add() { [ -n "${MAPPORT_NOTRUN_FILE:-}" ] || return 0; local p; p=$(_notrun_py) || return 0; python3 "$p" add "$1" "$2" ${3:+--infra}; }
+notrun_clear() { [ -n "${MAPPORT_NOTRUN_FILE:-}" ] || return 0; local p; p=$(_notrun_py) || return 0; python3 "$p" clear "$1"; }
+notrun_has() { [ -s "${MAPPORT_NOTRUN_FILE:-/nonexistent}" ] && awk -F'\t' -v s="$1" '$1==s{f=1}END{exit !f}' "$MAPPORT_NOTRUN_FILE"; }
+# notrun_finish <step> <status file or empty> <its mtime before the start> <rc>: after an editor leg.  A refused / not started step keeps the line the start wrote; else a leg with a status file
+# must have written its done marker (done, or quitting for the ticking-loop legs) in THIS run.
+notrun_finish() { local step="$1" st="$2" m0="$3" rc="$4"
+  notrun_has "$step" && return 0
+  if [ -n "$st" ]; then
+    if [ ! -f "$st" ]; then notrun_add "$step" "no status file was written (rc $rc)"
+    elif [ -n "$m0" ] && [ "$(stat -c %y "$st" 2>/dev/null)" = "$m0" ]; then notrun_add "$step" "its status file was not written by this run (rc $rc)"
+    elif ! grep -aqE '^(done|quitting)' "$st"; then notrun_add "$step" "ended without its done marker (rc $rc)"
+    else notrun_clear "$step"; fi
+  else notrun_clear "$step"; fi
+  return 0; }
 # mapport_docker <container-name> <args...>: run something inside the editor
 # image with the engine at /ue, the uncooked content tree mounted over the
 # project Content dir, and the data volume at its host path.
@@ -150,9 +172,11 @@ mapport_docker() {
   # the memory gate (mem_gate.py): the sum of the expected peaks of all our containers that run or are about to start, plus this one, must stay within RAM minus 8 GB, and the
   # decision and the reservation are made under one lock per host.  MEMGATE_JOB (set by the lane) lets the steps of one job take over the job's reservation.
   # MAPPORT_MEMGATE=0 = the old static budget only.
-  local _mg="" _mgrc=0 _mgpy; _mgpy="${MAPPORT_MEMGATE_PY:-$(dirname "${BASH_SOURCE[0]}")/mem_gate.py}"
+  local _mg="" _mgrc=0 _mgpy _nstep; _mgpy="${MAPPORT_MEMGATE_PY:-$(dirname "${BASH_SOURCE[0]}")/mem_gate.py}"; _nstep="${MAPPORT_NOTRUN_STEP:-${name%-w*}}"
+  # a gate that cannot find its script says so in the log (2026-12-26: a child shell found mem_gate.py only through the current folder and the gate was silently skipped)
+  [ "${MAPPORT_MEMGATE:-1}" != 0 ] && [ ! -f "$_mgpy" ] && echo "MEMGATE-SKIPPED: mem_gate.py not found at $_mgpy: this start is NOT gated (the old static budget only)" >&2
   if [ "${MAPPORT_MEMGATE:-1}" != 0 ] && [ -f "$_mgpy" ] && command -v python3 >/dev/null 2>&1; then
-    _mg=$(python3 "$_mgpy" reserve --mb "$(mapport_mb "$MAPPORT_MEM")" --step "${MAPPORT_STEP:-${name%-w*}}" --size "${MAPPORT_SIZE:-}" --name "$name" ${MEMGATE_JOB:+--job "$MEMGATE_JOB"} --pid $$) || return $?
+    _mg=$(python3 "$_mgpy" reserve --mb "$(mapport_mb "$MAPPORT_MEM")" --step "${MAPPORT_STEP:-${name%-w*}}" --size "${MAPPORT_SIZE:-}" --name "$name" ${MEMGATE_JOB:+--job "$MEMGATE_JOB"} --pid $$) || { _mgrc=$?; notrun_add "$_nstep" "the memory gate refused the start (rc $_mgrc)" infra; return $_mgrc; }
   else mapport_wait_budget "$MAPPORT_MEM"; fi
   # MAPPORT_START_GAP_S=N (default unset = off): no two container starts of this host within N seconds (an editor start is a CPU/heat burst on a small machine).
   # One stamp file + one lock per host (MAPPORT_START_LOCK, default /tmp/ut4-start.lock); the lock is held only while the gap is waited out, NOT while the container runs.
@@ -177,6 +201,7 @@ mapport_docker() {
     ${MAPPORT_DOCKER_ARGS:-} ${MAPPORT_DOCKER_EXTRA:-} \
     "$MAPPORT_EDITOR_IMAGE" "$@" || _mgrc=$?
   [ -z "$_mg" ] || python3 "$_mgpy" release "$_mg" >/dev/null 2>&1
+  case $_mgrc in 125|126|127) notrun_add "$_nstep" "the container did not start (docker rc $_mgrc)" infra;; 0) [ -z "${MAPPORT_NOTRUN_STEP:-}" ] || notrun_clear "$_nstep";; esac
   return $_mgrc
 }
 

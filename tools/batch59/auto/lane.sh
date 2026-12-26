@@ -132,6 +132,8 @@ while :; do
   IFS=$'\t' read -r MAP TYPE ENVS PRIO TRIES HOME <<< "$out"
   say "JOB $MAP type=$TYPE prio=$PRIO try=$TRIES settings=$ENVS free_mem=${mem}GB caps step=$STEP_MEM bake=$BAKE_MEM ram=${ram}GB reserve=${RESERVE_GB}GB"
   T0=$(date +%s); JOUT="$LD/jobs/$MAP.out"
+  # a build step that did not run is never DONE: the job writes one line per refused / not started / no-done-marker step into this file (notrun.py); looked at after the job
+  NRF="$LD/jobs/$MAP.notrun"; : > "$NRF"; export MAPPORT_NOTRUN_FILE="$NRF"
   if [ "$TYPE" = first ]; then
     # the hold keeps the map pending whoever writes the record; an existing claims dir (and its hold files) is never touched
     batch "d='$BD/work-mapport/batch59/claims/$MAP'; mkdir -p \"\$d\" && { [ -e \"\$d/owner\" ] || echo 'auto $LANE $(date -u +%FT%TZ)' > \"\$d/owner\"; [ -e \"\$d/hold\" ] || echo 'auto pipeline: first build, release only by hand after the test' > \"\$d/hold\"; }" >> "$LOG" 2>&1 \
@@ -164,13 +166,20 @@ while :; do
   fi
   kill "$HBP" 2>/dev/null; wait "$HBP" 2>/dev/null
   PAK="$BD/recovered/$MAP/paks/$MAP-Recovered-LinuxNoEditor.pak"
+  NRARG=(); NRPY="$BASE/work-mapport/notrun.py"
+  if [ "$KIND" = push ]; then :      # a lent laptop builds elsewhere: its steps are not in this file
+  elif [ -f "$NRPY" ]; then
+    NR=$(python3 "$NRPY" names --file "$NRF" --kind step 2>/dev/null); NRI=$(python3 "$NRPY" names --file "$NRF" --kind infra 2>/dev/null)
+    [ -z "$NR" ] || NRARG+=(--notrun "$NR"); [ -z "$NRI" ] || NRARG+=(--notrun-infra "$NRI")
+    [ -z "$NR$NRI" ] || say "STEP-NOT-RUN $MAP: ${NR:+not run: $NR }${NRI:+refused / not started: $NRI}"
+  else say "WARN notrun.py is not installed ($NRPY): the step records of $MAP were not looked at"; fi
   # the converter version = the newest installed leg commit (install.log); the clone's checkout is old by design
   COMMIT=$(cat "$BASE/work-mapport/job-scripts/w$WID/COMMIT" 2>/dev/null); [ -n "$COMMIT" ] || COMMIT=$(tail -n 1 "$BASE/work-mapport/install.log" 2>/dev/null | cut -f2); COMMIT="${COMMIT:--}"
   LOGF="$BD/work-mapport/batch59/logs/$MAP.log"; [ "$KIND" = local ] || true
   PWHY=""; case "$JRC" in 253|3|137|143|255) PWHY=$(grep -a "PREFLIGHT\|mapport_mounts\|preflight" "$JOUT" 2>/dev/null | tail -n 1 | cut -c1-300);; esac
-  res=$(bq done "$MAP" "$JRC" --lane "$LANE" --pak "$PAK" --commit "$COMMIT" --log "$LOGF" --secs "$(( $(date +%s)-T0 ))" ${PWHY:+--why "$PWHY"}); drc=$?
+  res=$(bq done "$MAP" "$JRC" --lane "$LANE" --pak "$PAK" --commit "$COMMIT" --log "$LOGF" --secs "$(( $(date +%s)-T0 ))" ${PWHY:+--why "$PWHY"} ${NRARG[@]+"${NRARG[@]}"}); drc=$?
   say "END $MAP rc=$JRC done_rc=$drc: $res"
   if [ $drc -eq 8 ]; then say "two jobs in a row failed at once: this host is not set up right, the lane stops (alert lane-$LANE)"; touch "$STOPF"; continue; fi
-  if [ $drc -eq 255 ]; then sleep 60; res=$(bq done "$MAP" "$JRC" --lane "$LANE" --pak "$PAK" --commit "$COMMIT" --log "$LOGF" --secs "$(( $(date +%s)-T0 ))"); say "END retry: $res"; fi
+  if [ $drc -eq 255 ]; then sleep 60; res=$(bq done "$MAP" "$JRC" --lane "$LANE" --pak "$PAK" --commit "$COMMIT" --log "$LOGF" --secs "$(( $(date +%s)-T0 ))" ${NRARG[@]+"${NRARG[@]}"}); say "END retry: $res"; fi
 done
 rm -f "$PIDF"

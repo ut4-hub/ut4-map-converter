@@ -21,6 +21,8 @@ if [ -n "${MAPPORT_NAV_MEM:-}" ]; then
 fi
 # the child shell gets ALL functions (mapport_docker calls others of mapport_env.sh; with only itself handed over the memory gate refused every start, 2026-12-26)
 # and the gate script by path (BASH_SOURCE is empty there)
+STEP=$(basename "$SCRIPT" .py); export MAPPORT_NOTRUN_STEP="$STEP"; notrun_clear "$STEP"
+_m0=$(stat -c %y "$MAPPORT_STATUS" 2>/dev/null || true)
 export MAPPORT_MEMGATE_PY="${MAPPORT_MEMGATE_PY:-$(dirname "$(readlink -f "$0")")/mem_gate.py}"
 launch() {
   mapport_wait_mem || true
@@ -62,4 +64,5 @@ fi
 # the container runs under the per-worker name (mapport_docker appends -w<id>); without the suffix a timed-out editor that
 # hangs in its exit stayed up for hours at 200% CPU (FR-CanyonWIP4's nav leg, twice)
 [ $rc -eq 124 ] && docker rm -f "$MAPPORT_DOCKER_NAME${MAPPORT_WORKER_ID:+-w$MAPPORT_WORKER_ID}" >/dev/null 2>&1
+notrun_finish "$STEP" "$MAPPORT_STATUS" "$_m0" "$rc"
 echo "rc=$rc log=$LOG"

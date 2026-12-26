@@ -51,6 +51,7 @@ PLATFORMS="${2:-Linux}"
 # set (spaces, brackets, parentheses, umlauts) needs an alias directory name, as the extraction makes (<Map>__utccN).
 case "$MAP" in *[!A-Za-z0-9_.+-]*) echo "FATAL: map name '$MAP' has a character the build cannot pass on: build it under an alias" >&2; exit 2;; esac
 W=$MAPPORT_WORK
+notrun_init "$W/${MAP}_notrun.tsv"      # steps that did not run (notrun.py); the lane hands its own file down
 QUALITY="${MAPPORT_LM_QUALITY:-Medium}"
 STEPS=",${MAPPORT_REBAKE_STEPS:-lights,prep,bake,nav,closure,cook,pak},"
 # The client unmounts a map pak whose <stem>-version.txt differs from its network
@@ -467,7 +468,7 @@ if has bake; then
   BAKE_MAP_ARG="-MAP=$MAP"; case "$MAP" in *+*) BAKE_MAP_ARG="-PACKAGE=$PKG";; esac
   # MAPPORT_BAKE_MEM (default: unset = the host cap): a host that gives the lighting container more memory than the other legs
   bake_run() {  # $1 = memory cap
-  MAPPORT_MEM="$1" MAPPORT_CPUS="${MAPPORT_BAKE_CPUS:-$MAPPORT_CPUS}" MAPPORT_DOCKER_NET="$BAKE_NET" MAPPORT_DOCKER_ARGS="$GPU_ARGS --dns 127.0.0.1" mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" \
+  MAPPORT_MEM="$1" MAPPORT_CPUS="${MAPPORT_BAKE_CPUS:-$MAPPORT_CPUS}" MAPPORT_DOCKER_NET="$BAKE_NET" MAPPORT_DOCKER_ARGS="$GPU_ARGS --dns 127.0.0.1" MAPPORT_NOTRUN_STEP=bake mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" \
     ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
     -run=ResavePackages -buildlighting -buildreflectioncaptures -AllowCommandletRendering -RenderOffscreen \
     -Quality="$QUALITY" "$BAKE_MAP_ARG" -Messaging -UDPMESSAGING_TRANSPORT_UNICAST=127.0.0.1:16665 \
@@ -700,7 +701,7 @@ for PLAT in ${PLATFORMS//,/ }; do
     case "$MAP" in *+*) echo "$PKG" > "$W/${MAP}_cookmap.lst"; COOK_MAP_ARG="-PackageListFile=$W/${MAP}_cookmap.lst";; esac
     COOK_GPU_ARGS="$GPU_ARGS"; [ "${MAPPORT_COOK_GPU:-}" = none ] && COOK_GPU_ARGS=""
     cook_run() {
-      MAPPORT_DOCKER_ARGS="$COOK_GPU_ARGS" mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" \
+      MAPPORT_DOCKER_ARGS="$COOK_GPU_ARGS" MAPPORT_NOTRUN_STEP=cook mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" \
         ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
         -run=Cook "$COOK_MAP_ARG" -TargetPlatform="$PLAT" -unversioned -noiostore -OutputDir="$COOKDIR" \
         -IgnoreCookErrors -unattended -stdout -NoLogTimes -filemapcachesize=0 \
@@ -787,7 +788,7 @@ PY
     printf '%s\r\n' "$NETVER" > "$W/$STEM-version.txt"
     echo "\"$W/$STEM-version.txt\" \"../../../UnrealTournament/$STEM-version.txt\"" >> "$RSP"
     rm -f "$PAK" "$OUT/$MAP-Recovered-${PLAT}NoEditor.pak" "$OUT/$MAP-${PLAT}NoEditor.pak"   # UnrealPak refuses to overwrite; never leave the other stem behind
-    mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" ./Engine/Binaries/Linux/UnrealPak "$PAK" -create="$RSP" -compress -mountpoint=../../../ \
+    MAPPORT_NOTRUN_STEP=pak mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" ./Engine/Binaries/Linux/UnrealPak "$PAK" -create="$RSP" -compress -mountpoint=../../../ \
       > "$W/${MAP}_pak_$PLAT.log" 2>&1
     if [ -s "$PAK" ] && grep -q "/$MAP.umap\"" "$RSP"; then
       say "  PAK $PLAT OK $(du -h "$PAK" | cut -f1) entries=$(wc -l < "$RSP") md5=$(md5sum "$PAK" | cut -d' ' -f1) -> $PAK"

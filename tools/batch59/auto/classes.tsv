@@ -15,3 +15,4 @@ fail-other	trouble	full
 error	trouble	none		the test runner failed (it already retried once)
 build-fail	trouble	full		the build did not give a pak
 build-infra	trouble	full		the build failed twice for infrastructure reasons
+step-not-run	trouble	full		a build step did not run (refused, not started, or no done marker): the pak was not handed on

@@ -28,7 +28,7 @@ MAPPORT_STATUS="$W/${MAP}_blitzgates.txt" \
   bash "$W/run_editor_mainloop.sh" "$GATES_DIR/blitz_gates_editor.py" \
        "$W/${MAP}_blitzgates.log" "$W/${MAP}_blitzgates.txt"
 grep -q "^done" "$W/${MAP}_blitzgates.txt" 2>/dev/null \
-  || echo "  WARN: static-gate editor run produced no done marker (gates -> COULD-NOT-VERIFY)"
+  || echo "  NOT-RUN: static-gate editor run produced no done marker (gates -> COULD-NOT-VERIFY); the step is recorded as not run and the build ends as TROUBLE"
 
 echo "=== [BG2] behavioural bot flag-carry (G10) -- soft, best-effort"
 # Deferred to COULD-NOT-VERIFY unless MAPPORT_G10_SERVER points at a cooked-build
