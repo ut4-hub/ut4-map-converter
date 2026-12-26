@@ -266,20 +266,9 @@ def decide_author(author):
     return ENGINE_DEFAULT_KILLZ, "engine-default"
 
 
-# ---- the exception for maps WITHOUT an author value: ghost faces ------------------------------------------------------------
-# The converted BSP collision is two-sided; the original lets a pawn through a face from its back.  A down-facing face (normal z < -0.7) that lies
-# wholly below the lowest walkable floor cannot be the ceiling of a room anyone plays in (every such ceiling is above its own floor); if a pawn
-# falls off the map it lands ALIVE on that face, which is wrong (FR-Morbias: ghost slab at z -250, floors at 300..500; the original falls through and dies).
-# Faces the original lets through whatever their direction (PF_NotSolid) count the same.  The kill height then goes just above the highest ghost face
-# (pawn centre rests STAND_HALF above it) and always below every floor a player can stand on and below every liquid / pain volume bottom.
+# ---- maps WITHOUT an author value: keep today's value only when nothing walkable lies at or below it -------------------------
 PF_NOTSOLID = 0x8
-SWIM_R = 34.0         # a swimmer's centre is at least this far above a liquid volume's bottom
-GHOST_GAP = 20.0       # a ghost face lies at least this far below the lowest walkable floor
-GHOST_REACH = BSP_REACH  # ... and at most this far (further down: shells and backdrops, as for floors)
-STAND_HALF = 92.0      # standing pawn centre above its floor (CROUCH_HALF is the lowest it gets inside the guard)
-GHOST_ABOVE = 8.0      # KillZ = ghost top + STAND_HALF + this: a pawn resting on the ghost is below it
-FLOOR_CLEAR = 20.0     # KillZ <= lowest walkable floor - this
-LIQUID_CLEAR = 10.0    # KillZ <= lowest liquid / pain volume bottom - this (a swimmer's centre is at least 34 above the bottom)
+SWIM_R = 34.0          # a swimmer's centre is at least this far above a liquid volume's bottom
 
 
 def model_faces(model):
@@ -316,53 +305,6 @@ def bsp_json_faces(bsp):
     return model_faces(max(ms, key=lambda d: len(d["Nodes"]))) if ms else []
 
 
-def ghost_faces(faces, floor_ref):
-    """Faces a falling pawn could land on alive that the original lets it through: [(zmax, area, kind)], highest first."""
-    out = []
-    for zmin, zmax, area, nz, ns in faces:
-        if area < BSP_MIN_AREA or not (floor_ref - GHOST_REACH <= zmax < floor_ref - GHOST_GAP):
-            continue
-        if nz < -0.7 or ns:
-            out.append((zmax, area, "notsolid" if ns else "down"))
-    return sorted(out, reverse=True)
-
-
-def decide_ghost(author, faces=None, floor_ref=None, liquid_zmin=None):
-    """-> (kill_z, reason, notes).  The ghost-face exception alone: the author's value exactly; else, when a ghost face lies below the lowest walkable floor,
-    just above the highest one but below every floor and liquid bottom; else the engine default.  faces=None means no BSP data (no check possible)."""
-    notes = []
-
-    def dflt(why):
-        return ENGINE_DEFAULT_KILLZ, why, notes
-
-    if author is not None:
-        return float(author), "author", notes
-    if faces is None:
-        notes.append("no BSP data: ghost-face check not done, engine default")
-        return dflt("engine-default")
-    if floor_ref is None:
-        notes.append("no walkable reference: ghost-face check not done, engine default")
-        return dflt("engine-default")
-    g = ghost_faces(faces, floor_ref)
-    if not g:
-        return dflt("engine-default")
-    top = g[0][0]
-    want = top + STAND_HALF + GHOST_ABOVE
-    cap = floor_ref - FLOOR_CLEAR
-    why = "ghost-face"
-    if liquid_zmin is not None and liquid_zmin - LIQUID_CLEAR < cap:
-        cap = liquid_zmin - LIQUID_CLEAR
-        why = "ghost-face(capped by liquid)"
-    notes.append("ghost faces below the lowest walkable floor %.1f: %d, highest top %.1f (%s, area %.0f); wanted KillZ %.1f, cap %.1f"
-                 % (floor_ref, len(g), top, g[0][2], g[0][1], want, cap))
-    if want <= cap:
-        return want, why, notes
-    if cap > top + STAND_HALF:
-        notes.append("KillZ held at the cap: a pawn resting on the ghost face is still below it")
-        return cap, why + "(at cap)", notes
-    notes.append("the ghost face is not separable from floors / liquid: engine default (a pawn can rest on it)")
-    return dflt("engine-default(ghost not separable)")
-
 def known_floor_list(actor_zs=(), nodes=(), floors=()):
     """Every known walkable floor z: starts / pickups / bases, path nodes and BSP floors; BSP floors further than BSP_REACH below the lowest start / pickup / node
     are sky shells and backdrops (as in walkable_min) and do not count."""
@@ -376,45 +318,45 @@ def known_floor_list(actor_zs=(), nodes=(), floors=()):
     return out
 
 
-def decide_final(author, faces=None, floor_ref=None, volumes=(), margin=120.0, liquid_margin=None, known_floors=(), reach=None):
-    """THE rule (2026-12-26, main's decision).  -> (kill_z, source, reason, notes); source is "author", "kept", "ghost-face" or "engine-default".
+def decide_final(author, stored=None, floor_ref=None, volumes=(), margin=120.0, liquid_margin=None, known_floors=(), reach=None):
+    """THE rule (2026-12-26, main's decision, as the coordinator put it).  -> (kill_z, source, reason, notes); source is "author", "kept" or "engine-default".
     1. The author's KillZ (actors dump / map.json): exactly that.
-    2. No author value: the value the old rule gives (decide(): lowest walkable floor - margin, below every liquid / pain volume bottom - margin) is KEPT
-       when no known walkable floor (known_floors: BSP floors, path nodes, starts, pickups ...), no water (a swimmer's centre is SWIM_R above a volume bottom)
-       lies at or below it and reach(kz) (KILLZ-REACH: landscape, meshes, volumes ...; a list of what it finds below kz, None = cannot tell) finds nothing.
-    3. Otherwise a separable ghost face (decide_ghost): just above it, below every floor and liquid bottom.
-    4. Otherwise the engine default."""
+    2. No author value: TODAY'S value is kept.  Today's value = `stored`, the KillZ in the level at the start of this step (a repair / rebuild of a level that
+       already has one; read BEFORE any leg overwrites it); without it (a first build, stored=None) the value the old rule gives (decide(): lowest walkable
+       floor - margin, below every liquid / pain volume bottom - margin).  It is kept only when no known walkable floor (known_floors: BSP floors, path nodes,
+       starts, pickups ...), no water (a swimmer's centre is SWIM_R above a volume bottom) lies at or below it and reach(kz) (KILLZ-REACH: landscape, meshes,
+       volumes ...; a list of what it finds below kz, None = cannot tell) finds nothing.
+    3. Otherwise the engine default, never a recomputed other number.  A second run gives the same result: after an engine default the stored value IS the
+       engine default (nothing lies below it) and stays; after a kept value the same test passes again."""
     notes = []
     if author is not None:
         return float(author), "author", "the author's own KillZ", notes
-    refused = None
-    old = None
-    if floor_ref is not None or any(v.get("liquid") for v in volumes):
-        old = decide(floor_ref, margin, None, volumes, liquid_margin)[0]
-    if old is None:
-        refused = "no evidence for the old rule"
+    if stored is not None:
+        cand, what = float(stored), "the stored value %.1f" % stored
     else:
-        bad = sorted(z for z in known_floors if z <= old)
-        water = sorted(v["zmin"] + SWIM_R for v in volumes if v.get("liquid") and v.get("zmin") is not None and math.isfinite(v["zmin"]) and v["zmin"] + SWIM_R <= old)
-        if bad:
-            refused = "%d known walkable floor(s) at or below %.1f, lowest %.1f" % (len(bad), old, bad[0])
-        elif water:
-            refused = "water at or below %.1f: swim level %.1f" % (old, water[0])
-        elif reach is not None:
-            hits = reach(old)
-            if hits is None:
-                refused = "KILLZ-REACH cannot tell for %.1f" % old
-            elif hits:
-                refused = "KILLZ-REACH finds %d floor/place below %.1f (first %s)" % (len(hits), old, hits[0])
-        if refused is None:
-            return old, "kept", "the old rule's value %.1f: no known floor or water at or below it%s" % (old, "" if reach is None else ", KILLZ-REACH finds nothing below it"), notes
-        notes.append("today's value %.1f refused: %s" % (old, refused))
-    lz = min((v["zmin"] for v in volumes if v.get("liquid") and v.get("zmin") is not None and math.isfinite(v["zmin"])), default=None)
-    gk, gwhy, gn = decide_ghost(None, faces, floor_ref, lz)
-    notes += gn
-    if gk != ENGINE_DEFAULT_KILLZ:
-        return gk, "ghost-face", "%s (today's value refused: %s)" % (gwhy, refused), notes
-    return ENGINE_DEFAULT_KILLZ, "engine-default", "%s; %s" % (refused, gwhy), notes
+        cand = None
+        if floor_ref is not None or any(v.get("liquid") for v in volumes):
+            cand = decide(floor_ref, margin, None, volumes, liquid_margin)[0]
+        what = "the old rule's value (first build, no stored value)"
+        if cand is None:
+            return ENGINE_DEFAULT_KILLZ, "engine-default", "first build: no walkable reference or liquid for the old rule", notes
+        what = "the old rule's value %.1f (first build, no stored value)" % cand
+    refused = None
+    bad = sorted(z for z in known_floors if z <= cand)
+    water = sorted(v["zmin"] + SWIM_R for v in volumes if v.get("liquid") and v.get("zmin") is not None and math.isfinite(v["zmin"]) and v["zmin"] + SWIM_R <= cand)
+    if bad:
+        refused = "%d known walkable floor(s) at or below it, lowest %.1f" % (len(bad), bad[0])
+    elif water:
+        refused = "water at or below it: swim level %.1f" % water[0]
+    elif reach is not None:
+        hits = reach(cand)
+        if hits is None:
+            refused = "KILLZ-REACH cannot tell"
+        elif hits:
+            refused = "KILLZ-REACH finds %d floor/place below it (first %s)" % (len(hits), hits[0])
+    if refused is None:
+        return cand, "kept", "%s: no known floor or water at or below it%s" % (what, "" if reach is None else ", KILLZ-REACH finds nothing below it"), notes
+    return ENGINE_DEFAULT_KILLZ, "engine-default", "%s refused: %s" % (what, refused), notes
 
 
 def decide_old(floor_min, margin):

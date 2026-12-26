@@ -556,14 +556,14 @@ ml_ran G4 liqmat || MAPPORT_MATFIX_DIR="/Game/RecoveredMaps/MatFix" \
   MAPPORT_STATUS=$W/${MAP}_liqmat.txt bash $SC/run_editor.sh $SC/fix_liquid_material.py $W/${MAP}_liqmat.log
 grep -q "^done" $W/${MAP}_liqmat.txt || step_dead "fix_liquid_material leg produced no done marker"
 
-echo "=== [11.95] KillZ = the author's (auto_killz.py, killz_rule.py)"
-# Rule (killz_rule.py, test_killz_author.py): the author's own KillZ exactly (<Map>-actors.json, else
-# mapsrc/map.json WorldSettings); none of either readable = this step FAILS (no guess); readable but
-# the author has none = the engine default, except when a ghost BSP face (two-sided converted collision,
-# the original lets a pawn through) lies below every walkable floor: then just above it, below all floors/water.  History: "lowest walkable reference - 120" came in with
-# 5c1326f so a pawn that fell through a BSP collision seam would not snag on a BSP underside above a
-# far-away default kill plane (trapped under the map); it also replaced author values and cut off
-# real floors and water, so it is gone.
+echo "=== [11.95] KillZ (auto_killz.py, killz_rule.py: author / kept / engine-default)"
+# 1. the author's KillZ exactly (<Map>-actors.json, else mapsrc/map.json WorldSettings); neither readable = this step FAILS (no guess).
+# 2. no author value: today's value is kept when no known walkable floor, path node, start, pickup or water lies at or below it and KILLZ-REACH finds
+#    nothing below it.  A first build has no stored value: the old rule's value (lowest walkable reference - 120, below every liquid bottom) is tested
+#    the same way (a repair, reconvert_map.sh, passes MAPPORT_KILLZ_STORED=1: the KillZ already in the level is today's value).
+# 3. else the engine default, never another computed number.  The log says source=author|kept|engine-default and why.
+#    ("lowest walkable reference - 120" came in with 5c1326f so a pawn that fell through a BSP collision seam would not snag on a BSP underside above a
+#    far-away default kill plane; used alone it replaced author values and cut off real floors and water.)
 # MAPPORT_KILLZ_DRYRUN=1 = report only, no save.
 ml_ran G4 killz || MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_KILLZ_MAPSRC="$MAPPORT_DATA/mapsrc-out/$MAP/mapsrc" \
   MAPPORT_STATUS=$W/${MAP}_killz.txt bash $SC/run_editor.sh $SC/auto_killz.py $W/${MAP}_killz.log

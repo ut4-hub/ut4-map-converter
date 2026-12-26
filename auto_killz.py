@@ -1,14 +1,16 @@
 """auto_killz.py -- world KillZ of a converted map (convert leg 11.95).  The decision is killz_rule.decide_final (pure Python):
   1. the author's own KillZ (actors dump, else mapsrc/map.json): exactly that (source=author);
-  2. no author value: the value of the old rule (lowest walkable reference - margin, below every liquid / pain volume bottom - margin) is KEPT
-     (source=kept) when no known walkable floor, path node, start, pickup or water lies at or below it and KILLZ-REACH finds nothing below it;
-  3. else a separable ghost BSP face (the converted collision is two-sided; the original lets a pawn through it): just above that face (source=ghost-face);
-  4. else the engine default (source=engine-default).
+  2. no author value: TODAY'S value is kept (source=kept) when no known walkable floor, path node, start, pickup or water lies at or below it and KILLZ-REACH
+     finds nothing below it.  Today's value = the KillZ stored in the level when this step starts (MAPPORT_KILLZ_STORED=1: a repair / rebuild of an existing
+     level, read before anything overwrites it); a first build has none: the old rule's value (lowest walkable reference - margin, below every liquid /
+     pain volume bottom - margin) is taken instead and tested the same way;
+  3. otherwise the engine default (source=engine-default), never a recomputed other number.  A second run gives the same result.
 Neither source of the author's value readable = this step FAILS (no guess).  The line "KILLZ-SET <value> source=... reason=..." says which and why.
 
 env: MAPPORT_OUTPKG, MAPPORT_STATUS,
      MAPPORT_JSON          actor dump <Map>-actors.json (first source of the author's value),
      MAPPORT_KILLZ_MAPSRC  the map's mapsrc directory (map.json = second source; default <MAPPORT_DATA>/mapsrc-out/<Map>/mapsrc),
+     MAPPORT_KILLZ_STORED=1 (repair / rebuild of a level that already went through this step: the KillZ in the level is today's value; set by reconvert_map.sh)
      MAPPORT_KILLZ_DRYRUN=1 (compute and report only: KillZ is not set, the map is not saved)
 """
 import unreal, os, math, json
@@ -45,21 +47,14 @@ except killz_rule.KillZUnreadable as ex:
     fail("%s (MAPPORT_JSON=%r, mapsrc=%r)" % (ex, JSON_IN, MAPSRC))
 for n in notes: m("NOTE "+n)
 m("author KillZ: %s (from %s)" % ("none: the rule decides" if author is None else "%.1f" % author, asrc))
-# evidence: path nodes, the author's kill volumes, BSP floors + faces, liquid / pain volume bottoms (dump hulls + live volumes below)
-nodes=[]; boxes=[]; floors=[]; faces=None; vols=[]
+# evidence: path nodes, the author's kill volumes, BSP floors, liquid / pain volume bottoms (dump hulls + live volumes below)
+nodes=[]; boxes=[]; floors=[]; vols=[]
 if exports is not None:
     try:
         nodes=killz_rule.path_node_floors(exports); boxes=killz_rule.kill_boxes(exports); floors=killz_rule.bsp_floors(exports)
-        vols=killz_rule.dump_volumes(exports); faces=killz_rule.dump_bsp_faces(exports) or None
+        vols=killz_rule.dump_volumes(exports)
     except Exception as ex: m("WARN dump evidence unreadable (%r)" % ex)
     del exports
-if faces is None and MAPSRC:      # no model in the dump: the level model of the bundle
-    bp=os.path.join(os.path.dirname(MAPSRC),"bundle","level","bsp.json.gz")
-    if os.path.exists(bp):
-        try:
-            import gzip
-            faces=killz_rule.bsp_json_faces(json.load(gzip.open(bp,"rt",encoding="utf-8"))) or None
-        except Exception as ex: m("WARN bsp.json.gz unreadable (%r)" % ex)
 world=ue.load_map(MAP)
 acts=ue.actors().get_all_level_actors()
 WALK=("PlayerStart","Pickup","Weapon","Ammo","Health","Armor","Powerup","FlagBase","FlagSpawner","DeliveryPoint","SupplyChest","JumpPad","Rally")
@@ -90,7 +85,9 @@ def reach(kz):
         m("WARN reach check failed (%r)" % ex); return None
     if r.get("verdict")=="FAIL" and not r.get("hits"): return None
     return ["%s@(%.0f,%.0f,%.0f)" % h[:4] for h in r.get("hits") or []]
-new_killz, source, reason, dnotes = killz_rule.decide_final(author, faces, floor_ref, vols, margin=float(os.environ.get("MAPPORT_KILLZ_MARGIN","120")),
+stored = old if os.environ.get("MAPPORT_KILLZ_STORED","0")=="1" else None   # today's value: read above, before anything below overwrites it
+if stored is not None: m("stored KillZ of the level (today's value): %.1f" % stored)
+new_killz, source, reason, dnotes = killz_rule.decide_final(author, stored, floor_ref, vols, margin=float(os.environ.get("MAPPORT_KILLZ_MARGIN","120")),
     liquid_margin=float(os.environ.get("MAPPORT_KILLZ_LIQUID_MARGIN","") or os.environ.get("MAPPORT_KILLZ_MARGIN","120")), known_floors=known, reach=reach)
 for n in dnotes: m("NOTE "+n)
 m("KillZ: %.1f -> %.1f  source=%s  reason: %s" % (old,new_killz,source,reason))
