@@ -41,11 +41,17 @@ HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" > "$S/o.txt" 2>
 rm -rf "$S/rec/FR-X/cooked"
 # a host that has no Linux pak of the map (the pak lives on the batch host): staging must still work and keep the default stem (FR-Canyon_MMT 2026-12-26: it died after wiping the old hand-off)
 rm -f "$S/rec/FR-X/paks/"*; HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" > "$S/o.txt" 2>&1; [ $? = 0 ] && [ -f "$S/out/FR-X/STAGED" ] && [ "$(cat "$S/out/FR-X/PAKSTEM")" = FR-X-Recovered ]; ok $? "no Linux pak on this host: staged, default stem"
-# the script dies in the middle (FATAL 5: a cooked package this host does not have) = the OLD hand-off is untouched (no wipe first); a good run swaps and keeps the old one as .old
-rm -rf "$S/out"; HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" >/dev/null 2>&1; echo OLDMARK > "$S/out/FR-X/win64marker"; o0=$(cat "$S/out/FR-X/STAGED")
+# the script dies in the middle (FATAL 5: a cooked package this host does not have) = the OLD hand-off is byte-identical (no wipe first), exit not 0, no new folder left
+rm -rf "$S/out" "$S/rec/FR-X/cooked"; HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" >/dev/null 2>&1; mkdir -p "$S/out/FR-X/win64"; echo OLDMARK > "$S/out/FR-X/win64/DONE"
+tree_hash() { (cd "$1" && find . -type f | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256 | cut -c1-64); }
+h0=$(tree_hash "$S/out/FR-X")
 CKD2="$S/rec/FR-X/cooked/Linux/UnrealTournament/Content/RecoveredMaps/MatFix"; mkdir -p "$CKD2"; touch "$CKD2/M_Gone2.uasset"
-HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" > "$S/o.txt" 2>&1; [ $? = 5 ] && [ "$(cat "$S/out/FR-X/STAGED")" = "$o0" ] && [ "$(cat "$S/out/FR-X/win64marker")" = OLDMARK ]; ok $? "stage_handoff dies in the middle: the old hand-off is untouched (STAGED, win64 results)"
-rm -rf "$S/rec/FR-X/cooked"; sleep 1; HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" >/dev/null 2>&1; [ $? = 0 ] && [ -f "$S/out/FR-X.old/win64marker" ] && [ ! -e "$S/out/FR-X.new" ] && [ -f "$S/out/FR-X/STAGED" ]; ok $? "a good run swaps by renaming and keeps the old one as <Map>.old"
+HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" > "$S/o.txt" 2>&1; rc=$?; [ $rc != 0 ] && [ "$(tree_hash "$S/out/FR-X")" = "$h0" ] && [ -z "$(ls -d "$S/out/FR-X.new"* 2>/dev/null)" ] && [ ! -e "$S/out/.old" ]; ok $? "stage_handoff aborts in the middle: the old hand-off is byte-identical, exit not 0, nothing left beside it"
+# a good run with the SAME level: win64 is carried into the new hand-off, the old one is in .old (one version per map)
+rm -rf "$S/rec/FR-X/cooked"; sleep 1; HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" > "$S/o.txt" 2>&1; [ $? = 0 ] && [ "$(cat "$S/out/FR-X/win64/DONE")" = OLDMARK ] && [ "$(ls -d "$S/out/.old/FR-X-"* | wc -l | tr -d ' ')" = 1 ] && grep -q "kept win64" "$S/o.txt"; ok $? "same level: win64 is kept in the new hand-off, the old one is in .old"
+# a DIFFERENT level: win64 is not carried over, it stays in .old, the script says so; still one old version only
+echo umapC > "$S/content/RecoveredMaps/FR-X.umap"; level_sha256 "$S/content/RecoveredMaps/FR-X.umap" "$S/content/RecoveredMaps/FR-X_BuiltData.uasset" > "$S/rec/FR-X/paks/FR-X-Recovered-LinuxNoEditor.pak.level_sha256"; touch "$S/rec/FR-X/paks/FR-X-Recovered-LinuxNoEditor.pak"; sleep 1
+bash "$S/scr/stage_handoff.sh" FR-X "$S/out" > "$S/o.txt" 2>&1; [ $? = 0 ] && [ ! -e "$S/out/FR-X/win64" ] && grep -q "NOT kept: win64" "$S/o.txt" && [ "$(ls -d "$S/out/.old/FR-X-"* | wc -l | tr -d ' ')" = 1 ] && [ -f "$(ls -d "$S/out/.old/FR-X-"*)/win64/DONE" ]; ok $? "other level: win64 stays in .old (said so), one old version per map"
 # --- handoff_deliver (fake ssh: runs the command here)
 mkdir -p "$T/bin"; cat > "$T/bin/ssh" <<'FS'
 #!/bin/bash
