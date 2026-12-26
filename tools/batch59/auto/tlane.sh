@@ -48,6 +48,7 @@ while :; do
   else scp -q -o BatchMode=yes -o ConnectTimeout=20 "$BQ:$PAK" "$HOME_DIR/inbox/$MAP-${SHA:0:12}.pak" || { fail "cannot copy the pak from $BQ"; continue; }; fi
   [ "$(sha256sum "$HOME_DIR/inbox/$MAP-${SHA:0:12}.pak" | cut -d' ' -f1)" = "$SHA" ] || { fail "pak sha256 differs after the copy"; continue; }
   printf '{"map":"%s","pak":"%s","sha256":"%s","converter":"%s","src":"%s","ts":"%s","prio":0}\n' "$MAP" "$HOME_DIR/inbox/$MAP-${SHA:0:12}.pak" "$SHA" "$COMMIT" "node3:$PAK" "$(date -u +%FT%TZ)" > "$HOME_DIR/queue/queue.jsonl"
+  bq test-beat "$ID" "$MAP" "$SHA" >/dev/null 2>&1 || { say "LOST $MAP: the claim was dropped (someone else has the pak)"; rm -rf "$HOME_DIR"; continue; }
   ( while sleep 60; do bq test-beat "$ID" "$MAP" "$SHA" >/dev/null 2>&1 || break; done ) >/dev/null 2>&1 & BEAT=$!
   if [ -n "${TLANE_CMD:-}" ]; then HOME_DIR="$HOME_DIR" MAP="$MAP" SHA="$SHA" bash -c "$TLANE_CMD" >> "$LOG" 2>&1; rc=$?
   else

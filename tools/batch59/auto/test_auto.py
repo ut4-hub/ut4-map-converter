@@ -551,6 +551,95 @@ def old_converter_takes_no_job():
     put(os.path.join(base, "work-mapport", "nav_editor_build.py"), "need = 2 * specs() + 100\n")
     subprocess.run(["bash", os.path.join(HERE, "lane.sh"), "lt5", "run"], env=env, capture_output=True, timeout=60); assert A.current_paks(S).get("FR-W")
 
+@case
+def status_nav_graph_column_and_void():
+    import status
+    S = S_(); rec = tempfile.mkdtemp(); tool = os.path.join(tempfile.mkdtemp(), "nav.py"); cnt = os.path.join(rec, "calls.txt")
+    open(tool, "w").write("import sys\nopen(%r,'a').write(sys.argv[1]+'\\n')\nprint('NAV-LINKS-CHECK FAIL doors=1 the graph was saved before it was finished' if 'FR-Half' in sys.argv[1] else ('NAV-LINKS-CHECK NA x' if 'FR-Odd' in sys.argv[1] else 'NAV-LINKS-CHECK OK doors=1'))\n" % cnt)
+    for m in ("FR-Full", "FR-Half", "FR-Odd"):
+        os.makedirs(os.path.join(rec, m)); open(os.path.join(rec, m, m + ".umap"), "wb").write(b"x")
+    d = tempfile.mkdtemp()
+    for i, m in enumerate(("FR-Full", "FR-Half", "FR-Odd", "FR-NoUmap")):
+        p = os.path.join(d, m + ".pak"); open(p, "wb").write(m.encode()); A.append_line(os.path.join(S, "test.queue"), [m, p, "%064x" % i, "c0", "2026-12-25T10:00:0%dZ" % i])
+    A.write_tsv(os.path.join(S, "phase3.list"), [[m, "%064x" % i, "pass", "t"] for i, m in enumerate(("FR-Full", "FR-Half", "FR-Odd"))])
+    os.environ["AUTO_RECOVERED"] = rec; os.environ["AUTO_NAVCHECK"] = tool
+    try:
+        txt, _a = status.build(S)
+        assert "full 1, unfinished 1, unknown 2" in txt, txt
+        row = {l.split("|")[1].strip(): l for l in txt.splitlines() if l.startswith("| FR-")}
+        assert "void (graph)" in row["FR-Half"] and "| unfinished |" in row["FR-Half"] and "| full |" in row["FR-Full"] and "void" not in row["FR-Full"] and "| unknown |" in row["FR-NoUmap"], row
+        n = len(open(cnt).read().split()); status.build(S); assert len(open(cnt).read().split()) == n, "the checker ran again for an unchanged file"          # cached by file time and size
+        time_ = os.path.join(rec, "FR-Full", "FR-Full.umap"); open(time_, "wb").write(b"xx"); status.build(S); assert len(open(cnt).read().split()) == n + 1, open(cnt).read()   # only FR-Full again (a changed file); FR-Odd stays cached
+    finally:
+        os.environ.pop("AUTO_RECOVERED", None); os.environ.pop("AUTO_NAVCHECK", None)
+
+@case
+def claims_carried_both_ways():
+    import hashlib, sync_tests, time as _t
+    S = S_(); d = tempfile.mkdtemp(); hl = tempfile.mkdtemp(); C = os.path.join(hl, "claims"); os.makedirs(C)
+    sync_tests.HL_DIR = hl; os.environ["HL_LOCAL"] = "1"
+    try:
+        rem = sync_tests.Remote()
+        def pak(m, i):
+            p = os.path.join(d, m + ".pak"); open(p, "wb").write(m.encode()); sha = hashlib.sha256(m.encode()).hexdigest()
+            A.append_line(os.path.join(S, "test.queue"), [m, p, sha, "c0", "2026-12-25T10:00:0%dZ" % i]); return sha
+        sa, sb, sc_ = pak("FR-A", 1), pak("FR-B", 2), pak("FR-C", 3)
+        open(os.path.join(C, "FR-A-" + sa[:12]), "w").write("node1 2026-12-25T10:00:00Z\n")                      # node1's daemon runs FR-A
+        open(os.path.join(C, "FR-B-" + sb[:12]), "w").write("framepick-1 2026-12-25T10:00:00Z\n")                 # a framepick slot has FR-B
+        sync_tests.claims(S, rem)
+        rc, o = Q(S, "test-claim", "nixtop-t1"); assert rc == 0 and o.split("\t")[0] == "FR-C", o                  # neither FR-A nor FR-B: node1 and framepick have them
+        assert Q(S, "wants-test")[0] == 1
+        sync_tests.claims(S, rem)                                                                                  # our claim reaches node1's directory
+        f = os.path.join(C, "FR-C-" + sc_[:12]); assert open(f).read().split()[0] == "nixtop-t1", os.listdir(C)
+        old = _t.time() - 600; os.utime(f, (old, old)); sync_tests.claims(S, rem); assert _t.time() - os.path.getmtime(f) < 60          # renewed by touch
+        # a claim that ended: its file goes away, a foreign file stays
+        Q(S, "test-fail", "nixtop-t1", "FR-C", sc_, "x"); sync_tests.claims(S, rem)
+        assert not os.path.exists(f) and os.path.exists(os.path.join(C, "FR-A-" + sa[:12]))
+        # the vanish case, both sides: the runner stops beating: the claim file is deleted here, the test goes back
+        p = os.path.join(S, "tclaims", "FR-C-%s.json" % sc_[:12]); c = json.load(open(p)); c["fails"] = 0; json.dump(c, open(p, "w"))
+        assert Q(S, "test-claim", "nixtop-t2")[0] == 0; sync_tests.claims(S, rem); assert os.path.exists(f)
+        c = json.load(open(p)); c["beat"] -= 1200; json.dump(c, open(p, "w")); sync_tests.claims(S, rem); assert not os.path.exists(f)
+        # node1 got the pak first (race): our claim is dropped
+        c = json.load(open(p)); c["fails"] = 2; json.dump(c, open(p, "w"))
+        os.remove(os.path.join(C, "FR-B-" + sb[:12])); sync_tests.claims(S, rem); rc, o = Q(S, "test-claim", "nixtop-t3"); assert o.split("\t")[0] == "FR-B", o            # FR-B is free now (framepick finished)
+        open(os.path.join(C, "FR-B-" + sb[:12]), "w").write("node1 2026-12-25T11:00:00Z\n"); sync_tests.claims(S, rem)
+        assert json.load(open(os.path.join(S, "tclaims", "FR-B-%s.json" % sb[:12])))["runner"] == "" and Q(S, "test-beat", "nixtop-t3", "FR-B", sb)[0] == 1
+        # a stale foreign claim (31 minutes) does not hold the pak
+        open(os.path.join(C, "FR-A-" + sa[:12]), "w").write("node1 x\n"); old = _t.time() - 1900; os.utime(os.path.join(C, "FR-A-" + sa[:12]), (old, old)); sync_tests.claims(S, rem)
+        assert Q(S, "test-claim", "nixtop-t4")[1].split("\t")[0] == "FR-A"
+    finally:
+        os.environ.pop("HL_LOCAL", None)
+
+@case
+def p3_skipped_is_its_own_state_and_comes_back():
+    import time as _t
+    S = S_(); d = tempfile.mkdtemp(); pub = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = pub
+    try:
+        for i, m in enumerate(("FR-Ash", "FR-Eight")):
+            p = os.path.join(d, m + ".pak"); open(p, "wb").write(m.encode()); A.append_line(os.path.join(S, "test.queue"), [m, p, "%064x" % i, "c0", "2026-12-25T10:00:0%dZ" % i])
+        A.write_tsv(os.path.join(S, "phase3.list"), [[m, "%064x" % i, "pass", "t"] for i, m in enumerate(("FR-Ash", "FR-Eight"))])
+        rc, o = Q(S, "p3-claim", "node2-p1", "look"); m1 = o.split("\t")[0]
+        Q(S, "p3-done", "node2-p1", m1, "look", "78", "skipped: looks requested")
+        st = lambda m, k: [r for r in bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5) if r["map"] == m and r["kind"] == k][0]
+        assert st(m1, "look")["state"] == "skipped" and "looks requested" in st(m1, "look")["note"]
+        assert Q(S, "p3-claim", "node2-p1", "look")[1].split("\t")[0] != m1                              # not claimed again at once
+        rows = bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5)
+        for r in rows:
+            if r["map"] == m1 and r["kind"] == "look": r["beat"] = str(int(_t.time()) - 2000)
+        bq.p3_save(S, rows)
+        assert Q(S, "p3-claim", "node2-p1", "look")[1].split("\t")[:2] == [m1, "look"]                      # the reason may be gone: tried again, with no try counted
+        # the false FAIL rows of an older lane (exit 78 recorded as failed): one command puts them back
+        rows = bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5)
+        for r in rows:
+            if r["kind"] == "drop": r.update(state="failed", note="skipped: no dropq.list line", tries="2", runner="")
+            if r["kind"] == "walk": r.update(state="failed", note="real error: client died", tries="2", runner="")
+        bq.p3_save(S, rows)
+        rc, o = Q(S, "p3-requeue", "--maps", "FR-Ash"); assert "1 rows" in o, o
+        assert st("FR-Ash", "drop")["state"] == "queued" and st("FR-Eight", "drop")["state"] == "failed" and st("FR-Ash", "walk")["state"] == "failed"      # only the named map, only skipped notes
+        assert "1 rows" in Q(S, "p3-requeue")[1] and st("FR-Eight", "drop")["state"] == "queued" and st("FR-Eight", "walk")["state"] == "failed"
+    finally:
+        os.environ.pop("AUTO_PUBLISHED_DIR", None)
+
 def main():
     bad = 0
     for f in CASES:
