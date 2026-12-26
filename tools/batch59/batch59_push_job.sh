@@ -50,7 +50,7 @@ SSHO=(-o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 -o ServerA
 alert() { printf '%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$LBL" "$M" "$1" >> "$B/host_alerts.tsv"; say "ALERT $1"; }
 hsh() { local i rc=255; for i in $(seq "$RETRIES"); do ssh "${SSHO[@]}" -n "$BH" "$1"; rc=$?; [ $rc -ne 255 ] && return $rc; sleep "$PSLEEP"; done; return $rc; }
 hcopy() { local i rc=1; for i in $(seq "$RETRIES"); do rsync -e "ssh ${SSHO[*]}" "$@"; rc=$?; [ $rc -eq 0 ] && return 0; sleep "$PSLEEP"; done; return $rc; }
-henv() { echo "cd $BD && . ./mapport_host.env && export MAPPORT_WORKER_ID=$WID MAPPORT_BAKE_LOCK=$BD/work-mapport/batch59/bake.lock MAPPORT_NAV_SOFT=1 MAPPORT_COLLISION_SOFT=1 MAPPORT_AUDIT_SOFT=1 MAPPORT_VISMESH_SOFT=1 ${PUSH_ENV:-} && . ut4-map-converter/mapport_env.sh && $1"; }
+henv() { echo "cd $BD && . ./mapport_host.env && export MAPPORT_WORKER_ID=$WID MAPPORT_BAKE_LOCK=$BD/work-mapport/batch59/bake.lock MAPPORT_NAV_SOFT=1 MAPPORT_COLLISION_SOFT=1 MAPPORT_AUDIT_SOFT=1 MAPPORT_VISMESH_SOFT=1 ${MAPPORT_MULTI_LEGS:+MAPPORT_MULTI_LEGS=$MAPPORT_MULTI_LEGS} ${PUSH_ENV:-} && . ut4-map-converter/mapport_env.sh && $1"; }
 [ -d "$ROOT/$M/mapsrc" ] || { say "FAILED $M: no mapsrc under $ROOT"; exit 2; }
 # the build host: reachable, mounts/disk/engine fine (rc 255 = vanished, other = its own preflight said no)
 hsh "cd $BD && . ./mapport_host.env && { [ ! -x ./mapport_mounts.sh ] || ./mapport_mounts.sh; }"; rc=$?
