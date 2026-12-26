@@ -1431,6 +1431,16 @@ def away_within_seconds_counts_as_a_quick_host_failure():
         assert all(r["tries"] == "0" for r in rows(S) if r["lane"] == ""), "no try used"
     finally: bq.SICK_PAUSE = old
 
+@case
+def a_long_away_gives_the_try_back():
+    """the claim counts a try (tries+1); a build host that vanished (rc 254, not within seconds) must not leave it counted: 2026-12-26 two rows stood at tries 11 and 12 after 8 AWAYs each"""
+    S = S_()
+    Q(S, "add", "2", "full", "FR-T1", "ha", "14", "t")
+    for i in range(3):
+        rc, o = Q(S, "claim", "l1", "ha", "20"); assert rc == 0, o
+        Q(S, "done", "FR-T1", "254", "--lane", "l1", "--pak", "-", "--commit", "c", "--log", "-", "--secs", "900")
+    assert [r["tries"] for r in rows(S) if r["map"] == "FR-T1"] == ["0"], rows(S)
+
 def main():
     bad = 0
     for f in CASES:

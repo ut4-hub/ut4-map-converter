@@ -471,7 +471,8 @@ def c_done(S, args, out):
         # lane pauses SICK_PAUSE seconds with the reason in the event line (2026-12-26: two lanes handed two maps back 8 times each within 2 s, 16 rows of history)
         return lane_sick(S, rows, row, lane, m, rc, secs, tail, why_arg, out)
     if rc == AWAY_RC:          # the build host vanished (laptop taken away): not the map's fault and not the retry's either
-        row.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", note="host away (rc %d): back in the queue" % AWAY_RC)
+        row.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", tries=str(max(0, int(num(row.get("tries"), 1)) - 1)),      # the claim counted a try: an AWAY gives it back
+                   note="host away (rc %d): back in the queue" % AWAY_RC)
         save(S, rows)
         A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc), secs, "-", "away"])
         event(S, "AWAY %s back in the queue (%s; no retry counted)" % (m, "too hot to start" if "AWAY: CPU" in tail[-3000:] else "build host vanished"))
