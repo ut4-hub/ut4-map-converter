@@ -20,7 +20,7 @@ import re
 
 PROPS = {
     "UTPainVolume": ["DamagePerSec", "bEntryPain", "DamageType", "PainInterval", "bWaterVolume", "FluidFriction", "Priority", "TerminalVelocity", "bPhysicsOnContact", "BrakingDecelerationSwimming", "PawnEntryVelZScaling"],
-    "UTWaterVolume": ["Priority", "bPhysicsOnContact", "WaterCurrentDirection", "WaterCurrentSpeed", "BrakingDecelerationSwimming", "MaxRelativeSwimSpeed", "FluidFriction"],
+    "UTWaterVolume": ["bPainCausing", "Priority", "bPhysicsOnContact", "WaterCurrentDirection", "WaterCurrentSpeed", "BrakingDecelerationSwimming", "MaxRelativeSwimSpeed", "FluidFriction"],
     "PhysicsVolume": ["Priority", "bPhysicsOnContact"],
     "UTCustomPhysicsVolume": ["Priority", "bPhysicsOnContact", "CustomGravityScaling"],
     "KillZVolume": ["Priority", "bPhysicsOnContact"],
@@ -40,7 +40,14 @@ def wanted(entry):
     non-default properties, so a missing key means 'class default')."""
     keys = PROPS.get(entry.get("Type"), [])
     p = entry.get("Properties") or {}
-    return {k: p[k] for k in keys if k in p}
+    w = {k: p[k] for k in keys if k in p}
+    if entry.get("Type") == "UTWaterVolume":
+        # the author's class is plain water: it never hurts and never sends a flag home.  Our stand-in is a UTPainVolume (bPainCausing
+        # defaults to TRUE) and a pain-causing stand-in crashed the server: the first flag pickup on FR-AlphainSpain / FR-DormantCoast
+        # (map-sized low water boxes) recursed AttachTo -> UTPainVolume::ActorEnteredVolume -> SendHome -> OnOverlapBegin until the stack
+        # overflowed (16 of 16 bot runs; bPainCausing False or no volume = no crash; bWaterVolume / bPhysicsOnContact / damage 0 made no difference)
+        w.setdefault("bPainCausing", False)
+    return w
 
 def norm(v):
     """comparable form: float -> rounded, bool, enum 'EFoo::Bar' -> 'Bar', class ref -> its name, vector -> tuple"""

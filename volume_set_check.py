@@ -32,6 +32,18 @@ try:
         try: actual.append((a.get_actor_label(), a.get_class().get_name()))
         except Exception: pass
     bad = V.set_problems(expected, skipped, actual, other)
+    # the pain side: a water stand-in does not hurt, a pain volume has the author's damage (default 1.0 where the dump lacks it)
+    auth = {str(e.get("Name")): e for e in ex}
+    for a in ue.actors().get_all_level_actors():
+        try: lab = a.get_actor_label(); cn = a.get_class().get_name()
+        except Exception: continue
+        if cn not in V.PAIN_AUTHOR: continue
+        try:
+            ae = auth.get(lab[len("Recon_Vol_"):] if lab.startswith("Recon_Vol_") else lab[len("RESTORED_"):] if lab.startswith("RESTORED_") else lab)
+            if not ae: continue
+            dmg = float(a.get_editor_property("damage_per_sec")); pc = bool(a.get_editor_property("pain_causing"))
+            bad += V.pain_problems(lab, cn, dmg, pc, ae.get("Type"), (ae.get("Properties") or {}).get("DamagePerSec"))
+        except Exception as ex2: bad.append("%s: damage / bPainCausing not read (%r)" % (lab, ex2))       # an unread volume is no pass
     m("VOLUME-SET-CHECK %s expected=%d+%d skipped=%d in_level=%d%s" % ("FAIL" if bad else "OK", len(expected), len(other), len(skipped), sum(1 for _l, c in actual if c in V.SWIM_DAMAGE or c in V.IMPORTED), (": " + "; ".join(bad[:10])) if bad else "") + note)
 except Exception as ex_:
     m("VOLUME-SET-CHECK FAIL the check raised %r" % (ex_,))

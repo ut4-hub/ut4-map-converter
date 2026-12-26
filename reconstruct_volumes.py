@@ -353,7 +353,9 @@ def spawn_box_water(center, size, dmg, label, contact, rot=None):
 # volume NOT covered by a pain volume (damage 0 = pure water).
 regions = []
 for (e, center, size, rot) in vols["UTPainVolume"]:
-    dmg = float((e.get("Properties", {}) or {}).get("DamagePerSec") or 25.0)
+    # the author's damage; a value the dump lacks is the class default of the author's class, 1.0 (AUTPainVolume / APainCausingVolume), not 25; an explicit 0 stays 0
+    _dv = (e.get("Properties", {}) or {}).get("DamagePerSec")
+    dmg = 1.0 if _dv is None else float(_dv)
     regions.append((e, center, size, dmg, rot))
 for (e, center, size, rot) in vols["UTWaterVolume"]:
     if covered_by_pain(center, size) is not None:
@@ -380,6 +382,14 @@ for (e, center, size, dmg, rot) in regions:
     if vol is not None:
         try: vol.set_editor_property("damage_per_sec", dmg)
         except Exception: pass
+        if e.get("Type") != "UTPainVolume" and e.get("Type") != "PainCausingVolume":
+            # the author's class is a water class WITHOUT pain: a UTPainVolume stand-in must not hurt (bPainCausing stays True from the class: AUTPainVolume::ActorEnteredVolume sends a
+            # flag without a holder home, the crash of AlphainSpain / DormantCoast); damage 0, no entry pain
+            for _pn, _pv in (("pain_causing", False), ("entry_pain", False), ("damage_per_sec", 0.0)):
+                try: vol.set_editor_property(_pn, _pv)
+                except Exception as _ex: m("  WARN %s not set on the water stand-in '%s' (%r)" % (_pn, e.get("Name"), _ex))
+            made["standin_no_pain"] = made.get("standin_no_pain", 0) + 1
+            m("water stand-in '%s': bPainCausing False, damage 0, no entry pain (the author's class %s has no pain)" % (e.get("Name"), e.get("Type")))
         made["brush_fallback"] += 1
         m("built brush-fallback UTPainVolume '%s' (UTBoxWaterVolume unavailable)" % e.get("Name"))
 
