@@ -718,6 +718,14 @@ if has cook && [ "${MAPPORT_VOLSET_CHECK:-1}" = 1 ] && [ -f "$SC/volume_set_chec
   VS="$(grep -a '^VOLUME-SET-CHECK' "$W/${MAP}_volset.txt" 2>/dev/null | tail -1 | cut -c1-500)"
   say "  ${VS:-VOLUME-SET-CHECK FAIL the check wrote no verdict (see ${MAP}_volset.log)}"
 fi
+# DOOR-SET-CHECK: every door of the author's level is in ours with the same function, team and lock state (door_set_plan.py; the doors in door_unlock.tsv are judged as decided).
+# A door that is missing or only a plain Actor holds the map (FR-CYA 2026-12-26: no door at all; the Blueprint leg had never run).  Read-only editor start.  MAPPORT_DOORSET_CHECK=0 = off.
+if has cook && [ "${MAPPORT_DOORSET_CHECK:-1}" = 1 ] && [ -f "$SC/door_set_check.py" ] && [ -s "$MAPPORT_JSON" ]; then
+  rm -f "$W/${MAP}_doorset.txt"
+  MAPPORT_DOORLIST="$SC/door_unlock.tsv" MAPPORT_STATUS=$W/${MAP}_doorset.txt ed "$SC/door_set_check.py" "$W/${MAP}_doorset.log"
+  DS="$(grep -a '^DOOR-SET-CHECK' "$W/${MAP}_doorset.txt" 2>/dev/null | tail -1 | cut -c1-600)"
+  say "  ${DS:-DOOR-SET-CHECK FAIL the check wrote no verdict (see ${MAP}_doorset.log)}"
+fi
 # CASE-FOLD-CHECK: two folders of the Content tree that differ only in case (Maps/P4V + Maps/p4v) hide each other from the cook: packages under the older one
 # "do not exist" (FR-Emberstorm, RiverCity, Garden, Hill 2026-12-26).  Refuse before the cook, naming both spellings.  MAPPORT_CASE_FOLD_CHECK=0 = off.
 if has cook && [ "${MAPPORT_CASE_FOLD_CHECK:-1}" = 1 ] && [ -f "$SC/case_fold.py" ]; then
