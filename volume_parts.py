@@ -180,3 +180,23 @@ def hazard_as_original(author, bounds, inside_ours, dps=None, entry_pain=None, n
     if got < min_inside: return False, "only %d of %d samples fall inside our volume (cannot judge its shape)" % (got, n)
     sh = both / float(got)
     return (sh >= need), "%.1f percent of our volume lies inside the author's hull (need %.0f)" % (100 * sh, 100 * need)
+
+
+def coverage_of_author(author, inside_ours, n=300, seed=11, tol=0.0):
+    """VOLUME-SET-CHECK size side (Nova_WIP2: a 200 uu cube stood for the author's 800 x 800 x 400 cylinder, 3 percent of its zone): of `n` random points of the
+    author's own hull (rejection-sampled in its world bounding box) the share that lies inside OUR volume.  inside_ours(point) -> bool.
+    Returns (share, number of author points found); (None, 0) without a hull or when no point is found."""
+    import random
+    if not author: return None, 0
+    pl = planes_of(author["parts"])
+    if not pl: return None, 0
+    loc = tuple(author["loc"]); rot = tuple(author["rot"])
+    wv = [_rot_fwd(v, rot, loc) for h in author["parts"] for v in h]
+    lo = [min(c[i] for c in wv) for i in range(3)]; hi = [max(c[i] for c in wv) for i in range(3)]
+    rnd = random.Random(seed); got = ins = 0
+    for _ in range(n * 40):
+        p = tuple(lo[i] + rnd.random() * (hi[i] - lo[i]) for i in range(3))
+        if not in_parts(pl, loc, rot, p, tol=tol): continue
+        got += 1; ins += 1 if inside_ours(p) else 0
+        if got >= n: break
+    return (ins / float(got), got) if got else (None, 0)

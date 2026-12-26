@@ -299,6 +299,12 @@ for e in exports:
     bb = world_bbox(e)
     if bb is None:
         m("SKIP %s %s: no recoverable brush hull" % (t, n)); continue
+    if t == "PainCausingVolume":        # not a box (Nova_WIP2's cylinder): a brush of the author's parts like the other pain volumes, not the box around them
+        try:
+            _wp = world_parts(e)
+            if _wp is not None and not VP.is_box(_wp[2]): _parts[n] = _wp; exact_items.append((e, "pcv", float((e.get("Properties") or {}).get("DamagePerSec", 1.0)))); continue
+        except Exception as _ex:
+            m("parts of %s not read: %r" % (n, _ex))
     extra_vols.append((e, bb[0], bb[1], bb[2]))
 
 # --- VOLUME-CLASSES: what this leg rebuilds and what it leaves to the T3D import (rebuild_volumes.py gives those their bodies), counted, never silent ---
@@ -478,7 +484,7 @@ except Exception as _ex:
 # --- volumes whose shape is not a box: a brush of the author's exact parts (volume_parts.py), checked against the author's parts ---
 def import_exact():
     global world, eas
-    CP = {"water": "/Script/UnrealTournament.UTPainVolume", "pain": "/Script/UnrealTournament.UTPainVolume", "kill": "/Script/Engine.KillZVolume"}
+    CP = {"water": "/Script/UnrealTournament.UTPainVolume", "pain": "/Script/UnrealTournament.UTPainVolume", "kill": "/Script/Engine.KillZVolume", "pcv": "/Script/Engine.PainCausingVolume"}
     blocks, meta = [], {}
     for (e, kind, dmg) in exact_items:
         nm = str(e.get("Name")); loc, rot, parts = _parts[nm]
@@ -504,13 +510,16 @@ def import_exact():
             try: a.set_editor_property("damage_per_sec", float(dmg))
             except Exception: pass
             set_author_water_flag(a, e)
+        if kind == "pcv":
+            try: a.set_editor_property("pain_causing", True)
+            except Exception: pass
         if kind == "water":
             for _pn, _pv in (("pain_causing", False), ("entry_pain", False), ("damage_per_sec", 0.0)):
                 try: a.set_editor_property(_pn, _pv)
                 except Exception as _ex: m("  WARN %s not set on the water stand-in '%s' (%r)" % (_pn, nm, _ex))
             made["standin_no_pain"] = made.get("standin_no_pain", 0) + 1
         made["exact_parts"] = made.get("exact_parts", 0) + 1
-        m("built %s '%s' from %d exact convex part(s) (brush of the author's parts, not a box)" % ({"water": "water stand-in", "pain": "UTPainVolume", "kill": "KillZVolume"}[kind], nm, len(_parts[nm][2])))
+        m("built %s '%s' from %d exact convex part(s) (brush of the author's parts, not a box)" % ({"water": "water stand-in", "pain": "UTPainVolume", "kill": "KillZVolume", "pcv": "PainCausingVolume"}[kind], nm, len(_parts[nm][2])))
     unreal.SystemLibrary.execute_console_command(world, "MAP REBUILD")          # BSP nodes from the polygons, then the body (REBUILDVOLUMES leaves a node-less brush empty)
     # VOLUME-PARTS-CHECK: points of the author's world (path nodes, part centres, the corners of the bounding box) are inside our body exactly when they are inside the author's parts
     try:

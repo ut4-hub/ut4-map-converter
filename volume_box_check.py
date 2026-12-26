@@ -80,6 +80,10 @@ def pain_problems(label, cls, dmg, pain, author_type, author_dmg):
     return []
 
 
+def coverage_problems(label, share, need=0.90):
+    """VOLUME-SET-CHECK size side: of the author's own zone (points of its hull) at least `need` lies inside ours (Nova_WIP2: a default 200 cube, 3 percent of the cylinder)"""
+    return ["%s: covers only %.0f percent of the author's zone (need %.0f)" % (label, 100 * share, 100 * need)] if share < need else []
+
 def water_flag_problems(label, cls, water, author_type, author_water):
     """VOLUME-SET-CHECK: a UTPainVolume / PainCausingVolume that stands for the author's pain volume has the author's bWaterVolume (where the dump lacks it: the class default, True for UTPainVolume, False for PainCausingVolume).  CastleTest03: the author's False, ours True = the pawn swims.  water None = not read = a finding."""
     if cls not in PAIN_AUTHOR or author_type not in PAIN_AUTHOR: return []
