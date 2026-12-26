@@ -664,7 +664,10 @@ fi
 
 # Doors that start the round unlocked by decision (door_unlock.tsv, per map: FR-Morbias attackers' doors: with DefenderLockTime 0 only the flag pickup unlocks them and the bots never take the flag
 # from inside).  After the door restore, before the nav build and every save after it.  The leg sets, saves, reloads and reads the value again: DOORUNLOCK-CHECK FAIL (or no verdict) stops the build.
-if [ -f "$SC/door_unlock.tsv" ] && grep -aq "^$MAP	" "$SC/door_unlock.tsv"; then
+# A missing list is a broken script folder, not "no entry" (FR-Morbias 2026-12-26: the list was not copied into the job's folder and full builds skipped the step silently).
+if [ ! -f "$SC/door_unlock.tsv" ]; then step_dead "LIST-MISSING door_unlock.tsv is not in the script folder: nobody knows whether $MAP has an entry"
+elif ! grep -aq "^$MAP	" "$SC/door_unlock.tsv"; then echo "  DOORUNLOCK-LIST no entry for $MAP (door_unlock.tsv)"
+else
   echo "=== [12.11] doors that start unlocked (door_unlock.tsv)"
   MAPPORT_MAPNAME="$MAP" MAPPORT_DOORLIST="$SC/door_unlock.tsv" MAPPORT_STATUS=$W/${MAP}_doorunlock.txt bash $SC/run_editor.sh $SC/door_unlock.py $W/${MAP}_doorunlock.log
   grep -a "^DOORUNLOCK" $W/${MAP}_doorunlock.txt | cut -c1-300

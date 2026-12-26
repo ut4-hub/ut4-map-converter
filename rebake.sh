@@ -732,6 +732,7 @@ fi
 # A door that is missing or only a plain Actor holds the map (FR-CYA 2026-12-26: no door at all; the Blueprint leg had never run).  Read-only editor start.  MAPPORT_DOORSET_CHECK=0 = off.
 if has cook && [ "${MAPPORT_DOORSET_CHECK:-1}" = 1 ] && [ -f "$SC/door_set_check.py" ] && [ -s "$MAPPORT_JSON" ]; then
   rm -f "$W/${MAP}_doorset.txt"
+  [ -f "$SC/door_unlock.tsv" ] || { say "  LIST-MISSING door_unlock.tsv is not in the script folder"; notrun_add door_unlock_list "LIST-MISSING door_unlock.tsv is not in the script folder"; }
   MAPPORT_DOORLIST="$SC/door_unlock.tsv" MAPPORT_STATUS=$W/${MAP}_doorset.txt ed "$SC/door_set_check.py" "$W/${MAP}_doorset.log"
   DS="$(grep -a '^DOOR-SET-CHECK' "$W/${MAP}_doorset.txt" 2>/dev/null | tail -1 | cut -c1-600)"
   say "  ${DS:-DOOR-SET-CHECK FAIL the check wrote no verdict (see ${MAP}_doorset.log)}"

@@ -3632,6 +3632,10 @@ def door_unlock_list_morbias_only_and_checked():
     cm = read("convert_map.sh")
     assert "door_unlock.py" in cm and cm.index("open_trigger_doors.py") < cm.index("door_unlock.py") < cm.index("[13/16] navmesh"), "the unlock leg runs after the door restore, before the nav build"
     assert "step_dead \"DOORUNLOCK-CHECK" in cm
+    # the list travels with the job's script folder; a missing list stops the build, a map without a line says so (FR-Morbias 2026-12-26: silently skipped)
+    js = read("job_scripts.sh"); assert "class_registry.json door_unlock.tsv; do" in js, "job_scripts_make copies the list"
+    i = cm.index('step_dead "LIST-MISSING door_unlock.tsv'); assert i < cm.index("DOORUNLOCK-LIST no entry for") < cm.index('bash $SC/run_editor.sh $SC/door_unlock.py')
+    assert "notrun_add door_unlock_list" in read("rebake.sh")
 
 
 def blocking_volume_top_is_floor():
