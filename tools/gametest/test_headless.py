@@ -89,6 +89,20 @@ class Types(unittest.TestCase):
                          ["Assault", "BunnyTrack", "BombingRun", "Clutch", "KnockOut", "Domination", "TeamDeathmatch", "CTF"])
         self.assertEqual(headless.game_of("Hitscan Simulator"), "Misc"); self.assertEqual(headless.game_of("FR-Fort"), "FlagRun")
 
+    def test_score_steps_and_the_unearned_start_score(self):
+        import score_steps
+        def sample(n, scores, caps, obj, state="InProgress"):
+            L = ["[2026.12.26-04.00.00:000][%d]%d) UTTeamInfo /G.M:UTTeamInfo_%d.Score = %d" % (n, i, i, v) for i, v in enumerate(scores)]
+            L.append("[2026.12.26-04.00.00:001][%d]0) UTPlayerState /G.M:UTPlayerState_1.FlagCaptures = %d" % (n, caps))
+            L.append("[2026.12.26-04.00.00:002][%d]0) UTCarriedObject /G.M:F_1.ObjectState = %s" % (n, obj))
+            L.append("[2026.12.26-04.00.00:003][%d]0) UTGameState /G.M:G_1.MatchState = %s" % (n, state))
+            return L
+        L = sample(1, [0, 3], 0, "Home") + sample(2, [0, 4], 0, "Held") + sample(3, [3, 4], 1, "Held") + sample(4, [3, 4], 1, "Home")
+        self.assertEqual(score_steps.start_score(L), 3)
+        st = score_steps.steps(L)
+        self.assertEqual([(x["delta"], x["kind"]) for x in st], [(1, "timeout"), (3, "delivery")])
+        self.assertEqual(score_steps.steps(sample(1, [0, 3], 0, "Home") + sample(2, [3, 3], 0, "Home"))[0]["kind"], "round won without capture")
+
     def test_there_is_no_default_image(self):          # the helper ran the released image when gametest/IMAGE was not read: sound crashes counted as map faults
         self.assertEqual(headless.IMAGE, "")
         with self.assertRaises(SystemExit): headless.need_image("")
