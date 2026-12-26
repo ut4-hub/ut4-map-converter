@@ -155,6 +155,7 @@ repair() {          # RECONVERT_MODE=repair, see the head
     tar -tzf "$ROOT/$M/$M.mapsrc-bundle.tar.gz" 2>/dev/null | grep -q '^\(\./\)\?cubemaps/.*\.raw$' || ls "$ROOT/$M/bundle/cubemaps"/*.raw >/dev/null 2>&1 || { echo "REPAIR FAILED: the bundle of $M has no cubemaps/ (re-dump it with the present dumper first)"; return 28; }
     # the legs of the cube path must be installed in this job's script copy (2026-12-26: a host without them, the material came out kind=unlit texture=None)
     for _f in import_cubemaps.py cube_dds.py repair_sky_material.py; do [ -f "$SC/$_f" ] || { echo "REPAIR FAILED: leg $_f is not installed here (install_legs.sh: import_cubemaps.py cube_dds.py import_recovered.py mapsrc.py repair_sky_material.py rebake.sh)"; return 28; }; done
+    grep -q 'cubemaps' "$CL/mapsrc.py" 2>/dev/null || { echo "REPAIR FAILED: mapsrc.py of the clone ($CL) has no cube copy (it is clone-run: install_legs.sh mapsrc.py), the bundle's cubemaps/ would not reach the import"; return 28; }
     grep -q unlit_cube "$SC/import_recovered.py" 2>/dev/null || { echo "REPAIR FAILED: import_recovered.py here has no unlit_cube kind (install the cube legs first)"; return 28; }
     bash "$SC/mat_upgrade2.sh" "$M" "$ROOT" 2>&1 | tail -n 30
     grep -aq "CUBEMAP-CHECK OK" "$MAPPORT_WORK/takeover/mat/$M/recovered.txt" 2>/dev/null || { echo "REPAIR FAILED: CUBEMAP-CHECK did not pass (takeover/mat/$M/recovered.txt)"; return 29; }
@@ -189,7 +190,18 @@ repair() {          # RECONVERT_MODE=repair, see the head
     [ ! -s "$BK/${M}_rebake.status" ] || grep -aE "^ *(PREP|BAKE|LIGHT|ACTOR|T3D-IMPORT|OVERRIDE)[A-Z-]* FAIL|^ *PREP-CHECK FAIL" "$BK/${M}_rebake.status" | grep -v "stale built data"; } >> "$ST"
   return 0          # the last grep finds nothing on a clean build: that is not a failure (FR-Loh-IV, 2026-12-25)
 }
-if [ "${RECONVERT_MODE:-full}" = repair ]; then repair > $B/logs/$M.log 2>&1; rc=$?
+# a repair that ended in error after a step had saved the level (8-Ball 2026-12-26: the cube check failed after the sky step saved it): the level and its BuiltData
+# go back from this run's own backup, else the next try stops with "is not the handed-off one".  rc 21 and 25 touched nothing; a repair that worked and a full build stay as they are.
+restore_after_failed_repair() {   # $1 = rc of the repair
+  [ "$1" = 0 ] || [ "$1" = 21 ] || [ "$1" = 25 ] && return 0
+  local f d=$MAPPORT_CONTENT/RecoveredMaps back=""
+  for f in $M.umap ${M}_BuiltData.uasset; do
+    [ -s "$BK/$f" ] || continue; cmp -s "$BK/$f" "$d/$f" && continue
+    cp -p "$BK/$f" "$d/$f.tmp" && mv -f "$d/$f.tmp" "$d/$f" && back="$back $f"
+  done
+  [ -z "$back" ] || echo "REPAIR FAILED (rc=$1): level files put back from this run's backup ($BK):$back" | tee -a $B/logs/$M.log
+}
+if [ "${RECONVERT_MODE:-full}" = repair ]; then repair > $B/logs/$M.log 2>&1; rc=$?; restore_after_failed_repair $rc
 elif [ "${RECONVERT_MODE:-full}" = finish ]; then    # only the steps after a repair that built its pak (record, hand-off, check queue)
   rc=1; grep -aq "LIGHTING KEPT OK" $ST && grep -aq "^REBAKE OK" $ST && [ $P -nt $MAPPORT_CONTENT/RecoveredMaps/$M.umap ] && rc=0
 elif [ $REMOTE = 1 ]; then nice -n 10 bash "$CL/build_from_mapsrc.sh" "$ROOT/$M" --engine "$MAPPORT_UE" --platform Linux > $B/logs/$M.log 2>&1; rc=$?
