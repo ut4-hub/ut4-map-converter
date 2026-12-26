@@ -15,6 +15,16 @@
 #   backed up, swapped in, and the record/hand-off steps on the batch host.  NOTHING is recorded or published before the whole result
 #   is on the batch host and verified.  Repair jobs are refused (they need the build host's own level).
 set -uo pipefail
+if [ "${1:-}" = --check ]; then          # dry check of the worker's tools, no job: push_job_fp.sh --check <worker id>   (exit 0 = the host may take jobs)
+  WID="${2:?worker id}"; : "${FP_SSH:?FP_SSH not set}" "${FP_BASE:?FP_BASE not set}"; WB="$FP_BASE/w$WID"
+  SSHC=(-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
+  C='cd '"$WB"' || exit 11; for f in rootless/rootless_run_map.sh rootless/rootless_guard.sh work-mapport/rebake.sh work-mapport/nav_editor_build.py ut4-map-converter/build_from_mapsrc.sh mapport_host.env; do [ -e $f ] || { echo MISSING $f; exit 12; }; done
+    grep -q "2 \* specs().get" work-mapport/nav_editor_build.py || { echo OLD nav_editor_build.py; exit 13; }; grep -q ShaderWorkingDir work-mapport/mapport_env.sh || { echo OLD mapport_env.sh; exit 13; }
+    docker image inspect ut4-mapport-editor:mesa24 >/dev/null 2>&1 || { echo NOIMAGE; exit 14; }; docker volume inspect ut4fp-ue59 ut4fp-content >/dev/null 2>&1 || { echo NOVOLUME; exit 15; }
+    [ -e GUARD_TRIPPED ] && { echo GUARD_TRIPPED; exit 16; }; kill -0 $(cat state/guard.pid 2>/dev/null) 2>/dev/null || { echo NOGUARD; exit 17; }
+    bash -n rootless/rootless_run_map.sh && echo "w'"$WID"' tools ok"'
+  ssh "${SSHC[@]}" -n "$FP_SSH" "bash -c $(printf %q "$C")" 2>/dev/null; exit $?
+fi
 M="${1:?map}"; T="${2:?type}"; WID="${3:?worker id}"
 : "${FP_SSH:?FP_SSH not set}" "${FP_BASE:?FP_BASE not set}" "${BH_SSH:?BH_SSH not set}"
 BD="${BD:-/mnt/nvme/ut4/mapport}"; WB="$FP_BASE/w$WID"; LBL="${FP_LABEL:-a-fp$WID}"
