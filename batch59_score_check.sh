@@ -26,6 +26,7 @@
 #      A run above SCORE_MEMKEEP_MB (5120) keeps its CSV profile and samples in <this dir>/memprofiles/, which no caller cleans.
 # Calibration and thresholds: see score_digest.py.  A 240 s match takes 2-4 min of wall time.
 set -uo pipefail
+export CQ_PRIO="${CQ_PRIO:-8}"      # client lock queue (client_queue.sh): scoring runs only when no phase 3 job waits
 M=${1:?map}; PAK=${2:?pak or -}; C=${3:?client dir}; OUT=${4:-$PWD/score}; HERE="$(cd "$(dirname "$0")" && pwd)"
 SECS=${SCORE_SECS:-240}; BOTS=${SCORE_BOTS:-6}; IMG=${SCORE_IMAGE:-ut4-mapport-editor:mesa24}
 case "$M" in FR-*) TYPE=FR; GAME=FlagRun;; CTF-*) TYPE=CTF; GAME=CTF;; *) TYPE=DM; GAME=DM;; esac

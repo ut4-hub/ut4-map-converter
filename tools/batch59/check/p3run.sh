@@ -10,6 +10,7 @@
 #      P3R_ENV (UT4VIEW_ENV: "NAME=value NAME2=value" for the client container), UT4_CLIENT_LOCK (ut4view.sh's client lock).  The caller holds any host lock (client_guard.sh).
 # Exit: 0 ran (read the result: a run that ended early says NORUN / INCONCLUSIVE), 2 usage, 3 run id exists.
 set -u
+export CQ_PRIO="${CQ_PRIO:-2}"      # client lock queue: phase 3 jobs go before looks of the check loop and before scoring (client_queue.sh)
 K="${1:?drop|walk}"; R="${2:?run id}"; M="${3:?Map}"; PAK="${4:?pak}"; shift 4
 HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; T="${P3R_TOOLS:-$HD}"
 tool() { for d in "$T" "$HD" "$HD/.." "$HD/../../.."; do [ -f "$d/$1" ] && { echo "$d/$1"; return; }; done; echo "$T/$1"; }
