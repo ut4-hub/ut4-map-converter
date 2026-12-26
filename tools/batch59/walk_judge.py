@@ -38,8 +38,11 @@ for i, e in enumerate(spec):
     alive_at = [re.search(r"pose=\(([^)]*)\)", l).group(1) for f, l in POSE if F[i] <= f < E[i] and "NO-UTC" not in l and not re.search(r"=-\d", l.split(" move=")[0].split("health=")[-1])]
     safe_death = any("=-875" in l and f - F[i] <= 10 for f, l in POSE if F[i] <= f < E[i])
     far = bool(alive_at) and math.hypot(float(alive_at[-1].split()[0]) - e["p"][0], float(alive_at[-1].split()[1]) - e["p"][1]) > 5000
-    nj = ("died within 10 frames of the start with -875 health: the start is inside a team-safe volume (the other team's pawn dies there by design)" if safe_death else
-          "the last pawn alive is more than 5000 uu from the start: it died and respawned far away") if e["t"] != "warm" and (bad or fell) and (safe_death or far) else ""
+    # a walk whose pawn never left the start (under 30 uu over the whole step, alive): no input arrived (a vector with a comma was split by the command list: FR-FFwip7), the step proves nothing
+    pts = [tuple(float(v) for v in a_.split()[:2]) for a_ in at]
+    still = e["t"] == "walk" and not (bad or fell) and len(pts) >= 3 and max(math.hypot(q[0] - e["p"][0], q[1] - e["p"][1]) for q in pts) < 30
+    nj = ("the pawn did not move at all (under 30 uu from the start in every sample): no walking input arrived" if still else "") or (("died within 10 frames of the start with -875 health: the start is inside a team-safe volume (the other team's pawn dies there by design)" if safe_death else
+          "the last pawn alive is more than 5000 uu from the start: it died and respawned far away") if e["t"] != "warm" and (bad or fell) and (safe_death or far) else "")
     if nj: bad = fell = False; notj += 1
     if e["t"] != "warm": died += bool(bad or fell)
     print("%s %-5s %-22s from %s last alive at %s%s" % ("NOTJ " if nj else "BASE " if base else "DIED " if bad else "FELL " if fell else "alive", e["t"], e.get("l", ""), e["p"], at[-1] if at else "-", "  NOT-JUDGED: " + nj if nj else ""))
