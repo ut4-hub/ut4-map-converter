@@ -11,6 +11,9 @@ job_scripts_make() {
     cp -p "$w"/*.py "$w"/*.sh "$n/work/" || exit 1
     for f in gates local auto class_registry.json; do [ ! -e "$w/$f" ] || cp -rp "$w/$f" "$n/work/" || exit 1; done
     cp -p "$c"/*.py "$c"/*.sh "$n/clone/" || exit 1
+    # the clone's checkout is old by design and only its clone-run files are ever installed there: every other script comes from the work dir
+    for f in "$n"/work/*.py "$n"/work/*.sh; do b=$(basename "$f"); [ -f "$n/clone/$b" ] || continue
+      case "$b" in ready_record.py|batch59_worker.sh|batch59_worker_remote.sh|batch59_remote_lib.sh|build_from_mapsrc.sh|mapsrc.py|stage_handoff.sh|map_name_ok.sh) ;; *) cp -p "$f" "$n/clone/$b" || exit 1;; esac; done
     for f in "$c"/*.json; do [ ! -f "$f" ] || cp -p "$f" "$n/clone/" || exit 1; done
     [ ! -d "$c/tools/batch59/local" ] || cp -rp "$c/tools/batch59/local" "$n/clone/tools/batch59/" || exit 1
     tail -n 1 "$w/install.log" 2>/dev/null | cut -f2 > "$n/COMMIT"; exit 0 ) || { rm -rf "$n"; return 1; }

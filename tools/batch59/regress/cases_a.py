@@ -551,7 +551,7 @@ def own_scripts_per_job():
     """an install in the middle of a build changed its later steps: a job runs from its own copy, taken once at its start"""
     d = os.path.realpath(tempfile.mkdtemp()); w = d + "/work-mapport"; c = d + "/ut4-map-converter"; os.makedirs(w + "/auto"); os.makedirs(w + "/gates"); os.makedirs(c)
     def put(p, t): open(p, "w").write(t)
-    put(d + "/mapport_host.env", "MAPPORT_DATA=%s; export MAPPORT_DATA\n" % d); put(c + "/x.sh", ""); put(c + "/y.py", ""); put(w + "/leg.py", "print('old')\n"); put(w + "/install.log", "t\tabc123\tleg.py\ts\tu\n")
+    put(d + "/mapport_host.env", "MAPPORT_DATA=%s; export MAPPORT_DATA\n" % d); put(c + "/x.sh", ""); put(c + "/y.py", "old"); put(w + "/y.py", "live"); put(c + "/mapsrc.py", "clone-run"); put(w + "/mapsrc.py", "stray"); put(w + "/leg.py", "print('old')\n"); put(w + "/install.log", "t\tabc123\tleg.py\ts\tu\n")
     shutil.copy(os.path.join(ROOT, "job_scripts.sh"), w); s = read("tools/batch59/reconvert_map.sh"); i = s.index("D0=$PWD; D="); j = s.index("\n", s.index('CL="${MAPPORT_CLONE_RUN'))
     put(w + "/reconvert_map.sh", "set -u; SSH_BATCH=u@h\n%s\n" % s[i:j] + "printf \"print('new')\\n\" > %s/leg.py      # an install while the job runs\n" % w
         + 'SC="${MAPPORT_SCRIPTS:-$MAPPORT_WORK}"; python3 "$SC/leg.py"; echo "map=$1 cl=$CL sc=$SC"\n')
@@ -559,7 +559,7 @@ def own_scripts_per_job():
     run = lambda **k: subprocess.run(["bash", w + "/reconvert_map.sh", "FR-Heist+"], cwd=d, env=dict(env, FINISH_BD=d, FINISH_ID="7", **k), capture_output=True, text=True)
     r = run(); t = w + "/job-scripts/w7"; o = r.stdout
     assert o.startswith("old\n") and "map=FR-Heist+" in o and "sc=%s/work" % t in o and "cl=%s/clone" % t in o, r.stdout + r.stderr
-    assert open(t + "/COMMIT").read().strip() == "abc123"
+    assert open(t + "/COMMIT").read().strip() == "abc123" and open(t + "/clone/y.py").read() == "live" and open(t + "/clone/mapsrc.py").read() == "clone-run"
     r = run(); assert r.stdout.startswith("new\n") and os.listdir(w + "/job-scripts") == ["w7"], r.stdout + r.stderr       # the next job has the installed version; one copy per worker
     for f in ("convert_map.sh", "rebake.sh", "build_from_mapsrc.sh", "multi_legs.sh", "tools/batch59/reconvert_map.sh"):          # nobody reaches past the copy
         for l in read(f).split("\n"):

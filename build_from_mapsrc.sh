@@ -26,6 +26,7 @@ while [ $# -gt 0 ]; do case "$1" in
   --with-pak) WITHPAK="$2"; shift 2;;
   *) echo "unknown arg $1"; exit 2;; esac; done
 . "$HERE/mapport_env.sh"
+: "${SC:=${MAPPORT_SCRIPTS:-$MAPPORT_WORK}}"      # (the clone's mapport_env.sh may be older than this file)
 [ -d "$MAPPORT_UE/Engine" ] || { echo "FATAL: --engine $MAPPORT_UE is not a UE tree"; exit 2; }
 MS="$SRC"; [ -d "$SRC/mapsrc" ] && MS="$SRC/mapsrc"
 MAP=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$MS/map.json")

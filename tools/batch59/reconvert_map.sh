@@ -51,6 +51,7 @@ else
   [ $REMOTE = 1 ] && [ -z "${FINISH_STEP_MEM:-}" ] && export MAPPORT_MEM=${FINISH_BAKE_MEM:-16g}
 fi
 . "$CL/mapport_env.sh"
+: "${SC:=${MAPPORT_SCRIPTS:-$MAPPORT_WORK}}"      # (the clone's mapport_env.sh may be older than this file)
 # MAPPORT_MULTI_LEGS=1 or "RP1": in repair mode the kill height leg and the hole patch removal are ONE editor start (multi_legs.py)
 if [ -f "$SC/multi_legs.sh" ] && [ -f "$SC/multi_legs.py" ] && [ -f "$SC/run_editor_multi.sh" ]; then . "$SC/multi_legs.sh"
 else ml_on() { return 1; }; ml_ran() { return 1; }; fi

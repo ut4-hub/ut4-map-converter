@@ -12,6 +12,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 export MAPPORT_WORKER_ID="${1:?worker id}"; LIST="${2:?map list}"; ROOT="${3:?mapsrc root}"
 . "$HERE/mapport_env.sh"
+: "${SC:=${MAPPORT_SCRIPTS:-$MAPPORT_WORK}}"      # (the clone's mapport_env.sh may be older than this file)
 . "$HERE/map_name_ok.sh"            # the one name rule (also in rebake.sh): checked BEFORE the claim
 B=$MAPPORT_WORK/batch59; mkdir -p "$B/claims" "$B/logs" "$B/checkq"
 export MAPPORT_BAKE_LOCK="$B/bake.lock" MAPPORT_NAV_SOFT=1 MAPPORT_COLLISION_SOFT=1 MAPPORT_AUDIT_SOFT=1 MAPPORT_VISMESH_SOFT=1
