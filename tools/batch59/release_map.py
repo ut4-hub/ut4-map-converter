@@ -173,4 +173,15 @@ rc = subprocess.call([sys.executable, D + "/ut4-map-converter/ready_record.py", 
 if rc and os.path.exists(h2) and not os.path.exists(h): os.rename(h2, h)          # not released: the hold comes back
 if not rc and xw:
     with open(B + "/publish_exceptions.tsv", "a") as f: f.write(xw)
+if not rc:
+    # the build file of this release (how the pak came to be) goes beside the mapsrc folder; it never stops or undoes a release: a failure is one NOTE line
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import build_file
+        _ms = (json.loads(rd("%s/ready/%s.json" % (W, M)) or "{}").get("mapsrc") or "").rstrip("/")
+        if not _ms or not os.path.isdir(os.path.dirname(_ms)): raise ValueError("the record names no mapsrc folder")
+        _bf = build_file.build(W, M)
+        _tx = json.dumps(_bf, indent=1, sort_keys=True) + "\n"
+        if build_file.PRIVATE.search(_tx): raise ValueError("the file would name a private thing")
+        open(os.path.join(os.path.dirname(_ms), M + ".build.json"), "w").write(_tx); print("  build file written: %s.build.json" % M)
+    except BaseException as _e: print("  NOTE: no build file for %s (%s: %s); the release stands" % (M, type(_e).__name__, str(_e)[:160]))
 sys.exit(rc)
