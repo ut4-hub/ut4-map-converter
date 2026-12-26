@@ -5,7 +5,10 @@ Rule: before EVERY start of one of our containers, the sum of the expected peaks
 MemTotal minus 8 GB, and MemAvailable must hold the new peak as well (foreign memory is only seen as that total).  Only containers whose names match MEMGATE_NAME_RX
 (default ^ut4) are looked at or printed.
 
-  reserve --mb CAP --step STEP [--size SIZE] [--name CONTAINER] [--job JOB] [--kind step|job] [--pid P] [--wait SECS]
+  reserve --mb CAP --step STEP [--size SIZE] [--name CONTAINER] [--job JOB] [--kind step|job] [--pid P] [--wait SECS] [--prio high]
+      --prio high (bot matches, anything that must not queue behind a bake): the start does not stand back for older waiters, it only needs the memory to fit now
+      Backfill: after MEMGATE_BACKFILL_S (600) an older waiter that cannot fit lets smaller starts pass (not once it would fit without them).  A waiter older than MEMGATE_ALERT_S (900) writes ALERT (file, event, status).
+      Services (names MEMGATE_SERVICE_RX, default ^ut4[a-z]-: ut4t-hubf, ut4p-api...) without a reservation count their measured use + MEMGATE_SERVICE_MARGIN_MB (512), never above the cap.
       prints the reservation id; rc 0 = go, 3 = refused (no cap given), 4 = waited too long, 5 = can never fit on this host.
       The decision and the reservation are made under one lock per host, so two starts cannot both see the same free memory.  The reservation belongs to a process (--pid,
       default: the caller's parent) and is dropped as soon as that process is gone; once the container named by --name is visible it is counted by its own entry only.
@@ -206,7 +209,7 @@ def cmd_reserve(a, own_pid=None):
     try:
       while True:
         with Lock():
-            rq = dict(req); ok, used, limit, av, lines = decide(rq, rid); alert()
+            rq = dict(req); ok, used, limit, av, lines = decide(rq, None if a.get("prio") == "high" else rid); alert()
             if ok:
                 json.dump(rq, open(os.path.join(D, "res", rid), "w"))
                 try: os.remove(tk)                    # admitted: the reservation takes the ticket's place in one step (under the lock)

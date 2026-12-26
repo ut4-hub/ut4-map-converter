@@ -140,6 +140,14 @@ try:
     check(os.path.exists(os.path.join(d, "ALERT")) and "ALERT" in open(os.path.join(d, "events.log")).read(), "ALERT file and event")
     gate(e, "release", big.stdout.strip()); w.communicate(timeout=30)
     gate(e, "status"); check(not os.path.exists(os.path.join(d, "ALERT")), "the ALERT file goes when nobody waits that long")
+    # 19. --prio high: does not stand back for an older waiter, still needs the memory to fit
+    d = tempfile.mkdtemp(); e = env(d, total=30720)
+    big = gate(e, "reserve", "--mb", "18432", "--step", "bake", "--pid", str(holder()))
+    w = subprocess.Popen([sys.executable, GATE, "reserve", "--mb", "18432", "--step", "bake", "--job", "W", "--pid", str(os.getpid()), "--wait", "4"], env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    time.sleep(1.5)
+    hi = gate(e, "reserve", "--mb", "2048", "--step", "bots", "--prio", "high", "--pid", str(holder()), "--wait", "2"); check(hi.returncode == 0, "prio high passes the older waiter (rc %d)" % hi.returncode)
+    hi2 = gate(e, "reserve", "--mb", "9000", "--step", "bots", "--prio", "high", "--pid", str(holder()), "--wait", "1"); check(hi2.returncode == 4, "prio high still needs the memory to fit (rc %d)" % hi2.returncode)
+    gate(e, "release", big.stdout.strip()); w.communicate(timeout=30)
 finally:
     for p in sleepers: p.kill()
 print("PASS" if not fail else "FAILED %d" % len(fail)); sys.exit(1 if fail else 0)
