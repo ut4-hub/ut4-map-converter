@@ -137,6 +137,9 @@ fi
 # checks after the bake hold the map instead (LEG-CHECK FAIL, buildwarn_lines.sh).  MAPPORT_DEAD_STEP_OK=1 only reports.
 leg_done() { grep -aq '^done' "$W/${MAP}_$1.txt" 2>/dev/null && return 0; say "  LEG-CHECK FAIL $2 did not finish (see ${MAP}_$1.log)"; [ "${MAPPORT_DEAD_STEP_OK:-0}" = 1 ] || { say "FATAL: DEAD-STEP $2"; exit 28; }; }
 
+# The author's fixed exposure belongs to the author's light.  A run without a light bake keeps the built light, so it must keep the exposure too (check
+# only): FR-Sprint's repair wrote the author's exposure over a bake with damped lamps and the map went nearly black (luma 172 -> 16).
+PPV_MODE="${MAPPORT_PPV_MODE:-auto}"; has bake || PPV_MODE=check
 # ---- group R1: what the steps below would launch one by one, in their order, as one editor start.  The conditions are the ones the steps
 # test; the shell's own status lines and FATAL checks below run as before.  A dump without "ClassPath" is left to the old path (FATAL 3).
 if ml_on R1 && { has lights || has prep || has volumes; } && { ! has lights || grep -q '"ClassPath"' "$MAPPORT_JSON" 2>/dev/null; }; then
@@ -159,7 +162,7 @@ if ml_on R1 && { has lights || has prep || has volumes; } && { ! has lights || g
   fi
   if { has volumes || has lights; } && [ -f "$SC/restore_ppv.py" ]; then
     rm -f "$W/${MAP}_ppv.txt"
-    MAPPORT_STATUS=$W/${MAP}_ppv.txt ml_add ppv $SC/restore_ppv.py $W/${MAP}_ppv.log
+    MAPPORT_PPV_MODE=$PPV_MODE MAPPORT_STATUS=$W/${MAP}_ppv.txt ml_add ppv $SC/restore_ppv.py $W/${MAP}_ppv.log
   fi
   if { has volumes || has lights; } && [ -f "$SC/restore_bp_light_values.py" ]; then
     rm -f "$W/${MAP}_bplv.txt"
@@ -247,8 +250,9 @@ if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
   # every PostProcessVolume of the source is in the level with its brush, priority, blend and every overridden setting (ppv_fidelity.py); a level
   # that differs is repaired by respawning the source volumes, then checked again.  FAIL holds the map (buildwarn).
   if [ -f "$SC/restore_ppv.py" ]; then
-    ml_ran R1 ppv || { rm -f "$W/${MAP}_ppv.txt"; MAPPORT_STATUS=$W/${MAP}_ppv.txt ed "$SC/restore_ppv.py" "$W/${MAP}_ppv.log"; }
+    ml_ran R1 ppv || { rm -f "$W/${MAP}_ppv.txt"; MAPPORT_PPV_MODE=$PPV_MODE MAPPORT_STATUS=$W/${MAP}_ppv.txt ed "$SC/restore_ppv.py" "$W/${MAP}_ppv.log"; }
     PPVL="$(grep -aE '^((before|after) )?PPV-CHECK ' "$W/${MAP}_ppv.txt" 2>/dev/null | tail -1 | sed -E 's/^(before|after) //' | cut -c1-400)"      # the leg writes "before PPV-CHECK ..." / "after PPV-CHECK ..."
+    [ "$PPV_MODE" != check ] || PPVL=$(printf '%s' "$PPVL" | sed 's/^PPV-CHECK FAIL/PPV-KEPT (no light bake: exposure left as it was) differs from the source:/')      # PPV-KEEP-FILTER
     say "  ${PPVL:-PPV-CHECK FAIL the leg did not finish (see $W/${MAP}_ppv.log)}"
     grep -a '^PPV-SETTINGS-NO-COUNTERPART' "$W/${MAP}_ppv.txt" 2>/dev/null | tail -1 | cut -c1-300 | sed 's/^/  /' | tee -a "$ST"
   fi
