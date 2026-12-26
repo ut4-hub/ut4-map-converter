@@ -19,6 +19,7 @@ def rd(p):
     try: return open(p, encoding="utf-8", errors="replace").read()
     except OSError: return ""
 if ((rec.get("paks") or {}).get("linux") or {}).get("sha256") != sha: bad.append("the record is about another pak")
+if os.path.exists(P + ".collision-not-judged"): bad.append("the collision guard could not judge this pak (marker %s.collision-not-judged)" % os.path.basename(P))
 # version_gate.tsv: "<from, utc>\t<why>\t<Map,Map freed>": nothing built after that moment goes out while the converter version is unproven
 for g in (l.split("\t") for l in rd(B + "/version_gate.tsv").splitlines() if l.strip() and l[0] != "#"):
     if time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(os.path.getmtime(P))) >= g[0] and M not in (g[2].split(",") if len(g) > 2 else []): bad.append("version gate: " + (g[1] if len(g) > 1 else "converter version not proven"))

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# test_collision_guard_swap.sh: collision_guard_swap.sh with stand-ins for cc_check (exit 0, 1, 2, 3, a crash and a kill in the middle); no engine, no game data.
+# After each case the pak under the final name is identified by its checksum.
+H="$(cd "$(dirname "$0")" && pwd)"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; n=0; bad=0
+ok() { n=$((n+1)); if [ "$1" = 0 ]; then echo "ok $n - $2"; else bad=$((bad+1)); echo "NOT OK $n - $2"; fi; }
+sum() { sha256sum "$1" 2>/dev/null | cut -c1-12; }
+mk() { printf 'old pak\n' > "$T/final.pak"; printf 'new pak\n' > "$T/new.pak"; rm -f "$T"/final.pak.*; OLD=$(sum "$T/final.pak"); NEW=$(sum "$T/new.pak"); }
+standin() { printf '#!/bin/bash\necho "stand-in line 1"; %s\n' "$1" > "$T/chk.sh"; chmod +x "$T/chk.sh"; }
+run() { CC_CHECK="bash $T/chk.sh" bash "$H/collision_guard_swap.sh" M Linux "$T/new.pak" "$T/final.pak" "$T/rep.txt" > "$T/out.txt" 2>&1; echo $?; }
+mk; standin 'exit 0'; r=$(run);  [ "$r" = 0 ] && [ "$(sum "$T/final.pak")" = "$NEW" ] && [ ! -e "$T/new.pak" ] && [ ! -e "$T/final.pak.collision-not-judged" ]; ok $? "guard 0: the new pak is under the final name, no marker, nothing left aside"
+mk; : > "$T/final.pak.collision-not-judged"; standin 'exit 0'; r=$(run); [ ! -e "$T/final.pak.collision-not-judged" ]; ok $? "guard 0: an old marker is removed"
+mk; standin 'exit 3'; r=$(run);  [ "$r" = 3 ] && [ "$(sum "$T/final.pak")" = "$NEW" ] && [ -e "$T/final.pak.collision-not-judged" ] && grep -q "NOT-JUDGED" "$T/out.txt"; ok $? "guard 3: the new pak is under the final name, marker written, build finished, release held"
+mk; standin 'exit 1'; r=$(run);  [ "$r" = 1 ] && [ "$(sum "$T/final.pak")" = "$OLD" ] && [ "$(sum "$T/final.pak.COLLISION-GUARD-FAIL")" = "$NEW" ] && grep -q "FAIL" "$T/out.txt"; ok $? "guard 1: the OLD pak stays under the final name, the new pak lies aside as COLLISION-GUARD-FAIL"
+mk; standin 'exit 2'; r=$(run);  [ "$r" = 2 ] && [ "$(sum "$T/final.pak")" = "$OLD" ] && [ "$(sum "$T/final.pak.UNCHECKED")" = "$NEW" ] && grep -q "DID NOT RUN" "$T/out.txt"; ok $? "guard 2 (tool error): the OLD pak stays, the new pak lies aside as UNCHECKED"
+mk; standin 'kill -SEGV $$'; r=$(run); [ "$r" = 2 ] && [ "$(sum "$T/final.pak")" = "$OLD" ] && [ "$(sum "$T/final.pak.UNCHECKED")" = "$NEW" ]; ok $? "crash of the checker: the OLD pak stays, the new pak lies aside as UNCHECKED"
+mk; standin 'sleep 30; exit 0'; ( CC_CHECK="bash $T/chk.sh" bash "$H/collision_guard_swap.sh" M Linux "$T/new.pak" "$T/final.pak" "$T/rep.txt" > "$T/out.txt" 2>&1 & echo $! > "$T/pid" ); sleep 1
+P=$(cat "$T/pid"); tr '\0' ' ' < /proc/$P/cmdline | grep -q collision_guard_swap && kill "$P"; sleep 1
+[ "$(sum "$T/final.pak")" = "$OLD" ] && [ "$(sum "$T/new.pak")" = "$NEW" ] && [ ! -e "$T/final.pak.collision-not-judged" ]; ok $? "swap killed while the check runs: the OLD pak is under the final name, the new pak still under its own name, no marker"
+mk; rm -f "$T/new.pak"; standin 'exit 0'; r=$(run); [ "$r" = 2 ] && [ "$(sum "$T/final.pak")" = "$OLD" ]; ok $? "no new pak: did not run, old pak untouched"
+rm -f "$T/final.pak"; printf 'new pak\n' > "$T/new.pak"; standin 'exit 1'; r=$(run); [ "$r" = 1 ] && [ ! -e "$T/final.pak" ] && [ -e "$T/final.pak.COLLISION-GUARD-FAIL" ]; ok $? "first build, guard 1: no pak under the final name, the failed one lies aside"
+echo "$n tests, $bad failed"; [ $bad = 0 ]
