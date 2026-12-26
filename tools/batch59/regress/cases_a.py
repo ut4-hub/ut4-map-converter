@@ -669,7 +669,40 @@ def p3cmds_calls_the_generator():
     assert t.count("skipped: no dropq.list line") == 1 and "p3spec.py made none" in t and "no volrisk spec for $M and p3spec.py made none" in t
     assert "gen drop" in t and "gen walk" in t
 
-CASES = [("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def nav_links_original():
+    """The author's cooked path graph (bundle level/nav.json.gz) is the measure: original had N lift/pad/team links and ours 0 holds the map; original
+    0 never does; without the file the old rule stays (FR-HighRoad-UC: original 6 lift links, ours 0; FR-Basilica-v2: original 0, ours 0)."""
+    import gzip, nav_links_check as N
+    T = tempfile.mkdtemp(); old = os.environ.get("MAPPORT_ORIG_NAV_ROOT")
+    try:
+        def put(m, classes):
+            os.makedirs(os.path.join(T, m, "bundle", "level"))
+            gzip.open(os.path.join(T, m, "bundle", "level", "nav.json.gz"), "wt").write(json.dumps({"objects": [{"class": "/Script/UnrealTournament." + c} for c in classes]}))
+        put("FR-Had", ["UTPathNode"] + ["UTReachSpec_Lift"] * 6 + ["UTReachSpec_Team"] * 20)
+        put("FR-None", ["UTPathNode", "UTReachSpec_JumpPad"])
+        os.environ["MAPPORT_ORIG_NAV_ROOT"] = T
+        ours = {"nodes": 300, "doors": 5, "pads": 2, "lifts": 1, "team": 18, "pad": 0, "lift": 0}
+        v, why = N.verdict(ours, N.original_counts("/c/FR-Had.umap")); assert v == "INFO" and "6 lift links" in why and "team" not in why, (v, why)      # doors work, lifts do not: said, not held
+        v, why = N.verdict(dict(ours, team=0), N.original_counts("/c/FR-Had.umap")); assert v == "FAIL" and "20 team links" in why, (v, why)
+        v, why = N.verdict(dict(ours, lift=4), N.original_counts("/c/FR-Had.umap")); assert v == "OK", (v, why)
+        v, why = N.verdict(dict(ours, team=0, lift=0, pads=0, lifts=0), N.original_counts("/c/FR-None.umap")); assert v == "OK", "original had no team link: ours has none, never a reason to hold"
+        v, why = N.verdict(dict(ours, pad=0), N.original_counts("/c/FR-None.umap")); assert v == "FAIL" and "1 pad links" in why, (v, why)
+        assert N.original_counts("/c/FR-Nofile.umap") is None and N.verdict(dict(ours, team=0), None)[0] == "FAIL", "without the original the old rule stays (doors without team links)"
+    finally:
+        shutil.rmtree(T)
+        if old is None: os.environ.pop("MAPPORT_ORIG_NAV_ROOT", None)
+        else: os.environ["MAPPORT_ORIG_NAV_ROOT"] = old
+
+def original_mesh_survives():
+    """FR-U-Party: the zero-normal repair deleted 8 originals before their replacement existed; now it keeps the bytes and leaves read-only content alone"""
+    s = read("mesh_normals_inplace.py"); g = {"os": os}; exec(s[s.index("def keep_original("):s.index("# end of the file helpers")], g)
+    d = tempfile.mkdtemp(); f = d + "/Tuba.uasset"; open(f, "w").write("orig"); why, saved = g["keep_original"](f); assert why == "" and list(saved) == [f]
+    os.remove(f); assert g["put_back"](saved) and open(f).read() == "orig" and os.listdir(d) == ["Tuba.uasset"] and not g["put_back"]({})
+    os.chmod(d, 0o555)
+    try: assert os.getuid() == 0 or "read-only" in g["keep_original"](f)[0]
+    finally: os.chmod(d, 0o755)
+    assert s.index("keep_original(asset_file(p))") < s.index("EAL.delete_asset(p)")
+CASES = [("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),

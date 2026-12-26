@@ -42,6 +42,29 @@ try:
 except Exception as ex:
     m("asset registry scan failed %r" % ex)
 
+# file helpers (pure Python).  Until 2026-12-26 the original was deleted before its replacement existed: FR-U-Party lost 8 meshes (SpeedTree, GSC) that way in a
+# content tree it could not write; in a shared tree every later map with these meshes would have lost them too.
+def asset_file(p):
+    return os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()), p[len("/Game/"):] + ".uasset")
+def keep_original(f):
+    """(reason not to touch it | "", {file: bytes}): the asset's files, read before anything is deleted"""
+    import tempfile
+    if not os.path.isfile(f): return "its file is not on disk", {}
+    try:
+        with tempfile.TemporaryFile(dir=os.path.dirname(f)): pass            # a read-only mount says yes to nothing but a real write
+        with open(f, "r+b"): pass
+    except OSError as ex: return "read-only content here (%s)" % (ex.strerror or ex), {}
+    return "", {x: open(x, "rb").read() for x in (f, f[:-7] + ".uexp", f[:-7] + ".ubulk") if os.path.isfile(x)}
+def put_back(saved):
+    ok = bool(saved)
+    for f, b in saved.items():
+        try:
+            with open(f + ".tmp", "wb") as h: h.write(b)
+            os.replace(f + ".tmp", f)
+        except OSError: ok = False
+    return ok
+# end of the file helpers
+
 done_n = 0
 for p in left:
     try:
@@ -59,15 +82,19 @@ for p in left:
         keep = {k: o.get_editor_property(k) for k in ("light_map_coordinate_index", "light_map_resolution")}
         nuv = sms.get_num_uv_channels(o, 0)
         del o
+        why, saved = keep_original(asset_file(p))
+        if why: m("ZN-INPLACE skipped %s: %s, nothing changed" % (p, why)); continue
         if not EAL.delete_asset(p):
             m("ZN-INPLACE FAILED %s: the original could not be deleted" % p); continue
         d = EAL.duplicate_asset(p + "_N", p)
         if d is None:
-            m("ZN-INPLACE FAILED %s: duplicate of the clone not created (THE ORIGINAL IS GONE: rerun prep)" % p); continue
+            m("ZN-INPLACE FAILED %s: duplicate of the clone not created; the original is back: %s" % (p, put_back(saved))); continue
         if len(mats) == len(d.static_materials): d.set_editor_property("static_materials", mats)
         for k, v in keep.items():
             if sms.get_num_uv_channels(d, 0) > v or k != "light_map_coordinate_index": d.set_editor_property(k, v)
         ok = EAL.save_asset(p, False)
+        if not ok or not os.path.isfile(asset_file(p)):
+            m("ZN-INPLACE FAILED %s: the copy could not be saved; the original is back: %s" % (p, put_back(saved))); continue
         z = ue.zero_normal_fraction(d)
         m("ZN-INPLACE %s: replaced by a copy of its _N clone, zero normals %.0f%% -> %.0f%%, uv channels %d -> %d, lightmap index %s res %s, save=%s" % (
             p, 100 * zo, 100 * z, nuv, sms.get_num_uv_channels(d, 0), d.get_editor_property("light_map_coordinate_index"), d.get_editor_property("light_map_resolution"), ok))
