@@ -57,9 +57,9 @@ pull_map() {
   if [ $ok = 1 ]; then
     python3 "$HERE/ready_record.py" "$M" --mapsrc "$ROOT/$M" --origin mapsrc --host "$REC" --hold "built; awaiting the client check" >/dev/null
     # hand-off staged on the build host (its content tree has the editor assets), into the shared share it mounts
-    hsh "$(henv "bash ut4-map-converter/stage_handoff.sh '$M' '$HAND' > work-mapport/batch59/logs/'$M'.handoff.log 2>&1")" || true
+    HW="HANDOFF-CHECK FAIL the level was not handed off"; for _t in 1 2 3; do hsh "$(henv "bash ut4-map-converter/stage_handoff.sh '$M' '$HAND' > work-mapport/batch59/logs/'$M'.handoff.log 2>&1")" && { HW=""; break; }; sleep "${HANDOFF_RETRY_S:-30}"; done
     hcopy -t "$BH:$BD/work-mapport/batch59/logs/$M.handoff.log" "$B/logs/" || true
-    { bash "$W/buildwarn_lines.sh" "$ST" || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; } > "$B/claims/$M/buildwarn"
+    { bash "$W/buildwarn_lines.sh" "$ST" || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; [ -z "$HW" ] || echo "$HW"; } > "$B/claims/$M/buildwarn"
     : > "$B/checkq/$M"
   else
     fatal=$(grep -aE "FATAL|KILLED" "$B/logs/$M.log" | tail -1 | cut -c1-160); printf '%s' "$fatal" > "$B/claims/$M/fatal"

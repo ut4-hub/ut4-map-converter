@@ -15,7 +15,7 @@ VP=$MAPPORT_RECOVERED/$M/viewpoints.json
 [ $rc = 0 ] && [ -s $P ] && [ ! -s $VP ] && python3 ut4-map-converter/viewpoints.py ${FINISH_MAPSRC:-$PWD/mapsrc-out/$M} $VP --engine "$MAPPORT_UE_VERSION" --platform Linux --pak $P >> $O/finish_$M.log 2>&1
 if [ $rc = 0 ] && [ -s $P ] && [ -s $MAPPORT_RECOVERED/$M/viewpoints.json ]; then
   python3 ut4-map-converter/ready_record.py $M --mapsrc ${FINISH_MAPSRC:-$PWD/mapsrc-out/$M} --origin ${FINISH_ORIGIN:-mapsrc} --host $SSH_BATCH --hold "${FINISH_HOLD:-built; awaiting the client check}" >/dev/null
-  bash ut4-map-converter/stage_handoff.sh $M /mnt/ut4-ddc/handoff > $B/logs/$M.handoff.log 2>&1 || true
+  bash ut4-map-converter/stage_handoff.sh $M /mnt/ut4-ddc/handoff > $B/logs/$M.handoff.log 2>&1 || { echo "HANDOFF-CHECK FAIL the level of $M was not handed off, see $B/logs/$M.handoff.log" >&2; exit 5; }
   mkdir -p $B/claims/$M; { bash $MAPPORT_WORK/buildwarn_lines.sh $ST || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; } > $B/claims/$M/buildwarn
   [ "${FINISH_NOQ:-0}" = 1 ] || : > $B/checkq/$M; echo "FINISH OK $M" >> $O/finish_$M.log
 else echo "FINISH FAILED $M rc=$rc" >> $O/finish_$M.log; fi
