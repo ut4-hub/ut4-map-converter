@@ -77,7 +77,11 @@ def resolve_targets(rel, idx, hulls, mesh_dims_of, tol=FIT_TOL):
     targets, problems = [], []
     p, why = resolve(rel, idx)
     if p:
-        targets.append((p, why))
+        hd, md = hull_dims(hulls), mesh_dims_of(p)
+        if fits(hd, md, tol):
+            targets.append((p, why))
+        else:
+            problems.append("bounds:%s vs %s" % (tuple(round(v) for v in hd) if hd else None, tuple(round(v) for v in md) if md else None))
     elif why != "none":
         problems.append(why)
     c = idx.get((rel + "_N").lower()) or []

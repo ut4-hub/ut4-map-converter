@@ -49,4 +49,8 @@ check("author flag kept: None -> default, UseSimpleAsComplex, UseComplexAsSimple
       hr.trace_flag_name(None) == "CTF_USE_DEFAULT" and hr.trace_flag_name("CTF_UseSimpleAsComplex") == "CTF_USE_SIMPLE_AS_COMPLEX"
       and hr.trace_flag_name("ECollisionTraceFlag::CTF_UseComplexAsSimple") == "CTF_USE_COMPLEX_AS_SIMPLE" and hr.trace_flag_name("CTF_UseSimpleAndComplex") == "CTF_USE_SIMPLE_AND_COMPLEX")
 check("unknown flag text -> None (the leg then leaves the flag alone and says so)", hr.trace_flag_name("weird") is None)
+# exact key needs fitting bounds too (Poundhouse PH_RallyPoint: hull 1158x1158x66 against mesh 1000x1000x170)
+tr, pr = hr.resolve_targets("tidu_FR-Poundhouse_PH_RallyPoint", hr.build_index(["/Game/tidu/FR-Poundhouse/PH_RallyPoint"]),
+                            [[(-579, -579, -26), (579, -579, -26), (579, 579, -26), (-579, 579, 40), (0, 0, 40)]], lambda q: (1000.0, 1000.0, 170.0))
+check("exact key with unfitting bounds: no target, a named bounds problem", not tr and len(pr) == 1 and pr[0].startswith("bounds:"))
 print("%d passed, %d failed" % (ok, bad)); sys.exit(1 if bad else 0)
