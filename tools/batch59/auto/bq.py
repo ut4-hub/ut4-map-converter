@@ -292,6 +292,11 @@ def last_test_sha(S, m):
     return c["sha256"] if c else ""
 
 
+def _env_col(row):
+    """last column of build.done.tsv (2026-12-26): the env of the queue row that ended (REPAIR_ONLY=..., FINISH_*=...), so a build can be replayed; '-' = none.  Appended last: readers of the first 9 columns do not change."""
+    e = " ".join(((row.get("env") or "") if isinstance(row, dict) else "").replace("\t", " ").split())
+    return e or "-"
+
 def gate_late(S, m, pak):
     """the same gate for a pak that did not come through c_done (loops from before the queue, a line added by hand): sync_tests.py asks before the push.
     "" = to the test; otherwise the class: the graph repair is queued (once) or the map is in trouble, and the pak gets no bot test."""
@@ -302,7 +307,7 @@ def gate_late(S, m, pak):
         rows = load(S)
         hist = os.path.join(S, "build.done.tsv")
         again = any(h[1] == m and h[8] == "gate nav-links" for h in A.read_tsv(hist, 9, False)[-400:])
-        A.append_line(hist, [A.utc(), m, "-", "-", "-", "0", "0", "-", "gate " + gcls])
+        A.append_line(hist, [A.utc(), m, "-", "-", "-", "0", "0", "-", "gate " + gcls, "-"])
         if any(r["map"] == m for r in rows):
             event(S, "GATE %s %s: no bot test; its next build waits already" % (m, gcls))
         elif gcls == "nav-links" and not again and homes(S).get(m):
@@ -338,7 +343,7 @@ def lane_sick(S, rows, row, lane, m, rc, secs, tail, why_arg, out):
     st["streak"] = st["streak"] + [snap]
     for i, r in enumerate(rows):
         if r["map"] == m: rows[i] = snap; break
-    A.append_line(hist, [A.utc(), m, row["type"], lane, "-", str(rc), secs, "-", "host-refused"])
+    A.append_line(hist, [A.utc(), m, row["type"], lane, "-", str(rc), secs, "-", "host-refused", _env_col(row)])
     if len(st["streak"]) < 2:
         _sick_save(S, lane, st); save(S, rows)
         event(S, "HOST-REFUSED %s rc=%d on %s after %s s, back in the queue, no try: %s" % (m, rc, lane, secs, err))
@@ -399,13 +404,13 @@ def c_done(S, args, out):
                 row.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", tries=str(max(0, int(num(row.get("tries"), 1)) - 1)),
                            note="notrun=%d: step not started on the host (%s), back in the queue (no try used)" % (n_nr + 1, notrun_infra))
                 save(S, rows)
-                A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc), secs, "-", "notrun-infra"])
+                A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc), secs, "-", "notrun-infra", _env_col(row)])
                 event(S, "NOT-RUN %s step refused or not started: %s; back in the queue (no try used, %d of %d)" % (m, notrun_infra, n_nr + 1, OOM_FREE))
                 out("requeued: step refused by the host, no try consumed")
                 return 0
         names = ",".join(x for x in (notrun, notrun_infra) if x)
         rows.remove(row); save(S, rows)
-        A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc if rc else 1), secs, "-", "fail"])
+        A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc if rc else 1), secs, "-", "fail", _env_col(row)])
         try:
             import shutil as _sh
             if log and os.path.exists(log): _sh.copyfile(log, log + ".failed-" + A.utc().replace(":", "").replace("-", ""))
@@ -436,7 +441,7 @@ def c_done(S, args, out):
             set_home(S, m, host)
             rows.remove(row)
             again = any(h[1] == m and h[8] == "gate nav-links" for h in A.read_tsv(hist, 9, False)[-400:]) or "REPAIR_ONLY=nav" in row["env"]
-            A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], "0", secs, sha, "gate " + gcls])
+            A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], "0", secs, sha, "gate " + gcls, _env_col(row)])
             if gcls == "nav-links" and not again:
                 rows.append(new_row("2.5", "repair", m, host, "10", "gate: " + gwhy[:120].replace("\t", " "), "REPAIR_ONLY=nav"))
                 save(S, rows)
@@ -455,7 +460,7 @@ def c_done(S, args, out):
         set_home(S, m, row["host"] or row["home"])
         rows.remove(row)
         save(S, rows)
-        A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], "0", secs, sha, "new pak" if new else "same pak"])
+        A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], "0", secs, sha, "new pak" if new else "same pak", _env_col(row)])
         event(S, "DONE %s rc=0 %s" % (m, "new pak " + sha[:12] if new else "same pak"))
         out("ok %s %s" % (m, "new pak, test queued" if new else "pak unchanged, not queued again"))
         return 0
@@ -467,7 +472,7 @@ def c_done(S, args, out):
     if rc == AWAY_RC:          # the build host vanished (laptop taken away): not the map's fault and not the retry's either
         row.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", note="host away (rc %d): back in the queue" % AWAY_RC)
         save(S, rows)
-        A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc), secs, "-", "away"])
+        A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc), secs, "-", "away", _env_col(row)])
         event(S, "AWAY %s back in the queue (%s; no retry counted)" % (m, "too hot to start" if "AWAY: CPU" in tail[-3000:] else "build host vanished"))
         out("requeued: too hot to start, no retry consumed" if "AWAY: CPU" in tail[-3000:] else "requeued: build host away, no retry consumed")
         return 0
@@ -479,7 +484,7 @@ def c_done(S, args, out):
             row.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", tries=str(max(0, int(num(row.get("tries"), 1)) - 1)),
                        note="oom=%d: killed for memory on the host, back in the queue (no try used)" % (n_oom + 1))
             save(S, rows)
-            A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc), secs, "-", "oom"])
+            A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc), secs, "-", "oom", _env_col(row)])
             event(S, "OOM %s rc=%d killed for memory, back in the queue (no try used, %d of %d)" % (m, rc, n_oom + 1, OOM_FREE))
             out("requeued: killed for memory, no try consumed")
             return 0
@@ -493,7 +498,7 @@ def c_done(S, args, out):
         again = bool(mine) and mine[-1][8] == "quick"
         row.update(state="queued", lane="", host="", since="", note="quick failure on %s rc=%d" % (lane, rc))
         save(S, rows)
-        A.append_line(hist, [A.utc(), m, row["type"], lane, "-", str(rc), secs, "-", "quick"])
+        A.append_line(hist, [A.utc(), m, row["type"], lane, "-", str(rc), secs, "-", "quick", _env_col(row)])
         event(S, "QUICK-FAIL %s rc=%d on %s after %s s: back in the queue%s" % (m, rc, lane, secs, "; the lane stops" if again else ""))
         if again:
             os.makedirs(os.path.join(S, "alerts"), exist_ok=True)
@@ -501,7 +506,7 @@ def c_done(S, args, out):
         out("quick failure: requeued for another lane")
         return 8 if again else 7
     reason = why or "build failed rc=%d" % rc
-    A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc if rc else 1), secs, "-", "infra" if infra else "fail"])
+    A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc if rc else 1), secs, "-", "infra" if infra else "fail", _env_col(row)])
     if infra and row["infra"] == "0":
         lhost = row["host"]
         row.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", infra="1", note="retry after infrastructure failure: " + reason)

@@ -1411,6 +1411,19 @@ def repair_is_claimed_only_by_its_home_host_unless_a_push_lane_and_the_row_allow
     assert Q(S, "claim", "l5", "host-b", *mem, "--types", "repair", "--push")[0] == 1                                # FR-Home-A has no REPAIR_ALLOW=push
     rc, o = Q(S, "claim", "l6", "host-a", *mem); assert rc == 0 and o.startswith("FR-Home-A"), o                     # its own host takes it
 
+@case
+def done_line_keeps_the_rows_env_as_last_column():
+    """build.done.tsv: the env of the ended row is the LAST column (10th), '-' when none; the first nine columns stay as they were"""
+    S = S_(); d = tempfile.mkdtemp()
+    Q(S, "add", "2", "repair", "FR-Env", "host-a", "1", "t", "--env", "REPAIR_ONLY=nav"); rc, o = Q(S, "claim", "l1", "host-a", "60", "--ram", "60", "--step", "7", "--bake", "12", "--types", "repair"); assert o.startswith("FR-Env"), (rc, o)
+    rc, o = Q(S, "done", "FR-Env", "0", "--lane", "l1", "--pak", mkpak(d, "FR-Env")); assert rc == 0, o
+    Q(S, "add", "3", "full", "FR-NoEnv", "host-a", "1", "t"); Q(S, "claim", "l1", "host-a", "9")
+    rc, o = Q(S, "done", "FR-NoEnv", "0", "--lane", "l1", "--pak", mkpak(d, "FR-NoEnv")); assert rc == 0, o
+    rows = [l.split("\t") for l in open(os.path.join(S, "build.done.tsv")).read().splitlines() if l.strip()]
+    a = [r for r in rows if r[1] == "FR-Env"][-1]; b = [r for r in rows if r[1] == "FR-NoEnv"][-1]
+    assert len(a) == 10 and a[9] == "REPAIR_ONLY=nav" and a[8] in ("new pak", "same pak") and a[2] == "repair", a
+    assert len(b) == 10 and b[9] == "-", b
+
 def main():
     bad = 0
     for f in CASES:
