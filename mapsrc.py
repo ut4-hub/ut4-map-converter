@@ -60,6 +60,27 @@ OCI_REPO = "ghcr.io/ut4-hub/mapsrc"
 def oci_tag(name, version=MAPSRC_VERSION):
     return re.sub(r"[^a-z0-9._-]+", "-", name.lower()) + "-v%d" % version
 
+def read_published(tsv):
+    """docs/data/mapsrc-published.tsv rows (map, ref, digest, bundle_sha256); a missing file = no rows"""
+    rows = []
+    try:
+        for line in open(tsv, encoding="utf-8"):
+            c = line.rstrip("\n").split("\t")
+            if len(c) >= 4 and c[0] != "map" and not c[0].startswith("#"): rows.append(c[:4])
+    except OSError:
+        pass
+    return rows
+
+def next_ref(name, bundle_sha, rows, version=MAPSRC_VERSION):
+    """(ref, state) for a map's bundle.  A tag that was published is NEVER overwritten: same content (bundle sha256 listed for the map) = the tag it was published
+    under, state 'same' (no push); other content = the next free -vN above every tag the map has in rows, state 'new'; the map has no row = its first tag, 'first'."""
+    base = re.sub(r"[^a-z0-9._-]+", "-", name.lower()); mine = [r for r in rows if r[0] == name or r[1].rsplit(":", 1)[-1].rsplit("-v", 1)[0] == base]
+    for r in mine:
+        if r[3] == bundle_sha: return r[1], "same"
+    if not mine: return "%s:%s" % (OCI_REPO, oci_tag(name, version)), "first"
+    top = max([int(m.group(1)) for r in mine for m in [re.search(r"-v(\d+)$", r[1])] if m] or [version])
+    return "%s:%s-v%d" % (OCI_REPO, base, top + 1), "new"
+
 def leaf(cp):
     return (cp or "").rsplit(".", 1)[-1]
 
@@ -841,6 +862,10 @@ def cmd_record(a):
     print("recorded=%d sha_mismatch=%d no_mapsrc=%d" % (ok, bad, miss))
     sys.exit(1 if bad else 0)
 
+def cmd_tag(a):
+    """which tag a bundle goes to: the published one when the content is the same, else the next free -vN; never an existing tag with other content"""
+    ref, st = next_ref(a.map, a.bundle_sha256, read_published(a.published_tsv)); print(ref, st)
+
 def cmd_pack(a):
     out = a.out.rstrip("/")
     name = os.path.basename(out)
@@ -864,6 +889,7 @@ def main():
     p = sp.add_parser("restore"); p.add_argument("mapsrc"); p.add_argument("bundle"); p.add_argument("work"); p.set_defaults(fn=cmd_restore)
     p = sp.add_parser("verify"); p.add_argument("actors"); p.add_argument("mapsrc"); p.add_argument("bundle")
     p.add_argument("--record", action="store_true"); p.set_defaults(fn=cmd_verify)
+    p = sp.add_parser("tag"); p.add_argument("map"); p.add_argument("bundle_sha256"); p.add_argument("published_tsv"); p.set_defaults(fn=cmd_tag)
     p = sp.add_parser("pack"); p.add_argument("out"); p.set_defaults(fn=cmd_pack)
     p = sp.add_parser("gz"); p.add_argument("mapsrc"); p.add_argument("--over-mb", type=float, default=GZ_OVER_BYTES / 1e6); p.set_defaults(fn=cmd_gz)
     p = sp.add_parser("record"); p.add_argument("tsv"); p.add_argument("root"); p.set_defaults(fn=cmd_record)

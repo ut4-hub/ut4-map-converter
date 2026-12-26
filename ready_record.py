@@ -143,9 +143,20 @@ if a.mapsrc and os.path.isdir(os.path.join(a.mapsrc, "mapsrc")):
         # derived from the map name here, never trusted from an old export: early exports wrote
         # a per-map package (ghcr.io/ut4-hub/mapsrc/<map>:v1), which GitHub would create private.
         want = "ghcr.io/ut4-hub/mapsrc:" + re.sub(r"[^a-z0-9._-]+", "-", rec["source_name"].lower()) + "-v%d" % int(b.get("mapsrc_version") or 1)
-        if b["oci"].get("ref") != want:
+        # a published tag is never overwritten (published.tsv of the sources repo, MAPSRC_PUBLISHED_TSV): same content keeps its tag, other content gets the next free -vN;
+        # without that file an existing -vN ref of this map stays as it is
+        _same = None
+        try:
+            import mapsrc as _ms
+            _pt = os.environ.get("MAPSRC_PUBLISHED_TSV") or ""
+            if _pt and os.path.exists(_pt):
+                _rows = _ms.read_published(_pt); want, _st = _ms.next_ref(rec["source_name"], b["sha256"], _rows, int(b.get("mapsrc_version") or 1))
+                if _st == "same": _same = next(x for x in _rows if x[1] == want and x[3] == b["sha256"])
+            elif re.fullmatch(re.escape("ghcr.io/ut4-hub/mapsrc:") + re.escape(re.sub(r"[^a-z0-9._-]+", "-", rec["source_name"].lower())) + r"-v\d+", b["oci"].get("ref") or ""): want = b["oci"]["ref"]
+        except Exception as _e: print("tag choice not made (%r): ref as before" % (_e,))
+        if b["oci"].get("ref") != want or (_same and not b["oci"].get("published")):
             print("fixing stale bundle ref %s -> %s" % (b["oci"].get("ref"), want))
-            b["oci"] = {"ref": want, "digest": None, "published": False}
+            b["oci"] = {"ref": want, "digest": _same[2], "published": True} if _same else {"ref": want, "digest": None, "published": False}
             json.dump(b, open(bj, "w"), sort_keys=True, ensure_ascii=False, indent=1); open(bj, "a").write("\n")
         t = os.path.join(os.path.abspath(a.mapsrc), b["file"])
         rec["bundle"] = {"path": t if os.path.exists(t) else None, "sha256": b["sha256"], "ref": b["oci"]["ref"], "published": bool(b["oci"].get("published"))}
