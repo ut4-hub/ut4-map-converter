@@ -30,6 +30,7 @@ _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+import hull_resolve as hr
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
 JSON_IN = os.environ.get("MAPPORT_JSON", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/FR-Horus_WIP03-actors.json")
@@ -157,7 +158,26 @@ else:
       % (BV_MESH, len(elems)))
 
 # ---- B. authored mesh hulls from the source pak -----------------------------
-applied = 0
+applied = 0; already = 0; n_files = 0; unresolved = []
+SM_INDEX = {}
+if TRUTH and os.path.isdir(TRUTH):
+    _smp = []; _nall = 0
+    try:
+        _reg = unreal.AssetRegistryHelpers.get_asset_registry()
+        try:
+            _ads = _reg.get_assets_by_class(unreal.TopLevelAssetPath("/Script/Engine", "StaticMesh"), False)
+        except Exception:
+            _ads = _reg.get_assets_by_class("StaticMesh", False)
+        for _ad in _ads:
+            _pn = str(_ad.package_name)
+            if _pn.startswith("/Game/"):
+                _smp.append(_pn)
+        _nall = len(_ads)
+    except Exception as ex:
+        m("B: asset registry failed %r" % ex)
+    _paths = _smp
+    SM_INDEX = hr.build_index(_smp)
+    m("B: %d assets listed, %d StaticMesh keys" % (len(_paths), len(SM_INDEX)))
 if TRUTH and os.path.isdir(TRUTH):
     for f in sorted(os.listdir(TRUTH)):
         if not f.endswith(".json"):
@@ -183,33 +203,25 @@ if TRUTH and os.path.isdir(TRUTH):
                         conv.append(verts)
         if not conv:
             continue
-        # dumppkg filenames are the /Game-relative path with '/' -> '_', which
-        # is ambiguous to reverse (asset names contain underscores). Try the
-        # known layout splits until one resolves to a StaticMesh in the tree.
+        # the file name is the package path with '/' -> '_' (ambiguous to reverse): exact match against the
+        # StaticMesh assets of the tree (hull_resolve); more than one candidate = unresolved, never a guess
         rel = f[:-5]
-        trials = []
-        trials.append("/Game/" + rel.replace("_", "/"))
-        if "_Meshes_" in rel:
-            pre, post = rel.split("_Meshes_", 1)
-            trials.append("/Game/" + pre.replace("_", "/") + "/Meshes/" + post)
-        if rel.startswith("Substance_"):
-            trials.append("/Game/Substance/" + rel[len("Substance_"):].replace("_", "/"))
-            trials.append("/Game/Substance/" + rel[len("Substance_"):])
-        if rel.startswith("CustomContent_Meshes_"):
-            trials.append("/Game/CustomContent/Meshes/" + rel[len("CustomContent_Meshes_"):])
-        if rel.startswith("RestrictedAssets_Sand_Meshes_"):
-            trials.append("/Game/RestrictedAssets/Sand/Meshes/" + rel[len("RestrictedAssets_Sand_Meshes_"):])
-        tgt = None
-        for t in trials:
-            if ue.asset_exists(t):
-                a = ue.assets.load_asset(t)
-                if isinstance(a, unreal.StaticMesh):
-                    tgt = t
-                    break
+        n_files += 1
+        tgt, why = hr.resolve(rel, SM_INDEX)
         if not tgt:
+            unresolved.append((f, why))
+            m("B-UNRESOLVED %s (%s)" % (f, why))
             continue
         smx = ue.assets.load_asset(tgt)
         bsx = smx.get_editor_property("body_setup")
+        try:
+            have = len(bsx.get_editor_property("agg_geom").get_editor_property("convex_elems")) if bsx is not None else 0
+        except Exception:
+            have = 0
+        if have:
+            # hulls from another leg (or an earlier run): never put them on twice
+            m("B-SKIP %s already has %d hulls" % (tgt, have)); already += 1
+            continue
         if bsx is None:
             smx.set_editor_property("body_setup", unreal.BodySetup())
             bsx = smx.get_editor_property("body_setup")
@@ -224,5 +236,6 @@ if TRUTH and os.path.isdir(TRUTH):
         ue.assets.save_asset(tgt)
         applied += 1
         m("B: %s <- %d authored hulls (flag=UseDefault, source-pak truth)" % (tgt, len(elems)))
-m("authored-hull meshes applied=%d" % applied)
+m("authored-hull meshes applied=%d already-had-hulls=%d" % (applied, already))
+m("B-UNRESOLVED %d of %d hull files (warning; not a FAIL yet)" % (len(unresolved), n_files))
 m("done")
