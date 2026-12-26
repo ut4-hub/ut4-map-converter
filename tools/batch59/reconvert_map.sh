@@ -73,12 +73,19 @@ done
 if [ $REMOTE = 1 ] && rsh "[ -f $BD/work-mapport/ready/'$M'.json ]"; then rcopy -t "$BH:$BD/work-mapport/ready/$M.json" $BK/ || { say "FAILED $M: backup of the record from $BH failed (nothing replaced)"; exit 5; }; fi
 say "backup in $BK: $(ls $BK | tr '\n' ' ')"
 [ "${RECONVERT_MODE:-full}" = finish ] || rm -f $ST          # a convert that fails must not be judged by the previous build's status (rebake.sh only truncates it when it starts)
+# true when the newest finished run in the reconvert log that touched the level failed (a refusal, rc 25, touched nothing)
+last_repair_failed() { grep -aE "RECONVERT (OK|DONE|FAILED)" "${RLOG:-$L}" 2>/dev/null | grep -v "convert_rc=25 " | tail -1 | grep -q "RECONVERT FAILED"; }
 repair() {          # RECONVERT_MODE=repair, see the head
   local w=$MAPPORT_WORK u=$MAPPORT_CONTENT/RecoveredMaps/$M.umap bd=$MAPPORT_CONTENT/RecoveredMaps/${M}_BuiltData.uasset h1
   [ -s "$u" ] && [ -s "$bd" ] && [ -s "$w/$M-actors.json" ] || { echo "REPAIR FAILED: level, built lighting or actor dump missing on this host"; return 21; }
   # the level on disk must BE the handed-off (published) one: a pass may have saved it since without building it (FR-Coastal
   # 2026-12-25 10:52Z, objective pass, SKIP-OK).  REPAIR_ANY_LEVEL=1 = the difference was looked at.
   local ho=${HANDOFF_DIR:-/mnt/ut4-ddc/handoff}/$M/Content/RecoveredMaps f
+  # the last run on this host was a repair that FAILED half way (FR-LostMemories 2026-12-26: the cook died, the next repair was refused): the level then is that
+  # run's leftover, not somebody's work.  The handed-off level comes back first; the leftover is in this run's backup ($BK).
+  if [ "${REPAIR_ANY_LEVEL:-0}" != 1 ] && [ -s "$ho/$M.umap" ] && [ -s "$ho/${M}_BuiltData.uasset" ] && ! cmp -s "$ho/$M.umap" "$u" && last_repair_failed; then
+    cp -p "$ho/$M.umap" "$u.tmp" && mv -f "$u.tmp" "$u" && cp -p "$ho/${M}_BuiltData.uasset" "$bd.tmp" && mv -f "$bd.tmp" "$bd" && echo "level put back from the hand-off: the last repair here failed half way (its leftover: $BK)"
+  fi
   if [ "${REPAIR_ANY_LEVEL:-0}" != 1 ]; then for f in $M.umap ${M}_BuiltData.uasset; do
     cmp -s "$ho/$f" "$(dirname "$u")/$f" || { echo "REPAIR FAILED: $f on this host is not the handed-off one ($ho): nothing changed"; return 25; }
   done; fi

@@ -407,7 +407,21 @@ def locks_wait_and_name_their_owner():
     for p, a in (("tools/batch59/check/ut4view.sh", "UT4VIEW_GATE"), ("batch59_score_check.sh", "SCORE_GATE")):
         s = open(os.path.join(ROOT, p)).read(); i = s.index('if [ "${%s:-1}" = 1 ]; then ' % a); j = s.index("\n", s.index('L.owner" 2>/dev/null; fi', i)); os.path.exists(d + "/n") and os.remove(d + "/n")
         q = subprocess.run(["bash", "-c", "R=r RUN=r MAP=m; %s\necho go; cat $L.owner" % s[i:j]], capture_output=True, text=True, env=dict(env, UT4_CLIENT_LOCK=d + "/c.lock")); assert q.stderr.count("still held by") == 2 and "starting anyway" not in q.stderr and "go" in q.stdout, (p, q)
-CASES = [("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def repair_after_a_failed_repair():
+    """FR-LostMemories 2026-12-26: a repair died in the cook; every later repair was refused because the level was not the handed-off one"""
+    import subprocess, tempfile
+    d = tempfile.mkdtemp(); s = open(os.path.join(ROOT, "tools/batch59/reconvert_map.sh")).read()
+    f = s[s.index("last_repair_failed() {"):s.index("\nrepair() {")]; i = s.index("  # the last run on this host was a repair that FAILED"); b = s[i:s.index("  if [ \"${REPAIR_ANY_LEVEL:-0}\" != 1 ]; then for f in", i)]
+    os.makedirs(d + "/ho"); os.makedirs(d + "/r")
+    for n in ("M.umap", "M_BuiltData.uasset"): open(d + "/ho/" + n, "w").write("handed")
+    def run(last):
+        for n in ("M.umap", "M_BuiltData.uasset"): open(d + "/r/" + n, "w").write("other")
+        open(d + "/log", "w").write(last)
+        subprocess.run(["bash", "-c", "%s\nM=M L=%s/log ho=%s/ho u=%s/r/M.umap bd=%s/r/M_BuiltData.uasset BK=x\n%s" % (f, d, d, d, d, b)], check=False); return open(d + "/r/M.umap").read()
+    assert run("t RECONVERT OK M rc=0\nt RECONVERT FAILED M convert_rc=23 x\nt RECONVERT FAILED M convert_rc=25 x\n") == "handed"
+    assert run("t RECONVERT FAILED M convert_rc=23 x\nt RECONVERT OK M rc=0\n") == "other"        # somebody saved the level since: still refused
+    assert run("") == "other"
+CASES = [("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
