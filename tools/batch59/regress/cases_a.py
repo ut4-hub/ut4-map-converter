@@ -2009,33 +2009,42 @@ def ready_record_plain_call_never_ready():
 
 
 def nav_proxy_plan():
-    """FR-SteakIsland 2026-12-26: a complex-only mesh (Burger_Bottombun, no simple prim) gets no nav polygons, every start stands on it.  nav_proxy.plan makes a thin slab under a start
-    that is off the mesh, only on such a floor, never wider than the traced floor, never over a hole (counter-example: a ring), and the editor script removes the slabs before it saves."""
+    """FR-SteakIsland 2026-12-26: a complex-only mesh (Burger_Bottombun, no simple prim) gets no nav polygons, every start stands on it.  nav_proxy.plan covers the connected floor of
+    such a mesh around a start that is off the mesh with thin cells, only on such a floor, never past its rim or over a hole (counter-example: a ring), and the editor script removes the slabs
+    before it saves."""
     sys.path.insert(0, ROOT)
     import importlib, nav_proxy; importlib.reload(nav_proxy)
-    def disc(cx, cy, r, top, mesh="Bun", ok=True, hole=None):
+    def disc(cx, cy, r, top, mesh="Bun", ok=True, hole=None, slope=0.0):
         def probe(x, y, z0):
-            if (x - cx) ** 2 + (y - cy) ** 2 > r * r: return None
-            if hole and (x - cx) ** 2 + (y - cy) ** 2 < hole * hole: return None
-            return (top, mesh, ok) if z0 >= top else None
+            d2 = (x - cx) ** 2 + (y - cy) ** 2
+            if d2 > r * r: return None
+            if hole and d2 < hole * hole: return None
+            t = top - slope * (x - cx)
+            return (t, mesh, ok) if z0 >= t else None
         return probe
     pts = [("start1", 0.0, 0.0, 2400.0)]
-    px, sk = nav_proxy.plan(pts, disc(0, 0, 2000, 2310.0))
-    assert len(px) == 1 and not sk and px[0]["top"] == 2310.0 and px[0]["half"] == nav_proxy.HALF, "a start on a wide complex-only floor gets a full slab: %s %s" % (px, sk)
-    px, sk = nav_proxy.plan([("start2", 1900.0, 0.0, 2400.0)], disc(0, 0, 2000, 2310.0))
-    assert len(px) == 1 and px[0]["half"] < nav_proxy.HALF, "near the edge the slab shrinks to stay on the floor: %s" % px
-    px, sk = nav_proxy.plan([("start3", 1995.0, 0.0, 2400.0)], disc(0, 0, 2000, 2310.0))
-    assert not px and sk, "a point on the very rim has no slab outline that fits: %s" % px
-    px, sk = nav_proxy.plan(pts, disc(0, 0, 2000, 2310.0, hole=300))
-    assert not px and "no floor" in sk[0][1], "COUNTER-EXAMPLE ring: a start in the hole gets no slab (no nav inside the hole): %s %s" % (px, sk)
-    px, sk = nav_proxy.plan([("start4", 380.0, 0.0, 2400.0)], disc(0, 0, 2000, 2310.0, hole=300))
-    assert px, "a start beside the hole still gets a slab on the ring floor: %s" % sk
+    px, sk = nav_proxy.plan(pts, disc(0, 0, 1000, 2310.0))
+    assert len(px) > 40 and not sk, "a start on a wide complex-only floor gets the whole floor covered: %d %s" % (len(px), sk)
+    assert all(q["top"] == 2310.0 for q in px), "slab tops are the traced surface"
     for q in px:
-        h = q["half"]; assert q["x"] - h >= 300.0 - 1e-9, "slab outline reaches into the ring hole: %s" % q
-    px, sk = nav_proxy.plan(pts, disc(0, 0, 2000, 2310.0, ok=False))
+        h = q["half"]; assert all((q["x"] + a * h) ** 2 + (q["y"] + b * h) ** 2 <= 1000.0 ** 2 + 1e-6 for a in (-1, 1) for b in (-1, 1)), "a slab leaves the floor: %s" % q
+    px, sk = nav_proxy.plan([("start3", 995.0, 0.0, 2400.0)], disc(0, 0, 1000, 2310.0))
+    assert not px and sk, "a point on the very rim has no cell that fits: %s" % px
+    px, sk = nav_proxy.plan(pts, disc(0, 0, 1000, 2310.0, hole=300))
+    assert not px and "no floor" in sk[0][1], "COUNTER-EXAMPLE ring: a start in the hole gets no slab (no nav inside the hole): %s %s" % (px, sk)
+    px, sk = nav_proxy.plan([("start4", 600.0, 0.0, 2400.0)], disc(0, 0, 1000, 2310.0, hole=300))
+    assert px, "a start on the ring floor gets slabs: %s" % sk
+    for q in px:
+        h = q["half"]
+        assert all((q["x"] + a * h) ** 2 + (q["y"] + b * h) ** 2 >= 300.0 ** 2 - 1e-6 for a in (-1, 1) for b in (-1, 1)) and (q["x"] ** 2 + q["y"] ** 2) ** 0.5 > 300.0, "COUNTER-EXAMPLE ring: a slab reaches into the hole: %s" % q
+    px, sk = nav_proxy.plan(pts, disc(0, 0, 1000, 2310.0, slope=0.5))
+    assert 0 < len(px) < 20 and all(abs(q["top"] - (2310.0 - 0.5 * q["x"])) < 1e-6 for q in px) or not px, "a steep floor (slope 0.5) is not covered cell by cell beyond the step: %d" % len(px)
+    px, sk = nav_proxy.plan(pts, disc(0, 0, 1000, 2310.0, ok=False))
     assert not px and sk, "a mesh with simple collision or another trace flag is not this class: %s" % px
-    px, sk = nav_proxy.plan(pts, disc(0, 0, 2000, 1000.0))
+    px, sk = nav_proxy.plan(pts, disc(0, 0, 1000, 1000.0))
     assert not px and "reach" in sk[0][1], "a floor far below the start is not the start's floor: %s" % sk
+    px, sk = nav_proxy.plan(pts, disc(0, 0, 100000, 2310.0))
+    assert len(px) == nav_proxy.MAX_CELLS, "the cell count per start is capped: %d" % len(px)
     assert nav_proxy.parse("a|1|2|3;b|4|5|x;c|7|8|9") == [("a", 1.0, 2.0, 3.0), ("c", 7.0, 8.0, 9.0)]
     eb = read("nav_editor_build.py"); rb = read("rebake.sh"); npb = read("nav_probe.py")
     assert eb.index("nav_proxy.remove(") < eb.index("ue.save_map(w, PKG)"), "the slabs must be removed before the map is saved"
