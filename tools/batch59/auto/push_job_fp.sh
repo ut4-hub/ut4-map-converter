@@ -259,6 +259,18 @@ if echo "$res" | grep -q '^OK'; then
   else say "HAND-OFF not staged on the laptop (rc ${hst:-?}); laptop copy kept"; KEEP=1; fi
   [ $KEEP = 1 ] && bh "printf '%s\t%s\t%s\t%s\n' \$(date -u +%FT%TZ) $LBL $M 'hand-off not delivered; the copy stays on the laptop' >> '$RB/host_alerts.tsv'" >/dev/null 2>&1
 fi
+# ---- the map's work files (actor dump, landscape heights, mesh refs ...) are what a later repair on any host is staged from: they go to the batch host before anything is deleted, never over a file
+#      that is already there (2026-12-26: SkyTemple4 and 15 other laptop builds had no <Map>-actors.json on the batch host, a repair could not be made).  The actor dump must be there after the copy, else the scratch is kept.
+if [ $KEEP = 0 ] && echo "$res" | grep -q '^OK'; then
+  WQ=$(printf %s "$M" | sed 's/[][+.*^$?(){}|\\]/\\&/g')
+  fpin "cd '$WB/work-mapport' && ls | grep -E '^$WQ[-_]' | tar cf - -T -" | bhin "cd '$W' && tar xf - --keep-old-files --no-same-owner 2>/dev/null; true"
+  if [ "$(fp "[ -s '$WB/work-mapport/$M-actors.json' ] && echo y")" = y ]; then
+    la=$(fp "sha256sum < '$WB/work-mapport/$M-actors.json'" | cut -c1-64); ba=$(bh "sha256sum < '$W/$M-actors.json' 2>/dev/null" | cut -c1-64)
+    [ -n "$ba" ] || { say "the actor dump of $M is not on the batch host after the copy: scratch kept"; KEEP=1; KEPTWHY="work files (actor dump) not on the batch host"; }
+    [ "$la" = "$ba" ] || say "note: $M-actors.json on the batch host is an older file (kept, not overwritten)"
+  fi
+  [ $KEEP = 0 ] || { fp "printf '%s\n' '$(printf %s "${KEPTWHY:-}" | tr -d "'")' > '$WB/state/KEPT-$M'" >/dev/null 2>&1; bh "printf '%s\t%s\t%s\t%s\n' \$(date -u +%FT%TZ) $LBL $M 'work files only on the laptop, scratch kept' >> '$RB/host_alerts.tsv'" >/dev/null 2>&1; }
+fi
 # ---- nothing is deleted while a package of the map exists only here (fp_scratch_guard.sh): the files of Content/RecoveredMaps are compared with the batch host's copies
 . "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)/fp_scratch_guard.sh"
 if [ $KEEP = 0 ]; then
