@@ -40,12 +40,16 @@ chmod +x "$T/bin/"*
 mk() {
   local d=$1; mkdir -p "$d"/{ut4-map-converter,work-mapport/batch59/{logs,claims,checkq},work-mapport/ready,mapsrc-out,recovered,Content/RecoveredMaps,ue,uehome,handoff}
   printf 'export MAPPORT_DATA=%s MAPPORT_UE=%s/ue MAPPORT_CONTENT=%s/Content MAPPORT_UEHOME=%s/uehome MAPPORT_MEM=20g MAPPORT_HANDOFF=%s/handoff\n' "$d" "$d" "$d" "$d" "$d" > "$d/mapport_host.env"
-  cp "$REPO/mapport_env.sh" "$REPO/batch59_remote_lib.sh" "$REPO/ready_record.py" "$d/ut4-map-converter/"; cp "$REPO/buildwarn_lines.sh" "$d/work-mapport/"
+  cp "$REPO/mapport_env.sh" "$REPO/batch59_remote_lib.sh" "$REPO/ready_record.py" "$REPO/map_name_ok.sh" "$REPO/map_aliases.json" "$d/ut4-map-converter/" 2>/dev/null; cp "$REPO/buildwarn_lines.sh" "$d/work-mapport/"
   cat > "$d/ut4-map-converter/build_from_mapsrc.sh" <<'EOF'
 #!/usr/bin/env bash
 . "$(dirname "$(readlink -f "$0")")/mapport_env.sh"; m=$(basename "$1")
 { echo "build_from_mapsrc.sh $* | cwd=$PWD | status_before=$([ -f "$MAPPORT_WORK/${m}_rebake.status" ] && echo present || echo absent) | $(env | grep '^MAPPORT_' | sort | tr '\n' ' ')"; } >> "$TRACE"
 [ "${STUB_FAIL:-0}" = 1 ] && { echo "FATAL: stub convert failed"; exit 4; }
+if [ "${STUB_FAIL_LIGHT:-0}" = 1 ]; then      # the light bake finished, the build's own check failed afterwards
+  mkdir -p "$MAPPORT_RECOVERED/$m/paks"; echo "baked umap" > "$MAPPORT_CONTENT/RecoveredMaps/$m.umap"; echo "baked builtdata" > "$MAPPORT_CONTENT/RecoveredMaps/${m}_BuiltData.uasset"
+  printf '  LIGHTING OK rc=1\n  COOK Linux FAILED rc=1\nREBAKE FAILED: %s\n' "$m" > "$MAPPORT_WORK/${m}_rebake.status"; echo "FATAL: stub own check failed"; exit 4
+fi
 mkdir -p "$MAPPORT_RECOVERED/$m/paks"; echo "new umap" > "$MAPPORT_CONTENT/RecoveredMaps/$m.umap"; echo "new builtdata" > "$MAPPORT_CONTENT/RecoveredMaps/${m}_BuiltData.uasset"
 printf '  PREP-CHECK FAIL synthetic finding\n  LIGHTING OK rc=1\n  COOK Linux OK rc=1\n  PAK Linux OK 1M\nREBAKE OK: %s\n' "$m" > "$MAPPORT_WORK/${m}_rebake.status"
 head -c 2097152 /dev/zero > "$MAPPORT_RECOVERED/$m/paks/$m-Recovered-LinuxNoEditor.pak"; echo '{"new": 1}' > "$MAPPORT_RECOVERED/$m/viewpoints.json"
@@ -134,4 +138,32 @@ for case_ in remote-ok remote-fail remote-unreachable; do
     ck "log names the copy failure" "grep -q 'could not copy the outputs' '$d/work-mapport/batch59/logs/$M.reconvert.log'";;
   esac
 done
+
+# ---- RESUME=cook: a failed full build keeps its finished level; RECONVERT_MODE=resume builds closure, cook and pak from it, and refuses when the converter or the source changed
+echo "== resume (RESUME=cook)"
+r="$T/resume"; d="$r/x"; mk "$d" 1; W="$d/work-mapport"; B="$W/batch59"; : > "$d/TRACE"; echo '{"status": "ready", "map": "FR-Test"}' > "$W/ready/$M.json"
+echo "# level-changing converter script" > "$W/convert_x.py"
+cat > "$W/rebake.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "rebake.sh $* | steps=$MAPPORT_REBAKE_STEPS | umap=$(cat "$MAPPORT_CONTENT/RecoveredMaps/$1.umap")" >> "$TRACE"
+[ "${STUB_REBAKE_FAIL:-0}" = 1 ] && { printf '  LIGHTING OK rc=1\n  COOK Linux FAILED rc=1\nREBAKE FAILED: %s\n' "$1" > "$MAPPORT_WORK/${1}_rebake.status"; exit 1; }
+mkdir -p "$MAPPORT_RECOVERED/$1/paks"; head -c 2097152 /dev/zero > "$MAPPORT_RECOVERED/$1/paks/$1-Recovered-LinuxNoEditor.pak"
+printf '  LIGHTING OK rc=1\n  COOK Linux OK rc=1\n  PAK Linux OK 1M\nREBAKE OK: %s\n' "$1" > "$MAPPORT_WORK/${1}_rebake.status"
+EOF
+runlocal "$NEW" "$d" STUB_FAIL_LIGHT=1
+ck "the failed full build keeps its finished level beside the backup" "rs=\$(echo '$W'/reconvert-backup/$M/*/resume) && grep -q 'baked umap' \$rs/$M.umap && grep -q 'baked builtdata' \$rs/${M}_BuiltData.uasset && grep -q '^converter=' \$rs/RESUME && grep -q '^source=' \$rs/RESUME && grep -q 'LIGHTING OK' \$rs/rebake.status"
+tar cf "$r/saved.tar" -C "$d" .                                    # the state after the failed build (the sandbox's host file holds absolute paths: every case runs in $d again)
+x="$d"; back() { find "$x" -mindepth 1 -delete; tar xf "$r/saved.tar" -C "$x"; }
+rs_run() { echo "garbage umap" > "$x/Content/RecoveredMaps/$M.umap"; : > "$x/TRACE"; runlocal "$NEW" "$x" RECONVERT_MODE=resume "$@"; }
+back; rs_run
+ck "resume: exit 0, only closure,cook,pak ran, from the saved level, no build" "grep -qx 'exit=0' '$x/TRACE' && grep -q 'steps=closure,cook,pak | umap=baked umap' '$x/TRACE' && ! grep -q '^build_from_mapsrc.sh' '$x/TRACE'"
+ck "resume: the level on disk is the saved one" "grep -q 'baked umap' '$x/Content/RecoveredMaps/$M.umap'"
+back; echo "# changed" >> "$x/work-mapport/convert_x.py"; rs_run
+ck "resume refused when a level-changing converter script changed (no rebake, level untouched)" "! grep -qx 'exit=0' '$x/TRACE' && ! grep -q '^rebake.sh' '$x/TRACE' && grep -q 'garbage umap' '$x/Content/RecoveredMaps/$M.umap' && grep -q 'RESUME refused: the converter' '$x/work-mapport/batch59/logs/$M.log'"
+back; echo '{"name": "FR-Test", "mapsrc_version": 2}' > "$x/mapsrc-out/$M/mapsrc/map.json"; rs_run
+ck "resume refused when the source changed" "! grep -qx 'exit=0' '$x/TRACE' && ! grep -q '^rebake.sh' '$x/TRACE' && grep -q 'RESUME refused: the source' '$x/work-mapport/batch59/logs/$M.log'"
+back; rs_run STUB_REBAKE_FAIL=1
+ck "a failed resume puts the level back that stood there before it" "! grep -qx 'exit=0' '$x/TRACE' && grep -q '^rebake.sh' '$x/TRACE' && grep -q 'garbage umap' '$x/Content/RecoveredMaps/$M.umap'"
+x="$r/none"; mk "$x" 1; : > "$x/TRACE"; runlocal "$NEW" "$x" RECONVERT_MODE=resume
+ck "resume with nothing saved is refused" "! grep -qx 'exit=0' '$x/TRACE' && grep -q 'RESUME refused: no saved level' '$x/work-mapport/batch59/logs/$M.log'"
 [ $FAILS = 0 ] && echo "ALL OK" || echo "$FAILS FAILED"; [ $FAILS = 0 ]
