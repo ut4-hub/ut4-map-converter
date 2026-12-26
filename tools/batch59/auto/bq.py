@@ -30,6 +30,7 @@ HOSTS_NEVER_REPAIR_ELSEWHERE = True
 INFRA_RC = {3, 4, 137, 143, 255}
 QUICK_SECS = float(os.environ.get("AUTO_QUICK_SECS", "120"))
 SICK_SECS = float(os.environ.get("AUTO_SICK_SECS", "60"))      # a job that fails within this many seconds of its claim, for a host reason, did not start
+AWAY_QUICK_SECS = float(os.environ.get("AUTO_AWAY_QUICK_SECS", "10"))   # an AWAY ended this soon after its claim counts as a quick host failure
 SICK_PAUSE = float(os.environ.get("AUTO_SICK_PAUSE", "300"))   # the lane claims nothing for this long after two such failures in a row
 SICK_MAX = int(os.environ.get("AUTO_SICK_MAX", "3"))           # pauses, then the lane stops
 PREFLIGHT_RC = 253    # the build host's own preflight refused before the build started: a state of the HOST, the row goes back untouched (tries as before the claim)
@@ -388,7 +389,8 @@ def c_done(S, args, out):
         event(S, "DONE-IGNORED %s rc=%s lane=%s (not the owner)" % (m, rc, lane))
         return 5
     hist = os.path.join(S, "build.done.tsv")
-    if not (rc == PREFLIGHT_RC or (rc in INFRA_RC and secs_given and num(secs, 1e9) < SICK_SECS)):           # anything else ends a run of host refusals
+    quick_away = rc == AWAY_RC and secs_given and num(secs, 1e9) < AWAY_QUICK_SECS
+    if not (rc == PREFLIGHT_RC or quick_away or (rc in INFRA_RC and secs_given and num(secs, 1e9) < SICK_SECS)):           # anything else ends a run of host refusals
         _st = _sick_state(S, lane)
         if _st["streak"] or (rc == 0 and _st.get("pauses")):
             _st["streak"] = []; _st["pauses"] = 0 if rc == 0 else _st.get("pauses", 0); _sick_save(S, lane, _st)
@@ -465,6 +467,10 @@ def c_done(S, args, out):
         # the job ended within SICK_SECS of its claim for a reason of the HOST (its own preflight refused = 253, or an infrastructure code before anything was built): the map did
         # nothing, so no try and no trouble: the row goes back as it was (priority, note, not-on).  Two such failures in a row on one lane = the lane is sick: it pauses
         # SICK_PAUSE seconds (claim answers nothing), ONE LANE-SICK event with the last error line; after SICK_MAX pauses the lane stops (exit 8) with an alert.
+        return lane_sick(S, rows, row, lane, m, rc, secs, tail, why_arg, out)
+    if rc == AWAY_RC and "AWAY: CPU" not in tail[-3000:] and secs_given and num(secs, 1e9) < AWAY_QUICK_SECS:
+        # an AWAY within seconds of the claim (a refusal of the push job: kept scratch, an old hand-off, a start check) did nothing; it counts like a quick host failure: two in a row = the
+        # lane pauses SICK_PAUSE seconds with the reason in the event line (2026-12-26: two lanes handed two maps back 8 times each within 2 s, 16 rows of history)
         return lane_sick(S, rows, row, lane, m, rc, secs, tail, why_arg, out)
     if rc == AWAY_RC:          # the build host vanished (laptop taken away): not the map's fault and not the retry's either
         row.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", note="host away (rc %d): back in the queue" % AWAY_RC)
