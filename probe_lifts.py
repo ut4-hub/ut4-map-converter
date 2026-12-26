@@ -1,5 +1,7 @@
 # lists every lift of a built level: label, position, scale, Lift Destination, Lift Time, Top Preview offset (read only)
-import unreal, ue_compat as ue
+import os, sys, unreal
+sys.path.insert(0, os.environ.get('MAPPORT_SCRIPTS', '.'))
+import ue_compat as ue
 PKG = __import__("os").environ["MAPPORT_OUTPKG"]
 ue.load_map(PKG)
 def m(s):
