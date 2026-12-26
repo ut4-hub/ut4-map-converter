@@ -133,13 +133,14 @@ if [ -f "$SC/qa_findings.py" ]; then
   [ -n "$QF" ] && { say "=== convert QA findings (qa_findings.py)"; printf '%s\n' "$QF" | sed 's/^/  /' | tee -a "$ST"; }
 fi
 
+# a step that ends without its done marker died half way: what it repairs is missing.  Before the bake it ends the run (no hour of light for half a map);
+# checks after the bake hold the map instead (LEG-CHECK FAIL, buildwarn_lines.sh).  MAPPORT_DEAD_STEP_OK=1 only reports.
+leg_done() { grep -aq '^done' "$W/${MAP}_$1.txt" 2>/dev/null && return 0; say "  LEG-CHECK FAIL $2 did not finish (see ${MAP}_$1.log)"; [ "${MAPPORT_DEAD_STEP_OK:-0}" = 1 ] || { say "FATAL: DEAD-STEP $2"; exit 28; }; }
+
 # ---- group R1: what the steps below would launch one by one, in their order, as one editor start.  The conditions are the ones the steps
 # test; the shell's own status lines and FATAL checks below run as before.  A dump without "ClassPath" is left to the old path (FATAL 3).
 if ml_on R1 && { has lights || has prep || has volumes; } && { ! has lights || grep -q '"ClassPath"' "$MAPPORT_JSON" 2>/dev/null; }; then
   ml_open R1 $W/${MAP}_R1.plan
-# a step that ends without its done marker died half way: what it repairs is missing.  Before the bake it ends the run (no hour of light for half a map);
-# checks after the bake hold the map instead (LEG-CHECK FAIL, buildwarn_lines.sh).  MAPPORT_DEAD_STEP_OK=1 only reports.
-leg_done() { grep -aq '^done' "$W/${MAP}_$1.txt" 2>/dev/null && return 0; say "  LEG-CHECK FAIL $2 did not finish (see ${MAP}_$1.log)"; [ "${MAPPORT_DEAD_STEP_OK:-0}" = 1 ] || { say "FATAL: DEAD-STEP $2"; exit 28; }; }
   if has lights; then
     MAPPORT_FAITHFUL_LIGHTS=1 MAPPORT_STATUS=$W/${MAP}_faithful_lights.txt MAPPORT_FAITHFUL_T3D=$W/${MAP}-faithful-lights.t3d \
       ml_add faith $SC/faithful_restore.py $W/${MAP}_faithful_lights.log "@stop=$W/${MAP}_faithful_lights.txt::^done"
