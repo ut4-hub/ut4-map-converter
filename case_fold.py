@@ -14,11 +14,14 @@ def no_links(names, target):
     """a link to its own other spelling (maps -> Maps) is no second folder: both names show the same files, nothing is hidden (FR-FudgeFactory 2026-12-26)"""
     return [n for n in names if not (target(n) and target(n).rstrip("/") != n and target(n).rstrip("/").lower() == n.lower() and target(n).rstrip("/") in names)]
 
-def _entries(d):
-    def target(n):
+def _target(d):
+    def f(n):
         try: return os.readlink(os.path.join(d, n))
         except OSError: return None
-    try: return no_links([n for n in os.listdir(d) if os.path.isdir(os.path.join(d, n))], target)
+    return f
+
+def _entries(d):
+    try: return no_links([n for n in os.listdir(d) if os.path.isdir(os.path.join(d, n))], _target(d))
     except OSError: return []
 
 def _size(p):
@@ -50,7 +53,7 @@ def twins(content, pkgs=None):
     if pkgs is None:
         for r, dirs, _f in _walk(content):
             by = {}
-            for n in dirs: by.setdefault(n.lower(), []).append(n)
+            for n in no_links(dirs, _target(r)): by.setdefault(n.lower(), []).append(n)
             for names in by.values():
                 if len(names) > 1: found.append((os.path.relpath(r, content), sorted(names)))
         return found

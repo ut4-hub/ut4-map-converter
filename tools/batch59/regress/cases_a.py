@@ -2271,6 +2271,13 @@ def case_fold_link_and_empty_twin():
     assert cf.no_links(["Maps", "maps"], {}.get) == ["Maps", "maps"], "two real folders stay a twin"
     assert cf.no_links(["maps"], ln.get) == ["maps"], "a link whose target is not beside it stays"
     assert cf.no_links(["Maps", "maps"], {"maps": "/elsewhere/Maps"}.get) == ["Maps", "maps"], "a link to another place is a twin"
+    w, t = cf._walk, cf._target
+    try:
+        cf._walk = lambda d: iter([("/C", ["Maps", "maps"], [])]); cf._target = lambda d: ln.get
+        assert cf.twins("/C") == [], "the whole-tree mode knows the link too"
+        cf._target = lambda d: {}.get
+        assert cf.twins("/C") == [(".", ["Maps", "maps"])]
+    finally: cf._walk, cf._target = w, t
     with tempfile.TemporaryDirectory() as T:
         os.makedirs(T + "/A/full"); os.makedirs(T + "/A/void/sub"); os.makedirs(T + "/A/other"); open(T + "/A/full/x.uasset", "w").close(); open(T + "/A/other/y.uasset", "w").close()
         assert cf.drop_empty(T, [("A", ["full", "void"])], 0) == ["A/void"] and not os.path.exists(T + "/A/void")
