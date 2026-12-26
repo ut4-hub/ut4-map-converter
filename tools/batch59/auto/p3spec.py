@@ -269,13 +269,17 @@ def cmd_len(spec):
     return n
 
 
-def first_start(srcmap):
+def first_start(srcmap, bad=()):
+    """the first player start of the map in actor order (what the hand-made specs warm up at); a UTTeamPlayerStart before a plain PlayerStart (a stray
+    PlayerStart at the origin is common in author maps: FR-Spacecadet_01 has one over nothing), and never one the floor check marked (bad = [(x, y)])"""
+    c = []
     for a in (srcmap or {}).get("actors", []):
-        if "PlayerStart" in str(a.get("class", "")):
+        cl = str(a.get("class", "")).split(".")[-1]
+        if "PlayerStart" in cl:
             l = actor_loc(a)
-            if l:
-                return [round(l[0]), round(l[1]), round(l[2])]
-    return None
+            if l and not any(abs(l[0] - x) < 2 and abs(l[1] - y) < 2 for x, y in bad):
+                c.append((0 if cl.startswith("UTTeam") else 1, [round(l[0]), round(l[1]), round(l[2])]))
+    return min(c, key=lambda t: t[0])[1] if c else None
 
 
 def bsp_floor_grid(src, M):
@@ -369,14 +373,14 @@ def _spread(items, key, minsep=300):
 def walk_spec(M, P):
     srcmap = _jload(os.path.join(P["src"], M, "mapsrc", "map.json"))
     vols = classify_volumes(srcmap)
-    start = first_start(srcmap)
+    tsv = read_tsv(os.path.join(P["work"], M + "_floorcheck.tsv"))
+    start = first_start(srcmap, [(r["x"], r["y"]) for r in tsv if r["kind"] == "START" and r["verdict"] != "OK"])
     notes = []
     if not srcmap or not start:
         return None, ["no source map.json or no PlayerStart"]
     bad = vols["hazard"] + vols["safe"]
     kz = kill_z(P["work"], srcmap, M)
     ok = lambda x, y, z: not in_boxes(x, y, z - PLUG_LIFT, bad) and (kz is None or z - PLUG_LIFT > kz)
-    tsv = read_tsv(os.path.join(P["work"], M + "_floorcheck.tsv"))
     steps = []                         # (priority, step)
     # 1. findings: floor check rows that are not OK
     fnd = [r for r in tsv if r["verdict"] != "OK" and "(info)" not in r["verdict"]]       # (info) rows are the checker's own "not a finding"
