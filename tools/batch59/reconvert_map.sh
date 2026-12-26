@@ -69,6 +69,7 @@ M=${1:?map}; . "$CL/map_name_ok.sh"; map_name_ok "$M" || exit 2      # the one n
 ROOT=${FINISH_ROOT:-$PWD/mapsrc-out}; B=$MAPPORT_WORK/batch59; L=$B/logs/$M.reconvert.log
 type notrun_init >/dev/null 2>&1 || notrun_init() { [ -n "${MAPPORT_NOTRUN_FILE:-}" ] && return 0; MAPPORT_NOTRUN_FILE="$1"; : > "$1"; export MAPPORT_NOTRUN_FILE; }      # (an older clone mapport_env.sh has none)
 notrun_init "$B/logs/$M.notrun"      # steps that did not run (notrun.py): the lane hands its own file down
+if type ddc_private_begin >/dev/null 2>&1; then ddc_private_begin "$M"; trap ddc_private_end EXIT; fi      # UT4_DDC_COLLISION=private (default): the job's own collision-bucket folders, removed at the job's end
 DEFID=4; [ $REMOTE = 1 ] && DEFID=25
 export MAPPORT_WORKER_ID=${FINISH_ID:-$DEFID}
 export MAPPORT_BAKE_LOCK=$B/bake.lock MAPPORT_NAV_SOFT=1 MAPPORT_COLLISION_SOFT=1 MAPPORT_AUDIT_SOFT=1 MAPPORT_VISMESH_SOFT=1
@@ -317,6 +318,8 @@ ok=0; case "${RECONVERT_MODE:-full}" in repair|finish|resume) [ $rc = 0 ] || lit
 # a build step that did not run is never DONE: a line left in the job's notrun file (refused, not started, no done marker; not on the allowlist) ends the build as failed, also with rc 0
 NRP="${MAPPORT_NOTRUN_PY:-$SC/notrun.py}"; [ -f "$NRP" ] || NRP="$SC/notrun.py"
 if [ -f "$NRP" ]; then NRL=$(python3 "$NRP" check 2>/dev/null) || { ok=0; say "$NRL"; }; else say "NOTRUN-TOOL notrun.py not found: the step records were not checked"; fi
+# collision records: a log that says the cache graph had no usable store, or a step that ran the shared way in a private job, is TROUBLE
+if type ddc_collision_check >/dev/null 2>&1; then DCL=$(ddc_collision_check "$B/logs/$M.log" "$MAPPORT_WORK/${M}"_*.log 2>/dev/null) || { ok=0; say "$DCL"; }; fi
 # the pak keeps the status of the run that made it (<pak>.status): a later aborted run overwrites <Map>_rebake.status, the record must not read that (ready_record.py)
 [ $ok = 1 ] && { grep -aE '^ *(LIGHTING|COOK Linux|PAK Linux)' "$ST" > "$P.status.tmp" 2>/dev/null && mv -f "$P.status.tmp" "$P.status" || rm -f "$P.status.tmp"; }
 # a run that FAILED leaves the map's own files as they were (see the snapshot above): exactly the exclusive ones whose content changed go back, one line per file, also when the convert said rc 0 and a later check failed

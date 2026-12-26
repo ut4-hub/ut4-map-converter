@@ -172,6 +172,11 @@ notrun_finish() { local step="$1" st="$2" m0="$3" rc="$4"
     else notrun_clear "$step"; fi
   else notrun_clear "$step"; fi
   return 0; }
+# the guard script (runs first in the container; $@ = the real command).  98 = the private way is not in place.
+DDCP_GUARD='for p in $DDCP_CHECK; do [ -f "$p/.ddc-private" ] || { echo "DDC-COLLISION FAIL mount missing at $p" >&2; exit 98; }; done
+for p in $DDCP_FORBID; do [ ! -e "$p" ] || { echo "DDC-COLLISION FAIL shared store reachable at $p" >&2; exit 98; }; done
+echo "DDC-COLLISION $DDCP_MODE $DDCP_WHERE" >&2
+exec "$@"'
 # mapport_docker <container-name> <args...>: run something inside the editor
 # image with the engine at /ue, the uncooked content tree mounted over the
 # project Content dir, and the data volume at its host path.
@@ -200,6 +205,23 @@ mapport_docker() {
   # No network by default: nothing in the pipeline needs one (Lightmass/Swarm
   # talk over the container's own loopback), and with a network the engine's
   # CrashReportClient uploads crash reports of this project to Epic.
+  # collision records: private (default) = the two collision buckets of every store are hidden behind the job's empty folders (see ddc_private_args); the guard that runs first in the
+  # container checks the mounts, logs one line "DDC-COLLISION private|shared <path>" and then execs the command.  UT4_DDC_COLLISION=shared = the old way (line only).
+  local _dm=shared _dw="${MAPPORT_DDC:-none}" _dx=() _dc="" _gd=()
+  if [ "${UT4_DDC_COLLISION:-private}" = private ]; then
+    if ddc_private_args; then
+      if [ ${#_DDCP_ARGS[@]} = 0 ]; then echo "DDC-COLLISION private none (no store to hide)" >&2
+      else _dm=private; _dw="$_DDCP_WHERE"; _dx=("${_DDCP_ARGS[@]}"); _dc="$_DDCP_CHECK"; fi
+    else
+      [ -z "$_mg" ] || python3 "$_mgpy" release "$_mg" >/dev/null 2>&1
+      notrun_add "$_nstep" "DDC-COLLISION private folders could not be made" infra; return 98
+    fi
+  fi
+  if [ "$_dm" = private ] || [ -n "${MAPPORT_DDC_ARGS:-}" ]; then
+    [ -z "${MAPPORT_DDC_PRIV_DIR:-}" ] || echo "DDC-COLLISION $_dm $_dw" >> "$MAPPORT_DDC_PRIV_DIR/ddc-collision.log"
+    [ "$_dm" = private ] || { echo "DDC-COLLISION shared $_dw" >&2; }
+    _gd=(--entrypoint sh -e "DDCP_MODE=$_dm" -e "DDCP_WHERE=$_dw" -e "DDCP_CHECK=$_dc" -e "DDCP_FORBID=${MAPPORT_DDC_FORBID:-}")
+  fi
   docker run --rm --name "$name" --network "${MAPPORT_DOCKER_NET:-none}" \
     --memory "$MAPPORT_MEM" --memory-swap "$MAPPORT_MEM" --oom-score-adj 1000 \
     --cpus "$MAPPORT_CPUS" \
@@ -208,10 +230,72 @@ mapport_docker() {
     -v "$MAPPORT_UEHOME:/uehome" -w /ue -u "$(id -u):$(id -g)" -e HOME=/uehome \
     --env-file <(env | grep "^MAPPORT_" || true) \
     ${MAPPORT_DOCKER_ARGS:-} ${MAPPORT_DOCKER_EXTRA:-} \
-    "$MAPPORT_EDITOR_IMAGE" "$@" || _mgrc=$?
+    ${_dx[@]+"${_dx[@]}"} ${_gd[@]+"${_gd[@]}"} \
+    "$MAPPORT_EDITOR_IMAGE" ${_gd[@]+-c "$DDCP_GUARD" _} "$@" || _mgrc=$?
   [ -z "$_mg" ] || python3 "$_mgpy" release "$_mg" >/dev/null 2>&1
-  case $_mgrc in 125|126|127) notrun_add "$_nstep" "the container did not start (docker rc $_mgrc)" infra;; 0) [ -z "${MAPPORT_NOTRUN_STEP:-}" ] || notrun_clear "$_nstep";; esac
+  case $_mgrc in 98) notrun_add "$_nstep" "DDC-COLLISION the private collision folders are not in place (guard exit 98)" infra;; 125|126|127) notrun_add "$_nstep" "the container did not start (docker rc $_mgrc)" infra;; 0) [ -z "${MAPPORT_NOTRUN_STEP:-}" ] || notrun_clear "$_nstep";; esac
   return $_mgrc
+}
+
+# ---- private collision records (UT4_DDC_COLLISION=private, the DEFAULT; =shared restores the old behaviour) -------------------------------------------------------------------
+# The shared derived-data store carried bad collision records (a bulk rewrite of the shared collision-fix meshes): nav built from them had no lift links.  Shaders, textures and mesh
+# render data stay shared; the two collision buckets (LegacyChaosGeometryData, LegacyNavCollision) of every store root the editor can read are hidden behind EMPTY folders of the
+# job (a bind mount over Buckets/<bucket>).  Roots: the shared store (MAPPORT_DDC, same path inside the container), the engine's local store (/ue/Engine/DerivedDataCache, when
+# the host has it) and MAPPORT_DDC_LOCAL; MAPPORT_DDC_HIDE_EXTRA="hostdir:containerdir ..." adds more.  The folders belong to the job: ddc_private_begin makes them (once per
+# job; the steps of the job share them, so the cook reuses what nav built), ddc_private_end removes them (only the process that made them).  Every editor start (mapport_docker)
+# runs a guard first: marker file in every hidden bucket, nothing at MAPPORT_DDC_FORBID (paths that must NOT exist in the container) = else exit 98, a step that did not run.
+MAPPORT_DDC_HIDE_BUCKETS="${MAPPORT_DDC_HIDE_BUCKETS:-LegacyChaosGeometryData LegacyNavCollision}"
+ddc_private_base() { echo "${MAPPORT_DDC_PRIV_BASE:-${MAPPORT_DATA:-/tmp}/ddc-private}"; }
+ddc_private_begin() {   # [label]: make the job's folder unless one exists; the caller ends it (trap EXIT) with ddc_private_end
+  [ "${UT4_DDC_COLLISION:-private}" = private ] || return 0
+  [ -n "${MAPPORT_DDC_PRIV_DIR:-}" ] && [ -d "$MAPPORT_DDC_PRIV_DIR" ] && return 0
+  local b d l; b=$(ddc_private_base); mkdir -p "$b" 2>/dev/null || { echo "DDC-COLLISION cannot make $b" >&2; return 1; }
+  # folders of jobs that died without their end (older than a day, own prefix only, owner process gone)
+  for d in "$b"/job-*; do [ -d "$d" ] || continue; [ -n "$(find "$d" -maxdepth 0 -mtime +0 2>/dev/null)" ] || continue
+    l=$(cat "$d/.owner" 2>/dev/null); [ -n "$l" ] && [ -d "/proc/$l" ] && continue; rm -rf "$d"; done
+  l=$(printf '%s' "${1:-job}" | tr -c 'A-Za-z0-9_.-' '_')
+  d=$(mktemp -d "$b/job-$l.XXXXXX") || return 1
+  echo $$ > "$d/.owner"; : > "$d/.start"
+  export MAPPORT_DDC_PRIV_DIR="$d" MAPPORT_DDC_PRIV_OWNER=$$
+}
+ddc_private_end() {     # only the process that made the folder removes it, and only below the base, under the job- prefix
+  [ -n "${MAPPORT_DDC_PRIV_DIR:-}" ] && [ "${MAPPORT_DDC_PRIV_OWNER:-}" = "$$" ] || return 0
+  case "$MAPPORT_DDC_PRIV_DIR" in "$(ddc_private_base)"/job-*) rm -rf "$MAPPORT_DDC_PRIV_DIR";; esac
+  unset MAPPORT_DDC_PRIV_DIR MAPPORT_DDC_PRIV_OWNER
+}
+# ddc_private_args: sets _DDCP_ARGS (docker -v list, a bash array), _DDCP_CHECK (container folders that must hold the marker), _DDCP_WHERE (the line's path); returns 1 = cannot (message on stderr)
+ddc_private_args() {
+  _DDCP_ARGS=(); _DDCP_CHECK=""; _DDCP_WHERE=""
+  local roots r hd cd tag b sub n=0 x
+  roots=()
+  [ -n "${MAPPORT_DDC_ARGS:-}" ] && roots+=("shared|$MAPPORT_DDC|$MAPPORT_DDC")
+  [ -d "${MAPPORT_UE:-/nonexistent}/Engine/DerivedDataCache/Buckets" ] && roots+=("engine|$MAPPORT_UE/Engine/DerivedDataCache|/ue/Engine/DerivedDataCache")
+  [ -n "${MAPPORT_DDC_LOCAL:-}" ] && [ -d "$MAPPORT_DDC_LOCAL/Buckets" ] && roots+=("local|$MAPPORT_DDC_LOCAL|$MAPPORT_DDC_LOCAL")
+  for x in ${MAPPORT_DDC_HIDE_EXTRA:-}; do roots+=("extra$((n+=1))|${x%%:*}|${x#*:}"); done
+  [ ${#roots[@]} = 0 ] && return 0
+  ddc_private_begin "${MAPPORT_STEP:-job}" || return 1
+  _DDCP_WHERE="$MAPPORT_DDC_PRIV_DIR"
+  for r in "${roots[@]}"; do
+    IFS='|' read -r tag hd cd <<< "$r"
+    for b in $MAPPORT_DDC_HIDE_BUCKETS; do
+      sub="$MAPPORT_DDC_PRIV_DIR/$tag/$b"; mkdir -p "$sub" && chmod 0777 "$sub" && : > "$sub/.ddc-private" || { echo "DDC-COLLISION cannot make $sub" >&2; return 1; }
+      [ -d "$hd/Buckets/$b" ] || mkdir -p "$hd/Buckets/$b" 2>/dev/null || { echo "DDC-COLLISION no mount point $hd/Buckets/$b" >&2; return 1; }
+      _DDCP_ARGS+=(-v "$sub:$cd/Buckets/$b"); _DDCP_CHECK="$_DDCP_CHECK $cd/Buckets/$b"
+    done
+  done
+  return 0
+}
+# ddc_collision_check <log>...: after a job.  Prints "DDC-COLLISION TROUBLE ..." lines and returns 1 when a log says the cache graph had no usable store, or (private mode) the job's record
+# shows a start without the private way.  Logs older than the job's folder are not looked at.
+ddc_collision_check() {
+  local f bad=0 ref=""; [ -n "${MAPPORT_DDC_PRIV_DIR:-}" ] && ref="$MAPPORT_DDC_PRIV_DIR/.start"
+  for f in "$@"; do [ -f "$f" ] || continue
+    [ -n "$ref" ] && [ -f "$ref" ] && [ ! "$f" -nt "$ref" ] && continue
+    if grep -aq 'Cache graph has no readable or writable nodes' "$f" 2>/dev/null; then echo "DDC-COLLISION TROUBLE no store is readable or writable ($(basename "$f"))"; bad=1; fi
+  done
+  if [ "${UT4_DDC_COLLISION:-private}" = private ] && [ -n "${MAPPORT_DDC_PRIV_DIR:-}" ] && [ -f "$MAPPORT_DDC_PRIV_DIR/ddc-collision.log" ] && grep -aq '^DDC-COLLISION shared' "$MAPPORT_DDC_PRIV_DIR/ddc-collision.log"; then
+    echo "DDC-COLLISION TROUBLE a step ran the shared way in a private job"; bad=1; fi
+  return $bad
 }
 
 navmem_from_landscape() { # <land.txt>: 18g when the landscape has a block of 1 M triangles or more, or 3 M in all (FR-U-Party 5.6 M, FR-Mars 16 M, Decimatus: killed at 8 GB)

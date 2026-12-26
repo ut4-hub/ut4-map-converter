@@ -28,6 +28,10 @@ T0 = time.time()
 OLD = os.environ.get("MAPPORT_NAV_AUTO", "0") == "1"
 world = ue.load_map(PKG)
 m("map loaded %s" % PKG)
+# private collision buckets: the first run of a job cooks its collision after the load; the build must not start before every body has its geometry (collision_ready.py)
+import collision_ready as _cr
+_COLL_OK = _cr.gate(unreal, ue, m)
+if not _COLL_OK: unreal.SystemLibrary.quit_editor()
 
 def specs():
     """Live link objects of this level by class: what the save writes."""
@@ -80,7 +84,7 @@ m(_v)
 if _v.startswith("NAV-BOUNDS-CHECK FAIL"):
     m("NAV-FAIL the nav bounds are the arena box, the graph was not built: map NOT saved")
     unreal.SystemLibrary.quit_editor()
-_BLOCKED = _v.startswith("NAV-BOUNDS-CHECK FAIL")
+_BLOCKED = _v.startswith("NAV-BOUNDS-CHECK FAIL") or not _COLL_OK
 
 _PADS = {}
 if not _BLOCKED and os.environ.get("MAPPORT_PAD_BOX", "1") != "0":

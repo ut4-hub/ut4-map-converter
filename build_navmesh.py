@@ -20,6 +20,9 @@ def m(s):
     unreal.log("NAVMESH: " + str(s))
 
 world = ue.load_map(PKG)
+import collision_ready as _cr
+if not _cr.gate(unreal, ue, m):
+    unreal.SystemLibrary.quit_editor(); raise SystemExit("NAV-FAIL collision not ready")
 eas = ue.actors()
 actors = eas.get_all_level_actors()
 
