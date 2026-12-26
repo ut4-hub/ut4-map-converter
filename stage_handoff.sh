@@ -21,6 +21,19 @@ done
   for e in uasset umap; do if [ -f "$C/$r.$e" ] && ! grep -qxF "UnrealTournament/Content/$r.$e" "${MAPPORT_BASEPAK_LIST:-/dev/null}" 2>/dev/null; then mkdir -p "$H/Content/$(dirname "$r")"; cp "$C/$r.$e" "$H/Content/$r.$e"; fi; done
 done
 [ -f "$H/Content/RecoveredMaps/$MAP.umap" ] || { echo "FATAL: $MAP.umap not staged"; exit 3; }
+# every RecoveredMaps package the Linux cook of this map wrote must be in the hand-off too: the Windows and Mac cooks read CollFix/MatFix from their own project folders, and a package that only this
+# host made (FR-Canyon_MMT 2026-12-26: MatFix/M_Proc_RK_Rock_PLR_Rebuilt) is then missing from their paks.  Taken from this host's Content; not there either = FATAL 5 (HANDOFF_ANY_CLOSURE=1 = looked at).
+CK="$MAPPORT_RECOVERED/$MAP/cooked/Linux/UnrealTournament/Content/RecoveredMaps"
+if [ -d "$CK" ]; then
+  _nomiss=0
+  while IFS= read -r f; do
+    [ -f "$H/Content/RecoveredMaps/$f" ] && continue
+    base="${f%.*}"; got=0
+    for e in uasset umap; do if [ -f "$C/RecoveredMaps/$base.$e" ]; then mkdir -p "$H/Content/RecoveredMaps/$(dirname "$f")"; cp "$C/RecoveredMaps/$base.$e" "$H/Content/RecoveredMaps/$base.$e"; got=1; fi; done
+    [ $got = 1 ] || { echo "MISSING from this host's Content: RecoveredMaps/$base (cooked into the Linux pak)"; _nomiss=$((_nomiss+1)); }
+  done < <(cd "$CK" && find . -type f \( -name '*.uasset' -o -name '*.umap' \) | sed 's#^\./##' | LC_ALL=C sort)
+  if [ "$_nomiss" -gt 0 ] && [ "${HANDOFF_ANY_CLOSURE:-0}" != 1 ]; then echo "FATAL: $_nomiss package(s) of the Linux cook of $MAP are not in this host's Content (HANDOFF_ANY_CLOSURE=1 = looked at)"; rm -f "$H/STAGED"; exit 5; fi
+fi
 NETVER=$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); print(v.get("CompatibleChangelist") or v.get("Changelist"))' "$MAPPORT_UE/Engine/Build/Build.version")
 # The pak stem every platform must use, machine-readable (PAKSTEM, one line): "<Map>" for a map built from the author's
 # own source, "<Map>-Recovered" for a reconstruction.  It is the stem of this host's Linux pak (rebake.sh:
