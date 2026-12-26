@@ -7,7 +7,7 @@ the out-of-world z-filter. Material resolution, generic:
   1. by name against the shipped base-pak listing (stock materials)
   2. by name against extra project dirs (MAPPORT_MATERIAL_DIRS, e.g. the RK set
      that gets cooked into the map pak via the dependency-closure step)
-  3. fallback: MAPPORT_BSP_MATERIAL (default grey)
+  3. fallback: MAPPORT_BSP_MATERIAL (default: M_MissingMaterialGrey, a plain mid grey)
 
 env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_BASEPAK_LIST, MAPPORT_WORLD_MIN_Z,
      MAPPORT_MATERIAL_DIRS (colon-separated /Game dirs), MAPPORT_STATUS
@@ -38,8 +38,12 @@ MIN_Z = float(_min_z_env) if _min_z_env not in (None, "") else None  # dynamic b
 MAT_DIRS = [p for p in os.environ.get(
     "MAPPORT_MATERIAL_DIRS",
     "/Game/RestrictedAssets/Environments/Liandri/Materials/RK").split(":") if p]
-FALLBACK = os.environ.get("MAPPORT_BSP_MATERIAL",
-                          "/Game/RestrictedAssets/Environments/ShellResources/Materials/Ancient/M_Shell_Anc_DesertWall_A")
+OLD_FALLBACK = "/Game/RestrictedAssets/Environments/ShellResources/Materials/Ancient/M_Shell_Anc_DesertWall_A"
+# An author material that is lost gets a plain mid grey that cannot be taken for a real wall (the old fallback, a desert wall, hid the loss from the eye: FR-Chopse,
+# FR-Grim).  The build counts it by this name (BSP-MATERIAL-CHECK).  MAPPORT_BSP_MATERIAL overrides; the grey is an instance of our flat parent, made on first use.
+FALLBACK_GREY = "/Game/RecoveredMaps/M_MissingMaterialGrey"
+PBR_PARENT = "/Game/RecoveredMaps/M_RecoveredPBR"
+FALLBACK = os.environ.get("MAPPORT_BSP_MATERIAL", FALLBACK_GREY)
 SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/bsp_textured_status.txt")
 COLL_DIR = PKG.rsplit("/", 1)[0]
 MESH_NAME = "SM_%s_Collision" % PKG.rsplit("/", 1)[1].replace("-", "_")
@@ -88,6 +92,29 @@ except Exception as ex:
     m("stock index failed %r" % (ex,))
 
 _resolved = {}
+NAME_COLLISIONS = []   # a name that the index gave to something that is no material (an engine texture of the same name): logged and counted, the surface is missing
+
+def ensure_fallback():
+    """the grey fallback instance (flat parent, Tint mid grey, rough); the old desert wall when the flat parent is not in the tree"""
+    global FALLBACK
+    if FALLBACK != FALLBACK_GREY or unreal.EditorAssetLibrary.does_asset_exist(FALLBACK_GREY): return
+    try:
+        parent = unreal.load_asset(PBR_PARENT)
+        if parent is None: raise RuntimeError("flat parent %s not in the tree" % PBR_PARENT)
+        d, n = FALLBACK_GREY.rsplit("/", 1)
+        mic = unreal.AssetToolsHelpers.get_asset_tools().create_asset(n, d, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        mel = unreal.MaterialEditingLibrary
+        mel.set_material_instance_parent(mic, parent)
+        mel.set_material_instance_vector_parameter_value(mic, "Tint", unreal.LinearColor(0.22, 0.22, 0.22, 1.0))
+        mel.set_material_instance_scalar_parameter_value(mic, "Roughness", 0.8)
+        try: unreal.EditorAssetLibrary.set_metadata_tag(mic, "MapportFlatColor", "missing author material: plain grey fallback")
+        except Exception: pass
+        unreal.EditorAssetLibrary.save_asset(FALLBACK_GREY)
+        m("fallback material made: %s" % FALLBACK_GREY)
+    except Exception as ex:
+        FALLBACK = OLD_FALLBACK
+        m("fallback grey not possible (%r): the desert wall stays the fallback" % (ex,))
+
 def resolve(mat_ref):
     name = None
     if isinstance(mat_ref, dict):
@@ -104,12 +131,20 @@ def resolve(mat_ref):
         # sandstone wall for 3100 polys): the own path is a candidate when it loads as a material
         if own and own not in cand and own.startswith("/") and isinstance(unreal.load_asset(own), unreal.MaterialInterface): cand.append(own)
         cand.sort(key=lambda c: c != own)
-        good = [c for c in cand if (len(cand) == 1 and c not in STOCK_ONLY) or isinstance(unreal.load_asset(c), unreal.MaterialInterface)]
+        def _ok(c):
+            a = unreal.load_asset(c)
+            if isinstance(a, unreal.MaterialInterface): return True
+            # a lone name-index entry that does not load stays (a base-pak material that is not in the editor tree); one that loads as something else is
+            # no material (FR-TheObservatory 'Black': /Engine/EngineResources/Black is a Texture2D; it was taken, the bucket fell back later, and the check never counted it)
+            if a is not None: NAME_COLLISIONS.append("%s -> %s is a %s, not a material" % (name, c, type(a).__name__))
+            return a is None and len(cand) == 1 and c not in STOCK_ONLY
+        good = [c for c in cand if _ok(c)]
         if len(cand) > 1 and cand[0] not in good: m("material %s: %s is no material, using %s" % (name, cand[0], good[0] if good else FALLBACK))
         _resolved[name] = good[0] if good else None
     return name or "None", _resolved[name] or FALLBACK
 
 # --- parse model ---
+ensure_fallback()
 exports = json.load(open(JSON_IN, encoding="utf-8"))
 wm = None
 for e in exports:
@@ -190,6 +225,8 @@ _share = (_nfb / float(NAMED_POLYS)) if NAMED_POLYS else 0.0
 m("BSP-MATERIAL-CHECK %s %d of %d polys that name an author material (%.1f%%, limit %.1f%%) fell back to %s%s" % (
   "FAIL" if _share > _lim else ("WARN" if _fb else "OK"), _nfb, NAMED_POLYS, 100.0 * _share, 100.0 * _lim, FALLBACK.rsplit("/", 1)[1],
   (": " + " ".join("%s=%d" % kv for kv in _fb[:6])) if _fb else ""))
+m("BSP-NAME-COLLISION %s %d names went to an asset that is no material (treated as missing)%s" % (
+  "WARN" if NAME_COLLISIONS else "OK", len(set(NAME_COLLISIONS)), (": " + "; ".join(sorted(set(NAME_COLLISIONS))[:5])) if NAME_COLLISIONS else ""))
 
 # --- rebuild as ONE MESH PER MATERIAL + per-actor override materials ---
 # (post-build material-slot arrays do NOT survive the cook -> invisible shell;
