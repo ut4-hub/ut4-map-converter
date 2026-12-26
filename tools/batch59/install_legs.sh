@@ -12,8 +12,8 @@
 # install_legs.sh <host> --status    lists every installed leg whose live content is not the tip's (origin/fidelity-v4), and every
 # script the tip's convert_map.sh / rebake.sh / batch59_check.sh call that is missing from the work dir.  Read-only.
 # INSTALL_DEST=<dir> installs into another live dir of that host instead of the work dir (the checker's dir).
-# LOCAL FILES (hosts.local.env, lanes.conf, hosts.conf of tools/batch59/local/: real hosts, not in git, so outside the commit check): every install copies them
-# to <work dir>/local/ and <clone>/tools/batch59/local/ of the host and prints the sha256 of each; install_legs.sh <host> --local copies only them.  The scripts
+# LOCAL FILES (hosts.local.env, lanes.conf, hosts.conf of tools/batch59/local/: real hosts, not in git, so outside the commit check): an install copies the ones the host lacks
+# to <work dir>/local/ and <clone>/tools/batch59/local/ of the host and prints the sha256 of each; install_legs.sh <host> --local copies only them, also over older ones.  The scripts
 # find them there; a host that still has the old files beside the scripts (auto/lanes.conf, auto/hosts.conf) keeps working until they are removed.
 # A dependency goes BEFORE its importer on the command line (files are installed in the order given); if any file fails
 # its checks NOTHING is installed.  Run it from the Mac; it does everything on the host over ssh.
@@ -27,14 +27,23 @@ SSH=$(hostenv_var "$H" SSH); CLONE=$(hostenv_var "$H" CLONE); W=$(hostenv_var "$
 [ -n "${INSTALL_CLONE:-}" ] && CLONE="$INSTALL_CLONE"      # test hook: another clone (test_install_legs.sh)
 [ -n "${INSTALL_DEST:-}" ] && W="$INSTALL_DEST"   # another live dir on that host (e.g. host-b /mnt/nvme/ut4/mapport/batch59check)
 # the local files (not in git) go to the host beside the legs; output: one line per file and place with its sha256 (the remote one is verified)
+local_keys() { grep -v "^[[:space:]]*\(#\|$\)" "$1" | sed "s/[=	].*//" | sort -u; }
 copy_local() {
-  local f d sum rsum places="$W/local" scr
+  local cur lack f d sum rsum places="$W/local" scr
   [ -n "${CLONE_RUN_DEST:-}" ] && places="$places $CLONE_RUN_DEST/tools/batch59/local"
   scr='mkdir -p "$1" && cat > "$1/.$2.new" && chmod 600 "$1/.$2.new" && mv "$1/.$2.new" "$1/$2" && sha256sum "$1/$2"'
   for f in hosts.local.env lanes.conf hosts.conf; do
     [ -f "$HOSTENV_DIR/$f" ] || { [ "$f" = hosts.local.env ] && { echo "REFUSED: $HOSTENV_DIR/hosts.local.env is missing"; exit 2; }; continue; }
     sum=$({ shasum -a 256 "$HOSTENV_DIR/$f" 2>/dev/null || sha256sum "$HOSTENV_DIR/$f"; } | cut -c1-64)
     for d in $places; do
+      # an install never overwrites a host's own local file (2026-12-26: settings added on two hosts were lost that way); --local copies on purpose, but refuses
+      # while the host's file has a setting (first word up to = or a tab) that the master copy lacks
+      cur=$(mktemp); ssh "$SSH" "bash -c $(printf %q 'cat "$1/$2" 2>/dev/null || true') _ $(printf %q "$d") $(printf %q "$f")" < /dev/null > "$cur"
+      if [ -s "$cur" ] && ! cmp -s "$cur" "$HOSTENV_DIR/$f"; then
+        lack=$(comm -23 <(local_keys "$cur") <(local_keys "$HOSTENV_DIR/$f") | tr '\n' ' ')
+        if [ "$MODE" != local ]; then echo "local file $f KEPT on the host ($d): it differs from the master${lack:+; the master lacks: $lack}"; rm -f "$cur"; continue; fi
+        [ -z "$lack" ] || { rm -f "$cur"; echo "REFUSED: $d/$f on the host has settings the master copy lacks: $lack(add them to $HOSTENV_DIR/$f first)"; exit 9; }
+      fi; rm -f "$cur"
       rsum=$(ssh "$SSH" "bash -c $(printf %q "$scr") _ $(printf %q "$d") $(printf %q "$f")" < "$HOSTENV_DIR/$f" | cut -c1-64)
       [ "$rsum" = "$sum" ] && echo "local file $f -> $d/$f sha256 $sum" || { echo "REFUSED: local file $f differs on the host after the copy ($d)"; exit 9; }
     done

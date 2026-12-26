@@ -1765,11 +1765,21 @@ def release_reads_remote_matches_and_version_gate():
             p = subprocess.run([sys.executable, os.path.join(ROOT, "tools/batch59/release_map.py"), "FR-X"], env=dict(os.environ, MAPPORT_DATA=T), capture_output=True, text=True)
             assert "FR-X pak=" in p.stdout, p.stdout + p.stderr
             return p.stdout
-        row = lambda h, v: "\t".join(["FR-X", h] + ["0"] * 11 + [v, ""]) + "\n"
+        row = lambda h, v, t="2026-01-01T00:00:00Z": "\t".join(["FR-X", h] + ["0"] * 11 + [v, "", t]) + "\n"
         assert "no judged bot match" in run(), "no row at all"
         open(W + "/batch59/auto/pull/remote_headless.tsv", "w").write(row("0" * 64, "PASS")); assert "no judged bot match" in run(), "a match of another pak does not count"
         open(W + "/batch59/auto/pull/remote_headless.tsv", "w").write(row(sha, "PASS")); o = run(); assert "no judged bot match" not in o and "bots PASS" in o, o
         assert "version gate" not in o, o
+        # rows of the same pak that disagree release nothing, in either order and from either file; NOTJUDGED is no verdict
+        open(W + "/batch59/headless.tsv", "w").write(row(sha, "FALLS", "2026-01-02T00:00:00Z")); assert "bot matches of this pak disagree: FALLS, PASS" in run()
+        open(W + "/batch59/headless.tsv", "w").write(row(sha, "FALLS", "2025-01-02T00:00:00Z")); assert "bot matches of this pak disagree" in run()
+        open(W + "/batch59/headless.tsv", "w").write(row(sha, "NOTJUDGED", "2026-01-02T00:00:00Z") + row("0" * 64, "FALLS")); o = run(); assert "disagree" not in o and "bots PASS" in o, o
+        # a missing count is accepted only for exactly this pak and exactly this count, with a reason (FR-Hydrodam: the old level package)
+        os.makedirs(T + "/batch59check-n3"); chk = lambda m: open(T + "/batch59check-n3/results.tsv", "w").write("\t".join(["FR-X", "PASS", "1", str(m), "0", "0", "0", "pending", "2999-01-01T00:00:00Z", "exe"]) + "\n")
+        mo = lambda *f: open(W + "/batch59/missing_ok.tsv", "w").write("\t".join(f) + "\n")
+        chk(1); assert "missing=1" in run().split("NOT READY", 1)[1]
+        mo("FR-X", sha, "1", "old level package"); assert "NOT READY: client check" not in run() and "missing=1 accepted for this pak" in run()
+        for f in (("FR-X", "0" * 64, "1", "why"), ("FR-X", sha, "2", "why"), ("FR-X", sha, "1", " "), ("FR-Y", sha, "1", "why")): mo(*f); assert "NOT READY: client check" in run(), f
         g = W + "/batch59/version_gate.tsv"
         open(g, "w").write("2000-01-01T00:00:00Z\tproofs open\n"); assert "version gate: proofs open" in run()
         open(g, "w").write("2000-01-01T00:00:00Z\tproofs open\tFR-Y,FR-X\n"); assert "version gate" not in run(), "a freed map"

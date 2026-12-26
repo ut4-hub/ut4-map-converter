@@ -31,6 +31,7 @@ rows = [r for r in rows if len(r) > 8]; rows.sort(key=lambda r: r[8]); pt = time
 r = rows[-1] if rows else None
 if r: note.append("client check of %s on %s, pictures %s" % (r[8], r[11] if len(r) > 11 else "?", "batch59check%s/%s/view/" % ("-n3" if l_n3(r) else "", M)))
 if not r or r[8] < pt: bad.append("no client check since the pak (%s)" % pt)
+elif r[1] in ("PASS", "WARN") and r[3] not in ("0", "-") and any(x[:3] == [M, sha, r[3]] for x in (l.split("\t") for l in rd(B + "/missing_ok.tsv").splitlines()) if len(x) > 3 and x[3].strip()): note.append("missing=%s accepted for this pak (missing_ok.tsv)" % r[3])
 elif r[1] not in ("PASS", "WARN") or r[3] not in ("0", "-"): bad.append("client check: %s missing=%s" % (r[1], r[3]))
 bw = re.sub(r"HOLD: [^;]*(;|$)", "", rd("%s/claims/%s/buildwarn" % (B, M)).replace("\n", "; ")).strip("; ")
 # the checker adds findings of its own (unhandled actor classes, default materials, darkness): they stand in the record's reason
@@ -59,9 +60,14 @@ if os.path.exists(D + "/verify59-n3/volrisk/specs/%s.json" % M):
         note.append("walks " + w[-1].split("\n")[0].split()[3])
         if "WALK-CHECK OK" not in w[-1] and not a.walk_ok: bad.append("walks: " + "; ".join(l for l in w[-1].split("\n") if l.startswith(("DIED", "FELL", "NOTJ", "WALK-CHECK"))))
 # the bot match of THIS pak
-bm = [(l.split("\t")[13], l.split("\t")[14]) for f in ("/headless.tsv", "/auto/pull/remote_headless.tsv") for l in rd(B + f).splitlines() if l.startswith("%s\t%s\t" % (M, sha)) and l.count("\t") > 13]
-bm += [(("FAIL" if "FAIL" in l else "NOTJUDGED" if "NOTJUDGED" in l else "PASS"), l.split("\t")[-1]) for l in rd("%s/botmatch/%s" % (B, M)).splitlines() if "\t%s\t" % sha in l]
-bm = [x for x in bm if x[0] not in ("NOTJUDGED", "CRASH")]          # a server crash or a cut-short match says nothing about the bots
+rows_b = sorted((l.split("\t") for f in ("/headless.tsv", "/auto/pull/remote_headless.tsv") for l in rd(B + f).splitlines() if l.startswith("%s\t%s\t" % (M, sha)) and l.count("\t") > 14), key=lambda x: x[15])
+bm = [(x[13], x[14]) for x in rows_b if x[13] not in ("NOTJUDGED", "CRASH")]          # a server crash or a cut-short match says nothing about the bots
+split_b = sorted({x for x, y in bm})
+bm = bm[-1:]          # the newest judged row of exactly this pak counts, whichever host played it; rows that disagree release nothing
+if not bm:
+    bm = [(("FAIL" if "FAIL" in l else "NOTJUDGED" if "NOTJUDGED" in l else "PASS"), l.split("\t")[-1]) for l in rd("%s/botmatch/%s" % (B, M)).splitlines() if "\t%s\t" % sha in l]
+    bm = [x for x in bm if x[0] not in ("NOTJUDGED", "CRASH")]
+if len(split_b) > 1: bad.append("bot matches of this pak disagree: " + ", ".join(split_b))
 if not bm: bad.append("no judged bot match of this pak")
 elif any("no route" in y or "route=no" in y or "nobody moves" in y for x, y in bm): bad.append("bots have no usable navigation: " + bm[-1][1][:160])
 elif not any(x == "PASS" for x, y in bm) and not a.bots: bad.append("bot match %s: %s" % (bm[-1][0], bm[-1][1][:160]))
