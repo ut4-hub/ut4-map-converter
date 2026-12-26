@@ -1298,7 +1298,17 @@ def light_sum_bake_start():
     v = L.verdict(src, {"PointLightComponent": (13, 5200.0)})
     assert v.startswith("LIGHT-SUM WARN") and "differ: PointLight" in v, v
     assert L.verdict(src, {"PointLightComponent": (12, 120000.0)}).startswith("LIGHT-SUM WARN"), "a missing light"
-    assert L.source_sums([pl(None)])["PointLightComponent"] == (1, 5000.0), "no Intensity in the dump = the 4.15 default"
+    assert "PointLightComponent" not in L.source_sums([pl(None)]), "no Intensity in the dump: no source value, not counted (was counted as 5000: FR-Sprint 56 Blueprint lamps = 280000, FR-Mall 101 x 5000, a WARN on every map with Blueprint lamps)"
+    # FR-Sprint shape: placed lamps with values, Blueprint lamps without; the level holds the placed ones at their values, the Blueprint lamps at their own, a fill light
+    ex = [dict(pl(v), Outer="PointLight_%d" % i, Name="LightComponent0") for i, v in enumerate((100000.0, 278015.0))] + [dict(pl(None), Outer="BP_Torch_%d" % i, Name="PointLight") for i in range(56)]
+    keys = set()
+    src = L.source_sums(ex, keys)
+    assert src["PointLightComponent"] == (2, 378015.0), src
+    rows = [("PointLight%d" % i, "PointLight_%d" % i, "LightComponent0", "PointLightComponent", v) for i, v in enumerate((100000.0, 278015.0))]
+    rows += [("BP_Torch_%d" % i, "BP_Torch_C_%d" % i, "PointLight", "PointLightComponent", 790.0) for i in range(56)] + [("Fill", "Fill", "LightComponent0", "PointLightComponent", 5000.0)]
+    assert L.verdict(src, L.level_sums(rows, keys)).startswith("LIGHT-SUM OK"), L.verdict(src, L.level_sums(rows, keys))
+    rows[0] = rows[0][:4] + (400.0,)
+    assert L.verdict(src, L.level_sums(rows, keys)).startswith("LIGHT-SUM WARN"), "a placed lamp still capped at 400"
     assert "light_sum.verdict(" in read("rebake_prep.py") and "LIGHT-SUM" in read("rebake.sh")
 
 

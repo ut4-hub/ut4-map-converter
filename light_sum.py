@@ -6,8 +6,15 @@ DEFAULT = {"PointLightComponent": 5000.0, "SpotLightComponent": 5000.0, "RectLig
 CLASSES = ("PointLightComponent", "SpotLightComponent")      # compared; a directional light is only reported (the convert adds a fill light)
 TOL = 0.01
 
-def source_sums(exports):
-    """{class: (count, sum of Intensity)} of the dump's light components; an Intensity the dump does not carry is the class default (4.15)."""
+def norm(s):
+    """actor / component names compared without underscores and case (the level writes PointLight4 for the dump's PointLight_4)"""
+    return str(s or "").replace("_", "").lower()
+
+def source_sums(exports, keys=None):
+    """{class: (count, sum of Intensity)} of the dump's light components THAT CARRY an Intensity.  A light without one (a Blueprint's own lamp, a plain
+    lamp left at the class default) has no source value to compare: counting it as 5000 made the sum differ on every map with Blueprint lamps (FR-Sprint:
+    56 lamps, 280000; FR-Mall: 101 x 5000), a WARN that proved nothing.  `keys`, when given (a set), receives (actor, component) of the counted ones;
+    level_sums() counts the same lamps on the level side."""
     out = {}
     for e in exports:
         t = e.get("Type")
@@ -18,9 +25,20 @@ def source_sums(exports):
             continue
         v = P.get("Intensity")
         try: v = float(v)
-        except (TypeError, ValueError): v = DEFAULT[t]
+        except (TypeError, ValueError): continue
+        if keys is not None: keys.add((norm(e.get("Outer")), norm(e.get("Name"))))
         n, s = out.get(t, (0, 0.0))
         out[t] = (n + 1, s + v)
+    return out
+
+def level_sums(rows, keys):
+    """{class: (count, sum)} of the level's lights that the source gave a value: rows = (actor label, actor name, component name, class, intensity);
+    a convert-added light (fill light, sky) is not in `keys` and is not compared."""
+    out = {}
+    for lab, nm, comp, cls, v in rows:
+        if (norm(lab), norm(comp)) not in keys and (norm(nm), norm(comp)) not in keys:
+            continue
+        n, s = out.get(cls, (0, 0.0)); out[cls] = (n + 1, s + float(v))
     return out
 
 def verdict(src, lvl, tol=TOL):
