@@ -177,19 +177,70 @@ def host_lists(S):
     return {r[0]: r[1] for r in A.read_tsv(os.path.join(S, "hostlist.tsv"), 2, False)}
 
 
-def order_key(r, host, hl):
+RELEASE_FRESH_S = int(os.environ.get("AUTO_RELEASE_FRESH_S", "1800"))
+
+
+def release_info(S, m):
+    """None when the map's ready record is not released (status ready, no PULL hold); else (sha256 of the released linux pak, public_ok, first).
+    public_ok: the release's own file list (S/release/linux.tsv, written by the unlocked unpublished.fetch step, never fetched here) names exactly that checksum for the map
+    and the list is not older than RELEASE_FRESH_S (a missing or older list = not public, for these maps only).  first: no pak of the map is in that list."""
+    import unpublished
+    if unpublished.pulled(unpublished.rd(os.path.join(S, "..", "claims", m, "hold"))): return None
+    p = os.path.join(os.environ.get("AUTO_READY_DIR", os.path.normpath(os.path.join(S, "..", "..", "ready"))), m + ".json")
+    try:
+        j = json.load(open(p))
+        if j.get("status") != "ready": return None
+        sha = (((j.get("paks") or {}).get("linux") or {}).get("sha256")) or ""
+    except (OSError, ValueError):
+        return None
+    lf = os.path.join(S, "release", "linux.tsv")
+    try:
+        fresh = time.time() - os.path.getmtime(lf) <= RELEASE_FRESH_S
+    except OSError:
+        fresh = False
+    pub = (unpublished.public(S) or {}) if fresh else {}
+    return sha, bool(fresh and sha and pub.get(m) == sha), (m not in pub)
+
+
+def lock_note(S, m):
+    """'' or the reason this map gets no new build now: (1) its released pak is not public yet; (2) a FIRST release (the map is not in the release's windows list: no pak of it was
+    public before) whose win64 hand-off level (handoff/<Map>/win64/DONE) is not there: a new build would replace the level the Windows cook needs"""
+    import unpublished
+    ri = release_info(S, m)
+    if not ri:
+        return ""
+    sha, public_ok, _ = ri
+    ho = os.environ.get("AUTO_HANDOFF", "/mnt/ut4-ddc/handoff")
+    wf = os.path.join(S, "release", "win.tsv")
+    try:
+        wfresh = time.time() - os.path.getmtime(wf) <= RELEASE_FRESH_S
+    except OSError:
+        wfresh = False
+    win = (unpublished.public(S, "win") or {}) if wfresh else {}
+    if m not in win and not os.path.exists(os.path.join(ho, m, "win64", "DONE")):
+        return "waits: first release %s, no win64 hand-off DONE for the released level" % sha[:12]
+    if not public_ok:
+        return "waits: released pak %s not public yet" % sha[:12]
+    return ""
+
+
+def released_maps(S, rows):
+    return {r["map"] for r in rows if release_info(S, r["map"])}
+
+
+def order_key(r, host, hl, rel=()):
     """which job a host takes next.
-    EVERY Blitz job (FR-*, or priority under 20; first, full, repair) comes before any host list (2026-12-26: a lent host's CTF list ranked above TheObservatory at priority 0.5): among Blitz
-    the host's own list and the repairs only it can do first, then Blitz on no list, then other lists' Blitz.  The lists only order the CTF/DM work after that:
-    this host's own list, then CTF/DM on no list, then the other lists' CTF/DM"""
+    A map whose record is released goes behind every map without a public pak, whatever its priority (2026-12-26: Thatcher_003, released, was claimed ahead of nine missing maps).
+    Host lists are ignored for Blitz altogether (outdated reservations ranked missing maps lower): every Blitz job (FR-*, or priority under 20; first, full, repair) comes before CTF/DM,
+    the lists only order the CTF/DM work after that: this host's own list, then CTF/DM on no list, then the other lists' CTF/DM"""
     h, own = hl.get(r["map"], ""), host in hl.values()
     blitz = r["map"].startswith("FR-") or num(r["prio"]) < 20
     mine = own and (h == host or r["type"] == "repair")
     if blitz:
-        rank = 0 if mine else (1 if h == "" else 2)
+        rank = 0
     else:
         rank = 3 if mine else (4 if h == "" else 5)
-    return (rank, num(r["prio"]), r["added"], r["map"])
+    return (1 if r["map"] in rel else 0, rank, num(r["prio"]), r["added"], r["map"])
 
 
 def candidates(rows, host, lane=None, types=None, push=False):
@@ -260,6 +311,24 @@ def c_claim(S, args, out):
     if pause_until > time.time():
         return 1                                       # LANE-SICK: the lane claims nothing until its pause is over
     cand = candidates(rows, host, lane, types, push)
+    rw = os.path.join(S, "rwr")                                                       # a running build whose record was released meanwhile: one event at once
+    for rr in rows:
+        if rr["state"] == "running":
+            ri = release_info(S, rr["map"])
+            if ri and not os.path.exists(os.path.join(rw, "%s-%s" % (rr["map"], ri[0][:12]))):
+                os.makedirs(rw, exist_ok=True); A.write_text(os.path.join(rw, "%s-%s" % (rr["map"], ri[0][:12])), A.utc())
+                event(S, "RELEASED-WHILE-BUILDING %s: released pak %s, a %s build runs on %s (lane %s) since %s" % (rr["map"], ri[0][:12], rr["type"], rr["host"], rr["lane"], rr["since"]))
+    kept, changed = [], False
+    for rr in cand:                                                                   # lock on claim: a released map whose pak is not public yet (or a first release without its win64 hand-off) gets no new build
+        why = lock_note(S, rr["map"])
+        if why:
+            if rr["note"] != why and (not rr["note"] or rr["note"].startswith("waits:")):
+                rr["note"] = why; changed = True
+            continue
+        kept.append(rr)
+    if changed:
+        save(S, rows)
+    cand = kept
     if matfree:                           # a lent host with a read-only content tree: only maps that need no new material (S/matfix.tsv, matfix_table.py); unknown = not for it,
         kn = matfix_table.known(S)                     # except when nothing else is left: then the map is computed first
         okc = [r for r in cand if kn.get(r["map"]) == 0]
@@ -280,7 +349,8 @@ def c_claim(S, args, out):
     if not fits:
         return 4
     hl = host_lists(S)
-    r = sorted(fits, key=lambda r: order_key(r, host, hl))[0]
+    rel = released_maps(S, fits)
+    r = sorted(fits, key=lambda r: order_key(r, host, hl, rel))[0]
     st, bk = job_caps(r, lstep, lbake)
     r.update(state="running", lane=lane, host=host, since=A.utc(), tries=str(int(num(r["tries"], 0)) + 1), step_gb="%g" % st, bake_gb="%g" % bk)
     save(S, rows)
@@ -472,6 +542,15 @@ def c_done(S, args, out):
         A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc), secs, "-", "away"])
         event(S, "AWAY %s back in the queue (%s; no retry counted)" % (m, "too hot to start" if "AWAY: CPU" in tail[-3000:] else "build host vanished"))
         out("requeued: too hot to start, no retry consumed" if "AWAY: CPU" in tail[-3000:] else "requeued: build host away, no retry consumed")
+        return 0
+    sbh = os.path.join(S, "stop-by-hand", m)                                         # a build someone stopped by hand: not a kill for memory, no try, the row is blocked with the text of the file
+    if rc != 0 and os.path.isfile(sbh):
+        txt = " ".join(open(sbh, errors="replace").read().split())[:190] or "stopped by hand"
+        row.update(state="blocked", lane="", host="", since="", step_gb="", bake_gb="", tries=str(max(0, int(num(row.get("tries"), 1)) - 1)), note=txt)
+        save(S, rows)
+        A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc), secs, "-", "stopped by hand"])
+        event(S, "STOPPED-BY-HAND %s rc=%d: %s (no try used, row blocked)" % (m, rc, txt))
+        out("blocked: stopped by hand, no try consumed")
         return 0
     # a kill for memory (the global OOM killer took the container: rc 137, "Killed", "oom-kill", KILLED-LOWMEM) says something about the HOST's memory at that moment, not about the map:
     # back in the queue without a try (FR-FudgeFactory 2026-12-26 10:44:43Z went to trouble as build-fail).  Three in a row on one row end the free passes (note "oom=3").

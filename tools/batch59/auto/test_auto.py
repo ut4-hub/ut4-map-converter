@@ -46,9 +46,9 @@ def host_lists_are_a_reservation_not_a_wall():       # also: no list ranks above
     for i in range(7):
         rc, o = Q(S, "claim", "l%d" % i, "ha", "20"); assert rc == 0, o; got.append(o.split("\t")[0])
     # every Blitz job before any list (own list's Blitz, free Blitz, the other list's Blitz); then the host's own CTF/DM list, free CTF, the other's CTF
-    assert got == ["FR-Mine", "FR-Free", "FR-Theirs", "CTF-B", "DM-C", "CTF-Free", "CTF-A"], got
+    assert got == ["FR-Theirs", "FR-Mine", "FR-Free", "CTF-B", "DM-C", "CTF-Free", "CTF-A"], got        # Blitz: host lists ignored altogether, by priority
     hl = bq.host_lists(S); rs = sorted(rows(S), key=lambda r: bq.order_key(r, "hc", hl))                                      # a host without a list
-    assert [r["map"] for r in rs][:4] == ["FR-Free", "FR-Theirs", "FR-Mine", "CTF-Free"], rs
+    assert [r["map"] for r in rs][:4] == ["FR-Theirs", "FR-Mine", "FR-Free", "CTF-Free"], rs
     Q(S, "heartbeat", "l3", "ha", "1", "CTF-B", "-", "0", "1")
     p = mkpak(os.path.dirname(S) + "/x" + os.path.basename(S), "CTF-B", "zz")
     rc, o = Q(S, "done", "CTF-B", "0", "--lane", "l3", "--pak", p, "--commit", "c", "--log", "-", "--secs", "3000"); assert rc == 0, o
@@ -1299,6 +1299,61 @@ def p3_rc77_no_point_list_blocks_the_row_without_retry():
     bq.p3_save(S, rr)
     assert Q(S, "p3-requeue", "--state", "blocked", "--note-contains", "no point list", "--maps", "FR-P")[1].startswith("1 rows")
     assert st("drop")["state"] == "queued"
+
+
+def _rec(S, m, status, sha):
+    rd = os.path.normpath(os.path.join(S, "..", "..", "ready")); os.makedirs(rd, exist_ok=True)
+    json.dump({"map": m, "status": status, "paks": {"linux": {"sha256": sha, "path": "/x/%s.pak" % m}}}, open(os.path.join(rd, m + ".json"), "w"))
+
+
+@case
+def released_not_public_pak_gets_no_build_and_sorts_behind():
+    S = S_(); ho = tempfile.mkdtemp(); os.environ["AUTO_HANDOFF"] = ho
+    for m in ("FR-Rel", "FR-Miss", "FR-First", "FR-Won"):
+        Q(S, "add", "1", "full", m, "host-a", "10", "t")
+    _rec(S, "FR-Rel", "ready", "a" * 64); _rec(S, "FR-First", "ready", "b" * 64); _rec(S, "FR-Won", "ready", "e" * 64)
+    os.makedirs(os.path.join(S, "release"), exist_ok=True)
+    A.write_text(os.path.join(S, "release", "linux.tsv"), "FR-Rel-LinuxNoEditor.pak\t%s\tt\nFR-Old-LinuxNoEditor.pak\t%s\tt\nFR-Won-LinuxNoEditor.pak\t%s\tt\n" % ("c" * 64, "d" * 64, "e" * 64))   # FR-Rel public with ANOTHER checksum, FR-Won public with its own
+    A.write_text(os.path.join(S, "release", "win.tsv"), "FR-Rel-WindowsNoEditor.pak\t%s\tt\nFR-Won-WindowsNoEditor.pak\t%s\tt\n" % ("c" * 64, "e" * 64))
+    rc, o = Q(S, "claim", "l1", "ha", "20"); assert rc == 0 and o.split("\t")[0] in ("FR-Miss", "FR-Won"), o                    # not the locked ones
+    rc, o2 = Q(S, "claim", "l2", "ha", "20"); assert rc == 0 and {o.split("\t")[0], o2.split("\t")[0]} == {"FR-Miss", "FR-Won"}, (o, o2)
+    rows_ = {r["map"]: r for r in bq.load(S)}
+    assert rows_["FR-Rel"]["note"].startswith("waits: released pak aaaaaaaaaaaa not public yet"), rows_["FR-Rel"]["note"]      # lock 1: no build, a note
+    assert rows_["FR-First"]["note"].startswith("waits: first release bbbbbbbbbbbb, no win64 hand-off DONE"), rows_["FR-First"]["note"]   # lock 2
+    assert Q(S, "claim", "l3", "ha", "20")[0] == 1                                                                              # nothing else to take
+    os.makedirs(os.path.join(ho, "FR-First", "win64")); open(os.path.join(ho, "FR-First", "win64", "DONE"), "w").write("x")
+    assert Q(S, "claim", "l3", "ha", "20")[0] == 1                                                                              # lock 2 open, lock 1 still holds (not public)
+    assert [r for r in bq.load(S) if r["map"] == "FR-First"][0]["note"].startswith("waits: released pak bbbbbbbbbbbb not public yet")
+    os.utime(os.path.join(S, "release", "linux.tsv"), (time.time() - 4000, time.time() - 4000))                              # a list older than 30 minutes = not public
+    rc, _ = Q(S, "claim", "l3", "ha", "20"); assert rc == 1
+    os.environ.pop("AUTO_HANDOFF", None)
+
+
+@case
+def released_while_building_event_and_order():
+    S = S_()
+    for m in ("FR-A", "FR-B"):
+        Q(S, "add", "1", "full", m, "host-a", "10", "t")
+    assert Q(S, "claim", "l1", "ha", "20")[1].split("\t")[0] == "FR-A"
+    _rec(S, "FR-A", "ready", "a" * 64)                                                                                          # released while it builds
+    Q(S, "claim", "l2", "ha", "20"); Q(S, "claim", "l3", "ha", "20")
+    ev = open(os.path.join(S, "events.log")).read()
+    assert ev.count("RELEASED-WHILE-BUILDING FR-A") == 1, ev                                                                    # once, not at every claim
+    r = [dict(x) for x in bq.load(S)]
+    assert bq.order_key({"map": "FR-X", "prio": "1", "type": "full", "added": "a"}, "ha", {}, {"FR-X"}) > bq.order_key({"map": "FR-Y", "prio": "50", "type": "full", "added": "a"}, "ha", {}, set())   # a released map behind a missing one whatever the priority
+
+
+@case
+def stop_by_hand_blocks_the_row_without_a_try():
+    S = S_()
+    Q(S, "add", "1", "full", "FR-S", "host-a", "10", "t")
+    assert Q(S, "claim", "l1", "ha", "20")[1].split("\t")[0] == "FR-S"
+    os.makedirs(os.path.join(S, "stop-by-hand")); open(os.path.join(S, "stop-by-hand", "FR-S"), "w").write("stopped by hand: the author sent a new level\n")
+    p = mkpak(os.path.dirname(S) + "/x" + os.path.basename(S), "FR-S", "zz")
+    rc, o = Q(S, "done", "FR-S", "137", "--lane", "l1", "--log", "-", "--secs", "3000"); assert rc == 0 and "stopped by hand" in o, o
+    r = [x for x in bq.load(S) if x["map"] == "FR-S"][0]
+    assert r["state"] == "blocked" and r["note"].startswith("stopped by hand: the author sent a new level") and r["tries"] == "0", r
+    assert "STOPPED-BY-HAND FR-S" in open(os.path.join(S, "events.log")).read() and "OOM FR-S" not in open(os.path.join(S, "events.log")).read()
 
 
 @case
