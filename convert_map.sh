@@ -547,6 +547,8 @@ if ml_on G4; then
     MAPPORT_BPCLASS_DIRS="$W/${MAP}-bpdump:$MAPPORT_DATA/mapsrc-out/$MAP/bundle/other" MAPPORT_STATUS=$W/${MAP}_bpactors.txt \
       MAPPORT_BPACTORS_JSON=$W/${MAP}-bpactors.json MAPPORT_BPACTORS_T3D=$W/${MAP}-bpactors.t3d ml_add bpactors $SC/restore_bp_actors.py $W/${MAP}_bpactors.log
   fi
+  # the author's bodies of spline mesh components (spline_bodies.py): after the Blueprint step, before the navigation
+  [ -f "$SC/spline_bodies.py" ] && MAPPORT_STATUS=$W/${MAP}_splinebodies.txt ml_add splinebodies $SC/spline_bodies.py $W/${MAP}_splinebodies.log
   MAPPORT_STATUS=$W/${MAP}_navbounds.txt ml_add navbounds $SC/build_navmesh.py $W/${MAP}_navbounds.log
   echo "=== [11.92-13] group G4: one editor start"; ml_run G4 $W/${MAP}_G4.plan $W/${MAP}_G4.log
 fi
@@ -675,6 +677,10 @@ else
 fi
 
 echo "=== [13/16] navmesh (bounds + ticking-editor build)"
+if [ -f "$SC/spline_bodies.py" ]; then
+  ml_ran G4 splinebodies || MAPPORT_STATUS=$W/${MAP}_splinebodies.txt bash $SC/run_editor.sh $SC/spline_bodies.py $W/${MAP}_splinebodies.log
+  grep -a "^SPLINE-BODIES\|^SPLINE-BODY-CHECK FAIL" $W/${MAP}_splinebodies.txt 2>/dev/null | cut -c1-300     # a FAIL is a SPLINEBODY-CHECK finding (qa_findings.py): the checker holds the pak
+fi
 ml_ran G4 navbounds || MAPPORT_STATUS=$W/${MAP}_navbounds.txt bash $SC/run_editor.sh $SC/build_navmesh.py $W/${MAP}_navbounds.log
 grep -q "^done" $W/${MAP}_navbounds.txt || step_dead "navigation bounds leg produced no done marker"
 MAPPORT_NAV_MEM="${MAPPORT_NAV_MEM:-$(navmem_from_landscape "$W/${MAP}_land.txt")}" bash $SC/run_editor_mainloop.sh $SC/nav_editor_build.py $W/${MAP}_naved.log $W/${MAP}_naved.txt

@@ -100,6 +100,13 @@ ok(not any("KILLZ" in x for x in qf.findings(T, "FR-Coastal")), "no KILLZ-CHECK 
 open(os.path.join(T, "FR-Coastal_bvh.txt"), "w").write("blocking volumes=6 hulls=6 faces=0\nBVHULL-CHECK FAIL 2 blocking hull(s) gave no faces: their collision is missing\ndone\n")
 ok(any(x.startswith("BVHULL-CHECK FAIL 2 blocking hull") for x in qf.findings(T, "FR-Coastal")), "BVHULL-CHECK FAIL of <Map>_bvh.txt is a finding")
 ok("BVHULL-CHECK FAIL 2" in bw("FR-Coastal"), "BVHULL-CHECK FAIL reaches the buildwarn line")
+open(os.path.join(T, "FR-Coastal_splinebodies.txt"), "w").write("SPLINE-BODIES 1 actors 6 hulls, check failures=2\ndone\n")
+ok(any(x.startswith("SPLINEBODY-CHECK FAIL 2") for x in qf.findings(T, "FR-Coastal")), "spline body guard failures are a finding")
+open(os.path.join(T, "FR-Coastal_splinebodies.txt"), "w").write("SPLINE-BODIES 1 actors 6 hulls, check failures=0\ndone\n")
+ok(not any(x.startswith("SPLINEBODY") for x in qf.findings(T, "FR-Coastal")), "spline body guard OK: no finding")
+open(os.path.join(T, "FR-Coastal_splinebodies.txt"), "w").write("author spline components with convex bodies: 0 actors, 0 components\nSPLINE-BODIES NOT-JUDGED: no author body\nSPLINE-BODIES 0 actors 0 hulls, check failures=0\ndone\n")
+ok(not any(x.startswith("SPLINEBODY") for x in qf.findings(T, "FR-Coastal")), "no author spline data: NOT-JUDGED, no finding, build goes on")
+os.remove(os.path.join(T, "FR-Coastal_splinebodies.txt"))
 os.remove(os.path.join(T, "FR-Coastal_bvh.txt")); os.remove(os.path.join(T, "FR-Coastal_killz.txt"))
 
 # buildwarn truncation: never across findings; the checker's accept filters run on whole findings, the display cut comes after

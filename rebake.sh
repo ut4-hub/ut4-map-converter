@@ -167,6 +167,7 @@ if ml_on R1 && { has lights || has prep || has volumes; } && { ! has lights || g
         MAPPORT_BPACTORS_JSON=$W/${MAP}-bpactors.json MAPPORT_BPACTORS_T3D=$W/${MAP}-bpactors.t3d \
         ml_add bpactors $SC/restore_bp_actors.py $W/${MAP}_bpactors.log "@runif=$W/${MAP}_faithful_lights.txt::^unresolved classes"
     fi
+    [ -f "$SC/spline_bodies.py" ] && [ "${MAPPORT_BPACTORS:-1}" = 1 ] && [ ! -f "$W/${MAP}_bpstatic.txt" ] && MAPPORT_STATUS=$W/${MAP}_splinebodies.txt ml_add splinebodies $SC/spline_bodies.py $W/${MAP}_splinebodies.log "@runif=$W/${MAP}_faithful_lights.txt::^unresolved classes"
     if [ -f "$SC/relocate_maplocal.py" ] && grep -qiE '(UnrealTournament/Content|/Game)/maps/' "$MAPPORT_JSON" 2>/dev/null; then
       MAPPORT_STATUS=$W/${MAP}_reloc2.txt MAPPORT_MATFIX_DIR=/Game/RecoveredMaps/MatFix ml_add reloc2 $SC/relocate_maplocal.py $W/${MAP}_reloc2.log
     fi
@@ -258,6 +259,10 @@ if has lights; then
       ed "$SC/restore_bp_actors.py" "$W/${MAP}_bpactors.log"
     leg_done bpactors "Blueprint actors"
     say "  $(grep -a '^BP-ACTORS' $W/${MAP}_bpactors.txt 2>/dev/null | tail -1 | cut -c1-200)"
+    if [ -f "$SC/spline_bodies.py" ]; then
+      ml_ran R1 splinebodies || MAPPORT_STATUS=$W/${MAP}_splinebodies.txt ed "$SC/spline_bodies.py" "$W/${MAP}_splinebodies.log"
+      say "  $(grep -a '^SPLINE-BODIES' $W/${MAP}_splinebodies.txt 2>/dev/null | tail -1 | cut -c1-200)"
+    fi
   fi
   # The faithful restore re-applies the DUMPED properties, and with them the original /Game/Maps/<folder> paths the
   # early relocation leg had repointed (FR-8-Ball-v02: 30 packages relocated, 15 still missing in the client because
@@ -344,6 +349,11 @@ if has bpactors; then
     MAPPORT_BPACTORS_LIT=1 MAPPORT_BPCLASS_DIRS="$W/${MAP}-bpdump:$MAPPORT_DATA/mapsrc-out/$MAP/bundle/other" MAPPORT_STATUS=$W/${MAP}_bpactors.txt \
       MAPPORT_BPACTORS_JSON=$W/${MAP}-bpactors.json MAPPORT_BPACTORS_T3D=$W/${MAP}-bpactors.t3d \
       ed "$SC/restore_bp_actors.py" "$W/${MAP}_bpactors.log"
+  fi
+  if [ -f "$SC/spline_bodies.py" ]; then       # the author's bodies of spline mesh components, after the Blueprint step and before the navigation
+    rm -f "$W/${MAP}_splinebodies.txt"
+    MAPPORT_STATUS=$W/${MAP}_splinebodies.txt ed "$SC/spline_bodies.py" "$W/${MAP}_splinebodies.log"
+    grep -a '^SPLINE-BODIES\|^SPLINE-BODY-CHECK FAIL' "$W/${MAP}_splinebodies.txt" 2>/dev/null | cut -c1-300 | sed 's/^/  /' | tee -a "$ST"
   fi
   grep -aq '^done' "$W/${MAP}_bpactors.txt" 2>/dev/null || say "  BP-ACTOR-CHECK FAIL the leg did not finish (see ${MAP}_bpactors.log)"
   grep -a '^BP-ACTORS\|^BP-ACTOR-CHECK\|^SKY-ACTOR-CHECK\|^LIT ' "$W/${MAP}_bpactors.txt" 2>/dev/null | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"

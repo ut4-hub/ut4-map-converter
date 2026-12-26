@@ -48,12 +48,26 @@ def classify(mesh_is_stock, overridden, ours, author):
     return True, "stock mesh, unchanged, placement equals the author's"
 
 
+_INDEX = {}
+
+
+def _index(dump):
+    """{actor name: [its StaticMeshComponent entries]}, built once per dump object."""
+    k = id(dump)
+    if k not in _INDEX:
+        d = {}
+        for a in dump:
+            if str(a.get("Type", "")).endswith("StaticMeshComponent"):
+                d.setdefault(a.get("Outer"), []).append(a)
+        _INDEX.clear(); _INDEX[k] = d
+    return _INDEX[k]
+
+
 def author_transform(dump, actor_name):
     """The author's (loc, rot, scale) of a StaticMeshActor from the actor dump (component entries whose Outer is the
     actor), or None when the dump has no such component.  Defaults of the engine for missing keys."""
-    for a in dump:
-        if a.get("Outer") != actor_name or not str(a.get("Type", "")).endswith("StaticMeshComponent"):
-            continue
+    idx = _index(dump)
+    for a in idx.get(actor_name, ()):
         p = a.get("Properties") or {}
         loc = p.get("RelativeLocation") or {}
         rot = p.get("RelativeRotation") or {}
@@ -98,7 +112,37 @@ def stock_unchanged(mesh_pkg, sums, sha_of_file):
     rel = mesh_pkg[len("/Game/"):] + ".uasset" if mesh_pkg.startswith("/Game/") else None
     if rel is None or rel not in sums:
         return False, "no pristine snapshot entry"
-    cur = sha_of_file(rel)
-    if cur is None:
-        return False, "mesh file not readable"
-    return (cur == sums[rel]), ("" if cur == sums[rel] else "mesh file differs from the pristine snapshot")
+    for r in (rel, rel[:-len(".uasset")] + ".uexp"):      # the header AND the data file when the list has the data file
+        if r not in sums:
+            continue
+        cur = sha_of_file(r)
+        if cur is None:
+            return False, "mesh file not readable"
+        if cur != sums[r]:
+            return False, "mesh file differs from the pristine snapshot"
+    return True, ""
+
+
+def mesh_fingerprint(verts, tris, nd=2):
+    """Fingerprint of a triangle soup that does not depend on vertex/index order: (triangle count, sha1 of the sorted
+    triangles, each as its three rounded vertex positions rotated to start at the smallest one).  verts = [(x,y,z)],
+    tris = flat index list."""
+    import hashlib
+    out = []
+    for i in range(0, len(tris) - 2, 3):
+        t = [tuple(round(float(c), nd) for c in verts[tris[i + k]]) for k in range(3)]
+        k = t.index(min(t))
+        out.append(tuple(t[k:] + t[:k]))
+    out.sort()
+    return len(out), hashlib.sha1(repr(out).encode()).hexdigest()
+
+
+COLLFIX_DIR = "/Game/RecoveredMaps/CollFix/"
+
+
+def stock_candidates(mesh_pkg, all_mesh_pkgs):
+    """For a CollFix copy: the stock packages (Epic roots) with the same asset name.  Only exactly one counts."""
+    if not mesh_pkg or not mesh_pkg.startswith(COLLFIX_DIR):
+        return []
+    name = mesh_pkg.rsplit("/", 1)[-1]
+    return [p for p in all_mesh_pkgs if p.startswith(STOCK_PREFIXES) and p.rsplit("/", 1)[-1] == name]
