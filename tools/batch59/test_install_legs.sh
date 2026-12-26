@@ -92,5 +92,11 @@ rm -f "$T/lane.done"; ( cd "$T/lanedir" && bash "$T/lanedir/p3lane.sh" host-a 3 
 echo 'x=12' > "$T/L/leg.py"; git -C "$T/L" commit -qam c7; git -C "$T/L" push -q origin fidelity-v4 2>/dev/null; C7=$(git -C "$T/L" rev-parse HEAD)
 out=$(INSTALL_ACK="$(git -C "$T/L" log --format=%h -8 | tr "\n" " ")" INSTALL_LANE_WAIT_S=3 bash "$H/install_legs.sh" host-a "$C7" leg.py 2>&1); rc=$?
 sleep 3; [ $rc = 0 ] && echo "$out" | grep -q 'stopped on purpose' && [ "$(lane_n)" = 0 ]; ok $? "a lane with its stop file is not started ($rc)"
-touch "$T/lane.done"
+# a lane with a job child (same command line, other pid) is ONE lane: the install reports it once
+rm -f "$T/lane.done" "$T/work/batch59/auto-lanes/p3.stop"; printf '#!/bin/bash\n[ "${4:-}" = start ] && { bash "$0" host-a 3 run & }\no=$(cat %s/work/leg.py); while [ "$(cat %s/work/leg.py)" = "$o" ] && [ ! -f %s/lane.done ]; do sleep 1; done\n' "$T" "$T" "$T" > "$T/lanedir/p3lane.sh"
+sed -i 's/\${4:-}/${3:-}/' "$T/lanedir/p3lane.sh" 2>/dev/null; ( cd "$T/lanedir" && bash "$T/lanedir/p3lane.sh" host-a 3 start </dev/null >/dev/null 2>&1 & ); sleep 2
+echo 'x=13' > "$T/L/leg.py"; git -C "$T/L" commit -qam c8; git -C "$T/L" push -q origin fidelity-v4 2>/dev/null; C8=$(git -C "$T/L" rev-parse HEAD)
+out=$(INSTALL_ACK="$(git -C "$T/L" log --format=%h -9 | tr "\n" " ")" INSTALL_LANE_WAIT_S=3 bash "$H/install_legs.sh" host-a "$C8" leg.py 2>&1); rc=$?
+[ "$(echo "$out" | grep -c 'runs again')" = 1 ] && [ "$(echo "$out" | grep -c 'did not come back')" = 1 ]; ok $? "a lane with a job child is reported once ($rc: $(echo "$out" | grep '^lane' | tr '\n' ' '))"
+touch "$T/lane.done"; sleep 3
 echo "$fail failed"; exit $((fail>0))

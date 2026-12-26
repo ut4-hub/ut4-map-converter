@@ -1257,6 +1257,33 @@ def c_p3_add(S, args, out):
     return 0
 
 
+def c_p3_rm(S, args, out):
+    """p3-rm MAP [KINDS(comma list)] [--first] : the phase 3 rows of this map's CURRENT pak that wait (queued or skipped) get the state "removed": nobody claims them and p3_fill makes no new ones for this pak
+    (a pak that is not going to be released).  Default kinds: all.  A running row is left alone and named (let it end, or p3-requeue it later).  --first also takes the map off p3first.list.  "removed" rows can be
+    brought back with p3-requeue --state removed --any --maps MAP."""
+    first = "--first" in args; args = [a for a in args if a != "--first"]
+    if not args or args[0] in ("-h", "--help") or args[0].startswith("-"):
+        out("usage: p3-rm MAP [look,drop,walk] [--first]"); return 2
+    m = args[0]; kinds = [k for k in (args[1].split(",") if len(args) > 1 else P3_KINDS) if k in P3_KINDS]; cur = A.current_paks(S)
+    if m not in cur:
+        out("%s: no current pak in test.queue" % m); return 1
+    rows = p3_fill(S, p3_load(S)); n = 0; busy = []
+    for r in rows:
+        if r["map"] != m or r["kind"] not in kinds or r["sha256"] != cur[m]["sha256"]:
+            continue
+        if r["state"] == "running": busy.append(r["kind"])
+        elif r["state"] in ("queued", "skipped"):
+            r.update(state="removed", runner="", beat="", note=("removed (was %s) %s" % (r["state"], r["note"]))[:200]); n += 1
+    p3_save(S, rows)
+    if first:
+        fl = [x[0] for x in A.read_tsv(os.path.join(S, "p3first.list"), 1, False)]
+        if m in fl:
+            A.write_tsv(os.path.join(S, "p3first.list"), [[x] for x in fl if x != m])
+    out("%d rows removed%s" % (n, ("; running, left alone: " + ",".join(busy)) if busy else ""))
+    event(S, "P3-RM %s %s: %d rows" % (m, ",".join(kinds), n))
+    return 0
+
+
 def c_p3_requeue(S, args, out):
     """p3-requeue [--maps A,B] [--note-contains TEXT] [--state failed] : rows of that state (default failed) whose note contains TEXT (default "skipped") go back to queued with 0 tries.
     This clears the false FAIL rows that an older p3lane.sh recorded for exit 78 (skipped): note starts with "skipped"."""
@@ -1298,7 +1325,7 @@ def c_list(S, args, out):
 
 
 COMMANDS = {"add": c_add, "claim": c_claim, "done": c_done, "requeue-class": c_requeue, "release-stale": c_release, "heartbeat": c_heartbeat,
-            "not-on": c_not_on, "lane-end": c_lane_end, "lane-why": c_lane_why, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "p3-first": c_p3_first, "p3-add": c_p3_add, "event": c_event, "p3-requeue": c_p3_requeue, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "req-sums": c_req_sums, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
+            "not-on": c_not_on, "lane-end": c_lane_end, "lane-why": c_lane_why, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "p3-first": c_p3_first, "p3-add": c_p3_add, "p3-rm": c_p3_rm, "event": c_event, "p3-requeue": c_p3_requeue, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "req-sums": c_req_sums, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
 
 
 def main(argv):
