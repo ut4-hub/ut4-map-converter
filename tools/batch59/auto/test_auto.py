@@ -225,6 +225,25 @@ def author_route_is_a_note_with_a_row_per_source():
     assert gc == "" and any(x.startswith("AUTHOR-ROUTE") for x in notes), (gc, notes)
 
 @case
+def step_not_run_is_never_done():
+    S = S_(); d = tempfile.mkdtemp()
+    Q(S, "add", "3", "full", "FR-N", "host-a", "1", "t"); Q(S, "claim", "l1", "host-a", "9")
+    rc, o = Q(S, "done", "FR-N", "0", "--lane", "l1", "--pak", mkpak(d, "FR-N"), "--notrun", "blitzgates,cqa")           # rc 0 and a pak, but two steps did not finish
+    assert rc == 0 and "step-not-run" in o, o
+    t = bq.trouble_rows(S); assert [x["class"] for x in t] == ["step-not-run"] and "step not run: blitzgates,cqa" in t[0]["reason"], t
+    assert not os.path.exists(os.path.join(S, "test.queue")) or not A.table(os.path.join(S, "test.queue"), A.TEST_COLS)      # not handed on as new, no test / P3 rows
+    assert not rows(S)
+    Q(S, "add", "3", "full", "FR-N2", "host-a", "1", "t"); Q(S, "claim", "l1", "host-a", "9")
+    rc, o = Q(S, "done", "FR-N2", "0", "--lane", "l1", "--pak", mkpak(d, "FR-N2"), "--notrun-infra", "navbuild")       # host refused: no try, back in the queue
+    r = rows(S)[0]; assert rc == 0 and r["state"] == "queued" and "notrun=1" in r["note"] and r["tries"] == "0", (o, r)
+    for _ in range(3):
+        Q(S, "claim", "l1", "host-a", "9"); Q(S, "done", "FR-N2", "0", "--lane", "l1", "--pak", mkpak(d, "FR-N2"), "--notrun-infra", "navbuild")
+    assert [x["map"] for x in bq.trouble_rows(S)] == ["FR-N2", "FR-N"] or {x["map"] for x in bq.trouble_rows(S)} == {"FR-N", "FR-N2"}      # free passes end after OOM_FREE
+    Q(S, "add", "3", "full", "FR-N3", "host-a", "1", "t"); Q(S, "claim", "l1", "host-a", "9")
+    rc, o = Q(S, "done", "FR-N3", "0", "--lane", "l1", "--pak", mkpak(d, "FR-N3"))                                          # nothing recorded: as before
+    assert "test queued" in o, o
+
+@case
 def done_new_pak_retry_trouble():
     S = S_(); d = tempfile.mkdtemp()
     Q(S, "add", "3", "full", "FR-A+", "host-a", "1", "t"); Q(S, "claim", "l1", "host-a", "9")

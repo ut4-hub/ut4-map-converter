@@ -360,8 +360,10 @@ def c_done(S, args, out):
     log = opt(args, "--log", "-")
     secs = opt(args, "--secs", "0")
     why_arg = opt(args, "--why", "")
+    notrun = opt(args, "--notrun", "")                # steps that ran but did not finish (no done marker): the build is TROUBLE, also with rc 0
+    notrun_infra = opt(args, "--notrun-infra", "")    # steps the host refused or could not start (memory gate, docker 125-127): no try, back in the queue
     if len(args) != 2 or not lane:
-        out("usage: done MAP RC --lane L [--pak P] [--commit C] [--log F] [--secs N] [--why TEXT]")
+        out("usage: done MAP RC --lane L [--pak P] [--commit C] [--log F] [--secs N] [--why TEXT] [--notrun a,b] [--notrun-infra a,b]")
         return 2
     m, rc = args[0], int(args[1])
     rows = load(S)
@@ -376,6 +378,29 @@ def c_done(S, args, out):
         if _st["streak"] or (rc == 0 and _st.get("pauses")):
             _st["streak"] = []; _st["pauses"] = 0 if rc == 0 else _st.get("pauses", 0); _sick_save(S, lane, _st)
     ok = rc == 0 and bool(pak) and os.path.isfile(pak) and os.path.getsize(pak) > 0
+    if (notrun or notrun_infra) and rc not in (PREFLIGHT_RC, AWAY_RC):
+        # a build step that did not run is never DONE (notrun.py): the pak is not handed on as new, no test row is made, the build ends as TROUBLE with the step's name
+        if notrun_infra and not notrun:
+            mo = re.search(r"notrun=(\d+)", row.get("note") or ""); n_nr = int(mo.group(1)) if mo else 0
+            if n_nr < OOM_FREE:      # the host refused or could not start a step: not the map's fault, no try used (three in a row on one row end the free passes)
+                row.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", tries=str(max(0, int(num(row.get("tries"), 1)) - 1)),
+                           note="notrun=%d: step not started on the host (%s), back in the queue (no try used)" % (n_nr + 1, notrun_infra))
+                save(S, rows)
+                A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc), secs, "-", "notrun-infra"])
+                event(S, "NOT-RUN %s step refused or not started: %s; back in the queue (no try used, %d of %d)" % (m, notrun_infra, n_nr + 1, OOM_FREE))
+                out("requeued: step refused by the host, no try consumed")
+                return 0
+        names = ",".join(x for x in (notrun, notrun_infra) if x)
+        rows.remove(row); save(S, rows)
+        A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc if rc else 1), secs, "-", "fail"])
+        try:
+            import shutil as _sh
+            if log and os.path.exists(log): _sh.copyfile(log, log + ".failed-" + A.utc().replace(":", "").replace("-", ""))
+        except Exception: pass
+        trouble_add(S, m, "-", "step-not-run", "step not run: " + names + (" (build rc=%d)" % rc if rc else " (build rc=0)"), log)
+        event(S, "TROUBLE %s step-not-run: %s rc=%d" % (m, names, rc))
+        out("trouble: %s step-not-run %s" % (m, names))
+        return 0
     why = ""
     if rc == 0 and not ok:
         why = "the job reported success but there is no pak at %s" % (pak or "(none given)")
@@ -500,7 +525,7 @@ def c_requeue(S, args, out):
         return 2
     cls = args[0]
     tab = A.classes().get(cls)
-    if tab is None and cls not in ("build-fail", "build-infra"):
+    if tab is None and cls not in ("build-fail", "build-infra", "step-not-run"):
         out("unknown class %s (classes.tsv)" % cls)
         return 2
     default = tab["rebuild"] if tab else "full"

@@ -7,6 +7,9 @@ set -u
 . "$(dirname "$(readlink -f "$0")")/mapport_env.sh"
 SCRIPT="$1"
 LOG="${2:-$MAPPORT_WORK/run_editor.log}"
+# a step that did not run is never DONE: the start is recorded (notrun.py); a refusal or a missing done marker leaves a line, a successful run removes it
+STEP=$(basename "$SCRIPT" .py); export MAPPORT_NOTRUN_STEP="$STEP"; notrun_clear "$STEP"
+_m0=""; [ -n "${MAPPORT_STATUS:-}" ] && _m0=$(stat -c %y "$MAPPORT_STATUS" 2>/dev/null || true)
 launch() {
   mapport_wait_mem || true
   mapport_docker "${MAPPORT_DOCKER_NAME:-ut4-mapport}" \
@@ -33,4 +36,5 @@ if [ $rc -eq 143 ] || [ $rc -eq 137 ]; then
   MAPPORT_MEM="${_next}g"; echo "  second try with $MAPPORT_MEM (was ${_was}g killed by the host's out-of-memory killer: not infra, a bigger cap)" >&2; launch; rc=$?
   [ $rc -eq 143 ] || [ $rc -eq 137 ] && echo "KILLED-LOWMEM again rc=$rc: $SCRIPT" >&2
 fi
+notrun_finish "$STEP" "${MAPPORT_STATUS:-}" "$_m0" "$rc"
 echo "rc=$rc log=$LOG"

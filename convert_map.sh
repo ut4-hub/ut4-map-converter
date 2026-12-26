@@ -92,6 +92,7 @@ else
   [ -f "$PAK" ] || { echo "FATAL: no pak for $MAP"; exit 2; }
 fi
 W=$MAPPORT_WORK
+notrun_init "$W/${MAP}_notrun.tsv"      # steps that did not run (notrun.py); the lane hands its own file down
 OUT=$MAPPORT_RECOVERED/$MAP
 PROJ_CONTENT=$MAPPORT_CONTENT
 export MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP"
