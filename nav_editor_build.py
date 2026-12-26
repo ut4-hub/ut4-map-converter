@@ -56,6 +56,15 @@ if _v.startswith("NAV-BOUNDS-CHECK FAIL"):
     unreal.SystemLibrary.quit_editor()
 _BLOCKED = _v.startswith("NAV-BOUNDS-CHECK FAIL")
 
+_PADS = {}
+if not _BLOCKED and os.environ.get("MAPPORT_PAD_BOX", "1") != "0":
+    try:
+        import pad_box as _pb
+        _PADS, _pl = _pb.widen(ue.actors().get_all_level_actors(), float(os.environ.get("MAPPORT_PAD_BOX_Z", _pb.HALF_Z)))
+        for _l in _pl: m(_l)
+    except Exception as _ex:
+        m("PAD-BOX NA %r" % (_ex,))
+
 if not _BLOCKED:
     unreal.SystemLibrary.execute_console_command(world, "RebuildNavigation")
     m("RebuildNavigation issued t=%.0fs" % (time.time() - T0))
@@ -107,6 +116,11 @@ def on_tick(dt):
             if os.environ.get("MAPPORT_NAV_NOSAVE") == "1":            # diagnosis: count, collect garbage, count again; nothing is saved
                 unreal.SystemLibrary.collect_garbage(); state["gc"] = state["ticks"]
                 return
+            if _PADS:
+                try:
+                    import pad_box as _pb
+                    for _l in _pb.restore(_PADS): m(_l)
+                except Exception as _ex: m("PAD-BOX restore error %r" % (_ex,))
             ok = ue.save_map(w, PKG)
             m("save_map ok=%s at tick=%d t=%.0fs" % (ok, state["ticks"], time.time() - T0))
             # report nav actors
