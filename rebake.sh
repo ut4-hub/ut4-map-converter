@@ -169,6 +169,10 @@ leg_done() { grep -aq '^done' "$W/${MAP}_$1.txt" 2>/dev/null && return 0; say " 
     rm -f "$W/${MAP}_killz.txt"
     MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS=$W/${MAP}_killz.txt ml_add killz $SC/auto_killz.py $W/${MAP}_killz.log
   fi
+  if { has volumes || has lights; } && [ -f "$SC/light_values_check.py" ]; then
+    rm -f "$W/${MAP}_lvc.txt"
+    MAPPORT_STATUS=$W/${MAP}_lvc.txt ml_add lvc $SC/light_values_check.py $W/${MAP}_lvc.log
+  fi
   if has prep; then
     if [ -f "$SC/collfix.py" ] && [ "${MAPPORT_FCOLL_REBAKE:-0}" = 1 ]; then
       rm -f "$W/${MAP}_fcollfix.txt"
@@ -253,6 +257,12 @@ if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
     ml_ran R1 bplv || { rm -f "$W/${MAP}_bplv.txt"; MAPPORT_STATUS=$W/${MAP}_bplv.txt ed "$SC/restore_bp_light_values.py" "$W/${MAP}_bplv.log"; }
     BPLV="$(grep -a '^BP-LIGHT-VALUES-CHECK' "$W/${MAP}_bplv.txt" 2>/dev/null | tail -1 | cut -c1-400)"
     say "  ${BPLV:-BP-LIGHT-VALUES-CHECK FAIL the leg did not finish (see $W/${MAP}_bplv.log)}"
+  fi
+  # every author PointLight / SpotLight against the level: intensity, radius, colour, and Movable where the source is not (= unbaked)
+  if [ -f "$SC/light_values_check.py" ]; then
+    ml_ran R1 lvc || { rm -f "$W/${MAP}_lvc.txt"; MAPPORT_STATUS=$W/${MAP}_lvc.txt ed "$SC/light_values_check.py" "$W/${MAP}_lvc.log"; }
+    LVC="$(grep -a '^LIGHT-VALUES-CHECK' "$W/${MAP}_lvc.txt" 2>/dev/null | tail -1 | cut -c1-400)"
+    say "  ${LVC:-LIGHT-VALUES-CHECK FAIL the leg did not finish (see $W/${MAP}_lvc.log)}"
   fi
 fi
 
