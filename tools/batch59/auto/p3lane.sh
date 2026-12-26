@@ -37,11 +37,14 @@ case "${3:-run}" in
   stop)  touch "$STOPF"; echo "$ID ends after its job"; exit 0;;
 esac
 echo $$ > "$PIDF"; trap 'rm -f "$PIDF"' EXIT
+[ -n "${P3_ALL:-}" ] || P3_ALL="$(hostenv_var "$HOSTN" P3ALL)"; export P3_ALL      # H_<id>_P3ALL=1 in the local host file: this host claims all kinds of a map at once
 EVID=release; [ "${HOSTN}" = "$ID_BATCH" ] && EVID=looks-only; EVID="${P3_EVIDENCE:-$EVID}"
 while :; do
   [ -f "$STOPF" ] && { say "stop file: ending"; break; }
   [ -e "$BASE/GUARD_TRIPPED" ] && { say "guard tripped: ending"; break; }
   K=$(kinds); [ -n "$K" ] || { say "no command in $P3C for this host's kinds: ending"; break; }
+  # the queue's priority list (named maps first) for this host's client lock queue (client_queue.sh reads <lock>.first), refreshed at every claim; a failed copy keeps the old list
+  { if [ "$BQ" = local ]; then cat "$S/p3first.list"; else ssh -o BatchMode=yes -o ConnectTimeout=20 "$BQ" "cat $(printf '%q' "$S")/p3first.list"; fi > "${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}.first.new" && mv -f "${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}.first.new" "${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}.first"; } 2>/dev/null || true
   line=$(bq p3-claim "$ID" "$K" ${P3_ALL:+--all-kinds}) || { say "no job: ending"; break; }
   IFS=$'\t' read -r MAP KINDS PAK SHA <<< "$line"
   # several kinds of one map claimed at once (P3_ALL=1, p3-claim --all-kinds): ONE command ("all" in p3.conf) does them in one client start and writes <P3_OUT>/<kind>.rc per kind

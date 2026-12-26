@@ -125,6 +125,8 @@ botnote() { bhin "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_
 # is somebody holding a flock on file $1 (this host)?  read from /proc/locks, the lock itself is not touched
 lock_held() { read -r d i <<<"$(stat -c '%D %i' "$1" 2>/dev/null)"; [ -n "${i:-}" ] || return 1; d=$((16#$d)); grep -q "FLOCK.* $(printf '%02x:%02x' $((d >> 8)) $((d & 255))):$i " /proc/locks 2>/dev/null; }
 while [ ! -f "$OUT/CHECK_STOP" ]; do
+  # the queue's priority list (named maps first) for the client lock queue of this host (client_queue.sh reads <lock>.first); a failed copy keeps the old list
+  { bh "cat $BD/work-mapport/batch59/auto/p3first.list 2>/dev/null" > "${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}.first.new" && mv -f "${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}.first.new" "${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}.first"; } 2>/dev/null || true
   client_sync; CH=$(client_hash)
   if [ -n "${CHECK_PAUSE_LOCK:-}" ] && lock_held "$CHECK_PAUSE_LOCK"; then sleep 30; continue; fi
   # idle preference: the loop that holds a map's claim also runs its bot match, which doubles the client time per map;
@@ -161,7 +163,7 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
   # picture (the views, their frames and the shots are unchanged; ut4view.sh undoes the look run's god mode / gravity / hidden meshes first).  Its result is appended to the build host's
   # dropq.log exactly as the drop probe writes it (header "== utc Map run pak=<md5 12>", KillZ, VOLUME-CLIENT, samples), so the phase 3 drop job finds it and does not start a second client.
   # Not done when this pak already has a complete drop result.  A client that crashes during the probe gets ONE more run without it (the pictures are the check).  Nothing here changes a verdict.
-  TAILON=0; unset UT4VIEW_TAIL_CMDS UT4VIEW_TAIL_FRAMES; DROPQ="$BD/verify59-n3/floor3"
+  TAILON=0; DROPON=0; unset UT4VIEW_TAIL_CMDS UT4VIEW_TAIL_FRAMES; TX=""; TF=""; DROPQ="$BD/verify59-n3/floor3"
   if [ "${CHECK_DROPS:-0}" = 1 ] && [ -f "$HERE/droptail.sh" ]; then
     pm5=$(md5sum < "$PAKF" | cut -c1-12)
     if [ "$(bh "grep -c \" $M .* pak=$pm5\" $DROPQ/dropq.log 2>/dev/null; true" | tail -1)" = 0 ]; then
@@ -169,7 +171,20 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
       if [ -z "$DL" ] && [ -f "$HERE/p3spec.py" ]; then bhin "P3S_BASE=$BD python3 - drop $M --write" < "$HERE/p3spec.py" > /dev/null 2>&1; DL=$(bh "grep -m1 '^$M|' $DROPQ/dropq.list 2>/dev/null"); fi
       if [ -n "$DL" ]; then
         IFS='|' read -r _ _ DPA DPB DPC <<<"$DL"; { read -r TX; read -r TF; } < <(LOOKS_BEFORE=1 bash "$HERE/droptail.sh" cmds "$DPA" "$DPB" "$DPC")
-        [ -n "${TF:-}" ] && [ "${#TX}" -lt 12000 ] && { TAILON=1; export UT4VIEW_TAIL_CMDS="$TX" UT4VIEW_TAIL_FRAMES="$TF"; }
+        [ -n "${TF:-}" ] && [ "${#TX}" -lt 12000 ] && { TAILON=1; DROPON=1; export UT4VIEW_TAIL_CMDS="$TX" UT4VIEW_TAIL_FRAMES="$TF"; }
+      fi
+    fi
+  fi
+  # WALKS TOO (CHECK_WALKS=1, off by default): the map's volrisk walk probe (spec on the build host; p3spec.py makes one when none exists) follows the drop tail in the SAME client start (walktail.sh): looks, drops and
+  # walks with one cold start and one map load.  Not added when this pak already has a walk result, the spec is missing, or the command list would be too long; a crash in the tail gets the usual one retry without it.
+  WALKON=0
+  if [ "${CHECK_WALKS:-0}" = 1 ] && [ -f "$HERE/walktail.sh" ]; then
+    pm5w=$(md5sum < "$PAKF" | cut -c1-12); WQ="$BD/verify59-n3"
+    if [ "$(bh "grep -c \" $M .* pak=$pm5w\" $WQ/floor3/walkq.log 2>/dev/null; true" | tail -1)" = 0 ]; then
+      bh "test -f $WQ/volrisk/specs/$M.json" || { [ -f "$HERE/p3spec.py" ] && bhin "P3S_BASE=$BD python3 - walk $M --write" < "$HERE/p3spec.py" > /dev/null 2>&1; }
+      if bh "cat $WQ/volrisk/specs/$M.json" > walk.spec.json 2>/dev/null && [ -s walk.spec.json ]; then
+        { read -r WX; read -r WF; } < <(BASE="${TF:-0}" WT_FIRST=$([ "$DROPON" = 1 ] && echo 0 || echo 1) LOOKS_BEFORE=1 bash "$HERE/walktail.sh" cmds walk.spec.json)
+        if [ -n "${WF:-}" ] && [ "$(( ${#TX} + ${#WX} ))" -lt 12000 ]; then TX="${TX:+$TX,}$WX"; TF=$(( ${TF:-0} + WF )); TAILON=1; WALKON=1; export UT4VIEW_TAIL_CMDS="$TX" UT4VIEW_TAIL_FRAMES="$TF"; fi
       fi
     fi
   fi
@@ -183,7 +198,7 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
     grep -q "map loaded=True" view.log && ! grep -q "camera ended" "view/v1/$M/index.json" 2>/dev/null && break; cp view.log view.try$_try.log; cp "view/v1/$M/stdout.log" stdout.try$_try.log 2>/dev/null
   done
   if [ "$TAILON" = 1 ] && grep -q "crashed=True" view.log; then
-    cp view.log view.tailcrash.log; cp "view/v1/$M/stdout.log" stdout.tailcrash.log 2>/dev/null; TAILON=0; unset UT4VIEW_TAIL_CMDS UT4VIEW_TAIL_FRAMES
+    cp view.log view.tailcrash.log; cp "view/v1/$M/stdout.log" stdout.tailcrash.log 2>/dev/null; TAILON=0; DROPON=0; WALKON=0; unset UT4VIEW_TAIL_CMDS UT4VIEW_TAIL_FRAMES
     UT4VIEW_EXTRA_CMDS="705:DumpUnbuiltLightInteractions,712:getall BrushComponent BrushBodySetup,790:getall BrushComponent BrushBodySetup" UT4VIEW_MAPURL="/Game/RecoveredMaps/$M" bash "$HERE/ut4view.sh" -P "$PWD/$PAKF" ${P:+-p "$P"} -o "$PWD/view" -r v1 "$C" "$M" "$PWD/viewpoints.json" > view.log 2>&1
   fi
   L="view/v1/$M/stdout.log"; V=$(grep -oE ": (PASS|WARN|FAIL) " view.log | tail -1 | tr -d ': ')
@@ -343,7 +358,9 @@ sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.star
   scline=""; scnote=""; sq=""; scshort="-"
   # the headless server's verdict for exactly this pak (last line of the map with its checksum)
   hsha=$(sha256sum "$PAKF" 2>/dev/null | cut -d' ' -f1); hver=$(bh "grep -F '$hsha' $BD/work-mapport/batch59/auto/phase3.list 2>/dev/null | tail -1 | cut -f1,3" | awk -F'\t' -v m="$M" '$1 == m { print $2 }')
-  if [ "$V" = PASS ] && type score_judged >/dev/null 2>&1 && score_judged "$hsha" "$hver"; then scnote="bot match: judged by the headless server ($hver), not played again in the client"; scshort="server:$hver"
+  hwait=0; if [ -z "$hver" ] && [ "$(bh "grep -c -F -- '$hsha' $BD/work-mapport/batch59/auto/test.queue $BD/work-mapport/batch59/auto/test.pushed 2>/dev/null | awk -F: '{n+=\$NF} END{print n+0}'" | tail -1)" -gt 0 ]; then hwait=1; fi      # no verdict yet, but the checksum is waiting for / in the headless test
+  if [ "$V" = PASS ] && type score_judged >/dev/null 2>&1 && score_judged "$hsha" "$hver" "$hwait"; then
+    if [ -n "$hver" ]; then scnote="bot match: judged by the headless server ($hver), not played again in the client"; scshort="server:$hver"; else scnote="bot match: the headless server's match for this pak is queued or running; not played in the client (the release gate needs the server's verdict)"; scshort="server:pending"; fi
   elif [ "$loaded" = 1 ] && [ "$miss" = 0 ] && [ "$unb" = 0 ] && [ "$V" = PASS ] && [ -f "$HERE/batch59_score_check.sh" ] && score_wanted "$M"; then
     score_run
     asc=$(bh "head -1 $BD/work-mapport/batch59/claims/$M/acceptscore 2>/dev/null" | tr -d "'" | cut -c1-160)
@@ -373,9 +390,17 @@ sys.exit(0 if all(all(ok(x,p) for p in (x.get('problems') or [])) and all(w.star
   bh "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py $M --mapsrc '$RMAPSRC' --origin $RORIGIN --host $BH $flag >/dev/null && { rm -f $NJF; ${sq:-} $(qdrop); }; $(qrel)"
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "${V:--}" "$loaded" "$miss" "$unbraw" "$dmax" "$dmean" "$st" "$(date -u +%FT%TZ)" "$CH" "${bvline:--}" "$LABEL" "$(score_row "$scline")" "$scshort" >> "$RES"
   if [ "$TAILON" = 1 ] && [ "$loaded" = 1 ]; then
-    if bash "$HERE/droptail.sh" res "$L" "$M" "v1-$LABEL" "$PAKF" "$DPA" "$DPB" "$DPC" > drop_v1.res 2>> drop_v1.err; then
-      sed -i "1s/\$/ host=$LABEL looks-and-drops/" drop_v1.res; bhin "cat >> $DROPQ/dropq.log" < drop_v1.res; echo "$(date -u +%FT%TZ) $M drop result from the check run appended to dropq.log: $(sed -n 3p drop_v1.res | cut -c1-60)" >> "$OUT/drops.log"
-    else echo "$(date -u +%FT%TZ) $M drop part of the check run incomplete: $(tail -1 drop_v1.res | cut -c1-100): the phase 3 drop job will run it" >> "$OUT/drops.log"; fi
+    GCUT=""; [ "$WALKON" = 1 ] && GCUT=$(grep -a -o 'CsvExecCommand : echo P3WALK" \[Frame [0-9]*\]' "$L" | head -1 | grep -o '[0-9]*\]' | tr -d ']')       # the drop part of the log ends where the walk part begins
+    if [ "$DROPON" = 1 ]; then
+      if GVD_CUT="${GCUT:-}" GVD_SIDE=before bash "$HERE/droptail.sh" res "$L" "$M" "v1-$LABEL" "$PAKF" "$DPA" "$DPB" "$DPC" > drop_v1.res 2>> drop_v1.err; then
+        sed -i "1s/\$/ host=$LABEL looks-and-drops/" drop_v1.res; bhin "cat >> $DROPQ/dropq.log" < drop_v1.res; echo "$(date -u +%FT%TZ) $M drop result from the check run appended to dropq.log: $(sed -n 3p drop_v1.res | cut -c1-60)" >> "$OUT/drops.log"
+      else echo "$(date -u +%FT%TZ) $M drop part of the check run incomplete: $(tail -1 drop_v1.res | cut -c1-100): the phase 3 drop job will run it" >> "$OUT/drops.log"; fi
+    fi
+    if [ "$WALKON" = 1 ]; then
+      if bash "$HERE/walktail.sh" res "$L" "$M" "v1-$LABEL" "$PAKF" walk.spec.json > walk_v1.res 2>> walk_v1.err; then
+        sed -i "1s/\$/ host=$LABEL looks-and-walks/" walk_v1.res; bhin "cat >> $WQ/floor3/walkq.log" < walk_v1.res; echo "$(date -u +%FT%TZ) $M walk result from the check run appended to walkq.log: $(grep WALK-CHECK walk_v1.res | cut -c1-60)" >> "$OUT/drops.log"
+      else echo "$(date -u +%FT%TZ) $M walk part of the check run incomplete: $(tail -1 walk_v1.res | cut -c1-100): the phase 3 walk job will run it" >> "$OUT/drops.log"; fi
+    fi
   fi
   rm -f "$PAKF"; rm -rf view/v1/$M/paks view/v1/$M/saved view/v1/$M/esaved view/v1/$M/home 2>/dev/null
   cd "$OUT"

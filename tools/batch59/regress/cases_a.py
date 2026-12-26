@@ -477,7 +477,7 @@ def locks_wait_and_name_their_owner():
     assert o.count("WAIT for the bake lock") == 2 and " FR-T w7 " in o and "owner\n" not in o.split("w7")[1], o
     for p, a in (("tools/batch59/check/ut4view.sh", "UT4VIEW_GATE"), ("batch59_score_check.sh", "SCORE_GATE")):
         s = open(os.path.join(ROOT, p)).read(); i = s.index('if [ "${%s:-1}" = 1 ]; then ' % a); j = s.index("\n", s.index('L.owner" 2>/dev/null; fi', i)); os.path.exists(d + "/n") and os.remove(d + "/n")
-        q = subprocess.run(["bash", "-c", "R=r RUN=r MAP=m; %s\necho go; cat $L.owner" % s[i:j]], capture_output=True, text=True, env=dict(env, UT4_CLIENT_LOCK=d + "/c.lock")); assert q.stderr.count("still held by") == 2 and "starting anyway" not in q.stderr and "go" in q.stdout, (p, q)
+        q = subprocess.run(["bash", "-c", "R=r RUN=r MAP=m; %s\necho go; cat $L.owner" % s[i:j]], capture_output=True, text=True, env=dict(env, UT4_CLIENT_LOCK=d + "/c.lock", HERE=os.path.join(ROOT, "tools/batch59/check"), CLIENT_LOCK_SAY_S="0", CQ_POLL_S="0")); assert q.stderr.count("still held by") == 2 and "starting anyway" not in q.stderr and "go" in q.stdout, (p, q)
 def repair_after_a_failed_repair():
     """FR-LostMemories 2026-12-26: a repair died in the cook; every later repair was refused because the level was not the handed-off one"""
     import subprocess, tempfile
@@ -869,8 +869,10 @@ def client_log_and_judged_match():
     assert C.scan(base) == "CLIENT-LOG OK"
     assert C.scan(base + "[x][  0]LogMaterial: Warning: Invalid shader map ID caching shaders for 'M_City_Statue_Master', will use default material.\n") == "CLIENT-LOG WARN grey materials: M_City_Statue_Master"
     assert "LogFoo: Error: bad N (2)" in C.scan("[a][1]LogFoo: Error: bad 12\n[a][2]LogFoo: Error: bad 13\n") and C.scan("Assertion failed: x").startswith("CLIENT-LOG CRASH")
-    def j(sha, v): return subprocess.run(["bash", "-c", '. "$0"; score_judged "$1" "$2"', os.path.join(ROOT, "batch59_score_decide.sh"), sha, v]).returncode == 0
-    assert j("000001" + "a" * 58, "pass") and j("000001" + "a" * 58, "door") and not j("000001" + "a" * 58, "weak") and not j("000001" + "a" * 58, "")
+    def j(sha, v, w=""): return subprocess.run(["bash", "-c", '. "$0"; score_judged "$1" "$2" "$3"', os.path.join(ROOT, "batch59_score_decide.sh"), sha, v, w]).returncode == 0
+    assert j("000001" + "a" * 58, "pass") and j("000001" + "a" * 58, "door") and j("000001" + "a" * 58, "weak") and not j("000001" + "a" * 58, "")      # judged: pass, weak, door; unknown: the client plays
+    assert j("000001" + "a" * 58, "", "1") and not j("000001" + "a" * 58, "", "0") and not j("000001" + "a" * 58, "fail", "1")                       # waiting for the headless test: not played; a fail verdict: played
+    assert not j("00000a" + "a" * 58, "", "1") and not j("00000a" + "a" * 58, "weak")                                                             # the sample (one in ten) plays whatever the state
     assert not j("00000a" + "a" * 58, "pass") and not j("", "pass") and not j("x" * 64, "pass")        # the sample, and a checksum that is none
     s = read("batch59_check.sh"); assert "client_log_scan.py" in s and s.index("score_judged") < s.index("; then\n    score_run\n")
 def looks_and_drops_one_start():
