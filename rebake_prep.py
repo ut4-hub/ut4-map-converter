@@ -82,6 +82,21 @@ for a in actors:
             _bad.append("%s %r" % (a.get_actor_label(), ex))
         m("light disabled for the bake (%s): %s.%s" % (",".join(reason), a.get_actor_label(), c.get_name()))
 m("LIGHT-CHECK %s disabled=%d%s" % ("FAIL" if _bad else "OK", _dead, (" still enabled: " + ", ".join(_bad[:8])) if _bad else ""))
+# ---- the power the bake starts with, against the source dump (light_sum.py): a cap that was not undone shows here
+try:
+    import json, light_sum
+    _src = light_sum.source_sums(json.load(open(os.environ["MAPPORT_JSON"], encoding="utf-8")))
+    _lvl = {}
+    for a in actors:
+        for c in a.get_components_by_class(unreal.LightComponent):
+            _cn = c.get_class().get_name()
+            try:
+                if not c.get_editor_property("affects_world") or not c.is_visible(): continue
+                n_, s_ = _lvl.get(_cn, (0, 0.0)); _lvl[_cn] = (n_ + 1, s_ + float(c.get_editor_property("intensity")))
+            except Exception: pass
+    m(light_sum.verdict(_src, _lvl))
+except Exception as ex:
+    m("LIGHT-SUM INFO not run: %r" % ex)
 seen, fixed, kept, hidden, nouv, zeron, ownpath = set(), 0, 0, 0, 0, 0, 0
 skipped_tree = 0
 REPLACED = {}   # old mesh path -> rebuilt mesh (see ue.clone_with_normals)
