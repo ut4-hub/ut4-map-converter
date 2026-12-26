@@ -25,7 +25,7 @@ def stale(mat_dir, content_dir, decide=None):
         if not os.path.exists(p) and t.startswith("maps/"): p = os.path.join(content_dir, "Maps/" + t[5:] + ".uasset")
         if not os.path.exists(p): continue
         n += 1; data = open(p, "rb").read()
-        if b"M_RecoveredPBR" not in data: continue
+        if b"M_RecoveredPBR" not in data and b"M_Rock_Sandstone" not in data: continue    # our stand-in parents (the PBR master or the sandstone default)
         if a == "TWIN" or (d.get("base") and os.path.basename(str(d["base"])).encode() not in data):
             bad.append("%s:%s" % (os.path.basename(f)[:-5], a))
     return bad, n
