@@ -38,7 +38,21 @@ one() {
   { run "$out/pak" "$map" "$out/actors.json"
     run landheights "$out/pak" "$map" "$out/landheights.json" || echo "(no landscape)"
     run extractall "$out/pak" "$out"; } > "$out/extract.log" 2>&1
+  # A source world that streams sublevels (World.StreamingLevels) has part of its geometry in another .umap of the pak, which the dumper above did not
+  # read (FR-RuinCombat_FlagRun_Demo: its whole arena and landscape in FR-Ruins_Landscape.umap).  Dump each as a map of its own and merge it into
+  # actors.json / landheights.json (merge_sublevels.py).  A map without StreamingLevels: nothing here runs, its files stay byte for byte.
+  subs=$(python3 "$(dirname "$(readlink -f "$0")")/merge_sublevels.py" list "$out/actors.json" 2>/dev/null)
+  if [ -n "$subs" ]; then
+    for sn in $subs; do
+      { run "$out/pak" "$sn" "$out/sub-$sn-actors.json"
+        run landheights "$out/pak" "$sn" "$out/sub-$sn-landheights.json" || echo "(no landscape in $sn)"; } >> "$out/extract.log" 2>&1
+    done
+    python3 "$(dirname "$(readlink -f "$0")")/merge_sublevels.py" merge "$out" "$map" $subs >> "$out/extract.log" 2>&1 || echo "SUBLEVEL-MERGE FAIL: $subs" >> "$out/extract.log"
+  fi
   rm -rf "$out/pak"
+  if grep -aq "^SUBLEVEL-MERGE FAIL" "$out/extract.log" 2>/dev/null; then
+    echo "FAIL $map (streamed sublevels not merged, see $out/extract.log)"; tail -2 "$out/extract.log"; return 0
+  fi
   if [ -s "$out/actors.json" ] && [ -s "$out/packages.json" ]; then
     echo "ok secs=$(( $(date +%s)-t0 )) actors=$(grep -c '"ClassPath"' "$out/actors.json") pkgs=$(grep -c '"path"' "$out/packages.json") size=$(du -sh "$out" | cut -f1)" > "$out/DONE"
     echo "OK   $(basename "$out") $(cat "$out/DONE")"

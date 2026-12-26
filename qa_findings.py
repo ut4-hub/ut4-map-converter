@@ -36,7 +36,8 @@ def last(path, pat):
         return None
     return out
 
-SUBLEVEL_RE = re.compile(r'"Type": "(LevelStreaming\w*)"(?:(?!"Type":).){0,1500}?"WorldAsset": "([^"]+)"')
+SUBLEVEL_RE = re.compile(r'"Type": "(LevelStreaming\w*)"((?:(?!"Type":).){0,3000})')
+WORLDASSET_RE = re.compile(r'"WorldAsset": "([^"]+)"')
 
 def sublevels(path):
     """[(streaming class, world asset)] of the LevelStreaming* exports in the level dump (text scan: the dump is tens of MB)"""
@@ -44,7 +45,9 @@ def sublevels(path):
     try:
         with open(path, errors="ignore") as f:
             for mo in SUBLEVEL_RE.finditer(f.read()):
-                out.append((mo.group(1), mo.group(2)))
+                wa = WORLDASSET_RE.search(mo.group(2))
+                # "MergedSublevel" is written by merge_sublevels.py (extract stage) into every LevelStreaming export it merged
+                if wa: out.append((mo.group(1), wa.group(1), '"MergedSublevel"' in mo.group(2)))
     except OSError:
         pass
     return out
@@ -124,9 +127,9 @@ def findings(W, M):
     if l and l.startswith("BVHULL-CHECK FAIL"):
         out.append(l[:300])
     # ---- streaming sublevels: not dumped, not converted
-    sl = sublevels(p("-actors.json"))
+    sl = [x for x in sublevels(p("-actors.json")) if not x[2]]          # merged ones are in the map (merge_sublevels.py)
     if sl:
-        out.append("SUBLEVEL-CHECK FAIL %d streaming sublevel(s) of the source are not in the map (only the persistent level is converted): %s" % (len(sl), " ".join(a.rsplit("/", 1)[-1].split(".")[0] for _, a in sl[:3])))
+        out.append("SUBLEVEL-CHECK FAIL %d streaming sublevel(s) of the source are not in the map (only the persistent level is converted): %s" % (len(sl), " ".join(a.rsplit("/", 1)[-1].split(".")[0] for _, a, _m in sl[:3])))
     return [s.replace(";", ",") for s in out]      # ';' separates findings in claims/<Map>/buildwarn
 
 if __name__ == "__main__":
