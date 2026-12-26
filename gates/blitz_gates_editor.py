@@ -47,11 +47,14 @@ for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspat
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 import blitz_objectives as bo
+import mapsrc_truth as mst
+import gate_helpers as gh
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
 # Flag Run gates (G1/G2/G3) apply to Flag Run maps only; a CTF map gets C1/C2 instead (MAPPORT_GAMETYPE, else name prefix)
 GAME = bo.game_type(PKG.rsplit("/", 1)[-1], os.environ.get("MAPPORT_GAMETYPE") or None)
 DUMP_JSON = os.environ.get("MAPPORT_JSON", "")
+AUTH = mst.load(mst.mapsrc_json(PKG.rsplit("/", 1)[-1]))     # the author's flag/delivery/door data from mapsrc, or None
 OUT = os.environ.get("MAPPORT_GATES_OUT",
                      (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/blitz_gates_static.json")
 SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/blitz_gates_static.txt")
@@ -170,6 +173,12 @@ def introspect(world):
                   tol_xy=TOL_XY, tol_z=TOL_Z)
         if not liv:
             gate(gid, "FAIL", "%s actor MISSING from reconstructed umap" % human, **ev); return
+        if not src and AUTH is not None:
+            a_locs = AUTH["flag" if kind == "spawner" else "delivery"]
+            st, txt = mst.compare_points(a_locs, [[x["loc"][0], x["loc"][1], x["loc"][2]] for x in ev["live"]], TOL_XY, TOL_Z, human)
+            if st != "SOFT":
+                ev["source"] = "mapsrc"; ev["author"] = [[round(v, 1) for v in a] for a in a_locs if a]
+                gate(gid, st, txt, **ev); return
         if not src:
             # the dump has no such actor BY CLASS (e.g. FR-Morbias, whose flag bases were stripped): existence + team
             # are still verifiable (G3); the placement is not.
@@ -280,8 +289,12 @@ def introspect(world):
                 lock = v; break
         cn = cls(a)
         is_team = ("teamdoor" in (cn + lbl(a)).lower()) or isinstance(t, int)
+        try:
+            _l = a.get_actor_location(); _loc = [_l.x, _l.y, _l.z]
+        except Exception:
+            _loc = None
         rec = {"label": lbl(a), "class": cn, "team": t, "locked": lock,
-               "is_team_door": is_team}
+               "is_team_door": is_team, "loc": _loc and [round(v, 1) for v in _loc]}
         door_info.append(rec)
         if is_team:
             team_doors.append(rec)
@@ -300,10 +313,14 @@ def introspect(world):
                  "%d team door(s), all with a resolvable team config" % len(team_doors),
                  doors=door_info)
         else:
-            gate("G6", "SOFT",
-                 "%d/%d team door(s) expose no readable team property (reconstructed "
-                 "BP door -- wiring may still be intact; verify)"
-                 % (len(no_team_cfg), len(team_doors)), doors=door_info)
+            st6, tx6 = (mst.compare_doors(AUTH["doors"], team_doors) if AUTH is not None else ("SOFT", ""))
+            if AUTH is not None and AUTH["doors"] and st6 != "SOFT" or (AUTH is not None and AUTH["doors"] and tx6 and "tight limit" in tx6):
+                gate("G6", st6, tx6, doors=door_info, source="mapsrc")
+            else:
+                gate("G6", "SOFT",
+                     "%d/%d team door(s) expose no readable team property (reconstructed "
+                     "BP door -- wiring may still be intact; verify)%s"
+                     % (len(no_team_cfg), len(team_doors), (" -- mapsrc: " + tx6) if tx6 else ""), doors=door_info)
 
     # ============================================================= G7 hazards
     # Trace against the EDITOR world (the one the mainloop actually ticks +
@@ -413,9 +430,9 @@ def run_g7(world, actors, pain_vols, prop, cls, lbl):
             world, unreal.Vector(cx, cy, top + 2000.0),
             unreal.Vector(cx, cy, cz - hz - 2000.0),
             TQ, False, [], unreal.DrawDebugTrace.NONE, True)
-        if probe:
-            sane = True
         off, total, samples = walkable_coverage(world, cx, cy, top, hx, hy)
+        if gh.physics_seen(probe, off):
+            sane = True
         frac = off / total
         rec = {"label": lb, "class": cn, "kind": kind, "pain_on": pain_on,
                "pain_causing": bool(pain_causing) if pain_causing is not None else None,

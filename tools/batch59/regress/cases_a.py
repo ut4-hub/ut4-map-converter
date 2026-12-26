@@ -3251,9 +3251,32 @@ def publisher_waits_for_the_linux_pak():
     assert t.index('print("RLSHA=') < lin < up, "Mac and Windows are held before the upload while the Linux pak of the record is not public"
     assert '"$(st_get "pak:$MAP:linux")" != "$RLSHA"' in t, "public = the upload state carries exactly the record's Linux checksum"
 
+def release_says_what_the_publish_gate_would_refuse():
+    """FR-FFwip7: released over NO-CAPTURE with --bots, the upload would have refused it (no line in publish_exceptions.tsv), so "ready" that never goes up."""
+    T = tempfile.mkdtemp()
+    try:
+        W = T + "/work-mapport"; os.makedirs(W + "/ready"); os.makedirs(W + "/batch59"); os.makedirs(T + "/recovered/FR-X/paks")
+        open(T + "/recovered/FR-X/paks/FR-X-Recovered-LinuxNoEditor.pak", "w").write("pak"); sha = hashlib.sha256(b"pak").hexdigest()
+        json.dump({"paks": {"linux": {"sha256": sha}}}, open(W + "/ready/FR-X.json", "w"))
+        def run(*a):
+            p = subprocess.run([sys.executable, os.path.join(ROOT, "tools/batch59/release_map.py"), "FR-X"] + list(a), env=dict(os.environ, MAPPORT_DATA=T), capture_output=True, text=True)
+            assert "FR-X pak=" in p.stdout, p.stdout + p.stderr
+            return p.stdout
+        hd = "map\tsha256" + "\tx" * 11 + "\tverdict\treason\ttime\n"
+        row = lambda v: hd + "\t".join(["FR-X", sha] + ["0"] * 11 + [v, "", "2026-01-01T00:00:00Z"]) + "\n"
+        put = lambda f, t: open(W + "/batch59/" + f, "w").write(t); no = "publish gate would refuse"; why = "bots pick up the flag but cannot finish"
+        put("headless.tsv", row("PASS")); assert no not in run(), "a PASS needs no line"
+        put("headless.tsv", row("NO-CAPTURE")); o = run("--bots", "x", "--exception", why); assert no in o and "not named" in o, o
+        put("exception_named.tsv", "FR-X\t%s\tsomebody\t2026-01-01\n" % ("0" * 64)); assert "not named" in run("--exception", why), "named for another pak"
+        put("exception_named.tsv", "FR-X\t%s\tsomebody\t2026-01-01\n" % sha); assert "give --exception" in run() and "give --exception" in run("--exception", "short")
+        o = run("--exception", why); assert no not in o and "publish exception will be written" in o, o
+        assert not os.path.exists(W + "/batch59/publish_exceptions.tsv"), "nothing is written without a release"
+        put("publish_exceptions.tsv", "FR-X\t%s\tsomebody\t2026-01-01\t%s\n" % (sha, why)); o = run(); assert no not in o and "will be written" not in o, o
+    finally: shutil.rmtree(T)
+
 def release_wrapper_ships_every_module():
     w, m = read("tools/batch59/release_map.sh"), read("tools/batch59/release_map.py")
-    need = [x for x in ("handoff_clear", "killz_reach", "gate_check") if x in m]
+    need = [x for x in ("handoff_clear", "killz_reach", "gate_check", "publish_gate") if x in m]
     assert need and all(x + ".py" in w for x in need), "release_map.sh copies every module release_map.py loads: %s" % need
     assert "mktemp -d" in w and "/tmp/release_map.py" not in w, "each run has its own folder"
 
@@ -3474,6 +3497,11 @@ def release_gate_result_is_for_this_pak():
     b, n = gate_check.check(softfail, LV, PS, {}); assert b and "G10" in b[0], b                                                  # every FAIL refuses
     b, n = gate_check.check(ok, LV, PS, {}); assert not b and n and "PASS" in n[0], (b, n)                                         # PASS
     b, n = gate_check.check(ok, "", PS, {}); assert b, b                                                                           # the pak has no level checksum
+    lnote = "level read from the pak (umap and uexp): same exports as the judged level except editor-only components"               # an old pak: the level was read out of it
+    b, n = gate_check.check(dict(ok, level_match_note=lnote), "", PS, {}); assert not b and any("read from the pak" in x for x in n), (b, n)
+    b, n = gate_check.check(dict(ok, level_match_note=lnote), "", "e" * 64, {}); assert b, "the note counts for exactly the pak it names"
+    b, n = gate_check.check(dict({k: v for k, v in ok.items() if k != "pak_sha256"}, level_match_note=lnote), "", PS, {}); assert b, "no pak checksum in the result: refused"
+    b, n = gate_check.check(dict(ok, level_match_note="ok"), "", PS, {}); assert b, "a note without a reason is none"
     r = read("tools/batch59/release_map.py"); assert "gate_check.check(" in r and '"--gate-ok"' in r and 'M.startswith("FR-")' in r
     g = read("gates/blitz_gates.py"); assert "def level_checksums" in g and '"pak_sha256"' in g and "MAPPORT_CONTENT" in g
 
@@ -3554,6 +3582,56 @@ def volume_size_covers_the_authors_zone_nova_wip2():
     r = read("reconstruct_volumes.py"); assert '"pcv": "/Script/Engine.PainCausingVolume"' in r and 'exact_items.append((e, "pcv"' in r
     assert "coverage_problems" in read("volume_set_check.py")
     return True
+
+
+def base_sha256_from_the_status_of_this_pak():
+    """2026-12-26 FR-FudgeFactory: a killed repair took the .base_sha256 sidecar; the status file came back but the record had no base_sha256 and the publisher refuses that.  The value is read from
+    <pak>.status (the PAK line with base_sha256=, only when the status names this pak by its md5), or from the earlier record of the same checksum; a value that is there is never replaced."""
+    import hashlib
+    B1, B2 = "a" * 64, "b" * 64
+    def run(status_md5=None, sidecar=None, prev_base=None):
+        T = tempfile.mkdtemp()
+        try:
+            os.makedirs(T + "/W/ready"); os.makedirs(T + "/W/batch59"); os.makedirs(T + "/R/FR-Held/paks")
+            P = T + "/R/FR-Held/paks/FR-Held-Recovered-LinuxNoEditor.pak"; open(P, "w").write("pak"); open(T + "/R/FR-Held/FR-Held.umap", "w").write("")
+            sha = hashlib.sha256(b"pak").hexdigest(); md5 = hashlib.md5(b"pak").hexdigest()
+            for f in ("killz_ok.tsv", "volumes_ok.tsv"): open(T + "/W/batch59/" + f, "w").write("FR-Held\t%s\treviewed\n" % sha)
+            if status_md5 is not None:
+                open(P + ".status", "w").write("  LIGHTING OK rc=0\n  COOK Linux OK rc=0\n  PAK Linux base=/x/basepak.txt files=5 base_sha256=%s (must match)\n  PAK Linux OK 1M entries=3 md5=%s -> %s\n" % (B1, md5 if status_md5 == "same" else "c" * 32, P))
+            if sidecar: open(P + ".base_sha256", "w").write(sidecar + "\n")
+            if prev_base: json.dump({"status": "pending", "reason": "x", "paks": {"linux": {"sha256": sha, "base_sha256": prev_base}}}, open(T + "/W/ready/FR-Held.json", "w"))
+            env = dict(os.environ, MAPPORT_WORK=T + "/W", MAPPORT_RECOVERED=T + "/R", MAPPORT_DATA=T)
+            subprocess.run([sys.executable, os.path.join(ROOT, "ready_record.py"), "FR-Held"], env=env, capture_output=True, text=True, cwd=T)
+            return json.load(open(T + "/W/ready/FR-Held.json"))["paks"]["linux"].get("base_sha256")
+        finally: shutil.rmtree(T)
+    assert run("same") == B1, "no sidecar, the status names this pak: its base list is taken"
+    assert run("other") is None, "a status that names another pak (other md5) gives nothing"
+    assert run(None) is None, "no status, no sidecar, no earlier record: nothing is made up"
+    assert run("same", sidecar=B2) == B2, "the sidecar's value is never replaced by the status"
+    assert run("same", prev_base=B2) == B2, "the earlier record of the same checksum keeps its value"
+
+
+def door_unlock_list_morbias_only_and_checked():
+    """FR-Morbias attackers' doors (BP_TeamDoor9..12, locked at the start, only the flag pickup unlocks, bots never take the flag from inside): door_unlock.tsv names exactly
+    those four for FR-Morbias and no other map; the plan finds each door by label suffix + position, and a door missing or still locked after the reload is a problem."""
+    import door_unlock_plan as dp
+    text = read("door_unlock.tsv")
+    rw = dp.rows(text, "FR-Morbias")
+    assert sorted(r[0] for r in rw) == ["BP_TeamDoor10", "BP_TeamDoor11", "BP_TeamDoor12", "BP_TeamDoor9"], rw
+    assert dp.rows(text, "FR-Hill") == [] and dp.rows(text, "FR-Station") == []
+    live = {"RESTORED_BP_TeamDoor9": (1000, 8600, 500, True), "RESTORED_BP_TeamDoor10": (-1000, 8600, 500, True),
+            "RESTORED_BP_TeamDoor11": (-1000, 8600, 1500, True), "RESTORED_BP_TeamDoor12": (1000, 8600, 1500, True), "RESTORED_BP_TeamDoor2": (1000, -8600, 500, False)}
+    assert dp.find(rw[0], live) == "RESTORED_BP_TeamDoor9"
+    assert dp.problems(rw, live, {k: False for k in live}) == []
+    assert len(dp.problems(rw, live, {k: True for k in live})) == 4          # still locked after the reload
+    assert len(dp.problems(rw, {k: v for k, v in live.items() if "Door12" not in k}, {k: False for k in live})) == 1   # a door that is gone
+    moved = dict(live); moved["RESTORED_BP_TeamDoor9"] = (1000, 8000, 500, True)
+    assert dp.find(rw[0], moved) is None                                     # same name at another place is not the door
+    rc = read("tools/batch59/reconvert_map.sh")
+    assert "= unlockdoors ]" in rc and "DOORUNLOCK-CHECK OK" in rc and "door_unlock.py" in rc
+    cm = read("convert_map.sh")
+    assert "door_unlock.py" in cm and cm.index("open_trigger_doors.py") < cm.index("door_unlock.py") < cm.index("[13/16] navmesh"), "the unlock leg runs after the door restore, before the nav build"
+    assert "step_dead \"DOORUNLOCK-CHECK" in cm
 
 
 def blocking_volume_top_is_floor():
@@ -3641,9 +3719,211 @@ def gate_collision_result_must_name_the_level():
     assert '"collision_fp"' in ge and "collision_fingerprint" in ge
 
 
-CASES = [("gate_collision_result_must_name_the_level", gate_collision_result_must_name_the_level), ("blocking_volume_top_is_floor", blocking_volume_top_is_floor), ("volume_size_covers_the_authors_zone_nova_wip2", volume_size_covers_the_authors_zone_nova_wip2), ("gates_run_last_and_find_the_cook_log", gates_run_last_and_find_the_cook_log), ("standin_share_note_and_release_refusal", standin_share_note_and_release_refusal), ("release_gate_result_is_for_this_pak", release_gate_result_is_for_this_pak), ("editor_steps_set_their_path_before_the_first_own_import", editor_steps_set_their_path_before_the_first_own_import), ("package_path_finds_the_folder_spelling_in_the_tree", package_path_finds_the_folder_spelling_in_the_tree), ("released_record_survives_a_mac_pak_and_a_late_check_hold", released_record_survives_a_mac_pak_and_a_late_check_hold), ("release_nothing_to_walk_needs_the_floor_table", release_nothing_to_walk_needs_the_floor_table), ("g7_hazard_as_in_the_original", g7_hazard_as_in_the_original), ("volume_doubles_are_removed", volume_doubles_are_removed), ("failed_run_puts_back_exactly_the_own_files_it_changed", failed_run_puts_back_exactly_the_own_files_it_changed), ("release_wrapper_ships_every_module", release_wrapper_ships_every_module), ("publisher_waits_for_the_linux_pak", publisher_waits_for_the_linux_pak), ("nav_helpers_left_in_the_level_stop_the_save", nav_helpers_left_in_the_level_stop_the_save), ("nav_proxy_plan", nav_proxy_plan), ("winding_ring_fails_normal_floor_passes", winding_ring_fails_normal_floor_passes), ("second_host_drop_row_not_settled_by_a_hand_block", second_host_drop_row_not_settled_by_a_hand_block), ("rotation_sign_pitch_roll_matches_unreal", rotation_sign_pitch_roll_matches_unreal), ("ready_record_takes_cook_status_from_the_pak_and_refuses_a_failed_field", ready_record_takes_cook_status_from_the_pak_and_refuses_a_failed_field), ("completeness_gate_builds_an_old_census_again", completeness_gate_builds_an_old_census_again), ("objective_camera_not_in_solid", objective_camera_not_in_solid), ("release_client_check_ignores_bot_match_rows", release_client_check_ignores_bot_match_rows), ("pad_box_only_during_the_nav_build", pad_box_only_during_the_nav_build), ("start_safe_check_cases", start_safe_check_cases), ("every_client_starter_goes_through_the_memory_gate", every_client_starter_goes_through_the_memory_gate), ("bsp_fallback_grey_and_save_check", bsp_fallback_grey_and_save_check), ("nav_probe_starts_gate", nav_probe_starts_gate), ("client_waits_at_the_memory_gate_and_a_refusal_is_no_start", client_waits_at_the_memory_gate_and_a_refusal_is_no_start), ("hand_probe_block_never_settles_a_lane_row", hand_probe_block_never_settles_a_lane_row), ("walk_judge_warm_pawn_in_the_other_teams_volume_is_labelled", walk_judge_warm_pawn_in_the_other_teams_volume_is_labelled), ("handoff_files_before_a_repair", handoff_files_before_a_repair), ("p3_done_needs_a_block_of_this_pak_in_the_log", p3_done_needs_a_block_of_this_pak_in_the_log), ("walk_judge_raw_command_spec_is_not_judged_not_a_crash", walk_judge_raw_command_spec_is_not_judged_not_a_crash), ("drop_reads_the_game_log_file_not_the_cut_stdout", drop_reads_the_game_log_file_not_the_cut_stdout), ("drop_cut_pose_line_early_is_tolerated_last_samples_are_not", drop_cut_pose_line_early_is_tolerated_last_samples_are_not), ("ready_record_plain_call_never_ready", ready_record_plain_call_never_ready), ("mem_admit_gate_counts_expected_peaks_and_reservations", mem_admit_gate_counts_expected_peaks_and_reservations), ("p3_client_cap_by_map_and_outside_kill_is_infrastructure", p3_client_cap_by_map_and_outside_kill_is_infrastructure), ("p3_second_slot_has_its_own_lock_cap_and_waits_for_memory", p3_second_slot_has_its_own_lock_cap_and_waits_for_memory), ("volumes_repair_leaves_one_copy_nova_wip2", volumes_repair_leaves_one_copy_nova_wip2), ("volume_parts_exact_fudge_coastal_nemphis", volume_parts_exact_fudge_coastal_nemphis), ("pain_volume_not_water_castletest03", pain_volume_not_water_castletest03), ("client_lock_order_follows_the_p3first_line", client_lock_order_follows_the_p3first_line), ("check_loop_skips_noclient_maps_and_waits_for_memory", check_loop_skips_noclient_maps_and_waits_for_memory), ("collision_qa_node_list_length_is_settable", collision_qa_node_list_length_is_settable), ("physvols_not_imported_twice_megapheus", physvols_not_imported_twice_megapheus), ("readonly_level_stops_before_lights_and_bake", readonly_level_stops_before_lights_and_bake), ("check_loop_look_oom_repeats_once_and_says_so", check_loop_look_oom_repeats_once_and_says_so), ("p3_client_death_at_start_is_repeated_not_done", p3_client_death_at_start_is_repeated_not_done), ("p3_oom_repeats_once_with_a_higher_cap", p3_oom_repeats_once_with_a_higher_cap), ("water_stand_in_is_not_pain_causing", water_stand_in_is_not_pain_causing), ("water_standin_does_not_hurt", water_standin_does_not_hurt), ("case_fold_link_and_empty_twin", case_fold_link_and_empty_twin), ("import_folds_into_existing_spelling", import_folds_into_existing_spelling), ("volume_other_classes_cheops", volume_other_classes_cheops), ("light_fail_skips_the_rest", light_fail_skips_the_rest), ("p3spec_ceres_red_start_team_switch_and_stale_spec", p3spec_ceres_red_start_team_switch_and_stale_spec), ("cas_flags_complex_only_meshes", cas_flags_complex_only_meshes), ("g7_zero_damage_pain_volume_is_harmless", g7_zero_damage_pain_volume_is_harmless), ("material_standin_check", material_standin_check), ("volume_set_and_recon_prefix", volume_set_and_recon_prefix), ("p3_claim_of_a_gone_worker_is_ignored", p3_claim_of_a_gone_worker_is_ignored), ("p3_no_point_list_costs_no_try_and_empty_floor_check_is_done", p3_no_point_list_costs_no_try_and_empty_floor_check_is_done), ("volume_rotation_megapheus", volume_rotation_megapheus), ("buildwarn_keeps_findings_before_a_repair_block", buildwarn_keeps_findings_before_a_repair_block), ("objective_duplicate_is_removed_author_pairs_stay", objective_duplicate_is_removed_author_pairs_stay), ("nav_killed_gets_double_cap_and_is_not_no_nodes", nav_killed_gets_double_cap_and_is_not_no_nodes), ("handoff_selftest_whole_path", handoff_selftest_whole_path), ("handoff_helpers_found_from_the_clone", handoff_helpers_found_from_the_clone), ("landscape_blocks_unloaded_and_oom_retry", landscape_blocks_unloaded_and_oom_retry), ("case_fold_twins", case_fold_twins), ("prep_cap_from_landscape_block", prep_cap_from_landscape_block), ("landscape_back_vertices", landscape_back_vertices), ("repair_without_bake_keeps_exposure", repair_without_bake_keeps_exposure), ("release_drop_gate_reads_all_blocks_of_a_checksum", release_drop_gate_reads_all_blocks_of_a_checksum), ("p3_long_walk_spec_is_split_not_cut", p3_long_walk_spec_is_split_not_cut), ("leg_done_defined_outside_r1", leg_done_defined_outside_r1), ("release_reads_remote_matches_and_version_gate", release_reads_remote_matches_and_version_gate), ("ppv_check_line_is_found", ppv_check_line_is_found), ("every_script_parses", every_script_parses), ("automatic_hold_lifts_by_itself", automatic_hold_lifts_by_itself), ("mac_cook_plus_sign", mac_cook_plus_sign), ("bsp_material_stock_tree", bsp_material_stock_tree), ("mkwalk_diagonal_has_no_comma_command", mkwalk_diagonal_has_no_comma_command), ("gvdigest_pose_from_bugloc", gvdigest_pose_from_bugloc), ("bsp_material_fail_share", bsp_material_fail_share), ("liquid_keywords_are_words", liquid_keywords_are_words), ("repair_ppv_short", repair_ppv_short), ("bsp_material_own_path_and_screenshot", bsp_material_own_path_and_screenshot), ("material_step_rebuilds_on_decision_mismatch", material_step_rebuilds_on_decision_mismatch), ("mat_decision_stale_gardens", mat_decision_stale_gardens), ("team_safe_start_not_judged", team_safe_start_not_judged), ("killz_pak_matches_author_emberstorm", killz_pak_matches_author_emberstorm), ("skymat_repair_flag", skymat_repair_flag), ("ppv_serenity_volumes", ppv_serenity_volumes), ("matfix_usage_runtime_line", matfix_usage_runtime_line), ("volume_priority_brokenstreet", volume_priority_brokenstreet), ("trigger_doors_proof", trigger_doors_proof), ("bp_static_mesh_bind", bp_static_mesh_bind), ("look_loop_never_sets_ready", look_loop_never_sets_ready), ("publish_gate_reads_the_verdict", publish_gate_reads_the_verdict), ("skycube_legs_guard", skycube_legs_guard), ("failed_repair_puts_the_level_back", failed_repair_puts_the_level_back), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("exposure_pin_cleared_values_neutral", exposure_pin_cleared_values_neutral), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("prep_killed_retries_with_big_cap", prep_killed_retries_with_big_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def stale_vismesh_table_and_mapsrc_objectives_are_graded():
+    """FR-Ceres 2026-12-26: G8 counted 11 FAIL-COMP-NOMESH lines of a table from 12-24 that a clean later run (12-25) did not rewrite.  A table older than its own status file is no evidence.
+    And the static gate takes flag, delivery point and BP_TeamDoor from the author's mapsrc when the dump has none: same place PASS, 300 uu off FAIL, one missing FAIL, locked state different FAIL, no data SOFT."""
+    import subprocess, tempfile, shutil, json, time, importlib.util
+    T = tempfile.mkdtemp()
+    try:
+        w = os.path.join(T, "w"); rec = os.path.join(T, "r"); os.makedirs(w); os.makedirs(rec); m = "FR-X"
+        tsv = os.path.join(w, m + "_vismesh.tsv"); txt = os.path.join(w, m + "_vismesh.txt")
+        open(tsv, "w").write("FAIL-COMP-NOMESH\tSM_ring1(StaticMeshActor_1)\tStaticMeshActor with no mesh\n"); open(txt, "w").write("done fails=0 fixed=2\n")
+        def count():
+            subprocess.run([sys.executable, os.path.join(ROOT, "completeness.py"), m, rec, w], capture_output=True, text=True)
+            return json.load(open(os.path.join(w, m + "-completeness.json")))["nomesh_residual"]
+        old = time.time() - 86400; os.utime(tsv, (old, old))
+        assert count() == 0, "a table older than the status of the last run is counted"
+        now = time.time(); os.utime(tsv, (now, now)); os.utime(txt, (now, now))
+        assert count() == 1, "the table of the same run is not counted"
+    finally: shutil.rmtree(T)
+    sp = importlib.util.spec_from_file_location("mapsrc_truth_t", os.path.join(ROOT, "gates/mapsrc_truth.py")); M = importlib.util.module_from_spec(sp); sp.loader.exec_module(M)
+    def ent(i, c, loc, **p):
+        return json.dumps({"id": i, "class": "/Game/x." + c, "props": dict(p, RootComponent={"$ref": i + ".R"}), "sub": [{"id": i + ".R", "props": {"RelativeLocation": dict(X=loc[0], Y=loc[1], Z=loc[2])}}]})
+    T = tempfile.mkdtemp()
+    try:
+        f = os.path.join(T, "map.json")
+        open(f, "w").write("\n".join([ent("F", "UTBlitzFlagSpawner_C", (150, -16700, 0)), ent("D", "UTBlitzDeliveryPoint_C", (-350, 5800, -557.5)),
+                                        ent("T1", "BP_TeamDoor_C", (0, 0, 0), bStartsGameLocked=True), ent("T2", "BP_TeamDoor_C", (500, 0, 0))]) + "\n")
+        a = M.load(f); assert a and len(a["flag"]) == 1 and len(a["doors"]) == 2 and a["doors"][0]["locked"] and not a["doors"][1]["locked"]
+        st, _ = M.compare_points(a["flag"], [[150.04, -16700.0, 0.0]], 250, 450, "flag"); assert st == "PASS", st
+        st, tx = M.compare_points(a["flag"], [[150.0, -16700.0, 12.0 + 40]], 250, 450, "flag"); assert st == "SOFT" and "dZ=52" in tx, (st, tx)
+        st, _ = M.compare_points(a["flag"], [[450.0, -16700.0, 0.0]], 250, 450, "flag"); assert st == "FAIL", "300 uu off"
+        st, _ = M.compare_points(a["flag"], [], 250, 450, "flag"); assert st == "FAIL", "one missing"
+        st, _ = M.compare_points([], [[0, 0, 0]], 250, 450, "flag"); assert st == "SOFT", "no data"
+        good = [dict(loc=[0, 0, 0], locked=True, team=None), dict(loc=[500, 0, 0], locked=False, team=None)]
+        assert M.compare_doors(a["doors"], good)[0] == "PASS"
+        bad = [dict(loc=[0, 0, 0], locked=False, team=None), dict(loc=[500, 0, 0], locked=False, team=None)]
+        assert M.compare_doors(a["doors"], bad)[0] == "FAIL", "locked state different"
+        assert M.compare_doors(a["doors"], good[:1])[0] == "FAIL", "one door missing"
+        assert M.compare_doors([], good)[0] == "SOFT"
+        assert M.compare_doors(a["doors"], [dict(loc=[0, 0, 0], locked=None, team=None), dict(loc=[500, 0, 0], locked=None, team=None)])[0] == "SOFT", "no readable lock state"
+        assert M.mapsrc_json("FR-X", {}) is None
+    finally: shutil.rmtree(T)
+
+
+def census_counts_bp_actor_legs_and_camera_matinees_and_the_gate_refreshes_an_old_census():
+    """FR-CastleTest03 2026-12-26: the census (accounting.json, 14:35) was older than the Blueprint-actor leg's record (14:39) that built BP_TrebuchetSpawn_C x2 and FirePit_BP_C x2, so
+    they stayed 'unhandled'.  The gate builds the census again when a leg record is newer.  A Matinee whose groups drive only CameraActors is looks (counted in the line); one that drives a
+    door stays a hard finding; a Blueprint class the leg did not build stays hard."""
+    import importlib.util, tempfile, shutil, json, time
+    sp = importlib.util.spec_from_file_location("audit_census_t", os.path.join(ROOT, "audit_census.py")); A = importlib.util.module_from_spec(sp); sp.loader.exec_module(A)
+    def run(actors, built, T):
+        w = os.path.join(T, "w"); shutil.rmtree(w, ignore_errors=True); os.makedirs(w)
+        json.dump(actors, open(w + "/FR-X-actors.json", "w")); json.dump({"built": built}, open(w + "/FR-X-bpactors.json", "w"))
+        json.dump({"handled": {"CameraActor": "x", "DoorActor": "x"}, "substituted": {}, "editor_only": [], "known_gap": {}}, open(w + "/class_registry.json", "w"))
+        A.build_accounting("FR-X", w, content_dir=T)
+        return json.load(open(w + "/FR-X-accounting.json"))
+    def act(t, n, props=None): return {"Type": t, "Name": n, "Outer": "PersistentLevel", "Properties": props or {}}
+    def mat(n, target): return act("MatineeActor", n, {"GroupActorInfos": [{"Actors": [{"ObjectName": "X'FR-X:PersistentLevel.%s'" % target}]}]})
+    T = tempfile.mkdtemp()
+    try:
+        bp = "/Game/t/BP_Treb.BP_Treb_C"
+        a = run([act("BP_Treb_C", "BP_Treb"), act("BP_Treb_C", "BP_Treb2"), act("Other_C", "Other"), act("CameraActor", "Cam1"), mat("Mat0", "Cam1")],
+                {"BP_Treb": {"class": bp, "as": "/Script/Engine.Actor", "kind": "existing", "mesh_expected": 0, "mesh_built": 0},
+                 "BP_Treb2": {"class": bp, "as": "/Script/Engine.Actor", "kind": "existing", "mesh_expected": 0, "mesh_built": 0}}, T)
+        txt = json.dumps(a)
+        assert "BP_Treb_C x" not in txt, "a built Blueprint class is counted as unhandled"
+        assert "UNHANDLED actor class Other_C x1" in txt, "the class the leg did not build stays hard"
+        assert "MatineeActor x" not in json.dumps([x for x in a.get("hard_flags", a.get("hard", []))]) , "a camera-only Matinee is hard"
+        assert "known-gap[looks] MatineeActor x1" in txt, "the camera Matinee is not counted as looks with its number"
+        b = run([act("DoorActor", "Door1"), mat("Mat0", "Door1"), act("CameraActor", "Cam1")], {}, T)
+        assert "UNHANDLED actor class MatineeActor x1" in json.dumps(b), "a Matinee that moves a door must stay hard"
+        # the gate: census older than a leg record is built again
+        w = os.path.join(T, "w"); m = "FR-X"
+        old = time.time() - 600; os.utime(w + "/FR-X-accounting.json", (old, old))
+        sp2 = importlib.util.spec_from_file_location("blitz_gates_t2", os.path.join(ROOT, "gates/blitz_gates.py")); G = importlib.util.module_from_spec(sp2); sp2.loader.exec_module(G)
+        os.environ["MAPPORT_GATES_NO_AUDIT_REFRESH"] = "1"
+        try:
+            G.gate_completeness(w, os.path.join(T, "r"), m)
+        finally: os.environ.pop("MAPPORT_GATES_NO_AUDIT_REFRESH", None)
+    finally: shutil.rmtree(T)
+
+
+def g7_physics_is_seen_by_any_trace():
+    """FR-Morphine-Beta006 2026-12-26: G7 said 'live physics scene not up' (COULD-NOT-VERIFY) because the one probe through the centre of each water volume hit nothing (deep pit below); the
+    footprint traces had hit floor.  Any hit counts; no hit at all stays 'not up'."""
+    import importlib.util
+    sp = importlib.util.spec_from_file_location("gate_helpers_t", os.path.join(ROOT, "gates/gate_helpers.py")); H = importlib.util.module_from_spec(sp); sp.loader.exec_module(H)
+    assert H.physics_seen(None, 0) is False, "nothing hit at all must stay unverified"
+    assert H.physics_seen(None, 3) is True, "footprint hits show that physics is up"
+    assert H.physics_seen(object(), 0) is True, "the centre probe hit"
+
+
+CASES = [("gate_collision_result_must_name_the_level", gate_collision_result_must_name_the_level), ("blocking_volume_top_is_floor", blocking_volume_top_is_floor), ("volume_size_covers_the_authors_zone_nova_wip2", volume_size_covers_the_authors_zone_nova_wip2), ("g7_physics_is_seen_by_any_trace", g7_physics_is_seen_by_any_trace), ("census_counts_bp_actor_legs_and_camera_matinees_and_the_gate_refreshes_an_old_census", census_counts_bp_actor_legs_and_camera_matinees_and_the_gate_refreshes_an_old_census), ("stale_vismesh_table_and_mapsrc_objectives_are_graded", stale_vismesh_table_and_mapsrc_objectives_are_graded), ("release_says_what_the_publish_gate_would_refuse", release_says_what_the_publish_gate_would_refuse), ("blocking_volume_top_is_floor", blocking_volume_top_is_floor), ("door_unlock_list_morbias_only_and_checked", door_unlock_list_morbias_only_and_checked), ("base_sha256_from_the_status_of_this_pak", base_sha256_from_the_status_of_this_pak), ("volume_size_covers_the_authors_zone_nova_wip2", volume_size_covers_the_authors_zone_nova_wip2), ("gates_run_last_and_find_the_cook_log", gates_run_last_and_find_the_cook_log), ("standin_share_note_and_release_refusal", standin_share_note_and_release_refusal), ("release_gate_result_is_for_this_pak", release_gate_result_is_for_this_pak), ("editor_steps_set_their_path_before_the_first_own_import", editor_steps_set_their_path_before_the_first_own_import), ("package_path_finds_the_folder_spelling_in_the_tree", package_path_finds_the_folder_spelling_in_the_tree), ("released_record_survives_a_mac_pak_and_a_late_check_hold", released_record_survives_a_mac_pak_and_a_late_check_hold), ("release_nothing_to_walk_needs_the_floor_table", release_nothing_to_walk_needs_the_floor_table), ("g7_hazard_as_in_the_original", g7_hazard_as_in_the_original), ("volume_doubles_are_removed", volume_doubles_are_removed), ("failed_run_puts_back_exactly_the_own_files_it_changed", failed_run_puts_back_exactly_the_own_files_it_changed), ("release_wrapper_ships_every_module", release_wrapper_ships_every_module), ("publisher_waits_for_the_linux_pak", publisher_waits_for_the_linux_pak), ("nav_helpers_left_in_the_level_stop_the_save", nav_helpers_left_in_the_level_stop_the_save), ("nav_proxy_plan", nav_proxy_plan), ("winding_ring_fails_normal_floor_passes", winding_ring_fails_normal_floor_passes), ("second_host_drop_row_not_settled_by_a_hand_block", second_host_drop_row_not_settled_by_a_hand_block), ("rotation_sign_pitch_roll_matches_unreal", rotation_sign_pitch_roll_matches_unreal), ("ready_record_takes_cook_status_from_the_pak_and_refuses_a_failed_field", ready_record_takes_cook_status_from_the_pak_and_refuses_a_failed_field), ("completeness_gate_builds_an_old_census_again", completeness_gate_builds_an_old_census_again), ("objective_camera_not_in_solid", objective_camera_not_in_solid), ("release_client_check_ignores_bot_match_rows", release_client_check_ignores_bot_match_rows), ("pad_box_only_during_the_nav_build", pad_box_only_during_the_nav_build), ("start_safe_check_cases", start_safe_check_cases), ("every_client_starter_goes_through_the_memory_gate", every_client_starter_goes_through_the_memory_gate), ("bsp_fallback_grey_and_save_check", bsp_fallback_grey_and_save_check), ("nav_probe_starts_gate", nav_probe_starts_gate), ("client_waits_at_the_memory_gate_and_a_refusal_is_no_start", client_waits_at_the_memory_gate_and_a_refusal_is_no_start), ("hand_probe_block_never_settles_a_lane_row", hand_probe_block_never_settles_a_lane_row), ("walk_judge_warm_pawn_in_the_other_teams_volume_is_labelled", walk_judge_warm_pawn_in_the_other_teams_volume_is_labelled), ("handoff_files_before_a_repair", handoff_files_before_a_repair), ("p3_done_needs_a_block_of_this_pak_in_the_log", p3_done_needs_a_block_of_this_pak_in_the_log), ("walk_judge_raw_command_spec_is_not_judged_not_a_crash", walk_judge_raw_command_spec_is_not_judged_not_a_crash), ("drop_reads_the_game_log_file_not_the_cut_stdout", drop_reads_the_game_log_file_not_the_cut_stdout), ("drop_cut_pose_line_early_is_tolerated_last_samples_are_not", drop_cut_pose_line_early_is_tolerated_last_samples_are_not), ("ready_record_plain_call_never_ready", ready_record_plain_call_never_ready), ("mem_admit_gate_counts_expected_peaks_and_reservations", mem_admit_gate_counts_expected_peaks_and_reservations), ("p3_client_cap_by_map_and_outside_kill_is_infrastructure", p3_client_cap_by_map_and_outside_kill_is_infrastructure), ("p3_second_slot_has_its_own_lock_cap_and_waits_for_memory", p3_second_slot_has_its_own_lock_cap_and_waits_for_memory), ("volumes_repair_leaves_one_copy_nova_wip2", volumes_repair_leaves_one_copy_nova_wip2), ("volume_parts_exact_fudge_coastal_nemphis", volume_parts_exact_fudge_coastal_nemphis), ("pain_volume_not_water_castletest03", pain_volume_not_water_castletest03), ("client_lock_order_follows_the_p3first_line", client_lock_order_follows_the_p3first_line), ("check_loop_skips_noclient_maps_and_waits_for_memory", check_loop_skips_noclient_maps_and_waits_for_memory), ("collision_qa_node_list_length_is_settable", collision_qa_node_list_length_is_settable), ("physvols_not_imported_twice_megapheus", physvols_not_imported_twice_megapheus), ("readonly_level_stops_before_lights_and_bake", readonly_level_stops_before_lights_and_bake), ("check_loop_look_oom_repeats_once_and_says_so", check_loop_look_oom_repeats_once_and_says_so), ("p3_client_death_at_start_is_repeated_not_done", p3_client_death_at_start_is_repeated_not_done), ("p3_oom_repeats_once_with_a_higher_cap", p3_oom_repeats_once_with_a_higher_cap), ("water_stand_in_is_not_pain_causing", water_stand_in_is_not_pain_causing), ("water_standin_does_not_hurt", water_standin_does_not_hurt), ("case_fold_link_and_empty_twin", case_fold_link_and_empty_twin), ("import_folds_into_existing_spelling", import_folds_into_existing_spelling), ("volume_other_classes_cheops", volume_other_classes_cheops), ("light_fail_skips_the_rest", light_fail_skips_the_rest), ("p3spec_ceres_red_start_team_switch_and_stale_spec", p3spec_ceres_red_start_team_switch_and_stale_spec), ("cas_flags_complex_only_meshes", cas_flags_complex_only_meshes), ("g7_zero_damage_pain_volume_is_harmless", g7_zero_damage_pain_volume_is_harmless), ("material_standin_check", material_standin_check), ("volume_set_and_recon_prefix", volume_set_and_recon_prefix), ("p3_claim_of_a_gone_worker_is_ignored", p3_claim_of_a_gone_worker_is_ignored), ("p3_no_point_list_costs_no_try_and_empty_floor_check_is_done", p3_no_point_list_costs_no_try_and_empty_floor_check_is_done), ("volume_rotation_megapheus", volume_rotation_megapheus), ("buildwarn_keeps_findings_before_a_repair_block", buildwarn_keeps_findings_before_a_repair_block), ("objective_duplicate_is_removed_author_pairs_stay", objective_duplicate_is_removed_author_pairs_stay), ("nav_killed_gets_double_cap_and_is_not_no_nodes", nav_killed_gets_double_cap_and_is_not_no_nodes), ("handoff_selftest_whole_path", handoff_selftest_whole_path), ("handoff_helpers_found_from_the_clone", handoff_helpers_found_from_the_clone), ("landscape_blocks_unloaded_and_oom_retry", landscape_blocks_unloaded_and_oom_retry), ("case_fold_twins", case_fold_twins), ("prep_cap_from_landscape_block", prep_cap_from_landscape_block), ("landscape_back_vertices", landscape_back_vertices), ("repair_without_bake_keeps_exposure", repair_without_bake_keeps_exposure), ("release_drop_gate_reads_all_blocks_of_a_checksum", release_drop_gate_reads_all_blocks_of_a_checksum), ("p3_long_walk_spec_is_split_not_cut", p3_long_walk_spec_is_split_not_cut), ("leg_done_defined_outside_r1", leg_done_defined_outside_r1), ("release_reads_remote_matches_and_version_gate", release_reads_remote_matches_and_version_gate), ("ppv_check_line_is_found", ppv_check_line_is_found), ("every_script_parses", every_script_parses), ("automatic_hold_lifts_by_itself", automatic_hold_lifts_by_itself), ("mac_cook_plus_sign", mac_cook_plus_sign), ("bsp_material_stock_tree", bsp_material_stock_tree), ("mkwalk_diagonal_has_no_comma_command", mkwalk_diagonal_has_no_comma_command), ("gvdigest_pose_from_bugloc", gvdigest_pose_from_bugloc), ("bsp_material_fail_share", bsp_material_fail_share), ("liquid_keywords_are_words", liquid_keywords_are_words), ("repair_ppv_short", repair_ppv_short), ("bsp_material_own_path_and_screenshot", bsp_material_own_path_and_screenshot), ("material_step_rebuilds_on_decision_mismatch", material_step_rebuilds_on_decision_mismatch), ("mat_decision_stale_gardens", mat_decision_stale_gardens), ("team_safe_start_not_judged", team_safe_start_not_judged), ("killz_pak_matches_author_emberstorm", killz_pak_matches_author_emberstorm), ("skymat_repair_flag", skymat_repair_flag), ("ppv_serenity_volumes", ppv_serenity_volumes), ("matfix_usage_runtime_line", matfix_usage_runtime_line), ("volume_priority_brokenstreet", volume_priority_brokenstreet), ("trigger_doors_proof", trigger_doors_proof), ("bp_static_mesh_bind", bp_static_mesh_bind), ("look_loop_never_sets_ready", look_loop_never_sets_ready), ("publish_gate_reads_the_verdict", publish_gate_reads_the_verdict), ("skycube_legs_guard", skycube_legs_guard), ("failed_repair_puts_the_level_back", failed_repair_puts_the_level_back), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("exposure_pin_cleared_values_neutral", exposure_pin_cleared_values_neutral), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("prep_killed_retries_with_big_cap", prep_killed_retries_with_big_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
          ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("sublevel_merge", sublevel_merge), ("volume_properties_chocolate", volume_properties_chocolate),
          ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_all_starts_marked", p3spec_walk_all_starts_marked), ("p3spec_warm_not_in_enemy_safe_volume", p3spec_warm_not_in_enemy_safe_volume), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("looks_and_drops_one_start", looks_and_drops_one_start), ("volume_client_lost_rows", volume_client_lost_rows), ("p3cmp_death_and_missing_pose", p3cmp_death_and_missing_pose)]
+
+
+def rebuilt_blueprint_classes_count_by_the_saved_level():
+    """Honeycomb / CastleTest03: a map-own Blueprint class is a cooked class no recover step can ship; the bp-actors leg
+    rebuilds it.  It counts as rebuilt (census UNHANDLED, deps_pak unhealed) only when the SAVED level holds every actor of it;
+    a class short by one actor, a SHORT class and two missing materials stay findings; a plain-actor rebuild whose author
+    version has a graph gets a BUILT-WITHOUT-LOGIC line (soft)."""
+    import audit_census, self_audit
+    T = tempfile.mkdtemp()
+    try:
+        W = T + "/W"; os.makedirs(W + "/FR-T-bpdump")
+        M = "FR-T"
+        def actor(n, c): return {"Type": c, "Name": n, "Outer": "PersistentLevel"}
+        acts = [actor("Door%d" % i, "Door_C") for i in (1, 2)] + [actor("Pad%d" % i, "Pad_C") for i in (1, 2, 3)] \
+            + [actor("Trap%d" % i, "Trap_C") for i in (1, 2, 3)] + [actor("Shk%d" % i, "Shark_C") for i in (1, 2)]
+        json.dump(acts, open(W + "/%s-actors.json" % M, "w"))
+        json.dump({"handled": {}, "substituted": {}, "editor_only": [], "known_gap": {}}, open(W + "/class_registry.json", "w"))
+        def b(cls, as_, kind="existing"):
+            return {"class": cls, "as": as_, "kind": kind, "mesh_expected": 1, "mesh_built": 1, "timeline": True, "max_offset": 0.0, "light_expected": 0, "light_built": 0}
+        built = {}
+        for i in (1, 2): built["Door%d" % i] = b("/Game/0T/Door.Door_C", "/Script/Engine.Actor")
+        for i in (1, 2, 3): built["Pad%d" % i] = b("/Game/0T/Pad.Pad_C", "/Game/Stock/BasePad.BasePad_C")
+        for i in (1, 2, 3): built["Trap%d" % i] = b("/Game/0T/Trap.Trap_C", "/Script/Engine.Actor")
+        def cl(cp, n, built_n): return {"n": n, "built": built_n, "got": built_n, "exp": built_n, "lgot": 0, "lexp": 0, "off": 0.0, "assets_missing": []}
+        classes = {"/Game/0T/Door.Door_C": cl("", 2, 2), "/Game/0T/Pad.Pad_C": cl("", 3, 3), "/Game/0T/Trap.Trap_C": cl("", 3, 3),
+                   "/Game/0T/Shark.Shark_C": dict(cl("", 2, 0), got=0)}
+        json.dump({"built": built, "classes": classes, "missing": [{"name": "Shk1", "class": "/Game/0T/Shark.Shark_C"}]}, open(W + "/%s-bpactors.json" % M, "w"))
+        # the saved level lost Trap2 (a later step destroyed it) although the leg's record still says built 3/3
+        json.dump({"labels": ["Door1", "Door2", "Pad1", "Pad2", "Pad3", "Trap1", "Trap3"]}, open(W + "/%s-levellabels.json" % M, "w"))
+        json.dump([{"Type": "Function", "Name": "ReceiveTick"}, {"Type": "TimelineTemplate", "Name": "Timeline_0_Template"},
+                   {"Type": "Function", "Name": "BndEvt__Trigger_K2Node_ComponentBoundEvent_0_ComponentBeginOverlapSignature__DelegateSignature"}],
+                  open(W + "/FR-T-bpdump/Game_0T_Door.json", "w"))
+        acc = audit_census.build_accounting(M, W, T + "/Content")
+        hard = " | ".join(acc["hard_flags"]); soft = " | ".join(acc["soft_flags"])
+        assert "UNHANDLED actor class Trap_C x1" in hard, "built 2 of 3 in the saved level: the lost one stays hard: %s" % hard
+        assert "UNHANDLED actor class Shark_C x2" in hard, "a SHORT class stays hard"
+        assert "Door_C" not in hard and "Pad_C" not in hard, "complete classes are not findings: %s" % hard
+        assert "BUILT-WITHOUT-LOGIC Door_C x2: timeline movement, overlap trigger, tick" in soft, soft
+        assert "BUILT-WITHOUT-LOGIC Pad_C" not in soft, "a stock parent supplies the behaviour"
+        # without a saved-level proof the record is taken, and the census says so
+        os.remove(W + "/%s-levellabels.json" % M)
+        acc2 = audit_census.build_accounting(M, W, T + "/Content")
+        assert "Trap_C" not in " | ".join(acc2["hard_flags"]) and "level-labels-absent" in " | ".join(acc2["soft_flags"])
+        json.dump({"labels": ["Door1", "Door2", "Pad1", "Pad2", "Pad3", "Trap1", "Trap3"]}, open(W + "/%s-levellabels.json" % M, "w"))
+        # deps_pak: the rebuilt packages are healed, the short ones and the two materials are not
+        json.dump({"missing": [{"package": p, "ref_count": 1} for p in
+                  ("/Game/0T/Door", "/Game/0T/Pad", "/Game/0T/Trap", "/Game/0T/Shark", "/Game/0T/M_Grey", "/Game/0T/Loh_SAND01")]}, open(W + "/%s-deps.json" % M, "w"))
+        open(W + "/%s-closure.txt" % M, "w").write("/Game/0T/SM_N\n")
+        a = self_audit.Audit(M, W)
+        probs = self_audit.check_deps_pak(a)
+        un = sorted(x["package"] for x in a.unhealed)
+        assert un == ["/Game/0T/Loh_SAND01", "/Game/0T/M_Grey", "/Game/0T/Shark", "/Game/0T/Trap"], un
+        assert any(c["check"] == "deps_pak_bp" and "Door" in c["detail"] and "Pad" in c["detail"] and "saved level" in c["detail"] for c in a.checks), a.checks
+    finally:
+        shutil.rmtree(T)
+
+CASES.append(("rebuilt_blueprint_classes_count_by_the_saved_level", rebuilt_blueprint_classes_count_by_the_saved_level))
+
+
+def qa_gate_writes_its_done_marker_after_a_failure():
+    """qa_gate.py ended after its verdict without a done line: run_editor.sh (notrun_finish) then booked 'ended without its done marker'
+    for every run, and a hard finding looked like a step that did not run.  The marker is the LAST status line, after the FAILURE lines."""
+    src = read("qa_gate.py").rstrip().splitlines()
+    assert src[-1].startswith('m("done")'), src[-1]
+    assert any(l.startswith("for f in failures:") for l in src[-4:]) and src[-2].strip().startswith('m("  FAILURE'), src[-4:]
+    T = tempfile.mkdtemp()
+    try:
+        st = T + "/qa.txt"; open(st, "w").write("FAIL x\nQA-GATE: FAIL (1 structural failures, fidelity_unresolved=0)\n  FAILURE: x\ndone\n")
+        env = dict(os.environ, MAPPORT_NOTRUN_FILE=T + "/nr.tsv")
+        r = subprocess.run(["bash", "-c", '. "%s/mapport_env.sh" >/dev/null 2>&1; notrun_finish qa_gate "%s" "" 1; cat "$MAPPORT_NOTRUN_FILE" 2>/dev/null' % (ROOT, st)],
+                           env=env, capture_output=True, text=True)
+        assert "qa_gate" not in r.stdout, "a status file ending in done is a step that ran: %r %r" % (r.stdout, r.stderr[-200:])
+        open(st, "w").write("QA-GATE: FAIL (1 structural failures, fidelity_unresolved=0)\n  FAILURE: x\n")
+        r = subprocess.run(["bash", "-c", '. "%s/mapport_env.sh" >/dev/null 2>&1; notrun_finish qa_gate "%s" "" 1; cat "$MAPPORT_NOTRUN_FILE" 2>/dev/null' % (ROOT, st)],
+                           env=env, capture_output=True, text=True)
+        assert "done marker" in r.stdout, "without the marker the step is booked as not run: %r" % r.stdout
+    finally:
+        shutil.rmtree(T)
+
+CASES.append(("qa_gate_writes_its_done_marker_after_a_failure", qa_gate_writes_its_done_marker_after_a_failure))
+
+
+def actors_without_function_need_a_sentence_castletest03():
+    """FR-CastleTest03 was released without a sentence although its two trebuchets do not fire (rally activation) and its fire pits only rest.  accounting.json built_without_logic
+    -> G8's detail lists them; release_map.py refuses until the text names them or --nologic-ok gives a reason."""
+    sys.path.insert(0, os.path.join(ROOT, "tools", "batch59")); import importlib, nologic_check as nc; importlib.reload(nc)
+    acc = {"built_without_logic": {"/Game/tidu/FR_CastleTest01/BP_TrebuchetSpawn.BP_TrebuchetSpawn_C": {"n": 2, "what": "rally activation"},
+                                   "/Game/tidu/FR_CastleTest01/FirePit_BP.FirePit_BP_C": {"n": 2, "what": "timeline movement"}}}
+    assert nc.lines(acc) == ["BP_TrebuchetSpawn x2: rally activation", "FirePit_BP x2: timeline movement"], nc.lines(acc)
+    r = nc.refusal(acc, None, None)
+    assert r and r.startswith("actors without function: ") and "BP_TrebuchetSpawn x2: rally activation" in r and "FirePit_BP x2: timeline movement" in r and "--nologic-ok" in r and "--text" in r, r
+    assert nc.refusal(acc, "the trebuchets do not fire and the fire pits only burn", None) is None, "both named in the text"
+    r = nc.refusal(acc, "the trebuchets do not fire", None); assert r and "FirePit_BP" in r and "Trebuchet" not in r, "one named, the other still asked: %r" % r
+    assert nc.refusal(acc, "", "author's trebuchets only throw fireballs at the rally point, no player effect") is None
+    assert nc.refusal({}, None, None) is None and nc.refusal({"built_without_logic": {}}, "", None) is None, "nothing without function: no refusal"
+    # G8 lists them in its detail
+    import audit_census
+    sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "gates"))
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("blitz_gates_t", os.path.join(ROOT, "gates", "blitz_gates.py")); g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)
+    T = tempfile.mkdtemp()
+    try:
+        json.dump(acc, open(T + "/FR-X-accounting.json", "w"))
+        time.sleep(0.02); json.dump({"class": "GAPS-RECOVERABLE", "missing": [], "invisible_mesh_fails": 0, "nomesh_residual": 0}, open(T + "/FR-X-completeness.json", "w"))
+        res = g.gate_completeness(T, T, "FR-X")
+        assert "BUILT-WITHOUT-LOGIC" in res["detail"] and "BP_TrebuchetSpawn x2: rally activation" in res["detail"], res
+        assert res["evidence"]["built_without_logic"] == nc.lines(acc), res["evidence"]
+    finally:
+        shutil.rmtree(T)
+    rm = read("tools/batch59/release_map.py"); assert '"--nologic-ok"' in rm and "nologic_check.refusal(_acc, a.text, a.nologic_ok)" in rm
+
+CASES.append(("actors_without_function_need_a_sentence_castletest03", actors_without_function_need_a_sentence_castletest03))

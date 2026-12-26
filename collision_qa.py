@@ -35,6 +35,7 @@ for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK',
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 
+import collision_verdict as _cv
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
 SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/collision_qa.txt")
 BASEPAK_LIST = os.environ.get("MAPPORT_BASEPAK_LIST", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/basepak-mac.list")
@@ -810,18 +811,12 @@ def run_probes():
         pass_through = _hard
     fails = (len(client_bad) + len(stair_fail) + len(pass_through) + len(node_fail)
              + len(hover_hard) + len(reach_fail))
-    # NOT-JUDGED, never PASS: a level whose meshes did not load (assets missing) or a check that judged no author point at all saw nothing (FR-Ceres, FR-Nexus_WIP1
-    # 2026-12-26: 'PASS with 0 of 0 points' on a scratch tree without the map's meshes / without the author's data).
-    _nj = ""
+    # NOT-JUDGED, never PASS (collision_verdict.word: no author point judged; here also: the level's meshes did not load, FR-Ceres 2026-12-26)
     if len(_assets_missing) > max(3, _n_smactors // 50):          # a few null meshes can be the author's own (FR-RiverCity PNJG_Character_Piggi_2); more than 2 % is a tree without the map's meshes
-        _nj = "assets missing: %d static mesh actors without a mesh (%s)" % (len(_assets_missing), ", ".join(_assets_missing[:4]))
-    elif nodes == 0:
-        _nj = "0 author points judged (no author data: %s)" % (DUMP_JSON or "MAPPORT_JSON not set")
-    if _nj:
-        m("QA-COLLISION: NOT-JUDGED " + _nj)
+        m("QA-COLLISION: NOT-JUDGED assets missing: %d static mesh actors without a mesh (%s)" % (len(_assets_missing), ", ".join(_assets_missing[:4])))
     else:
         m("QA-COLLISION: %s client_passthrough_meshes=%d stairs_fail=%d grid_passthrough=%d grid_hover=%d nodes_nofloor=%d/%d nodes_hazard=%d nodes_nosource=%d reach_fail=%d/%d (allowed %d) nodes_placeholder=%d nodes_air=%d nodes_solid=%d"
-          % ("PASS" if fails <= MAXFAIL else "FAIL", len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(node_hazard), len(node_nosrc), len(reach_fail), reach_edges, MAXFAIL, len(node_ph), len(node_air), len(node_solid)))
+          % (_cv.word(fails, MAXFAIL, nodes) + (" no author points (nodes_nofloor 0/0): the oracle did not run" if (fails <= MAXFAIL and nodes <= 0) else ""), len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(node_hazard), len(node_nosrc), len(reach_fail), reach_edges, MAXFAIL, len(node_ph), len(node_air), len(node_solid)))
     m("done")
 
 

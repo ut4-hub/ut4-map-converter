@@ -80,7 +80,7 @@ blockcheck() {
 }
 [ "$DO_D$DO_W" = 00 ] && { echo "nothing to run in one client start (look: $( [ -f "$OUTD/look.rc" ] && cat "$OUTD/look.rc" || echo -))"; blockcheck; exit 0; }
 [ "$DO_D$DO_W" = 11 ] && K=all; [ "$DO_D$DO_W" = 10 ] && K=drop; [ "$DO_D$DO_W" = 01 ] && K=walk
-R="al-$(echo "$M" | cut -d- -f2- | tr -cd 'A-Za-z0-9' | cut -c1-14)-$(date -u +%H%M)"
+R="al-$(echo "$M" | cut -d- -f2- | tr -cd 'A-Za-z0-9' | cut -c1-14)-$(date -u +%H%M)-$K"
 PAK="$W/paks/$M-Recovered-LinuxNoEditor.pak"
 ionice -c3 nice -n 19 rsync -a --bwlimit="${P3_BWLIMIT:-30m}" "$N3:$D/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak" "$PAK" || { for k in drop walk; do has $k && rc_ $k 1; done; exit 1; }
 scp -q -o BatchMode=yes "$N3:$D/recovered/$M/viewpoints.json" "$W/out/vp/$M.json" || { for k in drop walk; do has $k && rc_ $k 1; done; exit 1; }

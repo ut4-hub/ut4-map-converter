@@ -42,6 +42,7 @@ try:
     for _p in (os.environ.get("MAPPORT_SCRIPTS") or os.environ.get("MAPPORT_WORK", ""), os.path.dirname(os.path.abspath(_f)) if _f else ""):
         if _p and _p not in _sys.path: _sys.path.insert(0, _p)
     import ue_compat as ue
+    import loss_ok
 except ImportError:          # offline import for unit tests of the text writer
     unreal = None
 
@@ -741,6 +742,7 @@ def main():
         if t:
             if ai in replace_of:
                 try:
+                    loss_ok.removed(replace_of[ai], 'faithful_restore', 'replaced by the cooked actor of the same name')
                     eas.destroy_actor(replace_of[ai])
                     stats["replaced"] = stats.get("replaced", 0) + 1
                 except Exception as ex:
@@ -1173,6 +1175,7 @@ def main():
     def kill(a, why):
         try:
             lab = a.get_actor_label()
+            loss_ok.removed(a, 'faithful_restore', why)
             eas.destroy_actor(a)
             removed[why] = removed.get(why, 0) + 1
             return lab

@@ -82,6 +82,13 @@ h1, n1 = ue.world_ready_for_traces(world, m)
 if n1 and h1 < 0.5 * n1:
     m("FLOOR-CHECK NA the collision scene is not built in this editor run (%d of %d actors answer a trace): no verdict" % (h1, n1)); m("done"); raise SystemExit
 acts = ue.actors().get_all_level_actors()
+# the saved level's actor labels: audit_census.py takes a rebuilt Blueprint actor as present only when its label is here
+try:
+    import json as _json
+    with open(os.path.join(os.path.dirname(SF), MAP + "-levellabels.json"), "w") as _f:
+        _json.dump({"map": MAP, "n": len(acts), "labels": sorted(a.get_actor_label() for a in acts)}, _f)
+except Exception as _ex:
+    m("LEVEL-LABELS not written: %r" % (_ex,))
 ws = world.get_world_settings()
 killz = prop(ws, "kill_z", -1.0e6)
 g = GRAVITY

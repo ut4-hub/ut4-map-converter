@@ -66,6 +66,7 @@ BUILT="$MAPPORT_CONTENT/RecoveredMaps/${MAP}_BuiltData.uasset"
 COOKROOT="$W/cooked-rebake/$MAP"
 ST="$W/${MAP}_rebake.status"
 export MAPPORT_OUTPKG="$PKG" MAPPORT_JSON="$W/$MAP-actors.json"
+export MAPPORT_LOSS_OK="$W/$MAP-loss-ok.txt"; : > "$MAPPORT_LOSS_OK"      # what the steps of THIS job remove on purpose (loss_ok.py); nothing carries over
 [ -f "$UMAP" ] || { echo "FATAL: $UMAP not found (run convert_map.sh $MAP first)"; exit 2; }
 mkdir -p "$OUT"; : > "$ST"
 say() { echo "$*" | tee -a "$ST"; }
@@ -827,18 +828,27 @@ PY
     done
     printf '%s\r\n' "$NETVER" > "$W/$STEM-version.txt"
     echo "\"$W/$STEM-version.txt\" \"../../../UnrealTournament/$STEM-version.txt\"" >> "$RSP"
-    rm -f "$PAK" "$OUT/$MAP-Recovered-${PLAT}NoEditor.pak" "$OUT/$MAP-${PLAT}NoEditor.pak"   # UnrealPak refuses to overwrite; never leave the other stem behind
-    MAPPORT_NOTRUN_STEP=pak mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" ./Engine/Binaries/Linux/UnrealPak "$PAK" -create="$RSP" -compress -mountpoint=../../../ \
+    # the new pak is written under another name and replaces $PAK only after the collision guard (collision_guard_swap.sh); a kill before that leaves the old pak in place
+    NEWPAK="$OUT/$STEM-${PLAT}NoEditor.new.pak"
+    rm -f "$NEWPAK"; for _o in "$OUT/$MAP-Recovered-${PLAT}NoEditor.pak" "$OUT/$MAP-${PLAT}NoEditor.pak"; do [ "$_o" = "$PAK" ] || rm -f "$_o"; done   # never leave the other stem behind
+    MAPPORT_NOTRUN_STEP=pak mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" ./Engine/Binaries/Linux/UnrealPak "$NEWPAK" -create="$RSP" -compress -mountpoint=../../../ \
       > "$W/${MAP}_pak_$PLAT.log" 2>&1
-    if [ -s "$PAK" ] && grep -q "/$MAP.umap\"" "$RSP"; then
-      say "  PAK $PLAT OK $(du -h "$PAK" | cut -f1) entries=$(wc -l < "$RSP") md5=$(md5sum "$PAK" | cut -d' ' -f1) -> $PAK"
-      # the level this pak was cooked from (level_sha.sh): beside the pak and in the status; stage_handoff.sh, ready_record.py and the Mac/Windows cooks compare against it
-      if [ -f "$SC/level_sha.sh" ]; then
-        . "$SC/level_sha.sh"; LV=$(level_sha256 "$MAPPORT_CONTENT/RecoveredMaps/$MAP.umap" "$MAPPORT_CONTENT/RecoveredMaps/${MAP}_BuiltData.uasset") \
-          && { printf '%s\n' "$LV" > "$PAK.level_sha256"; say "  LEVEL-SHA256 $LV"; } || say "  LEVEL-SHA256 none (umap or BuiltData missing)"
+    if [ -s "$NEWPAK" ] && grep -q "/$MAP.umap\"" "$RSP"; then
+      say "  PAK $PLAT OK $(du -h "$NEWPAK" | cut -f1) entries=$(wc -l < "$RSP") md5=$(md5sum "$NEWPAK" | cut -d' ' -f1) -> $PAK (after the collision guard)"
+      # collision guard (cc_check --guard through collision_guard_swap.sh): player collision must be what was written, no mesh with an empty or reduced nav part.
+      # PASS and NOT-JUDGED put the new pak under the final name (NOT-JUDGED also writes <pak>.collision-not-judged: the build is finished, the release is held and release_map.py refuses it);
+      # FAIL and a check that did not run keep the old pak and leave the new one aside (rc 14 / 16).  Side files below belong to the pak under the final name, so only a pass writes them.
+      MAPPORT_LOSS_REPORT_ONLY=$(has bake && echo 1 || echo 0) bash "$SC/collision_guard_swap.sh" "$MAP" "$PLAT" "$NEWPAK" "$PAK" "$W/${MAP}_collguard_$PLAT.txt" | tee -a "$ST"; grc=${PIPESTATUS[0]}
+      if [ $grc -eq 1 ]; then rc_all=14; elif [ $grc -ne 0 ] && [ $grc -ne 3 ]; then rc_all=16; fi
+      if [ $grc -eq 0 ] || [ $grc -eq 3 ]; then
+        # the level this pak was cooked from (level_sha.sh): beside the pak and in the status; stage_handoff.sh, ready_record.py and the Mac/Windows cooks compare against it
+        if [ -f "$SC/level_sha.sh" ]; then
+          . "$SC/level_sha.sh"; LV=$(level_sha256 "$MAPPORT_CONTENT/RecoveredMaps/$MAP.umap" "$MAPPORT_CONTENT/RecoveredMaps/${MAP}_BuiltData.uasset") \
+            && { printf '%s\n' "$LV" > "$PAK.level_sha256"; say "  LEVEL-SHA256 $LV"; } || say "  LEVEL-SHA256 none (umap or BuiltData missing)"
+        fi
       fi
     else
-      say "  PAK $PLAT FAILED (no pak, or the map umap is not in the pak list) -- see $W/${MAP}_pak_$PLAT.log"; rm -f "$PAK"; rc_all=13
+      say "  PAK $PLAT FAILED (no pak, or the map umap is not in the pak list) -- see $W/${MAP}_pak_$PLAT.log"; rm -f "$NEWPAK"; rc_all=13
     fi
   fi
 done

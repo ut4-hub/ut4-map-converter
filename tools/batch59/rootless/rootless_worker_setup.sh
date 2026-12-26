@@ -68,7 +68,26 @@ if [ "$RL_CONTENT_MODE" = nfs ]; then
     date -u +%FT%TZ > "$C/.rootless-content-complete"
     say "content view: $(wc -l < "$C/.rootless-content-nfs") dirs over NFS, $(find "$C" -type f | wc -l) names, $(du -sh "$C" | cut -f1) in $(( $(date +%s)-t ))s"
   fi
+  if [ "${RL_CONTENT_LAYER:-0}" = 1 ]; then
+    # writable layer: every top-level dir is a local FARM (real dirs, one symlink per package to the read-only volume, which is
+    # mounted at /c); packages the editor creates are real files in the farm, owned by this container run, and leave through
+    # the hand-off (rootless_layer_harvest.sh).  Nothing is written to the volume, and nothing needs more privilege.
+    L="$RL_BASE/content-layer"
+    if [ ! -f "$L/.farm-complete" ] || [ "$C/.rootless-content-complete" -nt "$L/.farm-complete" ]; then
+      say "content layer (symlink farm) ..."; mkdir -p "$L"
+      docker run -i --rm --name "$RL_PREFIX-copy-layer" --network none $(rl_limits) -u "$(id -u):$(id -g)" -v "$RL_VOL_CONTENT:/src:ro" -v "$L:/dst" \
+        --entrypoint sh "$RL_IMAGE" -c 'while read -r d; do [ -d "/src/$d" ] || continue; mkdir -p "/dst/$d"
+            (cd /src && find "$d" -type d -print0) | (cd /dst && xargs -0 -r mkdir -p)
+            (cd /src && find "$d" -type f -print0) | (cd /dst && xargs -0 -r -n1 sh -c '"'"'ln -sfn "/c/$0" "$0"'"'"')
+          done' < "$C/.rootless-content-nfs"
+      date -u +%FT%TZ > "$L/.farm-complete"; say "content layer: $(find "$L" -type l | wc -l) links, $(du -sh "$L" | cut -f1)"
+    fi
+    # each farm dir is bound twice: at the editor's own Content path and at the host-view path (scripts that take MAPPORT_CONTENT as an os path inside the container see the base through MAPPORT_DATA)
+    while read -r d; do content_mounts="$content_mounts -v $L/$d:/ue/UnrealTournament/Content/$d -v $L/$d:$C/$d"; done < "$C/.rootless-content-nfs"
+    content_mounts="$content_mounts -v $RL_VOL_CONTENT:/c:ro"
+  else
   while read -r d; do content_mounts="$content_mounts --mount type=volume,src=$RL_VOL_CONTENT,dst=/ue/UnrealTournament/Content/$d,volume-subpath=$d,readonly"; done < "$C/.rootless-content-nfs"
+  fi
 elif [ ! -f "$C/.rootless-content-complete" ]; then
   say "copying the content tree (once) ..."; t=$(date +%s)
   cpvol "$RL_PREFIX-copy-content" "$RL_VOL_CONTENT" . "$C"
