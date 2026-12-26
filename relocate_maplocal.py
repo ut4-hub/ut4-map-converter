@@ -79,6 +79,10 @@ def matfix_copy(src):
         # a copy that needs no internal repoint was never saved (fix_asset_internal_refs saves only what it changed): the
         # map was then saved pointing at a package that is not on disk and lost the reference at its next load
         ue.reloc_mark(dst, src)
+        try:        # 5.x refuses a wrong sampler type that 4.15 let through: the copy (never the source) gets the type of its texture
+            _a = unreal.load_asset(dst)
+            if isinstance(_a, unreal.Material): ue.fix_sampler_types(_a, m)
+        except Exception as ex: m("sampler repair of %s raised %r" % (dst, ex))
         try: EAL.save_asset(dst)
         except Exception as ex: m("save %s raised %r" % (dst, ex))
         created.append(dst)
