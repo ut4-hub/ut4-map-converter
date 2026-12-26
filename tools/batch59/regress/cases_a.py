@@ -4219,3 +4219,20 @@ def mover_leg_is_wired_into_the_bp_actors_leg_and_the_build():
     c = read("convert_map.sh"); assert "lvl_calls.py" in c and "$MAP-lvlcalls.json" in c and c.index("lvl_calls.py") < c.index("=== [12.9] actors of map-local Blueprint classes"), "level calls are made before the leg"
 
 CASES.append(("mover_leg_is_wired_into_the_bp_actors_leg_and_the_build", mover_leg_is_wired_into_the_bp_actors_leg_and_the_build))
+
+
+def blueprint_child_of_an_objective_is_not_built_blindly():
+    """bp_templates.is_objective_native / objective_icon_why: a Blueprint child of the delivery point whose capsule has no collision and no overlap events is an icon (plain actor), one with a working capsule is an objective; restore_bp_actors says so"""
+    sys.path.insert(0, ROOT); import importlib, bp_templates as bt; importlib.reload(bt)
+    assert bt.is_objective_native("/Script/UnrealTournament.UTBlitzDeliveryPoint") and bt.is_objective_native("/Script/UnrealTournament.UTBlitzFlagSpawner")
+    assert not bt.is_objective_native("/Script/Engine.Actor") and not bt.is_objective_native("/Script/UnrealTournament.UTPickup")
+    def dump(prof, overlap):
+        ex = [{"Type": "BlueprintGeneratedClass", "Name": "Icon_C", "SuperStruct": {"ObjectName": "Class'UTBlitzDeliveryPoint'", "ObjectPath": "/Script/UnrealTournament"}},
+              {"Type": "Icon_C", "Name": "Default__Icon_C", "Class": "UScriptClass'Icon_C'", "Properties": {}},
+              {"Type": "CapsuleComponent", "Name": "Capsule", "Outer": "Default__Icon_C", "Properties": {"CapsuleRadius": 134.0, "bGenerateOverlapEvents": overlap, "BodyInstance": {"CollisionProfileName": prof}}}]
+        return bt.ClassDump(ex)
+    assert "NoCollision" in bt.objective_icon_why(dump("NoCollision", False))
+    assert bt.objective_icon_why(dump("OverlapAll", True)) == "" and bt.objective_icon_why(dump("NoCollision", True)) == ""
+    r = read("restore_bp_actors.py"); assert "BP-OBJECTIVE-ICON" in r and "BP-OBJECTIVE-CHILD" in r and 'rec["objective_icons"]' in r
+
+CASES.append(("blueprint_child_of_an_objective_is_not_built_blindly", blueprint_child_of_an_objective_is_not_built_blindly))
