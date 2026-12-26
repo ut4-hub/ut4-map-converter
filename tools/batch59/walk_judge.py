@@ -12,6 +12,7 @@ for e in spec:
     if j is None: F.append(None); E.append(None); lost.append(e); continue
     F.append(TP[j][0]); E.append(TP[j + 1][0] if j + 1 < len(TP) else 10 ** 9); ptr = j + 1
 POSE = [(int(m[1]), m[0]) for m in re.finditer(r"(?m)^\s+f(\d+)\s+pose=.*$", dig)]
+POSE = [(f, l) for f, l in POSE if "pose=(?)" not in l]          # a sample whose position the log lost ("pose=(?)", a cut line): no sample, never a crash of the judge
 # a sample without a pawn is a lost log line when the SAME pawn (its object number) is there again later (FR-CastleTest03 f3570/f4004)
 ids = [(f, (re.search(r"_C_(\d+)=\d", l) or [None, None])[1]) for f, l in POSE]
 def lost_line(f):
