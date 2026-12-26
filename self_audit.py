@@ -346,6 +346,15 @@ def check_deps_pak(a):
     for suffix in ("-recovered-created.txt", "-collfix-created.txt",
                    "-material-modified.txt"):
         healed |= set(a.lines(a.map + suffix) or [])
+    # a map-own Blueprint class is a cooked class the editor cannot load: no recover/closure step can ship its package.  The
+    # bp-actors leg rebuilds it from the class dump; it counts as healed when the SAVED level holds every actor of it
+    # (audit_census.rebuilt_classes) and nothing of the class is short.  A short class stays unhealed.
+    try:
+        rebuilt, proof = audit_census.rebuilt_classes(a.map, a.w)
+    except Exception:
+        rebuilt, proof = set(), False
+    bp_pkgs = {c.split(".", 1)[0] for c in rebuilt}
+    healed |= bp_pkgs
     dp = a.p(a.map + "-deps.json")
     if os.path.exists(dp):
         try:
@@ -381,7 +390,13 @@ def check_deps_pak(a):
                 probs.append("%d missing deps STILL unhealed after recover/closure "
                              "(%s...)" % (len(miss),
                                           ", ".join(x["package"] for x in miss[:5])))
-            elif n_healed:
+            n_bp = sum(1 for x in rep.get("missing", []) if x["package"] in bp_pkgs)
+            if n_bp:
+                a.add("deps_pak_bp", "HEAL", "%d Blueprint package(s) rebuilt by the bp-actors leg, %s: %s" % (
+                    n_bp, "every actor present in the saved level" if proof else "on the leg's own record (no level proof)",
+                    ", ".join(sorted(x["package"].rsplit("/", 1)[-1] for x in rep.get("missing", []) if x["package"] in bp_pkgs))[:300]))
+            n_healed -= n_bp
+            if n_healed > 0 and not miss:
                 a.add("deps_pak_recovered", "HEAL",
                       "%d originally-missing deps recovered/shipped by later legs" % n_healed)
         except Exception as ex:

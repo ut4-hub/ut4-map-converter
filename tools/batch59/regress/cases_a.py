@@ -3760,3 +3760,83 @@ CASES = [("g7_physics_is_seen_by_any_trace", g7_physics_is_seen_by_any_trace), (
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
          ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("sublevel_merge", sublevel_merge), ("volume_properties_chocolate", volume_properties_chocolate),
          ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_all_starts_marked", p3spec_walk_all_starts_marked), ("p3spec_warm_not_in_enemy_safe_volume", p3spec_warm_not_in_enemy_safe_volume), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("looks_and_drops_one_start", looks_and_drops_one_start), ("volume_client_lost_rows", volume_client_lost_rows), ("p3cmp_death_and_missing_pose", p3cmp_death_and_missing_pose)]
+
+
+def rebuilt_blueprint_classes_count_by_the_saved_level():
+    """Honeycomb / CastleTest03: a map-own Blueprint class is a cooked class no recover step can ship; the bp-actors leg
+    rebuilds it.  It counts as rebuilt (census UNHANDLED, deps_pak unhealed) only when the SAVED level holds every actor of it;
+    a class short by one actor, a SHORT class and two missing materials stay findings; a plain-actor rebuild whose author
+    version has a graph gets a BUILT-WITHOUT-LOGIC line (soft)."""
+    import audit_census, self_audit
+    T = tempfile.mkdtemp()
+    try:
+        W = T + "/W"; os.makedirs(W + "/FR-T-bpdump")
+        M = "FR-T"
+        def actor(n, c): return {"Type": c, "Name": n, "Outer": "PersistentLevel"}
+        acts = [actor("Door%d" % i, "Door_C") for i in (1, 2)] + [actor("Pad%d" % i, "Pad_C") for i in (1, 2, 3)] \
+            + [actor("Trap%d" % i, "Trap_C") for i in (1, 2, 3)] + [actor("Shk%d" % i, "Shark_C") for i in (1, 2)]
+        json.dump(acts, open(W + "/%s-actors.json" % M, "w"))
+        json.dump({"handled": {}, "substituted": {}, "editor_only": [], "known_gap": {}}, open(W + "/class_registry.json", "w"))
+        def b(cls, as_, kind="existing"):
+            return {"class": cls, "as": as_, "kind": kind, "mesh_expected": 1, "mesh_built": 1, "timeline": True, "max_offset": 0.0, "light_expected": 0, "light_built": 0}
+        built = {}
+        for i in (1, 2): built["Door%d" % i] = b("/Game/0T/Door.Door_C", "/Script/Engine.Actor")
+        for i in (1, 2, 3): built["Pad%d" % i] = b("/Game/0T/Pad.Pad_C", "/Game/Stock/BasePad.BasePad_C")
+        for i in (1, 2, 3): built["Trap%d" % i] = b("/Game/0T/Trap.Trap_C", "/Script/Engine.Actor")
+        def cl(cp, n, built_n): return {"n": n, "built": built_n, "got": built_n, "exp": built_n, "lgot": 0, "lexp": 0, "off": 0.0, "assets_missing": []}
+        classes = {"/Game/0T/Door.Door_C": cl("", 2, 2), "/Game/0T/Pad.Pad_C": cl("", 3, 3), "/Game/0T/Trap.Trap_C": cl("", 3, 3),
+                   "/Game/0T/Shark.Shark_C": dict(cl("", 2, 0), got=0)}
+        json.dump({"built": built, "classes": classes, "missing": [{"name": "Shk1", "class": "/Game/0T/Shark.Shark_C"}]}, open(W + "/%s-bpactors.json" % M, "w"))
+        # the saved level lost Trap2 (a later step destroyed it) although the leg's record still says built 3/3
+        json.dump({"labels": ["Door1", "Door2", "Pad1", "Pad2", "Pad3", "Trap1", "Trap3"]}, open(W + "/%s-levellabels.json" % M, "w"))
+        json.dump([{"Type": "Function", "Name": "ReceiveTick"}, {"Type": "TimelineTemplate", "Name": "Timeline_0_Template"},
+                   {"Type": "Function", "Name": "BndEvt__Trigger_K2Node_ComponentBoundEvent_0_ComponentBeginOverlapSignature__DelegateSignature"}],
+                  open(W + "/FR-T-bpdump/Game_0T_Door.json", "w"))
+        acc = audit_census.build_accounting(M, W, T + "/Content")
+        hard = " | ".join(acc["hard_flags"]); soft = " | ".join(acc["soft_flags"])
+        assert "UNHANDLED actor class Trap_C x1" in hard, "built 2 of 3 in the saved level: the lost one stays hard: %s" % hard
+        assert "UNHANDLED actor class Shark_C x2" in hard, "a SHORT class stays hard"
+        assert "Door_C" not in hard and "Pad_C" not in hard, "complete classes are not findings: %s" % hard
+        assert "BUILT-WITHOUT-LOGIC Door_C x2: timeline movement, overlap trigger, tick" in soft, soft
+        assert "BUILT-WITHOUT-LOGIC Pad_C" not in soft, "a stock parent supplies the behaviour"
+        # without a saved-level proof the record is taken, and the census says so
+        os.remove(W + "/%s-levellabels.json" % M)
+        acc2 = audit_census.build_accounting(M, W, T + "/Content")
+        assert "Trap_C" not in " | ".join(acc2["hard_flags"]) and "level-labels-absent" in " | ".join(acc2["soft_flags"])
+        json.dump({"labels": ["Door1", "Door2", "Pad1", "Pad2", "Pad3", "Trap1", "Trap3"]}, open(W + "/%s-levellabels.json" % M, "w"))
+        # deps_pak: the rebuilt packages are healed, the short ones and the two materials are not
+        json.dump({"missing": [{"package": p, "ref_count": 1} for p in
+                  ("/Game/0T/Door", "/Game/0T/Pad", "/Game/0T/Trap", "/Game/0T/Shark", "/Game/0T/M_Grey", "/Game/0T/Loh_SAND01")]}, open(W + "/%s-deps.json" % M, "w"))
+        open(W + "/%s-closure.txt" % M, "w").write("/Game/0T/SM_N\n")
+        a = self_audit.Audit(M, W)
+        probs = self_audit.check_deps_pak(a)
+        un = sorted(x["package"] for x in a.unhealed)
+        assert un == ["/Game/0T/Loh_SAND01", "/Game/0T/M_Grey", "/Game/0T/Shark", "/Game/0T/Trap"], un
+        assert any(c["check"] == "deps_pak_bp" and "Door" in c["detail"] and "Pad" in c["detail"] and "saved level" in c["detail"] for c in a.checks), a.checks
+    finally:
+        shutil.rmtree(T)
+
+CASES.append(("rebuilt_blueprint_classes_count_by_the_saved_level", rebuilt_blueprint_classes_count_by_the_saved_level))
+
+
+def qa_gate_writes_its_done_marker_after_a_failure():
+    """qa_gate.py ended after its verdict without a done line: run_editor.sh (notrun_finish) then booked 'ended without its done marker'
+    for every run, and a hard finding looked like a step that did not run.  The marker is the LAST status line, after the FAILURE lines."""
+    src = read("qa_gate.py").rstrip().splitlines()
+    assert src[-1].startswith('m("done")'), src[-1]
+    assert any(l.startswith("for f in failures:") for l in src[-4:]) and src[-2].strip().startswith('m("  FAILURE'), src[-4:]
+    T = tempfile.mkdtemp()
+    try:
+        st = T + "/qa.txt"; open(st, "w").write("FAIL x\nQA-GATE: FAIL (1 structural failures, fidelity_unresolved=0)\n  FAILURE: x\ndone\n")
+        env = dict(os.environ, MAPPORT_NOTRUN_FILE=T + "/nr.tsv")
+        r = subprocess.run(["bash", "-c", '. "%s/mapport_env.sh" >/dev/null 2>&1; notrun_finish qa_gate "%s" "" 1; cat "$MAPPORT_NOTRUN_FILE" 2>/dev/null' % (ROOT, st)],
+                           env=env, capture_output=True, text=True)
+        assert "qa_gate" not in r.stdout, "a status file ending in done is a step that ran: %r %r" % (r.stdout, r.stderr[-200:])
+        open(st, "w").write("QA-GATE: FAIL (1 structural failures, fidelity_unresolved=0)\n  FAILURE: x\n")
+        r = subprocess.run(["bash", "-c", '. "%s/mapport_env.sh" >/dev/null 2>&1; notrun_finish qa_gate "%s" "" 1; cat "$MAPPORT_NOTRUN_FILE" 2>/dev/null' % (ROOT, st)],
+                           env=env, capture_output=True, text=True)
+        assert "done marker" in r.stdout, "without the marker the step is booked as not run: %r" % r.stdout
+    finally:
+        shutil.rmtree(T)
+
+CASES.append(("qa_gate_writes_its_done_marker_after_a_failure", qa_gate_writes_its_done_marker_after_a_failure))
