@@ -109,7 +109,9 @@ def leftout_md(cat, where, left, blk, maps):
 
 
 def tested_set(S):
-    return {r[0] for r in A.read_tsv(os.path.join(S, "loadok.tsv"), 1, False)}
+    """maps with a bot-test result that the phase-3 / trouble lists do not show: LOAD-OK results (loadok.tsv) and the helper runners' verdicts (pull/remote_headless.tsv)"""
+    return {r[0] for f in ("loadok.tsv", os.path.join("pull", "remote_headless.tsv")) for r in A.read_tsv(os.path.join(S, f), 14, False) if r[0] != "map"} | \
+           {r[0] for r in A.read_tsv(os.path.join(S, "loadok.tsv"), 1, False)}
 
 
 def write(S, maps, pub):

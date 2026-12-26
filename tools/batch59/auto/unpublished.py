@@ -68,9 +68,12 @@ def write(S, now=None, handoff=None):
     for t in bq.trouble_rows(S): tr.setdefault(t["map"], t)
     notes = {r[0]: r[1] for r in A.read_tsv(os.path.join(S, "never.tsv"), 2, False)}          # maps that are not to be published: <map> TAB <reason>
     ver = {}
-    for l in rd(os.path.join(B, "headless.tsv")).splitlines():
-        c = l.split("\t")
-        if len(c) > 13: ver.setdefault((c[0], c[1]), []).append(c[13])
+    rows_ = []
+    for f in (os.path.join(B, "headless.tsv"), os.path.join(S, "pull", "remote_headless.tsv")):        # the helper runners' verdicts land only in the second file
+        for l in rd(f).splitlines():
+            c = l.split("\t")
+            if len(c) > 13: rows_.append((c[15] if len(c) > 15 else "", c[0], c[1], c[13]))
+    for _t, m_, sha_, v_ in sorted(rows_, key=lambda r: r[0]): ver.setdefault((m_, sha_), []).append(v_)      # oldest first: the last one is the later test
     try: nav = {m: c["state"] for m, c in json.load(open(os.path.join(S, "navcache.json"))).items()}
     except (OSError, ValueError): nav = {}
     rows, who = [], {}

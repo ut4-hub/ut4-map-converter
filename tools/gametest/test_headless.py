@@ -175,6 +175,24 @@ class DaemonRules(unittest.TestCase):
         self.assertEqual((row["verdict"], row["fps"], row["spot_disagree"]), ("WEAK", 30, 1))
         self.assertIn("PASS@20", open(self.d.p("routing", "spot_disagree.tsv")).read())
 
+    def test_a_sound_crash_is_repeated_once(self):
+        import headless
+        calls = []
+        def run(seq):
+            calls.clear()
+            def fake(pak, m, g, secs, out, cpus, mem, shares, runs, wall, fps, tag, image, stop_early=True):
+                calls.append(fps); return dict(seq[len(calls) - 1])
+            old = headless.test_pak; headless.test_pak = fake; self.d.a.spot_pct = 0
+            try: return self.d.screened("/x.pak", dict(map="FR-A", sha256="e" * 64, full=True))
+            finally: headless.test_pak = old
+        snd = dict(verdict="CRASH", fps=30, reason="LinkerLoad.cpp:5802 | reading StarterContent/Audio/Starter_Birds01.uasset: SoundWave: Serial size mismatch")
+        r = run([snd, dict(verdict="PASS", fps=30, reason="")])             # clean the second time: the map's verdict is the repeat
+        self.assertEqual((r["verdict"], len(calls)), ("PASS", 2)); self.assertIn("repeated once", r["reason"])
+        r = run([snd, snd])                                                 # a second crash stays a CRASH, no third run
+        self.assertEqual((r["verdict"], len(calls)), ("CRASH", 2)); self.assertIn("Starter_Birds01", r["reason"])
+        r = run([dict(verdict="CRASH", fps=30, reason="SIGSEGV: invalid attempt to write memory")])    # another crash is not repeated
+        self.assertEqual((r["verdict"], len(calls)), ("CRASH", 1))
+
     def test_lifts_without_lift_links_are_listed_once(self):
         r = dict(map="FR-A", sha256="a" * 64, verdict="PASS", route="phase3", time="t", reason="", **{"class": "pass"}, evidence=dict(lifts=3, nav=[5, 2, 0]))
         self.d.route(r); self.d.route(r)

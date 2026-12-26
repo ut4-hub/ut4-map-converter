@@ -27,6 +27,13 @@ CLASS_OF = {"PASS": ("pass", "phase3"), "WEAK": ("weak", "phase3"), "DOOR": ("do
             "LOAD-OK": ("load-ok", "loadok"), "FALLS": ("falls", "trouble"), "STUCK": ("stuck", "trouble"), "NOTJUDGED": ("notjudged", "trouble")}
 
 
+SOUND_RX = re.compile(r"/Audio/|SoundWave|Sound|Starter_Birds")
+
+
+def sound_crash(r):
+    return r.get("verdict") == "CRASH" and bool(SOUND_RX.search(r.get("reason", "")))
+
+
 def now():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
@@ -37,7 +44,7 @@ def classify(r):
     if v in CLASS_OF:
         return CLASS_OF[v]
     if v == "CRASH":
-        return ("crash-soundwave" if re.search(r"/Audio/|SoundWave|Sound", r.get("reason", "")) else "crash-other", "trouble")
+        return ("crash-soundwave" if SOUND_RX.search(r.get("reason", "")) else "crash-other", "trouble")
     if v == "INFRA":
         return ("error", "trouble")
     why = r.get("reason", "")
@@ -217,6 +224,10 @@ class Daemon:
         def play(fps, tag):
             out = self.p("res", "screen") if tag else self.p("res"); os.makedirs(out, exist_ok=True)      # screening logs do not overwrite the normal ones
             r = H.test_pak(pak, e["map"], self.game(e), a.secs, out, a.cpus, a.mem, 128, 4, a.wall, fps, tag, self.image)
+            if sound_crash(r):         # a crash while reading a sound that only the map pak has is an infrastructure fault (the image / host that read it): ONE repeat; a second one stays a CRASH
+                first = r["reason"]
+                r = H.test_pak(pak, e["map"], self.game(e), a.secs, out, a.cpus, a.mem, 128, 4, a.wall, fps, tag, self.image)
+                r["reason"] = ("%s [repeated once: the first run crashed reading a sound: %s]" % (r["reason"], first[:120])).strip()
             r["log"] = os.path.join(out, "%s-%s-1.log" % (e["map"], e["sha256"][:12]))
             return r
         if not a.screen_fps or a.screen_fps == a.fps or e.get("full"):
