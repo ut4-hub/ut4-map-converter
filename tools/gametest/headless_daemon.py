@@ -214,7 +214,7 @@ class Daemon:
         res = dict(map=e["map"], sha256=e["sha256"], converter=e.get("converter", ""), sample_v=H.SAMPLE_VERSION, judge_v=H.JUDGE_VERSION,
                    image_id=img_id, verdict=row["verdict"], reason=row.get("reason", ""), runs=row.get("run_verdicts", ""),
                    **{k: row.get(k) for k in ("kills", "deaths", "pickups", "captures", "rounds", "env_deaths", "env_share", "killz", "stuck",
-                                              "door", "cells", "nodes", "lost_share", "speed", "secs", "pass_runs", "mem_mb", "fps", "screen", "spot_disagree", "wall_s", "roles_runs")},
+                                              "door", "cells", "nodes", "lost_share", "speed", "secs", "pass_runs", "mem_mb", "fps", "screen", "spot_disagree", "wall_s", "roles_runs", "carry_runs")},
                    **{"class": cls, "route": route}, note=row.get("note", ""), time=now(), log=row.get("log", ""),
                    evidence=dict(stuck=row.get("stuck"), falls_z=row.get("falls_z"), door=row.get("door"), lost_at=row.get("lost_at"),
                                  nav=[row.get("nav_team"), row.get("nav_jump"), row.get("nav_lift")], doors=row.get("doors_n"), lifts=row.get("lifts_n")))
@@ -229,6 +229,8 @@ class Daemon:
             keep = [x for x in old if not (x.split("\t")[0] == e["map"] and x.split("\t")[1] == e["sha256"])]
             atomic_write(self.tsv, "\n".join(keep + [line]) + "\n")
         self.route(res)
+        if row.get("carry_runs"):                           # side table: where the flag carriers went (reports only)
+            append_line(self.p("carry.tsv"), "\t".join([e["map"], e["sha256"][:12], now(), " || ".join(row["carry_runs"])]))
         if row.get("roles_runs"): print("ROLES %s %s: %s" % (e["map"], e["sha256"][:12], " || ".join(row["roles_runs"])), flush=True)
         with self.lock:
             self.done_times.append(time.time()); self.last = "%s %s" % (e["map"], row["verdict"])
