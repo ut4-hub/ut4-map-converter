@@ -15,6 +15,7 @@ import os, re, shlex, subprocess, sys
 
 PLACEHOLDER = r"(?:user|users|USER|name|username|you|me|ut|runner|nobody|root|example|foo|x|<[^>]*>|\$[^/]*|\{[^}]*\}|%[^/]*|\*|\.\.\.)"
 GENERIC = [
+    ("private mail address", r"[A-Za-z0-9._%%+-]+@(?:gmail|googlemail|icloud|outlook|hotmail)\.com(?![A-Za-z0-9.-])" % ()),
     ("private IPv4 192.168/16", r"(?<![\d.])192\.168\.\d{1,3}\.\d{1,3}(?![\d])"),
     ("private IPv4 10/8", r"(?<![\d.])10\.\d{1,3}\.\d{1,3}\.\d{1,3}(?![\d])"),
     ("private IPv4 172.16/12", r"(?<![\d.])172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}(?![\d])"),
