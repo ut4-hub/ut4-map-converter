@@ -74,6 +74,10 @@ if L and not any(l[1] in ("*", sha) for l in L) and "repair without a bake" in r
     open(so, "a").write("%s\t%s\tsame geometry (repair without convert) as the pak tested before: %s\n" % (M, sha, L[-1][2]))
 if req: os.rename("%s/claims/%s/require" % (B, M), "%s/claims/%s/require.met-%s" % (B, M, time.strftime("%H%MZ", time.gmtime())))
 h = "%s/claims/%s/hold" % (B, M)
-if os.path.exists(h): os.rename(h, h + ".released-" + time.strftime("%H%MZ", time.gmtime()))
+h2 = h + ".released-" + time.strftime("%H%MZ", time.gmtime())
+if os.path.exists(h): os.rename(h, h2)
 why = "client check %s %s; %s; volumes 0 dead%s%s" % (r[1], r[8], "; ".join(note), "; looked at: " + a.looked if a.looked else "", "; drop: " + a.drop_ok if a.drop_ok else "") + ("; walks: " + a.walk_ok if a.walk_ok else "") + ("; condition met: " + a.met if a.met else "")
-sys.exit(subprocess.call([sys.executable, D + "/ut4-map-converter/ready_record.py", M, "--checked", "linux", "--release", why], cwd=D))
+env = dict(os.environ, MAPPORT_DATA=D, MAPPORT_WORK=W, MAPPORT_RECOVERED=D + "/recovered")
+rc = subprocess.call([sys.executable, D + "/ut4-map-converter/ready_record.py", M, "--checked", "linux", "--release", why], cwd=D, env=env)
+if rc and os.path.exists(h2) and not os.path.exists(h): os.rename(h2, h)          # not released: the hold comes back
+sys.exit(rc)
