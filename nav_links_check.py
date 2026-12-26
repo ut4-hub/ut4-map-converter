@@ -55,12 +55,15 @@ def original_counts(path):
 def verdict(c, orig=None):
     if not c["nodes"]: return "FAIL", "the map has no path nodes"
     if orig is not None:
-        # the original is the measure: it had links of a kind and ours has none (the map has such actors) = ours lost them or its level differs there;
-        # the original had none = nothing to hold for, whatever the actors.
-        lost = ["%d %s links" % (orig[k], k) for k, a in (("team", "doors"), ("pad", "pads"), ("lift", "lifts")) if orig[k] > 0 and c[a] and not c[k]]
-        # held: the team links are lost, or every kind is; only lifts or only pads lost = said, not held (bots play, they do not use those)
-        if lost: return "FAIL" if (orig["team"] and c["doors"] and not c["team"]) or not (c["team"] or c["pad"] or c["lift"]) else "INFO", "the original had %s, ours has 0" % " and ".join(lost)
-        return "OK", "original: team=%d pad=%d lift=%d" % (orig["team"], orig["pad"], orig["lift"])
+        # the original is the measure (2026-12-26, after FR-Diofra / FR-FFwip7 / FR-MiddlePoint went public with 0 of 28/44/22 team links and no bot capture): a kind the author's graph
+        # has and ours has NONE of holds the map, whatever the actors; a kind under half of the author's is said (INFO).  The original had none of a kind = nothing to hold for.
+        per = {k: (c[k], orig[k]) for k in ("team", "pad", "lift")}
+        txt = " ".join("%s %d/%d" % (k, o, a) for k, (o, a) in per.items())
+        lost = ["%d %s links" % (a, k) for k, (o, a) in per.items() if a > 0 and o == 0]
+        if lost: return "FAIL", "the original had %s, ours has 0 (ours/original: %s)" % (" and ".join(lost), txt)
+        low = [k for k, (o, a) in per.items() if a > 0 and o * 2 < a]
+        if low: return "INFO", "under half of the original's links: %s (ours/original: %s)" % (", ".join(low), txt)
+        return "OK", "ours/original: %s" % txt
     if c["doors"] and not c["team"]: return "FAIL", "team doors without any link: bots cannot use doors, pads or lifts"
     if not c["doors"] and (c["pads"] or c["lifts"]) and not (c["pad"] or c["lift"]): return "INFO", "no link for any pad or lift"
     return "OK", ""
