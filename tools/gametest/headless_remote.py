@@ -107,9 +107,10 @@ class Driver:
                 sh(self.hh + ["docker pause %s" % running[0]]); self.log("heat %.1f C: paused %s (%d left running)" % (avg, running[0], len(running) - 1))
             elif avg < a.start_c and paused:
                 sh(self.hh + ["docker unpause %s" % paused[0]]); self.log("heat %.1f C: resumed %s" % (avg, paused[0]))
-            pf = sh(self.hh + ["f=%s/TESTS_PAUSED; [ -f $f ] && echo $(( $(date +%%s) - $(cat $f) ))" % self.base]).stdout.strip()
-            hold = (pf.lstrip("-").isdigit() and int(pf) < a.pause_age) or sh(self.hh + ["test -e %s/GUARD_TRIPPED" % self.base]).returncode == 0 \
-                or sh(self.hh + ["f=%s/bake.lock; [ -e $f ] && ! flock -n $f true" % self.base]).returncode == 0            # the builders' guard wrote the pause file: start nothing
+            sg = a.signal_dir or self.base                  # where the builders' guard writes its two shared signals (read only)
+            pf = sh(self.hh + ["f=%s/TESTS_PAUSED; [ -f $f ] && echo $(( $(date +%%s) - $(cat $f) ))" % sg]).stdout.strip()
+            hold = (pf.lstrip("-").isdigit() and int(pf) < a.pause_age) or sh(self.hh + ["test -e %s/GUARD_TRIPPED" % sg]).returncode == 0 \
+                or sh(self.hh + ["f=%s/bake.lock; [ -e $f ] && ! flock -n $f true" % sg]).returncode == 0            # the builders' guard wrote the pause file: start nothing
             now = time.time()
             if avg >= a.start_c - 2: self.cool_since = None
             elif self.cool_since is None: self.cool_since = now
@@ -195,6 +196,7 @@ def main():
     d.add_argument("--host", help="ssh name of the host that runs the tests"); d.add_argument("--jobs", type=int, default=6)
     d.add_argument("--sense", help="shell command on the host that prints the CPU temperature in millidegrees (default: the build hosts' hwmon reading); no readable temperature = nothing starts")
     d.add_argument("--start-jobs", type=int, default=3, help="containers allowed at first; +1 per 2 minutes while the mean stays 3 C below --start-c, up to --jobs")
+    d.add_argument("--signal-dir", help="folder on the host with the builders' TESTS_PAUSED / bake.lock (default: --base)")
     d.add_argument("--min-mem-gb", type=float, default=8); d.add_argument("--start-c", type=float, default=82); d.add_argument("--pause-c", type=float, default=88)
     d.add_argument("--pause-age", type=int, default=120, help="TESTS_PAUSED younger than this = start nothing")
     d.add_argument("--wall", type=int, default=2700, help="container time limit; generous because a paused container's clock runs on")
