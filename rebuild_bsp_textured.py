@@ -81,6 +81,9 @@ def resolve(mat_ref):
         cand = list(name_index.get(name) or []) if name else []
         own = str((mat_ref or {}).get("ObjectPath") or "").split(".")[0] if isinstance(mat_ref, dict) else ""
         own = own.replace("UnrealTournament/Content/", "/Game/", 1) if own.startswith("UnrealTournament/Content/") else own.replace("Engine/Content/", "/Engine/", 1) if own.startswith("Engine/Content/") else own
+        # a map-local material the import step made at the dump's own path (FR-Hill M_Tut_Environemnt_Detail_BS: not in the base list, so it fell back to the
+        # sandstone wall for 3100 polys): the own path is a candidate when it loads as a material
+        if own and own not in cand and own.startswith("/") and isinstance(unreal.load_asset(own), unreal.MaterialInterface): cand.append(own)
         cand.sort(key=lambda c: c != own)
         good = [c for c in cand if len(cand) == 1 or isinstance(unreal.load_asset(c), unreal.MaterialInterface)]
         if len(cand) > 1 and cand[0] not in good: m("material %s: %s is no material, using %s" % (name, cand[0], good[0] if good else FALLBACK))
@@ -111,6 +114,7 @@ if MIN_Z is None:
     _bmz = min((v["Position"]["Z"] for v in verts), default=0.0)
     MIN_Z = _bmz - 100.0
 surfs = wm["Surfs"]
+FELL_BACK = {}    # source material name -> polys that ended on the sandstone fallback because the name did not resolve
 by_mat = {}     # material path -> list of polys [(pos, uv), ...]
 PLANE_N = {}    # id(poly) -> the node plane normal = the vertex normal every corner of the face gets
 FACING = {}     # id(poly) -> Newell normal . plane normal (>0: stored order is counter-clockwise seen from the front)
@@ -145,13 +149,19 @@ for nd in wm["Nodes"]:
         if max(p[0][2] for p in poly) < MIN_Z:
             dropped += 1
         else:
-            _, mpath = resolve(surfs[nd["iSurf"]].get("Material") if 0 <= nd["iSurf"] < len(surfs) else None)
+            _nm, mpath = resolve(surfs[nd["iSurf"]].get("Material") if 0 <= nd["iSurf"] < len(surfs) else None)
+            if mpath == FALLBACK and _nm not in ("None", FALLBACK.rsplit("/", 1)[1]): FELL_BACK[_nm] = FELL_BACK.get(_nm, 0) + 1
             by_mat.setdefault(mpath, []).append(poly)
     off += n
 m("materials used=%d dropped-below-z=%d polys=%d" %
   (len(by_mat), dropped, sum(len(v) for v in by_mat.values())))
 for mp, pl in sorted(by_mat.items(), key=lambda kv: -len(kv[1])):
     m("  %4d  %s" % (len(pl), mp))
+# BSP-MATERIAL-CHECK: a source material the surface names that did not resolve = the surface shows the fallback, not its material (FR-Hill 7430 polys, FR-Grim 35929:
+# a stock material of the base list resolves, a map-local one only through the dump's own path).  WARN only: some names are materials the dump never had.
+_fb = sorted(FELL_BACK.items(), key=lambda kv: -kv[1])
+m("BSP-MATERIAL-CHECK %s %d of %d polys fell back to %s%s" % ("WARN" if _fb else "OK", sum(FELL_BACK.values()), sum(len(v) for v in by_mat.values()), FALLBACK.rsplit("/", 1)[1],
+  (": " + " ".join("%s=%d" % kv for kv in _fb[:6])) if _fb else ""))
 
 # --- rebuild as ONE MESH PER MATERIAL + per-actor override materials ---
 # (post-build material-slot arrays do NOT survive the cook -> invisible shell;
