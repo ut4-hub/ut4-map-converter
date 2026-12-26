@@ -611,6 +611,22 @@ fi
 # blueprint proves that anybody can pass at any time, the door stands open (open_trigger_doors.py, door_plan.py).  Input $W/<Map>-lvlevents.json = lvl_triggers.py on the level_funcs.json that
 # tools/levelscript writes from the source pak; without it the step does nothing (no proof, no change).  DOORS-CHECK FAIL holds the map (qa_findings.py), DOORS-FINDING lines name what a trigger
 # moves and was left alone.
+# The level-event file is made here when the source has a door-looking matinee mover and the file is missing: dumper `levelfuncs` on the source pak, then lvl_triggers.py.  A source without a
+# pak (mapsrc restore) has no bytecode: DOORS-CHECK FAIL no level events holds the map, so a map cannot pass with shut doors unnoticed.
+if [ ! -s "$W/$MAP-lvlevents.json" ] && [ "${MAPPORT_TRIGGER_DOORS:-1}" = 1 ] && [ -s "$MAPPORT_JSON" ]; then
+  DCAND=$(python3 $SC/door_plan.py candidates "$MAPPORT_JSON" 2>/dev/null || true)
+  if [ -n "$DCAND" ]; then
+    echo "=== [12.09] level events for the matinee doors: $(echo "$DCAND" | wc -l) mover(s)"
+    if [ -n "$PAK" ] && [ -d "$PAKDIR" ] && [ "$FROM_MAPSRC" != "1" ]; then
+      (cd $W/dumper && nix-shell -p dotnet-sdk_9 --run \
+        "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release --no-build levelfuncs '$PAKDIR' '$MAP' '$W/$MAP-level_funcs.json'") >/dev/null 2>&1 \
+        && python3 $SC/lvl_triggers.py "$W/$MAP-level_funcs.json" "$W/$MAP-lvlevents.json" >/dev/null 2>&1 || true
+    fi
+    if [ ! -s "$W/$MAP-lvlevents.json" ]; then
+      echo "DOORS-CHECK FAIL no level events: $(echo "$DCAND" | wc -l) matinee mover(s) of door-looking meshes ($(echo "$DCAND" | head -3 | tr '\n' ';')) and no $MAP-lvlevents.json could be made (no source pak bytecode): their doors would stand shut unnoticed" | tee $W/${MAP}_doors.txt
+    fi
+  fi
+fi
 if [ -s "$W/$MAP-lvlevents.json" ] && [ "${MAPPORT_TRIGGER_DOORS:-1}" = 1 ]; then
   echo "=== [12.10] trigger doors (proof from the level blueprint bytecode)"
   MAPPORT_LVLEVENTS="$W/$MAP-lvlevents.json" MAPPORT_STATUS=$W/${MAP}_doors.txt bash $SC/run_editor.sh $SC/open_trigger_doors.py $W/${MAP}_doors.log

@@ -71,6 +71,20 @@ class UmapDump
             Recover(args[1], args[2], args.Skip(3).ToArray());
             return;
         }
+        if (args.Length > 0 && args[0] == "levelfuncs")
+        {
+            // levelfuncs <dirWithPak> <umapNameSubstr> <out.json>
+            // The level blueprint's Function exports with their Kismet bytecode (the level-event file lvl_triggers.py turns into
+            // door proofs).  Writes [] when the level has none.
+            var prov = Mount(args[1]);
+            prov.ReadScriptData = true;
+            var mk = FindUmap(prov, args[2]);
+            var mp = prov.LoadPackage(mk);
+            var fx = mp.GetExports().Where(e => e.ExportType == "Function" || e.ExportType == "BlueprintGeneratedClass" || e.ExportType == "LevelScriptBlueprint").ToArray();
+            File.WriteAllText(args[3], JsonConvert.SerializeObject(fx, new JsonSerializerSettings { Formatting = Formatting.Indented, MaxDepth = 64, ReferenceLoopHandling = ReferenceLoopHandling.Ignore }));
+            Console.Error.WriteLine($"levelfuncs: {fx.Length} exports");
+            return;
+        }
         if (args.Length > 0 && args[0] == "landheights")
         {
             // landheights <dirWithPak> <umapNameSubstr> <out.json>

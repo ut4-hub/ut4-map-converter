@@ -21,7 +21,9 @@ position and left where it is: passing through a hatch that opens in the floor w
 plan(dump, events) -> {"open": [{actor, matinee, volume, delta, from, to, kind, reason}],
                        "findings": [{actor, matinee, volume, reason}], "moved_by_trigger": n}
 """
+import json
 import re
+import sys
 
 DOOR_RE = re.compile(r"door|gate|portcullis|shutter", re.I)
 TRIGGER_TYPES = ("TriggerVolume", "TriggerBox", "TriggerSphere", "TriggerCapsule")
@@ -197,3 +199,38 @@ def plan(ex, events):
                             "reason": "%s overlap -> Play%s, no condition%s" % (ev["volume"], (", Reverse after %.1f s" % steps[1]["t"]) if len(steps) > 1 else "", ("; toggle pair with %s (shuts it again), parked open" % toggle) if toggle else "")})
     # movers that no trigger event starts (autoplay, loops, unknown starters) are not this repair's business
     return out
+
+
+def candidates(ex):
+    """matinees that move one door-looking StaticMeshActor (door name or mesh, one move track of at least 50 uu): the ones a missing
+    level-event file would leave shut.  -> list of {"matinee", "actor"}"""
+    d = Dump(ex)
+    out = []
+    for m in ex:
+        if m.get("Type") != "MatineeActor":
+            continue
+        group = []
+        for gi in (m.get("Properties") or {}).get("GroupActorInfos", []) or []:
+            for a in gi.get("Actors", []) or []:
+                group.append(d.get(a))
+        if len(group) != 1 or group[0] is None or group[0].get("Type") != "StaticMeshActor":
+            continue
+        act = group[0]
+        smc = d.comps(act["Name"], "StaticMeshComponent")
+        mesh = str(((smc[0].get("Properties") or {}).get("StaticMesh") or {}).get("ObjectName", "")) if smc else ""
+        if not (DOOR_RE.search(act["Name"]) or DOOR_RE.search(mesh)):
+            continue
+        moves, others = _move_keys(d, m)
+        if others or len(moves) != 1 or len(moves[0]) < 2:
+            continue
+        k0, k1 = moves[0][0][1], moves[0][-1][1]
+        if max(abs(k1[i] - k0[i]) for i in range(3)) >= 50:
+            out.append({"matinee": m["Name"], "actor": act["Name"]})
+    return out
+
+
+if __name__ == "__main__":
+    # door_plan.py candidates <actors.json> : one line per door-looking matinee mover (empty = nothing the level-event file could open)
+    if len(sys.argv) == 3 and sys.argv[1] == "candidates":
+        for c in candidates(json.load(open(sys.argv[2], encoding="utf-8"))):
+            print("%s %s" % (c["matinee"], c["actor"]))
