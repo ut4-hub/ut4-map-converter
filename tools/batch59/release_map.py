@@ -58,6 +58,11 @@ req = rd("%s/claims/%s/require" % (B, M)).strip()
 # the path graph of the level this pak was cooked from: the record's "nav_complete" only says that a graph was built and saved, not that it was finished
 # (FR-Crescendo ac00b057: 39 % of the jump pass, no link for any door, pad or lift, "nav_complete", bots PASS)
 nl = (subprocess.run([sys.executable, W + "/nav_links_check.py", "%s/recovered/%s/%s.umap" % (D, M, M)], capture_output=True, text=True).stdout.strip().splitlines() or ["no answer"])[-1]
+# and of what the game loads: the cooked level in the kept closure (the saved level only says "present", not how many)
+cu = glob.glob("%s/recovered/%s/cooked/Linux*/UnrealTournament/Content/RecoveredMaps/%s.umap" % (D, glob.escape(M), glob.escape(M)))
+if cu:
+    ncl = (subprocess.run([sys.executable, W + "/nav_links_check.py", cu[0], "--cooked"], capture_output=True, text=True).stdout.strip().splitlines() or ["no answer"])[-1]
+    if not re.match(r"NAV-LINKS-CHECK (OK|INFO)", ncl) and not a.nav_ok: bad.append("path graph in the cooked level: " + ncl[:200])
 if not re.match(r"NAV-LINKS-CHECK (OK|INFO)", nl) and not a.nav_ok: bad.append("path graph: " + nl[:200])
 if req and not a.met: bad.append("condition: " + req)
 print("%s pak=%s check=%s %s" % (M, sha[:12], r[1] if r else "-", "; ".join(note)))

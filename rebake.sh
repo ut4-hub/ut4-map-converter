@@ -546,7 +546,7 @@ for line in open(sys.argv[1]):
     if not os.path.exists(d): shutil.copy2(m.group(1), d); n += 1
 print(n)
 PY
-      [ -f "$SC/nav_links_check.py" ] && say "  $(python3 "$SC/nav_links_check.py" "$CU" --cooked | tail -1)"      # what the game loads; FAIL holds the map
+      [ -f "$SC/nav_links_check.py" ] && say "  $(python3 "$SC/nav_links_check.py" "$CU" --cooked "--log=$W/${MAP}_naved.txt" | tail -1)"      # what the game loads; FAIL holds the map
       say "  kept cooked closure: $(find "$KEEP" -type f | wc -l) files $(du -sh "$KEEP" | cut -f1) -> $KEEP"
       [ "${MAPPORT_KEEP_COOKED:-0}" = "1" ] || rm -rf "$COOKDIR"
     else

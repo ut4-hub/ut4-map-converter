@@ -66,9 +66,23 @@ def verdict(c, orig=None):
     return "OK", ""
 
 
+def lost_since(log, c):
+    """'' or what the cooked level lost against the editor's last "NAV-SPECS before save" line (--log <Map>_naved.txt).  The builder of 2026-12-25 and before counted every
+    link twice, so half is no loss."""
+    l = [x for x in log.splitlines() if x.startswith("NAV-SPECS before save")]
+    if not l: return ""
+    had = {k: int((re.search(r"UTReachSpec_%s=(\d+)" % n, l[-1]) or [0, 0])[1]) for k, n in (("team", "Team"), ("pad", "JumpPad"), ("lift", "Lift"))}
+    return ", ".join("%s %d -> %d" % (k, h, c[k]) for k, h in had.items() if h and c[k] < 0.4 * h)
+
+
 if __name__ == "__main__":
+    logf = ([a[6:] for a in sys.argv[1:] if a.startswith("--log=")] or [""])[0]
     ck = "--cooked" in sys.argv; p = [a for a in sys.argv[1:] if not a.startswith("--")][0]
-    try: c = counts(p, ck); orig = original_counts(p); v, why = verdict(c, orig)
+    try:
+        c = counts(p, ck); orig = original_counts(p); v, why = verdict(c, orig)
+        if ck and logf and os.path.isfile(logf):
+            l = lost_since(open(logf, errors="replace").read(), c)
+            if l: v, why = "FAIL", "links lost between the path build and the cooked level: " + l
     except Exception as e: print("NAV-LINKS-CHECK NA %s: %s" % (type(e).__name__, e)); sys.exit(0)
     try:
         r = reach(p); why += "%s jump links: %d of %d nodes, pass reached %.0f %%" % (";" if why else "", r[1], r[0], 100 * r[2])

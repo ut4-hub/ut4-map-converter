@@ -703,7 +703,60 @@ def original_mesh_survives():
     try: assert os.getuid() == 0 or "read-only" in g["keep_original"](f)[0]
     finally: os.chmod(d, 0o755)
     assert s.index("keep_original(asset_file(p))") < s.index("EAL.delete_asset(p)")
-CASES = [("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def floor_check_embedded_nav_sample():
+    """FR-SteakIsland FLOOR-CHECK FAIL deep=39: every point sits on COLLISION_Landscape, 20-65 uu under its surface (nav mesh below the collision
+    surface on a slope), inside a big BlockingVolume.  The old loop ignored the volume, swept again from the point without lifting, found the
+    landscape overlapping, ignored that too and fell to the lowest volume: "deep 2970".  Pawns and bots stand on that landscape.
+    Numbers are nav520 of the run (point z 1828, landscape top 1769, lowest blocking volume top -1250); FR-Schwanstein / FR-Serenity_UT4 show the same note."""
+    import floor_sweep as FS
+    HH = 108.0
+    class Body:
+        def __init__(s, name, lo, hi, solid_top=None): s.name, s.lo, s.hi, s.top = name, lo, hi, solid_top
+    vol = Body("BlockingVolume_6", -1.0e6, 1.0e6, None)          # contains the point, never the floor
+    land = Body("COLLISION_Landscape", -1.0e6, 1769.0, 1769.0)    # one-sided surface: the capsule overlaps while its bottom is below the top
+    low = Body("BlockingVolume7", -1762.0, -738.0, -1250.0)
+    world = [vol, land, low]
+    def sweep(x, y, z0, zb, ign):
+        for b in world:
+            if b in ign: continue
+            if b is vol or (b is land and z0 - HH < b.top): return (True, True, 0, 0, None, None, 0, 0, 0, b, None)
+        best = None
+        for b in world:
+            if b in ign or b.top is None: continue
+            c = b.top + HH
+            if c <= z0 and c >= zb and (best is None or c > best[0]): best = (c, b)
+        return None if best is None else (True, False, 0, 0, type("V", (), {"z": best[0]})(), None, 0, 0, 0, best[1], None)
+    zc = 1828.0
+    t, z0, inside, ign = FS.sweep_down(sweep, -5988.0, 3204.0, zc, -12500.0, [], lambda a: a.name)
+    assert t and not t[1] and t[9] is land, "the floor is the landscape, not %s (ignored %s)" % (t and t[9] and t[9].name, inside)
+    assert inside == ["BlockingVolume_6"], inside
+    assert max(0.0, zc - t[4].z) == 0.0, "drop 0, not 2970"
+    # the old loop (lift for the first body only) really gave the fall
+    def old(sweep, x, y, zc, killz, ign):
+        for lift in (0.0, 60.0, 150.0):
+            t = sweep(x, y, zc + lift, killz, ign)
+            if not (t and t[1]): break
+        inside = []
+        while t and t[1] and len(inside) < 4:
+            if t[9] is None: break
+            inside.append(t[9].name); ign = ign + [t[9]]; t = sweep(x, y, zc, killz, ign)
+        return t, inside
+    to, io = old(sweep, 0, 0, zc, -12500.0, [])
+    assert io == ["BlockingVolume_6", "COLLISION_Landscape"] and to[9] is low and zc - to[4].z > 1337, "the old loop must reproduce the 2970 uu fall: %s" % io
+    # a genuinely missing floor still falls: no landscape
+    world[:] = [vol, low]
+    t, z0, inside, ign = FS.sweep_down(sweep, 0, 0, zc, -12500.0, [], lambda a: a.name)
+    assert t[9] is low and zc - t[4].z > 1337, "no floor under the point: still DEEP"
+    assert "floor_sweep.sweep_down(" in read("floor_check.py") and "for lift in (0.0, 60.0, 150.0)" not in read("floor_check.py"), "floor_check uses the shared loop"
+def cooked_links_against_the_log():
+    """what the game loads must hold the links the editor counted before it saved: none left of a kind, or under 40 %, holds the map (FR-City: 25 team links in the log, 0 saved)"""
+    import nav_links_check as N
+    log = "NAV-SPECS before save UTPathNode=1092 UTReachSpec_HighJump=17326 UTReachSpec_JumpPad=26 UTReachSpec_Lift=6 UTReachSpec_Team=46\n"
+    assert N.lost_since(log, {"team": 46, "pad": 26, "lift": 6}) == "" and N.lost_since(log, {"team": 23, "pad": 13, "lift": 3}) == ""      # FR-CaveAssault: counted twice by the old builder
+    assert "team 46 -> 0" in N.lost_since(log, {"team": 0, "pad": 26, "lift": 6}) and "pad 26 -> 4" in N.lost_since(log, {"team": 46, "pad": 4, "lift": 6})
+    assert N.lost_since("", {"team": 0, "pad": 0, "lift": 0}) == ""
+    assert "--log" in read("rebake.sh") and "--cooked" in read("tools/batch59/release_map.py")
+CASES = [("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
