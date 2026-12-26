@@ -478,6 +478,12 @@ def actor_t3d(ck, ai, live_comp_names, asset_ok, stats, lights=False):
             continue
         if isinstance(v, list) and v and all(is_level_ref(x) for x in v):
             continue
+        if k == "Settings" and isinstance(v, dict) and (e.get("Type") == "PostProcessVolume" or cp.endswith("PostProcessVolume")):
+            try:
+                import ppv_fidelity
+                v = ppv_fidelity.complete_settings(v)       # overridden but not stored = the 4.15 default, not the 5.9 one
+            except Exception:
+                pass
         try:
             L.append("         %s=%s" % (k, ue_text(v, asset_ok)))
             stats["t3d_props"] = stats.get("t3d_props", 0) + 1

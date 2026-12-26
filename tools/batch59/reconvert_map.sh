@@ -20,6 +20,7 @@
 # REPAIR_ONLY=nav (with RECONVERT_MODE=repair): only the path graph is built again, then closure, cook, pak (about 10 minutes).
 # REPAIR_SKYCUBE=1 (off by default): import the map's cube textures + rebuild the cube sky materials (see below).
 # REPAIR_ONLY=slots (with RECONVERT_MODE=repair): only the landscape meshes get their material slots (import_landscape.py MAPPORT_LAND_SLOTS_ONLY=1), then closure, cook, pak; level, lights and nav stay.
+# REPAIR_ONLY=ppv (with RECONVERT_MODE=repair): the PostProcessVolumes are restored from the source (restore_ppv.py), then closure, cook, pak; no bake (post-process is not lighting).
 # REPAIR_BPACTORS=1 / REPAIR_BPLIGHTS=1 (with RECONVERT_MODE=repair, both off by default): see rebake.sh steps bpactors, bplights.
 # RECONVERT_MODE=repair: NO convert and NO bake.  The existing converted and lit level (this host's Content tree) gets its
 # kill height (auto_killz.py), loses old HolePatch boxes (then the floor QA runs again) and gets volume bodies (rebake.sh step "volumes"), then nav, checks, closure, cook, pak and the
@@ -130,6 +131,21 @@ repair() {          # RECONVERT_MODE=repair, see the head
     { echo "=== landscape slot repair only"; echo "  LIGHTING KEPT OK"; echo "  $h1"; grep -a "^LAND-SLOTS" "$w/${M}_slots.txt" | tail -1; grep -a "^SLOT-CHECK" "$w/${M}_floorcheck.txt" | tail -1
       [ ! -s "$BK/${M}_rebake.status" ] || grep -aE "^ *[A-Z0-9-]+-CHECK |^ *(PREP|BAKE|LIGHT|ACTOR|T3D-IMPORT|OVERRIDE)[A-Z-]* FAIL" "$BK/${M}_rebake.status" | grep -v "stale built data\|SLOT-" | while IFS= read -r l; do
         k=$(printf '%s' "$l" | grep -aoE "[A-Z0-9-]+-CHECK" | head -1); [ -n "$k" ] && grep -aq "$k" "$ST" && continue; printf '%s\n' "$l"; done; } > "$w/${M}_slotcarry.txt"; cat "$w/${M}_slotcarry.txt" >> "$ST"
+    return 0
+  fi
+  # REPAIR_ONLY=ppv: the PostProcessVolumes are made equal to the source (restore_ppv.py auto: check, respawn what differs, save, reload, check again), then closure, cook, pak.
+  # No bake: exposure and colour grade are post-process, not lighting; the built lighting payload must be the same (builtdata_same.py).  PPV-CHECK OK is required.
+  if [ "${REPAIR_ONLY:-}" = ppv ]; then
+    [ -s "$w/$M-actors.json" ] || { echo "REPAIR FAILED: no dump for $M on this host"; return 31; }
+    : > "$w/${M}_ppv.txt"
+    MAPPORT_PPV_MODE=auto MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_STATUS="$w/${M}_ppv.txt" bash "$SC/run_editor.sh" "$SC/restore_ppv.py" "$w/${M}_ppv.log" > /dev/null
+    grep -a "PPV-CHECK" "$w/${M}_ppv.txt" | tail -2
+    grep -aq "^\(after \|before \)\?PPV-CHECK OK" <(grep -a "PPV-CHECK" "$w/${M}_ppv.txt" | tail -1) || { echo "REPAIR FAILED: the volumes still differ from the source"; return 31; }
+    MAPPORT_ALLOW_NOBAKE=1 MAPPORT_REBAKE_STEPS=closure,cook,pak bash "$SC/rebake.sh" "$M" Linux || return 23
+    h1=$(python3 "$SC/builtdata_same.py" "$BK/${M}_BuiltData.uasset" "$bd") || { echo "REPAIR FAILED: the built lighting changed: $h1"; return 24; }
+    { echo "=== post-process volume repair only"; echo "  LIGHTING KEPT OK"; echo "  $h1"; grep -a "PPV-CHECK\|PPV-EXPOSURE" "$w/${M}_ppv.txt" | tail -4 | sed 's/^/  /'
+      [ ! -s "$BK/${M}_rebake.status" ] || grep -aE "^ *[A-Z0-9-]+-CHECK |^ *(PREP|BAKE|LIGHT|ACTOR|T3D-IMPORT|OVERRIDE)[A-Z-]* FAIL" "$BK/${M}_rebake.status" | grep -v "stale built data\|PPV-" | while IFS= read -r l; do
+        k=$(printf '%s' "$l" | grep -aoE "[A-Z0-9-]+-CHECK" | head -1); [ -n "$k" ] && grep -aq "$k" "$ST" && continue; printf '%s\n' "$l"; done; } > "$w/${M}_ppvcarry.txt"; cat "$w/${M}_ppvcarry.txt" >> "$ST"
     return 0
   fi
   rm -f "$w/${M}_killz.txt"
