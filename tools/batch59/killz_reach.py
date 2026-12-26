@@ -695,6 +695,24 @@ def run_map(src, batch, m, sha=None, ours=None):
     return "FAIL", "KILLZ-REACH FAIL\t%s\t%s\t%s" % (m, sha, r["details"])
 
 
+def gate(src, batch, m, sha, killz_ok_text="", ours=None):
+    """The release gate for one pak: -> (accepted, note or reason, line).
+    OK for exactly this sha256 = accepted (line = the killz_ok.tsv line: Map TAB sha256 TAB KILLZ-REACH OK ...).
+    FAIL / UNSURE / unreadable = refused, unless killz_ok.tsv (text given) has a reviewed line for exactly this map and sha256 whose reason
+    starts with "KILLZ-REACH ACCEPTED" (who checked, date, proof)."""
+    try:
+        verdict, line = run_map(src, batch, m, sha, ours)
+    except Exception as e:                           # never an exception as a silent OK
+        verdict, line = "FAIL", "KILLZ-REACH FAIL\t%s\t%s\tUNREADABLE %s: %s" % (m, sha, type(e).__name__, e)
+    if verdict == "OK":
+        return True, "killz-reach OK", line
+    for l in killz_ok_text.splitlines():
+        g = l.split("\t")
+        if len(g) > 2 and g[0] == m and g[1] == sha and g[2].startswith("KILLZ-REACH ACCEPTED"):
+            return True, "killz-reach %s accepted by a reviewed line (killz_ok.tsv)" % verdict, line
+    return False, "killz-reach: " + line.replace("\t", " ")[:400], line
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("maps", nargs="*")

@@ -72,6 +72,18 @@ if not bm: bad.append("no judged bot match of this pak")
 elif any("no route" in y or "route=no" in y or "nobody moves" in y for x, y in bm): bad.append("bots have no usable navigation: " + bm[-1][1][:160])
 elif not any(x == "PASS" for x, y in bm) and not a.bots: bad.append("bot match %s: %s" % (bm[-1][0], bm[-1][1][:160]))
 else: note.append("bots %s%s" % ("PASS" if any(x == "PASS" for x, y in bm) else bm[-1][0], " (%s)" % a.bots if a.bots else ""))
+# kill height: KILLZ-REACH (killz_reach.py, source data) of exactly this pak, for a map from an extract (origin mapsrc) as in ready_record.py.
+# OK = accepted in place of a killz_ok line; FAIL / UNSURE / unreadable = refused unless killz_ok.tsv has a reviewed "KILLZ-REACH ACCEPTED" line for this map and sha256.
+kv = None
+if rec.get("origin") == "mapsrc":
+    try:
+        import importlib.util
+        kp = next(q for q in (os.environ.get("MAPPORT_KILLZ_REACH"), D + "/ut4-map-converter/tools/batch59/killz_reach.py", os.path.join(os.path.dirname(os.path.abspath(__file__)), "killz_reach.py")) if q and os.path.exists(q))
+        sp = importlib.util.spec_from_file_location("killz_reach", kp); kr = importlib.util.module_from_spec(sp); sp.loader.exec_module(kr)
+        kv = kr.gate(D + "/mapsrc-out", B, M, sha, rd(B + "/killz_ok.tsv"))
+    except Exception as e: kv = (False, "killz-reach: UNREADABLE tool: %s: %s" % (type(e).__name__, e), None)
+    if kv[0]: note.append(kv[1])
+    else: bad.append(kv[1])
 # an open condition written down for this map (claims/<Map>/require): --met says how it was met
 req = rd("%s/claims/%s/require" % (B, M)).strip()
 # the path graph of the level this pak was cooked from: the record's "nav_complete" only says that a graph was built and saved, not that it was finished
@@ -96,6 +108,8 @@ h = "%s/claims/%s/hold" % (B, M)
 h2 = h + ".released-" + time.strftime("%H%MZ", time.gmtime())
 if os.path.exists(h): os.rename(h, h2)
 why = "client check %s %s; %s; volumes 0 dead%s%s" % (r[1], r[8], "; ".join(note), "; looked at: " + a.looked if a.looked else "", "; drop: " + a.drop_ok if a.drop_ok else "") + ("; walks: " + a.walk_ok if a.walk_ok else "") + ("; condition met: " + a.met if a.met else "")
+if kv and kv[0] and kv[1] == "killz-reach OK" and not any(l.split("\t")[:2] == [M, sha] and l.split("\t")[2:3] and l.split("\t")[2].startswith("KILLZ-REACH OK") for l in rd(B + "/killz_ok.tsv").splitlines()):
+    with open(B + "/killz_ok.tsv", "a") as f: f.write(kv[2] + "\n")          # the line ready_record.py reads as killz_ok: Map TAB sha256 TAB KILLZ-REACH OK ...
 env = dict(os.environ, MAPPORT_DATA=D, MAPPORT_WORK=W, MAPPORT_RECOVERED=D + "/recovered")
 rc = subprocess.call([sys.executable, D + "/ut4-map-converter/ready_record.py", M, "--checked", "linux", "--release", why], cwd=D, env=env)
 if rc and os.path.exists(h2) and not os.path.exists(h): os.rename(h2, h)          # not released: the hold comes back

@@ -107,6 +107,34 @@ class T(unittest.TestCase):
         r = self.run_case(-500, author=-3000, floors=(0,), extra=[self.mesh((90000, 90000, -1500))])
         self.assertEqual(r["verdict"], "OK")
 
+    def test_gate_accepts_ok_for_exactly_this_sha(self):
+        with tempfile.TemporaryDirectory() as d:
+            build(os.path.join(d, "FR-T"), author=-3000, floors=(0, -300))
+            sha = "a" * 64
+            ok, note, line = k.gate(d, None, "FR-T", sha, "", ours=-500)
+            self.assertTrue(ok); self.assertTrue(line.startswith("FR-T\t" + sha + "\tKILLZ-REACH OK"))
+            self.assertFalse(k.gate(d, None, "FR-T", "", "", ours=-500)[0])          # no sha = no verdict
+
+    def test_gate_refuses_fail_and_unsure(self):
+        with tempfile.TemporaryDirectory() as d:
+            build(os.path.join(d, "FR-F"), author=-3000, floors=(0, -1200))
+            build(os.path.join(d, "FR-U"), author=-3000, floors=(0,), extra=[self.mesh((450, -450, -1500))])
+            sha = "b" * 64
+            for m, word in (("FR-F", "FAIL"), ("FR-U", "UNSURE")):
+                ok, note, line = k.gate(d, None, m, sha, "", ours=-500)
+                self.assertFalse(ok); self.assertTrue(line.startswith("KILLZ-REACH %s\t%s" % (word, m)))
+            self.assertFalse(k.gate(d, None, "FR-F", sha, "", ours=None)[0])          # no measured kill height
+            self.assertFalse(k.gate(d, None, "FR-Missing", sha, "", ours=-500)[0])    # unreadable
+
+    def test_gate_reviewed_acceptance_only_for_same_sha(self):
+        with tempfile.TemporaryDirectory() as d:
+            build(os.path.join(d, "FR-F"), author=-3000, floors=(0, -1200))
+            sha = "c" * 64
+            line = "FR-F\t%s\tKILLZ-REACH ACCEPTED reviewer 2026-12-26: pit is closed by a wall\n" % sha
+            self.assertTrue(k.gate(d, None, "FR-F", sha, line, ours=-500)[0])
+            self.assertFalse(k.gate(d, None, "FR-F", "d" * 64, line, ours=-500)[0])
+            self.assertFalse(k.gate(d, None, "FR-F", sha, "FR-F\t%s\tKILLZ-REACH OK x\n" % sha, ours=-500)[0])   # an OK line is not an acceptance of a FAIL
+
     def test_png_filters(self):
         import struct, zlib
         w, h = 3, 2
