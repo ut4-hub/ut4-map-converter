@@ -1325,6 +1325,16 @@ def light_sum_bake_start():
     rows = [("PointLight%d" % i, "PointLight_%d" % i, "LightComponent0", "PointLightComponent", v) for i, v in enumerate((100000.0, 278015.0))]
     rows += [("BP_Torch_%d" % i, "BP_Torch_C_%d" % i, "PointLight", "PointLightComponent", 790.0) for i in range(56)] + [("Fill", "Fill", "LightComponent0", "PointLightComponent", 5000.0)]
     assert L.verdict(src, L.level_sums(rows, keys)).startswith("LIGHT-SUM OK"), L.verdict(src, L.level_sums(rows, keys))
+    # FR-MoonPatrol shape: restored Blueprint lamps (label RESTORED_<actor>, other component name), one spawned for the author's value (BPVAL_RESTORED_<actor>_<component>) next to a 0-value template lamp
+    ex2 = [dict(pl(5000.0), Outer="BP_Chev2_2729", Name="Light"), dict(pl(300.0), Outer="BP_Chev3", Name="Light")]
+    k2 = set(); s2 = L.source_sums(ex2, k2)
+    r2 = [("RESTORED_BP_Chev2_2729", "BP_Chev2_C_1", "PointLight", "PointLightComponent", 5000.0), ("RESTORED_BP_Chev3", "BP_Chev3_C_1", "PointLight", "PointLightComponent", 0.0), ("BPVAL_RESTORED_BP_Chev3_Light", "X", "PointLightComponent0", "PointLightComponent", 300.0)]
+    assert L.verdict(s2, L.level_sums(r2, k2)).startswith("LIGHT-SUM OK"), L.verdict(s2, L.level_sums(r2, k2))
+    # FR-Schwanstein shape: the author's map holds both PointLight7 and PointLight_7; each is claimed once
+    ex3 = [dict(pl(2000.0), Outer="PointLight7", Name="LightComponent0"), dict(pl(2000.0), Outer="PointLight_7", Name="LightComponent0")]
+    k3 = set(); s3 = L.source_sums(ex3, k3)
+    r3 = [("PointLight7", "PointLight_7", "LightComponent0", "PointLightComponent", 2000.0), ("PointLight_7", "PointLight_7_1", "LightComponent0", "PointLightComponent", 2000.0)]
+    assert L.verdict(s3, L.level_sums(r3, k3)).startswith("LIGHT-SUM OK"), L.verdict(s3, L.level_sums(r3, k3))
     rows[0] = rows[0][:4] + (400.0,)
     assert L.verdict(src, L.level_sums(rows, keys)).startswith("LIGHT-SUM WARN"), "a placed lamp still capped at 400"
     assert "light_sum.verdict(" in read("rebake_prep.py") and "LIGHT-SUM" in read("rebake.sh")
