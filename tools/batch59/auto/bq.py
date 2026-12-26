@@ -160,13 +160,17 @@ def host_lists(S):
 
 
 def order_key(r, host, hl):
-    """which job a host takes next.  A Blitz map that is on no list or on this host's own list comes first (by priority), then the Blitz maps of the other hosts' lists
-    (no Blitz map waits behind a slow host), then this host's own CTF/DM, then what is on no list, then the other hosts' CTF/DM"""
-    h = hl.get(r["map"], "")
-    if r["map"].startswith("FR-") or num(r["prio"]) < 20:
-        rank = 0 if h in ("", host) else 1
+    """which job a host takes next.
+    A host with a list works it off: its list (Blitz first, by priority) and the repairs only it can do, then Blitz maps on no list, then other lists' Blitz, then the rest.
+    A host without a list: Blitz on no list, then the lists' Blitz (no Blitz map waits behind a slow host), then CTF/DM on no list, then the lists' CTF/DM"""
+    h, own = hl.get(r["map"], ""), host in hl.values()
+    blitz = r["map"].startswith("FR-") or num(r["prio"]) < 20
+    if own and (h == host or r["type"] == "repair"):
+        rank = 0
+    elif blitz:
+        rank = 1 if h == "" else 2
     else:
-        rank = 2 if h == host else 3 if h == "" else 4
+        rank = 3 if h == "" else 4
     return (rank, num(r["prio"]), r["added"], r["map"])
 
 

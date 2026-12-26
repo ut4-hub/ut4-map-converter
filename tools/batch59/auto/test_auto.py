@@ -40,11 +40,13 @@ def host_lists_are_a_reservation_not_a_wall():
     got = []
     for i in range(7):
         rc, o = Q(S, "claim", "l%d" % i, "ha", "20"); assert rc == 0, o; got.append(o.split("\t")[0])
-    # own and free Blitz by priority, the other host's Blitz, own CTF/DM, free CTF, the other's CTF
-    assert got == ["FR-Mine", "FR-Free", "FR-Theirs", "CTF-B", "DM-C", "CTF-Free", "CTF-A"], got
-    Q(S, "heartbeat", "l3", "ha", "1", "CTF-B", "-", "0", "1")
+    # its own list, free Blitz, the other list's Blitz, free CTF, the other's CTF
+    assert got == ["FR-Mine", "CTF-B", "DM-C", "FR-Free", "FR-Theirs", "CTF-Free", "CTF-A"], got
+    hl = bq.host_lists(S); rs = sorted(rows(S), key=lambda r: bq.order_key(r, "hc", hl))                                      # a host without a list
+    assert [r["map"] for r in rs][:4] == ["FR-Free", "FR-Theirs", "FR-Mine", "CTF-Free"], rs
+    Q(S, "heartbeat", "l1", "ha", "1", "CTF-B", "-", "0", "1")
     p = mkpak(os.path.dirname(S) + "/x" + os.path.basename(S), "CTF-B", "zz")
-    rc, o = Q(S, "done", "CTF-B", "0", "--lane", "l3", "--pak", p, "--commit", "c", "--log", "-", "--secs", "3000"); assert rc == 0, o
+    rc, o = Q(S, "done", "CTF-B", "0", "--lane", "l1", "--pak", p, "--commit", "c", "--log", "-", "--secs", "3000"); assert rc == 0, o
     t = status.build(S, _t.time())[0]; line = [x for x in t.splitlines() if x.startswith("| ha | 4 (1/2/1)")]; assert line and "| 1 of 4 | 0 | 1 |" in line[0] and "50 (last 1 maps)" in line[0], t[t.index("## Host lists"):][:600]
 
 @case
