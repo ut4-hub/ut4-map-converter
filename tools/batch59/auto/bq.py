@@ -896,10 +896,13 @@ def p3_fill(S, rows):
 
 
 def c_p3_claim(S, args, out):
-    """p3-claim RUNNER KINDS(comma list) : the next phase 3 preparation job of one of these kinds (unpublished maps first, then phase3.list order, look before drop before walk).
-    Prints map, kind, pak, sha256.  Exit 1 = none."""
+    """p3-claim RUNNER KINDS(comma list) [--all-kinds] : the next phase 3 preparation job of one of these kinds (unpublished maps first, then phase3.list order, look before drop before walk).
+    Prints map, kind, pak, sha256.  Exit 1 = none.
+    --all-kinds: the same map's other queued rows of these kinds (same pak) are claimed with it, for ONE client start that does looks, drops and walks together; the kind column then lists them
+    comma separated (look,drop,walk order); p3-done / p3-beat stay one call per kind."""
+    allk = "--all-kinds" in args; args = [a for a in args if a != "--all-kinds"]
     if len(args) != 2:
-        out("usage: p3-claim RUNNER look,drop,walk")
+        out("usage: p3-claim RUNNER look,drop,walk [--all-kinds]")
         return 2
     runner, kinds = args[0], [k for k in args[1].split(",") if k in P3_KINDS]
     cur = A.current_paks(S)
@@ -915,10 +918,14 @@ def c_p3_claim(S, args, out):
         p3_save(S, rows)
         return 1
     r = cand[0]
-    r.update(state="running", runner=runner, since=A.utc(), beat=str(int(time.time())), tries=str(int(num(r["tries"], 0)) + 1))
+    take = [r] + ([x for x in cand[1:] if x["map"] == r["map"] and x["sha256"] == r["sha256"]] if allk else [])
+    take.sort(key=lambda x: P3_KINDS.index(x["kind"]))
+    for x in take:
+        x.update(state="running", runner=runner, since=A.utc(), beat=str(int(time.time())), tries=str(int(num(x["tries"], 0)) + 1))
     p3_save(S, rows)
-    event(S, "P3-CLAIM %s %s by %s" % (r["map"], r["kind"], runner))
-    out("\t".join([r["map"], r["kind"], cur[r["map"]]["pak"], r["sha256"]]))
+    ks = ",".join(x["kind"] for x in take)
+    event(S, "P3-CLAIM %s %s by %s" % (r["map"], ks, runner))
+    out("\t".join([r["map"], ks, cur[r["map"]]["pak"], r["sha256"]]))
     return 0
 
 

@@ -42,15 +42,24 @@ while :; do
   [ -f "$STOPF" ] && { say "stop file: ending"; break; }
   [ -e "$BASE/GUARD_TRIPPED" ] && { say "guard tripped: ending"; break; }
   K=$(kinds); [ -n "$K" ] || { say "no command in $P3C for this host's kinds: ending"; break; }
-  line=$(bq p3-claim "$ID" "$K") || { say "no job: ending"; break; }
-  IFS=$'\t' read -r MAP KIND PAK SHA <<< "$line"
-  OUT="$BASE/work-mapport/batch59/p3prep/$MAP-${SHA:0:12}/$KIND"; rm -rf "$OUT"; mkdir -p "$OUT"
+  line=$(bq p3-claim "$ID" "$K" ${P3_ALL:+--all-kinds}) || { say "no job: ending"; break; }
+  IFS=$'\t' read -r MAP KINDS PAK SHA <<< "$line"
+  # several kinds of one map claimed at once (P3_ALL=1, p3-claim --all-kinds): ONE command ("all" in p3.conf) does them in one client start and writes <P3_OUT>/<kind>.rc per kind
+  # (a kind without a .rc file gets the command's own rc); each kind has its own result directory, beat and p3-done
+  KIND="${KINDS%%,*}"; MULTI=0; case "$KINDS" in *,*) MULTI=1; KIND=all;; esac
+  BASEOUT="$BASE/work-mapport/batch59/p3prep/$MAP-${SHA:0:12}"; OUT="$BASEOUT/$KIND"; rm -rf "$OUT"; mkdir -p "$OUT"
+  [ "$MULTI" = 1 ] && for k in ${KINDS//,/ }; do rm -rf "$BASEOUT/$k"; mkdir -p "$BASEOUT/$k"; done
   CMD=$(cmdfor "$KIND")
-  say "JOB $MAP $KIND sha ${SHA:0:12} evidence=$EVID"
-  ( while sleep 60; do bq p3-beat "$ID" "$MAP" "$KIND" >/dev/null 2>&1 || break; done ) >/dev/null 2>&1 & BEAT=$!
-  P3_BASE="$BASE" P3_HERE="$HERE" P3_MAP="$MAP" P3_PAK="$PAK" P3_SHA="$SHA" P3_OUT="$OUT" P3_HOST="$HOSTN" P3_EVIDENCE="$EVID" bash -c "$CMD" > "$OUT/run.log" 2>&1; rc=$?
+  if [ -z "$CMD" ]; then   # no combined command on this host: the kinds go back (not a try), and the lane ends
+    for k in ${KINDS//,/ }; do bq p3-done "$ID" "$MAP" "$k" 79 "no all command: later" >/dev/null 2>&1; done; say "no 'all' command in $P3C: ending"; break; fi
+  say "JOB $MAP $KINDS sha ${SHA:0:12} evidence=$EVID"
+  ( while sleep 60; do for k in ${KINDS//,/ }; do bq p3-beat "$ID" "$MAP" "$k" >/dev/null 2>&1 || exit 0; done; done ) >/dev/null 2>&1 & BEAT=$!
+  P3_BASE="$BASE" P3_HERE="$HERE" P3_MAP="$MAP" P3_PAK="$PAK" P3_SHA="$SHA" P3_OUT="$OUT" P3_KINDS_CLAIMED="$KINDS" P3_HOST="$HOSTN" P3_EVIDENCE="$EVID" bash -c "$CMD" > "$OUT/run.log" 2>&1; rc=$?
   kill "$BEAT" 2>/dev/null; wait "$BEAT" 2>/dev/null
-  printf 'host=%s\nkind=%s\nrc=%s\nutc=%s\nsha256=%s\nevidence=%s\n' "$HOSTN" "$KIND" "$rc" "$(date -u +%FT%TZ)" "$SHA" "$EVID" > "$OUT/RESULT.txt"
-  [ "$EVID" = looks-only ] && echo "looks only: this host's run is for the reviewer's eye, not release evidence" >> "$OUT/RESULT.txt"
-  bq p3-done "$ID" "$MAP" "$KIND" "$rc" "$(tail -1 "$OUT/run.log" | cut -c1-150)" >/dev/null 2>&1; say "END $MAP $KIND rc=$rc"; [ "$rc" = 79 ] && sleep "${P3_LATER_S:-120}"
+  for k in ${KINDS//,/ }; do
+    KO="$BASEOUT/$k"; krc=$rc; [ "$MULTI" = 1 ] && { cp "$OUT/run.log" "$KO/run.log" 2>/dev/null; krc=$(cat "$OUT/$k.rc" 2>/dev/null || echo "$rc"); }
+    printf 'host=%s\nkind=%s\nrc=%s\nutc=%s\nsha256=%s\nevidence=%s\n' "$HOSTN" "$k" "$krc" "$(date -u +%FT%TZ)" "$SHA" "$EVID" > "$KO/RESULT.txt"
+    [ "$EVID" = looks-only ] && echo "looks only: this host's run is for the reviewer's eye, not release evidence" >> "$KO/RESULT.txt"
+    bq p3-done "$ID" "$MAP" "$k" "$krc" "$(tail -1 "$OUT/run.log" | cut -c1-150)" >/dev/null 2>&1; say "END $MAP $k rc=$krc"; [ "$krc" = 79 ] && sleep "${P3_LATER_S:-120}"
+  done
 done
