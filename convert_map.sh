@@ -170,6 +170,21 @@ else
   echo "no missing source-pak assets to recover"
 fi
 
+echo "=== [2.55] map-local material instances: the author's CONTENT, not only his name (repair_standin_materials.py, MATERIAL-STANDIN-CHECK)"
+# The recover leg only creates what the tree LACKS; an instance that is already there under the author's name but on the default parent (the sandstone) or without
+# his parameters was taken for present (FR-Avast: 9 of 10, 84 % of the BSP polys; FR-Diofra M_Shell_Anc_Deco_Diofra).  They are rebuilt from <mapsrc>/materials/*.json
+# (each file gets its own inode first: the tree is shared and hard-linked), then the content check decides: MATERIAL-STANDIN-CHECK FAIL holds the map.  MAPPORT_MATSTANDIN=0 = off.
+MSRC=$MAPPORT_DATA/mapsrc-out/$MAP/mapsrc
+if [ "${MAPPORT_MATSTANDIN:-1}" = 1 ] && [ -d "$MSRC/materials" ] && [ -f "$SC/repair_standin_materials.py" ]; then
+  if ! python3 $SC/matstandin.py check "$MSRC" "$PROJ_CONTENT" > $W/${MAP}_matstandin0.txt 2>&1; then
+    echo "  stand-in material instances found, rebuilding: $(grep -c '^MATERIAL-STANDIN ' $W/${MAP}_matstandin0.txt)"
+    MAPPORT_MAPSRC="$MSRC" MAPPORT_CONTENT="$PROJ_CONTENT" MAPPORT_STATUS=$W/${MAP}_matfix.txt bash $SC/run_editor.sh $SC/repair_standin_materials.py $W/${MAP}_matfix.log
+    grep -a "^MATSTANDIN-FIX" $W/${MAP}_matfix.txt | cut -c1-300
+    grep -q "^done" $W/${MAP}_matfix.txt || step_dead "repair_standin_materials leg produced no done marker"
+  fi
+  python3 $SC/matstandin.py check "$MSRC" "$PROJ_CONTENT" $W/${MAP}_bsptex.txt | cut -c1-300 | tee $W/${MAP}_matstandin.txt
+fi
+
 # ---- group G1 (MAPPORT_MULTI_LEGS): [3] import, [3.4] reloc, [3.45] volumes, [3.5] bv hulls, [4] gameplay and, on FR/Blitz maps, [5] [6] [7]
 # in one editor start.  Legs 5-7 stay out when the legacy bp-static leg (between [4] and [5]) is on.  The checks below run as before.
 if ml_on G1; then
