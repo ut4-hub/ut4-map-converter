@@ -20,7 +20,7 @@ cq_lock() {
       if flock -w "${CQ_FLOCK_S:-20}" "$FD"; then rm -f "$CQ_TICKET"; return 0; fi   # blocking, not polling: old-style waiters on the same lock are woken by the kernel first, a poll would always lose to them
     fi
     if [ $(( $(date +%s) - last )) -ge "${CLIENT_LOCK_SAY_S:-600}" ]; then last=$(date +%s)
-      echo "[ut4view] waiting for the client lock: ${head:+first in line is ${head##*-}, }held by: $(cat "$L.owner" 2>/dev/null || echo unknown)" >&2; fi
+      echo "[ut4view] client lock still held by: $(cat "$L.owner" 2>/dev/null || echo unknown)${head:+ (first in line: pid ${head##*-})}" >&2; fi
     sleep "${CQ_POLL_S:-2}"
   done
 }

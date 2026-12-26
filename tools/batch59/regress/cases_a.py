@@ -464,7 +464,7 @@ def locks_wait_and_name_their_owner():
     assert o.count("WAIT for the bake lock") == 2 and " FR-T w7 " in o and "owner\n" not in o.split("w7")[1], o
     for p, a in (("tools/batch59/check/ut4view.sh", "UT4VIEW_GATE"), ("batch59_score_check.sh", "SCORE_GATE")):
         s = open(os.path.join(ROOT, p)).read(); i = s.index('if [ "${%s:-1}" = 1 ]; then ' % a); j = s.index("\n", s.index('L.owner" 2>/dev/null; fi', i)); os.path.exists(d + "/n") and os.remove(d + "/n")
-        q = subprocess.run(["bash", "-c", "R=r RUN=r MAP=m; %s\necho go; cat $L.owner" % s[i:j]], capture_output=True, text=True, env=dict(env, UT4_CLIENT_LOCK=d + "/c.lock")); assert q.stderr.count("still held by") == 2 and "starting anyway" not in q.stderr and "go" in q.stdout, (p, q)
+        q = subprocess.run(["bash", "-c", "R=r RUN=r MAP=m; %s\necho go; cat $L.owner" % s[i:j]], capture_output=True, text=True, env=dict(env, UT4_CLIENT_LOCK=d + "/c.lock", HERE=os.path.join(ROOT, "tools/batch59/check"), CLIENT_LOCK_SAY_S="0", CQ_POLL_S="0")); assert q.stderr.count("still held by") == 2 and "starting anyway" not in q.stderr and "go" in q.stdout, (p, q)
 def repair_after_a_failed_repair():
     """FR-LostMemories 2026-12-26: a repair died in the cook; every later repair was refused because the level was not the handed-off one"""
     import subprocess, tempfile
