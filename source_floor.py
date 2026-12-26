@@ -63,6 +63,19 @@ def plane_z(poly, nrm, x, y):
     v = poly[0]
     return v[2] - (nrm[0] * (x - v[0]) + nrm[1] * (y - v[1])) / nrm[2]
 
+PAWN_HALF = 110.0                  # a pawn stands with its centre about this far above the floor (the roof test of FR-CWLv9d: floor 715 -> pawn at 825)
+
+def drop_z(x, y, z, polys):
+    """(drop z, floor z) for a client drop at a path node: the author's nearest BSP floor at or below the node (within REACH below, UP above) plus PAWN_HALF; the node's own z is
+    NOT a drop height (a pawn put at the node z sits in the floor: FR-CWLv9d (-4980,6582,220) fell, FR-MoonPatrol points started inside the ground).  (None, None) without a BSP floor:
+    the floor is then a mesh or terrain and the height must come from there."""
+    best = None
+    for p, n in polys:
+        if _pt_in_poly(x, y, [(a, b) for a, b, c in p]):
+            fz = plane_z(p, n, x, y)
+            if z - REACH <= fz <= z + UP and (best is None or abs(fz - z) < abs(best - z)): best = fz
+    return (None, None) if best is None else (best + PAWN_HALF, best)
+
 def landscape_quads(dump):
     """[(four (x,y) corners of a component, zmin_unknown)] of every landscape component, in world xy"""
     out = []

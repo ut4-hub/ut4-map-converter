@@ -101,6 +101,11 @@ ok(r["open"] == "nosource", "... an open-space node with no floor in the source 
 ok(sf.mesh_items([], {}) == [], "mesh_items on an empty dump: nothing")
 src = open("collision_qa.py").read()
 ok("not any(" in src and "lo[0] <= _x <= hi[0]" in src and "_anyw" in src, "collision_qa: 'solid' is never given inside the bounds of an author static mesh (meshes decide, FR-Coastal)")
+# 10. drop height: floor + 110, never the node z
+r1 = sf.drop_z(2000, 2000, 5819.0 + 8, [([(0, 0, 5819), (4000, 0, 5819), (4000, 4000, 5819), (0, 4000, 5819)], (0.0, 0.0, 1.0))])
+ok(r1 == (5929.0, 5819.0), "drop_z: node 8 above the floor 5819 -> pawn centre 5929 (floor + 110), not the node z")
+ok(sf.drop_z(2000, 2000, 7000.0, [([(0, 0, 5819), (4000, 0, 5819), (4000, 4000, 5819), (0, 4000, 5819)], (0.0, 0.0, 1.0))]) == (None, None), "drop_z: floor farther than REACH below: no BSP floor, no invented height")
+ok("drop z=" in open("collision_qa.py").read() and "NOT the node z" in open("collision_qa.py").read(), "collision_qa prints the drop height as its own column on NODE-FAIL")
 # 5. nosource is its own finding and reaches buildwarn; hazards only count
 T = tempfile.mkdtemp()
 open(os.path.join(T, "FR-X_cqa.txt"), "w").write("NODE-NOSOURCE UTPathNode_9.JumpEnd (1,2,3) - x\nNODE-HAZARD UTPathNode_1.JumpEnd (1,2,3) - x\nQA-COLLISION: PASS client_passthrough_meshes=0 stairs_fail=0 grid_passthrough=0 grid_hover=0 nodes_nofloor=0/856 nodes_hazard=3 nodes_nosource=40 reach_fail=0/10 (allowed 0)\n")
