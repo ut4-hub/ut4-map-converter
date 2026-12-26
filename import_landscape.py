@@ -338,6 +338,13 @@ if os.environ.get("MAPPORT_LAND_SLOTS_ONLY") == "1":
 # one mesh per Landscape actor: SM_<Map>_Landscape, SM_<Map>_Landscape_2, ...  (the first keeps the old name)
 built = []
 nmesh = 0
+RSS = []
+def rss_mb():
+    try:
+        for l in open("/proc/self/status"):
+            if l.startswith("VmRSS:"): return int(l.split()[1]) // 1024
+    except Exception: pass
+    return 0
 BIG = sum(int(c["size"]) ** 2 for _g, _x, _m in groups for _r, c in _m) > lx.BIG_TERRAIN_QUADS      # a terrain this size is built with shared vertex instances
 if BIG: m("LANDSCAPE big terrain: shared vertex instances (smooth shading), blocks of at most %d quads" % lx.MAX_BLOCK_QUADS)
 for gi, (gname, xf, mine) in enumerate(groups):
@@ -360,9 +367,22 @@ for gi, (gname, xf, mine) in enumerate(groups):
         except Exception as ex:
             m("LAND-WARN set_material on %s: %r" % (FULL, ex))
         built.append((gname, FULL, slot_mats, plan))
+        # The saved block stays loaded with its mesh description (about 1 GB for 1.6 M triangles) however often the garbage is collected: 12 blocks of
+        # FR-TheObservatory went from 5.2 GB to over the 12 GB cap (killed by the host's out-of-memory killer at block 11, every build).  Its package
+        # is unloaded now; the next steps load what they need from disk.
+        try:
+            pk = sm.get_package() if sm is not None else None
+            sm = None
+            if pk is not None: unreal.EditorLoadingAndSavingUtils.unload_packages([pk])
+        except Exception as ex_u:
+            m("LAND-WARN unload of block %d: %r" % (nmesh, ex_u))
         sm = None
         try: unreal.SystemLibrary.collect_garbage()        # the description of this block is gone before the next one is built
         except Exception: pass
+        RSS.append(rss_mb()); m("LAND-MEM block=%d rss_mb=%d" % (nmesh, RSS[-1]))
+if len(RSS) > 2:         # the guard: the resident size must not grow with the number of blocks (a leak of ~1 GB per block killed FR-TheObservatory)
+    g = (RSS[-1] - RSS[0]) / float(len(RSS) - 1)
+    m("LAND-MEM-CHECK %s blocks=%d rss_first_mb=%d rss_last_mb=%d growth_mb_per_block=%.0f (limit 300)" % ("OK" if g <= 300 else "FAIL", len(RSS), RSS[0], RSS[-1], g))
 k = len(built) + 1
 while ue.asset_exists(DIR + "/SM_%s_Landscape_%d" % (MAP_BASE, k)):       # left over from a build with more actors
     ue.assets.delete_asset(DIR + "/SM_%s_Landscape_%d" % (MAP_BASE, k)); k += 1

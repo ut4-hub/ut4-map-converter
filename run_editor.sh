@@ -19,7 +19,15 @@ launch; rc=$?
 if [ $rc -eq 143 ] || [ $rc -eq 137 ]; then
   echo "KILLED-LOWMEM rc=$rc (host OOM killer) - retrying once: $SCRIPT" >&2
   # the same cap would kill it again (FR-TheObservatory: a landscape of 297 components at 8 GB): the second try gets the light bake's cap
-  cp "$LOG" "$LOG.killed" 2>/dev/null; MAPPORT_MEM="${FINISH_BAKE_MEM:-${MAPPORT_BAKE_MEM:-$MAPPORT_MEM}}"; echo "  second try with $MAPPORT_MEM" >&2; launch; rc=$?
+  # An out-of-memory kill is never "infra, try again with the same cap": the second try gets at least twice the cap that was killed (landscape
+  # leg: at least 24 g, FR-TheObservatory needed about 18 g with 12 blocks), or the lane's big cap when that is higher.
+  cp "$LOG" "$LOG.killed" 2>/dev/null
+  _gb() { local v="${1%[gG]}"; case "$v" in ''|*[!0-9]*) echo 0;; *) echo "$v";; esac; }
+  _was=$(_gb "$MAPPORT_MEM"); _big=$(_gb "${FINISH_BAKE_MEM:-${MAPPORT_BAKE_MEM:-}}"); _next=$(( _was * 2 ))
+  case "$SCRIPT" in *landscape*) [ $_next -lt 24 ] && _next=24;; esac
+  [ $_big -gt $_next ] && _next=$_big
+  [ $_next -le $_was ] && _next=$(( _was + 8 ))
+  MAPPORT_MEM="${_next}g"; echo "  second try with $MAPPORT_MEM (was ${_was}g killed by the host's out-of-memory killer: not infra, a bigger cap)" >&2; launch; rc=$?
   [ $rc -eq 143 ] || [ $rc -eq 137 ] && echo "KILLED-LOWMEM again rc=$rc: $SCRIPT" >&2
 fi
 echo "rc=$rc log=$LOG"
