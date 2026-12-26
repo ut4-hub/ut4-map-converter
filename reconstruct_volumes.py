@@ -361,6 +361,10 @@ for (e, center, size, dmg, rot) in regions:
     if vol is not None:
         try: vol.set_editor_property("damage_per_sec", dmg)
         except Exception: pass
+        if dmg <= 0:
+            # pure water (the author's UTWaterVolume): a pain-causing stand-in crashed the server at the first flag pickup (AlphainSpain, DormantCoast)
+            try: vol.set_editor_property("pain_causing", False)
+            except Exception as ex: m("  WARN pain_causing not set on %s (%r)" % (e.get("Name"), ex))
         made["brush_fallback"] += 1
         m("built brush-fallback UTPainVolume '%s' (UTBoxWaterVolume unavailable)" % e.get("Name"))
 
