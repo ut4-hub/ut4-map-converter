@@ -46,7 +46,7 @@ import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 JSON_IN = os.environ.get("MAPPORT_JSON", "")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/lights_fix_status.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/lights_fix_status.txt")
 open(SF, "w").close()
 def m(s):
     with open(SF, "a") as f:

@@ -97,7 +97,7 @@ fi
 # DDC: a LOCAL store at the wrappers' shared-DDC knob (same cache graph and arguments on every leg as on the batch
 # hosts); it starts cold and persists across maps.  Nothing is written to any other host's cache.
 mkdir -p "$RL_BASE/ddc-local"; : > "$RL_BASE/ddc-local/.ut4-ddc"
-# RL_NFS_DDC (optional): the batch's shared DDC, READ-ONLY.  A cold store is not workable (nixtop: 18 min of global shader
+# RL_NFS_DDC (optional): the batch's shared DDC, READ-ONLY.  A cold store is not workable (host-d: 18 min of global shader
 # compiles in the bake, and a cook that had not finished after 47 min; with the shared store both take minutes).
 # The store's data dirs (Buckets, Content) are mounted from the NFS volume over the local store dir by volume-subpath:
 # reads hit the shared store, nothing can be written to it, new results stay in the editor's own local cache (uehome).

@@ -2,6 +2,10 @@
 """Level A tests of the auto pipeline (offline, stdlib): python3 tools/batch59/auto/test_auto.py  - exit 0 when every case passes."""
 import json, os, shutil, subprocess, sys, tempfile, time, traceback
 HERE = os.path.dirname(os.path.abspath(__file__))
+# the tests run with the NEUTRAL example host file (ids host-a ... host-e), never with the real one: the logical host ids come from the local file
+_LOC = tempfile.mkdtemp(prefix="auto-local-"); shutil.copy(os.path.join(HERE, "..", "local", "hosts.local.env.example"), os.path.join(_LOC, "hosts.local.env"))
+for _n in ("lanes.conf", "hosts.conf"): shutil.copy(os.path.join(HERE, _n + ".example"), os.path.join(_LOC, _n))
+os.environ["MAPPORT_LOCAL"] = _LOC
 sys.path.insert(0, HERE)
 import autolib as A, bq, route, status, sync_tests, import_queues
 
@@ -22,20 +26,20 @@ def rows(S): return bq.load(S)
 @case
 def add_once_and_names():
     S = S_()
-    assert Q(S, "add", "3", "full", "FR-Heist+", "node3", "14", "t")[0] == 0
-    rc, o = Q(S, "add", "1", "first", "FR-Heist+", "node3", "14", "again"); assert rc == 3 and "already" in o
-    for bad in ("FR bad", "-x", "FR-(1)", ".x"): assert Q(S, "add", "3", "full", bad, "node3", "14", "t")[0] == 2, bad
-    assert Q(S, "add", "3", "full", "FR-A", "node3", "14", "t", "--env", "FINISH_MEM=34g;MAPPORT_X=1")[0] == 0
-    assert Q(S, "add", "3", "full", "FR-B", "node3", "14", "t", "--env", "PATH=/x")[0] == 2
-    assert Q(S, "add", "3", "full", "FR-C", "node3", "14", "t", "--env", "FINISH_MEM=$(rm -rf x)")[0] == 2
-    assert Q(S, "add", "3", "weird", "FR-D", "node3", "14", "t")[0] == 2
+    assert Q(S, "add", "3", "full", "FR-Heist+", "host-a", "14", "t")[0] == 0
+    rc, o = Q(S, "add", "1", "first", "FR-Heist+", "host-a", "14", "again"); assert rc == 3 and "already" in o
+    for bad in ("FR bad", "-x", "FR-(1)", ".x"): assert Q(S, "add", "3", "full", bad, "host-a", "14", "t")[0] == 2, bad
+    assert Q(S, "add", "3", "full", "FR-A", "host-a", "14", "t", "--env", "FINISH_MEM=34g;MAPPORT_X=1")[0] == 0
+    assert Q(S, "add", "3", "full", "FR-B", "host-a", "14", "t", "--env", "PATH=/x")[0] == 2
+    assert Q(S, "add", "3", "full", "FR-C", "host-a", "14", "t", "--env", "FINISH_MEM=$(rm -rf x)")[0] == 2
+    assert Q(S, "add", "3", "weird", "FR-D", "host-a", "14", "t")[0] == 2
 
 @case
 def host_lists_are_a_reservation_not_a_wall():
     import status, time as _t
     S = S_()
     for m, pr in (("CTF-A", "21.1"), ("CTF-B", "21.2"), ("DM-C", "30.1"), ("FR-Theirs", "3"), ("FR-Mine", "3.5"), ("FR-Free", "4"), ("CTF-Free", "21.05"), ("CTF-Held", "21")):
-        Q(S, "add", pr, "first" if pr > "2" and not m.startswith("FR") else "full", m, "node3", "14", "t", *(["--blocked", "gate"] if m == "CTF-Held" else []))
+        Q(S, "add", pr, "first" if pr > "2" and not m.startswith("FR") else "full", m, "host-a", "14", "t", *(["--blocked", "gate"] if m == "CTF-Held" else []))
     A.write_tsv(os.path.join(S, "hostlist.tsv"), [["CTF-A", "hb", "CTF"], ["CTF-B", "ha", "CTF"], ["DM-C", "ha", "DM"], ["FR-Theirs", "hb", "Blitz"], ["FR-Mine", "ha", "Blitz"], ["CTF-Held", "ha", "CTF"]])
     got = []
     for i in range(7):
@@ -52,25 +56,25 @@ def host_lists_are_a_reservation_not_a_wall():
 @case
 def claim_order_host_memory():
     S = S_()
-    Q(S, "add", "4", "repair", "FR-Rep2", "node2", "10", "r"); Q(S, "add", "3", "full", "FR-Full", "node3", "14", "f")
-    Q(S, "add", "1", "first", "FR-First", "node3", "14", "n"); Q(S, "add", "3.1", "full", "FR-Named", "node3", "14", "n"); Q(S, "add", "4", "repair", "FR-Rep3", "node3", "10", "r")
-    Q(S, "add", "2", "full", "FR-Big", "node3", "40", "n"); Q(S, "add", "3", "full", "FR-Gate", "node3", "14", "n", "--blocked", "not Blitz")
-    rc, o = Q(S, "claim", "l1", "node3", "20"); assert rc == 0 and o.startswith("FR-First\tfirst"), o            # prio 1 first
-    assert Q(S, "claim", "l1", "node3", "20")[0] == 6                                                          # one job per lane
-    rc, o = Q(S, "claim", "l2", "node3", "20"); assert o.startswith("FR-Full\t"), o                              # the 40 GB job does not fit; 3 before 3.1
-    rc, o = Q(S, "claim", "l3", "node3", "50"); assert o.startswith("FR-Big\t"), o                               # prio 2 now fits
-    rc, o = Q(S, "claim", "l4", "node3", "20"); assert o.startswith("FR-Named\t"), o
-    rc, o = Q(S, "claim", "l5", "node3", "20"); assert o.startswith("FR-Rep3\t"), o                              # repair only on its home: Rep2 (node2) is skipped
-    rc, o = Q(S, "claim", "l6", "node3", "20"); assert rc == 1, (rc, o)                                          # nothing node3 can take: the lane ends
-    rc, o = Q(S, "claim", "l7", "node2", "5"); assert rc == 4, rc                                                # Rep2 waits for memory
-    rc, o = Q(S, "claim", "l7", "node2", "20"); assert o.startswith("FR-Rep2\t"), o
+    Q(S, "add", "4", "repair", "FR-Rep2", "host-b", "10", "r"); Q(S, "add", "3", "full", "FR-Full", "host-a", "14", "f")
+    Q(S, "add", "1", "first", "FR-First", "host-a", "14", "n"); Q(S, "add", "3.1", "full", "FR-Named", "host-a", "14", "n"); Q(S, "add", "4", "repair", "FR-Rep3", "host-a", "10", "r")
+    Q(S, "add", "2", "full", "FR-Big", "host-a", "40", "n"); Q(S, "add", "3", "full", "FR-Gate", "host-a", "14", "n", "--blocked", "not Blitz")
+    rc, o = Q(S, "claim", "l1", "host-a", "20"); assert rc == 0 and o.startswith("FR-First\tfirst"), o            # prio 1 first
+    assert Q(S, "claim", "l1", "host-a", "20")[0] == 6                                                          # one job per lane
+    rc, o = Q(S, "claim", "l2", "host-a", "20"); assert o.startswith("FR-Full\t"), o                              # the 40 GB job does not fit; 3 before 3.1
+    rc, o = Q(S, "claim", "l3", "host-a", "50"); assert o.startswith("FR-Big\t"), o                               # prio 2 now fits
+    rc, o = Q(S, "claim", "l4", "host-a", "20"); assert o.startswith("FR-Named\t"), o
+    rc, o = Q(S, "claim", "l5", "host-a", "20"); assert o.startswith("FR-Rep3\t"), o                              # repair only on its home: Rep2 (host-b) is skipped
+    rc, o = Q(S, "claim", "l6", "host-a", "20"); assert rc == 1, (rc, o)                                          # nothing host-a can take: the lane ends
+    rc, o = Q(S, "claim", "l7", "host-b", "5"); assert rc == 4, rc                                                # Rep2 waits for memory
+    rc, o = Q(S, "claim", "l7", "host-b", "20"); assert o.startswith("FR-Rep2\t"), o
     assert [r["state"] for r in rows(S) if r["map"] == "FR-Gate"] == ["blocked"]
 
 @case
 def two_lanes_at_once():
     S = S_()
-    for i in range(12): Q(S, "add", "3", "full", "FR-M%02d+" % i, "node3", "1", "t")
-    ps = [subprocess.Popen([sys.executable, os.path.join(HERE, "bq.py"), "--state", S, "claim", "lane%d" % i, "node3", "50"], stdout=subprocess.PIPE, text=True) for i in range(12)]
+    for i in range(12): Q(S, "add", "3", "full", "FR-M%02d+" % i, "host-a", "1", "t")
+    ps = [subprocess.Popen([sys.executable, os.path.join(HERE, "bq.py"), "--state", S, "claim", "lane%d" % i, "host-a", "50"], stdout=subprocess.PIPE, text=True) for i in range(12)]
     got = [p.communicate()[0].split("\t")[0] for p in ps]
     assert all(p.returncode == 0 for p in ps) and len(set(got)) == 12, got                                       # twelve claims at once: twelve different maps
     assert sorted(r["lane"] for r in rows(S)) == sorted("lane%d" % i for i in range(12))
@@ -83,11 +87,11 @@ def gate_before_the_bot_test():
     put(chk, "import sys\nb=open(sys.argv[1]).read()\nprint('NAV-LINKS-CHECK '+('FAIL doors=1 team_links=0' if 'half' in b else 'OK doors=1'))\n"); os.environ["AUTO_NAVCHECK"] = chk
     try:
         def go(m, lvl, c, env=()):
-            Q(S, "add", "1", "full", m, "node2", "1", "t") if not [r for r in rows(S) if r["map"] == m] else None
-            assert Q(S, "claim", "l1", "node2", "20")[0] == 0; put(os.path.join(d, "recovered", m, m + ".umap"), lvl)
+            Q(S, "add", "1", "full", m, "host-b", "1", "t") if not [r for r in rows(S) if r["map"] == m] else None
+            assert Q(S, "claim", "l1", "host-b", "20")[0] == 0; put(os.path.join(d, "recovered", m, m + ".umap"), lvl)
             return Q(S, "done", m, "0", "--lane", "l1", "--pak", mkpak(d, m, c))
         assert "repair queued" in go("FR-N", "half", "p1")[1]
-        r = rows(S); assert r[0]["type"] == "repair" and r[0]["env"] == "REPAIR_ONLY=nav" and r[0]["home"] == "node2" and r[0]["state"] == "queued", r
+        r = rows(S); assert r[0]["type"] == "repair" and r[0]["env"] == "REPAIR_ONLY=nav" and r[0]["home"] == "host-b" and r[0]["state"] == "queued", r
         assert not A.table(os.path.join(S, "test.queue"), A.TEST_COLS)
         assert "trouble" in go("FR-N", "half", "p2")[1] and bq.trouble_rows(S)[0]["class"] == "nav-links" and not rows(S)          # no endless loop
         assert "test queued" in go("FR-OK", "whole", "p3")[1]
@@ -97,7 +101,7 @@ def gate_before_the_bot_test():
         assert [t["map"] for t in A.table(os.path.join(S, "test.queue"), A.TEST_COLS)] == ["FR-OK", "FR-F"]
         put(os.path.join(W, "FR-D_rebake.status"), "  FLOOR-CHECK FAIL fall=0 deep=1 high=0 of 4114 [start:1]: START:PlayerStart(0,0,112)deep1604 (start=25)\n")
         assert bq.gate_late(S, "FR-D", "/x/recovered/FR-D/paks/p") == ""                                                              # far below is not lost ground
-        p = mkpak(d, "FR-L", "p6"); put(os.path.join(d, "recovered", "FR-L", "FR-L.umap"), "half"); bq.set_home(S, "FR-L", "node2")      # a pak that did not come through done
+        p = mkpak(d, "FR-L", "p6"); put(os.path.join(d, "recovered", "FR-L", "FR-L.umap"), "half"); bq.set_home(S, "FR-L", "host-b")      # a pak that did not come through done
         assert bq.gate_late(S, "FR-L", p) == "nav-links" and [r["env"] for r in rows(S) if r["map"] == "FR-L"] == ["REPAIR_ONLY=nav"]
         assert bq.gate_late(S, "FR-OK", p.replace("FR-L", "FR-OK")) == ""
     finally: del os.environ["AUTO_NAVCHECK"]
@@ -105,42 +109,42 @@ def gate_before_the_bot_test():
 @case
 def done_new_pak_retry_trouble():
     S = S_(); d = tempfile.mkdtemp()
-    Q(S, "add", "3", "full", "FR-A+", "node3", "1", "t"); Q(S, "claim", "l1", "node3", "9")
+    Q(S, "add", "3", "full", "FR-A+", "host-a", "1", "t"); Q(S, "claim", "l1", "host-a", "9")
     assert Q(S, "done", "FR-A+", "0", "--lane", "other", "--pak", mkpak(d, "FR-A+"))[0] == 5                      # not the owner
     rc, o = Q(S, "done", "FR-A+", "0", "--lane", "l1", "--pak", mkpak(d, "FR-A+"), "--commit", "abc1234"); assert rc == 0 and "test queued" in o, o
     tq = A.table(os.path.join(S, "test.queue"), A.TEST_COLS); assert len(tq) == 1 and tq[0]["map"] == "FR-A+" and tq[0]["commit"] == "abc1234" and len(tq[0]["sha256"]) == 64
     assert not rows(S)
-    Q(S, "add", "4", "repair", "FR-A+", "node3", "1", "t"); Q(S, "claim", "l1", "node3", "9")
+    Q(S, "add", "4", "repair", "FR-A+", "host-a", "1", "t"); Q(S, "claim", "l1", "host-a", "9")
     rc, o = Q(S, "done", "FR-A+", "0", "--lane", "l1", "--pak", mkpak(d, "FR-A+")); assert "unchanged" in o
     assert len(A.table(os.path.join(S, "test.queue"), A.TEST_COLS)) == 1                                          # same pak: no second test
-    Q(S, "add", "3", "full", "FR-B", "node3", "1", "t"); Q(S, "claim", "l1", "node3", "9")
+    Q(S, "add", "3", "full", "FR-B", "host-a", "1", "t"); Q(S, "claim", "l1", "host-a", "9")
     log = os.path.join(d, "b.log"); put(log, "x\nssh: connect to host failed: Connection refused\n")
     assert Q(S, "done", "FR-B", "4", "--lane", "l1", "--log", log)[0] == 0 and rows(S)[0]["state"] == "queued" and rows(S)[0]["infra"] == "1"    # ONE retry for infrastructure
-    Q(S, "claim", "l1", "node3", "9"); Q(S, "done", "FR-B", "4", "--lane", "l1", "--log", log)
+    Q(S, "claim", "l1", "host-a", "9"); Q(S, "done", "FR-B", "4", "--lane", "l1", "--log", log)
     t = bq.trouble_rows(S); assert [x["class"] for x in t] == ["build-infra"] and not rows(S), t
-    Q(S, "add", "3", "full", "FR-AW", "node3", "1", "t")
+    Q(S, "add", "3", "full", "FR-AW", "host-a", "1", "t")
     for _ in range(3):          # a vanished build host (rc 254) is requeued every time and never becomes trouble
-        Q(S, "claim", "l1", "node3", "9"); assert Q(S, "done", "FR-AW", "254", "--lane", "l1")[0] == 0
+        Q(S, "claim", "l1", "host-a", "9"); assert Q(S, "done", "FR-AW", "254", "--lane", "l1")[0] == 0
         r = [x for x in rows(S) if x["map"] == "FR-AW"]; assert r and r[0]["state"] == "queued" and r[0]["infra"] == "0", r
     assert "FR-AW" not in [x["map"] for x in bq.trouble_rows(S)]
     Q(S, "rm", "FR-AW")
-    Q(S, "add", "3", "full", "FR-C", "node3", "1", "t"); Q(S, "claim", "l1", "node3", "9"); put(log, "FATAL: QA GATE FAILED\n")
+    Q(S, "add", "3", "full", "FR-C", "host-a", "1", "t"); Q(S, "claim", "l1", "host-a", "9"); put(log, "FATAL: QA GATE FAILED\n")
     Q(S, "done", "FR-C", "1", "--lane", "l1", "--log", log); assert not rows(S) and "build-fail" in [x["class"] for x in bq.trouble_rows(S)]    # no retry for a real failure
-    Q(S, "add", "3", "full", "FR-D", "node3", "1", "t"); Q(S, "claim", "l1", "node3", "9")
+    Q(S, "add", "3", "full", "FR-D", "host-a", "1", "t"); Q(S, "claim", "l1", "host-a", "9")
     Q(S, "done", "FR-D", "0", "--lane", "l1", "--pak", os.path.join(d, "nonexistent.pak")); assert "FR-D" in [x["map"] for x in bq.trouble_rows(S)]   # "success" without a pak is a failure
 
 @case
 def release_stale_rules():
     S = S_()
-    for m in ("FR-Dead", "FR-Live", "FR-Idle", "FR-Hung", "FR-Fresh"): Q(S, "add", "3", "full", m, "node3", "1", "t")
-    for i, m in enumerate(("FR-Dead", "FR-Live", "FR-Idle", "FR-Hung", "FR-Fresh")): Q(S, "claim", "l%d" % i, "node3", "9")
+    for m in ("FR-Dead", "FR-Live", "FR-Idle", "FR-Hung", "FR-Fresh"): Q(S, "add", "3", "full", m, "host-a", "1", "t")
+    for i, m in enumerate(("FR-Dead", "FR-Live", "FR-Idle", "FR-Hung", "FR-Fresh")): Q(S, "claim", "l%d" % i, "host-a", "9")
     now = time.time()
-    Q(S, "heartbeat", "l0", "node3", "1", "FR-Dead", "x", str(now - 100), "0")
+    Q(S, "heartbeat", "l0", "host-a", "1", "FR-Dead", "x", str(now - 100), "0")
     p = os.path.join(S, "lanes", "l0.json"); d = json.load(open(p)); d["seen"] = int(now - 7200); json.dump(d, open(p, "w"))        # owner silent for 2 h
-    Q(S, "heartbeat", "l1", "node3", "1", "FR-Live", "x", str(now - 20000), "1")                                   # old log but a container runs: never released
-    Q(S, "heartbeat", "l2", "node3", "1", "-", "-", "0", "0")                                                      # the lane works on nothing, no container: released
-    Q(S, "heartbeat", "l3", "node3", "1", "FR-Hung", "x", str(now - 8000), "0")                                    # log 2 h+ old, no container: released
-    Q(S, "heartbeat", "l4", "node3", "1", "FR-Fresh", "x", str(now - 60), "1")
+    Q(S, "heartbeat", "l1", "host-a", "1", "FR-Live", "x", str(now - 20000), "1")                                   # old log but a container runs: never released
+    Q(S, "heartbeat", "l2", "host-a", "1", "-", "-", "0", "0")                                                      # the lane works on nothing, no container: released
+    Q(S, "heartbeat", "l3", "host-a", "1", "FR-Hung", "x", str(now - 8000), "0")                                    # log 2 h+ old, no container: released
+    Q(S, "heartbeat", "l4", "host-a", "1", "FR-Fresh", "x", str(now - 60), "1")
     rc, o = Q(S, "release-stale"); st = {r["map"]: r["state"] for r in rows(S)}
     assert st == {"FR-Dead": "queued", "FR-Live": "running", "FR-Idle": "queued", "FR-Hung": "queued", "FR-Fresh": "running"}, (st, o)
     assert Q(S, "done", "FR-Dead", "0", "--lane", "l0", "--pak", "/nonexistent")[0] == 5                          # the dead lane reports late: ignored, nothing changes
@@ -151,10 +155,10 @@ def requeue_class_limits():
     S = S_()
     for m in ("FR-A", "FR-B", "FR-C+"): bq.trouble_add(S, m, "s" * 64, "falls", "r", "log")
     bq.trouble_add(S, "FR-S", "s" * 64, "crash-soundwave", "r", "log", "waits for server")
-    bq.set_home(S, "FR-A", "node2")
+    bq.set_home(S, "FR-A", "host-b")
     rc, o = Q(S, "requeue-class", "falls", "--dry"); assert "would requeue FR-A as repair" in o and not rows(S)
     rc, o = Q(S, "requeue-class", "falls"); r = {x["map"]: x for x in rows(S)}
-    assert r["FR-A"]["type"] == "repair" and r["FR-A"]["home"] == "node2" and r["FR-B"]["type"] == "full" and r["FR-C+"]["type"] == "full", r   # home unknown -> full
+    assert r["FR-A"]["type"] == "repair" and r["FR-A"]["home"] == "host-b" and r["FR-B"]["type"] == "full" and r["FR-C+"]["type"] == "full", r   # home unknown -> full
     assert not [t for t in bq.trouble_rows(S) if t["class"] == "falls"]
     assert "no automatic rebuild" in Q(S, "requeue-class", "crash-soundwave")[1] and not [x for x in rows(S) if x["map"] == "FR-S"]
     for k in range(2):                                                                                             # two more failures of the same class: the 2nd rebuild is the last
@@ -187,10 +191,10 @@ def route_verdicts():
 @case
 def half_written_files():
     S = S_()
-    Q(S, "add", "3", "full", "FR-A", "node3", "1", "t")
-    with open(os.path.join(S, "build.queue"), "a") as f: f.write("3\tfull\tFR-HALF\tnode3")                          # a line cut in the middle, no newline
+    Q(S, "add", "3", "full", "FR-A", "host-a", "1", "t")
+    with open(os.path.join(S, "build.queue"), "a") as f: f.write("3\tfull\tFR-HALF\thost-a")                          # a line cut in the middle, no newline
     assert [r["map"] for r in rows(S)] == ["FR-A"]
-    assert Q(S, "claim", "l1", "node3", "9")[1].startswith("FR-A")
+    assert Q(S, "claim", "l1", "host-a", "9")[1].startswith("FR-A")
     with open(os.path.join(S, "test.queue"), "a") as f: f.write("FR-Z\t/p\t" + "9" * 64)                           # no newline, too few columns
     assert A.current_paks(S) == {}
     put(os.path.join(S, "pull", "phase3.tsv"), "FR-A\tabc\tPASS"); route.route(S)                                   # no crash
@@ -203,13 +207,13 @@ def sync_push_pull():
     sync_tests.HL_DIR = hl; os.environ["HL_LOCAL"] = "1"; rem = sync_tests.Remote()
     pak = mkpak(d, "FR-Heist+", "heist pak"); sha = bq.sha256(pak)
     A.append_line(os.path.join(S, "test.queue"), ["FR-Heist+", pak, sha, "abc", "2026-12-25T00:00:00Z"])
-    sync_tests.MIN_FREE_GB = 1e9; assert sync_tests.push(S, rem) == 0 and os.path.exists(os.path.join(S, "alerts", "node1-disk")) and not os.listdir(os.path.join(hl, "inbox"))   # not below 25 GB free
+    sync_tests.MIN_FREE_GB = 1e9; assert sync_tests.push(S, rem) == 0 and os.path.exists(os.path.join(S, "alerts", "host-c-disk")) and not os.listdir(os.path.join(hl, "inbox"))   # not below 25 GB free
     sync_tests.MIN_FREE_GB = 0; assert sync_tests.push(S, rem) == 1
     name = "FR-Heist+-%s.pak" % sha[:12]; assert os.listdir(os.path.join(hl, "inbox")) == [name]
     j = [json.loads(l) for l in open(os.path.join(hl, "queue", "queue.jsonl"))]
     assert len(j) == 1 and j[0]["map"] == "FR-Heist+" and j[0]["sha256"] == sha and j[0]["pak"] == os.path.join(hl, "inbox", name) and j[0]["prio"] == 0 and j[0]["converter"] == "abc"
     assert sync_tests.push(S, rem) == 0 and len(open(os.path.join(hl, "queue", "queue.jsonl")).readlines()) == 1                  # once only
-    assert j[0]["src"] == "node3:" + pak
+    assert j[0]["src"] == "host-a:" + pak
     os.remove(os.path.join(hl, "inbox", name)); put(os.path.join(hl, "routing", "need_resend.tsv"), "FR-Heist+\t%s\n" % sha); sync_tests.pull(S, rem)
     assert sync_tests.resend(S, rem) == 1 and sync_tests.push(S, rem) == 1 and os.listdir(os.path.join(hl, "inbox")) == [name]       # deleted by the runner: sent again
     assert len(open(os.path.join(hl, "queue", "queue.jsonl")).readlines()) == 2 and sync_tests.resend(S, rem) == 0                  # the same row only once
@@ -237,11 +241,11 @@ def sync_push_pull():
 @case
 def status_alerts():
     S = S_()
-    Q(S, "add", "3", "full", "FR-A", "node3", "1", "t"); Q(S, "add", "3", "full", "FR-B", "node3", "1", "t"); Q(S, "add", "3", "full", "FR-C+", "node3", "1", "t", "--blocked", "not Blitz")
-    Q(S, "heartbeat", "idle1", "node3", "1", "-", "-", "0", "0")
+    Q(S, "add", "3", "full", "FR-A", "host-a", "1", "t"); Q(S, "add", "3", "full", "FR-B", "host-a", "1", "t"); Q(S, "add", "3", "full", "FR-C+", "host-a", "1", "t", "--blocked", "not Blitz")
+    Q(S, "heartbeat", "idle1", "host-a", "1", "-", "-", "0", "0")
     status.DISK_MIN_GB = 0
     for m in ("FR-X", "FR-Y"):
-        Q(S, "add", "1", "full", m, "node3", "1", "t"); rc, o = Q(S, "claim", "bad1", "node3", "9"); assert o.startswith(m), o; Q(S, "done", m, "1", "--lane", "bad1")
+        Q(S, "add", "1", "full", m, "host-a", "1", "t"); rc, o = Q(S, "claim", "bad1", "host-a", "9"); assert o.startswith(m), o; Q(S, "done", m, "1", "--lane", "bad1")
     text, alerts = status.build(S)
     assert any("idle lane idle1" in a for a in alerts) and any("2 failures in a row" in a for a in alerts), alerts
     assert "| FR-C+ | blocked | blocked: not Blitz |" in text and "maps per hour" in text and "| FR-X | trouble |" in text, text
@@ -251,7 +255,7 @@ def status_alerts():
 @case
 def import_old_queues():
     S = S_(); b = tempfile.mkdtemp(); os.makedirs(os.path.join(b, "claims", "FR-Mars")); os.makedirs(os.path.join(b, "claims", "FR-Claimed"))
-    put(os.path.join(b, "claims", "FR-Mars", "owner"), "r25 2026-12-25T00:00:00Z built on picknode-02 in /mnt/nvme/ut4/mapport-w\n")
+    put(os.path.join(b, "claims", "FR-Mars", "owner"), "r25 2026-12-25T00:00:00Z built on host-b in /mnt/nvme/ut4/mapport-w\n")
     put(os.path.join(b, "results.tsv"), "map\tw\trc\tl\tc\tp\tmb\ts\tt\nFR-Mars\tw1\t0\tOK\tOK\tOK\t17\t10\tt\n")
     rec = os.path.join(b, "..", "..", "recovered"); mkpak(os.path.join(b, "..", ".."), "FR-Mars")
     q3 = os.path.join(b, "q3"); put(q3, "(. ./mapport_host.env; bash ut4-map-converter/batch59_worker.sh 3 $PWD/work-mapport/batch59/mass/first9.txt $PWD/mapsrc-out)\n"
@@ -262,10 +266,10 @@ def import_old_queues():
     first = os.path.join(b, "first9.txt"); put(first, "FR-Serenity_UT4\nFR-Claimed\nFR-Heist+\n")
     buf = []; sys_out = sys.stdout
     import io; sys.stdout = io.StringIO()
-    try: import_queues.main(["--state", S, "--batch", b, "--recovered", os.path.join(b, "..", "..", "recovered"), "--lines", "node3", q3, "--first-list", first]); outp = sys.stdout.getvalue()
+    try: import_queues.main(["--state", S, "--batch", b, "--recovered", os.path.join(b, "..", "..", "recovered"), "--lines", "host-a", q3, "--first-list", first]); outp = sys.stdout.getvalue()
     finally: sys.stdout = sys_out
     r = {x["map"]: x for x in rows(S)}
-    assert r["FR-Mars"]["prio"] == "3" and r["FR-Mars"]["env"] == "FINISH_MEM=34g" and r["FR-Mars"]["mingb"] == "34" and r["FR-Mars"]["home"] == "node2", r["FR-Mars"]   # settings kept, FINISH_ID dropped
+    assert r["FR-Mars"]["prio"] == "3" and r["FR-Mars"]["env"] == "FINISH_MEM=34g" and r["FR-Mars"]["mingb"] == "34" and r["FR-Mars"]["home"] == "host-b", r["FR-Mars"]   # settings kept, FINISH_ID dropped
     assert r["FR-Heist+"]["type"] == "first" and r["FR-Heist+"]["prio"] == "1"                                                   # no pak, no claim: first
     assert r["FR-Claimed"]["type"] == "repair" and r["FR-Claimed"]["prio"] == "4"
     assert r["FR-Serenity_UT4"]["type"] == "first" and r["CTF-Face2-UT99_metal-4"]["state"] == "blocked"
@@ -275,10 +279,10 @@ def import_old_queues():
 @case
 def lane_end_to_end():
     S = S_(); base = tempfile.mkdtemp(); bd = tempfile.mkdtemp()
-    conf = os.path.join(base, "lanes.conf"); put(conf, "#h\nlt1\tnode3\tlocal\t7\t%s\tlocal\t1\t/\t0\t-\t-\n" % base)
+    conf = os.path.join(base, "lanes.conf"); put(conf, "#h\nlt1\thost-a\tlocal\t7\t%s\tlocal\t1\t/\t0\t-\t-\n" % base)
     for m, t, p in (("FR-First", "first", "1"), ("FR-Heist+", "full", "3"), ("FR-Fails", "full", "3.2"), ("FR-Repair", "repair", "4")):
-        Q(S, "add", p, t, m, "node3", "1", "t")
-    Q(S, "add", "3", "full", "CTF-Face2", "node3", "1", "t", "--blocked", "not Blitz")
+        Q(S, "add", p, t, m, "host-a", "1", "t")
+    Q(S, "add", "3", "full", "CTF-Face2", "host-a", "1", "t", "--blocked", "not Blitz")
     job = ('if [ "$MAP" = FR-Fails ]; then echo "FATAL: QA GATE FAILED"; exit 21; fi; mkdir -p "%s/recovered/$MAP/paks"; echo "pak of $MAP $TYPE" > "%s/recovered/$MAP/paks/$MAP-Recovered-LinuxNoEditor.pak"; exit 0' % (bd, bd))
     env = dict(os.environ, AUTO_S=S, AUTO_LANES_CONF=conf, AUTO_FREE_GB="50", AUTO_FREE_DISK_GB="500", LANE_SLEEP="1", LANE_JOB_CMD=job, LANE_BD=bd, LANE_BH="x")
     r = subprocess.run(["bash", os.path.join(HERE, "lane.sh"), "lt1", "run"], env=env, capture_output=True, text=True, timeout=120); assert r.returncode == 0, r.stderr
@@ -293,11 +297,11 @@ def lane_end_to_end():
 @case
 def watch_starts_lane_and_stale():
     S = S_(); base = tempfile.mkdtemp(); bd = tempfile.mkdtemp()
-    conf = os.path.join(base, "lanes.conf"); put(conf, "#h\nlt2\tnode3\tlocal\t8\t%s\tlocal\t1\t/\t0\t-\t-\n" % base)
-    Q(S, "add", "3", "full", "FR-W", "node3", "1", "t")
+    conf = os.path.join(base, "lanes.conf"); put(conf, "#h\nlt2\thost-a\tlocal\t8\t%s\tlocal\t1\t/\t0\t-\t-\n" % base)
+    Q(S, "add", "3", "full", "FR-W", "host-a", "1", "t")
     job = 'mkdir -p "%s/recovered/$MAP/paks"; echo x > "%s/recovered/$MAP/paks/$MAP-Recovered-LinuxNoEditor.pak"' % (bd, bd)
     env = dict(os.environ, AUTO_S=S, AUTO_LANES_CONF=conf, AUTO_FREE_GB="50", AUTO_FREE_DISK_GB="500", LANE_SLEEP="1", LANE_JOB_CMD=job, LANE_BD=bd, WATCH_BASE=base, WATCH_BQ="local")
-    r = subprocess.run(["bash", os.path.join(HERE, "watch.sh"), "node3", "once"], env=env, capture_output=True, text=True, timeout=60); assert r.returncode == 0, r.stderr
+    r = subprocess.run(["bash", os.path.join(HERE, "watch.sh"), "host-a", "once"], env=env, capture_output=True, text=True, timeout=60); assert r.returncode == 0, r.stderr
     for _ in range(60):
         if os.path.exists(os.path.join(S, "test.queue")): break
         time.sleep(0.5)
@@ -307,30 +311,30 @@ def watch_starts_lane_and_stale():
 @case
 def memory_budget_claim():
     S = S_()
-    for i in range(7): Q(S, "add", "3", "full", "FR-B%d" % i, "node3", "14", "t")
+    for i in range(7): Q(S, "add", "3", "full", "FR-B%d" % i, "host-a", "14", "t")
     got = []
     for i in range(6):
-        rc, o = Q(S, "claim", "l%d" % i, "node3", "40", "--ram", "64", "--step", "10g", "--bake", "16g", "--reserve", "6"); got.append(rc)
+        rc, o = Q(S, "claim", "l%d" % i, "host-a", "40", "--ram", "64", "--step", "10g", "--bake", "16g", "--reserve", "6"); got.append(rc)
     assert got == [0, 0, 0, 0, 4, 4], got                       # 4 x 10 + one bake 16 = 56 <= 58; a fifth lane would need 66
     assert [r["step_gb"] for r in rows(S) if r["state"] == "running"] == ["10"] * 4 and {r["bake_gb"] for r in rows(S) if r["state"] == "running"} == {"16"}
-    S = S_(); Q(S, "add", "3", "full", "FR-Mars", "node3", "34", "t", "--env", "FINISH_MEM=34g"); Q(S, "add", "3.5", "full", "FR-Small", "node3", "14", "t")
-    assert Q(S, "claim", "l0", "node3", "60", "--ram", "64", "--step", "10g", "--bake", "16g")[1].startswith("FR-Small")         # FR-Mars' own cap 34 holds for steps and the bake: 34 + 34 > 58, the small job goes
-    S = S_(); Q(S, "add", "3", "full", "FR-Mars", "node3", "34", "t", "--env", "FINISH_MEM=34g")
-    assert Q(S, "claim", "l0", "node3", "60", "--ram", "64", "--step", "10g", "--bake", "16g")[0] == 4                              # ... so on a 64 GB host it never starts
-    assert Q(S, "claim", "l0", "node3", "100", "--ram", "128", "--step", "10g", "--bake", "16g")[1].startswith("FR-Mars")
-    S = S_(); Q(S, "add", "3", "full", "FR-A", "node3", "14", "t"); assert Q(S, "claim", "l0", "node3", "9")[0] == 4 and Q(S, "claim", "l0", "node3", "20")[0] == 0   # without --ram: the old rule
+    S = S_(); Q(S, "add", "3", "full", "FR-Mars", "host-a", "34", "t", "--env", "FINISH_MEM=34g"); Q(S, "add", "3.5", "full", "FR-Small", "host-a", "14", "t")
+    assert Q(S, "claim", "l0", "host-a", "60", "--ram", "64", "--step", "10g", "--bake", "16g")[1].startswith("FR-Small")         # FR-Mars' own cap 34 holds for steps and the bake: 34 + 34 > 58, the small job goes
+    S = S_(); Q(S, "add", "3", "full", "FR-Mars", "host-a", "34", "t", "--env", "FINISH_MEM=34g")
+    assert Q(S, "claim", "l0", "host-a", "60", "--ram", "64", "--step", "10g", "--bake", "16g")[0] == 4                              # ... so on a 64 GB host it never starts
+    assert Q(S, "claim", "l0", "host-a", "100", "--ram", "128", "--step", "10g", "--bake", "16g")[1].startswith("FR-Mars")
+    S = S_(); Q(S, "add", "3", "full", "FR-A", "host-a", "14", "t"); assert Q(S, "claim", "l0", "host-a", "9")[0] == 4 and Q(S, "claim", "l0", "host-a", "20")[0] == 0   # without --ram: the old rule
 
 @case
 def bake_caps_and_one_lock():
     base = tempfile.mkdtemp(); bd = tempfile.mkdtemp(); S = S_()
     conf = os.path.join(base, "lanes.conf")
-    put(conf, "#h\nlx1\tnode3\tlocal\t7\t%s\tlocal\t1\t/\t0\t-\tSTEP_MEM=9g;BAKE_MEM=15g\nlx2\tnode3\tlocal\t8\t%s\tlocal\t1\t/\t0\t12g\t-\n" % (base, base))
-    Q(S, "add", "3", "full", "FR-A", "node3", "1", "t")
+    put(conf, "#h\nlx1\thost-a\tlocal\t7\t%s\tlocal\t1\t/\t0\t-\tSTEP_MEM=9g;BAKE_MEM=15g\nlx2\thost-a\tlocal\t8\t%s\tlocal\t1\t/\t0\t12g\t-\n" % (base, base))
+    Q(S, "add", "3", "full", "FR-A", "host-a", "1", "t")
     job = 'echo "$MAP step=$FINISH_STEP_MEM bake=$FINISH_BAKE_MEM lock=$MAPPORT_BAKE_LOCK own=$ENVS" >> "%s/env.txt"' % base
     env = dict(os.environ, AUTO_S=S, AUTO_LANES_CONF=conf, AUTO_FREE_GB="50", AUTO_RAM_GB="200", AUTO_FREE_DISK_GB="500", LANE_SLEEP="1", LANE_JOB_CMD=job, LANE_BD=bd, LANE_BH="x")
     for lane in ("lx1", "lx2"):
         subprocess.run(["bash", os.path.join(HERE, "lane.sh"), lane, "run"], env=env, capture_output=True, text=True, timeout=120)
-        Q(S, "add", "3", "full", "FR-Mars", "node3", "1", "t", "--env", "FINISH_MEM=34g")
+        Q(S, "add", "3", "full", "FR-Mars", "host-a", "1", "t", "--env", "FINISH_MEM=34g")
     lines = open(os.path.join(base, "env.txt")).read().splitlines()
     assert len(lines) == 2, lines
     locks = {l.split("lock=")[1].split(" ")[0] for l in lines}
@@ -354,33 +358,33 @@ def reconvert_memory_rule():
     assert run({}, 1) == "16g unset" and run({}, 0) == "unset unset"                                                           # nothing set: as before
 
 @case
-def nixtop_back_to_one_builder():
+def rootless_back_to_one_builder():
     S = S_(); base = tempfile.mkdtemp(); os.makedirs(os.path.join(base, "work-mapport", "batch59", "auto-lanes"))
     conf = os.path.join(base, "lanes.conf")
-    put(conf, "#h\nn1\tnixtop\trootless\t78\t%s\tlocal\t1\t/\t0\t-\tRESERVE_GB=4\nn2\tnixtop\trootless\t77\t%s\tlocal\t1\t/\t0\t-\tRESERVE_GB=4\n" % (base, base))
+    put(conf, "#h\nn1\thost-d\trootless\t78\t%s\tlocal\t1\t/\t0\t-\tRESERVE_GB=4\nn2\thost-d\trootless\t77\t%s\tlocal\t1\t/\t0\t-\tRESERVE_GB=4\n" % (base, base))
     env = dict(os.environ, AUTO_S=S, AUTO_LANES_CONF=conf, WATCH_BASE=base, WATCH_BQ="local")
-    subprocess.run(["bash", os.path.join(HERE, "watch.sh"), "nixtop", "once"], env=env, capture_output=True, text=True, timeout=60)
+    subprocess.run(["bash", os.path.join(HERE, "watch.sh"), "host-d", "once"], env=env, capture_output=True, text=True, timeout=60)
     LD = os.path.join(base, "work-mapport", "batch59", "auto-lanes")
-    assert not os.path.exists(os.path.join(LD, "n2.stop")) and not os.path.exists(os.path.join(S, "alerts", "nixtop-one-builder"))
+    assert not os.path.exists(os.path.join(LD, "n2.stop")) and not os.path.exists(os.path.join(S, "alerts", "host-d-one-builder"))
     open(os.path.join(base, "GUARD_TRIPPED"), "w").write("x")
-    subprocess.run(["bash", os.path.join(HERE, "watch.sh"), "nixtop", "once"], env=env, capture_output=True, text=True, timeout=60)
+    subprocess.run(["bash", os.path.join(HERE, "watch.sh"), "host-d", "once"], env=env, capture_output=True, text=True, timeout=60)
     assert os.path.exists(os.path.join(LD, "n2.stop")) and not os.path.exists(os.path.join(LD, "n1.stop"))                      # the second builder ends after its job
-    assert "back to one builder" in open(os.path.join(S, "alerts", "nixtop-one-builder")).read()
+    assert "back to one builder" in open(os.path.join(S, "alerts", "host-d-one-builder")).read()
 
 @case
 def quick_failures_stop_the_lane_not_the_queue():
-    """nixtop 2026-12-25: a host without one helper script sent 39 maps to trouble in 40 seconds"""
+    """host-d 2026-12-25: a host without one helper script sent 39 maps to trouble in 40 seconds"""
     S = S_()
     bq.QUICK_SECS = 120
     try:
-        for m in ("FR-A", "FR-B", "FR-C"): Q(S, "add", "3", "full", m, "node3", "14", "t")
-        a = Q(S, "claim", "bad", "node3", "64")[1].split("\t")[0]; assert Q(S, "done", a, "2", "--lane", "bad", "--secs", "1")[0] == 7
-        b = Q(S, "claim", "bad", "node3", "64")[1].split("\t")[0]; assert b != a                     # not the same map again on this lane
+        for m in ("FR-A", "FR-B", "FR-C"): Q(S, "add", "3", "full", m, "host-a", "14", "t")
+        a = Q(S, "claim", "bad", "host-a", "64")[1].split("\t")[0]; assert Q(S, "done", a, "2", "--lane", "bad", "--secs", "1")[0] == 7
+        b = Q(S, "claim", "bad", "host-a", "64")[1].split("\t")[0]; assert b != a                     # not the same map again on this lane
         assert Q(S, "done", b, "2", "--lane", "bad", "--secs", "1")[0] == 8                          # second in a row: the lane stops
         assert not bq.trouble_rows(S) and all(r["state"] == "queued" for r in rows(S)) and os.path.exists(os.path.join(S, "alerts", "lane-bad"))
-        c = Q(S, "claim", "good", "node3", "64")[1].split("\t")[0]; assert c == a
+        c = Q(S, "claim", "good", "host-a", "64")[1].split("\t")[0]; assert c == a
         assert Q(S, "done", c, "2", "--lane", "good", "--secs", "3")[0] == 0 and [t["map"] for t in bq.trouble_rows(S)] == [a]      # fails at once elsewhere too: the map's own fault
-        d = Q(S, "claim", "good", "node3", "64")[1].split("\t")[0]; assert Q(S, "done", d, "10", "--lane", "good", "--secs", "900")[0] == 0 and len(bq.trouble_rows(S)) == 2
+        d = Q(S, "claim", "good", "host-a", "64")[1].split("\t")[0]; assert Q(S, "done", d, "10", "--lane", "good", "--secs", "900")[0] == 0 and len(bq.trouble_rows(S)) == 2
     finally: bq.QUICK_SECS = 0
 
 @case
@@ -393,22 +397,22 @@ def watch_children_do_not_keep_its_lock():
 def host_report_and_cpu_alerts():
     import status, time as _t
     S = S_(); now = int(_t.time())
-    Q(S, "add", "3", "full", "FR-W", "node3", "99", "t")                                                                     # a job waits (nobody can take it: 99 GB)
+    Q(S, "add", "3", "full", "FR-W", "host-a", "99", "t")                                                                     # a job waits (nobody can take it: 99 GB)
     def put_hist(host, vals, lanes=(2, 4)):
         os.makedirs(os.path.join(S, "hosts"), exist_ok=True)
         hist = [[now - 60 * (len(vals) - 1 - i), v] for i, v in enumerate(vals)]
         json.dump({"host": host, "seen": now - 30, "cpu": vals[-1], "free_gb": 12.5, "lanes_run": lanes[0], "lanes_conf": lanes[1], "tests": 1, "hist": hist}, open(os.path.join(S, "hosts", host + ".json"), "w"))
-    put_hist("node3", [20] * 11); put_hist("node2", [98] * 11); put_hist("nixtop", [20, 99, 20, 99, 50, 60, 50, 60, 50, 60, 50])
-    put_hist("node1", [10, 10])                                                                                              # only 2 samples: no verdict yet
+    put_hist("host-a", [20] * 11); put_hist("host-b", [98] * 11); put_hist("host-d", [20, 99, 20, 99, 50, 60, 50, 60, 50, 60, 50])
+    put_hist("host-c", [10, 10])                                                                                              # only 2 samples: no verdict yet
     txt, _a = status.build(S, now)
     al = txt[txt.index("## Alerts"):]
-    assert "host node3 is 20 % busy" in al and "host node2 is 98 % busy" in al, al
-    assert "nixtop" not in al and "node1 is" not in al, al                                                                   # a single spike is no alert; too few samples neither
-    assert "| node3 | 20 %" in txt and "12.5 GB" in txt and "2 / 4" in txt
+    assert "host host-a is 20 % busy" in al and "host host-b is 98 % busy" in al, al
+    assert "host-d" not in al and "host-c is" not in al, al                                                                   # a single spike is no alert; too few samples neither
+    assert "| host-a | 20 %" in txt and "12.5 GB" in txt and "2 / 4" in txt
     for f in os.listdir(os.path.join(S, "hosts")): pass
-    Q(S, "claim", "x", "node3", "200")                                                                                       # (nothing waits for a host that cannot take it: still queued)
-    rc, o = Q(S, "host-report", "node3", "55", "11.0", "2", "4", "0"); assert rc == 0
-    d = json.load(open(os.path.join(S, "hosts", "node3.json"))); assert d["cpu"] == 55 and len(d["hist"]) == 12 and d["free_gb"] == 11.0
+    Q(S, "claim", "x", "host-a", "200")                                                                                       # (nothing waits for a host that cannot take it: still queued)
+    rc, o = Q(S, "host-report", "host-a", "55", "11.0", "2", "4", "0"); assert rc == 0
+    d = json.load(open(os.path.join(S, "hosts", "host-a.json"))); assert d["cpu"] == 55 and len(d["hist"]) == 12 and d["free_gb"] == 11.0
     import hostinfo
     assert abs(hostinfo.busy((100, 1000), (190, 1100)) - 10.0) < 1e-6 and hostinfo.busy((0, 0), (0, 0)) == 0.0
     sp = os.path.join(tempfile.mkdtemp(), "stat"); open(sp, "w").write("cpu  10 0 10 80 0 0 0 0 0 0\n"); a = hostinfo.read_stat(sp)
@@ -418,13 +422,13 @@ def host_report_and_cpu_alerts():
 def scale_up_down_and_vanish():
     import time as _t
     S = S_(); now = int(_t.time())
-    for i in range(6): Q(S, "add", "3", "full", "FR-S%d" % i, "node3", "14", "t")
-    def hist(vals, seen=0, host="node3", step=60):
+    for i in range(6): Q(S, "add", "3", "full", "FR-S%d" % i, "host-a", "14", "t")
+    def hist(vals, seen=0, host="host-a", step=60):
         os.makedirs(os.path.join(S, "hosts"), exist_ok=True)
         h = [[now - step * (len(vals) - 1 - i), v] for i, v in enumerate(vals)]
         json.dump({"host": host, "seen": now - seen, "cpu": vals[-1], "free_gb": 20, "lanes_run": 1, "lanes_conf": 4, "tests": 0, "hist": h}, open(os.path.join(S, "hosts", host + ".json"), "w"))
     def sc(run, last=0, mx=4, ram=64):
-        return Q(S, "scale", "node3", str(mx), str(run), str(last), "--ram", str(ram), "--step", "10g", "--bake", "16g", "--reserve", "6")[1].split()[0]
+        return Q(S, "scale", "host-a", str(mx), str(run), str(last), "--ram", str(ram), "--step", "10g", "--bake", "16g", "--reserve", "6")[1].split()[0]
     assert sc(0) == "up"                                                                       # no lane, a job waits: start one at once
     hist([50] * 11); assert sc(1) == "up" and sc(3) == "up" and sc(4) == "hold"                # below 80 % for 10 minutes: one more, up to the maximum
     assert sc(1, last=now - 120) == "hold"                                                     # a change 2 minutes ago: the window restarts
@@ -432,33 +436,33 @@ def scale_up_down_and_vanish():
     hist([97] * 11); assert sc(3) == "down" and sc(1) == "hold"                                # above 95 %: one ends, never the last one
     hist([50, 99, 50, 99, 50, 50, 50, 50, 50, 50, 50]); assert sc(2) == "up"                   # one spike does not decide
     hist([50] * 11, seen=900); assert sc(2) == "hold"                                           # the host stopped reporting: no change
-    for i in range(3): Q(S, "claim", "m%d" % i, "node3", "50", "--ram", "200")                  # three lanes run with their caps (3 x 10 + one bake 16 = 46)
+    for i in range(3): Q(S, "claim", "m%d" % i, "host-a", "50", "--ram", "200")                  # three lanes run with their caps (3 x 10 + one bake 16 = 46)
     hist([50] * 11); assert sc(3, ram=48) == "hold" and sc(3, ram=64) == "up"                   # a fourth: 4 x 10 + 16 = 56 > 48 - 6, but <= 64 - 6
-    for i in range(3, 6): Q(S, "claim", "m%d" % i, "node3", "50", "--ram", "200")              # all jobs taken: nothing waits, no new lane
+    for i in range(3, 6): Q(S, "claim", "m%d" % i, "host-a", "50", "--ram", "200")              # all jobs taken: nothing waits, no new lane
     assert sc(2) == "hold"
     # the vanish case: a host whose lanes die with their jobs: the rows go back to the queue and the others take them
-    S = S_(); Q(S, "add", "3", "full", "FR-V", "node3", "14", "t")
-    assert Q(S, "claim", "gone", "node3", "40")[0] == 0
+    S = S_(); Q(S, "add", "3", "full", "FR-V", "host-a", "14", "t")
+    assert Q(S, "claim", "gone", "host-a", "40")[0] == 0
     p = os.path.join(S, "build.queue"); L = open(p).read().replace("\trunning\t", "\trunning\t"); 
     old = (_t.time() - 3 * 3600)
     os.makedirs(os.path.join(S, "lanes"), exist_ok=True)
-    json.dump({"lane": "gone", "host": "node3", "pid": 1, "map": "FR-V", "log": "", "container": "", "ts": int(old), "beat": int(old)}, open(os.path.join(S, "lanes", "gone.json"), "w"))
-    Q(S, "release-stale"); assert Q(S, "claim", "other", "node3", "40")[1].startswith("FR-V")
+    json.dump({"lane": "gone", "host": "host-a", "pid": 1, "map": "FR-V", "log": "", "container": "", "ts": int(old), "beat": int(old)}, open(os.path.join(S, "lanes", "gone.json"), "w"))
+    Q(S, "release-stale"); assert Q(S, "claim", "other", "host-a", "40")[1].startswith("FR-V")
 
 @case
 def watch_scales_down_and_up():
     import time as _t
     S = S_(); base = tempfile.mkdtemp(); LD = os.path.join(base, "work-mapport", "batch59", "auto-lanes"); os.makedirs(LD)
     conf = os.path.join(base, "lanes.conf")
-    put(conf, "#h\n" + "".join("w%d\tnode3\tlocal\t%d\t%s\tlocal\t1\t/\t0\t-\tSTEP_MEM=1g;BAKE_MEM=1g;RESERVE_GB=1\n" % (i, i, base) for i in (1, 2, 3)))
+    put(conf, "#h\n" + "".join("w%d\thost-a\tlocal\t%d\t%s\tlocal\t1\t/\t0\t-\tSTEP_MEM=1g;BAKE_MEM=1g;RESERVE_GB=1\n" % (i, i, base) for i in (1, 2, 3)))
     sl = [subprocess.Popen(["sleep", "60"]) for _ in range(2)]
     try:
         for i, p in enumerate(sl): put(os.path.join(LD, "w%d.pid" % (i + 1)), "%d\n" % p.pid)
-        Q(S, "add", "3", "full", "FR-X", "node3", "1", "t")
+        Q(S, "add", "3", "full", "FR-X", "host-a", "1", "t")
         now = int(_t.time()); os.makedirs(os.path.join(S, "hosts"))
-        def rep(v): json.dump({"host": "node3", "seen": now, "cpu": v, "free_gb": 30, "lanes_run": 2, "lanes_conf": 3, "tests": 0, "hist": [[now - 60 * (10 - i), v] for i in range(11)]}, open(os.path.join(S, "hosts", "node3.json"), "w"))
+        def rep(v): json.dump({"host": "host-a", "seen": now, "cpu": v, "free_gb": 30, "lanes_run": 2, "lanes_conf": 3, "tests": 0, "hist": [[now - 60 * (10 - i), v] for i in range(11)]}, open(os.path.join(S, "hosts", "host-a.json"), "w"))
         env = dict(os.environ, AUTO_S=S, AUTO_LANES_CONF=conf, WATCH_BASE=base, WATCH_BQ="local", WATCH_MAX_LANES="3", WATCH_CPU_SECS="0", AUTO_RAM_GB="64", LANE_SLEEP="1", LANE_JOB_CMD="true", AUTO_FREE_GB="50", AUTO_FREE_DISK_GB="500")
-        run = lambda: subprocess.run(["bash", os.path.join(HERE, "watch.sh"), "node3", "once"], env=env, capture_output=True, text=True, timeout=60)
+        run = lambda: subprocess.run(["bash", os.path.join(HERE, "watch.sh"), "host-a", "once"], env=env, capture_output=True, text=True, timeout=60)
         rep(98); run()
         assert os.path.exists(os.path.join(LD, "w2.stop")) and open(os.path.join(LD, "w2.stopwhy")).read().strip() == "scale" and not os.path.exists(os.path.join(LD, "w1.stop"))   # the newest ends after its job
         os.remove(os.path.join(LD, "scale.last")); rep(40); run()
@@ -477,29 +481,29 @@ def remote_test_claim_done_vanish():
     pa, sa = pak("FR-A", b"aaa"); pb, sb = pak("FR-B", b"bbb"); pc, sc_ = pak("FR-C", b"ccc")
     for m, p, s in (("FR-A", pa, sa), ("FR-B", pb, sb), ("FR-C", pc, sc_)):
         A.append_line(os.path.join(S, "test.queue"), [m, p, s, "c0ffee", "2026-12-25T10:00:0%dZ" % "ABC".index(m[-1])])
-    A.append_line(os.path.join(S, "test.pushed"), ["FR-B", sb, "pushed", A.utc()])                       # node1's runner has FR-B (just pushed): not offered
-    rc, o = Q(S, "test-claim", "nixtop-t1"); assert rc == 0 and o.split("\t")[0] == "FR-A", o
-    rc, o = Q(S, "test-claim", "nixtop-t2"); assert rc == 0 and o.split("\t")[0] == "FR-C", o            # one test, one runner
-    assert Q(S, "test-claim", "nixtop-t3")[0] == 1
-    assert Q(S, "test-beat", "nixtop-t1", "FR-A", sa)[0] == 0 and Q(S, "test-beat", "nixtop-t2", "FR-A", sa)[0] == 1
+    A.append_line(os.path.join(S, "test.pushed"), ["FR-B", sb, "pushed", A.utc()])                       # host-c's runner has FR-B (just pushed): not offered
+    rc, o = Q(S, "test-claim", "host-d-t1"); assert rc == 0 and o.split("\t")[0] == "FR-A", o
+    rc, o = Q(S, "test-claim", "host-d-t2"); assert rc == 0 and o.split("\t")[0] == "FR-C", o            # one test, one runner
+    assert Q(S, "test-claim", "host-d-t3")[0] == 1
+    assert Q(S, "test-beat", "host-d-t1", "FR-A", sa)[0] == 0 and Q(S, "test-beat", "host-d-t2", "FR-A", sa)[0] == 1
     # done: the runner's lines reach route.py, the pak is marked handled so sync_tests never pushes it
     js = json.dumps({"phase3": [["FR-A", sa, "PASS", "pass", "2026-12-25T11:00:00Z"]], "trouble": [], "headless": [["FR-A", "PASS"]]})
-    r = subprocess.run(["python3", os.path.join(HERE, "bq.py"), "--state", S, "test-done", "nixtop-t1", "FR-A", sa], input=js, capture_output=True, text=True); assert r.returncode == 0, r.stdout + r.stderr
+    r = subprocess.run(["python3", os.path.join(HERE, "bq.py"), "--state", S, "test-done", "host-d-t1", "FR-A", sa], input=js, capture_output=True, text=True); assert r.returncode == 0, r.stdout + r.stderr
     import route; route.route(S)
     assert [x[0] for x in A.read_tsv(os.path.join(S, "phase3.list"), 4)] == ["FR-A"]
-    assert A.read_tsv(os.path.join(S, "pull", "remote_phase3.tsv"), 5)[0][-1] == "nixtop"
+    assert A.read_tsv(os.path.join(S, "pull", "remote_phase3.tsv"), 5)[0][-1] == "host-d"
     assert any(x[0] == "FR-A" and x[2].startswith("remote:") for x in A.read_tsv(os.path.join(S, "test.pushed"), 3))
     # the vanish case: t2 stops beating for 20 minutes: its test goes back, to another runner
     p = os.path.join(S, "tclaims", "FR-C-%s.json" % sc_[:12]); c = json.load(open(p)); c["beat"] -= 1200; json.dump(c, open(p, "w"))
-    rc, o = Q(S, "test-claim", "nixtop-t3"); assert rc == 0 and o.split("\t")[0] == "FR-C", o
-    assert json.load(open(p))["fails"] == 1 and json.load(open(p))["runner"] == "nixtop-t3"
-    Q(S, "test-fail", "nixtop-t3", "FR-C", sc_, "no image"); assert json.load(open(p))["fails"] == 2
-    assert Q(S, "test-claim", "nixtop-t1")[0] == 1                                                      # two failures on remote runners: node1's runner keeps it (sync pushes it)
+    rc, o = Q(S, "test-claim", "host-d-t3"); assert rc == 0 and o.split("\t")[0] == "FR-C", o
+    assert json.load(open(p))["fails"] == 1 and json.load(open(p))["runner"] == "host-d-t3"
+    Q(S, "test-fail", "host-d-t3", "FR-C", sc_, "no image"); assert json.load(open(p))["fails"] == 2
+    assert Q(S, "test-claim", "host-d-t1")[0] == 1                                                      # two failures on remote runners: host-c's runner keeps it (sync pushes it)
     assert Q(S, "wants-test")[0] == 1
-    # node1 pushed FR-B 40 minutes ago and has no verdict: a remote runner may take it
+    # host-c pushed FR-B 40 minutes ago and has no verdict: a remote runner may take it
     L = open(os.path.join(S, "test.pushed")).read().replace("FR-B\t%s\tpushed\t" % sb, "FR-B\t%s\tpushed\t2026-12-25T00:00:00Z\tX" % sb) if False else None
     rows = A.read_tsv(os.path.join(S, "test.pushed"), 3); A.write_tsv(os.path.join(S, "test.pushed"), [[r[0], r[1], r[2], "2020-01-01T00:00:00Z" if r[0] == "FR-B" else r[3]] for r in rows])
-    assert Q(S, "wants-test")[0] == 0 and Q(S, "test-claim", "nixtop-t1")[1].startswith("FR-B")
+    assert Q(S, "wants-test")[0] == 0 and Q(S, "test-claim", "host-d-t1")[1].startswith("FR-B")
     # sync_tests leaves a live claim alone
     import sync_tests
     class R:
@@ -508,7 +512,7 @@ def remote_test_claim_done_vanish():
         def put(self, src, dst): R.puts.append(os.path.basename(src)); return True
         def sh(self, *a): return subprocess.CompletedProcess([], 0)
         def append(self, *a): return True
-    sync_tests.push(S, R()); assert R.puts == ["FR-C.pak"], R.puts                                       # FR-C (2 remote failures) goes to node1; FR-B is claimed, FR-A done
+    sync_tests.push(S, R()); assert R.puts == ["FR-C.pak"], R.puts                                       # FR-C (2 remote failures) goes to host-c; FR-B is claimed, FR-A done
 
 @case
 def tlane_runs_a_test_end_to_end():
@@ -516,17 +520,17 @@ def tlane_runs_a_test_end_to_end():
     S = S_(); base = tempfile.mkdtemp(); d = tempfile.mkdtemp()
     p = os.path.join(d, "FR-T.pak"); open(p, "wb").write(b"tt"); sha = hashlib.sha256(b"tt").hexdigest()
     A.append_line(os.path.join(S, "test.queue"), ["FR-T", p, sha, "c0ffee", "2026-12-25T10:00:00Z"])
-    conf = os.path.join(base, "lanes.conf"); put(conf, "#h\nn1\tnixtop\trootless\t78\t%s\tlocal\t1\t/\t0\t-\tRESERVE_GB=1\n" % base)
+    conf = os.path.join(base, "lanes.conf"); put(conf, "#h\nn1\thost-d\trootless\t78\t%s\tlocal\t1\t/\t0\t-\tRESERVE_GB=1\n" % base)
     cmd = 'mkdir -p "$HOME_DIR/routing"; printf "%s\\t%s\\tPASS\\tpass\\t2026-12-25T11:00:00Z\\n" "$MAP" "$SHA" > "$HOME_DIR/routing/phase3.tsv"; test -f "$HOME_DIR/inbox/$MAP-${SHA:0:12}.pak"'
     env = dict(os.environ, AUTO_S=S, AUTO_LANES_CONF=conf, BASE=base, BQ="local", TLANE_CMD=cmd)
-    r = subprocess.run(["bash", os.path.join(HERE, "tlane.sh"), "nixtop", "1", "run"], env=env, capture_output=True, text=True, timeout=60)
+    r = subprocess.run(["bash", os.path.join(HERE, "tlane.sh"), "host-d", "1", "run"], env=env, capture_output=True, text=True, timeout=60)
     log = open(os.path.join(base, "work-mapport", "batch59", "auto-lanes", "t1.log")).read()
     assert "DONE FR-T" in log, log
     rows_ = A.read_tsv(os.path.join(S, "pull", "remote_phase3.tsv"), 5); assert rows_ and rows_[0][:3] == ["FR-T", sha, "PASS"]
     # paused by the guard's soft stage: no test is taken
     A.append_line(os.path.join(S, "test.queue"), ["FR-U", p, sha, "c0ffee", "2026-12-25T10:01:00Z"])
     open(os.path.join(base, "TESTS_PAUSED"), "w").write(str(int(__import__("time").time())))
-    subprocess.run(["bash", os.path.join(HERE, "tlane.sh"), "nixtop", "1", "run"], env=env, capture_output=True, text=True, timeout=60)
+    subprocess.run(["bash", os.path.join(HERE, "tlane.sh"), "host-d", "1", "run"], env=env, capture_output=True, text=True, timeout=60)
     assert Q(S, "wants-test")[0] == 0 or not os.path.exists(os.path.join(S, "tclaims", "FR-U-%s.json" % sha[:12]))
 
 @case
@@ -539,36 +543,36 @@ def phase3_prep_queue_and_lane():
             p = os.path.join(d, m + ".pak"); open(p, "wb").write(m.encode())
             A.append_line(os.path.join(S, "test.queue"), [m, p, "%064x" % i, "c0", "2026-12-25T10:00:0%dZ" % i])
         A.write_tsv(os.path.join(S, "phase3.list"), [[m, "%064x" % i, "pass", "t"] for i, m in enumerate(("FR-Pub", "FR-New", "FR-Building"))])
-        Q(S, "add", "3", "full", "FR-Building", "node3", "14", "t")                                  # in build.queue: no preparation for it
-        rc, o = Q(S, "p3-claim", "node2-p1", "look,drop,walk"); f = o.split("\t")
+        Q(S, "add", "3", "full", "FR-Building", "host-a", "14", "t")                                  # in build.queue: no preparation for it
+        rc, o = Q(S, "p3-claim", "host-b-p1", "look,drop,walk"); f = o.split("\t")
         assert rc == 0 and f[:2] == ["FR-New", "look"], o                                             # unpublished first
-        assert [Q(S, "p3-claim", "node2-p1", "look,drop,walk")[1].split("\t")[:2] for _ in range(2)] == [["FR-New", "drop"], ["FR-New", "walk"]]
-        assert Q(S, "p3-claim", "node2-p2", "look")[1].split("\t")[:2] == ["FR-Pub", "look"]            # the kinds a host may run
-        assert Q(S, "p3-claim", "node3-p1", "look")[0] == 1                                          # nothing left of that kind (FR-Building and FR-Old never)
+        assert [Q(S, "p3-claim", "host-b-p1", "look,drop,walk")[1].split("\t")[:2] for _ in range(2)] == [["FR-New", "drop"], ["FR-New", "walk"]]
+        assert Q(S, "p3-claim", "host-b-p2", "look")[1].split("\t")[:2] == ["FR-Pub", "look"]            # the kinds a host may run
+        assert Q(S, "p3-claim", "host-a-p1", "look")[0] == 1                                          # nothing left of that kind (FR-Building and FR-Old never)
         rows = {(r["map"], r["kind"]): r for r in bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5)}
         assert ("FR-Building", "look") not in rows and ("FR-Old", "look") not in rows
-        assert Q(S, "p3-done", "node2-p1", "FR-New", "look", "0", "ok")[0] == 0 and Q(S, "p3-done", "node2-p1", "FR-New", "drop", "1", "boom")[0] == 0
-        assert Q(S, "p3-claim", "node2-p1", "drop")[1].split("\t")[:2] == ["FR-New", "drop"]           # one retry after a failure
+        assert Q(S, "p3-done", "host-b-p1", "FR-New", "look", "0", "ok")[0] == 0 and Q(S, "p3-done", "host-b-p1", "FR-New", "drop", "1", "boom")[0] == 0
+        assert Q(S, "p3-claim", "host-b-p1", "drop")[1].split("\t")[:2] == ["FR-New", "drop"]           # one retry after a failure
         # a vanished client: no beat for 20 minutes, the job goes back
         rs = bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5)
         for r in rs:
-            if r["runner"] == "node2-p2": r["beat"] = str(int(_t.time()) - 1200)
+            if r["runner"] == "host-b-p2": r["beat"] = str(int(_t.time()) - 1200)
         bq.p3_save(S, rs)
-        assert Q(S, "p3-claim", "node3-p1", "look")[1].split("\t")[:2] == ["FR-Pub", "look"]
-        assert Q(S, "p3-claim", "node2-p9", "walk")[0] in (0, 1)
-        rs = bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5); w = next((r for r in rs if r["runner"] == "node2-p9"), None)
+        assert Q(S, "p3-claim", "host-a-p1", "look")[1].split("\t")[:2] == ["FR-Pub", "look"]
+        assert Q(S, "p3-claim", "host-b-p9", "walk")[0] in (0, 1)
+        rs = bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5); w = next((r for r in rs if r["runner"] == "host-b-p9"), None)
         if w:
-            assert Q(S, "p3-done", "node2-p9", w["map"], "walk", "79", "later")[0] == 0 and Q(S, "p3-claim", "node2-p9", "walk")[1].split("\t")[:2] == [w["map"], "walk"]
-            tries = [r["tries"] for r in bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5) if r["runner"] == "node2-p9"]; assert tries == ["1"], tries                  # 79: the try is not counted
-            assert Q(S, "p3-done", "node2-p9", w["map"], "walk", "78", "no spec")[0] == 0
+            assert Q(S, "p3-done", "host-b-p9", w["map"], "walk", "79", "later")[0] == 0 and Q(S, "p3-claim", "host-b-p9", "walk")[1].split("\t")[:2] == [w["map"], "walk"]
+            tries = [r["tries"] for r in bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5) if r["runner"] == "host-b-p9"]; assert tries == ["1"], tries                  # 79: the try is not counted
+            assert Q(S, "p3-done", "host-b-p9", w["map"], "walk", "78", "no spec")[0] == 0
             assert [r["state"] for r in bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5) if r["map"] == w["map"] and r["kind"] == "walk"] == ["skipped"]
-        # the lane end to end with a stand-in command; node3 = looks only
+        # the lane end to end with a stand-in command; host-a = looks only
         S2 = S_(); base = tempfile.mkdtemp(); p = os.path.join(d, "FR-New.pak")
         A.append_line(os.path.join(S2, "test.queue"), ["FR-New", p, "%064x" % 1, "c0", "2026-12-25T10:00:00Z"]); A.write_tsv(os.path.join(S2, "phase3.list"), [["FR-New", "%064x" % 1, "pass", "t"]])
         conf = os.path.join(base, "lanes.conf"); hc = os.path.join(base, "hosts.conf"); pc = os.path.join(base, "p3.conf")
-        put(conf, "#h\nn3\tnode3\tlocal\t1\t%s\tlocal\t1\t/\t0\t-\t-\n" % base); put(hc, "node3\t4\t0\t1\tlook,drop\t85\n"); put(pc, "look\techo look-$P3_MAP-$P3_EVIDENCE > $P3_OUT/pic.txt\ndrop\texit 3\n")
+        put(conf, "#h\nn3\thost-a\tlocal\t1\t%s\tlocal\t1\t/\t0\t-\t-\n" % base); put(hc, "host-a\t4\t0\t1\tlook,drop\t85\n"); put(pc, "look\techo look-$P3_MAP-$P3_EVIDENCE > $P3_OUT/pic.txt\ndrop\texit 3\n")
         env = dict(os.environ, AUTO_S=S2, AUTO_LANES_CONF=conf, AUTO_HOSTS_CONF=hc, AUTO_P3_CONF=pc, BASE=base, BQ="local")
-        subprocess.run(["bash", os.path.join(HERE, "p3lane.sh"), "node3", "1", "run"], env=env, capture_output=True, text=True, timeout=60)
+        subprocess.run(["bash", os.path.join(HERE, "p3lane.sh"), "host-a", "1", "run"], env=env, capture_output=True, text=True, timeout=60)
         out = os.path.join(base, "work-mapport", "batch59", "p3prep", "FR-New-%s" % ("%064x" % 1)[:12])
         assert open(os.path.join(out, "look", "pic.txt")).read().strip() == "look-FR-New-looks-only"
         assert "looks only" in open(os.path.join(out, "look", "RESULT.txt")).read() and "rc=3" in open(os.path.join(out, "drop", "RESULT.txt")).read()
@@ -583,24 +587,24 @@ def tlane_without_tools_claims_nothing():
     S = S_(); base = tempfile.mkdtemp(); d = tempfile.mkdtemp()
     p = os.path.join(d, "FR-T.pak"); open(p, "wb").write(b"tt"); sha = hashlib.sha256(b"tt").hexdigest()
     A.append_line(os.path.join(S, "test.queue"), ["FR-T", p, sha, "c0ffee", "2026-12-25T10:00:00Z"])
-    conf = os.path.join(base, "lanes.conf"); put(conf, "#h\nn1\tnixtop\trootless\t78\t%s\tlocal\t1\t/\t0\t-\tRESERVE_GB=1\n" % base)
+    conf = os.path.join(base, "lanes.conf"); put(conf, "#h\nn1\thost-d\trootless\t78\t%s\tlocal\t1\t/\t0\t-\tRESERVE_GB=1\n" % base)
     env = dict(os.environ, AUTO_S=S, AUTO_LANES_CONF=conf, BASE=base, BQ="local"); env.pop("TLANE_CMD", None)
-    subprocess.run(["bash", os.path.join(HERE, "tlane.sh"), "nixtop", "1", "run"], env=env, capture_output=True, text=True, timeout=60)
+    subprocess.run(["bash", os.path.join(HERE, "tlane.sh"), "host-d", "1", "run"], env=env, capture_output=True, text=True, timeout=60)
     assert not os.path.isdir(os.path.join(S, "tclaims")) or not os.listdir(os.path.join(S, "tclaims"))                      # nothing claimed, so no failed test
-    assert "gametest" in open(os.path.join(S, "alerts", "tests-tools-nixtop")).read()
+    assert "gametest" in open(os.path.join(S, "alerts", "tests-tools-host-d")).read()
 
 @case
 def old_converter_takes_no_job():
     """S/required.tsv: a lane whose installed files lack a required fix claims nothing and goes on by itself after the install"""
     import signal
     S = S_(); base = tempfile.mkdtemp(); bd = tempfile.mkdtemp(); conf = os.path.join(base, "lanes.conf")
-    put(conf, "#h\nlt5\tnode3\tlocal\t8\t%s\tlocal\t1\t/\t0\t-\t-\n" % base); put(os.path.join(base, "work-mapport", "nav_editor_build.py"), "old\n")
-    Q(S, "add", "3", "full", "FR-W", "node3", "1", "t"); put(os.path.join(S, "required.tsv"), "nav_editor_build.py\t2 * specs()\n")
+    put(conf, "#h\nlt5\thost-a\tlocal\t8\t%s\tlocal\t1\t/\t0\t-\t-\n" % base); put(os.path.join(base, "work-mapport", "nav_editor_build.py"), "old\n")
+    Q(S, "add", "3", "full", "FR-W", "host-a", "1", "t"); put(os.path.join(S, "required.tsv"), "nav_editor_build.py\t2 * specs()\n")
     env = dict(os.environ, AUTO_S=S, AUTO_LANES_CONF=conf, AUTO_FREE_GB="50", AUTO_FREE_DISK_GB="500", LANE_SLEEP="1", LANE_BD=bd, LANE_BH="x",
                LANE_JOB_CMD='mkdir -p "%s/recovered/$MAP/paks"; echo x > "%s/recovered/$MAP/paks/$MAP-Recovered-LinuxNoEditor.pak"' % (bd, bd))
     p = subprocess.Popen(["bash", os.path.join(HERE, "lane.sh"), "lt5", "run"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        f = os.path.join(S, "alerts", "lane-old-node3")
+        f = os.path.join(S, "alerts", "lane-old-host-a")
         for _ in range(60):
             if os.path.exists(f): break
             time.sleep(0.5)
@@ -642,29 +646,29 @@ def claims_carried_both_ways():
             p = os.path.join(d, m + ".pak"); open(p, "wb").write(m.encode()); sha = hashlib.sha256(m.encode()).hexdigest()
             A.append_line(os.path.join(S, "test.queue"), [m, p, sha, "c0", "2026-12-25T10:00:0%dZ" % i]); return sha
         sa, sb, sc_ = pak("FR-A", 1), pak("FR-B", 2), pak("FR-C", 3)
-        open(os.path.join(C, "FR-A-" + sa[:12]), "w").write("node1 2026-12-25T10:00:00Z\n")                      # node1's daemon runs FR-A
-        open(os.path.join(C, "FR-B-" + sb[:12]), "w").write("framepick-1 2026-12-25T10:00:00Z\n")                 # a framepick slot has FR-B
+        open(os.path.join(C, "FR-A-" + sa[:12]), "w").write("host-c 2026-12-25T10:00:00Z\n")                      # host-c's daemon runs FR-A
+        open(os.path.join(C, "FR-B-" + sb[:12]), "w").write("host-e-1 2026-12-25T10:00:00Z\n")                 # a host-e slot has FR-B
         sync_tests.claims(S, rem)
-        rc, o = Q(S, "test-claim", "nixtop-t1"); assert rc == 0 and o.split("\t")[0] == "FR-C", o                  # neither FR-A nor FR-B: node1 and framepick have them
+        rc, o = Q(S, "test-claim", "host-d-t1"); assert rc == 0 and o.split("\t")[0] == "FR-C", o                  # neither FR-A nor FR-B: host-c and host-e have them
         assert Q(S, "wants-test")[0] == 1
-        sync_tests.claims(S, rem)                                                                                  # our claim reaches node1's directory
-        f = os.path.join(C, "FR-C-" + sc_[:12]); assert open(f).read().split()[0] == "nixtop-t1", os.listdir(C)
+        sync_tests.claims(S, rem)                                                                                  # our claim reaches host-c's directory
+        f = os.path.join(C, "FR-C-" + sc_[:12]); assert open(f).read().split()[0] == "host-d-t1", os.listdir(C)
         old = _t.time() - 600; os.utime(f, (old, old)); sync_tests.claims(S, rem); assert _t.time() - os.path.getmtime(f) < 60          # renewed by touch
         # a claim that ended: its file goes away, a foreign file stays
-        Q(S, "test-fail", "nixtop-t1", "FR-C", sc_, "x"); sync_tests.claims(S, rem)
+        Q(S, "test-fail", "host-d-t1", "FR-C", sc_, "x"); sync_tests.claims(S, rem)
         assert not os.path.exists(f) and os.path.exists(os.path.join(C, "FR-A-" + sa[:12]))
         # the vanish case, both sides: the runner stops beating: the claim file is deleted here, the test goes back
         p = os.path.join(S, "tclaims", "FR-C-%s.json" % sc_[:12]); c = json.load(open(p)); c["fails"] = 0; json.dump(c, open(p, "w"))
-        assert Q(S, "test-claim", "nixtop-t2")[0] == 0; sync_tests.claims(S, rem); assert os.path.exists(f)
+        assert Q(S, "test-claim", "host-d-t2")[0] == 0; sync_tests.claims(S, rem); assert os.path.exists(f)
         c = json.load(open(p)); c["beat"] -= 1200; json.dump(c, open(p, "w")); sync_tests.claims(S, rem); assert not os.path.exists(f)
-        # node1 got the pak first (race): our claim is dropped
+        # host-c got the pak first (race): our claim is dropped
         c = json.load(open(p)); c["fails"] = 2; json.dump(c, open(p, "w"))
-        os.remove(os.path.join(C, "FR-B-" + sb[:12])); sync_tests.claims(S, rem); rc, o = Q(S, "test-claim", "nixtop-t3"); assert o.split("\t")[0] == "FR-B", o            # FR-B is free now (framepick finished)
-        open(os.path.join(C, "FR-B-" + sb[:12]), "w").write("node1 2026-12-25T11:00:00Z\n"); sync_tests.claims(S, rem)
-        assert json.load(open(os.path.join(S, "tclaims", "FR-B-%s.json" % sb[:12])))["runner"] == "" and Q(S, "test-beat", "nixtop-t3", "FR-B", sb)[0] == 1
+        os.remove(os.path.join(C, "FR-B-" + sb[:12])); sync_tests.claims(S, rem); rc, o = Q(S, "test-claim", "host-d-t3"); assert o.split("\t")[0] == "FR-B", o            # FR-B is free now (host-e finished)
+        open(os.path.join(C, "FR-B-" + sb[:12]), "w").write("host-c 2026-12-25T11:00:00Z\n"); sync_tests.claims(S, rem)
+        assert json.load(open(os.path.join(S, "tclaims", "FR-B-%s.json" % sb[:12])))["runner"] == "" and Q(S, "test-beat", "host-d-t3", "FR-B", sb)[0] == 1
         # a stale foreign claim (31 minutes) does not hold the pak
-        open(os.path.join(C, "FR-A-" + sa[:12]), "w").write("node1 x\n"); old = _t.time() - 1900; os.utime(os.path.join(C, "FR-A-" + sa[:12]), (old, old)); sync_tests.claims(S, rem)
-        assert Q(S, "test-claim", "nixtop-t4")[1].split("\t")[0] == "FR-A"
+        open(os.path.join(C, "FR-A-" + sa[:12]), "w").write("host-c x\n"); old = _t.time() - 1900; os.utime(os.path.join(C, "FR-A-" + sa[:12]), (old, old)); sync_tests.claims(S, rem)
+        assert Q(S, "test-claim", "host-d-t4")[1].split("\t")[0] == "FR-A"
     finally:
         os.environ.pop("HL_LOCAL", None)
 
@@ -676,16 +680,16 @@ def p3_skipped_is_its_own_state_and_comes_back():
         for i, m in enumerate(("FR-Ash", "FR-Eight")):
             p = os.path.join(d, m + ".pak"); open(p, "wb").write(m.encode()); A.append_line(os.path.join(S, "test.queue"), [m, p, "%064x" % i, "c0", "2026-12-25T10:00:0%dZ" % i])
         A.write_tsv(os.path.join(S, "phase3.list"), [[m, "%064x" % i, "pass", "t"] for i, m in enumerate(("FR-Ash", "FR-Eight"))])
-        rc, o = Q(S, "p3-claim", "node2-p1", "look"); m1 = o.split("\t")[0]
-        Q(S, "p3-done", "node2-p1", m1, "look", "78", "skipped: looks requested")
+        rc, o = Q(S, "p3-claim", "host-b-p1", "look"); m1 = o.split("\t")[0]
+        Q(S, "p3-done", "host-b-p1", m1, "look", "78", "skipped: looks requested")
         st = lambda m, k: [r for r in bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5) if r["map"] == m and r["kind"] == k][0]
         assert st(m1, "look")["state"] == "skipped" and "looks requested" in st(m1, "look")["note"]
-        assert Q(S, "p3-claim", "node2-p1", "look")[1].split("\t")[0] != m1                              # not claimed again at once
+        assert Q(S, "p3-claim", "host-b-p1", "look")[1].split("\t")[0] != m1                              # not claimed again at once
         rows = bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5)
         for r in rows:
             if r["map"] == m1 and r["kind"] == "look": r["beat"] = str(int(_t.time()) - 2000)
         bq.p3_save(S, rows)
-        assert Q(S, "p3-claim", "node2-p1", "look")[1].split("\t")[:2] == [m1, "look"]                      # the reason may be gone: tried again, with no try counted
+        assert Q(S, "p3-claim", "host-b-p1", "look")[1].split("\t")[:2] == [m1, "look"]                      # the reason may be gone: tried again, with no try counted
         # the false FAIL rows of an older lane (exit 78 recorded as failed): one command puts them back
         rows = bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5)
         for r in rows:

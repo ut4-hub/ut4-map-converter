@@ -24,7 +24,7 @@ for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspat
 import ue_compat as ue
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 JSON_IN = os.environ["MAPPORT_JSON"]
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/blitz_doors_status.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/blitz_doors_status.txt")
 # property names known to hold level actor-ref arrays on UT flag-run BPs
 REF_ARRAY_PROPS = [p for p in os.environ.get("MAPPORT_REF_ARRAY_PROPS", "ControlledActors").split(",") if p]
 open(SF, "w").close()

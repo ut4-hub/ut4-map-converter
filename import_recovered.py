@@ -46,8 +46,8 @@ def _finite3(p):
         return False
 
 RDIR = os.environ.get("MAPPORT_RECOVER_DIR",
-                      "/mnt/vms/work-mapport/recovered-assets/FR-Horus_WIP03")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/import_recovered_status.txt")
+                      (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/recovered-assets/FR-Horus_WIP03")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/import_recovered_status.txt")
 CREATED_OUT = os.environ.get("MAPPORT_RECOVER_CREATED", "")
 DEFAULT_MESH_MAT = os.environ.get(
     "MAPPORT_DEFAULT_MESH_MAT",

@@ -259,7 +259,7 @@ def converter_built(pkg, asset=None):
       * under /Game/RecoveredMaps/, or
       * not a stock package (stock_packages()) and without an import source file.  Every imported original of the
         tree names its source (asset_import_data, an .FBX path); a mesh the pipeline built from a description has
-        none (probe: node3 takeover/usage/own_probe.txt).  Six stock meshes without import data exist
+        none (probe: host-a takeover/usage/own_probe.txt).  Six stock meshes without import data exist
         (SM_LiftBasic, SM_TeamDeco_BoostPad, crown, ...): the stock list covers those.
     pkg is the package path (/Game/X/Y; an object path is accepted).  Anything unreadable counts as NOT ours."""
     pkg = str(pkg).split(".")[0]

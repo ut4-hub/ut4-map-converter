@@ -32,9 +32,9 @@ for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspat
 import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
-JSON_IN = os.environ.get("MAPPORT_JSON", "/mnt/vms/work-mapport/FR-Horus_WIP03-actors.json")
+JSON_IN = os.environ.get("MAPPORT_JSON", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/FR-Horus_WIP03-actors.json")
 TRUTH = os.environ.get("MAPPORT_TRUTH_DIR", "")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/baked_collision.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/baked_collision.txt")
 open(SF, "w").close()
 def m(s):
     open(SF, "a").write(str(s) + "\n"); unreal.log("BAKC: " + str(s))

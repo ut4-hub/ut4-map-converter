@@ -1,0 +1,22 @@
+#lane	host	kind	wid	base	bq	min_mem_gb	disk_path	min_disk_gb	finish_mem	extra
+# One line per lane.  host = the name jobs are routed by (repair runs only on the map's home).  kind: local (host-a), remote (host-b: bq by ssh),
+# rootless (host-d: guard + 9 GB rule of rootless_rerunq.sh), push (host-c's lane, run ON host-a: the job is batch59_worker_push.sh).
+# bq = "local" or user@host-a (the lane calls bq.py there by ssh).  wid = FINISH_ID of the job (the id of the old loop the lane replaces; never one that a running job uses).
+# extra: key=value;key=value  (STEP_MEM = cap of every step outside the bake, BAKE_MEM = cap of the light bake, RESERVE_GB = RAM the host keeps; MEASURE_SSH=user@host measures memory/disk there; PUSH_JOB=path)
+a3-1	host-a	local	3	/mnt/nvme/ut4/mapport	local	11	/mnt/nvme	100	-	STEP_MEM=8g;BAKE_MEM=16g;RESERVE_GB=6
+a3-2	host-a	local	4	/mnt/nvme/ut4/mapport	local	11	/mnt/nvme	100	-	STEP_MEM=8g;BAKE_MEM=16g;RESERVE_GB=6
+a3-3	host-a	local	1	/mnt/nvme/ut4/mapport	local	11	/mnt/nvme	100	-	STEP_MEM=8g;BAKE_MEM=16g;RESERVE_GB=6
+a3-4	host-a	local	2	/mnt/nvme/ut4/mapport	local	11	/mnt/nvme	100	-	STEP_MEM=8g;BAKE_MEM=16g;RESERVE_GB=6
+a2-1	host-b	remote	25	/mnt/nvme/ut4/mapport-w	user@host-a	12	/mnt/nvme	100	16g	STEP_MEM=8g;BAKE_MEM=16g;RESERVE_GB=5
+a2-2	host-b	remote	22	/mnt/nvme/ut4/mapport-w	user@host-a	12	/mnt/nvme	100	16g	STEP_MEM=8g;BAKE_MEM=16g;RESERVE_GB=5
+a2-3	host-b	remote	23	/mnt/nvme/ut4/mapport-w	user@host-a	12	/mnt/nvme	100	16g	STEP_MEM=8g;BAKE_MEM=16g;RESERVE_GB=5
+a2-4	host-b	remote	24	/mnt/nvme/ut4/mapport-w	user@host-a	12	/mnt/nvme	100	16g	STEP_MEM=8g;BAKE_MEM=16g;RESERVE_GB=5
+a-host-d	host-d	rootless	78	/path/to/rootless-base	user@host-a	9	/path/to/rootless-data	40	12g	STEP_MEM=7g;BAKE_MEM=12g;RESERVE_GB=4
+a-host-d2	host-d	rootless	77	/path/to/rootless-base	user@host-a	9	/path/to/rootless-data	40	12g	STEP_MEM=7g;BAKE_MEM=12g;RESERVE_GB=4
+a2-5	host-b	remote	26	/mnt/nvme/ut4/mapport-w	user@host-a	12	/mnt/nvme	100	16g	STEP_MEM=8g;BAKE_MEM=16g;RESERVE_GB=5
+# lent laptop "host-e": rootless workers w41.. in its ut4-build folder, driven from the Mac (or host-a) with push_job_fp.sh.  No address here: FP_SSH (ssh target),
+# FP_BASE (its folder), BH_SSH (host-a's target, "local" on host-a) and FP_JOB (path of push_job_fp.sh) come from the environment of the driving host.
+# RESERVE_GB=16: RAM that stays free on the laptop; REQ_BASE: the worker dir whose work-mapport holds the legs required.tsv checks.
+a-fp1	host-e	push	41	/mnt/nvme/ut4/mapport	user@host-a	30	/path/to/laptop-home	30	-	STEP_MEM=8g;BAKE_MEM=16g;RESERVE_GB=16;MEASURE_SSH=$FP_SSH;PUSH_JOB=$FP_JOB;REQ_BASE=/path/to/laptop-build/w41
+a-fp2	host-e	push	42	/mnt/nvme/ut4/mapport	user@host-a	30	/path/to/laptop-home	30	-	STEP_MEM=8g;BAKE_MEM=16g;RESERVE_GB=16;MEASURE_SSH=$FP_SSH;PUSH_JOB=$FP_JOB;REQ_BASE=/path/to/laptop-build/w42
+a-fp3	host-e	push	43	/mnt/nvme/ut4/mapport	user@host-a	30	/path/to/laptop-home	30	-	STEP_MEM=8g;BAKE_MEM=16g;RESERVE_GB=16;MEASURE_SSH=$FP_SSH;PUSH_JOB=$FP_JOB;REQ_BASE=/path/to/laptop-build/w43

@@ -67,7 +67,7 @@ export MAPPORT_OUTPKG="$PKG" MAPPORT_JSON="$W/$MAP-actors.json"
 mkdir -p "$OUT"; : > "$ST"
 say() { echo "$*" | tee -a "$ST"; }
 # the host's bake lock, with its owner beside it (<lock>.owner: pid, map, worker, since).  A waiter says every 10 minutes who holds it; watch.sh raises an alert when the
-# holder is not a living build (nixtop 2026-12-26: a helper process held it from outside and one bake waited 20 minutes without a word)
+# holder is not a living build (host-d 2026-12-26: a helper process held it from outside and one bake waited 20 minutes without a word)
 bake_lock() { [ -n "${MAPPORT_BAKE_LOCK:-}" ] || return 0; local n=0; exec 9>>"$MAPPORT_BAKE_LOCK"
   until flock -w "${BAKE_LOCK_SAY_S:-600}" 9; do n=$((n+1)); say "  WAIT for the bake lock ($n x ${BAKE_LOCK_SAY_S:-600} s), held by: $(cat "$MAPPORT_BAKE_LOCK.owner" 2>/dev/null || echo "unknown, no owner file")"; sleep "${BAKE_LOCK_PAUSE_S:-1}"; done
   echo "$$ $MAP w${MAPPORT_WORKER_ID:-?} $(date -u +%FT%TZ)" > "$MAPPORT_BAKE_LOCK.owner"; }

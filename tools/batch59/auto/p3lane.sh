@@ -3,13 +3,15 @@
 # unpublished maps first, so the reviewer finds everything ready.  One slot = one client at a time, back to back: claim (bq.py p3-claim), run the command of that
 # kind from p3.conf, p3-done, next; no job left = the slot ends (the watch starts it again).  The commands are NOT guessed here: p3.conf names them
 # (kind <TAB> command; variables P3_MAP P3_PAK P3_SHA P3_OUT P3_HOST P3_EVIDENCE); a kind without a command is never claimed.
-#   P3_EVIDENCE = release (node2) or looks-only (node3: its look pictures are for the reviewer's eye, NOT release evidence; RESULT.txt says so).
+#   P3_EVIDENCE = release (host-b) or looks-only (host-a: its look pictures are for the reviewer's eye, NOT release evidence; RESULT.txt says so).
 # Output: <base>/work-mapport/batch59/p3prep/<Map>-<sha12>/<kind>/ (one directory per map and pak hash) with RESULT.txt (host, rc, utc, evidence).  A beat every minute; a vanished slot returns the job after 15 min.
 # Env: AUTO_S, BASE, BQ, BQ_REMOTE, AUTO_P3_CONF, AUTO_HOSTS_CONF, P3_KINDS (override), P3_TIMEOUT_S (default 3600; no `timeout` on a Mac: the command's own limits apply there)
 set -u
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
+hostenv_need ID_BATCH
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 HOSTN="${1:?host}"; SLOT="${2:?slot}"
-CONF="${AUTO_LANES_CONF:-$HERE/lanes.conf}"; HC="${AUTO_HOSTS_CONF:-$HERE/hosts.conf}"; P3C="${AUTO_P3_CONF:-$HERE/p3.conf}"
+CONF="${AUTO_LANES_CONF:-$(hostenv_conf lanes.conf "$HERE")}"; HC="${AUTO_HOSTS_CONF:-$(hostenv_conf hosts.conf "$HERE")}"; P3C="${AUTO_P3_CONF:-$HERE/p3.conf}"
 S="${AUTO_S:-/mnt/nvme/ut4/mapport/work-mapport/batch59/auto}"
 BASE="${BASE:-$(grep -v '^#' "$CONF" | awk -F'\t' -v h="$HOSTN" '$2==h{print $5; exit}')}"
 BQ="${BQ:-$(grep -v '^#' "$CONF" | awk -F'\t' -v h="$HOSTN" '$2==h{print $6; exit}')}"
@@ -31,7 +33,7 @@ case "${3:-run}" in
   stop)  touch "$STOPF"; echo "$ID ends after its job"; exit 0;;
 esac
 echo $$ > "$PIDF"; trap 'rm -f "$PIDF"' EXIT
-EVID=release; [ "${HOSTN}" = node3 ] && EVID=looks-only; EVID="${P3_EVIDENCE:-$EVID}"
+EVID=release; [ "${HOSTN}" = "$ID_BATCH" ] && EVID=looks-only; EVID="${P3_EVIDENCE:-$EVID}"
 while :; do
   [ -f "$STOPF" ] && { say "stop file: ending"; break; }
   [ -e "$BASE/GUARD_TRIPPED" ] && { say "guard tripped: ending"; break; }

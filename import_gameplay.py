@@ -26,8 +26,8 @@ import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 JSON_IN = os.environ["MAPPORT_JSON"]
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/import_gameplay_status.txt")
-BASEPAK = os.environ.get("MAPPORT_BASEPAK_LIST", "/mnt/vms/work-mapport/basepak-mac.list")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/import_gameplay_status.txt")
+BASEPAK = os.environ.get("MAPPORT_BASEPAK_LIST", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/basepak-mac.list")
 open(SF, "w").close()
 def m(s):
     with open(SF, "a") as f:

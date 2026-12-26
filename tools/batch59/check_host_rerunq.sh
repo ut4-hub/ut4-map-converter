@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# rerunq.sh: the single rerun slot of picknode-02 (installed as /mnt/nvme/ut4/mapport-w/rerunq.sh; node3's is
+# rerunq.sh: the single rerun slot of host-b (installed as /mnt/nvme/ut4/mapport-w/rerunq.sh; host-a's is
 # work-mapport/takeover/rerunq.sh).  Runs the lines of work-mapport/rerun.queue one at a time, in order (append one
 # shell command per line; a line is removed when it starts; the command runs in the base dir).  For reruns of maps
 # built on this host:   bash ut4-map-converter/tools/batch59/finish_map_remote.sh <Map> prep,bake,closure,cook,pak

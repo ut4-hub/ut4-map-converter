@@ -11,18 +11,18 @@ get() { python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); print(j.get
 sn() { python3 - "$@" < "$H/score_note.py"; }           # fed over stdin, as the check loops do
 B1="bot match: OK captures=2 (kills=35 path=95/138)"; B2="bot match: FAIL flag never picked up (kills=12 path=26/138)"
 # 1 ready record with other notes, a "queued" note and a dark acceptance
-mk FR-A; rr FR-A --host h@x --origin mapsrc --checked linux --from-checker --accept-dark "dark as authored" --note "known client gap: editor plugin material; bot match: queued (runs on another check host); standing remark; checked with client exe:abc on picknode-03"
-t a-out    "$(sn FR-A picknode-02 "$(sha FR-A)" "$B1")" "botmatch: file written; record note updated"
+mk FR-A; rr FR-A --host h@x --origin mapsrc --checked linux --from-checker --accept-dark "dark as authored" --note "known client gap: editor plugin material; bot match: queued (runs on another check host); standing remark; checked with client exe:abc on host-a"
+t a-out    "$(sn FR-A host-b "$(sha FR-A)" "$B1")" "botmatch: file written; record note updated"
 t a-status "$(get FR-A status)" ready
-t a-notes  "$(get FR-A notes)" "known client gap: editor plugin material; standing remark; $B1; checked with client exe:abc on picknode-03"
-t a-reason "$(get FR-A reason)" "dark scene accepted: dark as authored; known client gap: editor plugin material; standing remark; $B1; checked with client exe:abc on picknode-03"
+t a-notes  "$(get FR-A notes)" "known client gap: editor plugin material; standing remark; $B1; checked with client exe:abc on host-a"
+t a-reason "$(get FR-A reason)" "dark scene accepted: dark as authored; known client gap: editor plugin material; standing remark; $B1; checked with client exe:abc on host-a"
 t a-dark   "$(get FR-A accepted_dark)" "dark as authored"
 t a-chk    "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["paks"]["linux"]["client_checked"])' "$S/work/ready/FR-A.json")" True
 t a-host   "$(get FR-A host) $(get FR-A origin)" "h@x mapsrc"
-t a-file   "$(cut -f2-4 "$S/work/batch59/botmatch/FR-A")" "picknode-02	$(sha FR-A)	$B1"
+t a-file   "$(cut -f2-4 "$S/work/batch59/botmatch/FR-A")" "host-b	$(sha FR-A)	$B1"
 # a second result replaces the first, nothing piles up
-sn FR-A picknode-02 "$(sha FR-A)" "$B2" > /dev/null
-t a2-notes "$(get FR-A notes)" "known client gap: editor plugin material; standing remark; $B2; checked with client exe:abc on picknode-03"
+sn FR-A host-b "$(sha FR-A)" "$B2" > /dev/null
+t a2-notes "$(get FR-A notes)" "known client gap: editor plugin material; standing remark; $B2; checked with client exe:abc on host-a"
 # 2 ready record without any note
 mk FR-B; rr FR-B --checked linux --from-checker
 sn FR-B L "$(sha FR-B)" "$B1" > /dev/null; t b-notes "$(get FR-B notes) / $(get FR-B status) / $(get FR-B reason)" "$B1 / ready / $B1"
@@ -43,7 +43,7 @@ mk FR-G; t g-out "$(sn FR-G L "$(sha FR-G)" "$B1")" "botmatch: file written; no 
 t h-out "$(sn FR-B L "$(sha FR-B)" "$B2" --file-only)" "botmatch: file written"; t h-notes "$(get FR-B notes)" "$B1"; t h-file "$(cut -f4 "$S/work/batch59/botmatch/FR-B")" "$B2"
 # 8 a Mac pak added later by a plain call keeps the note
 echo mac > "$S/rec/FR-A/paks/FR-A-Recovered-MacNoEditor.pak"; rr FR-A --host h@x --checked linux
-t mac-notes "$(get FR-A notes) / $(get FR-A status)" "known client gap: editor plugin material; standing remark; $B2; checked with client exe:abc on picknode-03 / ready"
+t mac-notes "$(get FR-A notes) / $(get FR-A status)" "known client gap: editor plugin material; standing remark; $B2; checked with client exe:abc on host-a / ready"
 # 9 a record with a Linux and a (not client-checked) Mac pak: the note arrives, both paks stay as they were
 mk FR-M; sleep 1; echo mac > "$S/rec/FR-M/paks/FR-M-Recovered-MacNoEditor.pak"; rr FR-M --checked linux --from-checker --note "checked with client x on A"
 pk() { python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); print(sorted((p, v["sha256"][:8], v["client_checked"]) for p, v in j["paks"].items()))' "$S/work/ready/$1.json"; }

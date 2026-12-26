@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # package_and_push.sh <TAG> [--no-push]
-# Builds clean, closure-complete per-map bundles from /mnt/vms/recovered/<Map>/,
+# Builds clean, closure-complete per-map bundles from /path/to/data/recovered/<Map>/,
 # proves reconstruction parity (O>=C) + packaging closure-completeness per map via
 # completeness.py, writes a rich MANIFEST, tars+zstd, and pushes an OCI artifact
 # to ghcr (oras).  Mirrors ghcr.io/itpick/ut4-editor-content-uncooked layout:
@@ -9,13 +9,15 @@ set -euo pipefail
 TAG="${1:?usage: package_and_push.sh <tag> [--no-push]}"
 NOPUSH="${2:-}"
 REPO="ghcr.io/itpick/ut4-maps-uncooked"
-REC=/mnt/vms/recovered
-W=/mnt/vms/work-mapport
-STAGE=/mnt/vms/oci-stage-$TAG
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
+if [ -z "${MAPPORT_DATA:-}" ]; then hostenv_need DATA_ROOT_DEFAULT; MAPPORT_DATA=$DATA_ROOT_DEFAULT; fi   # the data root: MAPPORT_DATA, else the local file
+REC=$MAPPORT_DATA/recovered
+W=$MAPPORT_DATA/work-mapport
+STAGE=$MAPPORT_DATA/oci-stage-$TAG
 BUNDLE="$STAGE/bundle"
 TSV=$W/batch_results.tsv
 rm -rf "$STAGE"; mkdir -p "$STAGE/chunks" "$BUNDLE"
-PIPE_REV=$(cd /mnt/vms/ut4-map-converter && git rev-parse --short HEAD)
+PIPE_REV=$(cd $MAPPORT_DATA/ut4-map-converter && git rev-parse --short HEAD)
 
 # fully-reconstructed maps = DONE_FIXED + a umap present
 mapfile -t MAPS < <(for d in "$REC"/*/; do m=$(basename "$d"); \

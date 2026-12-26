@@ -4,7 +4,7 @@ _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
-SF = "/mnt/vms/work-mapport/verify2b.txt"
+SF = (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/verify2b.txt"
 open(SF, "w").close()
 def m(s):
     with open(SF, "a") as f:
@@ -12,7 +12,7 @@ def m(s):
     unreal.log("VERIFY2B: " + str(s))
 
 PKG = "/Game/RecoveredMaps/FR-Morbias"
-JSON_IN = "/mnt/vms/work-mapport/FR-Morbias-actors.json"
+JSON_IN = (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/FR-Morbias-actors.json"
 
 ue.load_map(PKG)
 eas = ue.actors()

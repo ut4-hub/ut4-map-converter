@@ -6,7 +6,10 @@ H="$(cd "$(dirname "$0")" && pwd)"; fail=0
 ok() { if [ "$1" = 0 ]; then echo "ok   $2"; else echo "FAIL $2"; fail=$((fail+1)); fi; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/work" "$T/hostclone"
-printf '#!/bin/sh\nshift\nexec "$@"\n' > "$T/bin/ssh"; chmod +x "$T/bin/ssh"
+printf '#!/bin/sh\nshift\n[ $# = 1 ] && exec sh -c "$1"\nexec "$@"\n' > "$T/bin/ssh"; chmod +x "$T/bin/ssh"
+mkdir -p "$T/local"; export MAPPORT_LOCAL="$T/local"      # a local host file as the real one, with example ids
+printf 'H_host_a_SSH=u@h\nH_host_a_CLONE=%s\nH_host_a_WORK=%s\nH_host_d_SSH=u@h\nH_host_d_CLONE=%s\nH_host_d_WORK=%s\nH_host_d_BUNDLE=1\n' "$T/hostclone/c" "$T/work" "$T/x/clone" "$T/x/work" > "$T/local/hosts.local.env"
+printf 'a1\thost-a\tlocal\n' > "$T/local/lanes.conf"
 export PATH="$T/bin:$PATH" REGRESS_INNER=1     # the gate is tested below with env -u
 git init -q --bare "$T/origin.git"; git clone -q "$T/origin.git" "$T/L" 2>/dev/null; cd "$T/L"
 git config user.email t@t; git config user.name t; git checkout -q -b fidelity-v4
@@ -18,25 +21,33 @@ git clone -q "$T/origin.git" "$T/hostclone/c" 2>/dev/null; git -C "$T/hostclone/
 git -C "$T/hostclone/c" checkout -q HEAD~1 2>/dev/null     # the host's clone checkout is old, as on the real hosts
 echo 'x=1' > "$T/work/leg.py"; echo 'hand edit' > "$T/work/convert_map.sh"
 export INSTALL_CLONE="$T/hostclone/c" INSTALL_DEST="$T/work" INSTALL_CLONE_DEST="$T/hostclone/c"
-S=$(bash "$H/install_legs.sh" node3 --status 2>&1)
+S=$(bash "$H/install_legs.sh" host-a --status 2>&1)
 echo "$S" | grep -q 'BEHIND  leg.py'; ok $? "--status: leg.py in the work dir is BEHIND the tip"
 echo "$S" | grep -q 'DIFFERS convert_map.sh'; ok $? "--status: a hand-edited convert_map.sh DIFFERS"
 echo "$S" | grep -q 'MISSING gone.py'; ok $? "--status: a script the tip calls and the work dir lacks is MISSING"
 echo "$S" | grep -q 'BEHIND  ready_record.py'; ok $? "--status: the clone-run ready_record.py is BEHIND too"
-out=$(bash "$H/install_legs.sh" node3 "$C2" ready_record.py batch59_worker.sh 2>&1); rc=$?
+out=$(bash "$H/install_legs.sh" host-a "$C2" ready_record.py batch59_worker.sh 2>&1); rc=$?
 [ $rc = 0 ] && [ "$(cat "$T/hostclone/c/ready_record.py")" = 'print(2)' ]; ok $? "a clone-run file is installed into the CLONE ($rc)"
 [ ! -f "$T/work/ready_record.py" ]; ok $? "... and not into the work dir"
 grep -q 'clone:ready_record.py' "$T/work/install.log"; ok $? "... and logged as clone:ready_record.py"
-out=$(bash "$H/install_legs.sh" node3 "$C2" leg.py 2>&1); [ "$(cat "$T/work/leg.py")" = 'x=2' ]; ok $? "a work-dir leg is installed into the work dir"
-S=$(bash "$H/install_legs.sh" node3 --status 2>&1); echo "$S" | grep -q 'BEHIND  leg.py\|BEHIND  ready_record.py'; [ $? != 0 ]; ok $? "--status after the installs: those two are no longer listed"
-unset INSTALL_CLONE_DEST; out=$(bash "$H/install_legs.sh" nixtop "$C2" ready_record.py 2>&1); echo "$out" | grep -q 'REFUSED: ready_record.py runs from the clone'; ok $? "nixtop without INSTALL_CLONE_DEST: a clone-run file is refused"
+out=$(bash "$H/install_legs.sh" host-a "$C2" leg.py 2>&1); [ "$(cat "$T/work/leg.py")" = 'x=2' ]; ok $? "a work-dir leg is installed into the work dir"
+S=$(bash "$H/install_legs.sh" host-a --status 2>&1); echo "$S" | grep -q 'BEHIND  leg.py\|BEHIND  ready_record.py'; [ $? != 0 ]; ok $? "--status after the installs: those two are no longer listed"
+unset INSTALL_CLONE_DEST; out=$(bash "$H/install_legs.sh" host-d "$C2" ready_record.py 2>&1); echo "$out" | grep -q 'REFUSED: ready_record.py runs from the clone'; ok $? "host-d without INSTALL_CLONE_DEST: a clone-run file is refused"
 # the regression gate: no stamp and no run_regress.py in the commit -> refused; a stamp -> installed; an override -> installed and logged
 export REGRESS_STAMPS="$T/stamps"; echo 'x=3' > "$T/L/leg.py"; git -C "$T/L" commit -qam c3; git -C "$T/L" push -q origin fidelity-v4 2>/dev/null; C3=$(git -C "$T/L" rev-parse HEAD)
-out=$(env -u REGRESS_INNER bash "$H/install_legs.sh" node3 "$C3" leg.py 2>&1); rc=$?
+out=$(env -u REGRESS_INNER bash "$H/install_legs.sh" host-a "$C3" leg.py 2>&1); rc=$?
 [ $rc = 8 ] && echo "$out" | grep -q 'REFUSED: regression level A did not pass' && [ "$(cat "$T/work/leg.py")" = 'x=2' ]; ok $? "gate: a commit without a passed level A is refused, nothing installed ($rc)"
 mkdir -p "$T/stamps"; date > "$T/stamps/$C3.A"
-out=$(env -u REGRESS_INNER bash "$H/install_legs.sh" node3 "$C3" leg.py 2>&1); [ "$(cat "$T/work/leg.py")" = 'x=3' ]; ok $? "gate: with a stamp the install goes through"
+out=$(env -u REGRESS_INNER bash "$H/install_legs.sh" host-a "$C3" leg.py 2>&1); [ "$(cat "$T/work/leg.py")" = 'x=3' ]; ok $? "gate: with a stamp the install goes through"
 rm -f "$T/stamps/$C3.A"; echo 'x=4' > "$T/L/leg.py"; git -C "$T/L" commit -qam c4; git -C "$T/L" push -q origin fidelity-v4 2>/dev/null; C4=$(git -C "$T/L" rev-parse HEAD)
-out=$(env -u REGRESS_INNER REGRESS_OVERRIDE="test override" bash "$H/install_legs.sh" node3 "$C4" leg.py 2>&1); [ "$(cat "$T/work/leg.py")" = 'x=4' ]; ok $? "gate: REGRESS_OVERRIDE installs"
+out=$(env -u REGRESS_INNER REGRESS_OVERRIDE="test override" bash "$H/install_legs.sh" host-a "$C4" leg.py 2>&1); [ "$(cat "$T/work/leg.py")" = 'x=4' ]; ok $? "gate: REGRESS_OVERRIDE installs"
 grep -q 'test override' "$T/stamps/override.log" && tail -1 "$T/work/install.log" | grep -q 'REGRESS-OVERRIDE: test override'; ok $? "gate: the override is logged (override.log and install.log)"
+# the local files: copied beside the legs with their sha256 (outside the commit check); --local copies only them; a missing local file stops
+want=$(shasum -a 256 "$T/local/hosts.local.env" | cut -c1-64)
+echo "$out" | grep -q . ; out=$(bash "$H/install_legs.sh" host-a "$C2" leg.py 2>&1); echo "$out" | grep -q "local file hosts.local.env -> .*/work/local/hosts.local.env sha256 $want"; ok $? "an install prints the local files with their sha256"
+[ "$(shasum -a 256 "$T/work/local/hosts.local.env" | cut -c1-64)" = "$want" ] && [ -f "$T/work/local/lanes.conf" ] && [ -f "$T/hostclone/c/tools/batch59/local/hosts.local.env" ]; ok $? "... and the files are in <work dir>/local and <clone>/tools/batch59/local"
+rm -f "$T/work/local/lanes.conf"; out=$(bash "$H/install_legs.sh" host-a --local 2>&1); [ -f "$T/work/local/lanes.conf" ]; ok $? "--local copies only the local files"
+mkdir -p "$T/s" "$T/nohome"; cp "$H/install_legs.sh" "$H/../../hostenv.sh" "$T/s/"
+out=$(env -u MAPPORT_LOCAL HOME="$T/nohome" bash "$T/s/install_legs.sh" host-a "$C2" leg.py 2>&1); rc=$?; [ $rc = 78 ] && echo "$out" | grep -q 'hosts.local.env is missing'; ok $? "no local file: stops with a clear message ($rc)"
+out=$(bash "$H/install_legs.sh" nohost "$C2" leg.py 2>&1); echo "$out" | grep -q "unknown host id"; ok $? "an id that is not in the local file is refused"
 echo "$fail failed"; exit $((fail>0))

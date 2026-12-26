@@ -29,8 +29,8 @@ import ue_compat as ue
 
 PKG = os.environ["MAPPORT_OUTPKG"]
 PLAN = os.environ["MAPPORT_HEALPLAN"]
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/heal_status.txt")
-W = os.environ.get("MAPPORT_WORKDIR", "/mnt/vms/work-mapport")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/heal_status.txt")
+W = os.environ.get("MAPPORT_WORKDIR", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport"))
 MAP = PKG.rsplit("/", 1)[1]
 
 open(SF, "w").close()

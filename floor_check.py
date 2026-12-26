@@ -55,7 +55,7 @@ NAVMAX = int(os.environ.get("MAPPORT_FLOOR_NAVMAX", "4000"))
 DO_NAV = os.environ.get("MAPPORT_FLOOR_NAV", "1") != "0"
 # pickups over nothing are REPORTED (pickup_over_nothing=n), not failing, by default ("0").  "1" = every one fails;
 # "restored" = a pickup base the faithful restore placed (label RESTORED_*) with nothing under it above KillZ fails.
-# Why not failing: client drops 2026-12-25 (node3 verify59-n3/floor2).  True: FR-D-Day-v3 ArmorBase3 (pawn dies), FR-City
+# Why not failing: client drops 2026-12-25 (host-a verify59-n3/floor2).  True: FR-D-Day-v3 ArmorBase3 (pawn dies), FR-City
 # ShockAmmoPickup5 (landscape was missing), FR-citadel PowerupBase_9 / WeaponBase_29 and FR-Coastal's two cable rally
 # points (pawn dies).  False: FR-Crescendo (pawn STANDS at 3 of 4 flagged pickups: a floor this commandlet does not
 # see), jump pads (the pawn is launched: FR-citadel, FR-Grim, FR-Fortress-V5); real-source maps hang powerups in the

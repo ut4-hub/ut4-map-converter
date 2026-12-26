@@ -23,7 +23,7 @@ for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspat
 import ue_compat as ue
 import blitz_objectives as bo
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/blitz_bases_status.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/blitz_bases_status.txt")
 # MAPPORT_OBJECTIVES_CHECK=1: read-only verdict on the saved map (rebake.sh, before closure/cook): OK only when the map
 # already holds exactly the source's objectives (nothing to place, nothing to remove); nothing is changed or saved.
 CHECK = os.environ.get("MAPPORT_OBJECTIVES_CHECK", "") == "1"

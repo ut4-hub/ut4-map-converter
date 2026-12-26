@@ -15,7 +15,7 @@ score_wanted() {
 }
 # score_deferred <Map>          exit 0 when THIS loop must not run the map's bot match but another loop must
 #                               (SCORECHECK=defer: a loop on a GPU where the bot-match client is killed for memory -
-#                               node3's UHD 630): the map gets an entry in batch59/scoreq, which the loops with
+#                               host-a's UHD 630): the map gets an entry in batch59/scoreq, which the loops with
 #                               SCORECHECK=1|all drain.  Report-only (SCORECHECK_HOLD=0): the map goes READY on its check
 #                               verdict (note "bot match: queued ...") and the other loop adds the bot-match result to
 #                               the record afterwards (score_note.py: note only).  Holding (SCORECHECK_HOLD=1): the map

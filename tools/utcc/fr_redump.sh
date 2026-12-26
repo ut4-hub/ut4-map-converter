@@ -2,8 +2,10 @@
 # fr_redump.sh [--first N] [--after-pid FILE]   re-dump already-built maps (list $F/maps.txt) with the newer dumper into a
 # SEPARATE dir $F = $UTCC_DATA/utcc-stage/fr-redump/{extract,mapsrc-out}: never over a build host's mapsrc, no publish
 # records.  Source paks: $FR_PAKS/<Map>-WindowsNoEditor.pak, used only when their md5 equals the one the first dump
-# recorded ($F/node2_pak_md5.txt: map md5 name).  Result: $F/fr_redump.tsv.  Stop: touch $F/STOP.  Resumable.
+# recorded ($F/<check host id>_pak_md5.txt: map md5 name).  Result: $F/fr_redump.tsv.  Stop: touch $F/STOP.  Resumable.
 set -uo pipefail
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
+hostenv_need ID_CHECK ID_BATCH   # the names of the first dump's record files carry the host ids
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"; REPO="$(dirname "$(dirname "$HERE")")"
 : "${UTCC_DATA:=/mnt/nvme/ut4/mapport}"; cd "$UTCC_DATA" && . ./mapport_host.env
 F="$UTCC_DATA/utcc-stage/fr-redump"; N=100000; AFTER=""
@@ -17,7 +19,7 @@ head -"$N" "$F/maps.txt" | while read -r m; do
   [ -f "$F/STOP" ] && break
   [ -n "$m" ] || continue
   [ -f "$F/extract/$m/DONE" ] && [ -f "$F/mapsrc-out/$m/mapsrc/provenance.json" ] && continue
-  p="$FR_PAKS/$m-WindowsNoEditor.pak"; want=$(awk -v m="$m" '$1==m{print $2}' "$F/node2_pak_md5.txt")
+  p="$FR_PAKS/$m-WindowsNoEditor.pak"; want=$(awk -v m="$m" '$1==m{print $2}' "$F/${ID_CHECK}_pak_md5.txt")
   [ -f "$p" ] && [ -n "$want" ] && [ "$(md5sum "$p" | cut -d' ' -f1)" = "$want" ] || { log "FAIL $m: pak missing or not the pak of the first dump"; continue; }
   for cap in 4g 12g; do
     a=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo); [ "$a" -ge $(( ${cap%g} + 2 )) ] || { log "wait: ${a}G available for $cap"; sleep 120; }
@@ -28,10 +30,10 @@ head -"$N" "$F/maps.txt" | while read -r m; do
   [ -f "$F/extract/$m/DONE" ] || { log "FAIL $m: dump"; continue; }
   nice -n 12 python3 "$REPO/mapsrc_batch.py" "$F/extract" "$F/mapsrc-out" --only "$m" --commit "$C" --catalog "$MAPPORT_CATALOG" | head -1
 done
-python3 - "$F" <<'PY'
+python3 - "$F" "$ID_BATCH" <<'PY'
 import os, sys, json, glob
 F = sys.argv[1]; old = {}
-for l in open(os.path.join(F, "node3_state.txt")):
+for l in open(os.path.join(F, sys.argv[2] + "_state.txt")):
     c = l.split()
     if len(c) == 3 and c[0] == "old": old[c[1]] = c[2]
 rows = []

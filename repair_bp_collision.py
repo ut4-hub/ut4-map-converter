@@ -19,7 +19,7 @@ for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspat
 import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/repair_bp_collision.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/repair_bp_collision.txt")
 open(SF, "w").close()
 def m(s):
     with open(SF, "a") as f: f.write(str(s) + "\n"); f.flush()

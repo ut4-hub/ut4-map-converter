@@ -14,7 +14,9 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"; NEW="$HERE/reconvert_map.sh"; OLD="${1:-}"
 T=$(mktemp -d /tmp/reconvert-test.XXXXXX); trap 'rm -rf "$T"' EXIT
-M=FR-Test; FAILS=0; RSYNC=$(command -v rsync); FAKEBH=pick@batch.invalid
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
+hostenv_need SSH_BATCH
+M=FR-Test; FAILS=0; RSYNC=$(command -v rsync); FAKEBH=user@batch.invalid
 ck() { if eval "$2"; then echo "  ok   $1"; else echo "  FAIL $1   [$2]"; FAILS=$((FAILS+1)); fi; }
 mkdir -p "$T/bin"
 cat > "$T/bin/ssh" <<'EOF'
@@ -75,7 +77,7 @@ for case_ in local-ok local-fail; do
   if [ $case_ = local-ok ]; then
     ck "exit 0" "grep -qx 'exit=0' '$d/TRACE'"
     ck "one results line r4 rc 0 OK OK OK 2 MB" "[ \"\$(cut -f1-7 '$B/results.tsv')\" = \"\$(printf '$M\tr4\t0\tOK\tOK\tOK\t2')\" ]"
-    ck "record pending, awaiting the client check" "python3 -c \"import json,sys; r=json.load(open('$W/ready/$M.json')); sys.exit(0 if r['status']=='pending' and r['reason']=='built; awaiting the client check' and r['host']=='pick@192.168.69.3' else 1)\""
+    ck "record pending, awaiting the client check" "python3 -c \"import json,sys; r=json.load(open('$W/ready/$M.json')); sys.exit(0 if r['status']=='pending' and r['reason']=='built; awaiting the client check' and r['host']=='$SSH_BATCH' else 1)\""
     ck "buildwarn carries the finding" "grep -q 'PREP-CHECK FAIL synthetic finding' '$B/claims/$M/buildwarn'"
     ck "check queue entry" "[ -f '$B/checkq/$M' ]"
     ck "hand-off staged" "grep -q \"^stage_handoff.sh $M /mnt/ut4-ddc/handoff\" '$d/TRACE'"

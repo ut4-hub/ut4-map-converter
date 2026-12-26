@@ -36,7 +36,7 @@ hard_flags / soft_flags.
 """
 import json, os, re, sys, collections
 
-W = os.environ.get("MAPPORT_WORKDIR", "/mnt/vms/work-mapport")
+W = os.environ.get("MAPPORT_WORKDIR", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport"))
 
 
 def read_lines(path):

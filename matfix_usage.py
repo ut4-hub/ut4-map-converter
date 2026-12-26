@@ -98,7 +98,7 @@ def special(base):
 # Which meshes may be edited in place?  Only this map's own: packages its import created (the created lists the
 # convert writes), its BSP / landscape meshes, its MatFix folder, and the "_N" clone of such a mesh; never a mesh with
 # an import source file (an original of the editor tree).  "Not in the base pak list" is NOT the test: the list lacks
-# many tree meshes, and three of them had their slots repointed in place on node2 (SM_FlamingTorch, SM_VentGenerator,
+# many tree meshes, and three of them had their slots repointed in place on host-b (SM_FlamingTorch, SM_VentGenerator,
 # linkprimary).  A shared tree stays as it is; everything else gets a component override, which lives in the map.
 _own = set()
 for _suf in ("-recovered-created.txt", "-collfix-created.txt"):

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Unit test of lift_cols.py: lifts found by parent class, by destination property and by the author's UTReachSpec_Lift records
-(FR-Aycombohon, 40 records, node3 2026-12-25), not only by class name.  Also: collision_qa.py and patch_nofloor.py use it.
+(FR-Aycombohon, 40 records, host-a 2026-12-25), not only by class name.  Also: collision_qa.py and patch_nofloor.py use it.
 python3 test_lift_cols.py"""
 import json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)

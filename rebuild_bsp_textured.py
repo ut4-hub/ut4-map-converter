@@ -32,7 +32,7 @@ def _finite_pos(p):
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 JSON_IN = os.environ["MAPPORT_JSON"]
-BASEPAK = os.environ.get("MAPPORT_BASEPAK_LIST", "/mnt/vms/work-mapport/basepak-mac.list")
+BASEPAK = os.environ.get("MAPPORT_BASEPAK_LIST", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/basepak-mac.list")
 _min_z_env = os.environ.get("MAPPORT_WORLD_MIN_Z")
 MIN_Z = float(_min_z_env) if _min_z_env not in (None, "") else None  # dynamic below
 MAT_DIRS = [p for p in os.environ.get(
@@ -40,7 +40,7 @@ MAT_DIRS = [p for p in os.environ.get(
     "/Game/RestrictedAssets/Environments/Liandri/Materials/RK").split(":") if p]
 FALLBACK = os.environ.get("MAPPORT_BSP_MATERIAL",
                           "/Game/RestrictedAssets/Environments/ShellResources/Materials/Ancient/M_Shell_Anc_DesertWall_A")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/bsp_textured_status.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/bsp_textured_status.txt")
 COLL_DIR = PKG.rsplit("/", 1)[0]
 MESH_NAME = "SM_%s_Collision" % PKG.rsplit("/", 1)[1].replace("-", "_")
 open(SF, "w").close()

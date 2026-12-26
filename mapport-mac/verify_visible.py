@@ -1,6 +1,6 @@
 """verify_visible.py -- invisible-mesh SELF-CHECK (+ auto-fix) for reconstructed maps.
 
-Runs in the editor (Mac or nixtop docker, -run=pythonscript).  After the
+Runs in the editor (Mac or host-d docker, -run=pythonscript).  After the
 material-rebinding legs, walks EVERY StaticMeshComponent in the map and proves
 each mesh will actually RENDER in the client:
 

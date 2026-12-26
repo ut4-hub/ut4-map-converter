@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""sync_tests.py [--state S] [--once] [--interval 30]  - the push/pull loop between node3 (S) and the test runner on node1 (node1 cannot ssh to node3).
+"""sync_tests.py [--state S] [--once] [--interval 30]  - the push/pull loop between host-a (S) and the test runner on host-c (host-c cannot ssh to host-a).
 PUSH: every S/test.queue line not yet in S/test.pushed: the pak is copied to <HL>/inbox/.tmp-<Map>-<sha12>.pak, renamed to <HL>/inbox/<Map>-<sha12>.pak, then ONE
-      O_APPEND write of {"map","pak","sha256","converter","src","ts","prio":0} to <HL>/queue/queue.jsonl.  Not while node1's /mnt/nvme has less than 25 GB free
-      (an alert in S/alerts/node1-disk, not an error; the line stays unpushed).  A pak whose sha no longer matches the line is not pushed (alert, line marked bad).
+      O_APPEND write of {"map","pak","sha256","converter","src","ts","prio":0} to <HL>/queue/queue.jsonl.  Not while host-c's /mnt/nvme has less than 25 GB free
+      (an alert in S/alerts/host-c-disk, not an error; the line stays unpushed).  A pak whose sha no longer matches the line is not pushed (alert, line marked bad).
 PULL: <HL>/headless.tsv -> S/headless.tsv ... (atomic), results/*.json -> S/pull/results/, routing/phase3.tsv and trouble.tsv -> S/pull/, heartbeat/heartbeat.json
       -> S/pull/heartbeat.json; then route.py runs.
-Transport: env HL_SSH (user@host of node1) with HL_DIR (default /mnt/nvme/ut4/gametest-srv/hl/daemon), or HL_LOCAL=1 (HL_DIR is a local directory: the tests).
+Transport: env HL_SSH (user@host of host-c) with HL_DIR (default /mnt/nvme/ut4/gametest-srv/hl/daemon), or HL_LOCAL=1 (HL_DIR is a local directory: the tests).
 """
 import hashlib, json, os, shlex, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -16,12 +16,18 @@ HL_DIR = os.environ.get("HL_DIR", "/mnt/nvme/ut4/gametest-srv/hl/daemon")
 MIN_FREE_GB = float(os.environ.get("HL_MIN_FREE_GB", "25"))
 
 
+def ids():
+    """logical ids of the test host and the batch host (live state keeps them: alert file names, "src" of a queue line): from the local file"""
+    e = A.local_env(("ID_TEST", "ID_BATCH"))
+    return e["ID_TEST"], e["ID_BATCH"]
+
+
 class Remote:
     def __init__(self):
         self.local = os.environ.get("HL_LOCAL") == "1"
-        self.ssh = os.environ.get("HL_SSH", "")
+        self.ssh = os.environ.get("HL_SSH", "") or ("" if self.local else A.local_env(("SSH_TEST",))["SSH_TEST"])
         if not self.local and not self.ssh:
-            raise SystemExit("sync_tests.py: set HL_SSH=user@node1 (or HL_LOCAL=1)")
+            raise SystemExit("sync_tests.py: set HL_SSH=user@host (or SSH_TEST in hosts.local.env, or HL_LOCAL=1)")
 
     def sh(self, cmd, inp=None):
         if self.local:
@@ -109,7 +115,7 @@ def push(S, rem):
             continue
         c = bq.tclaim_read(S, r["map"], r["sha256"])
         if c and c.get("runner") and not c.get("done") and time.time() - c.get("beat", 0) <= bq.TCLAIM_S:
-            continue                                                  # another runner has this test (test-claim): not pushed to node1 now; if it vanishes the line is pushed
+            continue                                                  # another runner has this test (test-claim): not pushed to host-c now; if it vanishes the line is pushed
         if not os.path.isfile(r["pak"]):
             A.write_text(os.path.join(S, "alerts", "push-%s" % r["sha256"][:12]), "%s: the pak %s is gone; the test.queue line stays unpushed\n" % (r["map"], r["pak"]))
             continue
@@ -128,20 +134,20 @@ def push(S, rem):
             continue
         free = rem.free_gb()
         if 0 <= free < MIN_FREE_GB:
-            A.write_text(os.path.join(S, "alerts", "node1-disk"), "node1 has %.1f GB free (< %.0f): pushes wait\n" % (free, MIN_FREE_GB))
+            A.write_text(os.path.join(S, "alerts", ids()[0] + "-disk"), "%s has %.1f GB free (< %.0f): pushes wait\n" % (ids()[0], free, MIN_FREE_GB))
             break
         if free < 0:
-            A.write_text(os.path.join(S, "alerts", "node1-disk"), "node1 free space unknown (no answer): pushes wait\n")
+            A.write_text(os.path.join(S, "alerts", ids()[0] + "-disk"), "%s free space unknown (no answer): pushes wait\n" % ids()[0])
             break
         try:
-            os.remove(os.path.join(S, "alerts", "node1-disk"))
+            os.remove(os.path.join(S, "alerts", ids()[0] + "-disk"))
         except OSError:
             pass
         name = "%s-%s.pak" % (r["map"], r["sha256"][:12])
         tmp, fin = "%s/inbox/.tmp-%s" % (HL_DIR, name), "%s/inbox/%s" % (HL_DIR, name)
         if not rem.put(r["pak"], tmp) or rem.sh("mv -f %s %s" % (shlex.quote(tmp), shlex.quote(fin))).returncode != 0:
             continue
-        job = {"map": r["map"], "pak": fin, "sha256": r["sha256"], "converter": r["commit"], "src": "node3:" + r["pak"], "ts": r["built_utc"], "prio": 0}
+        job = {"map": r["map"], "pak": fin, "sha256": r["sha256"], "converter": r["commit"], "src": ids()[1] + ":" + r["pak"], "ts": r["built_utc"], "prio": 0}
         if rem.append("%s/queue/queue.jsonl" % HL_DIR, json.dumps(job, separators=(",", ":"))):
             A.append_line(os.path.join(S, "test.pushed"), [r["map"], r["sha256"], "pushed", A.utc()])
             n += 1
@@ -164,12 +170,12 @@ def pull(S, rem):
 
 def claims(S, rem):
     """test claims both ways, once per cycle (one ssh call to read, one to write).
-    node1's <HL_DIR>/claims/<Map>-<sha12>: content `<who> <UTC>`, alive while its mtime is younger than 30 minutes; the claimer deletes it (node1's daemon for its own paks,
-    framepick's driver for framepick's slots, this function for the runners of bq.py test-claim).
+    host-c's <HL_DIR>/claims/<Map>-<sha12>: content `<who> <UTC>`, alive while its mtime is younger than 30 minutes; the claimer deletes it (host-c's daemon for its own paks,
+    host-e's driver for host-e's slots, this function for the runners of bq.py test-claim).
     PULL: every claim file of someone else -> S/rclaims/<name>.json (who, age at the time seen, when seen); bq.py test-claim and wants-test leave those paks alone.
     PUSH: every live bq.py test-claim (beat younger than 15 min, not done) -> claims/<name> `<runner> <UTC>` created without overwriting, renewed by touch every cycle;
     when the file is already there from someone else the local claim is dropped (that runner finds it out at its next beat).  A claim that ended (done, failed, vanished: beat too old)
-    -> its file is deleted when it is ours.  A vanished runner's claim therefore expires on both sides: locally after 15 minutes, on node1 deleted at once here (or stale after 30 minutes)."""
+    -> its file is deleted when it is ours.  A vanished runner's claim therefore expires on both sides: locally after 15 minutes, on host-c deleted at once here (or stale after 30 minutes)."""
     C = HL_DIR.rstrip("/") + "/claims"
     r = rem.sh("cd %s 2>/dev/null && for f in *; do [ -f \"$f\" ] && echo \"$f|$(stat -c %%Y \"$f\" 2>/dev/null || stat -f %%m \"$f\")|$(head -c 200 \"$f\" | tr '\\n|' '  ')\"; done; echo \"NOW||$(date +%%s)\"" % shlex.quote(C))
     lines = r.stdout.splitlines()
@@ -209,9 +215,9 @@ def claims(S, rem):
                 with A.lock(S):                                                  # someone else got it first: drop ours
                     c2 = bq.tclaim_read(S, c["map"], c["sha256"])
                     if c2 and c2.get("runner") == c["runner"]:
-                        c2.update(runner="", note="claimed on node1 by %s" % remote[name][1])
+                        c2.update(runner="", note="claimed on %s by %s" % (ids()[0], remote[name][1]))
                         A.write_text(os.path.join(td, f), json.dumps(c2))
-                bq.event(S, "TEST-CLAIM-LOST %s: node1 side has %s" % (c["map"], remote[name][1]))
+                bq.event(S, "TEST-CLAIM-LOST %s: %s side has %s" % (c["map"], ids()[0], remote[name][1]))
             elif name in remote:
                 cmds.append("touch %s" % q)
             else:

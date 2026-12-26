@@ -10,10 +10,10 @@
 #               objective repair only: the finish is skipped when the objective leg changed nothing.
 #   out dir     default $MAPPORT_WORK/takeover/scoring2/navpass : navpass.tsv (one result line per map), backup/<Map>/,
 #               done/<Map> (a map is taken once: the same job may sit in two rerun slots of a host and share one list).
-# Env: NAVPASS_REMOTE=1  a build host other than the batch host (picknode-02): tools/batch59/finish_map_remote.sh,
+# Env: NAVPASS_REMOTE=1  a build host other than the batch host (host-b): tools/batch59/finish_map_remote.sh,
 #                        the ready record is read from the batch host (NAVPASS_BH / NAVPASS_BD);
-#      unset             the batch host itself (picknode-03): work-mapport/oracle/cal/finish_map2.sh;
-#      FINISH_ID         the slot's worker id (node3 slot 1 = 3, slot 2 = 4; node2 = 25), FINISH_NOQ=1 = no check-queue entry,
+#      unset             the batch host itself (host-a): work-mapport/oracle/cal/finish_map2.sh;
+#      FINISH_ID         the slot's worker id (host-a slot 1 = 3, slot 2 = 4; host-b = 25), FINISH_NOQ=1 = no check-queue entry,
 #      NAVPASS_OBJFIX=1  Flag Run maps (dump has Blitz objectives): run the objective leg fix_blitz_bases.py (from
 #                        NAVPASS_LEG_DIR, default the live work dir; needs blitz_objectives.py beside it) BEFORE the nav
 #                        build: duplicates / fallback-coordinate objectives removed, the source's kept.  Its status goes to
@@ -24,11 +24,13 @@
 #   result = REPAIRED (finish OK and NAV-CHECK OK) | OBJFAIL (as REPAIRED but the objective leg's verdict is not OK) | NAVFAIL (finish OK, probe still FAIL: the map holds itself) |
 #            FAILED rc=N | SKIP-OK (nav already usable) | SKIP <why>
 set -uo pipefail
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
+hostenv_need SSH_BATCH
 LIST=${1:?list file}; LIST=$(readlink -f "$LIST")
 D=${MAPPORT_DATA_DIR:-$([ "${NAVPASS_REMOTE:-0}" = 1 ] && echo /mnt/nvme/ut4/mapport-w || echo /mnt/nvme/ut4/mapport)}
 cd "$D" && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh
 W=$MAPPORT_WORK; U=$MAPPORT_CONTENT/RecoveredMaps; O=${2:-$W/takeover/scoring2/navpass}; mkdir -p "$O/backup" "$O/done"
-BH=${NAVPASS_BH:-pick@192.168.69.3}; BD=${NAVPASS_BD:-/mnt/nvme/ut4/mapport}; REMOTE=${NAVPASS_REMOTE:-0}
+BH=${NAVPASS_BH:-$SSH_BATCH}; BD=${NAVPASS_BD:-/mnt/nvme/ut4/mapport}; REMOTE=${NAVPASS_REMOTE:-0}
 export FINISH_ID=${FINISH_ID:-$([ "$REMOTE" = 1 ] && echo 25 || echo 4)}
 md5() { [ -s "$1" ] && md5sum "$1" | cut -c1-12 || echo -; }
 row() { local IFS=$'\t'; printf '%s\t%s\n' "$(date -u +%FT%TZ)" "$*" >> "$O/navpass.tsv"; }

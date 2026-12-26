@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""route.py [--state S]  - the test verdicts decide where a map goes.  Reads what sync_tests.py pulled from node1:
+"""route.py [--state S]  - the test verdicts decide where a map goes.  Reads what sync_tests.py pulled from host-c:
     S/pull/phase3.tsv    map, sha256, verdict, class, time
     S/pull/trouble.tsv   map, sha256, class, reason, replay_cmd, log
 and S/test.queue (the map's CURRENT pak is its last line).  Writes

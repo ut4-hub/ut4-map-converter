@@ -5,14 +5,16 @@
 # extracts + exports + verifies there, pushes extract/ and mapsrc-out/ back to
 # the store host, then deletes everything local.  Resumable: a crash leaves the
 # batch unprocessed (nothing is marked done on the store host until pushed back).
-#   STORE=pick@192.168.69.1  STORE_DATA=/mnt/nvme/ut4/mapport  STORE_PAKS=/mnt/nvme/ut4/utcc/paks
-#   WORKER=lucaspick@192.168.68.158  WORKER_DATA=/mnt/vms/utcc-relay  WORKER_REPO=/mnt/vms/ut4-map-converter
+#   STORE=user@host-c  STORE_DATA=/mnt/nvme/ut4/mapport  STORE_PAKS=/mnt/nvme/ut4/utcc/paks
+#   WORKER=user@host-d  WORKER_DATA=/path/to/data/utcc-relay  WORKER_REPO=/path/to/data/ut4-map-converter   (defaults: SSH_TEST, SSH_ROOTLESS_LAN, DATA_ROOT_DEFAULT of hosts.local.env)
 #   SHARD_MOD=3 SHARD=0  BATCH=12   stop: touch \$STOPFILE (default /tmp/relay_worker.stop)
 set -uo pipefail
-: "${STORE:=pick@192.168.69.1}" "${STORE_DATA:=/mnt/nvme/ut4/mapport}" "${STORE_PAKS:=/mnt/nvme/ut4/utcc/paks}"
-: "${WORKER:=lucaspick@192.168.68.158}" "${WORKER_DATA:=/mnt/vms/utcc-relay}" "${WORKER_REPO:=/mnt/vms/ut4-map-converter}"
-: "${SHARD_MOD:=3}" "${SHARD:=0}" "${BATCH:=12}" "${WORKER_LIBZ:=/mnt/vms/work-mapport/libz-ng.so}"
-: "${WORKER_DLL:=/mnt/vms/work-mapport/dumper/publish/umapdump.dll}" "${STORE_MANIFEST:=/mnt/nvme/ut4/utcc/manifest.tsv}"
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
+hostenv_need SSH_TEST SSH_ROOTLESS_LAN DATA_ROOT_DEFAULT
+: "${STORE:=$SSH_TEST}" "${STORE_DATA:=/mnt/nvme/ut4/mapport}" "${STORE_PAKS:=/mnt/nvme/ut4/utcc/paks}"
+: "${WORKER:=$SSH_ROOTLESS_LAN}" "${WORKER_DATA:=$DATA_ROOT_DEFAULT/utcc-relay}" "${WORKER_REPO:=$DATA_ROOT_DEFAULT/ut4-map-converter}"
+: "${SHARD_MOD:=3}" "${SHARD:=0}" "${BATCH:=12}" "${WORKER_LIBZ:=$DATA_ROOT_DEFAULT/work-mapport/libz-ng.so}"
+: "${WORKER_DLL:=$DATA_ROOT_DEFAULT/work-mapport/dumper/publish/umapdump.dll}" "${STORE_MANIFEST:=/mnt/nvme/ut4/utcc/manifest.tsv}"
 S="ssh -o ConnectTimeout=20 -o ServerAliveInterval=30"
 log() { echo "$(date +%FT%T) $*"; }
 # WORKER=local: this script runs ON the worker host itself (it can reach the store)

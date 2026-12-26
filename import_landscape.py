@@ -39,8 +39,8 @@ except Exception as _lex:                 # old work dir without the module: the
     lcol = None
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
-LJ = os.environ.get("MAPPORT_LANDJSON", "/mnt/vms/work-mapport/FR-Horus_WIP03-landheights.json")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/import_landscape.txt")
+LJ = os.environ.get("MAPPORT_LANDJSON", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/FR-Horus_WIP03-landheights.json")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/import_landscape.txt")
 SAND_D = os.environ.get("MAPPORT_SAND_TEXTURE", "/Game/RestrictedAssets/Environments/Tuba/Textures/T_Sand_01_D")
 SAND_N = os.environ.get("MAPPORT_SAND_NORMAL", "/Game/RestrictedAssets/Environments/Tuba/Textures/T_Sand_01Tile_N")
 open(SF, "w").close()

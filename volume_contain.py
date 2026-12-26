@@ -23,7 +23,7 @@ for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspat
 import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/volume_contain.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/volume_contain.txt")
 APPLY = os.environ.get("MAPPORT_CONTAIN_APPLY", "1") == "1"
 PAD = float(os.environ.get("MAPPORT_VOLUME_CONTAIN_PAD", "60"))
 open(SF, "w").close()

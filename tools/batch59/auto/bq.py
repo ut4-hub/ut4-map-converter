@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""bq.py - the one build queue (S/build.queue), every access under one flock.  Run it on node3; remote lanes call it by ssh.
+"""bq.py - the one build queue (S/build.queue), every access under one flock.  Run it on host-a; remote lanes call it by ssh.
 
   bq.py [--state S] add PRIO TYPE MAP HOME MINGB REASON [--env K=V;K=V] [--blocked REASON]
         a map is in the queue (queued, running or blocked) only once: a second add is refused (exit 3)
         PRIO: 1 no pak ever, 2 failed without pak, 3 full, 4 repair; a decimal (3.1) orders named maps inside a class
-        TYPE: first | full | repair      HOME: node3 | node2 | nixtop | node1 (repair runs only there)
+        TYPE: first | full | repair      HOME: host-a | host-b | host-d | host-c (repair runs only there)
   bq.py claim LANE HOST FREE_GB [--ram GB --step GB --bake GB --reserve GB]      prints "MAP<TAB>TYPE<TAB>ENV<TAB>PRIO<TAB>TRIES<TAB>HOME"; exit 0 job, 1 nothing this host can ever take
                                      (the lane ends), 4 jobs wait but none fits the free memory (the lane waits), 6 the lane has a job already
   bq.py done MAP RC --lane L [--pak P] [--commit C] [--log F] [--secs N] [--host H]
@@ -339,7 +339,7 @@ def c_done(S, args, out):
     infra = (rc in INFRA_RC) or bool(INFRA_RX.search(tail[-6000:]))
     # a job that ends with an error within 2 minutes built nothing: the host is not set up, or the map's input is wrong.  Back in the queue for the OTHER lanes;
     # a second lane failing the same way = the map's own fault (trouble).  Two such failures in a row on one lane: the lane must stop (exit 8) and an alert
-    # stands, so one broken host cannot send the whole queue to trouble (nixtop 2026-12-25: 39 jobs in 40 s).
+    # stands, so one broken host cannot send the whole queue to trouble (host-d 2026-12-25: 39 jobs in 40 s).
     if rc not in (0, AWAY_RC) and not infra and num(secs, 1e9) < QUICK_SECS and quick_lane(row) in ("", lane):
         mine = [h for h in A.read_tsv(hist, 9, False) if h[3] == lane]
         again = bool(mine) and mine[-1][8] == "quick"
@@ -414,7 +414,7 @@ def c_requeue(S, args, out):
             keep.append(t)
             continue
         rb[(m, cls)] = rb.get((m, cls), 0) + 1
-        rows.append(new_row(p, want, m, home or "node3", 14 if want == "full" else 10, "requeue %s (rebuild %d)" % (cls, rb[(m, cls)])))
+        rows.append(new_row(p, want, m, home or A.local_env(("ID_BATCH",))["ID_BATCH"], 14 if want == "full" else 10, "requeue %s (rebuild %d)" % (cls, rb[(m, cls)])))
         n += 1
     if not dry:
         save(S, rows)
@@ -616,7 +616,7 @@ def c_scale(S, args, out):
 
 
 TCLAIM_S = int(os.environ.get("AUTO_TCLAIM_S", "900"))          # a test claim without a beat for this long = the runner vanished: the test goes back
-PUSHED_WAIT_S = int(os.environ.get("AUTO_PUSHED_WAIT_S", "1800"))  # a pak pushed to the node1 runner is left to it this long before another runner may take the test
+PUSHED_WAIT_S = int(os.environ.get("AUTO_PUSHED_WAIT_S", "1800"))  # a pak pushed to the host-c runner is left to it this long before another runner may take the test
 REMOTE_FAILS_MAX = 2
 
 
@@ -631,7 +631,7 @@ def tclaim_read(S, m, sha):
         return None
 
 
-RCLAIM_STALE_S = 1800        # node1's rule: a claim file nobody touched for 30 minutes is stale
+RCLAIM_STALE_S = 1800        # host-c's rule: a claim file nobody touched for 30 minutes is stale
 RCLAIM_SEEN_S = int(os.environ.get("AUTO_RCLAIM_SEEN_S", "240"))     # sync_tests.py refreshes S/rclaims every cycle; older than this and it is not trusted
 
 
@@ -649,7 +649,7 @@ def my_runners(S):
 
 
 def rclaim_live(S, m, sha, mine=None):
-    """a claim file on node1's daemon/claims (pulled by sync_tests.py) for this pak, made by someone else (node1's daemon, framepick's driver ...), still fresh"""
+    """a claim file on host-c's daemon/claims (pulled by sync_tests.py) for this pak, made by someone else (host-c's daemon, host-e's driver ...), still fresh"""
     p = os.path.join(S, "rclaims", tkey(m, sha) + ".json")
     try:
         d = json.load(open(p))
@@ -662,7 +662,7 @@ def rclaim_live(S, m, sha, mine=None):
 
 
 def tests_known(S):
-    """(map, sha) with a verdict: node1's pulled routing files and the remote runners' files"""
+    """(map, sha) with a verdict: host-c's pulled routing files and the remote runners' files"""
     k = set()
     for f, n in (("pull/phase3.tsv", 5), ("pull/trouble.tsv", 4), ("pull/remote_phase3.tsv", 5), ("pull/remote_trouble.tsv", 4)):
         for r in A.read_tsv(os.path.join(S, f), 2, False):
@@ -671,7 +671,7 @@ def tests_known(S):
 
 
 def c_test_claim(S, args, out):
-    """test-claim RUNNER : one test of the CURRENT pak of a map that has no verdict, no live claim, was not pushed to node1's runner recently (or never),
+    """test-claim RUNNER : one test of the CURRENT pak of a map that has no verdict, no live claim, was not pushed to host-c's runner recently (or never),
     and failed fewer than 2 times on remote runners.  Prints map, pak, sha256, commit.  The claim needs test-beat every minute; 15 minutes without one
     and the test is free again (a vanished host = the test goes back).  Exit 1 = nothing to take."""
     if len(args) != 1:
@@ -693,7 +693,7 @@ def c_test_claim(S, args, out):
             continue
         if c.get("fails", 0) >= REMOTE_FAILS_MAX:
             continue
-        if rclaim_live(S, m, r["sha256"], mine):                                  # node1's daemon or another driver has this pak
+        if rclaim_live(S, m, r["sha256"], mine):                                  # host-c's daemon or another driver has this pak
             continue
         pr = pushed.get(key)
         if pr and pr[2] == "pushed" and (len(pr) < 4 or now - A.parse_utc(pr[3]) < PUSHED_WAIT_S):
@@ -730,7 +730,7 @@ def c_test_beat(S, args, out):
 
 
 def c_test_fail(S, args, out):
-    """test-fail RUNNER MAP SHA WHY : the runner could not run it (infrastructure): the claim ends, the test is free again (2 such failures: node1's runner keeps it)"""
+    """test-fail RUNNER MAP SHA WHY : the runner could not run it (infrastructure): the claim ends, the test is free again (2 such failures: host-c's runner keeps it)"""
     c = tclaim_read(S, args[1], args[2]) if len(args) >= 3 else None
     if not c or c.get("runner") != args[0]:
         return 1
@@ -742,7 +742,7 @@ def c_test_fail(S, args, out):
 
 def c_test_done(S, args, out):
     """test-done RUNNER MAP SHA  (stdin: JSON {"phase3": [[map, sha, verdict, class, time]], "trouble": [[map, sha, class, reason, replay, log]], "headless": [[...]]})
-    appends the runner's routing lines to S/pull/remote_*.tsv (route.py reads them beside node1's), ends the claim, and marks the pak as handled (test.pushed)."""
+    appends the runner's routing lines to S/pull/remote_*.tsv (route.py reads them beside host-c's), ends the claim, and marks the pak as handled (test.pushed)."""
     if len(args) != 3:
         out("usage: test-done RUNNER MAP SHA < json")
         return 2

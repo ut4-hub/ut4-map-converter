@@ -32,7 +32,7 @@ for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspat
 import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/qa_gate_status.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/qa_gate_status.txt")
 DEPS = os.environ.get("MAPPORT_DEPSREPORT", "")
 NAV_MIN = int(os.environ.get("MAPPORT_NAV_MIN_BYTES", "1000000"))
 UMAP_FILE = os.environ.get("MAPPORT_UMAP_FILE", "")
@@ -209,7 +209,7 @@ try:
             manifest["loading_camera"] = [lc.x, lc.y, lc.z]
     except Exception:
         pass
-    mp = os.path.join(os.environ.get("MAPPORT_WORKDIR", "/mnt/vms/work-mapport"),
+    mp = os.path.join(os.environ.get("MAPPORT_WORKDIR", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport")),
                       "%s-recon-manifest.json" % MAP_NAME)
     with open(mp, "w") as f:
         json.dump(manifest, f)

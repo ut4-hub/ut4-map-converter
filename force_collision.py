@@ -70,7 +70,7 @@ else:
 COPY_ONLY = os.environ.get("MAPPORT_FCOLL_COPY_ONLY", "0") == "1"
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/force_collision.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/force_collision.txt")
 MODOUT = os.environ.get("MAPPORT_COLLISION_MODIFIED", "")
 open(SF, "w").close()
 def m(s):

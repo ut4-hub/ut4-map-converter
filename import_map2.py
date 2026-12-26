@@ -15,7 +15,7 @@ import ue_compat as ue
 
 JSON_IN = os.environ["MAPPORT_JSON"]
 OUT_PKG = os.environ["MAPPORT_OUTPKG"]
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/import2_status.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/import2_status.txt")
 COLL_DIR = OUT_PKG.rsplit("/", 1)[0]           # /Game/RecoveredMaps
 MAP_BASE = OUT_PKG.rsplit("/", 1)[1].replace("-", "_")   # e.g. FR_Morbias (generic per-map)
 

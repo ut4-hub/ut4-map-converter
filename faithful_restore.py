@@ -735,7 +735,7 @@ def main():
         # takes the first "Name=" in the text - the first ACTOR's - as the map name, renames the map package to it
         # and skips 5 + len(name) characters after "Begin Map": with an actor name of 18 characters or more that
         # cuts into the first "Begin Actor" line and the first actor of the import is silently dropped
-        # (FR-CaveAssault: its sun DirectionalLight_0; 30 of 45 node3 maps and 13 of 21 node2 maps lost one actor).
+        # (FR-CaveAssault: its sun DirectionalLight_0; 30 of 45 host-a maps and 13 of 21 host-b maps lost one actor).
         # The name is a fixed one, not the package's own: the package is renamed for the length of the import as
         # it always was, and the save below renames it back (the save-as path every map was built through).
         t3d_text, moved = ue.fix_t3d_classes("Begin Map Name=MapportFaithfulT3D\n   Begin Level\n" + "\n".join(blocks) + "\n   End Level\nBegin Surface\nEnd Surface\nEnd Map\n")
@@ -1147,7 +1147,7 @@ def main():
     live_names = set(path_of(a) for a in live_of.values())
     # (a) the merged blocking-volume collision mesh STAYS (MAPPORT_FAITHFUL_KEEP_BVMESH=0 removes it as before).
     # The restored BlockingVolume actors do not hold a pawn in the cooked client: dropped onto the top face of a
-    # volume (node2 verify59/bv/bvdrop.sh) the pawn falls through in FR-Chill_V2 and FR-Ceres (mesh removed here)
+    # volume (host-b verify59/bv/bvdrop.sh) the pawn falls through in FR-Chill_V2 and FR-Ceres (mesh removed here)
     # and comes to rest on it in FR-Ashes01 (mesh kept, because one volume was missing).  The mesh is what blocks.
     n_bv_cooked = sum(1 for ai in ck.actors if ck.cls_name(ai) == "BlockingVolume" and ck.hulls_of(ai))
     n_bv_live = sum(1 for ai in ck.actors if ck.cls_name(ai) == "BlockingVolume" and ai in live_of

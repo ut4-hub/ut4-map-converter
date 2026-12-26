@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared, host-portable configuration for every mapport script.  Source it.
-# Every path is an env var with the nixtop default, so the pipeline moves to
-# another build host (picknode-02) by exporting these, not by editing scripts.
+# Every path is an env var with the host-d default, so the pipeline moves to
+# another build host (host-b) by exporting these, not by editing scripts.
 : "${MAPPORT_UE:=$HOME/workspace/ue58}"                 # UE5.8 engine + UT project root
 : "${MAPPORT_CONTENT:=$HOME/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content}"
 : "${MAPPORT_UEHOME:=$HOME/workspace/ue58-home}"        # editor \$HOME (DDC, config)
@@ -14,7 +14,12 @@ fi
 : "${MAPPORT_UE_VERSION:=5.8}"
 case "$MAPPORT_UE_VERSION" in 5.8|5.9) ;; *) echo "mapport: engine $MAPPORT_UE_VERSION is untested (supported: 5.8, 5.9)" >&2;; esac
 export MAPPORT_UE_VERSION
-: "${MAPPORT_DATA:=/mnt/vms}"                           # bind-mounted 1:1 into the container
+if [ -z "${MAPPORT_DATA:-}" ]; then   # not set by the host's own env file: the default comes from the local host file (not in git)
+  _HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done
+  type hostenv_need >/dev/null 2>&1 || { echo "mapport_env.sh: MAPPORT_DATA is not set and hostenv.sh was not found next to the scripts" >&2; return 78 2>/dev/null || exit 78; }
+  hostenv_need DATA_ROOT_DEFAULT; MAPPORT_DATA=$DATA_ROOT_DEFAULT
+fi
+: "${MAPPORT_DATA:?}"                                   # bind-mounted 1:1 into the container
 : "${MAPPORT_WORK:=$MAPPORT_DATA/work-mapport}"         # batch workdir (scripts + per-map logs)
 : "${MAPPORT_RECOVERED:=$MAPPORT_DATA/recovered}"       # per-map export bundles
 : "${MAPPORT_PAKS:=$MAPPORT_DATA/ut4-archive/blitz-maps/paks}"
@@ -33,7 +38,7 @@ export MAPPORT_UE MAPPORT_CONTENT MAPPORT_UEHOME MAPPORT_DATA MAPPORT_WORK \
        MAPPORT_RECOVERED MAPPORT_PAKS MAPPORT_EDITOR_IMAGE MAPPORT_MEM MAPPORT_CPUS
 
 # Shared derived data cache (optional).  MAPPORT_DDC=/mnt/ut4-ddc (set it in mapport_host.env) makes every editor
-# container reuse the LAN-shared DDC (picknode-02:/mnt/nvme/ut4/ddc-shared): texture/mesh/shader derived data and
+# container reuse the LAN-shared DDC (host-b:/mnt/nvme/ut4/ddc-shared): texture/mesh/shader derived data and
 # lightmap-prep builds are computed once and reused by every host.  It is only used when the share is really mounted
 # (marker file $MAPPORT_DDC/.ut4-ddc); otherwise nothing changes and the local DDC is used.  UE on Linux ignores the
 # UE-SharedDataCachePath env var, so the cache graph + path go on the editor command line (MAPPORT_DDC_ARGS, also

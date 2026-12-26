@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Unit test of qa_findings.py, buildwarn_lines.sh's use of it and batch59_check.sh's acceptance filter, on real
-status files of built maps (testdata/qa: FR-City, FR-BrokenStreet, FR-Aquarium, FR-Coastal as they were on node3
+status files of built maps (testdata/qa: FR-City, FR-BrokenStreet, FR-Aquarium, FR-Coastal as they were on host-a
 2026-12-25).  python3 test_qa_findings.py"""
 import os, re, shutil, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)

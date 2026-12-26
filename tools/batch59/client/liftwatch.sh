@@ -1,5 +1,5 @@
 #!/bin/bash
-# liftwatch.sh <tag> <Map> <pak> <Game> "name:x,y,zbase,ztop;..."  (scoring3; node3 GPU, one client)
+# liftwatch.sh <tag> <Map> <pak> <Game> "name:x,y,zbase,ztop;..."  (scoring3; host-a GPU, one client)
 # Lift travel as PLAYED: a 6-bot match (spectator client, the gate's client line) with every pawn's capsule position logged
 # every 45 frames (a longer command string crashes the client at startup); per lift (pawns within 300 uu XY of its base) the lowest and highest pawn z seen.  ztop = base z + the
 # author's "Lift Destination" z: a lift that works as authored carries pawns to about ztop + 90..140 (capsule half height +

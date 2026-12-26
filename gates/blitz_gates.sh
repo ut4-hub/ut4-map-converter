@@ -14,7 +14,7 @@
 # Called as a leg by convert_map.sh; can also be run standalone on any already-
 # converted map.  Never aborts the batch: emits a verdict, exit code is advisory.
 set -uo pipefail
-W=${MAPPORT_WORKDIR:-/mnt/vms/work-mapport}
+W=${MAPPORT_WORKDIR:-${MAPPORT_WORK:?set MAPPORT_WORKDIR (or source mapport_env.sh)}}
 GATES_DIR=${MAPPORT_GATES_DIR:-$W/gates}
 MAP="${1:?usage: blitz_gates.sh <MapName>}"
 export MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP"
@@ -38,4 +38,4 @@ MAPPORT_GATES_OUT="$W/$MAP-blitz_gate10.json" \
 
 echo "=== [BG3] aggregate -> $MAP-blitz_gates.json + verdict"
 python3 "$GATES_DIR/blitz_gates.py" "$MAP" --workdir "$W" \
-        --recovered "${MAPPORT_RECOVERED:-/mnt/vms/recovered}/$MAP" || true
+        --recovered "${MAPPORT_RECOVERED:?set MAPPORT_RECOVERED (or source mapport_env.sh)}/$MAP" || true

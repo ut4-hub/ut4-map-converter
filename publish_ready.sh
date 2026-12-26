@@ -14,11 +14,13 @@
 # Env: UT4_INSTALL (clone with scripts/publish-map-pak.sh), MAPSRC_REPO (ut4-map-sources clone),
 #      GH_TOKEN for oras (defaults to `gh auth token`, never written to disk).
 set -uo pipefail
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
+hostenv_need SSH_BATCH
 DRY=0; ONLY=""; SRCS=()
 while [ $# -gt 0 ]; do case "$1" in --dry-run) DRY=1; shift;; --only) ONLY=",$2,"; shift 2;; *) SRCS+=("$1"); shift;; esac; done
 [ ${#SRCS[@]} -gt 0 ] || { sed -n '2,14p' "$0"; exit 2; }
 : "${UT4_INSTALL:=$HOME/workspace/ut4-install}" "${MAPSRC_REPO:=$HOME/workspace/ut4-map-sources-publish}" "${STATE:=$HOME/.ut4-publish-59.json}"
-: "${STAGE:=${TMPDIR:-/tmp}/ut4-publish-stage}" "${ARCHIVE_HOST:=pick@192.168.69.3}" "${ARCHIVE_DIR:=/mnt/nvme/ut4/maps59}"
+: "${STAGE:=${TMPDIR:-/tmp}/ut4-publish-stage}" "${ARCHIVE_HOST:=$SSH_BATCH}" "${ARCHIVE_DIR:=/mnt/nvme/ut4/maps59}"
 HELPER="$UT4_INSTALL/scripts/publish-map-pak.sh"
 mkdir -p "$STAGE/records"; [ -f "$STATE" ] || echo '{}' > "$STATE"
 say() { echo "$(date +%T) $*"; }
