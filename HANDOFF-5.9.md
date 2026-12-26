@@ -4034,3 +4034,9 @@ Deps: `self_audit.py` check `deps_sky` (FLAG, FAIL with the gate) when an unheal
 Tools: `sky_batch_check.py` (many levels, one editor, read-only; `discover` mode for stock), `tools/batch59/sky_actor_sweep.py` (records incl. `mats`),
 `floor_sweep_leg.py` (shell check + floor_check.py over many levels, read-only).  Level A: `sky_material_fallbacks`, `cube_dds_faces`, `cube_master_kind`.
 **Never** copy legs into a scan's work dir through symlinks into the live dir (a `cp -f` over a symlink wrote 5 live files on a worker host at 18:29): use real copies.
+
+### 02:35Z - 02:45Z: three small classes
+
+- **Wrong sampler type** (FR-Ozone `21_-_Default`, stock `M_TubaWater` on Grim, DormantCoast, CanyonWIP4, ChocolateFactory, Kingscoast01): 4.15 let it through, 5.x refuses the material and the client draws the default one. `ue_compat.fix_sampler_types` sets the type from the texture on every copy the converter makes; a stock material with a wrong node gets a map-local copy. Guard after the cook: `cook_material_check.py` (FAIL = our own material in the level, INFO = stock, 5.9.1 list). Proven on Grim's two materials (cooked shader map present); a whole-map cook with it and a picture are still owed. The message for the stock material stays in the log, because the stock mesh still references it.
+- **"+" in a map name** (FR-Heist+): the container name of the client start took the map name as it is, docker refused it (rc=125) and the run had no samples. The name is made safe in `ut4view.sh` and `batch59_score_check.sh`; case `container_name_plus`.
+- **A lent host with an old, incomplete script set**: FR-Chill_V2 failed at the gate after 30 minutes for a missing `qa_rules.py`. The push job must compare the build host's installed commit and its local imports before the claim (in work).
