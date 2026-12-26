@@ -245,6 +245,7 @@ mapport_docker() {
 # job; the steps of the job share them, so the cook reuses what nav built), ddc_private_end removes them (only the process that made them).  Every editor start (mapport_docker)
 # runs a guard first: marker file in every hidden bucket, nothing at MAPPORT_DDC_FORBID (paths that must NOT exist in the container) = else exit 98, a step that did not run.
 MAPPORT_DDC_HIDE_BUCKETS="${MAPPORT_DDC_HIDE_BUCKETS:-LegacyChaosGeometryData LegacyNavCollision}"
+export MAPPORT_DDC_HIDE_BUCKETS DDCP_GUARD   # run_editor_mainloop.sh calls mapport_docker in a child shell that has the functions but only the exported variables
 ddc_private_base() { echo "${MAPPORT_DDC_PRIV_BASE:-${MAPPORT_DATA:-/tmp}/ddc-private}"; }
 ddc_private_begin() {   # [label]: make the job's folder unless one exists; the caller ends it (trap EXIT) with ddc_private_end
   [ "${UT4_DDC_COLLISION:-private}" = private ] || return 0
@@ -273,6 +274,8 @@ ddc_private_args() {
   [ -n "${MAPPORT_DDC_LOCAL:-}" ] && [ -d "$MAPPORT_DDC_LOCAL/Buckets" ] && roots+=("local|$MAPPORT_DDC_LOCAL|$MAPPORT_DDC_LOCAL")
   for x in ${MAPPORT_DDC_HIDE_EXTRA:-}; do roots+=("extra$((n+=1))|${x%%:*}|${x#*:}"); done
   [ ${#roots[@]} = 0 ] && return 0
+  # stores to hide but no bucket names or no guard text (a child shell without the exported variables): never go on without the private folders
+  [ -n "${MAPPORT_DDC_HIDE_BUCKETS:-}" ] && [ -n "${DDCP_GUARD:-}" ] || { echo "DDC-COLLISION no bucket list or guard in this shell" >&2; return 1; }
   ddc_private_begin "${MAPPORT_STEP:-job}" || return 1
   _DDCP_WHERE="$MAPPORT_DDC_PRIV_DIR"
   for r in "${roots[@]}"; do

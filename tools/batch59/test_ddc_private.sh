@@ -67,6 +67,13 @@ mkdir -p "$T/lg"; echo "LogDerivedDataCache: Error: Cache graph has no readable 
 o=$( . "$R/mapport_env.sh" 2>/dev/null; ddc_collision_check "$T/lg/b.log"; echo "rc=$?" ); ok "check: a clean log passes" 'echo "$o" | grep -q "rc=0"'
 o=$( . "$R/mapport_env.sh" 2>/dev/null; ddc_collision_check "$T/lg/a.log" "$T/lg/b.log"; echo "rc=$?" ); ok "check: 'no readable or writable nodes' = TROUBLE naming the log" 'echo "$o" | grep -q "DDC-COLLISION TROUBLE no store" && echo "$o" | grep -q "a.log" && echo "$o" | grep -q "rc=1"'
 o=$( . "$R/mapport_env.sh" 2>/dev/null; ddc_private_begin t6; echo "DDC-COLLISION shared $D" >> "$MAPPORT_DDC_PRIV_DIR/ddc-collision.log"; ddc_collision_check; echo "rc=$?" ); ok "check: a shared-way start in a private job = TROUBLE" 'echo "$o" | grep -q "ran the shared way" && echo "$o" | grep -q "rc=1"'
+# 6b. the ticking editor (run_editor_mainloop.sh) starts the container from a child shell: same mounts, same guard, the command really runs
+: > "$T/calls"; : > "$T/nr"; find "$D/Buckets" -name .ddc-private -delete
+o=$( export MAPPORT_UE="$T/ue" MAPPORT_WORK="$T"; . "$R/mapport_env.sh" 2>/dev/null; ddc_private_begin t7; echo x > "$T/s.py"; STUB_RUN=0 MAPPORT_MIN_AVAIL_MB=0 MAPPORT_MEM_WAIT_S=0 bash "$R/run_editor_mainloop.sh" "$T/s.py" "$T/ml.log" "$T/ml.txt" 2>&1; echo "DIR=$MAPPORT_DDC_PRIV_DIR"; echo "REC=$(cat "$MAPPORT_DDC_PRIV_DIR/ddc-collision.log")" ); J7=$(echo "$o" | sed -n 's/^DIR=//p')
+ok "mainloop: both buckets are mounted from the job folder" 'grep -q -- "-v $J7/[a-z]*/LegacyNavCollision:$D/Buckets/LegacyNavCollision" "$T/calls" && grep -q -- "/LegacyChaosGeometryData:$D/Buckets/LegacyChaosGeometryData" "$T/calls"'
+ok "mainloop: the guard text reaches the container and the editor command follows it" 'grep -q "DDCP_CHECK" "$T/calls" && grep -q "UnrealTournamentEditor-Cmd" "$T/calls" && grep -q "ddc-private" "$T/calls"'
+ok "mainloop: the job record says private, never shared" 'echo "$o" | grep -q "REC=DDC-COLLISION private" && ! echo "$o" | grep -q "DDC-COLLISION shared"'
+o=$( . "$R/mapport_env.sh" 2>/dev/null; ddc_private_begin t8; MAPPORT_DDC_HIDE_BUCKETS= mapport_docker ut4-t echo hi 2>&1; echo "rc=$?" ); ok "no bucket list in the shell = exit 98, not a start without the private folders" 'echo "$o" | grep -q "rc=98"'
 # 7. wiring
 for f in tools/batch59/reconvert_map.sh convert_map.sh build_from_mapsrc.sh tools/batch59/rootless/rootless_run_map.sh; do ok "$f begins the job folder" 'grep -q "ddc_private_begin" "$R/$f"'; done
 ok "reconvert_map.sh ends it and checks the logs" 'grep -q "trap ddc_private_end EXIT" "$R/tools/batch59/reconvert_map.sh" && grep -q "ddc_collision_check" "$R/tools/batch59/reconvert_map.sh"'
