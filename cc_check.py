@@ -11,7 +11,7 @@ Player collision verdict (1), per mesh:
   NOCOLL   empty body stub (67 bytes): the mesh has no collision in this pak (also in a cook with the bad cache records hidden: LavaGiant volcano_base, volcanoback); listed, not counted as missing
   notjudged  body, render count or package not readable: never counted as ok
 Nav verdict (2), per mesh: ok when nav triangles == body triangles; EMPTY when body > 0 and nav = 0; REDUCED when 0 < nav < body.
-Exit 0 = player collision complete and nothing not judged; 1 = MISSING or not judged; 2 = tool error."""
+Exit 0 = player collision complete and nothing not judged; 1 = MISSING or not judged; 2 = tool error.  With --guard: 0 pass, 1 FAIL (player collision missing, or nav EMPTY/REDUCED), 3 TROUBLE (not judged), 2 tool error."""
 import argparse, datetime, hashlib, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cooked_coll as cc, cc_compare as C
@@ -44,9 +44,17 @@ def judge(s, name=""):
     else: n = "notjudged"
     return p, n, body, ren, nav, s
 
+def guard_code(rows):
+    """build guard after the cook.  rows = [(name, player, nav, ...)].  0 = pass; 1 = FAIL (player collision less than written, or an empty / reduced nav part);
+    3 = TROUBLE (a mesh could not be judged: no verdict is never a pass).  FAIL wins over TROUBLE."""
+    if any(r[1] == "MISSING" or r[2] in ("EMPTY", "REDUCED") for r in rows): return 1
+    if any(r[1] == "notjudged" or r[2] == "notjudged" for r in rows): return 3
+    return 0
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--map", required=True); ap.add_argument("--pak", required=True)
     ap.add_argument("--sha12"); ap.add_argument("--append"); ap.add_argument("-v", action="store_true")
+    ap.add_argument("--guard", action="store_true", help="build guard: exit 0 pass, 1 FAIL (player collision less than written or empty/reduced nav), 3 TROUBLE (not judged), 2 tool error")
     o = ap.parse_args(); sha = ""
     if os.path.isfile(o.pak):
         h = hashlib.sha256()
@@ -87,6 +95,7 @@ def main():
         with open(o.append, "a") as f:
             if new: f.write("#map\tsha256\tplayer_collision\tmeshes_compared\tdate\tmissing_or_notjudged_meshes\tnav\n")
             f.write("\t".join((o.map, sha, "MISSING" if missing else ("NOT-JUDGED" if nj else "complete"), str(len(rows)), datetime.date.today().isoformat(), ",".join(short(r[0]) for r in (missing or nj)), "nav-ok" if not navbad else "nav-" + ",".join("%s:%s" % (short(r[0]), r[2]) for r in navbad))) + "\n")
+    if o.guard: return guard_code(rows)
     return 1 if missing or nj else 0
 
 if __name__ == "__main__": sys.exit(main())

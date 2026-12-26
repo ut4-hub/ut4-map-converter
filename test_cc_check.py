@@ -34,4 +34,13 @@ assert cc_check.judge(summ(499, 499, 200), "x")[:2] == ("ok", "REDUCED")
 assert cc_check.judge(summ(499, None, 499), "x")[0] == "notjudged"
 assert cc_check.judge(dict(status="empty", meshes=[], nav_len=124, nav_tris=0, render_tris=282), "x")[0] == "NOCOLL"
 assert cc_check.judge(dict(status="unreadable", meshes=[]), "x")[0] == "notjudged"
+# build guard: LavaGiant good cook passes, the shared-cache cook (nav empty in 4 BSP meshes) fails, a missing player triangle fails, no verdict is trouble
+good = [("a", "ok", "ok"), ("b", "ok", "ok")]
+assert cc_check.guard_code(good) == 0
+assert cc_check.guard_code(good + [("c", "ok", "EMPTY")]) == 1
+assert cc_check.guard_code(good + [("c", "ok", "REDUCED")]) == 1
+assert cc_check.guard_code(good + [("c", "MISSING", "ok")]) == 1
+assert cc_check.guard_code(good + [("c", "notjudged", "ok")]) == 3
+assert cc_check.guard_code(good + [("c", "notjudged", "ok"), ("d", "MISSING", "ok")]) == 1
+assert cc_check.guard_code(good + [("c", "NOCOLL", "ok")]) == 0
 print("ok")
