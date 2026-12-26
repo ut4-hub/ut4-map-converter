@@ -81,9 +81,9 @@ def pain_problems(label, cls, dmg, pain, author_type, author_dmg):
 
 
 def water_flag_problems(label, cls, water, author_type, author_water):
-    """VOLUME-SET-CHECK: a UTPainVolume / PainCausingVolume that stands for the author's pain volume has the author's bWaterVolume (the class default True where the dump
-    lacks it).  CastleTest03: the author's False, ours True = the pawn swims.  water None = not read = a finding."""
+    """VOLUME-SET-CHECK: a UTPainVolume / PainCausingVolume that stands for the author's pain volume has the author's bWaterVolume (where the dump lacks it: the class default, True for UTPainVolume, False for PainCausingVolume).  CastleTest03: the author's False, ours True = the pawn swims.  water None = not read = a finding."""
     if cls not in PAIN_AUTHOR or author_type not in PAIN_AUTHOR: return []
-    want = True if author_water is None else bool(author_water)
+    # the class default where the dump lacks the key: UTPainVolume's constructor sets bWaterVolume true (UTPainVolume.cpp), the engine's PainCausingVolume leaves it false (FR-Railroads)
+    want = (author_type == "UTPainVolume") if author_water is None else bool(author_water)
     if water is None: return ["%s: bWaterVolume not read" % label]
     return ["%s: bWaterVolume %s, the author's %s (the pawn %s)" % (label, water, want, "swims where it should not" if water else "does not swim")] if bool(water) != want else []
