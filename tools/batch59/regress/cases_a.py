@@ -3448,7 +3448,7 @@ def package_path_finds_the_folder_spelling_in_the_tree():
         assert os.path.exists(case_fold.asset_file(T, "/Game/RestrictedAssets/Maps/P4V/Projects2/Team4/SLC_M_Wall"))
         assert case_fold.asset_file(T, "/Game/Nothing/Here/X") == os.path.join(T, "Nothing/Here/X.uasset"), "a path with no existing folders stays as written"
     finally: shutil.rmtree(T)
-    for f, key in (("cook_material_check.py", "case_fold.asset_file"), ("mat_stale.py", "case_fold.asset_file"), ("import_recovered.py", "case_fold.asset_file"), ("ue_compat.py", "case_fold.asset_file")):
+    for f, key in (("cook_material_check.py", "case_fold.asset_file"), ("stock_matfix.py", "case_fold.asset_file"), ("mesh_normals_inplace.py", "case_fold.asset_file"), ("mat_stale.py", "case_fold.asset_file"), ("import_recovered.py", "case_fold.asset_file"), ("ue_compat.py", "case_fold.asset_file")):
         assert key in read(f), f + " looks files up with the folded folder spelling"
 
 
