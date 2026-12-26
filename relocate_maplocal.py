@@ -286,7 +286,9 @@ EAS = ue.actors()
 # idempotency: drop any proxy from a prior run before recomputing/ respawning
 for a in list(actors):
     try:
-        if a.get_actor_label().startswith("Recon_"):
+        # its own proxies are Recon_<mesh>; Recon_Vol_* are the reconstructed KillZ / pain / water volumes of reconstruct_volumes.py and stay (this line removed them
+        # in every map that went through this pass after its volume leg: FudgeFactory UTWaterVolume2, Foundry-WIP6 four pain volumes, ChocolateFactory, 2026-12-25)
+        if a.get_actor_label().startswith("Recon_") and not a.get_actor_label().startswith("Recon_Vol_"):
             EAS.destroy_actor(a)
     except Exception:
         pass

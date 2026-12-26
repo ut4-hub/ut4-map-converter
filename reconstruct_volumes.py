@@ -110,12 +110,14 @@ world = ue.load_map(PKG)
 eas = ue.actors()
 
 # idempotency
+_dropped = 0
 for a in list(eas.get_all_level_actors()):
     try:
         if a.get_actor_label().startswith("Recon_Vol_"):
-            eas.destroy_actor(a)
+            eas.destroy_actor(a); _dropped += 1
     except Exception:
         pass
+m("VOLREC-DROPPED %d earlier Recon_Vol_* actor(s) removed before the respawn" % _dropped)
 
 def load_dmgtype(ref):
     if not isinstance(ref, dict):

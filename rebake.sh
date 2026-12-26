@@ -614,6 +614,14 @@ if has closure; then
   say "  closure packages: $(wc -l < $W/${MAP}-closure.txt)"
 fi
 
+# VOLUME-SET-CHECK: the level's KillZ / pain / water volumes are exactly the author's, after the last step that saves, before the cook (read-only editor start).
+# FAIL holds the map.  MAPPORT_VOLSET_CHECK=0 turns it off.
+if has cook && [ "${MAPPORT_VOLSET_CHECK:-1}" = 1 ] && [ -f "$SC/volume_set_check.py" ] && [ -s "$MAPPORT_JSON" ]; then
+  rm -f "$W/${MAP}_volset.txt"
+  MAPPORT_VOLREC_STATUS=$W/${MAP}_volrec.txt MAPPORT_STATUS=$W/${MAP}_volset.txt ed "$SC/volume_set_check.py" "$W/${MAP}_volset.log"
+  VS="$(grep -a '^VOLUME-SET-CHECK' "$W/${MAP}_volset.txt" 2>/dev/null | tail -1 | cut -c1-500)"
+  say "  ${VS:-VOLUME-SET-CHECK FAIL the check wrote no verdict (see ${MAP}_volset.log)}"
+fi
 # CASE-FOLD-CHECK: two folders of the Content tree that differ only in case (Maps/P4V + Maps/p4v) hide each other from the cook: packages under the older one
 # "do not exist" (FR-Emberstorm, RiverCity, Garden, Hill 2026-12-26).  Refuse before the cook, naming both spellings.  MAPPORT_CASE_FOLD_CHECK=0 = off.
 if has cook && [ "${MAPPORT_CASE_FOLD_CHECK:-1}" = 1 ] && [ -f "$SC/case_fold.py" ]; then
