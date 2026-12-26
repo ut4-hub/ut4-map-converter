@@ -285,6 +285,43 @@ def cmd_ran(a):
     return 1
 
 
+def cmd_notrun(a):
+    """notrun PLAN: one line per member, "add STEP REASON" or "clear STEP" (STEP = the script's name, as run_editor.sh names it).  A member that never ran in the group, or ran
+    and left no done marker in THIS group start (status file missing, older than the plan, or without ^done / ^quitting), is a step that did not run.  A member skipped by its
+    run rule is no failure.  A member that never ran also runs on its own later (ml_ran false): its own run_editor.sh start clears the line again."""
+    plan = a[0]
+    res = {r.get("name"): r for r in results(plan)}
+    try:
+        t_plan = os.path.getmtime(plan)
+    except OSError:
+        t_plan = 0
+    for l in _read(plan).splitlines():
+        if not l.strip():
+            continue
+        leg = json.loads(l)
+        step = os.path.basename(leg["script"])
+        step = step[:-3] if step.endswith(".py") else step
+        r = res.get(leg["name"], {}).get("result", "")
+        if r == "skipped":
+            print("clear\t" + step); continue
+        if r == "" or r.startswith("not-run"):
+            print("add\t%s\tnot run in the group start (%s)" % (step, r or "no result")); continue
+        sf = leg.get("status") or leg.get("env", {}).get("MAPPORT_STATUS")
+        if r != "ok":
+            print("add\t%s\tthe group start ended it: %s" % (step, r)); continue
+        if sf:
+            try:
+                fresh = os.path.getmtime(sf) >= t_plan
+            except OSError:
+                fresh = False
+            if not fresh:
+                print("add\t%s\tno status file written in the group start" % step); continue
+            if not re.search(r"^(done|quitting)", _read(sf), re.M):
+                print("add\t%s\tended without its done marker in the group start" % step); continue
+        print("clear\t" + step)
+    return 0
+
+
 def cmd_report(a):
     rs = results(a[0])
     if not rs:
@@ -336,7 +373,7 @@ def main(argv):
     if not argv:
         print(__doc__)
         return 2
-    cmd = {"add": cmd_add, "split": cmd_split, "report": cmd_report, "ran": cmd_ran}.get(argv[0])
+    cmd = {"add": cmd_add, "split": cmd_split, "report": cmd_report, "ran": cmd_ran, "notrun": cmd_notrun}.get(argv[0])
     if not cmd:
         print("unknown command " + argv[0])
         return 2

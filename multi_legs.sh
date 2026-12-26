@@ -23,6 +23,14 @@ ml_run() {
   echo "  one editor start for group $g: $(python3 -c 'import json,sys; print(" ".join(json.loads(l)["name"] for l in open(sys.argv[1]) if l.strip()))' "$plan")"
   MAPPORT_DOCKER_NAME="${MAPPORT_DOCKER_NAME:-ut4-mapport}" bash "$SC/run_editor_multi.sh" "$plan" "$log" | sed 's/^/  /'
   local n left=""; for n in $(python3 -c 'import json,sys; print(" ".join(json.loads(l)["name"] for l in open(sys.argv[1]) if l.strip()))' "$plan"); do ml_ran "$g" "$n" || left="$left $n"; done
+  # a build step that did not run is never DONE (notrun.py): every member that never ran, or ran without a done marker, leaves a line (a member that never ran also runs on its own
+  # below, and its own start clears the line); the group start's own line (multi_legs) goes: its members are accounted for one by one
+  if type notrun_add >/dev/null 2>&1; then
+    local _a _s _r; while IFS=$'\t' read -r _a _s _r; do
+      case "$_a" in add) notrun_add "$_s" "$_r";; clear) notrun_clear "$_s";; esac
+    done < <(python3 "$SC/multi_legs.py" notrun "$plan")
+    notrun_clear multi_legs
+  fi
   [ -z "$left" ] || echo "  GROUP-FALLBACK $g: not finished in the shared editor start, each runs in its own now:$left"
   return 0
 }
