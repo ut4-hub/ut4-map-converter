@@ -39,7 +39,10 @@ for pkg, sm in bad:
     if own and FIX and ue.set_cas_readable(sm):
         ue.assets.save_asset(pkg); fixed += 1
     m("CAS-FLAGS %s %s" % (pkg, "owned" if own else "stock"))
-left = [1 for pkg, sm in bad if ue.mesh_cas_unreadable(sm)]
+left = [pkg for pkg, sm in bad if ue.mesh_cas_unreadable(sm)]
+# only meshes the converter owns can fail the map (it can repair those); stock meshes are a WARN line, NAV-CHECK judges what they mean for the paths
+left_owned = [pkg for pkg, sm in bad if ue.converter_built(pkg, sm) and ue.mesh_cas_unreadable(sm)]
+if len(left) > len(left_owned): m("CAS-FLAGS-WARN %d stock meshes stay without allow_cpu_access" % (len(left) - len(left_owned)))
 m("CAS-FLAGS-CHECK %s %d of %d complex-only meshes of the level lack allow_cpu_access (owned %d, stock %d)%s" % (
-    "FAIL" if left else "OK", len(left), len(seen), owned, len(bad) - owned, "; fixed %d" % fixed if FIX else ""))
+    "FAIL" if left_owned else "OK", len(left), len(seen), owned, len(bad) - owned, "; fixed %d" % fixed if FIX else ""))
 m("done")
