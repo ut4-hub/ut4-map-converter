@@ -12,6 +12,17 @@ ok "the job runs req_sums.py check on the laptop with the sums of bq req-sums" '
 ok "a different copy exits 254 (the row goes back without a try) after ONE event" 'grep -A4 "drift_verdict \"\$drc\"" "$f" | grep -q "event" && grep -A5 "drift_verdict \"\$drc\"" "$f" | grep -q "exit 254"'
 ok "the event is written once per message (message file)" 'grep -q "RMSG" "$f"'
 ok "the comparison stands before the laptop is touched (source transfer, cleanup)" 'a=$(grep -n "^\. .*fp_drift.sh" "$f" | head -1 | cut -d: -f1); b=$(grep -n "^# ---- leftovers of an earlier lost job" "$f" | head -1 | cut -d: -f1); [ -n "$a" ] && [ "$a" -lt "$b" ]'
+# a real run of req_sums.py check on a laptop-shaped folder (top-level files, gates/, only autolib.py in auto/, the five tools flat) with the options the push job passes
+R="$HERE/auto/req_sums.py"; W="$T/w"; mkdir -p "$W/gates" "$W/auto"; echo a > "$W/a.py"; echo g > "$W/gates/g.py"; echo ld > "$W/leg_drift.py"; echo al > "$W/auto/autolib.py"
+sh() { shasum -a 256 "$1" | cut -c1-64; }
+{ printf '#armed\n'; for x in "a.py a.py" "gates/g.py gates/g.py" "tools/batch59/leg_drift.py leg_drift.py" "tools/batch59/auto/autolib.py auto/autolib.py"; do set -- $x; printf 'c1\t%s\t%s\n' "$1" "$(sh "$W/$2")"; done
+  printf 'c1\ttools/batch59/auto/bq.py\t%064d\nc1\ttools/batch59/walk_judge.py\t%064d\n' 1 2; } > "$T/sums"
+chk() { python3 "$R" check --sums "$T/sums" --work "$W" --host hx --optional tools/batch59/ --required tools/batch59/leg_drift.py --required tools/batch59/reconvert_map.sh --required tools/batch59/resume_level.sh --required tools/batch59/mat_upgrade2.sh --required tools/batch59/killz_reach.py --required tools/batch59/auto/autolib.py 2>&1; }
+o=$(chk); rc=$?; ok "real check, laptop layout, the other tools/batch59 files missing: same (rc $rc)" '[ "$rc" = 0 ]'
+echo stale > "$W/leg_drift.py"; o=$(chk); rc=$?; ok "real check: a stale leg_drift.py is drift and named (rc $rc)" '[ "$rc" = 1 ] && echo "$o" | grep -q leg_drift.py'
+echo ld > "$W/leg_drift.py"; rm "$W/auto/autolib.py"; o=$(chk); rc=$?; ok "real check: a missing required tool counts (rc $rc)" '[ "$rc" = 1 ] && echo "$o" | grep -q autolib.py'
+echo al > "$W/auto/autolib.py"; echo x > "$W/a.py"; o=$(chk); rc=$?; ok "real check: a changed top-level file is drift (rc $rc)" '[ "$rc" = 1 ] && echo "$o" | grep -q "a.py"'
+: > "$T/sums"; o=$(chk); rc=$?; ok "real check: empty sums are not checkable (rc $rc)" '[ "$rc" = 2 ]'
 S="$HERE/auto/fp_sync.sh"
 ok "fp_sync installs the tools/batch59 scripts a lent job runs (leg_drift.py, reconvert_map.sh ...) and auto/autolib.py" 'grep -q "^LAPTOP_TOOLS=.*leg_drift.py" "$S" && grep -q "reconvert_map.sh" "$S" && grep -q "auto/autolib.py" "$S"'
 ok "the import check knows the auto/ folder of the set" 'grep -q "\"auto\"" "$HERE/auto/fp_import_check.py"'

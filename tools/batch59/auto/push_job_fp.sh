@@ -97,7 +97,8 @@ if [ $src -eq 0 ]; then
   printf '%s\n' "$sums" | fpin "cat > '$WB/state/req.sums.new' && mv '$WB/state/req.sums.new' '$WB/state/req.sums'" && fpin "cat > '$WB/state/req_sums.py'" < "$(dirname "$0")/req_sums.py" || src=3
 fi
 if [ $src -eq 0 ]; then
-  dout=$(fp "cd '$WB' && python3 state/req_sums.py check --sums state/req.sums --work '$WB/work-mapport' --clone-run '$WB/ut4-map-converter' --host '${FP_HOST_NAME:-laptop}'" 2>&1); drc=$?
+  dout=$(fp "cd '$WB' && python3 state/req_sums.py check --sums state/req.sums --work '$WB/work-mapport' --clone-run '$WB/ut4-map-converter' --host '${FP_HOST_NAME:-laptop}' \
+    --optional tools/batch59/ --required tools/batch59/leg_drift.py --required tools/batch59/reconvert_map.sh --required tools/batch59/resume_level.sh --required tools/batch59/mat_upgrade2.sh --required tools/batch59/killz_reach.py --required tools/batch59/auto/autolib.py" 2>&1); drc=$?
 else dout="SCRIPT-DRIFT ${FP_HOST_NAME:-laptop} NA required.sums unreadable (rc $src)"; drc=3; fi
 dline=$(printf '%s\n' "$dout" | tail -n 1 | cut -c1-400)
 if [ "$(drift_verdict "$drc" "$armed")" = back ]; then
