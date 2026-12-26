@@ -794,9 +794,16 @@ def decision_mismatch(target, json_file):
         j = json.load(open(json_file))
         if j.get("type") != "Material" or master_kind((j.get("properties") or {}).get("Properties")) != "pbr": return None
         d = color_decision(j)
-        if not d or d["action"] not in ("TWIN", "REBASE"): return None
+        plain = bool(d) and d["action"] == "TINT" and str(d.get("why") or "").startswith("plain constant colour")
+        if not d or (d["action"] not in ("TWIN", "REBASE") and not plain): return None
         a = unreal.load_asset(target)
         if not isinstance(a, unreal.MaterialInstanceConstant) or real_tag(a) or not is_standin_instance(a): return None
+        if plain:       # FR-Process WallSimpleGray: our 12-25 instance sits on the textured sandstone default; a flat-colour rebuild has the flat tag
+            try:
+                if EAL.get_metadata_tag(a, FLAT_TAG): return None
+            except Exception: pass
+            par = a.get_editor_property("parent"); pp = par.get_path_name().split(".")[0] if par else ""
+            return "rule TINT (%s), asset is an instance on %s" % (d["why"], pp.rsplit("/", 1)[-1]) if pp == DEFAULT_MESH_MAT else None
         if d["action"] == "TWIN": return "rule TWIN %s, asset is a stand-in instance" % d["twin"]
         base = d.get("base")
         for tv in a.get_editor_property("texture_parameter_values") or []:

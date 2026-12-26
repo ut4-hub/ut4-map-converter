@@ -2173,6 +2173,38 @@ def material_standin_check():
         assert not fail and any(l.startswith("MATERIAL-STANDIN-WARN M:") for l in lines) and "warn=1" in lines[-1] and "bad=0" in lines[-1], lines
     finally:
         shutil.rmtree(T, ignore_errors=True)
+    # FR-Process: the author's WallSimpleGray is a plain Material (Constant3Vector 808080, roughness 0.5, no texture); ours was an instance on the textured sandstone
+    # (brown rock).  red: that instance (FAIL); green: the flat rebuild (tag), a textured Material, an emissive one (stay as they are)
+    def plain(extra=None, refs=None):
+        P = {"BaseColor": {"ExpressionName": "MaterialExpressionConstant3Vector_0", "UseConstant": False, "Constant": {"R": 128, "G": 128, "B": 128, "A": 255, "Hex": "808080"}},
+             "Metallic": {"ExpressionName": "MaterialExpressionConstant_3", "Constant": 0.0}, "Roughness": {"ExpressionName": "MaterialExpressionConstant_2", "Constant": 0.5},
+             "Normal": {"ExpressionName": "None"}}
+        P.update(extra or {})
+        return {"type": "Material", "name": "WallSimpleGray", "target": "/Game/x/WallSimpleGray", "textureRefs": refs or [], "properties": {"Properties": P}}
+    brown = b"/Game/x/WallSimpleGray\x00/Game/StarterContent/Materials/M_Rock_Sandstone\x00Tint"
+    flat = b"/Game/x/WallSimpleGray\x00/Game/RecoveredMaps/M_RecoveredPBR\x00MapportFlatColor\x00Tint"
+    assert MS.flat_verdict(plain(), brown)[0] == "standin", "plain Material on the sandstone instance must FAIL"
+    assert MS.flat_verdict(plain(), flat) is None and MS.flat_verdict(plain(), None) is None
+    assert MS.flat_verdict(plain(refs=["/Game/x/T_Wall"]), brown) is None, "a textured Material is not this case"
+    assert MS.flat_verdict(plain({"EmissiveColor": {"ExpressionName": "MaterialExpressionConstant3Vector_1"}}), brown) is None, "an emissive Material stays as it is"
+    assert MS.flat_verdict(plain({"Metallic": {"ExpressionName": "MaterialExpressionConstant_3", "Constant": 1.0}}), brown) is None, "metallic: not converted"
+    T = tempfile.mkdtemp()
+    try:
+        os.makedirs(T + "/ms/materials"); os.makedirs(T + "/c/x")
+        for n in ("WallSimpleGray", "FloorSimpleGray", "SimpleGray"):
+            json.dump(dict(plain(), name=n, target="/Game/x/" + n), open(T + "/ms/materials/%s.json" % n, "w"))
+            open(T + "/c/x/%s.uasset" % n, "wb").write(brown)
+        json.dump(dict(plain(refs=["/Game/x/T_Wall"]), name="Tex", target="/Game/x/Tex"), open(T + "/ms/materials/Tex.json", "w")); open(T + "/c/x/Tex.uasset", "wb").write(brown)
+        lines, fail = MS.check_lines(T + "/ms", T + "/c")
+        assert fail and "bad=3" in lines[-1] and lines[-1].startswith("MATERIAL-STANDIN-CHECK FAIL"), lines
+        for n in ("WallSimpleGray", "FloorSimpleGray", "SimpleGray"): open(T + "/c/x/%s.uasset" % n, "wb").write(flat)
+        lines, fail = MS.check_lines(T + "/ms", T + "/c")
+        assert not fail and "bad=0" in lines[-1], lines
+        import matcolor
+        d = matcolor.decide(plain(), {})
+        assert d["action"] == "TINT" and abs(d["tint"][0] - 0.2195) < 1e-3 and d["rough"] == 0.5 and d["why"].startswith("plain constant colour"), d
+    finally:
+        shutil.rmtree(T, ignore_errors=True)
 
 
 def g7_zero_damage_pain_volume_is_harmless():

@@ -9,6 +9,9 @@ matstandin.py decides (name table of the saved asset against <mapsrc>/materials/
      static-switch parameter of the JSON that the parent exposes; a texture that is not in the tree is reported and the parent's default stays,
   3. the asset is saved, the link count is read back (must be 1).
 A material the JSON does not know, one that is ok, or one that is not a MaterialInstanceConstant is left alone.  Nothing is saved when nothing changed.
+A plain-colour author Material (FR-Process WallSimpleGray: Constant3Vector colour, no texture) that we hold as an instance on the textured sandstone default is set to
+our flat parent (M_RecoveredPBR) with the author's colour (Tint, as import_recovered make_flat) and roughness, and gets the MapportFlatColor tag.
+Before a file is changed, its bytes go to MAPPORT_MATFIX_BACKUP/<path under Content> (default <MAPPORT_WORK>/matfix-backup), never to the shared tree.
 env: MAPPORT_MAPSRC (the map's mapsrc dir), MAPPORT_CONTENT (content root), MAPPORT_STATUS.  MAPPORT_MATFIX_DRY=1: report only.
 Status: MATSTANDIN-FIX <name>: ... | MATSTANDIN-FIX-CHECK OK|FAIL n of m, done."""
 import os, sys, json, shutil
@@ -28,16 +31,56 @@ def m(s):
 
 EAL = unreal.EditorAssetLibrary
 MEL = unreal.MaterialEditingLibrary
+BACKUP = os.environ.get("MAPPORT_MATFIX_BACKUP") or os.path.join(os.environ.get("MAPPORT_WORK") or "/tmp", "matfix-backup")
+PBR_PARENT = "/Game/RecoveredMaps/M_RecoveredPBR"
+FLAT_TAG = "MapportFlatColor"
 J = {}                                   # target -> json
 for f in sorted(os.listdir(os.path.join(SRC, "materials"))) if os.path.isdir(os.path.join(SRC, "materials")) else []:
     try:
         j = json.load(open(os.path.join(SRC, "materials", f)))
     except Exception:
         continue
-    if j.get("type") == "MaterialInstanceConstant" and (j.get("target") or "").startswith("/Game/"):
+    if j.get("type") in ("MaterialInstanceConstant", "Material") and (j.get("target") or "").startswith("/Game/"):
         J[j["target"]] = j
 bad = {t: (v, why) for (n, t, v, why, fp) in ms.scan(SRC, CONTENT) if v in ("standin", "incomplete", "missing")}
 m("materials=%d bad=%d" % (len(J), len(bad)))
+
+def backup(fp):
+    """the old bytes of a file that is about to change, once, outside the content tree"""
+    for ext in (".uasset", ".uexp", ".ubulk"):
+        p = os.path.splitext(fp)[0] + ext
+        if os.path.exists(p):
+            rel = os.path.relpath(p, CONTENT); dst = os.path.join(BACKUP, rel)
+            if not os.path.exists(dst):
+                os.makedirs(os.path.dirname(dst), exist_ok=True); shutil.copy2(p, dst)
+
+def fix_flat(target, j):
+    """plain-colour author Material held as a sandstone instance -> flat instance with the author's colour and roughness"""
+    import matcolor
+    fl = matcolor.plain_constant(j, (j.get("properties") or {}).get("Properties") or {}, j.get("textureRefs") or [])
+    fp = ms.asset_file(CONTENT, target)
+    if fl is None or not EAL.does_asset_exist(PBR_PARENT):
+        m("MATSTANDIN-FIX %s: no flat parent / not a plain colour, left as it is" % target); failed.append(target); return False
+    if DRY:
+        m("MATSTANDIN-FIX %s: would become flat %s roughness %.2f" % (target, fl["hex"], fl["rough"])); return True
+    mic = unreal.load_asset(target)
+    if mic is None or not isinstance(mic, unreal.MaterialInstanceConstant):
+        m("MATSTANDIN-FIX %s: not a material instance in the tree, left as it is" % target); failed.append(target); return False
+    backup(fp); unlink_others(fp)
+    MEL.set_material_instance_parent(mic, unreal.load_asset(PBR_PARENT))
+    t = fl["tint"]
+    MEL.set_material_instance_vector_parameter_value(mic, "Tint", unreal.LinearColor(t[0], t[1], t[2], 1.0))
+    MEL.set_material_instance_scalar_parameter_value(mic, "Roughness", float(fl["rough"]))
+    try: EAL.set_metadata_tag(mic, FLAT_TAG, ("author plain colour %s" % fl["hex"])[:120])
+    except Exception as ex: m("  tag: %s" % str(ex)[:60])
+    try: MEL.update_material_instance(mic)
+    except Exception: pass
+    EAL.save_loaded_asset(mic)
+    nl = os.stat(fp).st_nlink if os.path.exists(fp) else -1
+    v, why = (ms.flat_verdict(j, open(fp, "rb").read()) or ("ok", []))
+    m("MATSTANDIN-FIX %s: flat tint=(%.3f, %.3f, %.3f) roughness=%.2f links=%d content %s" % (target.rsplit("/", 1)[-1], t[0], t[1], t[2], fl["rough"], nl, v))
+    if nl != 1 or v != "ok": failed.append(target)
+    return True
 
 def unlink_others(fp):
     """the file gets its own inode: the hard-linked twins in other trees stay as they are"""
@@ -58,6 +101,8 @@ def fix(target):
     if target in done: return True
     done.add(target)
     j = J[target]; P = (j.get("properties") or {}).get("Properties") or {}
+    if j.get("type") == "Material":
+        return fix_flat(target, j)
     par = ms.norm(((P.get("Parent") or {}).get("ObjectPath")) or "")
     if par in bad and par != target:
         fix(par)                                                   # a map-local parent that is a stand-in itself is rebuilt first
@@ -67,7 +112,7 @@ def fix(target):
     fp = ms.asset_file(CONTENT, target)
     if DRY:
         m("MATSTANDIN-FIX %s: would be rebuilt on %s" % (target, par)); return True
-    unlink_others(fp)
+    backup(fp); unlink_others(fp)
     mic = unreal.load_asset(target)
     if mic is None or not isinstance(mic, unreal.MaterialInstanceConstant):
         m("MATSTANDIN-FIX %s: not a material instance in the tree, left as it is" % target); failed.append(target); return False
