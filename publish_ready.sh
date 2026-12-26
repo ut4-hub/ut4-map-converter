@@ -145,7 +145,7 @@ done
 # Windows paks are cooked elsewhere from the hand-off folders: state = published (asset on the release) / cooked (win64/DONE on the share)
 : "${HANDOFF:=$HOME/mnt/ut4-ddc/handoff}"
 gh release view "${WIN_MAPS_REL:-maps-win-v2}" -R "${CLIENT_REPO:-ut4-hub/ut4-install}" --json assets -q '.assets[].name' > "$STAGE/win-assets.txt" 2>/dev/null || : > "$STAGE/win-assets.txt"
-python3 - "$STAGE/records" "$STATE" "${MAPSRC_REPO}/docs/data/status-59.json" "$DRY" "$HANDOFF" "$STAGE/win-assets.txt" "$_HD" <<'PY'
+python3 - "$STAGE/records" "$STATE" "${MAPSRC_REPO}/docs/data/status-59.json" "$DRY" "$HANDOFF" "$STAGE/win-assets.txt" "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" <<'PY'
 import json, sys, glob, os, time
 sys.path.insert(0, sys.argv[7]); import status_public    # the public file never carries host names, users, addresses or absolute paths (real names: hosts.local.env)
 recs, state, out, dry = sys.argv[1], json.load(open(sys.argv[2])), sys.argv[3], sys.argv[4] == "1"
