@@ -1,4 +1,9 @@
-"""mesh_records.py - what the AUTHOR-ERA copies of a stock mesh say about its collision (pure Python, no Unreal).
+"""RESULT (2026-12-26, do not try again without a second proof): counted over 64 maps, the records say NONE for 213 meshes with 2958
+placements, and those include walls, pillars, towers, houses, temples, rails and panels (SM_Castle_Pillar01, SM_Temple1, House_02,
+SM_Chill_Castle_Tower_03, SM_LI_TechWallA); so "no shape in the community record" does not prove "no collision in the original". The rule
+stays unmerged and OFF; it needs a second proof (e.g. the same mesh has shapes in a stock original).
+
+mesh_records.py - what the AUTHOR-ERA copies of a stock mesh say about its collision (pure Python, no Unreal).
 
 The community packs carry their own copy of some base-game meshes (bundle/meshes/<Mesh>.json, key "collision": the BodySetup).  A copy
 with no simple shape (AggGeom) and no trace flag gave pawns nothing to hit in the original game.  collision_localize.py uses that:
