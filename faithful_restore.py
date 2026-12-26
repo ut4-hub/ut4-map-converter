@@ -546,6 +546,16 @@ def main():
         m("FATAL: cannot load " + PKG); return
     eas = ue.actors()
     eal = ue.assets
+    # a volume that reconstruct_volumes.py already rebuilt as Recon_Vol_<name> (the volume leg ran before this import: FR-Megapheus-v01, FR-Cheops) is not imported a second time:
+    # the import would make 22 doubled PhysicsVolume / UTCustomPhysicsVolume of equal priority, and the imported brush of a ROTATED volume sits away from the author's place
+    RECON_DONE = set()
+    for _a in eas.get_all_level_actors():
+        try:
+            _l = _a.get_actor_label()
+            if _l.startswith("Recon_Vol_"): RECON_DONE.add(_l[len("Recon_Vol_"):])
+        except Exception:
+            pass
+    if RECON_DONE: m("volumes already rebuilt by the volume leg, not imported again: %d" % len(RECON_DONE))
 
     _exists = {}
     def asset_ok(p):
@@ -660,7 +670,7 @@ def main():
     for ai in ck.actors:
         cn = ck.cls_name(ai)
         base = cn[:-2] if cn.endswith("_C") else cn
-        if cn in NEVER or base in NEVER:
+        if cn in NEVER or base in NEVER or str(ck.ex[ai].get("Name")) in RECON_DONE:
             skipped_cls[cn] = skipped_cls.get(cn, 0) + 1
             continue
         if (ck.ex[ai].get("ClassPath") or "").startswith("/UnrealTournament/Content/") or \
@@ -1247,7 +1257,7 @@ def main():
                 else: n_stand += 1
                 continue
             base = cn[:-2] if cn.endswith("_C") else cn
-            if cn in NEVER or base in NEVER or ck.ex[ai].get("Type") == "LevelScriptActor" or \
+            if cn in NEVER or base in NEVER or str(ck.ex[ai].get("Name")) in RECON_DONE or ck.ex[ai].get("Type") == "LevelScriptActor" or \
                (ck.ex[ai].get("ClassPath") or "").startswith("/UnrealTournament/Content/"):
                 n_rule += 1
                 continue
