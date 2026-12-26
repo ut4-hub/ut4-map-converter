@@ -193,6 +193,15 @@ echo "=== [3/16] import actors + collision"
 ml_ran G1 import || MAPPORT_STATUS=$W/${MAP}_import.txt bash $SC/run_editor.sh $SC/import_map2.py $W/${MAP}_import.log
 grep -q "done" $W/${MAP}_import.txt || { echo "FATAL: import leg failed"; exit 3; }
 
+# a host whose content tree is read-only (a lent machine, MAPPORT_CONTENT_RO=1) cannot replace a shared mesh that has no normals: the build would end with exit 29
+# WRONG-HOST at the rebake, an hour from here.  zn_precheck.py makes the same test now (about a minute); the queue gives the map to another host, not counting a try.
+if [ "${MAPPORT_CONTENT_RO:-0}" = 1 ] && [ -f "$SC/zn_precheck.py" ]; then
+  echo "=== [3.01] read-only content: meshes without normals that cannot be replaced here (early WRONG-HOST check)"
+  MAPPORT_STATUS=$W/${MAP}_znpre.txt bash $SC/run_editor.sh $SC/zn_precheck.py $W/${MAP}_znpre.log
+  grep -q "^done" $W/${MAP}_znpre.txt || step_dead "zn_precheck leg produced no done marker"
+  grep -q '^ZN-PRECHECK WRONG-HOST' $W/${MAP}_znpre.txt && { grep '^ZN-PRE ' $W/${MAP}_znpre.txt | head -5; echo "FATAL: WRONG-HOST read-only content here: meshes without normals cannot be replaced"; exit 29; }
+fi
+
 echo "=== [3.4] relocate map-local /Game/Maps/<Map> assets -> shippable MatFix + repoint"
 # The cooker refuses /Game/Maps/** packages, so any material/mesh the map keeps
 # referencing at its original /Game/Maps/<Map>/ path never ships -> white/missing
