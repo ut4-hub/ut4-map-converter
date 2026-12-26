@@ -36,3 +36,4 @@ try:
     m("VOLUME-RECORD OK volumes=%d" % len(out))
 except Exception as ex:
     m("VOLUME-RECORD FAIL %r" % (ex,))
+m("done")
