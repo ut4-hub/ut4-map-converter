@@ -99,7 +99,7 @@ repair() {          # RECONVERT_MODE=repair, see the head
   # the last run on this host was a repair that FAILED half way (FR-LostMemories 2026-12-26: the cook died, the next repair was refused): the level then is that
   # run's leftover, not somebody's work.  The handed-off level comes back first; the leftover is in this run's backup ($BK).
   if [ "${REPAIR_ANY_LEVEL:-0}" != 1 ] && [ -s "$ho/$M.umap" ] && [ -s "$ho/${M}_BuiltData.uasset" ] && ! cmp -s "$ho/$M.umap" "$u" && last_repair_failed; then
-    cp -p "$ho/$M.umap" "$u.tmp" && mv -f "$u.tmp" "$u" && cp -p "$ho/${M}_BuiltData.uasset" "$bd.tmp" && mv -f "$bd.tmp" "$bd" && echo "level put back from the hand-off: the last repair here failed half way (its leftover: $BK)"
+    cp "$ho/$M.umap" "$u.tmp" && { touch -r "$ho/$M.umap" "$u.tmp" 2>/dev/null || :; } && mv -f "$u.tmp" "$u" && cp "$ho/${M}_BuiltData.uasset" "$bd.tmp" && { touch -r "$ho/${M}_BuiltData.uasset" "$bd.tmp" 2>/dev/null || :; } && mv -f "$bd.tmp" "$bd" && echo "level put back from the hand-off: the last repair here failed half way (its leftover: $BK)"
   fi
   if [ "${REPAIR_ANY_LEVEL:-0}" != 1 ]; then for f in $M.umap ${M}_BuiltData.uasset; do
     cmp -s "$ho/$f" "$(dirname "$u")/$f" || { echo "REPAIR FAILED: $f on this host is not the handed-off one ($ho): nothing changed"; return 25; }
@@ -219,7 +219,7 @@ restore_after_failed_repair() {   # $1 = rc of the repair
   local f d=$MAPPORT_CONTENT/RecoveredMaps back=""
   for f in $M.umap ${M}_BuiltData.uasset; do
     [ -s "$BK/$f" ] || continue; cmp -s "$BK/$f" "$d/$f" && continue
-    cp -p "$BK/$f" "$d/$f.tmp" && mv -f "$d/$f.tmp" "$d/$f" && back="$back $f"
+    cp "$BK/$f" "$d/$f.tmp" && { touch -r "$BK/$f" "$d/$f.tmp" 2>/dev/null || :; } && mv -f "$d/$f.tmp" "$d/$f" && back="$back $f"
   done
   [ -z "$back" ] || echo "REPAIR FAILED (rc=$1): level files put back from this run's backup ($BK):$back" | tee -a $B/logs/$M.log
 }

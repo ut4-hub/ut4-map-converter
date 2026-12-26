@@ -495,6 +495,8 @@ def failed_repair_puts_the_level_back():
     for rc in (0, 21, 25):
         got, out = run(rc); assert got == ["saved by the sky step"] * 2 and out == "", (rc, got)   # worked / refused before touching anything
     os.system("rm -rf " + d)
+    t = read("tools/batch59/reconvert_map.sh"); i = t.index("restore_after_failed_repair() {"); j = t.index("if [ \"${RECONVERT_MODE:-full}\" = repair ]; then repair")
+    assert "cp -p" not in t[i:j] and "cp -p" not in t[t.index("level put back from the hand-off") - 700:t.index("level put back from the hand-off")], "cp -p fails with 'Operation not supported' when the source dir has ACLs (the hand-off dir; 8-Ball 2026-12-26)"
 def _fake_unreal(disk):
     """ue_compat with a tiny in-memory asset store: {package: [class, tag]}"""
     import types
