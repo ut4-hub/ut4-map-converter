@@ -61,3 +61,19 @@ def set_problems(expected, skipped, actual, expected_other=()):
     out += ["missing %s" % n for n in sorted(wo) if n not in other]
     out += ["extra %s (%s)" % (l, "twice" if other[l] > 1 and l in wo else "not in the author's data") for l in sorted(other) if l not in wo or other[l] > 1]
     return out
+
+
+WATER_AUTHOR = ("UTWaterVolume", "UTBoxWaterVolume", "PhysicsVolume", "UTCustomPhysicsVolume")
+PAIN_AUTHOR = ("UTPainVolume", "PainCausingVolume")
+
+def pain_problems(label, cls, dmg, pain, author_type, author_dmg):
+    """VOLUME-SET-CHECK, pain side: a UTPainVolume / PainCausingVolume that stands for the author's water (no pain) has bPainCausing False and damage 0
+    (else it sends a dropped flag home: AlphainSpain / DormantCoast crash); one that stands for the author's pain volume has the author's damage,
+    the class default 1.0 where the dump lacks it.  Returns a list of text."""
+    if cls not in PAIN_AUTHOR: return []
+    if author_type in WATER_AUTHOR:
+        return ["%s: stands for the author's %s but hurts (bPainCausing %s, damage %g)" % (label, author_type, pain, dmg)] if (pain or abs(dmg) > 0.01) else []
+    if author_type in PAIN_AUTHOR:
+        want = 1.0 if author_dmg is None else float(author_dmg)
+        return ["%s: damage %g, the author's %g" % (label, dmg, want)] if abs(dmg - want) > 0.01 else []
+    return []
