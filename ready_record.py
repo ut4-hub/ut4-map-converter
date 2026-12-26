@@ -214,8 +214,37 @@ def killz_gate():
             if len(g) >= 3 and g[0] == M and lin and g[1] == lin.get("sha256"): return None
     except OSError: pass
     return "KILLZ: %s" % why
+# KILLZ-PAK GATE (2026-12-26): FR-CWLv9d (-552 for -8050), FR-Megapheus-v01 (2230 for 0) and FR-Emberstorm (-711 for -1000) were published with a kill height of
+# their own: the leg that sets the author's value (auto_killz.py, rule=source) had not run on that level (converted by an older rule; a rebuild re-cooks the level and
+# never re-ran it).  The log of the leg proves nothing about the pak.  What the SERVER read from the WorldSettings of exactly this pak (batch59/headless.tsv,
+# column killz, row of this pak's sha256) must equal the author's KillZ when the source has one (killz_rule.pak_gate).  Not measured = no verdict here;
+# a reviewed acceptance is a line in batch59/killz_ok.tsv: <map> TAB <sha256 of the linux pak> TAB <reason>.
+def killz_pak_gate():
+    lin = (rec["paks"].get("linux") or {})
+    if not lin.get("sha256"): return None
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import killz_rule
+        ex = json.load(open(os.path.join(W, "%s-actors.json" % M), encoding="utf-8")); akz, authored = killz_rule.source_killz(ex); del ex
+    except Exception: return None
+    meas = None
+    try:
+        rows = [l.rstrip("\n").split("\t") for l in open(os.path.join(W, "batch59", "headless.tsv"), encoding="utf-8", errors="replace")]
+        h = rows[0]; im, isha, ik = h.index("map"), h.index("sha256"), h.index("killz")
+        for g in rows[1:]:
+            if len(g) > ik and g[im] == M and g[isha] == lin["sha256"]:
+                try: meas = float(g[ik])
+                except ValueError: pass
+    except (OSError, ValueError, IndexError): return None
+    why = killz_rule.pak_gate(authored, akz, meas)
+    if not why: return None
+    try:
+        for l in open(os.path.join(W, "batch59", "killz_ok.tsv"), encoding="utf-8"):
+            g = l.rstrip("\n").split("\t")
+            if len(g) >= 3 and g[0] == M and g[1] == lin["sha256"]: return None
+    except OSError: pass
+    return "KILLZ-PAK: %s" % why
 if rec["status"] == "ready" and rec["paks"] and rec.get("origin") == "mapsrc":
-    _kt = killz_gate()
+    _kt = killz_gate() or killz_pak_gate()
     if _kt: rec["status"] = "pending"; rec["reason"] = _kt
 if rec["status"] == "ready" and rec["paks"] and rec.get("origin") == "mapsrc":
     _vt = volume_gate()
