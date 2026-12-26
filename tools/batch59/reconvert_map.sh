@@ -63,6 +63,8 @@ fi
 # MAPPORT_MULTI_LEGS=1 or "RP1": in repair mode the kill height leg and the hole patch removal are ONE editor start (multi_legs.py)
 if [ -f "$SC/multi_legs.sh" ] && [ -f "$SC/multi_legs.py" ] && [ -f "$SC/run_editor_multi.sh" ]; then . "$SC/multi_legs.sh"
 else ml_on() { return 1; }; ml_ran() { return 1; }; fi
+_RLD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; if [ -f "$_RLD/resume_level.sh" ]; then . "$_RLD/resume_level.sh"; elif [ -f "$SC/resume_level.sh" ]; then . "$SC/resume_level.sh"; fi   # RESUME=cook helpers
+[ "${RESUME:-}" = cook ] && export RECONVERT_MODE=resume
 M=${1:?map}; . "$CL/map_name_ok.sh"; map_name_ok "$M" || exit 2      # the one name rule, before anything is touched
 ROOT=${FINISH_ROOT:-$PWD/mapsrc-out}; B=$MAPPORT_WORK/batch59; L=$B/logs/$M.reconvert.log
 DEFID=4; [ $REMOTE = 1 ] && DEFID=25
@@ -259,8 +261,8 @@ repair() {          # RECONVERT_MODE=repair, see the head
 }
 # a repair that ended in error after a step had saved the level (8-Ball 2026-12-26: the cube check failed after the sky step saved it): the level and its BuiltData
 # go back from this run's own backup, else the next try stops with "is not the handed-off one".  rc 21 and 25 touched nothing; a repair that worked and a full build stay as they are.
-restore_after_failed_repair() {   # $1 = rc of the repair
-  [ "$1" = 0 ] || [ "$1" = 21 ] || [ "$1" = 25 ] && return 0
+restore_after_failed_repair() {   # $1 = rc of the repair (or of a resume: 26 = refused before touching anything)
+  [ "$1" = 0 ] || [ "$1" = 21 ] || [ "$1" = 25 ] || [ "$1" = 26 ] && return 0
   local f d=$MAPPORT_CONTENT/RecoveredMaps back=""
   for f in $M.umap ${M}_BuiltData.uasset; do
     [ -s "$BK/$f" ] || continue; cmp -s "$BK/$f" "$d/$f" && continue
@@ -268,7 +270,16 @@ restore_after_failed_repair() {   # $1 = rc of the repair
   done
   [ -z "$back" ] || echo "REPAIR FAILED (rc=$1): level files put back from this run's backup ($BK):$back" | tee -a $B/logs/$M.log
 }
+# RECONVERT_MODE=resume (RESUME=cook): the finished level a failed full build saved (resume_level.sh) is put back and ONLY closure, cook and pak are built.  Refused (rc 26, nothing
+# touched) when the converter's level-changing scripts or the source are not the ones that built it.  A failure puts this run's own backup of the level back.
+resume_cook() {
+  local r; r=$(resume_find "${FINISH_BACKUP:-$MAPPORT_WORK/reconvert-backup}" "$M" "$SC" "$ROOT/$M/mapsrc") || { echo "$r"; return 26; }
+  echo "RESUME: building closure, cook and pak from the level saved in $r"
+  resume_apply "$r" "$MAPPORT_CONTENT/RecoveredMaps" "$M" "$ST" || { echo "RESUME failed: cannot put the saved level back"; return 26; }
+  MAPPORT_ALLOW_NOBAKE=1 MAPPORT_REBAKE_STEPS=closure,cook,pak bash "$SC/rebake.sh" "$M" Linux || return 23
+}
 if [ "${RECONVERT_MODE:-full}" = repair ]; then repair > $B/logs/$M.log 2>&1; rc=$?; restore_after_failed_repair $rc
+elif [ "${RECONVERT_MODE:-full}" = resume ]; then resume_cook > $B/logs/$M.log 2>&1; rc=$?; restore_after_failed_repair $rc
 elif [ "${RECONVERT_MODE:-full}" = finish ]; then    # only the steps after a repair that built its pak (record, hand-off, check queue)
   rc=1; grep -aq "LIGHTING KEPT OK" $ST && grep -aq "^REBAKE OK" $ST && [ $P -nt $MAPPORT_CONTENT/RecoveredMaps/$M.umap ] && rc=0
 elif [ $REMOTE = 1 ]; then nice -n 10 bash "$CL/build_from_mapsrc.sh" "$ROOT/$M" --engine "$MAPPORT_UE" --platform Linux > $B/logs/$M.log 2>&1; rc=$?
@@ -277,7 +288,8 @@ g() { grep -aoE "$1" "$ST" 2>/dev/null | tail -1 | awk '{print $NF}'; }
 lit=$(g 'LIGHTING (KEPT )?(OK|FAILED)'); cook=$(g 'COOK Linux (OK|FAILED)'); pak=$(g 'PAK Linux (OK|FAILED)')
 mb=""; [ -s $P ] && mb=$(( $(stat -c %s $P) / 1048576 ))
 line=$(printf '%s\tr%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s' "$M" "$MAPPORT_WORKER_ID" "$rc" "${lit:--}" "${cook:--}" "${pak:--}" "$mb" "$(( $(date +%s)-t0 ))" "$(date -u +%FT%TZ)")
-ok=0; case "${RECONVERT_MODE:-full}" in repair|finish) [ $rc = 0 ] || lit=FAILED;; esac
+if [ "${RECONVERT_MODE:-full}" = full ] && [ $rc != 0 ] && command -v resume_save >/dev/null 2>&1; then resume_save "$BK" "$MAPPORT_CONTENT/RecoveredMaps" "$M" "$ST" "$SC" "$ROOT/$M/mapsrc" 2>&1 | tee -a $B/logs/$M.log | sed 's/^/ /' >> $L; fi
+ok=0; case "${RECONVERT_MODE:-full}" in repair|finish|resume) [ $rc = 0 ] || lit=FAILED;; esac
 [ "$lit" = OK ] && [ "$cook" = OK ] && [ "$pak" = OK ] && [ -s $P ] && [ -s $VP ] && ok=1
 [ $REMOTE = 1 ] || printf '%s\n' "$line" >> $B/results.tsv
 if [ $ok = 1 ] && [ "${FINISH_KEEP_VIEWPOINTS:-1}" = 1 ] && [ -s $VPB ] && ! cmp -s $VP $VPB; then
