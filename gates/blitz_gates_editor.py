@@ -345,6 +345,30 @@ def walkable_coverage(world, cx, cy, cz_top, hx, hy):
     return off, max(1, total), samples
 
 
+_OBJ_Q = None
+def author_match(a, label, dps, entry_pain):
+    """volume_parts.hazard_as_original for one of our volumes against the dump's volume of the same name (the Recon_Vol_ / RESTORED_ prefix is ours)"""
+    global _OBJ_Q
+    try:
+        import volume_parts as VP
+        if _OBJ_Q is None:
+            _OBJ_Q = [v for v in (getattr(unreal.ObjectTypeQuery, "OBJECT_TYPE_QUERY%d" % i, None) for i in range(1, 33)) if isinstance(v, unreal.ObjectTypeQuery)]
+        nm = label
+        for pre in ("Recon_Vol_", "RESTORED_"):
+            if nm.startswith(pre): nm = nm[len(pre):]
+        au = VP.author_volume(_dump(), nm)
+        tw = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+        path = a.get_path_name()
+        def inside(p):
+            got = unreal.SystemLibrary.sphere_overlap_actors(tw, unreal.Vector(*p), 2.0, _OBJ_Q, unreal.Volume, [])
+            if isinstance(got, tuple): got = got[-1]
+            return any(g.get_path_name() == path for g in (got or []))
+        o, e = a.get_actor_bounds(False)
+        return VP.hazard_as_original(au, ((o.x, o.y, o.z), (e.x, e.y, e.z)), inside, dps if isinstance(dps, float) else None, entry_pain)
+    except Exception as ex:
+        return False, "author check failed: %r" % (ex,)
+
+
 def run_g7(world, actors, pain_vols, prop, cls, lbl):
     if not pain_vols:
         gate("G7", "N/A", "no pain/kill/water volumes in this map (no hazard to "
@@ -402,7 +426,14 @@ def run_g7(world, actors, pain_vols, prop, cls, lbl):
         m("  vol %-22s kind=%-5s pain_on=%s walkable=%.0f%% (%d/%d)"
           % (lb, kind, pain_on, 100 * frac, off, total))
         if pain_on and frac > WALK_FRAC:
-            offenders.append(rec)
+            # as in the original: the author's volume of the same name lies on that floor too and ours is inside it, with the author's damage and state
+            ok_, why_ = author_match(a, lb, dps, prop(a, "entry_pain"))
+            rec["author_match"] = why_
+            if ok_:
+                rec["as_in_the_original"] = True
+                m("  vol %s: walkable %.0f%% but as in the original (%s)" % (lb, 100 * frac, why_))
+            else:
+                offenders.append(rec)
     if not sane:
         gate("G7", "COULD-NOT-VERIFY",
              "trace sanity FAILED (no blocking hits -- live physics scene not up)",

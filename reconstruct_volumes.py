@@ -457,6 +457,7 @@ for (e, center, size, rot) in extra_vols:
     if t == "PainCausingVolume":
         try: vol.set_editor_property("pain_causing", True)
         except Exception: pass
+    set_author_water_flag(vol, e)       # Canyon_MMT PainCausingVolume_3: the author's bWaterVolume True, the engine class default False
     made["other"] += 1
     m("built missing %s '%s' center=(%.0f,%.0f,%.0f) box %.0f x %.0f x %.0f yaw %.1f dmg=%s (oriented box of the author's hull; properties from the dump by the volume-body leg)" % (
         t, e.get("Name"), center.x, center.y, center.z, size[0], size[1], size[2], (rot or (0, 0, 0))[1], P_.get("DamagePerSec")))
