@@ -9,7 +9,8 @@ Mode (env MAPPORT_CASFLAGS):  check (default: counts, writes nothing)  |  fix (s
 built - ue_compat.converter_built - and saves it; a stock mesh of the shared tree is never written and is reported).
 Prints  CAS-FLAGS-CHECK OK|FAIL n of m complex-only meshes of the level lack the flags (owned a, stock b)  and one
 CAS-FLAGS <mesh> <owned|stock> line per mesh.   env: MAPPORT_OUTPKG  MAPPORT_STATUS  MAPPORT_CASFLAGS"""
-import os, sys, unreal
+import os, sys
+import unreal
 _f = globals().get("__file__") or ""
 for _p in (os.environ.get("MAPPORT_SCRIPTS") or os.environ.get("MAPPORT_WORK", ""), os.path.dirname(os.path.abspath(_f)) if _f else ""):
     if _p and _p not in sys.path: sys.path.insert(0, _p)
