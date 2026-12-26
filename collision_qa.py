@@ -43,6 +43,7 @@ WALK_CRITICAL = ("stair", "ramp", "step", "floor", "walk", "platform", "bridge")
 GRID = float(os.environ.get("MAPPORT_QA_GRID", "150"))
 DUMP_JSON = os.environ.get("MAPPORT_JSON", "")
 MAXFAIL = int(os.environ.get("MAPPORT_QA_MAXFAIL", "0"))
+LISTMAX = int(os.environ.get("MAPPORT_QA_LISTMAX", "40"))      # how many NODE-FAIL / NODE-HAZARD / NODE-NOSOURCE lines are printed (the counts are always complete)
 open(SF, "w").close()
 def m(s):
     open(SF, "a").write(str(s) + "\n"); unreal.log("CQA: " + str(s))
@@ -495,11 +496,11 @@ def run_probes():
         except Exception as _e:
             m("NODE-CLASS skipped: %s" % _e)
         m("ORIGINAL-WALKABLE oracle: nodes=%d no-floor=%d in-author-hazard=%d no-floor-in-source=%d" % (nodes, len(node_fail), len(node_hazard), len(node_nosrc)))
-        for nm, x, y, z in node_hazard[:40]:
+        for nm, x, y, z in node_hazard[:LISTMAX]:
             m("NODE-HAZARD %s (%.0f,%.0f,%.0f) - in an author hazard volume (death fan / kill / pain): no floor expected" % (nm, x, y, z))
-        for nm, x, y, z in node_nosrc[:40]:
+        for nm, x, y, z in node_nosrc[:LISTMAX]:
             m("NODE-NOSOURCE %s (%.0f,%.0f,%.0f) - the SOURCE has no floor here either (no BSP polygon within reach, no author mesh)" % (nm, x, y, z))
-        for nm, x, y, z in node_fail[:40]:
+        for nm, x, y, z in node_fail[:LISTMAX]:
             m("NODE-FAIL %s (%.0f,%.0f,%.0f) - original walkable spot has NO pawn floor" % (nm, x, y, z))
 
         # ------------- B4. REACHABILITY: original walk edges must traverse -----
