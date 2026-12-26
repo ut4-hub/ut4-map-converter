@@ -40,6 +40,7 @@ def vp(name, loc, rot, kind):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("mapdir"); ap.add_argument("out")
     ap.add_argument("--dump", default=os.environ.get("MAPPORT_JSON", ""), help="the author's actors dump (BSP tree): an objective camera inside solid is moved")
+    ap.add_argument("--floor", default=os.environ.get("MAPPORT_FLOORCHECK", ""), help="the floor check tsv (x, y, z_pawn_centre, verdict): the objective cameras stand where a pawn does")
     ap.add_argument("--pak"); ap.add_argument("--engine", default=""); ap.add_argument("--platform", default="Linux")
     a = ap.parse_args()
     S = os.path.join(a.mapdir, "mapsrc") if os.path.isdir(os.path.join(a.mapdir, "mapsrc")) else a.mapdir
@@ -114,13 +115,26 @@ def main():
                 region = lambda x, y, z: bsp_region.region(_dump, x, y, z, source_floor._pt_in_poly)
         except Exception as ex:
             print("warning: no solid test for the objective cameras (%r)" % (ex,), file=sys.stderr)
+    points = []
+    if a.floor and os.path.exists(a.floor):
+        import csv
+        for r in csv.DictReader(open(a.floor, encoding="utf-8"), delimiter="\t"):
+            try:
+                if r.get("verdict") == "OK": points.append((float(r["x"]), float(r["y"]), float(r["z_pawn_centre"])))
+            except (KeyError, ValueError): pass
     for c, loc, rot, nm in objectives[:3]:
         f = fwd((0.0, rot[1], 0.0))
         cam = (loc[0] + f[0] * 450.0, loc[1] + f[1] * 450.0, loc[2] + 260.0)
-        if region is not None:
-            cam, note = viewpoint_camera.choose(loc, rot[1], region)
-            if note: print("VIEWPOINT-CHECK %s: %s" % (nm, note))
-        out.append(vp(re.sub(r"_C$", "", c), cam, look(cam, (loc[0], loc[1], loc[2] + 60.0)), "objective"))
+        cams_ = [(cam, "")]
+        try:
+            import viewpoint_camera
+            cams_ = viewpoint_camera.cameras(loc, rot[1], points, region)
+            for cm, note in cams_: print("VIEWPOINT-CHECK%s %s: %s" % (" WARN" if note.startswith("WARN") else "", nm, note.replace("WARN ", "", 1)))
+        except ImportError:
+            pass
+        for k, (cam, note) in enumerate(cams_[:2 if "DeliveryPoint" in c else 1]):
+            nm2 = re.sub(r"_C$", "", c) + ("" if k == 0 else "_opposite")
+            out.append(vp(nm2, cam, look(cam, (loc[0], loc[1], loc[2] + 60.0)), "objective"))
     for o, loc, rot in lineups[:2]:
         ct = (o.get("props") or {}).get("CameraLocation")
         if isinstance(ct, dict) and isinstance(ct.get("Translation"), dict):

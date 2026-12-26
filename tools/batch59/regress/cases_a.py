@@ -1311,7 +1311,7 @@ def exposure_pin_cleared_values_neutral():
 def objective_camera_not_in_solid():
     """FR-Schwanstein 2026-12-26: the delivery point's sheet camera (450 uu in front, 260 up) lay in the author's rock, every picture was one black face at any exposure,
     players at the point saw a lit scene.  viewpoint_camera.choose keeps an open camera and moves a solid one."""
-    import viewpoint_camera as VC, bsp_region as br, source_floor as sf
+    import math, viewpoint_camera as VC, bsp_region as br, source_floor as sf
     model = {"Type": "Model", "Name": "Model_0", "Outer": "PersistentLevel", "VertexBuffer": {"Vertices": []},
              "Nodes": [{"NumVertices": 0, "Plane": {"X": 1.0, "Y": 0.0, "Z": 0.0, "W": 0.0}, "iFront": -1, "iBack": -1}]}      # solid where x < 0
     region = lambda x, y, z: br.region([model], x, y, z, sf._pt_in_poly)
@@ -1324,7 +1324,23 @@ def objective_camera_not_in_solid():
              "Nodes": [{"NumVertices": 0, "Plane": {"X": 0.0, "Y": 0.0, "Z": 1.0, "W": 1e9}, "iFront": -1, "iBack": -1}]}  # everything solid
     cam, note = VC.choose((0.0, 0.0, 0.0), 0.0, lambda x, y, z: br.region([whole], x, y, z, sf._pt_in_poly))
     assert "no open place" in note and abs(cam[0] - 450.0) < 1e-6, (cam, note)
-    assert "viewpoint_camera.choose(" in read("viewpoints.py") and "VIEWPOINT-CHECK" in read("viewpoints.py")
+    # reachable-point cameras (FR-Schwanstein: the player stands on the ledge and sees a lit scene, the 450/260 camera did not)
+    loc = (1000.0, 0.0, 100.0)
+    pts = [(1450.0, 0.0, 127.0), (550.0, 0.0, 127.0), (1000.0, 450.0, 127.0), (1000.0, 100.0, 127.0), (1000.0, 900.0, 127.0), (-5000.0, 0.0, 127.0)]
+    cs = VC.cameras(loc, 0.0, pts, None)
+    assert len(cs) == 2 and cs[0][1] == "reachable point" and cs[1][1] == "reachable point, opposite side", cs
+    d0 = math.degrees(math.atan2(cs[0][0][1] - loc[1], cs[0][0][0] - loc[0])); d1 = math.degrees(math.atan2(cs[1][0][1] - loc[1], cs[1][0][0] - loc[0]))
+    assert abs((d0 - d1 + 180.0) % 360.0 - 180.0) >= 100.0, (d0, d1)
+    assert all(abs(c[0][2] - 157.0) < 1e-6 for c in cs), "pawn centre + eye"
+    cs = VC.cameras(loc, 0.0, [(1100.0, 0.0, 127.0), (9000.0, 0.0, 127.0)], region)      # nothing 300-600 uu away: the old camera (open) as the fallback
+    assert len(cs) == 1 and cs[0][1].startswith("fallback"), cs
+    cs = VC.cameras((300.0, 0.0, 100.0), 180.0, [], lambda x, y, z: ("solid", "all"))
+    assert cs[0][1].startswith("WARN"), cs
+    cs = VC.cameras(loc, 0.0, [], None)
+    assert cs[0][1].startswith("WARN"), "no points and no tree: a warning, never silence"
+    solid_mid = lambda x, y, z: ("solid", "wall") if 700.0 < x < 800.0 else ("open", "")
+    assert VC.reachable((1000.0, 0.0, 100.0), [(600.0, 0.0, 127.0)], solid_mid) is None, "a wall in the line of sight rejects the point"
+    assert "viewpoint_camera.cameras(" in read("viewpoints.py") and "VIEWPOINT-CHECK" in read("viewpoints.py")
 
 
 def light_sum_bake_start():
