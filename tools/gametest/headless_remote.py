@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 def daemon_of(home, image=None):
     sys.path.insert(0, HERE)
     import headless_daemon as D, headless as H
-    ns = argparse.Namespace(home=home, image=image or H.IMAGE, jobs=1, secs=600, cpus=1, mem="3g", fps=30, wall=900, min_mem_gb=6,
+    ns = argparse.Namespace(home=home, image=image or H.IMAGE, jobs=1, secs=600, cpus=1, mem="3g", fps=30, screen_fps=20, spot_pct=5, wall=900, min_mem_gb=6,
                             floor_gb=20, keep_margin_gb=8, poll=10, once=True)
     return D.Daemon(ns), D, H
 
@@ -60,7 +60,7 @@ class Driver:
         self.a = a; self.stop = False; self.active = {}; self.lock = threading.Lock()
         self.n1 = ["ssh", "-o", "ConnectTimeout=15", a.queue_host]
         self.hh = ["ssh", "-o", "ConnectTimeout=15", a.host]
-        self.base = a.base; self.n1home = a.queue_home; self.can_start = False; self.temp_avg = 0; self.cap = min(3, a.jobs); self.cap_t = time.time()
+        self.base = a.base; self.n1home = a.queue_home; self.can_start = False; self.temp_avg = 0; self.cap = min(3, a.jobs); self.cool_since = None; self.cap_t = time.time()
 
     def log(self, *x):
         print(time.strftime("%H:%M:%S"), *x, flush=True)
@@ -101,7 +101,10 @@ class Driver:
             hold = (pf.lstrip("-").isdigit() and int(pf) < a.pause_age) or sh(self.hh + ["test -e %s/GUARD_TRIPPED" % self.base]).returncode == 0 \
                 or sh(self.hh + ["f=%s/bake.lock; [ -e $f ] && ! flock -n $f true" % self.base]).returncode == 0            # the builders' guard wrote the pause file: start nothing
             now = time.time()
-            if avg < a.start_c - 3 and self.cap < a.jobs and now - self.cap_t > 120: self.cap += 1; self.cap_t = now      # start with 3, +1 per 2 min while cool
+            if avg >= a.start_c - 2: self.cool_since = None
+            elif self.cool_since is None: self.cool_since = now
+            slow = self.cap >= 6 and not (self.cool_since and now - self.cool_since >= 600)      # beyond 6 only after 10 min below start-2
+            if avg < a.start_c - 3 and self.cap < a.jobs and now - self.cap_t > 120 and not slow: self.cap += 1; self.cap_t = now      # start with 3, +1 per 2 min while cool
             if avg >= a.pause_c and self.cap > 3: self.cap -= 1; self.cap_t = now
             self.can_start = not hold and avg < a.start_c and not paused and len(running) < self.cap     # containers of an older driver count too
             self.temp_avg = avg; time.sleep(5)
