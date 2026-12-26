@@ -4,22 +4,24 @@
 # Repeatable per-map Mac recook for the UT4 UE5.8 map-reconstruction pipeline.
 # Replaces the old hand-listed pak: this syncs the reconstructed umap AND the
 # recovered source-pak assets (the custom meshes/materials that fill the black
-# holes) from nixtop into the Mac content tree, iteratively cooks, builds the pak
+# holes) from host-d into the Mac content tree, iteratively cooks, builds the pak
 # from the FULL recursive dependency closure (every closure package not already
 # in the shipped base pak), swaps it into the staged client, and re-signs
 # unsandboxed.  Idempotent; safe to re-run.
 #
-# Prereqs (produced by nixtop `convert_map.sh <Map>`):
-#   nixtop:/mnt/vms/recovered/<Map>/            umap + SM_<Map>_* meshes
-#   nixtop:/mnt/vms/work-mapport/<Map>-closure.txt          recursive closure
-#   nixtop:/mnt/vms/work-mapport/<Map>-recovered-created.txt recovered pkg list
+# Prereqs (produced by host-d `convert_map.sh <Map>`):
+#   host-d:/path/to/data/recovered/<Map>/            umap + SM_<Map>_* meshes
+#   host-d:/path/to/data/work-mapport/<Map>-closure.txt          recursive closure
+#   host-d:/path/to/data/work-mapport/<Map>-recovered-created.txt recovered pkg list
 set -euo pipefail
 MAP="${1:?usage: recook_mac.sh <MapName>}"
 
-NIX=nixtop
-NIX_W=/mnt/vms/work-mapport
-NIX_CONTENT=/home/lucaspick/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content
-NIX_RECOVERED=/mnt/vms/recovered/$MAP
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
+hostenv_need SSH_ROOTLESS DATA_ROOT_DEFAULT NIX_CONTENT_DEFAULT
+NIX=$SSH_ROOTLESS
+NIX_W=$DATA_ROOT_DEFAULT/work-mapport
+NIX_CONTENT=$NIX_CONTENT_DEFAULT
+NIX_RECOVERED=$DATA_ROOT_DEFAULT/recovered/$MAP
 
 MAC_ROOT=/Volumes/UE58/UnrealEngine
 MAC_CONTENT=$MAC_ROOT/UnrealTournament/Content
@@ -38,14 +40,14 @@ WORK=$HERE/work-$MAP; mkdir -p "$WORK"
 echo "### recook_mac $MAP"
 [ -d /Volumes/UE58Mac ] || { echo "FATAL: /Volumes/UE58Mac not mounted (cook silent-purge risk)"; exit 2; }
 
-echo "### [1/6] sync reconstructed map (umap + SM_${MAP//-/_}_*) nixtop -> Mac"
+echo "### [1/6] sync reconstructed map (umap + SM_${MAP//-/_}_*) host-d -> Mac"
 mkdir -p "$MAC_CONTENT/RecoveredMaps"
 rsync -a "$NIX:$NIX_RECOVERED/$MAP.umap" "$MAC_CONTENT/RecoveredMaps/"
 rsync -a "$NIX:$NIX_RECOVERED/SM_${MAP//-/_}_"'*'".uasset" "$MAC_CONTENT/RecoveredMaps/"
 
 echo "### [2/6] sync every closure /Game package missing from the Mac tree -> Mac"
 # Generic + robust: the recovered custom meshes/materials AND any editor-tree /
-# base-pak skew live only in the nixtop content tree.  Any closure package absent
+# base-pak skew live only in the host-d content tree.  Any closure package absent
 # from the Mac content tree would fail to cook, so sync exactly those.  (Almost
 # all closure packages are stock and already present; only the recovered ~dozen
 # custom packages copy.)
@@ -66,7 +68,7 @@ echo "  synced $SYNC_N packages absent from the Mac tree"
 
 # force-sync packages the reconstruction MODIFIED in place (collision flags,
 # recovered geometry, material edits) — these already exist on the Mac tree so
-# the missing-only pass above skips them, but their content changed on nixtop.
+# the missing-only pass above skips them, but their content changed on host-d.
 FORCE_N=0
 for manifest in "$MAP-collision-modified.txt" "$MAP-recovered-created.txt" "$MAP-material-modified.txt" "$MAP-collfix-created.txt"; do
   scp -q "$NIX:$NIX_W/$manifest" "$WORK/force.txt" 2>/dev/null || continue
@@ -86,8 +88,8 @@ echo "### [2b] visible-mesh audit gate (invisible/grey-mesh guard)"
 # tree: proves no StaticMeshComponent in the map would ship invisible
 # (unshippable /Game/Maps/** refs -> never cooked -> "not available"; NaN mesh
 # bounds -> renderer zeroes them -> every instance culled; None/unresolvable
-# materials).  The nixtop pipeline leg [11.9] auto-FIXES; this gate only
-# VERIFIES the synced result (a FIX here would fork the canonical nixtop tree).
+# materials).  The host-d pipeline leg [11.9] auto-FIXES; this gate only
+# VERIFIES the synced result (a FIX here would fork the canonical host-d tree).
 # Skip with RECOOK_VERIFY=0.
 if [ "${RECOOK_VERIFY:-1}" = 1 ]; then
   MAPPORT_OUTPKG=/Game/RecoveredMaps/$MAP MAPPORT_FIX=0 \

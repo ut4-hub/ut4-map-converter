@@ -38,9 +38,10 @@ MAPPORT_FLOOR_NAVMAX (default 4000 swept nav points), MAPPORT_FLOOR_PICKUP_FAIL=
 import unreal, os, time
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+import floor_sweep
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "")
 SF = os.environ.get("MAPPORT_STATUS", "/tmp/floor_check_status.txt")
@@ -55,7 +56,7 @@ NAVMAX = int(os.environ.get("MAPPORT_FLOOR_NAVMAX", "4000"))
 DO_NAV = os.environ.get("MAPPORT_FLOOR_NAV", "1") != "0"
 # pickups over nothing are REPORTED (pickup_over_nothing=n), not failing, by default ("0").  "1" = every one fails;
 # "restored" = a pickup base the faithful restore placed (label RESTORED_*) with nothing under it above KillZ fails.
-# Why not failing: client drops 2026-12-25 (node3 verify59-n3/floor2).  True: FR-D-Day-v3 ArmorBase3 (pawn dies), FR-City
+# Why not failing: client drops 2026-12-25 (host-a verify59-n3/floor2).  True: FR-D-Day-v3 ArmorBase3 (pawn dies), FR-City
 # ShockAmmoPickup5 (landscape was missing), FR-citadel PowerupBase_9 / WeaponBase_29 and FR-Coastal's two cable rally
 # points (pawn dies).  False: FR-Crescendo (pawn STANDS at 3 of 4 flagged pickups: a floor this commandlet does not
 # see), jump pads (the pawn is launched: FR-citadel, FR-Grim, FR-Fortress-V5); real-source maps hang powerups in the
@@ -263,15 +264,7 @@ for kind, lab, x, y, zc, actor in pts:
     if zc <= killz:
         verdict, drop, fz = "FALL", "", ""; note = "point below KillZ %.0f" % killz
     else:
-        for lift in (0.0, 60.0, 150.0):
-            z0 = zc + lift; t = sweep(x, y, z0, killz, ign)
-            if not (t and t[1]): break     # t[1] = initial overlap (the capsule starts inside something)
-        inside_of = []
-        while t and t[1] and len(inside_of) < 4:
-            # still inside something 150 uu up (FR-City point i: a 3970 uu tall BlockingVolume; the client pawn fell and
-            # died there): that body cannot be the floor.  Sweep again from the point without it.
-            if t[9] is None: break
-            inside_of.append(t[9].get_actor_label()); ign = ign + [t[9]]; z0 = zc; t = sweep(x, y, z0, killz, ign)
+        t, z0, inside_of, ign = floor_sweep.sweep_down(sweep, x, y, zc, killz, ign, lambda a: a.get_actor_label())
         if inside_of: note = "starts inside %s (ignored)" % ",".join(inside_of)
         if inside_of and not t and kind == "NAV":
             # A nav sample closer than the capsule radius to a wall of the very body it stands on: the pawn-sized

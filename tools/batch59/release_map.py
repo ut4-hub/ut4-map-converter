@@ -11,7 +11,7 @@ A stair_ok.tsv line bound to an older pak is renewed when the level kept its geo
 Without --do it only prints the verdict.  ready_record.py's own gates still apply afterwards.
 """
 import sys, os, re, json, glob, hashlib, subprocess, time, argparse
-ap = argparse.ArgumentParser(); ap.add_argument("map"); ap.add_argument("--do", action="store_true"); ap.add_argument("--rows", action="store_true", help="stdin has the check rows of the other loop"); ap.add_argument("--bots", help="why a bot match that is not OK is no map fault (never accepted for no-route)"); ap.add_argument("--looked"); ap.add_argument("--drop-ok", dest="drop_ok"); ap.add_argument("--walk-ok", dest="walk_ok"); ap.add_argument("--met")
+ap = argparse.ArgumentParser(); ap.add_argument("map"); ap.add_argument("--do", action="store_true"); ap.add_argument("--nav-ok", help="why an unfinished path graph is fine (e.g. the original has none either)"); ap.add_argument("--rows", action="store_true", help="stdin has the check rows of the other loop"); ap.add_argument("--bots", help="why a bot match that is not OK is no map fault (never accepted for no-route)"); ap.add_argument("--looked"); ap.add_argument("--drop-ok", dest="drop_ok"); ap.add_argument("--walk-ok", dest="walk_ok"); ap.add_argument("--met")
 a = ap.parse_args(); M = a.map; D = os.environ.get("MAPPORT_DATA", "/mnt/nvme/ut4/mapport"); W = D + "/work-mapport"; B = W + "/batch59"
 P = "%s/recovered/%s/paks/%s-Recovered-LinuxNoEditor.pak" % (D, M, M); raw = open(P, "rb").read(); sha = hashlib.sha256(raw).hexdigest(); md5 = hashlib.md5(raw).hexdigest(); del raw
 rec = json.load(open("%s/ready/%s.json" % (W, M))); bad = []; note = []
@@ -55,6 +55,15 @@ elif not any(x == "PASS" for x, y in bm) and not a.bots: bad.append("bot match %
 else: note.append("bots %s%s" % ("PASS" if any(x == "PASS" for x, y in bm) else bm[-1][0], " (%s)" % a.bots if a.bots else ""))
 # an open condition written down for this map (claims/<Map>/require): --met says how it was met
 req = rd("%s/claims/%s/require" % (B, M)).strip()
+# the path graph of the level this pak was cooked from: the record's "nav_complete" only says that a graph was built and saved, not that it was finished
+# (FR-Crescendo ac00b057: 39 % of the jump pass, no link for any door, pad or lift, "nav_complete", bots PASS)
+nl = (subprocess.run([sys.executable, W + "/nav_links_check.py", "%s/recovered/%s/%s.umap" % (D, M, M)], capture_output=True, text=True).stdout.strip().splitlines() or ["no answer"])[-1]
+# and of what the game loads: the cooked level in the kept closure (the saved level only says "present", not how many)
+cu = glob.glob("%s/recovered/%s/cooked/Linux*/UnrealTournament/Content/RecoveredMaps/%s.umap" % (D, glob.escape(M), glob.escape(M)))
+if cu:
+    ncl = (subprocess.run([sys.executable, W + "/nav_links_check.py", cu[0], "--cooked"], capture_output=True, text=True).stdout.strip().splitlines() or ["no answer"])[-1]
+    if not re.match(r"NAV-LINKS-CHECK (OK|INFO)", ncl) and not a.nav_ok: bad.append("path graph in the cooked level: " + ncl[:200])
+if not re.match(r"NAV-LINKS-CHECK (OK|INFO)", nl) and not a.nav_ok: bad.append("path graph: " + nl[:200])
 if req and not a.met: bad.append("condition: " + req)
 print("%s pak=%s check=%s %s" % (M, sha[:12], r[1] if r else "-", "; ".join(note)))
 for x in bad: print("  NOT READY: " + x)

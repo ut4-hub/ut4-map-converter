@@ -2,10 +2,44 @@
 State dir S (default /mnt/nvme/ut4/mapport/work-mapport/batch59/auto, or $AUTO_STATE).  Every write of a table is a temp file + rename in
 the same dir (a reader never sees half a file); every append is ONE os.write with O_APPEND; every reader ignores a last line that has no newline
 or too few columns (a half-written line), and says so on stderr instead of failing."""
-import contextlib, fcntl, os, re, sys, time
+import contextlib, fcntl, os, re, shlex, sys, time
 
 DEFAULT_S = "/mnt/nvme/ut4/mapport/work-mapport/batch59/auto"
 MAP_RX = re.compile(r"^[A-Za-z0-9_+][A-Za-z0-9_.+-]*$")      # map_name_ok.sh: A-Za-z0-9_.+- , not starting with '-' or '.'
+
+
+def local_dir():
+    """directory of the LOCAL host file (hosts.local.env, not in git): $MAPPORT_LOCAL, ../local (repo: tools/batch59/local; host: <work dir>/local), ./local,
+    ~/.config/ut4-map-converter/local.  None when there is none."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for d in (os.environ.get("MAPPORT_LOCAL"), os.path.join(here, "..", "local"), os.path.join(here, "local"),
+              os.path.expanduser("~/.config/ut4-map-converter/local")):
+        if d and os.path.isfile(os.path.join(d, "hosts.local.env")):
+            return os.path.normpath(d)
+    return None
+
+
+def local_env(need=()):
+    """the KEY=VALUE pairs of hosts.local.env (real host ids, ssh targets, users); the process environment wins.  Stops with a clear message when the
+    file is missing, or a key of `need` is empty (the logical host ids come from there, never from code)."""
+    d = local_dir()
+    env = {}
+    if d:
+        for line in open(os.path.join(d, "hosts.local.env"), errors="replace"):
+            for tok in shlex.split(line, comments=True, posix=True):
+                if "=" in tok:
+                    k, v = tok.split("=", 1)
+                    env[k] = v
+    for k in list(env):
+        if os.environ.get(k):
+            env[k] = os.environ[k]
+    if need and not d:
+        raise SystemExit("%s: the local host file hosts.local.env is missing (copy tools/batch59/local/hosts.local.env.example to tools/batch59/local/hosts.local.env "
+                         "and fill it in; or set MAPPORT_LOCAL=<dir>).  It is not in git." % os.path.basename(sys.argv[0]))
+    for k in need:
+        if not env.get(k):
+            raise SystemExit("%s: %s is not set in %s/hosts.local.env" % (os.path.basename(sys.argv[0]), k, d))
+    return env
 
 
 def state_dir(arg=None):

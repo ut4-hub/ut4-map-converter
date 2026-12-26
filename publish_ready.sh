@@ -14,11 +14,13 @@
 # Env: UT4_INSTALL (clone with scripts/publish-map-pak.sh), MAPSRC_REPO (ut4-map-sources clone),
 #      GH_TOKEN for oras (defaults to `gh auth token`, never written to disk).
 set -uo pipefail
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
+hostenv_need SSH_BATCH
 DRY=0; ONLY=""; SRCS=()
 while [ $# -gt 0 ]; do case "$1" in --dry-run) DRY=1; shift;; --only) ONLY=",$2,"; shift 2;; *) SRCS+=("$1"); shift;; esac; done
 [ ${#SRCS[@]} -gt 0 ] || { sed -n '2,14p' "$0"; exit 2; }
 : "${UT4_INSTALL:=$HOME/workspace/ut4-install}" "${MAPSRC_REPO:=$HOME/workspace/ut4-map-sources-publish}" "${STATE:=$HOME/.ut4-publish-59.json}"
-: "${STAGE:=${TMPDIR:-/tmp}/ut4-publish-stage}" "${ARCHIVE_HOST:=pick@192.168.69.3}" "${ARCHIVE_DIR:=/mnt/nvme/ut4/maps59}"
+: "${STAGE:=${TMPDIR:-/tmp}/ut4-publish-stage}" "${ARCHIVE_HOST:=$SSH_BATCH}" "${ARCHIVE_DIR:=/mnt/nvme/ut4/maps59}"
 HELPER="$UT4_INSTALL/scripts/publish-map-pak.sh"
 mkdir -p "$STAGE/records"; [ -f "$STATE" ] || echo '{}' > "$STATE"
 say() { echo "$(date +%T) $*"; }
@@ -143,8 +145,9 @@ done
 # Windows paks are cooked elsewhere from the hand-off folders: state = published (asset on the release) / cooked (win64/DONE on the share)
 : "${HANDOFF:=$HOME/mnt/ut4-ddc/handoff}"
 gh release view "${WIN_MAPS_REL:-maps-win-v2}" -R "${CLIENT_REPO:-ut4-hub/ut4-install}" --json assets -q '.assets[].name' > "$STAGE/win-assets.txt" 2>/dev/null || : > "$STAGE/win-assets.txt"
-python3 - "$STAGE/records" "$STATE" "${MAPSRC_REPO}/docs/data/status-59.json" "$DRY" "$HANDOFF" "$STAGE/win-assets.txt" <<'PY'
+python3 - "$STAGE/records" "$STATE" "${MAPSRC_REPO}/docs/data/status-59.json" "$DRY" "$HANDOFF" "$STAGE/win-assets.txt" "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" <<'PY'
 import json, sys, glob, os, time
+sys.path.insert(0, sys.argv[7]); import status_public    # the public file never carries host names, users, addresses or absolute paths (real names: hosts.local.env)
 recs, state, out, dry = sys.argv[1], json.load(open(sys.argv[2])), sys.argv[3], sys.argv[4] == "1"
 maps = {}
 for f in sorted(glob.glob(os.path.join(recs, "*", "*.json"))):
@@ -180,6 +183,10 @@ for m, e in maps.items():
     if any(n in win_assets for n in names): e["platforms"]["win"] = "published (not client-tested)"
     elif os.path.exists(os.path.join(handoff, m, "win64", "DONE")): e["platforms"]["win"] = "cooked"
     elif e["platforms"] and os.path.exists(os.path.join(handoff, m, "STAGED")): e["platforms"]["win"] = "staged"
+maps = status_public.sanitize(maps)
+_left = status_public.leaks(maps)
+if _left:
+    print("status-59: REFUSED, private details left after cleaning (%s); file not written" % "; ".join(_left[:5])); sys.exit(0)
 doc = {"generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "engine": "5.9",
        "counts": {s: sum(1 for v in maps.values() if v["status"] == s) for s in ("converted", "cooked", "pending", "failed")}, "maps": maps}
 print("status-59: %s" % doc["counts"])

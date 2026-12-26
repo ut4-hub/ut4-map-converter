@@ -3,7 +3,7 @@
 
   import_queues.py [--state S] [--batch DIR] [--recovered DIR] [--dry] [--first-list FILE]... [--lines HOST FILE]...
 
-  --lines HOST FILE   a rerun queue (one shell command per line) of host HOST (node3|node2|nixtop), FILE may be '-' (stdin).
+  --lines HOST FILE   a rerun queue (one shell command per line) of host HOST (host-a|host-b|host-d), FILE may be '-' (stdin).
                       Recognised: [VAR=val ...] bash <path>/reconvert_map.sh <Map> [> out]   (RECONVERT_MODE=repair -> type repair; else full)
                       Settings are kept (FINISH_MEM=34g becomes the job's env and its minimum memory); FINISH_ID, MAPPORT_WORKER_ID and
                       MAPPORT_REBAKE_NAV are the lane's.  A worker line (batch59_worker.sh) is covered by --first-list.  Anything else is NOT
@@ -18,7 +18,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import autolib as A
 import bq
 
-HOSTS = {"picknode-02": "node2", "picknode-03": "node3", "picknode-01": "node1", "nixtop": "nixtop", "node2": "node2", "node3": "node3"}
+_LE = A.local_env(("ID_BATCH", "ID_CHECK", "ID_ROOTLESS", "HOST_ALIASES"))   # logical host ids and the names a claim's owner file may carry: from the local file
+HOSTS = dict(kv.split("=", 1) for kv in _LE["HOST_ALIASES"].split())
 LANE_ENV = {"FINISH_ID", "MAPPORT_WORKER_ID", "MAPPORT_REBAKE_NAV"}
 
 
@@ -33,7 +34,7 @@ def home_of(batch, m, default):
     w = re.match(r"[wr](\d+)\b", o)
     if w:
         n = int(w.group(1))
-        return "nixtop" if n >= 77 else "node2" if 20 <= n < 40 else "node3"
+        return _LE["ID_ROOTLESS"] if n >= 77 else _LE["ID_CHECK"] if 20 <= n < 40 else _LE["ID_BATCH"]
     return default
 
 
@@ -108,7 +109,7 @@ def main(argv):
         for m in open(lst, errors="replace").read().split():
             if os.path.isdir(os.path.join(batch, "claims", m)) or m in jobs:
                 continue
-            jobs[m] = ["1", "first", m, "node3", "14", "import: first-list %s" % os.path.basename(lst), ""]
+            jobs[m] = ["1", "first", m, _LE["ID_BATCH"], "14", "import: first-list %s" % os.path.basename(lst), ""]
     n = 0
     for m, r in sorted(jobs.items(), key=lambda kv: (float(kv[1][0]), kv[0])):
         blocked = [] if (m.startswith("FR-") or "Blitz" in m) else ["--blocked", "not a Blitz map: waits for the go-ahead"]

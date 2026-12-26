@@ -9,7 +9,7 @@ including baked Substance outputs, material-instance params, light/PostProcess v
 gameplay actors), reconstructing a UE5.8-native, editable, cookable, **walkable** map.
 
 Validated end-to-end on **FR-Morbias** and hardened on **FR-Horus_WIP03** (the deep-fix
-proof — see `bakes/FR-Horus_WIP03/`). Runs **natively on Linux** (nixtop, 16 cores, no
+proof — see `bakes/FR-Horus_WIP03/`). Runs **natively on Linux** (host-d, 16 cores, no
 Windows VM / no Wine); the final Mac cook + client verification is a separate Mac step.
 
 > **Fidelity ceiling (measured, see "Ground-truth oracle"):** actors, transforms and
@@ -73,7 +73,7 @@ Cooked 4.15 pak → uncooked UE5.8 umap, in this order (the proven FR-Morbias or
 14. **closure** — `deps_closure.py` (BFS-recursive) + `mac_make_paklist.py`: the exact package set the Mac pak must ship (all closure packages not already in the base pak).
 15. **QA gate** — `qa_gate.py`: hard structural PASS/FAIL; unresolved-deps count recorded as a fidelity metric.
     15.5 **collision QA** — `collision_qa.py` under the ticking editor (`MAPPORT_MAINLOOP=1`): client-model census (a base-pak 0-prim mesh on an SMA = FAIL), sphere-**sweep** vs complex-line probes per stair tread + a full-map grid, an **oracle** (every original-map `UTPathNode` position must have sweepable floor beneath it), and **hover** detection. This is the systemic fix for the collision whack-a-mole (see gotchas).
-16. **export** — umap + `SM_*` dep assets + provenance + `SHA256SUMS` → `/mnt/vms/recovered/<Map>/`.
+16. **export** — umap + `SM_*` dep assets + provenance + `SHA256SUMS` → `/path/to/data/recovered/<Map>/`.
 
 ### The Mac cook + ship half (`mapport-mac/recook_mac.sh`)
 Runs on the Mac (the editor is the **project** target `UnrealTournamentEditor.app`, not the
@@ -253,7 +253,7 @@ editor uploads its crash report to Epic.
 ### Shared derived data cache (`MAPPORT_DDC`)
 
 Set `MAPPORT_DDC=/mnt/ut4-ddc` in `mapport_host.env` and every editor container reuses the LAN-shared
-UE DDC (hosted on picknode-02, NFS-mounted on the other Linux build hosts), so textures, meshes, shaders and
+UE DDC (hosted on host-b, NFS-mounted on the other Linux build hosts), so textures, meshes, shaders and
 lightmap-prep data are derived once for all hosts.  `mapport_env.sh` adds the bind mount and puts
 `-DDC=<graph> -SharedDataCachePath=<dir>` on the editor command line (`MAPPORT_EDITOR_ARGS`; `rebake.sh` passes
 `MAPPORT_DDC_ARGS`).  It is used only when the share is mounted (marker file `.ut4-ddc`); otherwise the local DDC
@@ -338,7 +338,7 @@ playtester - proves nothing was silently lost:
 
 Standalone re-run on an already-converted map (offline, no editor):
 
-    python3 self_audit.py <MapName> --workdir /mnt/vms/work-mapport
+    python3 self_audit.py <MapName> --workdir /path/to/data/work-mapport
 
 The audit dumper is a **separate build** under `audit/dumper` (clone of
 `dumper/` + census mode) so it never races the batch pipeline `dotnet run`

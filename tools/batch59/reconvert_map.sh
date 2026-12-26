@@ -1,8 +1,8 @@
 # reconvert_map.sh <Map>: FULL re-convert of one batch map by hand (a convert-leg change needs it), the way
 # batch59_worker.sh builds it, then the worker's post-build steps (results line, pending record, hand-off re-stage,
 # buildwarn, check queue).  One script for every build host, through the host's rerun slot (cwd = its mapport dir):
-#   node3 (the batch host):   FINISH_ID=4 bash work-mapport/reconvert_map.sh FR-Coastal
-#   node2 (a remote host):    FINISH_ID=25 bash work-mapport/reconvert_map.sh FR-District-v5
+#   host-a (the batch host):   FINISH_ID=4 bash work-mapport/reconvert_map.sh FR-Coastal
+#   host-b (a remote host):    FINISH_ID=25 bash work-mapport/reconvert_map.sh FR-District-v5
 # Base dir = $MAPPORT_DATA, else the cwd when it holds mapport_host.env, else /mnt/nvme/ut4/mapport.  A base dir other
 # than the batch host's dir (FINISH_BD) makes this a REMOTE build host, which does what batch59_worker_remote.sh does
 # (batch59_remote_lib.sh): the mapsrc and viewpoints.json are refreshed from the batch host before the build; outputs,
@@ -14,7 +14,7 @@
 # FINISH_KEEP_VIEWPOINTS=1 (default: put the map's previous viewpoints.json back after the build, so the client
 # check takes the same shots; 0 = keep the regenerated one), FINISH_MEM (container cap; default the host's, remote 16g),
 # FINISH_BACKUP (backup root, default $MAPPORT_WORK/reconvert-backup; the run's files go to <root>/<Map>/<UTC stamp>/),
-# FINISH_BH / FINISH_BD (batch host and its mapport dir, default pick@192.168.69.3 /mnt/nvme/ut4/mapport),
+# FINISH_BH / FINISH_BD (batch host and its mapport dir, default user@host-a /mnt/nvme/ut4/mapport),
 # FINISH_ROOT (local mapsrc root, default <base>/mapsrc-out), FINISH_MAPSRC (remote only: the map's mapsrc dir ON THE
 # BATCH HOST, default <FINISH_BD>/mapsrc-out/<Map>).  Any MAPPORT_* variable set by the caller reaches the legs.
 # REPAIR_ONLY=nav (with RECONVERT_MODE=repair): only the path graph is built again, then closure, cook, pak (about 10 minutes).
@@ -25,10 +25,21 @@
 # status, with the FAIL lines the last full build's lights / prep / bake steps left there.
 # Log: $MAPPORT_WORK/batch59/logs/<Map>.log (the build), <Map>.reconvert.log (this script); a remote host copies both
 # to the batch host's batch59/logs/.
-D=${MAPPORT_DATA:-$PWD}; [ -f "$D/mapport_host.env" ] || D=/mnt/nvme/ut4/mapport
-BH=${FINISH_BH:-pick@192.168.69.3}; BD=${FINISH_BD:-/mnt/nvme/ut4/mapport}
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
+hostenv_need SSH_BATCH
+D0=$PWD; D=${MAPPORT_DATA:-$PWD}; [ -f "$D/mapport_host.env" ] || D=/mnt/nvme/ut4/mapport
+BH=${FINISH_BH:-$SSH_BATCH}; BD=${FINISH_BD:-/mnt/nvme/ut4/mapport}
 REMOTE=1; [ "$D" = "$BD" ] && REMOTE=0
 cd "$D" && . ./mapport_host.env || { echo "reconvert_map.sh: cannot use $D (no mapport_host.env)" >&2; exit 2; }
+# This job's own copy of all scripts (job_scripts.sh): taken once at the start, used to the end.  MAPPORT_OWN_SCRIPTS=0 = run from the live folders (as before).
+if [ -z "${MAPPORT_SCRIPTS:-}" ] && [ "${MAPPORT_OWN_SCRIPTS:-1}" = 1 ]; then
+  JW=${MAPPORT_WORK:-$D/work-mapport}; _i=4; [ $REMOTE = 1 ] && _i=25
+  if [ -f "$JW/job_scripts.sh" ]; then
+    . "$JW/job_scripts.sh"; job_scripts_make "$JW" "$D/ut4-map-converter" "$JW/job-scripts/w${FINISH_ID:-$_i}" || { echo "reconvert_map.sh: no own copy of the scripts" >&2; exit 3; }
+    export MAPPORT_SCRIPTS="$JW/job-scripts/w${FINISH_ID:-$_i}/work" MAPPORT_CLONE_RUN="$JW/job-scripts/w${FINISH_ID:-$_i}/clone"; cd "$D0" && exec bash "$MAPPORT_SCRIPTS/reconvert_map.sh" "$@"
+  fi
+fi
+CL="${MAPPORT_CLONE_RUN:-$D/ut4-map-converter}"      # the clone-run files of this job
 # Memory caps: a job's own FINISH_MEM (34g for FR-Mars) holds for every step and the bake.  Without it the steps outside the bake run under
 # FINISH_STEP_MEM (the auto lanes: 10g; they use 0.3-5.6 GB) and only the light bake (rebake.sh) under FINISH_BAKE_MEM (16g), so the lanes of a host
 # need that much RAM only around the bake (one bake at a time per host: MAPPORT_BAKE_LOCK below).  Neither set: as before (the host's MAPPORT_MEM, remote 16g).
@@ -39,11 +50,12 @@ else
   [ -n "${FINISH_BAKE_MEM:-}" ] && export MAPPORT_BAKE_MEM=$FINISH_BAKE_MEM
   [ $REMOTE = 1 ] && [ -z "${FINISH_STEP_MEM:-}" ] && export MAPPORT_MEM=${FINISH_BAKE_MEM:-16g}
 fi
-. ut4-map-converter/mapport_env.sh
+. "$CL/mapport_env.sh"
+: "${SC:=${MAPPORT_SCRIPTS:-$MAPPORT_WORK}}"      # (the clone's mapport_env.sh may be older than this file)
 # MAPPORT_MULTI_LEGS=1 or "RP1": in repair mode the kill height leg and the hole patch removal are ONE editor start (multi_legs.py)
-if [ -f "$MAPPORT_WORK/multi_legs.sh" ] && [ -f "$MAPPORT_WORK/multi_legs.py" ] && [ -f "$MAPPORT_WORK/run_editor_multi.sh" ]; then . "$MAPPORT_WORK/multi_legs.sh"
+if [ -f "$SC/multi_legs.sh" ] && [ -f "$SC/multi_legs.py" ] && [ -f "$SC/run_editor_multi.sh" ]; then . "$SC/multi_legs.sh"
 else ml_on() { return 1; }; ml_ran() { return 1; }; fi
-M=${1:?map}; . ut4-map-converter/map_name_ok.sh; map_name_ok "$M" || exit 2      # the one name rule, before anything is touched
+M=${1:?map}; . "$CL/map_name_ok.sh"; map_name_ok "$M" || exit 2      # the one name rule, before anything is touched
 ROOT=${FINISH_ROOT:-$PWD/mapsrc-out}; B=$MAPPORT_WORK/batch59; L=$B/logs/$M.reconvert.log
 DEFID=4; [ $REMOTE = 1 ] && DEFID=25
 export MAPPORT_WORKER_ID=${FINISH_ID:-$DEFID}
@@ -51,7 +63,7 @@ export MAPPORT_BAKE_LOCK=$B/bake.lock MAPPORT_NAV_SOFT=1 MAPPORT_COLLISION_SOFT=
 say() { echo "$(date -u +%FT%TZ) $*" >> $L; }
 VP=$MAPPORT_RECOVERED/$M/viewpoints.json; VPB=$B/logs/$M.viewpoints.before-reconvert.json
 if [ $REMOTE = 1 ]; then
-  . ut4-map-converter/batch59_remote_lib.sh           # RB, rsh, rwrite, rcopy, remote_push, remote_pending
+  . "$CL/batch59_remote_lib.sh"           # RB, rsh, rwrite, rcopy, remote_push, remote_pending
   MS=${FINISH_MAPSRC:-$BD/mapsrc-out/$M}; HERE_LINE="built on $(hostname) in $MAPPORT_DATA"
   [ ! -x ./mapport_mounts.sh ] || ./mapport_mounts.sh >> $L 2>&1 || { say "FAILED $M: mount preflight failed"; exit 3; }
   # the batch host's mapsrc is the source (it is edited there), and its viewpoints.json is the one people edit
@@ -92,8 +104,8 @@ repair() {          # RECONVERT_MODE=repair, see the head
   # REPAIR_ONLY=nav: nothing but a new path graph (then closure, cook, pak): the level is otherwise the published one.  The verdict lines of the checks that
   # do not run here are carried over from the previous build's status, so an open warning stays open.
   if [ "${REPAIR_ONLY:-}" = nav ]; then
-    MAPPORT_REBAKE_NAV=1 MAPPORT_ALLOW_NOBAKE=1 MAPPORT_REBAKE_STEPS=nav,closure,cook,pak bash "$w/rebake.sh" "$M" Linux || return 23
-    h1=$(python3 "$w/builtdata_same.py" "$BK/${M}_BuiltData.uasset" "$bd") || { echo "REPAIR FAILED: the built lighting changed: $h1"; return 24; }
+    MAPPORT_REBAKE_NAV=1 MAPPORT_ALLOW_NOBAKE=1 MAPPORT_REBAKE_STEPS=nav,closure,cook,pak bash "$SC/rebake.sh" "$M" Linux || return 23
+    h1=$(python3 "$SC/builtdata_same.py" "$BK/${M}_BuiltData.uasset" "$bd") || { echo "REPAIR FAILED: the built lighting changed: $h1"; return 24; }
     grep -a "saved map: nav links" "$ST" | tail -1 | grep -q "nav links \(OK\|INFO\)" || { echo "REPAIR FAILED: the new graph is not complete: $(grep -a 'nav links' "$ST" | tail -1)"; return 28; }
     { echo "=== navigation repair only"; echo "  LIGHTING KEPT OK"; echo "  $h1"
       [ ! -s "$BK/${M}_rebake.status" ] || grep -aE "^ *[A-Z0-9-]+-CHECK |^ *(PREP|BAKE|LIGHT|ACTOR|T3D-IMPORT|OVERRIDE)[A-Z-]* FAIL" "$BK/${M}_rebake.status" | grep -v "stale built data\|NAV-" | while IFS= read -r l; do
@@ -106,41 +118,41 @@ repair() {          # RECONVERT_MODE=repair, see the head
   if ml_on RP1; then          # kill height + (when the old patches are still in the level) the hole patch removal: one start; the checks below stay
     ml_open RP1 "$w/${M}_RP1.plan"
     MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS="$w/${M}_killz.txt" \
-      ml_add killz "$w/auto_killz.py" "$w/${M}_killz.log" "@stop=$w/${M}_killz.txt::^KILLZ-CHECK OK"
+      ml_add killz "$SC/auto_killz.py" "$w/${M}_killz.log" "@stop=$w/${M}_killz.txt::^KILLZ-CHECK OK"
     if grep -aqE "^placed [1-9][0-9]* patches" "$pn" 2>/dev/null && ! { [ "$hr" -nt "$pn" ] && [ "$cq" -nt "$hr" ]; }; then
       rm -f "$hr"
-      MAPPORT_HOLEPATCH=remove MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_STATUS="$hr" ml_add hole "$w/patch_nofloor.py" "$w/${M}_holepatch_rm.log"
+      MAPPORT_HOLEPATCH=remove MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_STATUS="$hr" ml_add hole "$SC/patch_nofloor.py" "$w/${M}_holepatch_rm.log"
     fi
     ml_run RP1 "$w/${M}_RP1.plan" "$w/${M}_RP1.log" | sed 's/^  /  repair group: /'
   fi
-  ml_ran RP1 killz || MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS="$w/${M}_killz.txt" bash "$w/run_editor.sh" "$w/auto_killz.py" "$w/${M}_killz.log" > /dev/null
+  ml_ran RP1 killz || MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS="$w/${M}_killz.txt" bash "$SC/run_editor.sh" "$SC/auto_killz.py" "$w/${M}_killz.log" > /dev/null
   grep -a "^KILLZ-CHECK\|^walkable refs\|^map saved" "$w/${M}_killz.txt"
   grep -aq "^KILLZ-CHECK OK" "$w/${M}_killz.txt" && grep -aq "^map saved ok=True" "$w/${M}_killz.txt" || { echo "REPAIR FAILED: kill height leg"; return 22; }
   # author materials with a mask as colour (black rocks): rebuilt on the right colour source, no bake needed (FR-Gardens01 in the client, 2026-12-25)
-  if [ "${REPAIR_MAT:-1}" = 1 ] && [ -f "$w/mat_upgrade2.sh" ]; then
-    MAT_IF_COLOUR=1 bash "$w/mat_upgrade2.sh" "$M" "$ROOT" 2>&1 | tail -n 30
+  if [ "${REPAIR_MAT:-1}" = 1 ] && [ -f "$SC/mat_upgrade2.sh" ]; then
+    MAT_IF_COLOUR=1 bash "$SC/mat_upgrade2.sh" "$M" "$ROOT" 2>&1 | tail -n 30
   fi
   # old invisible HolePatch boxes (convert leg 15.6 before 2026-12-25): out, and the floor QA again without them.  One of them closed
   # the top of FR-Crescendo's lift shaft.  Nodes that really have no floor then count in FLOORNODE-CHECK, which holds the map.
   if grep -aqE "^placed [1-9][0-9]* patches" "$pn" 2>/dev/null && ! { [ "$hr" -nt "$pn" ] && [ "$cq" -nt "$hr" ]; }; then
     ml_ran RP1 hole || rm -f "$hr"
-    ml_ran RP1 hole || MAPPORT_HOLEPATCH=remove MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_STATUS="$hr" bash "$w/run_editor.sh" "$w/patch_nofloor.py" "$w/${M}_holepatch_rm.log" > /dev/null
+    ml_ran RP1 hole || MAPPORT_HOLEPATCH=remove MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_STATUS="$hr" bash "$SC/run_editor.sh" "$SC/patch_nofloor.py" "$w/${M}_holepatch_rm.log" > /dev/null
     grep -a "^HOLEPATCH removed" "$hr"
     grep -aqE "^HOLEPATCH removed=([1-9][0-9]* saved=True|0 saved=False)" "$hr" || { echo "REPAIR FAILED: hole patch removal"; return 26; }
     # the volume bodies first: author nodes stand on BlockingVolumes too (FR-Crescendo, 3 nodes on top of BlockingVolume36), and those
     # are still dead here.  The rebake below runs the same leg again; it changes nothing the second time and writes the verdict lines.
-    MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_STATUS="$w/${M}_rebuildvols_pre.txt" bash "$w/run_editor.sh" "$w/rebuild_volumes.py" "$w/${M}_rebuildvols_pre.log" > /dev/null
+    MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_STATUS="$w/${M}_rebuildvols_pre.txt" bash "$SC/run_editor.sh" "$SC/rebuild_volumes.py" "$w/${M}_rebuildvols_pre.log" > /dev/null
     grep -a "^VOLUME-BODIES" "$w/${M}_rebuildvols_pre.txt" | tail -1
     sleep 1; rm -f "$cq.new"
-    MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_BASEPAK_LIST="$w/basepak-mac.list" MAPPORT_TRUTH_DIR="$w/truth415/$M" MAPPORT_MAINLOOP=1 MAPPORT_STATUS="$cq.new" bash "$w/run_editor_mainloop.sh" "$w/collision_qa.py" "$w/${M}_cqa.log" "$cq.new" > /dev/null
+    MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_BASEPAK_LIST="$w/basepak-mac.list" MAPPORT_TRUTH_DIR="$w/truth415/$M" MAPPORT_MAINLOOP=1 MAPPORT_STATUS="$cq.new" bash "$SC/run_editor_mainloop.sh" "$SC/collision_qa.py" "$w/${M}_cqa.log" "$cq.new" > /dev/null
     grep -a "^QA-COLLISION:" "$cq.new" && mv "$cq.new" "$cq" || { echo "REPAIR FAILED: floor QA after the hole patch removal gave no verdict"; return 27; }
   fi
   # REPAIR_BPACTORS=1: also the actors of map-local Blueprint classes the convert did not build (restore_bp_actors.py LIT, mesh components
   # Movable, no bake needed) and REPAIR_BPLIGHTS=1: wrong RESTORED_ spots of Blueprint actors deleted + their lights added.  Off by default;
   # both leave the _BuiltData as it is (builtdata_same.py below stays the judge) and make the nav step rebuild.
   local steps=volumes; [ "${REPAIR_BPACTORS:-0}" = 1 ] && steps=$steps,bpactors; [ "${REPAIR_BPLIGHTS:-0}" = 1 ] && steps=$steps,bplights
-  MAPPORT_ALLOW_NOBAKE=1 MAPPORT_REBAKE_STEPS=$steps,nav,closure,cook,pak bash "$w/rebake.sh" "$M" Linux || return 23
-  h1=$(python3 "$w/builtdata_same.py" "$BK/${M}_BuiltData.uasset" "$bd") || { echo "REPAIR FAILED: the built lighting changed: $h1"; return 24; }
+  MAPPORT_ALLOW_NOBAKE=1 MAPPORT_REBAKE_STEPS=$steps,nav,closure,cook,pak bash "$SC/rebake.sh" "$M" Linux || return 23
+  h1=$(python3 "$SC/builtdata_same.py" "$BK/${M}_BuiltData.uasset" "$bd") || { echo "REPAIR FAILED: the built lighting changed: $h1"; return 24; }
   rm -f "$w/${M}_needsbake"
   { echo "=== repair without a bake (kill height, volume bodies)"; echo "  LIGHTING KEPT OK"; echo "  $h1"; grep -a "KILLZ-CHECK" "$w/${M}_killz.txt"
     [ ! -s "$BK/${M}_rebake.status" ] || grep -aE "^ *(PREP|BAKE|LIGHT|ACTOR|T3D-IMPORT|OVERRIDE)[A-Z-]* FAIL|^ *PREP-CHECK FAIL" "$BK/${M}_rebake.status" | grep -v "stale built data"; } >> "$ST"
@@ -149,8 +161,8 @@ repair() {          # RECONVERT_MODE=repair, see the head
 if [ "${RECONVERT_MODE:-full}" = repair ]; then repair > $B/logs/$M.log 2>&1; rc=$?
 elif [ "${RECONVERT_MODE:-full}" = finish ]; then    # only the steps after a repair that built its pak (record, hand-off, check queue)
   rc=1; grep -aq "LIGHTING KEPT OK" $ST && grep -aq "^REBAKE OK" $ST && [ $P -nt $MAPPORT_CONTENT/RecoveredMaps/$M.umap ] && rc=0
-elif [ $REMOTE = 1 ]; then nice -n 10 bash ut4-map-converter/build_from_mapsrc.sh "$ROOT/$M" --engine "$MAPPORT_UE" --platform Linux > $B/logs/$M.log 2>&1; rc=$?
-else bash ut4-map-converter/build_from_mapsrc.sh "$ROOT/$M" --engine "$MAPPORT_UE" --platform Linux > $B/logs/$M.log 2>&1; rc=$?; fi
+elif [ $REMOTE = 1 ]; then nice -n 10 bash "$CL/build_from_mapsrc.sh" "$ROOT/$M" --engine "$MAPPORT_UE" --platform Linux > $B/logs/$M.log 2>&1; rc=$?
+else bash "$CL/build_from_mapsrc.sh" "$ROOT/$M" --engine "$MAPPORT_UE" --platform Linux > $B/logs/$M.log 2>&1; rc=$?; fi
 g() { grep -aoE "$1" "$ST" 2>/dev/null | tail -1 | awk '{print $NF}'; }
 lit=$(g 'LIGHTING (KEPT )?(OK|FAILED)'); cook=$(g 'COOK Linux (OK|FAILED)'); pak=$(g 'PAK Linux (OK|FAILED)')
 mb=""; [ -s $P ] && mb=$(( $(stat -c %s $P) / 1048576 ))
@@ -176,9 +188,10 @@ if [ $ok = 1 ]; then
   else
     # built here although another host's owner line stood: the checker and the repairs must look here now (no "built on" = the batch host)
     if grep -q "built on" "$B/claims/$M/owner" 2>/dev/null; then echo "w$MAPPORT_WORKER_ID $(date -u +%FT%TZ)" > "$B/claims/$M/owner"; say "owner line rewritten: built on the batch host"; fi
-    python3 ut4-map-converter/ready_record.py $M --mapsrc $ROOT/$M --host $BH --hold "built; awaiting the client check" >/dev/null
-    bash ut4-map-converter/stage_handoff.sh $M /mnt/ut4-ddc/handoff > $B/logs/$M.handoff.log 2>&1 || true
-    mkdir -p $B/claims/$M; { bash $MAPPORT_WORK/buildwarn_lines.sh $ST || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; } > $B/claims/$M/buildwarn
+    python3 "$CL/ready_record.py" $M --mapsrc $ROOT/$M --host $BH --hold "built; awaiting the client check" >/dev/null
+    HOK=0; for _t in 1 2 3; do bash "$CL/stage_handoff.sh" $M /mnt/ut4-ddc/handoff > $B/logs/$M.handoff.log 2>&1 && { HOK=1; break; }; sleep "${HANDOFF_RETRY_S:-30}"; done
+    HW=""; [ $HOK = 1 ] || { HW="HANDOFF-CHECK FAIL the level was not handed off: $(tail -1 $B/logs/$M.handoff.log | cut -c1-160)"; say "$HW"; }
+    mkdir -p $B/claims/$M; { bash $SC/buildwarn_lines.sh $ST || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; [ -z "$HW" ] || echo "$HW"; } > $B/claims/$M/buildwarn
     [ "${FINISH_NOQ:-0}" = 1 ] || : > $B/checkq/$M
   fi
   say "RECONVERT OK $M rc=$rc secs=$(( $(date +%s)-t0 ))"; [ $REMOTE = 1 ] && rcopy -t $L "$BH:$RB/logs/"; exit 0

@@ -195,12 +195,8 @@ def build(S, now=None):
     for r in A.read_tsv(os.path.join(S, "external.tsv"), 2, False):
         if r[1] not in lanes and maps.get(r[0], ("",))[0] != "building":
             maps[r[0]] = ("building", "old loop, lane %s follows" % r[1])
-    # S/universe.txt = every Blitz map: one that is in no list must show up, not vanish;  published = its pak is in the published archive
-    pubdir = os.environ.get("AUTO_PUBLISHED_DIR", os.path.normpath(os.path.join(S, "..", "..", "..", "..", "maps59", "linux")))
-    try:
-        pub = {re.sub(r"(-Recovered)?-LinuxNoEditor\.pak$", "", f) for f in os.listdir(pubdir)}
-    except OSError:
-        pub = set()
+    # S/universe.txt = every Blitz map: one that is in no list must show up, not vanish;  published = its pak is an asset of the Linux map release (S/release/linux.tsv, unpublished.py)
+    pub = bq.published_maps(S)
     try:
         uni = open(os.path.join(S, "universe.txt")).read().split()
     except OSError:
@@ -214,7 +210,7 @@ def build(S, now=None):
         for m in uni:
             cnt[maps[m][0]] = cnt.get(maps[m][0], 0) + 1
         L += ["## Blitz: %d maps" % len(uni), "", "- now: " + ", ".join("%s %d" % kv for kv in sorted(cnt.items(), key=lambda kv: -kv[1])),
-              "- published (some version is out): %d; not published: %d" % (sum(m in pub for m in uni), sum(m not in pub for m in uni)), ""]
+              "- public in the Linux release: %d; not public: %d (each with its next step: UNPUBLISHED.md)" % (sum(m in pub for m in uni), sum(m not in pub for m in uni)), ""]
         lost = [m for m in uni if maps[m][0] == "no list"]
         if lost:
             alerts.append("%d Blitz maps are in no list: %s" % (len(lost), " ".join(lost[:12])))
@@ -225,7 +221,15 @@ def build(S, now=None):
         job = next((r for r in q if r["state"] == "running" and r["lane"] == n), None)
         age = now - l.get("seen", 0)
         L.append("| %s | %s | %s | %s | %s | %d s ago |" % (n, l.get("host"), l.get("state"), job["map"] if job else l.get("ended", "") or "-", job["since"] if job else "-", age))
-        if l.get("state") in ("idle", "ended") and waiting.get(l.get("host")):
+        why = ""
+        try:
+            wp = os.path.join(S, "lanes", n + ".why")
+            why = open(wp).read().strip() if now - os.path.getmtime(wp) < 900 else ""
+        except OSError: pass
+        if l.get("state") == "ended" and "stop file" in str(l.get("ended")): why = "switched off on purpose"
+        if why and not job:
+            L[-1] = L[-1].replace("| %s | " % l.get("state"), "| %s (%s) | " % ("off" if l.get("state") == "ended" else "waits", why), 1)
+        elif l.get("state") in ("idle", "ended") and waiting.get(l.get("host")):
             alerts.append("idle lane %s on %s while jobs wait for that host" % (n, l.get("host")))
         if job and age > 1800:
             alerts.append("lane %s: no heartbeat for %d min while it holds %s" % (n, age / 60, job["map"]))
@@ -240,7 +244,7 @@ def build(S, now=None):
     tq, pushed = A.read_tsv(os.path.join(S, "test.queue"), 5, False), {(r[0], r[1]) for r in A.read_tsv(os.path.join(S, "test.pushed"), 2, False)}
     unp = sum(1 for r in tq if (r[0], r[2]) not in pushed)
     L += ["", "## Queues", "", "- build queue: %d queued, %d running, %d blocked" % (c["queued"], c["running"], c["blocked"]),
-          "- test queue: %d paks, %d not yet pushed to node1" % (len(tq), unp), "- phase3.list: %d maps; trouble.tsv: %d maps" % (len(p3), len(tr))]
+          "- test queue: %d paks, %d not yet pushed to %s" % (len(tq), unp, A.local_env().get("ID_TEST", "the test host")), "- phase3.list: %d maps; trouble.tsv: %d maps" % (len(p3), len(tr))]
     recent = [h for h in hist if h[5] == "0" and now - A.parse_utc(h[0]) <= 6 * 3600]
     last1 = [h for h in recent if now - A.parse_utc(h[0]) <= 3600]
     L.append("- maps per hour: last 1 h %.2f (%d built); last 6 h %.2f (%d built)" % (len(last1), len(last1), len(recent) / 6.0, len(recent)))
@@ -305,8 +309,12 @@ def main(argv):
         os.remove(os.path.join(S, "alerts", "status-stale"))
     except OSError:
         pass
+    import unpublished
+    if not os.environ.get("AUTO_NO_FETCH"): unpublished.fetch(S)
     text, alerts = build(S)
     A.write_text(os.path.join(S, "STATUS.md"), text)
+    try: unpublished.write(S)
+    except Exception as e: bq.main(["--state", S, "alert", "unpublished-list", "UNPUBLISHED.md could not be written: %s" % str(e)[:150]])
     print("status: %d alerts" % len(alerts))
     return 0
 

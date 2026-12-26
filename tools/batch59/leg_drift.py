@@ -10,8 +10,10 @@ convert and rebake; it never stops a build.
 The head comes from the batch host's clone (fetched there), so a host without repository access sees it too.
 """
 import argparse, hashlib, os, re, socket, subprocess, sys, time
-ap = argparse.ArgumentParser(); ap.add_argument("--work", required=True); ap.add_argument("--clone", required=True)
-ap.add_argument("--bh", default="pick@192.168.69.3"); ap.add_argument("--bd", default="/mnt/nvme/ut4/mapport"); ap.add_argument("--map"); ap.add_argument("--print", action="store_true", dest="show")
+ap = argparse.ArgumentParser(); ap.add_argument("--work", required=True); ap.add_argument("--clone", required=True); ap.add_argument("--legs", help="where the scripts of this build are (a job's own copy); default --work")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "auto"))
+import autolib as A
+ap.add_argument("--bh", default=A.local_env(("SSH_BATCH",))["SSH_BATCH"]); ap.add_argument("--bd", default="/mnt/nvme/ut4/mapport"); ap.add_argument("--map"); ap.add_argument("--print", action="store_true", dest="show")
 a = ap.parse_args(); local = os.path.isdir(a.bd + "/work-mapport/batch59/claims") and os.path.realpath(a.work) == os.path.realpath(a.bd + "/work-mapport")
 CLONE_RUN = {"ready_record.py", "batch59_worker.sh", "batch59_worker_remote.sh", "batch59_remote_lib.sh", "build_from_mapsrc.sh", "mapsrc.py", "stage_handoff.sh", "publish_ready.sh"}
 def bh(cmd, inp=None):
@@ -29,21 +31,22 @@ for l in tree.splitlines():
         b = os.path.basename(x[2])
         if b not in tip or "/" not in x[2]: tip[b] = (x[1], x[2])
 ok = {l.split("\t")[0]: l.split("\t")[1] for l in okt.splitlines() if "\t" in l and not l.startswith("#")}
+legs = a.legs or a.work
 live, drift = {}, []
 def rd(p):
     try: return open(p, errors="replace").read()
     except OSError: return ""
-for f in sorted(os.listdir(a.work)) + ["gates/" + f for f in (sorted(os.listdir(a.work + "/gates")) if os.path.isdir(a.work + "/gates") else [])]:
+for f in sorted(os.listdir(legs)) + ["gates/" + f for f in (sorted(os.listdir(legs + "/gates")) if os.path.isdir(legs + "/gates") else [])]:
     b = os.path.basename(f)
-    if b in tip and b not in CLONE_RUN and os.path.isfile(a.work + "/" + f): live[b] = blob(a.work + "/" + f)
+    if b in tip and b not in CLONE_RUN and os.path.isfile(legs + "/" + f): live[b] = blob(legs + "/" + f)
 for b in CLONE_RUN:
     for sub in ("", "tools/batch59/"):
         if os.path.isfile("%s/%s%s" % (a.clone, sub, b)): live[b] = blob("%s/%s%s" % (a.clone, sub, b)); break
 for b, h in sorted(live.items()):
     if h != tip[b][0] and b not in ok: drift.append("%s live=%s head=%s" % (b, h[:8], tip[b][0][:8]))
-called = set(re.findall(r"\$(?:W|\{W\}|MAPPORT_WORK)/([A-Za-z0-9_]+\.(?:py|sh))", rd(a.work + "/convert_map.sh") + rd(a.work + "/rebake.sh")))
+called = set(re.findall(r"\$(?:W|SC|\{W\}|MAPPORT_WORK)/([A-Za-z0-9_]+\.(?:py|sh))", rd(legs + "/convert_map.sh") + rd(legs + "/rebake.sh")))
 for b in sorted(called - set(live)):
-    if not os.path.exists(a.work + "/" + b) and b not in ok: drift.append("%s MISSING%s" % (b, "" if b in tip else " (not in the repository)"))
+    if not os.path.exists(legs + "/" + b) and b not in ok: drift.append("%s MISSING%s" % (b, "" if b in tip else " (not in the repository)"))
 if a.map: open("%s/%s_legs.txt" % (a.work, a.map), "w").write("".join("%s\t%s\n" % (h, b) for b, h in sorted(live.items())))
 line = "LEG-DRIFT %s %d legs%s%s" % ("FAIL" if drift else "OK", len(live), ": " if drift else "", "; ".join(drift)); print(line[:1500])
 if drift and not a.show:

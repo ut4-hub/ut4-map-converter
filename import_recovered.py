@@ -30,7 +30,7 @@ env: MAPPORT_RECOVER_DIR   recovered-assets/<Map> dir (has manifest.json)
 import unreal, os, json, math
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 try:
@@ -46,8 +46,8 @@ def _finite3(p):
         return False
 
 RDIR = os.environ.get("MAPPORT_RECOVER_DIR",
-                      "/mnt/vms/work-mapport/recovered-assets/FR-Horus_WIP03")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/import_recovered_status.txt")
+                      (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/recovered-assets/FR-Horus_WIP03")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/import_recovered_status.txt")
 CREATED_OUT = os.environ.get("MAPPORT_RECOVER_CREATED", "")
 DEFAULT_MESH_MAT = os.environ.get(
     "MAPPORT_DEFAULT_MESH_MAT",
@@ -163,10 +163,11 @@ def build_mesh(j):
         if cand and cand.startswith("/Game/"):
             # cooker refuses /Game/Maps/** packages: relocate those under RecoveredMaps
             if cand.startswith("/Game/Maps/"):
-                reloc = "/Game/RecoveredMaps/MatFix/" + cand.rsplit("/", 1)[-1]
-                if not exists(reloc) and exists(cand):
+                reloc, have = ue.reloc_target(cand)
+                if not have and exists(cand):
                     ue.assets.make_directory("/Game/RecoveredMaps/MatFix")
                     if ue.assets.duplicate_asset(cand, reloc):
+                        ue.reloc_mark(reloc, cand)
                         ue.assets.save_asset(reloc)
                         created.append(reloc)
                         m("  relocated uncookable %s -> %s" % (cand, reloc))

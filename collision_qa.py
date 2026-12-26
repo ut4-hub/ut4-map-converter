@@ -31,13 +31,13 @@ env:
 import unreal, os, math, json
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/collision_qa.txt")
-BASEPAK_LIST = os.environ.get("MAPPORT_BASEPAK_LIST", "/mnt/vms/work-mapport/basepak-mac.list")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/collision_qa.txt")
+BASEPAK_LIST = os.environ.get("MAPPORT_BASEPAK_LIST", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/basepak-mac.list")
 TRUTH = os.environ.get("MAPPORT_TRUTH_DIR", "")
 WALK_CRITICAL = ("stair", "ramp", "step", "floor", "walk", "platform", "bridge")
 GRID = float(os.environ.get("MAPPORT_QA_GRID", "150"))

@@ -67,16 +67,16 @@ export MAPPORT_OUTPKG="$PKG" MAPPORT_JSON="$W/$MAP-actors.json"
 mkdir -p "$OUT"; : > "$ST"
 say() { echo "$*" | tee -a "$ST"; }
 # the host's bake lock, with its owner beside it (<lock>.owner: pid, map, worker, since).  A waiter says every 10 minutes who holds it; watch.sh raises an alert when the
-# holder is not a living build (nixtop 2026-12-26: a helper process held it from outside and one bake waited 20 minutes without a word)
+# holder is not a living build (host-d 2026-12-26: a helper process held it from outside and one bake waited 20 minutes without a word)
 bake_lock() { [ -n "${MAPPORT_BAKE_LOCK:-}" ] || return 0; local n=0; exec 9>>"$MAPPORT_BAKE_LOCK"
   until flock -w "${BAKE_LOCK_SAY_S:-600}" 9; do n=$((n+1)); say "  WAIT for the bake lock ($n x ${BAKE_LOCK_SAY_S:-600} s), held by: $(cat "$MAPPORT_BAKE_LOCK.owner" 2>/dev/null || echo "unknown, no owner file")"; sleep "${BAKE_LOCK_PAUSE_S:-1}"; done
   echo "$$ $MAP w${MAPPORT_WORKER_ID:-?} $(date -u +%FT%TZ)" > "$MAPPORT_BAKE_LOCK.owner"; }
 bake_unlock() { [ -n "${MAPPORT_BAKE_LOCK:-}" ] || return 0; rm -f "$MAPPORT_BAKE_LOCK.owner"; flock -u 9; exec 9>&-; }
 has() { case "$STEPS" in *",$1,"*) return 0;; *) return 1;; esac; }
-ed()  { MAPPORT_DOCKER_NAME=ut4-rebake bash "$W/run_editor.sh" "$@" >/dev/null; }
+ed()  { MAPPORT_DOCKER_NAME=ut4-rebake bash "$SC/run_editor.sh" "$@" >/dev/null; }
 # MAPPORT_MULTI_LEGS=1 or "R1": the pre-bake legs (faithful restore with lights, Blueprint actors, relocation pass, volume bodies, collision copy,
 # mesh UVs, bake prep, zero-normal fix, usage-flag copies) as ONE editor start (multi_legs.py).  A leg the group ran is not launched again.
-if [ -f "$W/multi_legs.sh" ] && [ -f "$W/multi_legs.py" ] && [ -f "$W/run_editor_multi.sh" ]; then . "$W/multi_legs.sh"
+if [ -f "$SC/multi_legs.sh" ] && [ -f "$SC/multi_legs.py" ] && [ -f "$SC/run_editor_multi.sh" ]; then . "$SC/multi_legs.sh"
 else ml_on() { return 1; }; ml_ran() { return 1; }; fi
 # The lighting build needs a real RHI (-AllowCommandletRendering).  Use the
 # host GPU when there is a render node (the container user must be in the
@@ -122,12 +122,12 @@ if ! has lights && [ -f "$FC" ] && { [ ! -f "$W/${MAP}_faithful_lights.txt" ] ||
 fi
 
 # the leg versions of this run against the repository's head (alert only: tools/batch59/leg_drift.py)
-[ -f "$W/leg_drift.py" ] && say "  $(python3 "$W/leg_drift.py" --work "$W" --clone "$MAPPORT_DATA/ut4-map-converter" --map "$MAP" 2>&1 | tail -1 | cut -c1-500)"
+[ -f "$SC/leg_drift.py" ] && say "  $(python3 "$SC/leg_drift.py" --work "$W" --legs "$SC" --clone "${MAPPORT_CLONE_RUN:-$MAPPORT_DATA/ut4-map-converter}" --map "$MAP" 2>&1 | tail -1 | cut -c1-500)"
 # The convert's own QA verdicts (collision QA floor nodes, hole patches, landscape leg) stand in per-leg status files
 # and no rebake repeats those legs: print them into this status too (qa_findings.py; buildwarn_lines.sh adds the same
 # lines to claims/<Map>/buildwarn whether or not they are here, so a FAIL holds the map either way).
-if [ -f "$W/qa_findings.py" ]; then
-  QF="$(python3 "$W/qa_findings.py" "$W" "$MAP" 2>/dev/null | cut -c1-400)"
+if [ -f "$SC/qa_findings.py" ]; then
+  QF="$(python3 "$SC/qa_findings.py" "$W" "$MAP" 2>/dev/null | cut -c1-400)"
   [ -n "$QF" ] && { say "=== convert QA findings (qa_findings.py)"; printf '%s\n' "$QF" | sed 's/^/  /' | tee -a "$ST"; }
 fi
 
@@ -135,39 +135,42 @@ fi
 # test; the shell's own status lines and FATAL checks below run as before.  A dump without "ClassPath" is left to the old path (FATAL 3).
 if ml_on R1 && { has lights || has prep || has volumes; } && { ! has lights || grep -q '"ClassPath"' "$MAPPORT_JSON" 2>/dev/null; }; then
   ml_open R1 $W/${MAP}_R1.plan
+# a step that ends without its done marker died half way: what it repairs is missing.  Before the bake it ends the run (no hour of light for half a map);
+# checks after the bake hold the map instead (LEG-CHECK FAIL, buildwarn_lines.sh).  MAPPORT_DEAD_STEP_OK=1 only reports.
+leg_done() { grep -aq '^done' "$W/${MAP}_$1.txt" 2>/dev/null && return 0; say "  LEG-CHECK FAIL $2 did not finish (see ${MAP}_$1.log)"; [ "${MAPPORT_DEAD_STEP_OK:-0}" = 1 ] || { say "FATAL: DEAD-STEP $2"; exit 28; }; }
   if has lights; then
     MAPPORT_FAITHFUL_LIGHTS=1 MAPPORT_STATUS=$W/${MAP}_faithful_lights.txt MAPPORT_FAITHFUL_T3D=$W/${MAP}-faithful-lights.t3d \
-      ml_add faith $W/faithful_restore.py $W/${MAP}_faithful_lights.log "@stop=$W/${MAP}_faithful_lights.txt::^done"
-    if [ -f "$W/restore_bp_actors.py" ] && [ "${MAPPORT_BPACTORS:-1}" = 1 ] && [ ! -f "$W/${MAP}_bpstatic.txt" ]; then
+      ml_add faith $SC/faithful_restore.py $W/${MAP}_faithful_lights.log "@stop=$W/${MAP}_faithful_lights.txt::^done"
+    if [ -f "$SC/restore_bp_actors.py" ] && [ "${MAPPORT_BPACTORS:-1}" = 1 ] && [ ! -f "$W/${MAP}_bpstatic.txt" ]; then
       MAPPORT_BPCLASS_DIRS="$W/${MAP}-bpdump:$MAPPORT_DATA/mapsrc-out/$MAP/bundle/other" MAPPORT_STATUS=$W/${MAP}_bpactors.txt \
         MAPPORT_BPACTORS_JSON=$W/${MAP}-bpactors.json MAPPORT_BPACTORS_T3D=$W/${MAP}-bpactors.t3d \
-        ml_add bpactors $W/restore_bp_actors.py $W/${MAP}_bpactors.log "@runif=$W/${MAP}_faithful_lights.txt::^unresolved classes"
+        ml_add bpactors $SC/restore_bp_actors.py $W/${MAP}_bpactors.log "@runif=$W/${MAP}_faithful_lights.txt::^unresolved classes"
     fi
-    if [ -f "$W/relocate_maplocal.py" ] && grep -qiE '(UnrealTournament/Content|/Game)/maps/' "$MAPPORT_JSON" 2>/dev/null; then
-      MAPPORT_STATUS=$W/${MAP}_reloc2.txt MAPPORT_MATFIX_DIR=/Game/RecoveredMaps/MatFix ml_add reloc2 $W/relocate_maplocal.py $W/${MAP}_reloc2.log
+    if [ -f "$SC/relocate_maplocal.py" ] && grep -qiE '(UnrealTournament/Content|/Game)/maps/' "$MAPPORT_JSON" 2>/dev/null; then
+      MAPPORT_STATUS=$W/${MAP}_reloc2.txt MAPPORT_MATFIX_DIR=/Game/RecoveredMaps/MatFix ml_add reloc2 $SC/relocate_maplocal.py $W/${MAP}_reloc2.log
     fi
   fi
-  if { has volumes || has lights; } && [ -f "$W/rebuild_volumes.py" ]; then
+  if { has volumes || has lights; } && [ -f "$SC/rebuild_volumes.py" ]; then
     rm -f "$W/${MAP}_rebuildvols.txt"
-    MAPPORT_STATUS=$W/${MAP}_rebuildvols.txt ml_add vols $W/rebuild_volumes.py $W/${MAP}_rebuildvols.log
+    MAPPORT_STATUS=$W/${MAP}_rebuildvols.txt ml_add vols $SC/rebuild_volumes.py $W/${MAP}_rebuildvols.log
   fi
   if has prep; then
-    if [ -f "$W/collfix.py" ] && [ "${MAPPORT_FCOLL_REBAKE:-0}" = 1 ]; then
+    if [ -f "$SC/collfix.py" ] && [ "${MAPPORT_FCOLL_REBAKE:-0}" = 1 ]; then
       rm -f "$W/${MAP}_fcollfix.txt"
       MAPPORT_FCOLL_COPY_ONLY=1 MAPPORT_COLLISION_MODIFIED=$W/$MAP-collision-modified.txt MAPPORT_STATUS=$W/${MAP}_fcollfix.txt \
-        ml_add fcollfix $W/force_collision.py $W/${MAP}_fcollfix.log
+        ml_add fcollfix $SC/force_collision.py $W/${MAP}_fcollfix.log
     fi
     MD=""; for r in "$MAPPORT_DATA/mapsrc-out" "$MAPPORT_DATA/mapsrc-src"; do [ -z "$MD" ] && ls "$r/$MAP/bundle/meshes"/*.json >/dev/null 2>&1 && MD="$r/$MAP/bundle/meshes"; done
-    if [ -n "$MD" ] && [ -f "$W/mesh_uv_restore.py" ]; then
-      MAPPORT_MESH_DIR="$MD" MAPPORT_STATUS=$W/${MAP}_meshuv.txt ml_add meshuv $W/mesh_uv_restore.py $W/${MAP}_meshuv.log
+    if [ -n "$MD" ] && [ -f "$SC/mesh_uv_restore.py" ]; then
+      MAPPORT_MESH_DIR="$MD" MAPPORT_STATUS=$W/${MAP}_meshuv.txt ml_add meshuv $SC/mesh_uv_restore.py $W/${MAP}_meshuv.log
     fi
-    MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ml_add prep $W/rebake_prep.py $W/${MAP}_rebakeprep.log "@stop=$W/${MAP}_rebakeprep.txt::^done"
-    if [ -f "$W/mesh_normals_inplace.py" ] && [ "${MAPPORT_ZN_INPLACE:-1}" = 1 ]; then
+    MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ml_add prep $SC/rebake_prep.py $W/${MAP}_rebakeprep.log "@stop=$W/${MAP}_rebakeprep.txt::^done"
+    if [ -f "$SC/mesh_normals_inplace.py" ] && [ "${MAPPORT_ZN_INPLACE:-1}" = 1 ]; then
       MAPPORT_ZN_LEFT=$W/${MAP}_rebakeprep.txt MAPPORT_STATUS=$W/${MAP}_zninplace.txt \
-        ml_add zninplace $W/mesh_normals_inplace.py $W/${MAP}_zninplace.log "@runif=$W/${MAP}_rebakeprep.txt::^ZN-LEFT "
+        ml_add zninplace $SC/mesh_normals_inplace.py $W/${MAP}_zninplace.log "@runif=$W/${MAP}_rebakeprep.txt::^ZN-LEFT "
     fi
-    if [ -f "$W/matfix_usage.py" ] && [ "${MAPPORT_MATFIX_USAGE:-1}" = 1 ]; then
-      MAPPORT_STATUS=$W/${MAP}_matfixusage.txt ml_add matfixusage $W/matfix_usage.py $W/${MAP}_matfixusage.log
+    if [ -f "$SC/matfix_usage.py" ] && [ "${MAPPORT_MATFIX_USAGE:-1}" = 1 ]; then
+      MAPPORT_STATUS=$W/${MAP}_matfixusage.txt ml_add matfixusage $SC/matfix_usage.py $W/${MAP}_matfixusage.log
     fi
   fi
   say "=== group R1: one editor start"; MAPPORT_DOCKER_NAME=ut4-rebake ml_run R1 $W/${MAP}_R1.plan $W/${MAP}_R1.log | tee -a "$ST"
@@ -178,7 +181,7 @@ if has lights; then
   grep -q '"ClassPath"' "$MAPPORT_JSON" 2>/dev/null || { say "FATAL: $MAPPORT_JSON has no ClassPath (re-run the dump leg with the v4 dumper)"; exit 3; }
   ml_ran R1 faith || MAPPORT_FAITHFUL_LIGHTS=1 MAPPORT_STATUS=$W/${MAP}_faithful_lights.txt \
     MAPPORT_FAITHFUL_T3D=$W/${MAP}-faithful-lights.t3d \
-    ed "$W/faithful_restore.py" "$W/${MAP}_faithful_lights.log"
+    ed "$SC/faithful_restore.py" "$W/${MAP}_faithful_lights.log"
   grep -q "^done" "$W/${MAP}_faithful_lights.txt" || { say "FATAL: faithful_restore failed"; tail -5 "$W/${MAP}_faithful_lights.txt"; exit 4; }
   say "  $(grep '^summary' $W/${MAP}_faithful_lights.txt)"
   # one status line per guard line (a FAIL is copied into claims/<Map>/buildwarn line by line)
@@ -187,17 +190,19 @@ if has lights; then
   # actors of map-local Blueprint classes (the faithful leg's "unresolved classes"): built here for a map that was
   # converted before restore_bp_actors existed; a map that has them already is left alone (the leg skips an actor
   # whose label is in the map).  Before the relocation pass below, which repoints their /Game/Maps meshes too.
-  if [ -f "$W/restore_bp_actors.py" ] && [ "${MAPPORT_BPACTORS:-1}" = 1 ] && [ ! -f "$W/${MAP}_bpstatic.txt" ] && grep -q '^unresolved classes' "$W/${MAP}_faithful_lights.txt"; then
+  if [ -f "$SC/restore_bp_actors.py" ] && [ "${MAPPORT_BPACTORS:-1}" = 1 ] && [ ! -f "$W/${MAP}_bpstatic.txt" ] && grep -q '^unresolved classes' "$W/${MAP}_faithful_lights.txt"; then
     ml_ran R1 bpactors || MAPPORT_BPCLASS_DIRS="$W/${MAP}-bpdump:$MAPPORT_DATA/mapsrc-out/$MAP/bundle/other" MAPPORT_STATUS=$W/${MAP}_bpactors.txt \
       MAPPORT_BPACTORS_JSON=$W/${MAP}-bpactors.json MAPPORT_BPACTORS_T3D=$W/${MAP}-bpactors.t3d \
-      ed "$W/restore_bp_actors.py" "$W/${MAP}_bpactors.log"
+      ed "$SC/restore_bp_actors.py" "$W/${MAP}_bpactors.log"
+    leg_done bpactors "Blueprint actors"
     say "  $(grep -a '^BP-ACTORS' $W/${MAP}_bpactors.txt 2>/dev/null | tail -1 | cut -c1-200)"
   fi
   # The faithful restore re-applies the DUMPED properties, and with them the original /Game/Maps/<folder> paths the
   # early relocation leg had repointed (FR-8-Ball-v02: 30 packages relocated, 15 still missing in the client because
   # its spheres' OverrideMaterials came back).  Run the relocation's repoint pass again on the restored actors.
-  if [ -f "$W/relocate_maplocal.py" ] && grep -qiE '(UnrealTournament/Content|/Game)/maps/' "$MAPPORT_JSON" 2>/dev/null; then
-    ml_ran R1 reloc2 || MAPPORT_STATUS=$W/${MAP}_reloc2.txt MAPPORT_MATFIX_DIR=/Game/RecoveredMaps/MatFix ed "$W/relocate_maplocal.py" "$W/${MAP}_reloc2.log"
+  if [ -f "$SC/relocate_maplocal.py" ] && grep -qiE '(UnrealTournament/Content|/Game)/maps/' "$MAPPORT_JSON" 2>/dev/null; then
+    ml_ran R1 reloc2 || MAPPORT_STATUS=$W/${MAP}_reloc2.txt MAPPORT_MATFIX_DIR=/Game/RecoveredMaps/MatFix ed "$SC/relocate_maplocal.py" "$W/${MAP}_reloc2.log"
+    leg_done reloc2 "relocation after the restore"
     say "  relocation after restore: $(grep -E '^repointed|^relocated=' $W/${MAP}_reloc2.txt 2>/dev/null | tr '\n' ' ')"
   fi
 fi
@@ -211,7 +216,7 @@ fi
 if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
   say "=== [1b/7] volume collision bodies (rebuild_volumes.py)"
   ml_ran R1 vols || rm -f "$W/${MAP}_rebuildvols.txt"
-  [ -f "$W/rebuild_volumes.py" ] && { ml_ran R1 vols || MAPPORT_STATUS=$W/${MAP}_rebuildvols.txt ed "$W/rebuild_volumes.py" "$W/${MAP}_rebuildvols.log"; }
+  [ -f "$SC/rebuild_volumes.py" ] && { ml_ran R1 vols || MAPPORT_STATUS=$W/${MAP}_rebuildvols.txt ed "$SC/rebuild_volumes.py" "$W/${MAP}_rebuildvols.log"; }
   VB="$(grep -a '^VOLUME-BODIES' "$W/${MAP}_rebuildvols.txt" 2>/dev/null | tail -1 | cut -c1-300)"
   say "  ${VB:-VOLUME-BODIES FAIL the leg did not finish (see $W/${MAP}_rebuildvols.log)}"
   VP="$(grep -a '^VOLUME-PROPS-CHECK' "$W/${MAP}_rebuildvols.txt" 2>/dev/null | tail -1 | cut -c1-300)"
@@ -221,10 +226,10 @@ fi
 if has bpactors; then
   say "=== [1c/7] Blueprint actors on a lit level (restore_bp_actors.py, LIT)"
   rm -f "$W/${MAP}_bpactors.txt"
-  if [ -f "$W/restore_bp_actors.py" ]; then
+  if [ -f "$SC/restore_bp_actors.py" ]; then
     MAPPORT_BPACTORS_LIT=1 MAPPORT_BPCLASS_DIRS="$W/${MAP}-bpdump:$MAPPORT_DATA/mapsrc-out/$MAP/bundle/other" MAPPORT_STATUS=$W/${MAP}_bpactors.txt \
       MAPPORT_BPACTORS_JSON=$W/${MAP}-bpactors.json MAPPORT_BPACTORS_T3D=$W/${MAP}-bpactors.t3d \
-      ed "$W/restore_bp_actors.py" "$W/${MAP}_bpactors.log"
+      ed "$SC/restore_bp_actors.py" "$W/${MAP}_bpactors.log"
   fi
   grep -aq '^done' "$W/${MAP}_bpactors.txt" 2>/dev/null || say "  BP-ACTOR-CHECK FAIL the leg did not finish (see ${MAP}_bpactors.log)"
   grep -a '^BP-ACTORS\|^BP-ACTOR-CHECK\|^SKY-ACTOR-CHECK\|^LIT ' "$W/${MAP}_bpactors.txt" 2>/dev/null | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"
@@ -232,9 +237,9 @@ fi
 if has bplights; then
   say "=== [1d/7] Blueprint lights (repair_bp_lights.py)"
   rm -f "$W/${MAP}_bplights.txt"
-  if [ -f "$W/repair_bp_lights.py" ]; then
+  if [ -f "$SC/repair_bp_lights.py" ]; then
     MAPPORT_BPCLASS_DIRS="$W/${MAP}-bpdump:$MAPPORT_DATA/mapsrc-out/$MAP/bundle/other" MAPPORT_STATUS=$W/${MAP}_bplights.txt \
-      ed "$W/repair_bp_lights.py" "$W/${MAP}_bplights.log"
+      ed "$SC/repair_bp_lights.py" "$W/${MAP}_bplights.log"
   fi
   grep -aq '^done' "$W/${MAP}_bplights.txt" 2>/dev/null || say "  BP-LIGHT-CHECK FAIL the leg did not finish (see ${MAP}_bplights.log)"
   grep -a '^BP-LIGHTS\|^BP-LIGHT-CHECK' "$W/${MAP}_bplights.txt" 2>/dev/null | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"
@@ -247,39 +252,43 @@ if has prep; then
   # moves such components onto /Game/RecoveredMaps/CollFix copies (no profile, liquid or in-place change; saves the map
   # only when it repointed something; nothing to do on a map converted in copy mode).  Off unless MAPPORT_FCOLL_REBAKE=1 (no proof run on a finished map yet, 2026-12-25).
   # A failure of the leg does not stop the rebake.
-  if [ -f "$W/collfix.py" ] && [ "${MAPPORT_FCOLL_REBAKE:-0}" = 1 ]; then
+  if [ -f "$SC/collfix.py" ] && [ "${MAPPORT_FCOLL_REBAKE:-0}" = 1 ]; then
     ml_ran R1 fcollfix || rm -f "$W/${MAP}_fcollfix.txt"
     ml_ran R1 fcollfix || MAPPORT_FCOLL_COPY_ONLY=1 MAPPORT_COLLISION_MODIFIED=$W/$MAP-collision-modified.txt MAPPORT_STATUS=$W/${MAP}_fcollfix.txt \
-      ed "$W/force_collision.py" "$W/${MAP}_fcollfix.log" || true
+      ed "$SC/force_collision.py" "$W/${MAP}_fcollfix.log" || true
     if grep -q "^done" "$W/${MAP}_fcollfix.txt" 2>/dev/null; then say "  $(grep -a '^FORCE-COLLISION' "$W/${MAP}_fcollfix.txt" | tail -1)"
     else say "  WARN: collision copy step did not finish (see ${MAP}_fcollfix.log); the map keeps its stock mesh references"; fi
     grep -a '^NOT FIXED' "$W/${MAP}_fcollfix.txt" 2>/dev/null | head -5 | cut -c1-300 | sed 's/^/  /' | tee -a "$ST"
   fi
   # the map's own meshes get the author's UV channels + lightmap index back (mapsrc bundle meshes/*.json) before prep looks at them
   MD=""; for r in "$MAPPORT_DATA/mapsrc-out" "$MAPPORT_DATA/mapsrc-src"; do [ -z "$MD" ] && ls "$r/$MAP/bundle/meshes"/*.json >/dev/null 2>&1 && MD="$r/$MAP/bundle/meshes"; done
-  if [ -n "$MD" ] && [ -f "$W/mesh_uv_restore.py" ]; then
-    ml_ran R1 meshuv || MAPPORT_MESH_DIR="$MD" MAPPORT_STATUS=$W/${MAP}_meshuv.txt ed "$W/mesh_uv_restore.py" "$W/${MAP}_meshuv.log"
+  if [ -n "$MD" ] && [ -f "$SC/mesh_uv_restore.py" ]; then
+    ml_ran R1 meshuv || MAPPORT_MESH_DIR="$MD" MAPPORT_STATUS=$W/${MAP}_meshuv.txt ed "$SC/mesh_uv_restore.py" "$W/${MAP}_meshuv.log"
+    leg_done meshuv "mesh UV restore"
     say "  $(grep '^MESH-UV' $W/${MAP}_meshuv.txt 2>/dev/null | tail -1)"
   fi
-  ml_ran R1 prep || MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ed "$W/rebake_prep.py" "$W/${MAP}_rebakeprep.log"
+  ml_ran R1 prep || MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ed "$SC/rebake_prep.py" "$W/${MAP}_rebakeprep.log"
   grep -q "^done" "$W/${MAP}_rebakeprep.txt" || { say "FATAL: rebake_prep failed"; exit 5; }
   grep "^LIGHT-CHECK" "$W/${MAP}_rebakeprep.txt" | tail -1 | cut -c1-240 | sed 's/^/  /' | tee -a "$ST"
   say "  $(grep -E 'lightmap UVs|LightmassImportanceVolume' $W/${MAP}_rebakeprep.txt | tr '\n' ' ')"
   # zero-normal meshes still in use after prep (users a Blueprint rebuilds on load): the map's own mesh asset is
   # replaced in place by a copy of its _N clone; that leg repeats the check, and its verdict is the one shown
   PC="$(grep -E '^PREP-CHECK' $W/${MAP}_rebakeprep.txt | tail -1)"
-  if grep -q '^ZN-LEFT ' "$W/${MAP}_rebakeprep.txt" && [ -f "$W/mesh_normals_inplace.py" ] && [ "${MAPPORT_ZN_INPLACE:-1}" = 1 ]; then
-    ml_ran R1 zninplace || MAPPORT_ZN_LEFT=$W/${MAP}_rebakeprep.txt MAPPORT_STATUS=$W/${MAP}_zninplace.txt ed "$W/mesh_normals_inplace.py" "$W/${MAP}_zninplace.log"
+  if grep -q '^ZN-LEFT ' "$W/${MAP}_rebakeprep.txt" && [ -f "$SC/mesh_normals_inplace.py" ] && [ "${MAPPORT_ZN_INPLACE:-1}" = 1 ]; then
+    ml_ran R1 zninplace || MAPPORT_ZN_LEFT=$W/${MAP}_rebakeprep.txt MAPPORT_STATUS=$W/${MAP}_zninplace.txt ed "$SC/mesh_normals_inplace.py" "$W/${MAP}_zninplace.log"
     grep -a '^ZN-INPLACE' "$W/${MAP}_zninplace.txt" 2>/dev/null | head -20 | cut -c1-300 | sed 's/^/  /' | tee -a "$ST"
+    # a host whose content tree is read-only (a lent machine) cannot repair these meshes: the queue gives the map to another host (bq.py, "not-on")
+    if grep -aq '^ZN-INPLACE skipped .*read-only content here' "$W/${MAP}_zninplace.txt" 2>/dev/null; then say "FATAL: WRONG-HOST read-only content here: meshes without normals cannot be replaced"; exit 29; fi
     P2="$(grep -a '^PREP-CHECK' "$W/${MAP}_zninplace.txt" 2>/dev/null | tail -1)"
-    if [ -n "$P2" ]; then PC="$P2"; else say "  ZN-INPLACE leg did not finish (see $W/${MAP}_zninplace.log); prep's check stands"; fi
+    if [ -n "$P2" ]; then PC="$P2"; else leg_done zninplace "zero-normal repair"; say "  ZN-INPLACE leg did not finish (see $W/${MAP}_zninplace.log); prep's check stands"; fi
   fi
   say "  $PC"
   # stock materials on lightmapped / instanced meshes without the usage flag: map-local flagged copies, set as
   # component overrides (the client would draw the default material: "missing usage flag StaticLighting")
-  if [ -f "$W/matfix_usage.py" ] && [ "${MAPPORT_MATFIX_USAGE:-1}" = 1 ]; then
-    ml_ran R1 matfixusage || MAPPORT_STATUS=$W/${MAP}_matfixusage.txt ed "$W/matfix_usage.py" "$W/${MAP}_matfixusage.log"
+  if [ -f "$SC/matfix_usage.py" ] && [ "${MAPPORT_MATFIX_USAGE:-1}" = 1 ]; then
+    ml_ran R1 matfixusage || MAPPORT_STATUS=$W/${MAP}_matfixusage.txt ed "$SC/matfix_usage.py" "$W/${MAP}_matfixusage.log"
     grep -aE '^MATFIX-USAGE-(MAT|BSP) ' "$W/${MAP}_matfixusage.txt" 2>/dev/null | head -40 | cut -c1-320 | sed 's/^/  /' | tee -a "$ST"
+    leg_done matfixusage "material usage copies"
     say "  $(grep -a '^MATFIX-USAGE ' "$W/${MAP}_matfixusage.txt" 2>/dev/null | tail -1 | grep . || echo 'MATFIX-USAGE leg did not finish (see '"$W/${MAP}_matfixusage.log"')')"
   fi
 fi
@@ -293,8 +302,8 @@ if has bake; then
   # stands; to accept one: cp the .tsv over the .prev).  A map baked before this check existed gets its reference
   # from the log this bake is about to overwrite.
   UVW="$W/${MAP}_uvwarn.tsv"
-  if [ -f "$W/uvwarn_check.py" ] && [ ! -f "$UVW.prev" ] && grep -aqE "Lightmass on .*total" "$W/${MAP}_lightmass.log" 2>/dev/null; then
-    python3 "$W/uvwarn_check.py" counts "$W/${MAP}_lightmass.log" "$UVW.prev" >/dev/null 2>&1 || rm -f "$UVW.prev"
+  if [ -f "$SC/uvwarn_check.py" ] && [ ! -f "$UVW.prev" ] && grep -aqE "Lightmass on .*total" "$W/${MAP}_lightmass.log" 2>/dev/null; then
+    python3 "$SC/uvwarn_check.py" counts "$W/${MAP}_lightmass.log" "$UVW.prev" >/dev/null 2>&1 || rm -f "$UVW.prev"
   fi
   # -filemapcachesize=0: on 5.9 the commandlet could not move the freshly written
   # <Map>_BuiltData temp file from Saved/ into Content/ ("MoveFile was unable to
@@ -316,8 +325,8 @@ if has bake; then
   # A Lightmass that crashes or stops working does not end the editor: it waits for ever and keeps the host's bake lock
   # (MeltDown family, 2026-12-25).  bake_watchdog.sh stops THIS bake's container by its exact name when that happens.
   BAKE_CT="ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}${MAPPORT_WORKER_ID:+-w$MAPPORT_WORKER_ID}"; rm -f "$W/${MAP}_bakestall.txt"; WD=""
-  if [ -f "$W/bake_watchdog.sh" ]; then
-    bash "$W/bake_watchdog.sh" "$BAKE_CT" "$W/${MAP}_lightmass.log" "$W/${MAP}_bakestall.txt" $$ 9>&- >/dev/null 2>&1 & WD=$!
+  if [ -f "$SC/bake_watchdog.sh" ]; then
+    bash "$SC/bake_watchdog.sh" "$BAKE_CT" "$W/${MAP}_lightmass.log" "$W/${MAP}_bakestall.txt" $$ 9>&- >/dev/null 2>&1 & WD=$!
   fi
   # ResavePackages splits -MAP= at "+" (FR-Heist+ baked and OVERWROTE the stock map FR-Heist); -PACKAGE= is taken whole.
   BAKE_MAP_ARG="-MAP=$MAP"; case "$MAP" in *+*) BAKE_MAP_ARG="-PACKAGE=$PKG";; esac
@@ -348,11 +357,11 @@ if has bake; then
     say "  $lm"
     say "  $(grep -aoE "Scene radius [0-9.]+, Importance bounds radius [0-9.]+" "$W/${MAP}_lightmass.log" | tail -1)"
     say "  UV-WARNINGS wrapping=$(grep -ac "wrapping UVs" "$W/${MAP}_lightmass.log") overlapping=$(grep -ac "overlapping UVs" "$W/${MAP}_lightmass.log")"
-    if [ -f "$W/uvwarn_check.py" ] && python3 "$W/uvwarn_check.py" counts "$W/${MAP}_lightmass.log" "$UVW" >/dev/null 2>&1; then
+    if [ -f "$SC/uvwarn_check.py" ] && python3 "$SC/uvwarn_check.py" counts "$W/${MAP}_lightmass.log" "$UVW" >/dev/null 2>&1; then
       if [ -f "$UVW.prev" ]; then
         # a mesh that gained more than a few warnings, or a total up by more than 10 %: "BAKE-CHECK FAIL UV-REGRESSION
         # ... <mesh> +n", which goes into claims/<Map>/buildwarn like every BAKE-CHECK FAIL (the map is held as pending)
-        uvr="$(python3 "$W/uvwarn_check.py" compare "$UVW.prev" "$UVW" 2>&1)"; uvrc=$?
+        uvr="$(python3 "$SC/uvwarn_check.py" compare "$UVW.prev" "$UVW" 2>&1)"; uvrc=$?
         case $uvrc in 0) say "  $uvr"; cp "$UVW" "$UVW.prev";; 3) say "  $uvr";; *) say "  UV-REGRESSION check did not run (uvwarn_check.py rc=$uvrc)";; esac
       else
         cp "$UVW" "$UVW.prev"; say "  UV-REGRESSION none: first bake of this map with the check (reference written)"
@@ -376,9 +385,9 @@ if has bake; then
   fi
 fi
 
-if has bake && [ -f "$W/bsp_collision_probe.py" ]; then
+if has bake && [ -f "$SC/bsp_collision_probe.py" ]; then
   # guard for maps with real BSP: every BSP component must still have its own collision after the lighting build
-  MAPPORT_STATUS=$W/${MAP}_bspprobe.txt ed "$W/bsp_collision_probe.py" "$W/${MAP}_bspprobe.log"
+  MAPPORT_STATUS=$W/${MAP}_bspprobe.txt ed "$SC/bsp_collision_probe.py" "$W/${MAP}_bspprobe.log"
   bp=$(grep -a '^BSP-PROBE' "$W/${MAP}_bspprobe.txt" 2>/dev/null | tail -1)
   case "$bp" in "BSP-PROBE NA"*|"") ;; "BSP-PROBE OK"*) say "  $bp";; *) say "  $bp"; say "  BAKE-CHECK FAIL BSP collision lost ($bp)";; esac
 fi
@@ -394,24 +403,24 @@ nav_build() {
   say "=== [4/7] NAV: ticking-editor nav build ($1)"
   # UT adds its jump links one path node per editor tick: no background throttle (2-3 ticks/s) and no automatic second build (see nav_editor_build.py)
   MAPPORT_EDITOR_ARGS="${MAPPORT_EDITOR_ARGS:-} -ini:EditorSettings:[/Script/UnrealEd.EditorPerformanceSettings]:bThrottleCPUWhenNotForeground=False -ini:EditorPerProjectUserSettings:[/Script/UnrealEd.LevelEditorMiscSettings]:bNavigationAutoUpdate=False" \
-  MAPPORT_MAINLOOP_TIMEOUT="${MAPPORT_NAV_TIMEOUT:-3600}" MAPPORT_DOCKER_NAME=ut4-rebake-loop bash "$W/run_editor_mainloop.sh" "$W/nav_editor_build.py" "$W/${MAP}_naved.log" "$W/${MAP}_naved.txt" >/dev/null
+  MAPPORT_MAINLOOP_TIMEOUT="${MAPPORT_NAV_TIMEOUT:-3600}" MAPPORT_DOCKER_NAME=ut4-rebake-loop bash "$SC/run_editor_mainloop.sh" "$SC/nav_editor_build.py" "$W/${MAP}_naved.log" "$W/${MAP}_naved.txt" >/dev/null
   # NAV-FAIL = the graph was not finished, so nothing was saved
   NAVF=$(grep -a "^NAV-FAIL" "$W/${MAP}_naved.txt" | tail -1); [ -z "$NAVF" ] || say "  $NAVF"
   if [ -z "$NAVF" ] && grep -q "done - quitting" "$W/${MAP}_naved.txt"; then echo nav_complete > "$W/${MAP}_navstatus.txt"; say "  NAV OK";
   else echo nav_incomplete > "$W/${MAP}_navstatus.txt"; say "  NAV INCOMPLETE (bots cannot path; map still playable)"; fi
   NAV_BUILT=1
   # the saved graph must hold the team door / jump pad / lift links (nav_links_check.py); lost ones come back with a new build, at most twice
-  [ -f "$W/nav_links_check.py" ] || return 0
-  NAVL=$(python3 "$W/nav_links_check.py" "$MAPPORT_CONTENT/RecoveredMaps/$MAP.umap" | tail -1)
+  [ -f "$SC/nav_links_check.py" ] || return 0
+  NAVL=$(python3 "$SC/nav_links_check.py" "$MAPPORT_CONTENT/RecoveredMaps/$MAP.umap" | tail -1)
   [ -z "$NAVF" ] || NAVL="NAV-LINKS-CHECK FAIL $NAVF"
   say "  saved map: ${NAVL/NAV-LINKS-CHECK/nav links}"
   case "$NAVL" in "NAV-LINKS-CHECK FAIL"*) NAV_TRY=$(( ${NAV_TRY:-0} + 1 )); if [ $NAV_TRY -le 2 ]; then nav_build "links lost, build $((NAV_TRY+1)) of 3"; fi;; esac
 }
 nav_probe() {
-  local py="${MAPPORT_NAV_PROBE_PY:-$W/nav_probe.py}"
+  local py="${MAPPORT_NAV_PROBE_PY:-$SC/nav_probe.py}"
   [ -f "$py" ] || { NAVP="NAV-CHECK NA nav_probe.py not installed"; return; }
   : > "$W/${MAP}_navprobe.txt"; MAPPORT_STATUS=$W/${MAP}_navprobe.txt ed "$py" "$W/${MAP}_navprobe.log"
-  NAVP=$(grep -a '^NAV-CHECK' "$W/${MAP}_navprobe.txt" 2>/dev/null | tail -1); NAVP=${NAVP:-NAV-CHECK NA the probe wrote no verdict}
+  NAVP=$(grep -a '^NAV-CHECK' "$W/${MAP}_navprobe.txt" 2>/dev/null | tail -1); NAVP=${NAVP:-NAV-CHECK FAIL the probe wrote no verdict}
 }
 NAV_BUILT=0; NAV_WHY=""
 if has lights || has volumes || has prep || has bake || has bpactors || has bplights || [ "${FAITHFUL_RAN:-0}" = 1 ]; then NAV_WHY="this run saved the map"
@@ -429,12 +438,12 @@ fi
 # Priority.  "FLOOR-CHECK FAIL ..." holds the map (buildwarn_lines.sh); all points in <Map>_floorcheck.tsv.
 # MAPPORT_FLOOR_CHECK=0 switches it off; MAPPORT_FLOOR_CHECK_PY runs a copy from an agent dir (proofs).
 if { has closure || has cook; } && [ "${MAPPORT_FLOOR_CHECK:-1}" = 1 ]; then
-  FLOOR_PY="${MAPPORT_FLOOR_CHECK_PY:-$W/floor_check.py}"
+  FLOOR_PY="${MAPPORT_FLOOR_CHECK_PY:-$SC/floor_check.py}"
   if [ -f "$FLOOR_PY" ]; then
     : > "$W/${MAP}_floorcheck.txt"
     MAPPORT_STATUS=$W/${MAP}_floorcheck.txt MAPPORT_FLOOR_TSV=$W/${MAP}_floorcheck.tsv ed "$FLOOR_PY" "$W/${MAP}_floorcheck.log"
     FLOORP=$(grep -a '^FLOOR-CHECK' "$W/${MAP}_floorcheck.txt" 2>/dev/null | tail -1 | cut -c1-300)
-    say "  ${FLOORP:-FLOOR-CHECK NA the check wrote no verdict (see $W/${MAP}_floorcheck.log)}"
+    say "  ${FLOORP:-FLOOR-CHECK FAIL the check wrote no verdict (see $W/${MAP}_floorcheck.log)}"
   else say "  FLOOR-CHECK NA floor_check.py not installed"; fi
 fi
 
@@ -449,17 +458,17 @@ fi
 #   "OBJECTIVE-CHECK OK red=1 blue=1 on_nav=2/2" / "OBJECTIVE-CHECK FAIL ...".
 # any other type - "OBJECTIVE-CHECK N/A (not Flag Run)", no editor run.
 # MAPPORT_OBJECTIVE_CHECK=0 switches it off.
-if { has closure || has cook; } && [ "${MAPPORT_OBJECTIVE_CHECK:-1}" = 1 ] && [ -f "$W/blitz_objectives.py" ]; then
-  OBJT=$(python3 "$W/blitz_objectives.py" type "$MAP" "${MAPPORT_GAMETYPE:-}" 2>/dev/null); OBJC=""
+if { has closure || has cook; } && [ "${MAPPORT_OBJECTIVE_CHECK:-1}" = 1 ] && [ -f "$SC/blitz_objectives.py" ]; then
+  OBJT=$(python3 "$SC/blitz_objectives.py" type "$MAP" "${MAPPORT_GAMETYPE:-}" 2>/dev/null); OBJC=""
   [ -n "$OBJT" ] || case "$MAP" in FR-*) OBJT=FR;; CTF-*) OBJT=CTF;; *) OBJT=OTHER;; esac      # a blitz_objectives.py without `type`
   case "$OBJT" in
-    FR) if grep -q MAPPORT_OBJECTIVES_CHECK "$W/fix_blitz_bases.py" 2>/dev/null && grep -q -m1 "BlitzFlagSpawner\|BlitzDeliveryPoint" "$MAPPORT_JSON" 2>/dev/null; then
-          : > "$W/${MAP}_objcheck.txt"; MAPPORT_OBJECTIVES_CHECK=1 MAPPORT_STATUS=$W/${MAP}_objcheck.txt ed "$W/fix_blitz_bases.py" "$W/${MAP}_objcheck.log"
-          OBJC=$(grep -a '^OBJECTIVE-CHECK' "$W/${MAP}_objcheck.txt" 2>/dev/null | tail -1); OBJC=${OBJC:-OBJECTIVE-CHECK NA the check wrote no verdict}
+    FR) if grep -q MAPPORT_OBJECTIVES_CHECK "$SC/fix_blitz_bases.py" 2>/dev/null && grep -q -m1 "BlitzFlagSpawner\|BlitzDeliveryPoint" "$MAPPORT_JSON" 2>/dev/null; then
+          : > "$W/${MAP}_objcheck.txt"; MAPPORT_OBJECTIVES_CHECK=1 MAPPORT_STATUS=$W/${MAP}_objcheck.txt ed "$SC/fix_blitz_bases.py" "$W/${MAP}_objcheck.log"
+          OBJC=$(grep -a '^OBJECTIVE-CHECK' "$W/${MAP}_objcheck.txt" 2>/dev/null | tail -1); OBJC=${OBJC:-OBJECTIVE-CHECK FAIL the check wrote no verdict}
         fi;;
-    CTF) if [ -f "$W/objective_check.py" ]; then
-          : > "$W/${MAP}_objcheck.txt"; MAPPORT_STATUS=$W/${MAP}_objcheck.txt ed "$W/objective_check.py" "$W/${MAP}_objcheck.log"
-          OBJC=$(grep -a '^OBJECTIVE-CHECK' "$W/${MAP}_objcheck.txt" 2>/dev/null | tail -1); OBJC=${OBJC:-OBJECTIVE-CHECK NA the check wrote no verdict}
+    CTF) if [ -f "$SC/objective_check.py" ]; then
+          : > "$W/${MAP}_objcheck.txt"; MAPPORT_STATUS=$W/${MAP}_objcheck.txt ed "$SC/objective_check.py" "$W/${MAP}_objcheck.log"
+          OBJC=$(grep -a '^OBJECTIVE-CHECK' "$W/${MAP}_objcheck.txt" 2>/dev/null | tail -1); OBJC=${OBJC:-OBJECTIVE-CHECK FAIL the check wrote no verdict}
         fi;;
     OTHER) OBJC="OBJECTIVE-CHECK N/A (not Flag Run)";;
   esac
@@ -468,7 +477,7 @@ fi
 
 if has closure; then
   say "=== [5/7] dependency closure of the baked map"
-  MAPPORT_CLOSURE_OUT=$W/${MAP}-closure.txt MAPPORT_STATUS=$W/${MAP}_closure.txt ed "$W/deps_closure.py" "$W/${MAP}_closure.log"
+  MAPPORT_CLOSURE_OUT=$W/${MAP}-closure.txt MAPPORT_STATUS=$W/${MAP}_closure.txt ed "$SC/deps_closure.py" "$W/${MAP}_closure.log"
   [ -s "$W/${MAP}-closure.txt" ] || { say "FATAL: no closure list"; exit 6; }
   # the lighting build's BuiltData package is a sibling the closure walk may not name
   [ -f "$MAPPORT_CONTENT/RecoveredMaps/${MAP}_BuiltData.uasset" ] && ! grep -qx "$PKG"_BuiltData "$W/${MAP}-closure.txt" && echo "${PKG}_BuiltData" >> "$W/${MAP}-closure.txt"
@@ -510,7 +519,7 @@ for PLAT in ${PLATFORMS//,/ }; do
       bake_unlock
     fi
     CU=$(find "$COOKDIR" -name "$MAP.umap" | head -1)
-    say "  $(python3 "$W/cook_missing.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" 2>&1 | tail -1)"
+    say "  $(python3 "$SC/cook_missing.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" 2>&1 | tail -1)"
     if [ -n "$CU" ] && [ $rc -ne 137 ] && [ $rc -ne 143 ] && grep -aq "LogCook: Display: Done\!\|Cook by the book total time\|LogCook: Display: Finishing up" "$W/${MAP}_cook_$PLAT.log"; then
       say "  COOK $PLAT OK rc=$rc secs=$(( $(date +%s)-t0 )) cooked=$(du -sh "$COOKDIR" | cut -f1) builtdata=$(ls "$(dirname "$CU")/${MAP}_BuiltData".* 2>/dev/null | wc -l) files"
       # Keep the map's FULL cooked closure (not just what today's base pak lacks):
@@ -518,13 +527,13 @@ for PLAT in ${PLATFORMS//,/ }; do
       # recooking.  The rest of the cook output (the whole game, ~5 GB) goes.
       KEEP="$MAPPORT_RECOVERED/$MAP/cooked/$PLAT"; rm -rf "$KEEP"; mkdir -p "$KEEP"
       CROOT=${CU%/UnrealTournament/Content/*}
-      python3 "$W/closure_from_cooked.py" "$W/${MAP}-closure.txt" "$CROOT" | tee -a "$ST"
+      python3 "$SC/closure_from_cooked.py" "$W/${MAP}-closure.txt" "$CROOT" | tee -a "$ST"
       # What is kept = closure minus MAPPORT_BASEPAK_FLOOR: a file list every future
       # base pak is expected to CONTAIN (default: today's base list; /dev/null keeps
       # the whole closure, ~2.4 GB per map per OS).  A repack against a base that
       # ships less than the floor needs a recook (the pak step says so).
       FLOOR="${MAPPORT_BASEPAK_FLOOR:-${MAPPORT_BASEPAK_LIST:-$W/basepak-mac.list}}"; [ -e "$FLOOR" ] || FLOOR=/dev/null
-      python3 "$W/mac_make_paklist.py" "$MAP" "$W/${MAP}-closure.txt" "$FLOOR" "$CROOT" "$W/${MAP}-keep-$PLAT.rsp" >/dev/null
+      python3 "$SC/mac_make_paklist.py" "$MAP" "$W/${MAP}-closure.txt" "$FLOOR" "$CROOT" "$W/${MAP}-keep-$PLAT.rsp" >/dev/null
       { [ "$FLOOR" = /dev/null ] && echo none || sha256sum "$FLOOR" | cut -d' ' -f1; } > "$KEEP.floor"
       for f in "$CROOT/UnrealTournament/Content/RecoveredMaps/${MAP}_BuiltData".*; do [ -e "$f" ] && echo "\"$f\" \"../../../${f#$CROOT/}\"" >> "$W/${MAP}-keep-$PLAT.rsp"; done
       python3 - "$W/${MAP}-keep-$PLAT.rsp" "$KEEP" <<'PY'
@@ -537,7 +546,7 @@ for line in open(sys.argv[1]):
     if not os.path.exists(d): shutil.copy2(m.group(1), d); n += 1
 print(n)
 PY
-      [ -f "$W/nav_links_check.py" ] && say "  $(python3 "$W/nav_links_check.py" "$CU" --cooked | tail -1)"      # what the game loads; FAIL holds the map
+      [ -f "$SC/nav_links_check.py" ] && say "  $(python3 "$SC/nav_links_check.py" "$CU" --cooked "--log=$W/${MAP}_naved.txt" | tail -1)"      # what the game loads; FAIL holds the map
       say "  kept cooked closure: $(find "$KEEP" -type f | wc -l) files $(du -sh "$KEEP" | cut -f1) -> $KEEP"
       [ "${MAPPORT_KEEP_COOKED:-0}" = "1" ] || rm -rf "$COOKDIR"
     else
@@ -567,7 +576,7 @@ PY
       fi
     fi
     say "  PAK $PLAT base=$BASELIST files=$(wc -l < "$BASELIST") base_sha256=$BASESHA (must match the target client, see tools/basepak_list.sh)"
-    python3 "$W/mac_make_paklist.py" "$MAP" "$W/${MAP}-closure.txt" "$BASELIST" "$ROOT" "$RSP" | tee -a "$ST"
+    python3 "$SC/mac_make_paklist.py" "$MAP" "$W/${MAP}-closure.txt" "$BASELIST" "$ROOT" "$RSP" | tee -a "$ST"
     for f in "$ROOT/UnrealTournament/Content/RecoveredMaps/${MAP}_BuiltData".*; do
       [ -e "$f" ] && ! grep -qF "\"$f\"" "$RSP" && echo "\"$f\" \"../../../${f#$ROOT/}\"" >> "$RSP"
     done

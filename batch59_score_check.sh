@@ -43,7 +43,7 @@ while [ $f -lt $FR ]; do
 [ -n "${SCORE_XCMDS:-}" ] && X="$X,$SCORE_XCMDS"
 others() { docker ps --format "{{.Names}}" | grep -E "^ut4(view|ct)-" | grep -v "^ut4view-$R\$"; }
 # one client at a time on a host: the "wait until no client runs" gates let several waiters start in the same moment
-# (2026-12-25: four at once on node3, one died in the GPU driver).  The lock is held until this script ends; a caller
+# (2026-12-25: four at once on host-a, one died in the GPU driver).  The lock is held until this script ends; a caller
 # that switched the gate off (SCORE_GATE=0) does not take it.  SCORE_GATE_WAIT_S limits the wait here too.
 if [ "${SCORE_GATE:-1}" = 1 ]; then L="${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}"; exec 9>>"$L"; l0=$(date +%s)
   # only the caller's own time limit starts a run without the lock; a killed waiter waits again (2026-12-25)

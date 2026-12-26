@@ -18,12 +18,12 @@ IsTeamOnOffense(Flag->GetTeamNum()); round 1 has red (team 0) on offense and the
 import unreal, os, json
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 import blitz_objectives as bo
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/blitz_bases_status.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/blitz_bases_status.txt")
 # MAPPORT_OBJECTIVES_CHECK=1: read-only verdict on the saved map (rebake.sh, before closure/cook): OK only when the map
 # already holds exactly the source's objectives (nothing to place, nothing to remove); nothing is changed or saved.
 CHECK = os.environ.get("MAPPORT_OBJECTIVES_CHECK", "") == "1"

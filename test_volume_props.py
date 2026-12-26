@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Unit test of volume_props.py and of its use in rebuild_volumes.py (the editor leg is run here against a fake `unreal`).
-Data: the volumes of FR-ChocolateFactory as dumped (node3, 2026-12-25).  python3 test_volume_props.py"""
+Data: the volumes of FR-ChocolateFactory as dumped (host-a, 2026-12-25).  python3 test_volume_props.py"""
 import ast, json, os, re, sys, types
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import volume_props as vp

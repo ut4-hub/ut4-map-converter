@@ -1,6 +1,6 @@
 """test_killz_rule.py -- python3 test_killz_rule.py
 The KillZ decision (killz_rule.py) on inputs RECORDED from built maps (test_killz_rule.json: <Map>_killz.txt floor + margin,
-<Map>_oow.txt geometry KillZ, <Map>-actors.json source KillZ + volume hull z ranges; node3/node2, 2026-12-25 03:05Z),
+<Map>_oow.txt geometry KillZ, <Map>-actors.json source KillZ + volume hull z ranges; host-a/host-b, 2026-12-25 03:05Z),
 plus the dump readers on a synthetic dump.  Prints old -> new per map."""
 import json, os, sys
 import killz_rule as K

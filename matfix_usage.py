@@ -29,7 +29,7 @@ env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_MATFIX_USAGE_DRY=1 (report only, no
 import unreal, os
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 
@@ -98,7 +98,7 @@ def special(base):
 # Which meshes may be edited in place?  Only this map's own: packages its import created (the created lists the
 # convert writes), its BSP / landscape meshes, its MatFix folder, and the "_N" clone of such a mesh; never a mesh with
 # an import source file (an original of the editor tree).  "Not in the base pak list" is NOT the test: the list lacks
-# many tree meshes, and three of them had their slots repointed in place on node2 (SM_FlamingTorch, SM_VentGenerator,
+# many tree meshes, and three of them had their slots repointed in place on host-b (SM_FlamingTorch, SM_VentGenerator,
 # linkprimary).  A shared tree stays as it is; everything else gets a component override, which lives in the map.
 _own = set()
 for _suf in ("-recovered-created.txt", "-collfix-created.txt"):

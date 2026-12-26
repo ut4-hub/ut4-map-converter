@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # rootless_preflight.sh <base dir> [--check]
-# Mount preflight of a rootless worker (the counterpart of node2_mapport_mounts.sh; nothing here needs host root).
+# Mount preflight of a rootless worker (the counterpart of check_host_mapport_mounts.sh; nothing here needs host root).
 # Exit 0 = a map may be built.  It only LOOKS, except that a missing NFS docker volume is re-created without
 # --check (volumes are definitions: the daemon mounts them when a container starts, so they survive a reboot).
 # Checks: volumes defined with the read-only options, the engine tree readable through them (a 60 s probe
@@ -40,7 +40,7 @@ if [ $bad = 0 ]; then
         --entrypoint sh "$RL_IMAGE" -c 'test -f /ue/Engine/Build/Build.version && test -x /ue/UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd && echo TREE-OK; touch /ue/Engine/.rootless-wtest 2>/dev/null && echo WRITABLE; [ ! -d /c ] || { ls /c/RestrictedAssets >/dev/null 2>&1 && echo CONTENT-OK; touch /c/.rootless-wtest 2>/dev/null && echo WRITABLE; }; [ ! -d /d ] || { test -d /d/Buckets && echo DDC-OK; touch /d/Buckets/.rootless-wtest 2>/dev/null && echo WRITABLE; }' 2>&1)
   case "$out" in *TREE-OK*) ;; *) say "FAIL engine tree not readable through $RL_VOL_UE: $(echo "$out" | grep -iE 'error|denied|mount|no such' | head -1 | cut -c1-300)"; bad=1
       # docker names one volume only; say which exports the NFS source refuses, and what to do there
-      case "$out" in *[Pp]ermission\ denied*|*[Nn]o\ such\ file*|*access\ denied*|*not\ permitted*) say "MISSING EXPORT on $RL_NFS_ADDR: $RL_NFS_UE and/or ${RL_NFS_CONTENT:-?} is not exported to this host (check there: sudo exportfs -v; restore: sudo exportfs -ra, persistent in /etc/exports.d/ut4-nixtop.exports)";; esac;; esac
+      case "$out" in *[Pp]ermission\ denied*|*[Nn]o\ such\ file*|*access\ denied*|*not\ permitted*) say "MISSING EXPORT on $RL_NFS_ADDR: $RL_NFS_UE and/or ${RL_NFS_CONTENT:-?} is not exported to this host (check there: sudo exportfs -v; restore: sudo exportfs -ra, persistent in /etc/exports.d/ut4-host-d.exports)";; esac;; esac
   [ "$RL_CONTENT_MODE" != nfs ] || case "$out" in *CONTENT-OK*) ;; *) say "FAIL content tree not readable through $RL_VOL_CONTENT"; bad=1;; esac
   [ -z "${RL_NFS_DDC:-}" ] || case "$out" in *DDC-OK*) ;; *) say "FAIL shared DDC not readable through $RL_VOL_DDC"; bad=1;; esac
   case "$out" in *WRITABLE*) say "FAIL a read-only NFS volume is WRITABLE"; bad=1;; esac

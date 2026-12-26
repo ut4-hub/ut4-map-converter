@@ -31,7 +31,7 @@ import os, json, re, sys
 import unreal
 _f = globals().get("__file__") or ""
 # MAPPORT_LEGS_DIR (staged legs, level_b.sh LEGS=) first, then this script's dir, then the work dir: __file__ is not set in the commandlet
-for _p in reversed((os.environ.get("MAPPORT_LEGS_DIR", ""), os.path.dirname(os.path.abspath(_f)) if _f else "", os.environ.get("MAPPORT_WORK", ""))):
+for _p in reversed((os.environ.get("MAPPORT_LEGS_DIR", ""), os.path.dirname(os.path.abspath(_f)) if _f else "", os.environ.get("MAPPORT_SCRIPTS") or os.environ.get("MAPPORT_WORK", ""))):
     if _p and _p not in sys.path: sys.path.insert(0, _p)
 import ue_compat as ue
 import bp_templates as bt

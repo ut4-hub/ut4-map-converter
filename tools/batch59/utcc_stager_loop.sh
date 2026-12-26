@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# utcc_stager_loop.sh <list> [<list>...]   run ON the batch host (node3): keeps ~6 maps of the first list that still
+# utcc_stager_loop.sh <list> [<list>...]   run ON the batch host (host-a): keeps ~6 maps of the first list that still
 # has unstaged, unclaimed maps staged ahead of the workers (direct pull from the extraction host, read only there).
 # Stop: touch $BASE/work-mapport/batch59/mass/STAGER_STOP.   Log: .../mass/stager.log
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"; BASE="${UTCC_DSTBASE:-/mnt/nvme/ut4/mapport}"; M=$BASE/work-mapport/batch59/mass

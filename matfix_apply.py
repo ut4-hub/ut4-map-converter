@@ -19,14 +19,14 @@ env: MAPPORT_OUTPKG        /Game/RecoveredMaps/<Map>
 import unreal, os, json
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 
 PKG = os.environ["MAPPORT_OUTPKG"]
 FIXJSON = os.environ["MAPPORT_MATFIX_JSON"]
 CREATED_OUT = os.environ.get("MAPPORT_MATFIX_CREATED", "")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/matfix_status.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/matfix_status.txt")
 MATFIX_DIR = "/Game/RecoveredMaps/MatFix"
 PBR_PARENT = "/Game/RecoveredMaps/M_RecoveredPBR"
 
@@ -79,7 +79,7 @@ def ensure_pbr_parent():
     except Exception:
         pass
     mel.connect_material_property(norm, "RGB", unreal.MaterialProperty.MP_NORMAL)
-    mel.recompile_material(mat)
+    ue.compile_material(mat, m)
     ue.assets.save_asset(PBR_PARENT)
     created.append(PBR_PARENT)
     m("built PBR parent %s" % PBR_PARENT)

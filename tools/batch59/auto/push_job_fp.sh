@@ -2,9 +2,9 @@
 # push_job_fp.sh <Map> <first|full|repair> <worker id>      PUSH_JOB of a "push" lane for the lent laptop (rootless worker).
 # Called by lane.sh; the exit code is the result:  0 built and delivered | 254 the build host is away / cannot start (the queue
 # takes the map back WITHOUT using its infrastructure retry) | 1 the build failed | other = the build's own rc.
-# Runs wherever the lane runs (the Mac now, node3 later: only the environment differs).  No address is stored here:
+# Runs wherever the lane runs (the Mac now, host-a later: only the environment differs).  No address is stored here:
 #   FP_SSH     ssh target of the laptop (an alias or user@host)            FP_BASE   its folder (parent of the per-worker dirs w<id>)
-#   BH_SSH     ssh target of the batch host (node3) or "local" when this runs ON it     BD   its mapport dir (default /mnt/nvme/ut4/mapport)
+#   BH_SSH     ssh target of the batch host (host-a) or "local" when this runs ON it     BD   its mapport dir (default /mnt/nvme/ut4/mapport)
 # Optional: FP_MIN_FREE_GB (keep this much free on the laptop's disk, default 20), FP_TTL_S (hard limit of one build, 14400),
 #   FP_LEASE_S (the laptop ends the build itself when nobody has touched its lease file for this long, default 900),
 #   FP_POLL (60), FP_LOST_MAX (consecutive failed polls = away, default 3), FP_BAKE_GPU (auto|none, default auto).
@@ -70,7 +70,8 @@ if [ -z "$have_rc" ]; then
      find work-mapport -maxdepth 1 -type f -regex '.*/[A-Z]+-[^/]*' -delete 2>/dev/null
      find Content/RecoveredMaps -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null
      find ue59-scratch/ProjSaved ue59-scratch/EngSaved -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null
-     rm -f state/*.rc state/*.away state/build.pgid; mkdir -p mapsrc-out recovered work-mapport/batch59/logs state" || away "cleanup of leftovers failed"
+     rm -f state/*.rc state/*.away state/build.pgid; mkdir -p mapsrc-out recovered work-mapport/batch59/logs state
+     d='$FP_BASE/ddc-writable'; if [ -d \"\$d\" ]; then n=0; while [ \$(du -sm \"\$d\" | cut -f1) -gt \${FP_DDC_MAX_MB:-8192} ] && [ \$n -lt 40 ]; do find \"\$d\" -type f -printf '%T@ %p\\n' | sort -n | head -n 3000 | cut -d' ' -f2- | xargs -r -d '\\n' rm -f; n=\$((n+1)); done; fi" || away "cleanup of leftovers failed"
   # ---- source: the map's mapsrc (+ the map's viewpoints.json) from the batch host, through this pipe
   [ "$(bh "[ -d '$BD/mapsrc-out/$M/mapsrc' ] && echo y")" = y ] || { say "FAILED: no mapsrc under $BD/mapsrc-out/$M"; exit 2; }
   bh "tar cf - -C '$BD/mapsrc-out' '$M'" | fpin "tar xf - -C '$WB/mapsrc-out'" ; ps=("${PIPESTATUS[@]}"); [ "${ps[0]}" = 0 ] && [ "${ps[1]}" = 0 ] || away "mapsrc transfer failed"
@@ -78,9 +79,13 @@ if [ -z "$have_rc" ]; then
     bh "tar cf - -C '$BD/recovered' '$M/viewpoints.json'" | fpin "tar xf - -C '$WB/recovered'" || away "viewpoints transfer failed"
   fi
   # ---- the detached build: own session, lowest priority, time limit, and a lease: the laptop stops the build itself when nobody renews it
+  TMPENV=$(mktemp)
+  # settings of the job (MAPPORT_*, RECONVERT_*, REPAIR_* from the queue, MAPPORT_MULTI_LEGS from the lane) reach the build; the host's own paths and caps never do
+  env | grep -E '^(MAPPORT_(MULTI_LEGS|[A-Z0-9_]*(SOFT|NAV|LEGS|REBAKE|STEPS|SKIP)[A-Z0-9_]*)|RECONVERT_[A-Z0-9_]+|REPAIR_[A-Z0-9_]+)=[A-Za-z0-9_./:+,=@%-]*$' > "$TMPENV" 2>/dev/null || true
+  fpin "cat > '$WB/state/job.env'" < "$TMPENV"; rm -f "$TMPENV"
   fp "cd '$WB' && touch state/lease && cat > state/job.sh <<'JOB'
 #!/usr/bin/env bash
-cd \"\$(dirname \"\$0\")/..\"; B=\$PWD; M=\"\$1\"; WID=\"\$2\"; TTL=\"\$3\"; LEASE=\"\$4\"; GPU=\"\$5\"; SM=\"\$6\"; BM=\"\$7\"; BL=\"\$8\"
+cd \"\$(dirname \"\$0\")/..\"; B=\$PWD; [ -f state/job.env ] && { set -a; . state/job.env; set +a; }; M=\"\$1\"; WID=\"\$2\"; TTL=\"\$3\"; LEASE=\"\$4\"; GPU=\"\$5\"; SM=\"\$6\"; BM=\"\$7\"; BL=\"\$8\"
 stopit() { docker ps --format '{{.Names}}' | grep -E -- \"-w\$WID\\\$\" | while read -r c; do docker rm -f \"\$c\" >/dev/null 2>&1; done
   p=\$(cat state/build.pgid 2>/dev/null); [ -n \"\$p\" ] && kill -TERM -- \"-\$p\" 2>/dev/null; }
 ( t0=\$(date +%s); while [ ! -f state/\$M.rc ]; do sleep 30
@@ -147,14 +152,23 @@ res=$(bh "set -u; cd '$BD' && . ./mapport_host.env && . ut4-map-converter/mappor
 say "delivery: ${res:-none} (rc $drc)"
 [ $drc -eq 255 ] && away "connection to the batch host lost during delivery (temp dir kept: $TMP)"
 echo "$res" | grep -q DELIVER-FAILED && away "delivery on the batch host failed (temp dir kept)"
-# ---- hand-off: staged on the laptop (its content tree has the map's assets), copied to the share's folder through this pipe
-HAND="${FP_HANDOFF_DIR:-/mnt/ut4-ddc/handoff}"
+# ---- hand-off: staged on the laptop (its content tree has the map's assets), copied to the share's folder through this pipe, verified by sha256 of every file,
+#      STAGED last (the consumers wait for it).  A failure keeps the laptop's copy (nothing may exist only there is the rule: it is then kept AND alerted).
+HAND="${FP_HANDOFF_DIR:-/mnt/ut4-ddc/handoff}"; KEEP=0
 if echo "$res" | grep -q '^OK'; then
-  fp "cd '$WB' && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && export MAPPORT_WORKER_ID=$WID && rm -rf handoff/'$M' && mkdir -p handoff && nice -n 19 bash ut4-map-converter/stage_handoff.sh '$M' '$WB/handoff' > work-mapport/batch59/logs/'$M'.handoff.log 2>&1; echo \$?" 2>/dev/null | tail -1 | grep -qx 0 \
-    && { fpin "cd '$WB/handoff' && tar cf - '$M'" | bhin "mkdir -p '$HAND' && tar xf - -C '$HAND' --no-same-owner --exclude=STAGED && true" && say "hand-off copied to the share (STAGED not copied: see the hand-off note in the report)"; } || say "HAND-OFF not staged (log on the laptop; continue by hand)"
+  hst=$(fp "cd '$WB' && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && export MAPPORT_WORKER_ID=$WID && rm -rf handoff/'$M' && mkdir -p handoff && nice -n 19 bash ut4-map-converter/stage_handoff.sh '$M' '$WB/handoff' > work-mapport/batch59/logs/'$M'.handoff.log 2>&1; echo RC \$?" 2>/dev/null | awk '/^RC /{print $2}' | tail -1)
   fp "cat '$WB/work-mapport/batch59/logs/$M.handoff.log'" 2>/dev/null | bhin "cat > '$RB/logs/$M.handoff.log'" || true
+  if [ "$hst" = 0 ] && [ "$(fp "[ -f '$WB/handoff/$M/STAGED' ] && echo y")" = y ]; then
+    fpin "cd '$WB/handoff' && tar cf - --exclude=STAGED '$M'" | bhin "mkdir -p '$HAND' && tar xf - -C '$HAND' --no-same-owner"
+    a=$(fp "cd '$WB/handoff/$M' && find . -type f ! -name STAGED | sort | xargs -r sha256sum | sha256sum | cut -c1-64" 2>/dev/null)
+    b=$(bh "cd '$HAND/$M' && find . -type f ! -name STAGED | sort | xargs -r sha256sum | sha256sum | cut -c1-64" 2>/dev/null)
+    if [ -n "$a" ] && [ "$a" = "$b" ]; then fpin "cat '$WB/handoff/$M/STAGED'" | bhin "cat > '$HAND/$M/STAGED'" && say "hand-off on the batch host verified (sha256 of all files $a), STAGED written" || KEEP=1
+    else say "HAND-OFF MISMATCH laptop=$a batch=$b: laptop copy kept"; KEEP=1; fi
+  else say "HAND-OFF not staged on the laptop (rc ${hst:-?}); laptop copy kept"; KEEP=1; fi
+  [ $KEEP = 1 ] && bh "printf '%s\t%s\t%s\t%s\n' \$(date -u +%FT%TZ) $LBL $M 'hand-off not delivered; the copy stays on the laptop' >> '$RB/host_alerts.tsv'" >/dev/null 2>&1
 fi
 # ---- the laptop's per-map scratch goes now (KEEP_LOCAL=0 semantics); results exist on the batch host
+[ $KEEP = 1 ] && { say "scratch of $M kept on the laptop (hand-off not delivered)"; echo "$res" | grep -q '^OK' && exit 0; exit 1; }
 fp "cd '$WB' && rm -rf mapsrc-out/'$M' recovered/'$M' handoff/'$M' work-mapport/cooked-rebake/'$M' work-mapport/recovered-assets/'$M' work-mapport/truth415/'$M'; find work-mapport -maxdepth 1 -type f -regex '.*/'$M'[-_].*' -delete; find Content/RecoveredMaps -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null; find ue59-scratch/ProjSaved ue59-scratch/EngSaved -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null; rm -f state/'$M'.rc state/'$M'.away" >/dev/null 2>&1 || say "WARN: scratch of $M not removed (next job's preflight does it)"
 echo "$res" | grep -q '^OK' && exit 0
 exit $(( rc == 0 ? 1 : (rc == 254 || rc == 255 ? 1 : rc) ))

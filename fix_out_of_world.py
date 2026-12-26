@@ -14,7 +14,7 @@ env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_WORLD_MIN_Z, MAPPORT_KILL_Z, MAPPORT_
 import unreal, os, json, math
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 
@@ -35,7 +35,7 @@ _min_z_env = os.environ.get("MAPPORT_WORLD_MIN_Z")
 _kill_z_env = os.environ.get("MAPPORT_KILL_Z")
 MIN_Z = float(_min_z_env) if _min_z_env not in (None, "") else None
 KILL_Z = float(_kill_z_env) if _kill_z_env not in (None, "") else None
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/fix_oow_status.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/fix_oow_status.txt")
 COLL_DIR = PKG.rsplit("/", 1)[0]
 MESH_NAME = "SM_%s_Collision" % PKG.rsplit("/", 1)[1].replace("-", "_")
 open(SF, "w").close()

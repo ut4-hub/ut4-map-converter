@@ -4,10 +4,12 @@
 # named container and writes one line of reason; rebake.sh reports it as BAKE-CHECK FAIL.  It stops the bake when
 #   crash   the log shows a Lightmass crash or assertion and the bake is still there WD_CRASH s later (default 180)
 #   idle    UnrealLightmass exists but used less than WD_IDLE_CPU s of CPU over WD_IDLE s (default 30 s over 1200 s)
-#   cap     the bake ran longer than WD_MAX s (default 21600; the clock starts after the bake lock is taken)
+#   hang    no UnrealLightmass and no ShaderCompileWorker process exists and the log has been silent for WD_HANG s (default 900): the editor lost its shader
+#           files and spins (FR-Villa 2026-12-26: 30 minutes, two threads at 100 %)
+#   cap     the bake ran longer than WD_MAX s (default 7200; median of 60 bakes 316 s, the longest 2873 s; the clock starts after the bake lock is taken)
 # It ends by itself when the container is gone or the parent is.
 C="$1"; LOG="$2"; OUT="$3"; PP="$4"
-P=${WD_POLL:-30}; CRASH=${WD_CRASH:-180}; IDLE=${WD_IDLE:-1200}; ICPU=${WD_IDLE_CPU:-30}; MAX=${WD_MAX:-21600}
+P=${WD_POLL:-30}; CRASH=${WD_CRASH:-180}; IDLE=${WD_IDLE:-1200}; ICPU=${WD_IDLE_CPU:-30}; MAX=${WD_MAX:-7200}; HANG=${WD_HANG:-900}
 t0=$(date +%s); seen=0; tc=0; ti=0; c0=0; id0=""
 stop() { printf '%s\n' "$1" > "$OUT"; docker stop -t 10 "$id0" >/dev/null 2>&1; exit 0; }
 while kill -0 "$PP" 2>/dev/null; do
@@ -25,6 +27,10 @@ while kill -0 "$PP" 2>/dev/null; do
   # CPU seconds of UnrealLightmass (docker top prints cumulative [d-]hh:mm:ss)
   cpu=$(docker top "$id0" -eo pid,cputimes,args 2>/dev/null | awk '/Binaries\/Linux\/UnrealLightmass/{s+=$2; n++} END{if(n) print s}')
   if [ -z "$cpu" ]; then ti=0
+    if ! docker top "$id0" -eo pid,args 2>/dev/null | grep -q ShaderCompileWorker; then
+      lt=$(stat -c %Y "$LOG" 2>/dev/null || stat -f %m "$LOG" 2>/dev/null || echo "$now"); [ "$lt" -lt "$t0" ] && lt=$t0
+      [ $((now-lt)) -ge "$HANG" ] && stop "hang: log silent for $((now-lt)) s before Lightmass started, no shader worker runs"
+    fi
   elif [ $ti = 0 ] || [ $((cpu-c0)) -ge "$ICPU" ] || [ "$cpu" -lt "$c0" ]; then ti=$now; c0=$cpu
   elif [ $((now-ti)) -ge "$IDLE" ]; then stop "idle: UnrealLightmass used $((cpu-c0)) s of CPU in $((now-ti)) s"; fi
 done

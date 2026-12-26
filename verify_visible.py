@@ -1,6 +1,6 @@
 """verify_visible.py -- invisible-mesh SELF-CHECK (+ auto-fix) for reconstructed maps.
 
-Runs in the editor (Mac or nixtop docker, -run=pythonscript).  After the
+Runs in the editor (Mac or host-d docker, -run=pythonscript).  After the
 material-rebinding legs, walks EVERY StaticMeshComponent in the map and proves
 each mesh will actually RENDER in the client:
 
@@ -40,7 +40,7 @@ line; a nonzero fails after a FIX run means something could not be repaired
 import unreal, os, math, re
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 
@@ -172,14 +172,14 @@ def relocate(pkg):
     if not exists(pkg):
         _reloc[pkg] = None
         return None
-    dst = MATFIX_DIR + "/" + pkg.rsplit("/", 1)[-1]
-    if not exists(dst):
+    dst, have = ue.reloc_target(pkg, MATFIX_DIR)
+    if not have:
         EAL.make_directory(MATFIX_DIR)
         if not EAL.duplicate_asset(pkg, dst):
             _reloc[pkg] = None
             rec("FAIL-RELOCATE", pkg, "duplicate_asset failed")
             return None
-        created.append(dst)
+        ue.reloc_mark(dst, pkg); created.append(dst)
         rec("FIXED-RELOCATED", pkg, "-> " + dst)
     _reloc[pkg] = dst
     # a relocated MIC/mesh may itself drag /Game/Maps deps: fix it too
@@ -344,7 +344,7 @@ def reconstruct_material(mi, owner, slot_desc):
         ets = MEL.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -400, 500)
         ets.set_editor_property("texture", roles["emissive"])
         MEL.connect_material_property(ets, "RGB", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
-    MEL.recompile_material(mat)
+    ue.compile_material(mat, m)
     EAL.save_asset(dst)
     created.append(dst)
     _recon_cache[dst] = mat

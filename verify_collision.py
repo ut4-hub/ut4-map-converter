@@ -1,10 +1,10 @@
 import unreal, json
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
-SF = "/mnt/vms/work-mapport/verify2.txt"
+SF = (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/verify2.txt"
 open(SF, "w").close()
 def m(s):
     with open(SF, "a") as f:
@@ -12,7 +12,7 @@ def m(s):
     unreal.log("VERIFY2: " + str(s))
 
 PKG = "/Game/RecoveredMaps/FR-Morbias"
-JSON_IN = "/mnt/vms/work-mapport/FR-Morbias-actors.json"
+JSON_IN = (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/FR-Morbias-actors.json"
 
 # is_cooked via AssetRegistry
 ar = unreal.AssetRegistryHelpers.get_asset_registry()

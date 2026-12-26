@@ -6,7 +6,7 @@
 # instance properties, re-runs the construction script), probe again -> OK: nav,closure,cook,pak through the nav-last
 # pass job (its backups, record -> pending, check queue); not OK: the .umap is restored and nothing else happens.
 # Env: BPR_DIR (dir with import_gameplay.py, bp_props_probe.py, job_navlast_pass.sh, nav_probe.py; default this script's),
-#      BPR_CLASS (Generic_Lift), BPR_PROBE_ONLY=1 (no repair), FINISH_ID, NAVPASS_REMOTE=1 on picknode-02,
+#      BPR_CLASS (Generic_Lift), BPR_PROBE_ONLY=1 (no repair), FINISH_ID, NAVPASS_REMOTE=1 on host-b,
 #      BPR_NAVPOINTS=1: also nav_probe.py with MAPPORT_NAVPROBE_PICKUPS=1 and the points of <BPR_DIR>/<Map>.points (read-only).
 # Log: <BPR_DIR>/bp_repair.log, one line per step; status files <BPR_DIR>/<Map>_bpprobe_{before,after}.txt, <Map>_gameplay_repair.txt
 set -uo pipefail

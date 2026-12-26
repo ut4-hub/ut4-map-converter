@@ -1,29 +1,45 @@
 #!/usr/bin/env bash
-# install_legs.sh <node3|node2|nixtop> <commit> <file> [file...]
+# install_legs.sh <host id> <commit> <file> [file...]      (host ids and their ssh targets/dirs: tools/batch59/local/hosts.local.env, not in git)
 # THE ONLY WAY a leg reaches a live work dir (coordinator's rule, 2026-12-25): from a commit that is pushed to
 # origin/fidelity-v4, never from a working tree.  For each file it takes the file's content AT THAT COMMIT on the host's
 # clone, compiles it, import-tests it when it is pure Python (no `import unreal`), installs it into the host's work dir by
 # rename, and appends one line per file to <work dir>/install.log (time, commit, file, sha256, who).
 # CLONE-RUN files (they run from the host's clone, not from the work dir): ready_record.py batch59_worker.sh
-# batch59_worker_remote.sh build_from_mapsrc.sh mapsrc.py stage_handoff.sh map_aliases.json map_name_ok.sh, 
+# batch59_worker_remote.sh batch59_remote_lib.sh build_from_mapsrc.sh mapsrc.py stage_handoff.sh map_aliases.json map_name_ok.sh, 
 # same rule (commit on origin/fidelity-v4, compile, RIDES ALONG + INSTALL_ACK, install.log), target = the CLONE's copy at the same
-# repo path.  The clone's checkout is never touched otherwise (no checkout, no reset).  nixtop's clone is not a repository checkout:
+# repo path.  The clone's checkout is never touched otherwise (no checkout, no reset).  A host with H_<id>_BUNDLE=1 has no repository checkout:
 # INSTALL_CLONE_DEST=<dir> names where its clone-run files live, else they are refused there.
 # install_legs.sh <host> --status    lists every installed leg whose live content is not the tip's (origin/fidelity-v4), and every
 # script the tip's convert_map.sh / rebake.sh / batch59_check.sh call that is missing from the work dir.  Read-only.
-# INSTALL_DEST=<dir> installs into another live dir of that host instead of the work dir (the checker's dir on node2).
+# INSTALL_DEST=<dir> installs into another live dir of that host instead of the work dir (the checker's dir).
+# LOCAL FILES (hosts.local.env, lanes.conf, hosts.conf of tools/batch59/local/: real hosts, not in git, so outside the commit check): every install copies them
+# to <work dir>/local/ and <clone>/tools/batch59/local/ of the host and prints the sha256 of each; install_legs.sh <host> --local copies only them.  The scripts
+# find them there; a host that still has the old files beside the scripts (auto/lanes.conf, auto/hosts.conf) keeps working until they are removed.
 # A dependency goes BEFORE its importer on the command line (files are installed in the order given); if any file fails
 # its checks NOTHING is installed.  Run it from the Mac; it does everything on the host over ssh.
 set -euo pipefail
-H="${1:?node3|node2|nixtop}"; MODE=install; [ "${2:-}" = "--status" ] && MODE=status
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
+hostenv_need
+H="${1:?host id (see hosts.local.env)}"; MODE=install; [ "${2:-}" = "--status" ] && MODE=status; [ "${2:-}" = "--local" ] && MODE=local
 if [ "$MODE" = install ]; then C="${2:?commit}"; shift 2; [ $# -ge 1 ] || { echo "no files"; exit 2; }; else shift 2; C=origin/fidelity-v4; fi
-case "$H" in
-  node3) SSH=pick@192.168.69.3; CLONE=/mnt/nvme/ut4/mapport/ut4-map-converter; W=/mnt/nvme/ut4/mapport/work-mapport;;
-  node2) SSH=pick@192.168.69.2; CLONE=/mnt/nvme/ut4/mapport-w/ut4-map-converter; W=/mnt/nvme/ut4/mapport-w/work-mapport;;
-  nixtop) SSH=nixtop; CLONE=/mnt/vms/ut4-edworker/state/legs-git; W=/mnt/vms/ut4-edworker/work-mapport;;   # rootless worker 77
-  *) echo "host must be node3, node2 or nixtop"; exit 2;; esac
+SSH=$(hostenv_var "$H" SSH); CLONE=$(hostenv_var "$H" CLONE); W=$(hostenv_var "$H" WORK); BUNDLE=$(hostenv_var "$H" BUNDLE)
+[ -n "$SSH" ] && [ -n "$CLONE" ] && [ -n "$W" ] || { echo "unknown host id '$H': no H_<id>_SSH / _CLONE / _WORK in $HOSTENV_DIR/hosts.local.env"; exit 2; }
 [ -n "${INSTALL_CLONE:-}" ] && CLONE="$INSTALL_CLONE"      # test hook: another clone (test_install_legs.sh)
-[ -n "${INSTALL_DEST:-}" ] && W="$INSTALL_DEST"   # another live dir on that host (e.g. node2 /mnt/nvme/ut4/mapport/batch59check)
+[ -n "${INSTALL_DEST:-}" ] && W="$INSTALL_DEST"   # another live dir on that host (e.g. host-b /mnt/nvme/ut4/mapport/batch59check)
+# the local files (not in git) go to the host beside the legs; output: one line per file and place with its sha256 (the remote one is verified)
+copy_local() {
+  local f d sum rsum places="$W/local" scr
+  [ -n "${CLONE_RUN_DEST:-}" ] && places="$places $CLONE_RUN_DEST/tools/batch59/local"
+  scr='mkdir -p "$1" && cat > "$1/.$2.new" && chmod 600 "$1/.$2.new" && mv "$1/.$2.new" "$1/$2" && sha256sum "$1/$2"'
+  for f in hosts.local.env lanes.conf hosts.conf; do
+    [ -f "$HOSTENV_DIR/$f" ] || { [ "$f" = hosts.local.env ] && { echo "REFUSED: $HOSTENV_DIR/hosts.local.env is missing"; exit 2; }; continue; }
+    sum=$({ shasum -a 256 "$HOSTENV_DIR/$f" 2>/dev/null || sha256sum "$HOSTENV_DIR/$f"; } | cut -c1-64)
+    for d in $places; do
+      rsum=$(ssh "$SSH" "bash -c $(printf %q "$scr") _ $(printf %q "$d") $(printf %q "$f")" < "$HOSTENV_DIR/$f" | cut -c1-64)
+      [ "$rsum" = "$sum" ] && echo "local file $f -> $d/$f sha256 $sum" || { echo "REFUSED: local file $f differs on the host after the copy ($d)"; exit 9; }
+    done
+  done
+}
 # the commit is resolved HERE, to a full hash: a name like HEAD would otherwise be resolved by the host's clone, whose
 # HEAD is some old commit (2026-12-25: "HEAD" installed a stale rebake.sh for 14 s)
 [ "$MODE" = status ] && { git fetch -q origin; C=origin/fidelity-v4; }
@@ -33,12 +49,13 @@ WHO="${INSTALL_WHO:-$(whoami)}"
 # $REGRESS_STAMPS/<commit>.A (default ~/.cache/ut4-regress) means it did; without one the set is run HERE on the commit's own files
 # (git archive, about a minute, offline) and the stamp is written on a pass.  A failing set refuses the install.
 # REGRESS_OVERRIDE="<reason>" installs anyway: the reason goes to $REGRESS_STAMPS/override.log, to install.log (the who column) and to stdout.
+# (clean environment: this script has the real host ids exported, and the tests' example ids must not be overridden by them)
 # REGRESS_INNER=1 is set by run_regress.py for the install tests it runs itself (no recursion); it is not an override for real installs.
 if [ "$MODE" = install ] && [ -z "${REGRESS_INNER:-}" ]; then
   STAMPS="${REGRESS_STAMPS:-$HOME/.cache/ut4-regress}"; mkdir -p "$STAMPS"
   if [ ! -f "$STAMPS/$C.A" ]; then
     RT=$(mktemp -d); git archive "$C" | tar -x -C "$RT"
-    if [ -f "$RT/tools/batch59/regress/run_regress.py" ] && (cd "$RT" && REGRESS_INNER=1 python3 tools/batch59/regress/run_regress.py > "$RT/regress.out" 2>&1); then
+    if [ -f "$RT/tools/batch59/regress/run_regress.py" ] && (cd "$RT" && env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-C}" REGRESS_INNER=1 python3 tools/batch59/regress/run_regress.py > "$RT/regress.out" 2>&1); then
       date -u +%FT%TZ > "$STAMPS/$C.A"; echo "regression level A passed for ${C:0:10} ($(tail -1 "$RT/regress.out"))"
     elif [ -n "${REGRESS_OVERRIDE:-}" ]; then
       printf '%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "${C:0:10}" "$WHO" "$REGRESS_OVERRIDE" >> "$STAMPS/override.log"
@@ -50,14 +67,15 @@ if [ "$MODE" = install ] && [ -z "${REGRESS_INNER:-}" ]; then
     rm -rf "$RT"
   fi
 fi
-# nixtop has no clone with access to the repository: the pushed branch travels as a git bundle into a private repository
+# host-d has no clone with access to the repository: the pushed branch travels as a git bundle into a private repository
 # there (its "origin"), so that the checks below run on the same history as on the other hosts
-CLONE_RUN_DEST="${INSTALL_CLONE_DEST:-}"; [ -z "$CLONE_RUN_DEST" ] && [ "$H" != nixtop ] && CLONE_RUN_DEST="$CLONE"
+CLONE_RUN_DEST="${INSTALL_CLONE_DEST:-}"; [ -z "$CLONE_RUN_DEST" ] && [ -z "$BUNDLE" ] && CLONE_RUN_DEST="$CLONE"
+[ "$MODE" = local ] && { copy_local; exit 0; }
 if [ "$MODE" = install ]; then for f in "$@"; do
-  case "$f" in ready_record.py|batch59_worker.sh|batch59_worker_remote.sh|build_from_mapsrc.sh|mapsrc.py|stage_handoff.sh|map_aliases.json|map_name_ok.sh)
+  case "$f" in ready_record.py|batch59_worker.sh|batch59_worker_remote.sh|batch59_remote_lib.sh|build_from_mapsrc.sh|mapsrc.py|stage_handoff.sh|map_aliases.json|map_name_ok.sh)
     [ -n "$CLONE_RUN_DEST" ] || { echo "REFUSED: $f runs from the clone and $H has no clone destination (set INSTALL_CLONE_DEST)"; exit 2; };; esac
 done; fi
-if [ "$H" = nixtop ]; then
+if [ -n "$BUNDLE" ]; then
   git fetch -q origin; BT=$(mktemp -d); git bundle create -q "$BT/b" refs/remotes/origin/fidelity-v4
   ssh "$SSH" "bash -c 'set -e; mkdir -p $CLONE; cd $CLONE; [ -d .git ] || { git init -q; git remote add origin $CLONE/origin.bundle; git config remote.origin.fetch +refs/remotes/origin/fidelity-v4:refs/remotes/origin/fidelity-v4; }; cat > origin.bundle.new; mv origin.bundle.new origin.bundle'" < "$BT/b"; rm -rf "$BT"
 fi
@@ -66,7 +84,7 @@ ssh "$SSH" bash -s -- "$CLONE" "$W" "$C" "${CLONE_RUN_DEST:--}" <<'STATUS'
 set -uo pipefail
 CLONE=$1; W=$2; C=$3; CD=$4; [ "$CD" = - ] && CD=""      # ssh drops an empty argument
 cd "$CLONE"; git fetch -q origin 2>/dev/null; FULL=$(git rev-parse "$C" 2>/dev/null) || { echo "the host's clone does not know ${C:0:10}: run an install first (it fetches)"; exit 3; }
-CRL="ready_record.py batch59_worker.sh batch59_worker_remote.sh build_from_mapsrc.sh mapsrc.py stage_handoff.sh map_aliases.json map_name_ok.sh"
+CRL="ready_record.py batch59_worker.sh batch59_worker_remote.sh batch59_remote_lib.sh build_from_mapsrc.sh mapsrc.py stage_handoff.sh map_aliases.json map_name_ok.sh"
 cmpone() {  # $1 repo path  $2 live path  $3 label
   [ -f "$2" ] || return 1
   want=$(git show "$FULL:$1" 2>/dev/null | sha1sum | cut -d' ' -f1); have=$(sha1sum "$2" | cut -d' ' -f1)
@@ -82,7 +100,7 @@ for f in $(git ls-tree -r --name-only "$FULL" | grep -E '^([^/]+\.(py|sh)|gates/
   out=$(cmpone "$f" "$W/$b" "$b") ; rc=$?; [ -n "$out" ] && { echo "$out"; nd=$((nd+1)); }
 done
 echo "-- called by the tip's convert_map.sh / rebake.sh / batch59_check.sh but not in the work dir:"
-for s in $(for t in convert_map.sh rebake.sh batch59_check.sh; do git show "$FULL:$t" 2>/dev/null; done | grep -oE '\$W/[A-Za-z0-9_]+\.(py|sh)' | sed 's#\$W/##' | sort -u); do
+for s in $(for t in convert_map.sh rebake.sh batch59_check.sh; do git show "$FULL:$t" 2>/dev/null; done | grep -oE '\$(W|SC)/[A-Za-z0-9_]+\.(py|sh)' | sed -E 's#\$(W|SC)/##' | sort -u); do
   [ -f "$W/$s" ] || { git cat-file -e "$FULL:$s" 2>/dev/null && { echo "MISSING $s (in the repo, not installed)"; nm=$((nm+1)); } || echo "MISSING $s (not in the repo at the tip either)"; }
 done
 if [ -n "$CD" ]; then echo "== clone-run files in $CD"
@@ -105,7 +123,7 @@ FULL=$(git rev-parse "$C"); T=$(mktemp -d "$W/.install.XXXXXX"); trap 'rm -rf "$
 # where a file lives in the work dir: flat, except the gate suite, which keeps its gates/ subdirectory
 live_name() { case "$1" in gates/*) echo "$1";; *) basename "$1";; esac; }
 # clone-run files install into the clone (CD) at the same repo path, everything else into the work dir
-is_clone_run() { case "$1" in ready_record.py|batch59_worker.sh|batch59_worker_remote.sh|build_from_mapsrc.sh|mapsrc.py|stage_handoff.sh|map_aliases.json|map_name_ok.sh) return 0;; *) return 1;; esac; }
+is_clone_run() { case "$1" in ready_record.py|batch59_worker.sh|batch59_worker_remote.sh|batch59_remote_lib.sh|build_from_mapsrc.sh|mapsrc.py|stage_handoff.sh|map_aliases.json|map_name_ok.sh) return 0;; *) return 1;; esac; }
 dest_of() { if is_clone_run "$1"; then echo "$CD/$1"; else echo "$W/$(live_name "$1")"; fi; }
 for f in "$@"; do is_clone_run "$f" && [ -z "$CD" ] && { echo "REFUSED: $f runs from the clone and this host has no clone destination (set INSTALL_CLONE_DEST)"; exit 2; }; done
 for f in "$@"; do
@@ -118,7 +136,7 @@ done
 # import smoke test for pure-Python modules, against the staged set first and the live work dir second
 for f in "$@"; do
   case "$f" in *.py) if ! grep -qE '^\s*(import|from) unreal' "$T/$f"; then
-      (cd "$T" && PYTHONPATH="$T:$W" python3 -I -c "import importlib.util,sys; sys.path[:0]=['$T','$W','${CD:-$W}']; s=importlib.util.spec_from_file_location('m','$T/$f'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m)" >/dev/null 2>"$T/err") \
+      (cd "$T" && PYTHONPATH="$T:$W" python3 -I -c "import importlib.util,sys; sys.path[:0]=['$T','$W','${CD:-$W}','$T/tools/batch59/auto','$W/auto']; s=importlib.util.spec_from_file_location('m','$T/$f'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m)" >/dev/null 2>"$T/err") \
         || { if grep -q "SystemExit\|usage\|argv" "$T/err"; then :; else echo "REFUSED: $f fails to import: $(tail -1 "$T/err")"; exit 6; fi; }
     else   # editor leg: every non-unreal module it imports at top level must exist in the staged set or the work dir
       for m in $(grep -E '^(import [A-Za-z_][A-Za-z0-9_.]*( as [A-Za-z_][A-Za-z0-9_]*)?(, *[A-Za-z_][A-Za-z0-9_.]*)* *(#.*)?$|from [A-Za-z_][A-Za-z0-9_.]* import )' "$T/$f" | awk '{print $2}' | cut -d. -f1 | tr -d ',' | sort -u); do   # real import statements only (a docstring line starting with "from the ..." is not one)
@@ -140,6 +158,8 @@ for f in "$@"; do
     [ $n -le 1 ] || [ -z "$miss" ] || { echo "REFUSED: $b carries $n commits since its live version; acknowledge each with INSTALL_ACK (missing:$miss)"; exit 7; }
   fi
 done
+# a job copies the scripts at its start (job_scripts.sh) under the shared side of this lock: it gets the set before or after this install, never a mixture
+if command -v flock >/dev/null 2>&1; then exec 8> "$W/.scripts.lock"; flock -w 120 8 || { echo "REFUSED: a job has been copying the scripts for 2 minutes ($W/.scripts.lock)"; exit 10; }; fi
 for f in "$@"; do
   b=$(live_name "$f"); dst=$(dest_of "$f"); is_clone_run "$f" && b="clone:$f"; mkdir -p "$(dirname "$dst")"; [ -f "$dst" ] && chmod --reference="$dst" "$T/$f" 2>/dev/null || true
   cp "$T/$f" "$dst.new.$$"; mv "$dst.new.$$" "$dst"
@@ -147,3 +167,4 @@ for f in "$@"; do
   echo "installed $b @ ${FULL:0:10}"
 done
 REMOTE
+copy_local

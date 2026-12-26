@@ -19,12 +19,12 @@ env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_STATUS
 import unreal, os, json, re
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 JSON_IN = os.environ["MAPPORT_JSON"]
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/blitz_doors_status.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/blitz_doors_status.txt")
 # property names known to hold level actor-ref arrays on UT flag-run BPs
 REF_ARRAY_PROPS = [p for p in os.environ.get("MAPPORT_REF_ARRAY_PROPS", "ControlledActors").split(",") if p]
 open(SF, "w").close()

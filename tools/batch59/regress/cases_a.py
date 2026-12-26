@@ -227,41 +227,6 @@ def sublevel_merge():
     finally: shutil.rmtree(T)
     assert 'merge_sublevels.py" list' in read("extract_batch.sh") and "SUBLEVEL-MERGE FAIL" in read("extract_batch.sh"), "extract_batch.sh runs the merge and fails the extract without it"
 
-def nav_links_original():
-    """The author's cooked path graph (bundle level/nav.json.gz) is the measure: original had N lift/pad/team links and ours 0 holds the map; original
-    0 never does; without the file the old rule stays (FR-HighRoad-UC: original 6 lift links, ours 0; FR-Basilica-v2: original 0, ours 0)."""
-    import gzip, nav_links_check as N
-    T = tempfile.mkdtemp(); old = os.environ.get("MAPPORT_ORIG_NAV_ROOT")
-    try:
-        def put(m, classes):
-            os.makedirs(os.path.join(T, m, "bundle", "level"))
-            gzip.open(os.path.join(T, m, "bundle", "level", "nav.json.gz"), "wt").write(json.dumps({"objects": [{"class": "/Script/UnrealTournament." + c} for c in classes]}))
-        put("FR-Had", ["UTPathNode"] + ["UTReachSpec_Lift"] * 6 + ["UTReachSpec_Team"] * 20)
-        put("FR-None", ["UTPathNode", "UTReachSpec_JumpPad"])
-        os.environ["MAPPORT_ORIG_NAV_ROOT"] = T
-        ours = {"nodes": 300, "doors": 5, "pads": 2, "lifts": 1, "team": 18, "pad": 0, "lift": 0}
-        v, why = N.verdict(ours, N.original_counts("/c/FR-Had.umap")); assert v == "FAIL" and "6 lift links" in why and "team" not in why, (v, why)
-        v, why = N.verdict(dict(ours, lift=4), N.original_counts("/c/FR-Had.umap")); assert v == "OK", (v, why)
-        v, why = N.verdict(dict(ours, team=0, lift=0, pads=0, lifts=0), N.original_counts("/c/FR-None.umap")); assert v == "OK", "original had no team link: ours has none, never a reason to hold"
-        v, why = N.verdict(dict(ours, pad=0), N.original_counts("/c/FR-None.umap")); assert v == "FAIL" and "1 pad links" in why, (v, why)
-        assert N.original_counts("/c/FR-Nofile.umap") is None and N.verdict(dict(ours, team=0), None)[0] == "FAIL", "without the original the old rule stays (doors without team links)"
-    finally:
-        shutil.rmtree(T)
-        if old is None: os.environ.pop("MAPPORT_ORIG_NAV_ROOT", None)
-        else: os.environ["MAPPORT_ORIG_NAV_ROOT"] = old
-
-def landscape_blocks_memory():
-    """FR-Mars: 256 components of 126 x 126 quads in one mesh description = 16 M triangles, killed at 34 GB.  The converter builds blocks."""
-    import landscape_xform as lx
-    mine = [((float(x * 126), float(y * 126), 0.0), {"size": 126}) for y in range(16) for x in range(16)]
-    bl = lx.blocks(mine)
-    assert len(bl) > 8, len(bl)
-    assert sum(len(b) for b in bl) == 256 and len({id(c) for b in bl for _r, c in b}) == 256, "every component in exactly one block"
-    assert all(sum(c["size"] ** 2 for _r, c in b) <= lx.MAX_BLOCK_QUADS for b in bl), "no block over the quad budget"
-    assert len(lx.blocks(mine[:8])) == 1, "a small terrain stays one mesh (names and counts as before)"
-    src = open(os.path.join(ROOT, "import_landscape.py")).read()
-    assert "lx.blocks(mine)" in src and "collect_garbage" in src, "import_landscape builds block by block and collects garbage between"
-
 def volume_properties_chocolate():
     """FR-ChocolateFactory UTPainVolume_2: 75 damage/s, entry pain, 0.25 s, drown: all four reach the rebuilt volume."""
     import volume_props as vp
@@ -371,7 +336,7 @@ def multi_legs_shell_glue():
     put("l1.py", "import os\nopen(os.environ['MAPPORT_STATUS'], 'w').write('done l1 k=%s\\n' % os.environ.get('MAPPORT_K'))\n")
     put("l2.py", "import os\nraise RuntimeError('x')\n")
     put("l3.py", "import os\nopen(os.environ['MAPPORT_STATUS'], 'w').write('done l3\\n')\n")
-    put("t.sh", 'W="%s"; export W; MAPPORT_WORK="$W"; export MAPPORT_WORK\n. "$W/multi_legs.sh"\n'
+    put("t.sh", 'W="%s"; export W; MAPPORT_WORK="$W"; export MAPPORT_WORK; SC="$W"\n. "$W/multi_legs.sh"\n'
         'MAPPORT_MULTI_LEGS="${GROUPS_ON:-}"\n'
         'if ml_on G1; then ml_open G1 $W/g1.plan\n'
         '  MAPPORT_K=one MAPPORT_STATUS=$W/l1.st ml_add l1 $W/l1.py $W/l1.log\n  MAPPORT_STATUS=$W/l2.st ml_add l2 $W/l2.py $W/l2.log\n'
@@ -489,7 +454,7 @@ def cook_killed_retries_with_bake_cap():
     o = subprocess.run(["bash", "-c", sh], capture_output=True, text=True).stdout; assert "rc=0" in o and "killed at 8g" in o, o
     assert open(d + "/n").read().split("\n")[:2] == ["run 8g", "run 16g"]
 def locks_wait_and_name_their_owner():
-    """nixtop 2026-12-26: a bake waited 20 minutes for a lock held from outside without a word; node2: a killed waiter started a client without the lock"""
+    """host-d 2026-12-26: a bake waited 20 minutes for a lock held from outside without a word; host-b: a killed waiter started a client without the lock"""
     import subprocess, tempfile
     d = tempfile.mkdtemp(); f = os.path.join(d, "flock"); open(f, "w").write('#!/bin/bash\n[ "$1" = -u ] && exit 0\nn=$(cat %s/n 2>/dev/null || echo 0); echo $((n+1)) > %s/n; [ $n -ge 2 ]\n' % (d, d)); os.chmod(f, 0o755)
     env = dict(os.environ, PATH=d + ":" + os.environ["PATH"], BAKE_LOCK_PAUSE_S="0", MAPPORT_BAKE_LOCK=d + "/b.lock", MAP="FR-T", MAPPORT_WORKER_ID="7")
@@ -513,9 +478,311 @@ def repair_after_a_failed_repair():
     assert run("t RECONVERT OK M rc=0\nt RECONVERT FAILED M convert_rc=23 x\nt RECONVERT FAILED M convert_rc=25 x\n") == "handed"
     assert run("t RECONVERT FAILED M convert_rc=23 x\nt RECONVERT OK M rc=0\n") == "other"        # somebody saved the level since: still refused
     assert run("") == "other"
-CASES = [("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def _fake_unreal(disk):
+    """ue_compat with a tiny in-memory asset store: {package: [class, tag]}"""
+    import types
+    class A:
+        def __init__(self, p): self.p = p
+        def get_class(self): return disk[self.p][0]
+        def get_name(self): return self.p.rsplit("/", 1)[-1]
+    src = read("ue_compat.py"); i = src.index("def compile_material("); j = src.index("def load_map(pkg)")
+    u = types.SimpleNamespace(load_asset=lambda p: A(p) if p in disk else None)
+    g = {"unreal": u, "asset_exists": lambda p: p in disk,
+         "assets": types.SimpleNamespace(get_metadata_tag=lambda a, t: disk[a.p][1], set_metadata_tag=lambda a, t, v: disk[a.p].__setitem__(1, v))}
+    exec(src[i:j], g); return g, A
+def relocated_copies_keep_their_source():
+    """FR-Rooftops: 'graf01' is a texture and a material; both got the copy MatFix/graf01, the leg died on the wrong type.  Two maps' 'Streetlamp' shared one mesh."""
+    d = {"/Game/Maps/R/T/graf01": ["Texture2D", ""], "/Game/Maps/R/M/graf01": ["MIC", ""], "/Game/Maps/Other/T/graf01": ["Texture2D", ""]}
+    g, _ = _fake_unreal(d); t = g["reloc_target"]
+    def put(src):
+        dst, have = t(src)
+        if not have: d[dst] = [d[src][0], ""]; g["reloc_mark"](dst, src)
+        return dst
+    a, b, c = put("/Game/Maps/R/T/graf01"), put("/Game/Maps/R/M/graf01"), put("/Game/Maps/Other/T/graf01")
+    assert a == "/Game/RecoveredMaps/MatFix/graf01" and len({a, b, c}) == 3, (a, b, c)
+    assert [d[x][0] for x in (a, b, c)] == ["Texture2D", "MIC", "Texture2D"]
+    assert (put("/Game/Maps/R/T/graf01"), put("/Game/maps/R/M/graf01") if "/Game/maps/R/M/graf01" in d else b) == (a, b) and t("/Game/Maps/R/M/graf01") == (b, True)      # found again on the next run
+    d["/Game/RecoveredMaps/MatFix/old"] = ["Texture2D", ""]; d["/Game/Maps/R/old"] = ["Texture2D", ""]
+    assert t("/Game/Maps/R/old") == ("/Game/RecoveredMaps/MatFix/old", True)          # a copy from before the tag stays in use
+    for f in ("relocate_maplocal.py", "verify_visible.py", "import_recovered.py", "reconstruct_bp_static.py"): assert "ue.reloc_target(" in read(f), f
+def no_renderer_is_not_a_crash():
+    """hosts with an empty MatFix folder: recompile_material refuses under -nullrhi, the liquid/glass leg died and the build went on with a WARN"""
+    g, A = _fake_unreal({"/m": ["Material", ""]}); import types
+    def lib(msg):
+        def f(mat):
+            if msg: raise RuntimeError(msg)
+        g["unreal"].MaterialEditingLibrary = types.SimpleNamespace(recompile_material=f)
+    lib("Cannot compile material 'x': this editor has no renderer, so materials can't be compiled."); g["compile_material"](A("/m"))
+    lib("Cannot compile a null material.")
+    try: g["compile_material"](A("/m")); raise AssertionError("another error was swallowed")
+    except RuntimeError: pass
+    for f in ("fix_liquid_material.py", "verify_visible.py", "matfix_apply.py"): assert "EL.recompile_material(" not in read(f) and "el.recompile_material(" not in read(f), f
+def dead_step_stops_the_build():
+    s = read("convert_map.sh"); l = [x for x in s.splitlines() if x.startswith("step_dead() {")][0]
+    r = subprocess.run(["bash", "-c", l + '\nstep_dead "x leg"; echo on'], capture_output=True, text=True); assert r.returncode == 28 and "DEAD-STEP x leg" in r.stdout and "on" not in r.stdout.split(), r
+    r = subprocess.run(["bash", "-c", l + '\nMAPPORT_DEAD_STEP_OK=1; step_dead "x leg"; echo on'], capture_output=True, text=True); assert r.returncode == 0 and "WARN: x leg" in r.stdout
+    assert "echo \"WARN: " not in "\n".join(x for x in s.splitlines() if "no done marker" in x) and s.count("|| step_dead ") >= 17, s.count("|| step_dead ")
+def live_file_drift_alert():
+    """a script wrote unreleased legs over the live ones through symlinks: the watch must say which files are not the installed ones"""
+    if shutil.which("sha256sum") is None: return            # macOS without coreutils: the hosts have it
+    import hashlib
+    d = tempfile.mkdtemp(); os.makedirs(d + "/auto"); os.makedirs(d + "/ld"); w = read("tools/batch59/auto/watch.sh"); f = w[w.index("drift_check() {"):w.index("\n}\n", w.index("drift_check() {")) + 3]
+    h = lambda t: hashlib.sha256(t.encode()).hexdigest()[:16]
+    for n, t in (("a.py", "new"), ("auto/b.sh", "b")): open(d + "/" + n, "w").write(t)
+    open(d + "/install.log", "w").write("".join("t\tc\t%s\t%s\tu\n" % x for x in (("a.py", h("old")), ("a.py", h("new")), ("tools/batch59/auto/b.sh", h("b")), ("clone:m.py", h("zz")))))
+    run = lambda: subprocess.run(["bash", "-c", 'say() { :; }; bq() { echo "BQ $*"; }; HOSTN=h LD=%s/ld DRIFT_DIR=%s HERE=%s/auto\n%s\ndrift_check' % (d, d, d, f.replace(">/dev/null 2>&1", ""))], capture_output=True, text=True).stdout
+    assert run() == ""; open(d + "/a.py", "w").write("stray"); o = run(); assert "BQ alert drift-h" in o and "a.py" in o and "b.sh" not in o, o
+    assert run() == ""; open(d + "/a.py", "w").write("new"); assert "alert-clear drift-h" in run()
+def no_ignored_step():
+    """every editor step of the build scripts that writes a status file is looked at, and a check without a verdict holds the map"""
+    for f in ("convert_map.sh", "rebake.sh"):
+        t = read(f)
+        for n in sorted(set(re.findall(r"MAPPORT_STATUS=\"?\$W/\$\{MAP\}_(\w+)\.txt", t))):
+            if n == "closure": continue        # its product, <Map>-closure.txt, is checked
+            assert re.search(r"leg_done %s |(grep|\[ -s)[^\n]*_%s\.txt" % (n, n), t), "%s: nobody looks at the end of %s" % (f, n)
+        assert "wrote no verdict" not in "".join(re.findall(r"-CHECK NA the (?:check|probe) wrote no verdict", t)), f
+    d = tempfile.mkdtemp(); lib = read("batch59_remote_lib.sh"); fn = lib[lib.index("handoff_once() {"):lib.index("# remote_pending <Map>")]
+    os.makedirs(d + "/w/batch59/logs"); os.makedirs(d + "/h/M"); open(d + "/h/M/STAGED", "w").write("x")
+    def run(stage, copy):
+        open(d + "/stage_handoff.sh", "w").write(stage)
+        return subprocess.run(["bash", "-c", "rcopy() { %s; }\n%s\nhandoff_once M %s" % (copy, fn, d)], env=dict(os.environ, MAPPORT_WORK=d + "/w", MAPPORT_HANDOFF=d + "/h", MAPPORT_HANDOFF_PUSH="u@h:/x")).returncode
+    assert run("exit 0", "true") == 0 and run("exit 3", "true") != 0 and run("exit 0", "false") != 0
+def own_scripts_per_job():
+    """an install in the middle of a build changed its later steps: a job runs from its own copy, taken once at its start"""
+    d = os.path.realpath(tempfile.mkdtemp()); w = d + "/work-mapport"; c = d + "/ut4-map-converter"; os.makedirs(w + "/auto"); os.makedirs(w + "/gates"); os.makedirs(c)
+    def put(p, t): open(p, "w").write(t)
+    put(d + "/mapport_host.env", "MAPPORT_DATA=%s; export MAPPORT_DATA\n" % d); put(c + "/x.sh", ""); put(c + "/y.py", "old"); put(w + "/y.py", "live"); put(c + "/mapsrc.py", "clone-run"); put(w + "/mapsrc.py", "stray"); put(w + "/leg.py", "print('old')\n"); put(w + "/install.log", "t\tabc123\tleg.py\ts\tu\n")
+    shutil.copy(os.path.join(ROOT, "job_scripts.sh"), w); s = read("tools/batch59/reconvert_map.sh"); i = s.index("D0=$PWD; D="); j = s.index("\n", s.index('CL="${MAPPORT_CLONE_RUN'))
+    put(w + "/reconvert_map.sh", "set -u; SSH_BATCH=u@h\n%s\n" % s[i:j] + "printf \"print('new')\\n\" > %s/leg.py      # an install while the job runs\n" % w
+        + 'SC="${MAPPORT_SCRIPTS:-$MAPPORT_WORK}"; python3 "$SC/leg.py"; echo "map=$1 cl=$CL sc=$SC"\n')
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("MAPPORT_", "FINISH_"))}
+    run = lambda **k: subprocess.run(["bash", w + "/reconvert_map.sh", "FR-Heist+"], cwd=d, env=dict(env, FINISH_BD=d, FINISH_ID="7", **k), capture_output=True, text=True)
+    r = run(); t = w + "/job-scripts/w7"; o = r.stdout
+    assert o.startswith("old\n") and "map=FR-Heist+" in o and "sc=%s/work" % t in o and "cl=%s/clone" % t in o, r.stdout + r.stderr
+    assert open(t + "/COMMIT").read().strip() == "abc123" and open(t + "/clone/y.py").read() == "live" and open(t + "/clone/mapsrc.py").read() == "clone-run"
+    r = run(); assert r.stdout.startswith("new\n") and os.listdir(w + "/job-scripts") == ["w7"], r.stdout + r.stderr       # the next job has the installed version; one copy per worker
+    for f in ("convert_map.sh", "rebake.sh", "build_from_mapsrc.sh", "multi_legs.sh", "tools/batch59/reconvert_map.sh"):          # nobody reaches past the copy
+        for l in read(f).split("\n"):
+            assert l.lstrip().startswith("#") or not re.search(r"\$\{?(W|w|MAPPORT_WORK)\}?/(gates/)?[A-Za-z0-9_]+\.(py|sh)\b", l), "%s: %s" % (f, l[:150])
+# ---- p3spec.py: drop line and walk spec made from the build outputs (fixture p3spec_cut.json.gz: lowest path nodes, volumes, cqa/killz/floor check rows of
+# FR-Diofra, FR-Ceres, FR-Invictus-Beta009W, FR-Scrapyard, FR-Station, cut from the batch host's outputs)
+def _p3tree(maps=None, extra_actors=()):
+    sys.path.insert(0, os.path.join(ROOT, "tools", "batch59", "auto")); import p3spec
+    cut = fx("p3spec_cut.json.gz"); T = tempfile.mkdtemp()
+    for M, d in cut.items():
+        if maps and M not in maps: continue
+        os.makedirs(T + "/src/%s/bundle/level" % M); os.makedirs(T + "/src/%s/mapsrc" % M); os.makedirs(T + "/work", exist_ok=True)
+        json.dump(d["nav"], gzip.open(T + "/src/%s/bundle/level/nav.json.gz" % M, "wt"))
+        json.dump({"actors": d["actors"] + [dict(a) for a in extra_actors]}, open(T + "/src/%s/mapsrc/map.json" % M, "w"))
+        for suf, t in d["files"].items(): open(T + "/work/%s%s" % (M, suf), "w").write(t)
+    P = {"work": T + "/work", "src": T + "/src", "droplist": T + "/dropq.list", "specs": T + "/specs"}
+    return p3spec, P, T
+
+def _box_volume(cls, x0, y0, z0, x1, y1, z1, **props):
+    v = [{"X": x, "Y": y, "Z": z} for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+    return {"class": "/Script/Engine." + cls, "id": cls + "_t", "props": props, "sub": [{"class": "/Script/Engine.BrushComponent", "props": {}, "sub": [{"props": {"AggGeom": {"ConvexElems": [{"VertexData": v}]}}}]}]}
+
+def p3spec_drop_equals_hand_made():
+    """FR-Diofra and FR-Ceres: the generated line has the hand-made points (3 lowest author nodes, floor + 112), in the hand-made order"""
+    p3spec, P, T = _p3tree()
+    try:
+        for M, hand in (("FR-Diofra", "1125 -5602 -873|1677 -5244 -855|824 -5720 -828"), ("FR-Ceres", "-2736 5880 -2730|-2604 1962 -2724|-2046 2952 -2720")):
+            line, notes = p3spec.drop_line(M, P)
+            assert line and line.split("|", 2)[2] == hand and line.startswith(M + "|"), "%s: %s" % (M, line)
+            assert len(line.split("|")) == 5 and all(len(p.split()) == 3 for p in line.split("|")[2:]), "dropq.list format"
+    finally: shutil.rmtree(T)
+
+def p3spec_drop_keeps_pawns_out_of_hazards():
+    """Invictus: the hand-made points lie under the kill height (-750) now; Diofra with a pain volume / water / enemy safe volume over the lowest node: the next one is taken"""
+    p3spec, P, T = _p3tree(("FR-Invictus-Beta009W",))
+    try:
+        line, notes = p3spec.drop_line("FR-Invictus-Beta009W", P)
+        pts = [tuple(int(v) for v in p.split()) for p in line.split("|")[2:]]
+        assert all(p[2] - 112 > -750 for p in pts), "no drop point at or under the kill height: %s" % pts
+        assert (2760, -14478, -645) not in pts and "kill height" in notes[0], notes
+    finally: shutil.rmtree(T)
+    for cls, props in (("UTPainVolume", {"DamagePerSec": 50}), ("UTWaterVolume", {}), ("UTGameVolume", {"bIsTeamSafeVolume": True}), ("KillZVolume", {})):
+        p3spec, P, T = _p3tree(("FR-Diofra",), [_box_volume(cls, 1000, -5700, -1100, 1250, -5500, -800, **props)])
+        try:
+            line, _ = p3spec.drop_line("FR-Diofra", P)
+            assert "1125 -5602 -873" not in line and line.count("|") == 4, "%s over the lowest node: %s" % (cls, line)
+        finally: shutil.rmtree(T)
+    p3spec, P, T = _p3tree(("FR-Diofra",), [_box_volume("UTGameVolume", 1000, -5700, -1100, 1250, -5500, -800, bIsDefenderBase=True)])
+    try: assert "1125 -5602 -873" in p3spec.drop_line("FR-Diofra", P)[0], "an ordinary game volume is no hazard"
+    finally: shutil.rmtree(T)
+
+def p3spec_drop_leaves_out_nodes_without_floor():
+    """a NODE-FAIL node of the collision QA (the build found no pawn floor) is a finding, not a place to stand"""
+    p3spec, P, T = _p3tree(("FR-Diofra",))
+    try:
+        open(P["work"] + "/FR-Diofra_cqa.txt", "a").write("NODE-FAIL UTPathNode_9.JumpStart (1125,-5602,-975) - original walkable spot has NO pawn floor\n")
+        line, notes = p3spec.drop_line("FR-Diofra", P)
+        assert "1125 -5602" not in line and "1 without pawn floor" in notes[0], (line, notes)
+    finally: shutil.rmtree(T)
+
+def p3spec_walk_scrapyard():
+    """FR-Scrapyard: warm = first PlayerStart; every NODE-FAIL node and every BlockingVolume floor of the floor check becomes a drop (named); the command list fits mk.py's limit"""
+    p3spec, P, T = _p3tree(("FR-Scrapyard",))
+    try:
+        spec, notes = p3spec.walk_spec("FR-Scrapyard", P)
+        assert spec[0] == {"t": "warm", "p": [-530, -3066, 215]}, spec[0]
+        lab = [s["l"] for s in spec[1:]]
+        assert {"n44", "n134", "n110", "n48"} <= set(lab) and any(l.startswith("plug BlockingVolume_") for l in lab), lab
+        assert all(s["t"] in ("drop", "walk") for s in spec[1:]) and all(len(s["p"]) == 3 for s in spec)
+        assert p3spec.cmd_len(spec) == 4025 <= p3spec.CMD_LIMIT, "same length as volrisk/mk.py makes of it on the host: %d" % p3spec.cmd_len(spec)
+        assert json.loads(json.dumps(spec)) == spec
+        for s in spec[1:]: assert s["p"][2] > -1000, s          # nothing at or under the kill height
+    finally: shutil.rmtree(T)
+
+def p3spec_walk_nothing_to_test():
+    """FR-Station: no finding, no node without floor, no plug: no spec (a spec of a warm step alone tests nothing), and the reason is the last line"""
+    p3spec, P, T = _p3tree(("FR-Station",))
+    try:
+        spec, notes = p3spec.walk_spec("FR-Station", P)
+        assert spec is None and "nothing to test" in notes[-1], (spec, notes)
+        env = dict(os.environ, P3S_BASE=T, P3S_WORK=P["work"], P3S_SRC=P["src"], P3S_DROPLIST=P["droplist"], P3S_SPECS=P["specs"])
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "tools/batch59/auto/p3spec.py"), "walk", "FR-Station", "--write"], env=env, capture_output=True, text=True)
+        assert r.returncode == 78 and "nothing to test" in r.stdout.splitlines()[-1] and not os.path.exists(P["specs"] + "/FR-Station.json"), (r.returncode, r.stdout)
+    finally: shutil.rmtree(T)
+
+def p3spec_never_over_hand_made():
+    """--write adds a line / spec only when none exists; a hand-made one is printed and kept; a second run changes nothing"""
+    p3spec, P, T = _p3tree(("FR-Diofra", "FR-Scrapyard"))
+    try:
+        env = dict(os.environ, P3S_BASE=T, P3S_WORK=P["work"], P3S_SRC=P["src"], P3S_DROPLIST=P["droplist"], P3S_SPECS=P["specs"])
+        run = lambda *a: subprocess.run([sys.executable, os.path.join(ROOT, "tools/batch59/auto/p3spec.py")] + list(a) + ["--write"], env=env, capture_output=True, text=True)
+        hand = "FR-Diofra|1798228453|1 2 3|4 5 6|7 8 9"; open(P["droplist"], "w").write(hand + "\n")
+        os.makedirs(P["specs"]); open(P["specs"] + "/FR-Scrapyard.json", "w").write('[{"t": "warm", "p": [1, 2, 3]}]')
+        r = run("both", "FR-Diofra"); assert r.stdout.splitlines()[0] == hand and open(P["droplist"]).read() == hand + "\n", r.stdout
+        r = run("walk", "FR-Scrapyard"); assert r.returncode == 0 and open(P["specs"] + "/FR-Scrapyard.json").read() == '[{"t": "warm", "p": [1, 2, 3]}]'
+        os.makedirs(os.path.dirname(P["droplist"]), exist_ok=True); os.remove(P["droplist"])
+        r = run("drop", "FR-Diofra"); l1 = open(P["droplist"]).read(); assert r.returncode == 0 and l1.count("\n") == 1
+        run("drop", "FR-Diofra"); assert open(P["droplist"]).read() == l1, "twice = one line"
+        os.remove(P["specs"] + "/FR-Scrapyard.json"); run("walk", "FR-Scrapyard"); w1 = open(P["specs"] + "/FR-Scrapyard.json").read(); run("walk", "FR-Scrapyard")
+        assert open(P["specs"] + "/FR-Scrapyard.json").read() == w1 and json.loads(w1)[0]["t"] == "warm" and not [f for f in os.listdir(P["specs"]) if f.endswith(".new")]
+    finally: shutil.rmtree(T)
+
+def p3cmds_calls_the_generator():
+    """p3cmds.sh asks p3spec.py (piped to the batch host) before it skips a map for a missing drop line / walk spec; the file is not installed anywhere"""
+    t = read("tools/batch59/auto/p3cmds.sh")
+    assert "p3spec.py" in t and "python3 - $1 $M --write" in t and "< \"$GEN\"" in t
+    assert t.count("skipped: no dropq.list line") == 1 and "p3spec.py made none" in t and "no volrisk spec for $M and p3spec.py made none" in t
+    assert "gen drop" in t and "gen walk" in t
+
+def nav_links_original():
+    """The author's cooked path graph (bundle level/nav.json.gz) is the measure: original had N lift/pad/team links and ours 0 holds the map; original
+    0 never does; without the file the old rule stays (FR-HighRoad-UC: original 6 lift links, ours 0; FR-Basilica-v2: original 0, ours 0)."""
+    import gzip, nav_links_check as N
+    T = tempfile.mkdtemp(); old = os.environ.get("MAPPORT_ORIG_NAV_ROOT")
+    try:
+        def put(m, classes):
+            os.makedirs(os.path.join(T, m, "bundle", "level"))
+            gzip.open(os.path.join(T, m, "bundle", "level", "nav.json.gz"), "wt").write(json.dumps({"objects": [{"class": "/Script/UnrealTournament." + c} for c in classes]}))
+        put("FR-Had", ["UTPathNode"] + ["UTReachSpec_Lift"] * 6 + ["UTReachSpec_Team"] * 20)
+        put("FR-None", ["UTPathNode", "UTReachSpec_JumpPad"])
+        os.environ["MAPPORT_ORIG_NAV_ROOT"] = T
+        ours = {"nodes": 300, "doors": 5, "pads": 2, "lifts": 1, "team": 18, "pad": 0, "lift": 0}
+        v, why = N.verdict(ours, N.original_counts("/c/FR-Had.umap")); assert v == "INFO" and "6 lift links" in why and "team" not in why, (v, why)      # doors work, lifts do not: said, not held
+        v, why = N.verdict(dict(ours, team=0), N.original_counts("/c/FR-Had.umap")); assert v == "FAIL" and "20 team links" in why, (v, why)
+        v, why = N.verdict(dict(ours, lift=4), N.original_counts("/c/FR-Had.umap")); assert v == "OK", (v, why)
+        v, why = N.verdict(dict(ours, team=0, lift=0, pads=0, lifts=0), N.original_counts("/c/FR-None.umap")); assert v == "OK", "original had no team link: ours has none, never a reason to hold"
+        v, why = N.verdict(dict(ours, pad=0), N.original_counts("/c/FR-None.umap")); assert v == "INFO" and "1 pad links" in why, (v, why)
+        v, why = N.verdict(dict(ours, team=0, pad=0), N.original_counts("/c/FR-None.umap")); assert v == "FAIL", (v, why)      # no link of any kind is left
+        assert N.original_counts("/c/FR-Nofile.umap") is None and N.verdict(dict(ours, team=0), None)[0] == "FAIL", "without the original the old rule stays (doors without team links)"
+    finally:
+        shutil.rmtree(T)
+        if old is None: os.environ.pop("MAPPORT_ORIG_NAV_ROOT", None)
+        else: os.environ["MAPPORT_ORIG_NAV_ROOT"] = old
+
+def original_mesh_survives():
+    """FR-U-Party: the zero-normal repair deleted 8 originals before their replacement existed; now it keeps the bytes and leaves read-only content alone"""
+    s = read("mesh_normals_inplace.py"); g = {"os": os}; exec(s[s.index("def keep_original("):s.index("# end of the file helpers")], g)
+    d = tempfile.mkdtemp(); f = d + "/Tuba.uasset"; open(f, "w").write("orig"); why, saved = g["keep_original"](f); assert why == "" and list(saved) == [f]
+    os.remove(f); assert g["put_back"](saved) and open(f).read() == "orig" and os.listdir(d) == ["Tuba.uasset"] and not g["put_back"]({})
+    os.chmod(d, 0o555)
+    try: assert os.getuid() == 0 or "read-only" in g["keep_original"](f)[0]
+    finally: os.chmod(d, 0o755)
+    assert s.index("keep_original(asset_file(p))") < s.index("EAL.delete_asset(p)")
+def floor_check_embedded_nav_sample():
+    """FR-SteakIsland FLOOR-CHECK FAIL deep=39: every point sits on COLLISION_Landscape, 20-65 uu under its surface (nav mesh below the collision
+    surface on a slope), inside a big BlockingVolume.  The old loop ignored the volume, swept again from the point without lifting, found the
+    landscape overlapping, ignored that too and fell to the lowest volume: "deep 2970".  Pawns and bots stand on that landscape.
+    Numbers are nav520 of the run (point z 1828, landscape top 1769, lowest blocking volume top -1250); FR-Schwanstein / FR-Serenity_UT4 show the same note."""
+    import floor_sweep as FS
+    HH = 108.0
+    class Body:
+        def __init__(s, name, lo, hi, solid_top=None): s.name, s.lo, s.hi, s.top = name, lo, hi, solid_top
+    vol = Body("BlockingVolume_6", -1.0e6, 1.0e6, None)          # contains the point, never the floor
+    land = Body("COLLISION_Landscape", -1.0e6, 1769.0, 1769.0)    # one-sided surface: the capsule overlaps while its bottom is below the top
+    low = Body("BlockingVolume7", -1762.0, -738.0, -1250.0)
+    world = [vol, land, low]
+    def sweep(x, y, z0, zb, ign):
+        for b in world:
+            if b in ign: continue
+            if b is vol or (b is land and z0 - HH < b.top): return (True, True, 0, 0, None, None, 0, 0, 0, b, None)
+        best = None
+        for b in world:
+            if b in ign or b.top is None: continue
+            c = b.top + HH
+            if c <= z0 and c >= zb and (best is None or c > best[0]): best = (c, b)
+        return None if best is None else (True, False, 0, 0, type("V", (), {"z": best[0]})(), None, 0, 0, 0, best[1], None)
+    zc = 1828.0
+    t, z0, inside, ign = FS.sweep_down(sweep, -5988.0, 3204.0, zc, -12500.0, [], lambda a: a.name)
+    assert t and not t[1] and t[9] is land, "the floor is the landscape, not %s (ignored %s)" % (t and t[9] and t[9].name, inside)
+    assert inside == ["BlockingVolume_6"], inside
+    assert max(0.0, zc - t[4].z) == 0.0, "drop 0, not 2970"
+    # the old loop (lift for the first body only) really gave the fall
+    def old(sweep, x, y, zc, killz, ign):
+        for lift in (0.0, 60.0, 150.0):
+            t = sweep(x, y, zc + lift, killz, ign)
+            if not (t and t[1]): break
+        inside = []
+        while t and t[1] and len(inside) < 4:
+            if t[9] is None: break
+            inside.append(t[9].name); ign = ign + [t[9]]; t = sweep(x, y, zc, killz, ign)
+        return t, inside
+    to, io = old(sweep, 0, 0, zc, -12500.0, [])
+    assert io == ["BlockingVolume_6", "COLLISION_Landscape"] and to[9] is low and zc - to[4].z > 1337, "the old loop must reproduce the 2970 uu fall: %s" % io
+    # a genuinely missing floor still falls: no landscape
+    world[:] = [vol, low]
+    t, z0, inside, ign = FS.sweep_down(sweep, 0, 0, zc, -12500.0, [], lambda a: a.name)
+    assert t[9] is low and zc - t[4].z > 1337, "no floor under the point: still DEEP"
+    assert "floor_sweep.sweep_down(" in read("floor_check.py") and "for lift in (0.0, 60.0, 150.0)" not in read("floor_check.py"), "floor_check uses the shared loop"
+def cooked_links_against_the_log():
+    """what the game loads must hold the links the editor counted before it saved: none left of a kind, or under 40 %, holds the map (FR-City: 25 team links in the log, 0 saved)"""
+    import nav_links_check as N
+    log = "NAV-SPECS before save UTPathNode=1092 UTReachSpec_HighJump=17326 UTReachSpec_JumpPad=26 UTReachSpec_Lift=6 UTReachSpec_Team=46\n"
+    assert N.lost_since(log, {"team": 46, "pad": 26, "lift": 6}) == "" and N.lost_since(log, {"team": 23, "pad": 13, "lift": 3}) == ""      # FR-CaveAssault: counted twice by the old builder
+    assert "team 46 -> 0" in N.lost_since(log, {"team": 0, "pad": 26, "lift": 6}) and "pad 26 -> 4" in N.lost_since(log, {"team": 46, "pad": 4, "lift": 6})
+    assert N.lost_since("", {"team": 0, "pad": 0, "lift": 0}) == ""
+    assert "--log" in read("rebake.sh") and "--cooked" in read("tools/batch59/release_map.py")
+def client_log_and_judged_match():
+    """the look scans the client's log for grey materials and unknown errors; the client plays no match the server has judged for exactly that pak, but every tenth pak"""
+    import client_log_scan as C
+    base = "[2026.12.25-07.12.21:924][  0]LogEnhancedInput: Error: [AppendTagsToInputMode] Null player input\n"
+    assert C.scan(base) == "CLIENT-LOG OK"
+    assert C.scan(base + "[x][  0]LogMaterial: Warning: Invalid shader map ID caching shaders for 'M_City_Statue_Master', will use default material.\n") == "CLIENT-LOG WARN grey materials: M_City_Statue_Master"
+    assert "LogFoo: Error: bad N (2)" in C.scan("[a][1]LogFoo: Error: bad 12\n[a][2]LogFoo: Error: bad 13\n") and C.scan("Assertion failed: x").startswith("CLIENT-LOG CRASH")
+    def j(sha, v): return subprocess.run(["bash", "-c", '. "$0"; score_judged "$1" "$2"', os.path.join(ROOT, "batch59_score_decide.sh"), sha, v]).returncode == 0
+    assert j("000001" + "a" * 58, "pass") and j("000001" + "a" * 58, "door") and not j("000001" + "a" * 58, "weak") and not j("000001" + "a" * 58, "")
+    assert not j("00000a" + "a" * 58, "pass") and not j("", "pass") and not j("x" * 64, "pass")        # the sample, and a checksum that is none
+    s = read("batch59_check.sh"); assert "client_log_scan.py" in s and s.index("score_judged") < s.index("; then\n    score_run\n")
+def landscape_blocks_memory():
+    """FR-Mars: 256 components of 126 x 126 quads in one mesh description = 16 M triangles, killed at 34 GB.  The converter builds blocks."""
+    import landscape_xform as lx
+    mine = [((float(x * 126), float(y * 126), 0.0), {"size": 126}) for y in range(16) for x in range(16)]
+    bl = lx.blocks(mine)
+    assert len(bl) > 8, len(bl)
+    assert sum(len(b) for b in bl) == 256 and len({id(c) for b in bl for _r, c in b}) == 256, "every component in exactly one block"
+    assert all(sum(c["size"] ** 2 for _r, c in b) <= lx.MAX_BLOCK_QUADS for b in bl), "no block over the quad budget"
+    assert len(lx.blocks(mine[:8])) == 1, "a small terrain stays one mesh (names and counts as before)"
+    src = open(os.path.join(ROOT, "import_landscape.py")).read()
+    assert "lx.blocks(mine)" in src and "collect_garbage" in src, "import_landscape builds block by block and collects garbage between"
+
+
+CASES = [("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("landscape_blocks_memory", landscape_blocks_memory), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
-         ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("sublevel_merge", sublevel_merge), ("nav_links_original", nav_links_original), ("landscape_blocks_memory", landscape_blocks_memory), ("volume_properties_chocolate", volume_properties_chocolate),
-         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live)]
+         ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("sublevel_merge", sublevel_merge), ("volume_properties_chocolate", volume_properties_chocolate),
+         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator)]

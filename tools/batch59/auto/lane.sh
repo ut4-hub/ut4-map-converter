@@ -7,15 +7,17 @@
 # Jobs: first/full = work-mapport/reconvert_map.sh <Map> (a first build gets claims/<Map>/{owner,hold} first; an existing claims dir is never touched),
 #   repair = RECONVERT_MODE=repair ... ; MAPPORT_REBAKE_NAV=1 and FINISH_ID=<wid> are set; the job's own settings (FINISH_MEM=34g ...) come from the queue.
 set -u
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
+hostenv_need SSH_BATCH
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 LANE="${1:?lane id}"; ACT="${2:-run}"
-CONF="${AUTO_LANES_CONF:-$HERE/lanes.conf}"
+CONF="${AUTO_LANES_CONF:-$(hostenv_conf lanes.conf "$HERE")}"
 IFS=$'\t' read -r _ HOSTN KIND WID BASE BQ MINMEM DISKP MINDISK FMEM EXTRA < <(grep -v '^#' "$CONF" | awk -F'\t' -v l="$LANE" '$1==l{print; exit}')
 [ -n "${HOSTN:-}" ] || { echo "lane.sh: no lane '$LANE' in $CONF" >&2; exit 2; }
 [ "${FMEM:--}" = - ] && FMEM=""; [ "${EXTRA:--}" = - ] && EXTRA=""      # "-" = empty (tab is read as one separator)
 S="${AUTO_S:-/mnt/nvme/ut4/mapport/work-mapport/batch59/auto}"
 BQ_REMOTE="${BQ_REMOTE:-/mnt/nvme/ut4/mapport/work-mapport/auto/bq.py}"
-BH="${LANE_BH:-pick@192.168.69.3}"; BD="${LANE_BD:-/mnt/nvme/ut4/mapport}"           # the batch host and its mapport dir (claims, recovered, logs)
+BH="${LANE_BH:-$SSH_BATCH}"; BD="${LANE_BD:-/mnt/nvme/ut4/mapport}"           # the batch host and its mapport dir (claims, recovered, logs)
 LD="$BASE/work-mapport/batch59/auto-lanes"; mkdir -p "$LD/jobs" 2>/dev/null || { LD="${TMPDIR:-/tmp}/auto-lanes-$LANE"; mkdir -p "$LD/jobs"; }
 LOG="$LD/$LANE.log"; PIDF="$LD/$LANE.pid"; STOPF="$LD/$LANE.stop"
 # extra <key>: a value "$NAME" is read from the environment (a lent host's address stays out of git: MEASURE_SSH=$FP_SSH)
@@ -60,25 +62,27 @@ container_up() { if [ -n "${LANE_CONTAINER_CMD:-}" ]; then bash -c "$LANE_CONTAI
 logmtime() { local m=0 t f; for f in "$BASE/work-mapport/batch59/logs/$1.log" "$BASE/work-mapport/${1}_rebake.status" "$LD/jobs/$1.out"; do t=$(stat -c %Y "$f" 2>/dev/null || echo 0); [ "$t" -gt "$m" ] && m=$t; done; echo $m; }
 hb() { local m="${1:--}" c=0; container_up && c=1; bq heartbeat "$LANE" "$HOSTN" "$$" "$m" "$([ "$m" = - ] && echo - || echo "$BASE/work-mapport/batch59/logs/$m.log")" "$([ "$m" = - ] && echo 0 || logmtime "$m")" "$c" >/dev/null 2>&1; }
 batch() { if [ "$KIND" = local ] || [ "$BQ" = local ]; then bash -c "$1"; else ssh -o BatchMode=yes -o ConnectTimeout=20 "$BH" "$1"; fi; }
-sleep_hb() { local t=0; while [ $t -lt "$1" ]; do hb -; sleep 30; t=$((t+30)); [ -f "$STOPF" ] && return; done; }
+# sleep_hb <s> [reason]: the reason goes to S/lanes/<lane>.why, the status page shows it instead of an "idle lane" alert (memory, disk, guard: on purpose)
+sleep_hb() { local t=0; while [ $t -lt "$1" ]; do hb -; [ $t = 0 ] && bq lane-why "$LANE" "${2:--}" >/dev/null 2>&1; sleep 30; t=$((t+30)); [ -f "$STOPF" ] && return; done; }
 
-# a lent host takes no job before its tools passed one dry check (framepick 2026-12-26: two maps failed at once on a wrapper fault)
+# a lent host takes no job before its tools passed one dry check (host-e 2026-12-26: two maps failed at once on a wrapper fault)
 if [ "$KIND" = push ] && [ -z "${LANE_JOB_CMD:-}" ]; then
   until chk=$("$(extra PUSH_JOB)" --check "$WID" 2>&1); do say "WAIT the dry check of worker $WID fails: $(echo "$chk" | tail -1)"; [ -f "$STOPF" ] && break; sleep_hb "$SLEEP"; done; say "dry check: $(echo "$chk" | tail -1)"
 fi
 while :; do
   if [ -f "$STOPF" ]; then say "stop file: ending"; bq lane-end "$LANE" "stopped by the stop file" >/dev/null 2>&1; break; fi
   if [ -x "$BASE/mapport_mounts.sh" ] && ! ( cd "$BASE"; . ./mapport_host.env 2>/dev/null; ./mapport_mounts.sh ) >> "$LOG" 2>&1; then say "WAIT mounts not ready"; sleep_hb "$SLEEP"; continue; fi
-  if ! guarded; then say "WAIT no living guard, or GUARD_TRIPPED"; sleep_hb "$SLEEP"; continue; fi
+  if ! guarded; then say "WAIT no living guard, or GUARD_TRIPPED"; sleep_hb "$SLEEP" "no living guard"; continue; fi
   if ! up_to_date; then say "WAIT the installed converter is older than a required fix: $OLDF (install it, then the lane goes on by itself)"; bq alert "lane-old-$HOSTN" "$HOSTN: installed $OLDF is older than a required fix (required.tsv): its lanes take no job" >/dev/null 2>&1; sleep_hb "$SLEEP"; continue; fi
+  [ -n "${OLDF:-}" ] && { OLDF=""; bq alert-clear "lane-old-$HOSTN" >/dev/null 2>&1; }      # installed meanwhile
   disk=$(free_disk_gb); mem=$(free_gb)
-  if [ "${disk:-0}" -lt "${MINDISK:-0}" ]; then say "WAIT disk $disk GB free on $DISKP (< $MINDISK)"; sleep_hb "$SLEEP"; continue; fi
+  if [ "${disk:-0}" -lt "${MINDISK:-0}" ]; then say "WAIT disk $disk GB free on $DISKP (< $MINDISK)"; sleep_hb "$SLEEP" "disk: $disk GB free, needs $MINDISK"; continue; fi
   ram=$(ram_gb)
   out=$(bq claim "$LANE" "$HOSTN" "$mem" --ram "$ram" --step "$STEP_MEM" --bake "$BAKE_MEM" --reserve "$RESERVE_GB"); rc=$?
   case $rc in
     0) :;;
     1) say "queue empty (no job this host can take): lane ends"; bq lane-end "$LANE" "queue empty" >/dev/null 2>&1; break;;
-    4) say "WAIT jobs wait but none fits $mem GB free memory"; sleep_hb "$SLEEP"; continue;;
+    4) say "WAIT jobs wait but none fits $mem GB free memory"; sleep_hb "$SLEEP" "memory: $mem GB free, no waiting job fits beside the running ones"; continue;;
     *) say "WAIT claim rc=$rc: $out"; sleep_hb "$SLEEP"; continue;;
   esac
   IFS=$'\t' read -r MAP TYPE ENVS PRIO TRIES HOME <<< "$out"
@@ -113,7 +117,7 @@ while :; do
   kill "$HBP" 2>/dev/null; wait "$HBP" 2>/dev/null
   PAK="$BD/recovered/$MAP/paks/$MAP-Recovered-LinuxNoEditor.pak"
   # the converter version = the newest installed leg commit (install.log); the clone's checkout is old by design
-  COMMIT=$(tail -n 1 "$BASE/work-mapport/install.log" 2>/dev/null | cut -f2); COMMIT="${COMMIT:--}"
+  COMMIT=$(cat "$BASE/work-mapport/job-scripts/w$WID/COMMIT" 2>/dev/null); [ -n "$COMMIT" ] || COMMIT=$(tail -n 1 "$BASE/work-mapport/install.log" 2>/dev/null | cut -f2); COMMIT="${COMMIT:--}"
   LOGF="$BD/work-mapport/batch59/logs/$MAP.log"; [ "$KIND" = local ] || true
   res=$(bq done "$MAP" "$JRC" --lane "$LANE" --pak "$PAK" --commit "$COMMIT" --log "$LOGF" --secs "$(( $(date +%s)-T0 ))"); drc=$?
   say "END $MAP rc=$JRC done_rc=$drc: $res"

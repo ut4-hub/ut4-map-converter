@@ -1,6 +1,6 @@
 {
-  "actors_json": "/mnt/vms/work-mapport/FR-Station-actors.json",
-  "basepak_list": "/mnt/vms/work-mapport/basepak-mac.list",
+  "actors_json": "/path/to/data/work-mapport/FR-Station-actors.json",
+  "basepak_list": "/path/to/data/work-mapport/basepak-mac.list",
   "external_refs_total": 66,
   "present": 65,
   "self_refs_excluded": [

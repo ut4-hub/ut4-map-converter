@@ -30,7 +30,7 @@ env: MAPPORT_OUTPKG, MAPPORT_LANDJSON, MAPPORT_JSON, MAPPORT_STATUS,
 import unreal, os, json, math
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 try:
@@ -39,8 +39,8 @@ except Exception as _lex:                 # old work dir without the module: the
     lcol = None
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
-LJ = os.environ.get("MAPPORT_LANDJSON", "/mnt/vms/work-mapport/FR-Horus_WIP03-landheights.json")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/import_landscape.txt")
+LJ = os.environ.get("MAPPORT_LANDJSON", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/FR-Horus_WIP03-landheights.json")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/import_landscape.txt")
 SAND_D = os.environ.get("MAPPORT_SAND_TEXTURE", "/Game/RestrictedAssets/Environments/Tuba/Textures/T_Sand_01_D")
 SAND_N = os.environ.get("MAPPORT_SAND_NORMAL", "/Game/RestrictedAssets/Environments/Tuba/Textures/T_Sand_01Tile_N")
 open(SF, "w").close()

@@ -39,3 +39,7 @@ __pycache__/
 !bakes/**/unresolved-refs.txt
 !bakes/**/PASS
 tools/gametest/*.local.json
+
+# REAL hosts, users, addresses and paths (never in git; install_legs.sh copies them to the hosts).  Only the neutral *.example files are tracked.
+tools/batch59/local/*
+!tools/batch59/local/*.example

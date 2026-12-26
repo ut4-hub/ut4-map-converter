@@ -16,14 +16,14 @@ ml_add() {
   local plan; eval "plan=\${ML_PLAN_$ML_CUR}"
   local envs=() v
   while IFS= read -r v; do envs+=("$v"); done < <(env | grep '^MAPPORT_' | grep -v '^MAPPORT_MULTI_PLAN=')
-  python3 "$W/multi_legs.py" add "$plan" "$name" "$script" "@log=$log" "$@" "${envs[@]}"
+  python3 "$SC/multi_legs.py" add "$plan" "$name" "$script" "@log=$log" "$@" "${envs[@]}"
 }
 ml_run() {
   local g="$1" plan="$2" log="$3"
   echo "  one editor start for group $g: $(python3 -c 'import json,sys; print(" ".join(json.loads(l)["name"] for l in open(sys.argv[1]) if l.strip()))' "$plan")"
-  MAPPORT_DOCKER_NAME="${MAPPORT_DOCKER_NAME:-ut4-mapport}" bash "$W/run_editor_multi.sh" "$plan" "$log" | sed 's/^/  /'
+  MAPPORT_DOCKER_NAME="${MAPPORT_DOCKER_NAME:-ut4-mapport}" bash "$SC/run_editor_multi.sh" "$plan" "$log" | sed 's/^/  /'
   local n left=""; for n in $(python3 -c 'import json,sys; print(" ".join(json.loads(l)["name"] for l in open(sys.argv[1]) if l.strip()))' "$plan"); do ml_ran "$g" "$n" || left="$left $n"; done
   [ -z "$left" ] || echo "  GROUP-FALLBACK $g: not finished in the shared editor start, each runs in its own now:$left"
   return 0
 }
-ml_ran() { local plan; eval "plan=\${ML_PLAN_$1:-}"; [ -n "$plan" ] && [ -f "$plan.result" ] && python3 "$W/multi_legs.py" ran "$plan" "$2"; }
+ml_ran() { local plan; eval "plan=\${ML_PLAN_$1:-}"; [ -n "$plan" ] && [ -f "$plan.result" ] && python3 "$SC/multi_legs.py" ran "$plan" "$2"; }

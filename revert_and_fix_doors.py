@@ -1,17 +1,17 @@
 import unreal, os, re
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
-SF="/mnt/vms/work-mapport/revert_and_fix_doors.txt"; open(SF,"w").close()
+SF=(__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/revert_and_fix_doors.txt"; open(SF,"w").close()
 def m(s): open(SF,"a").write(str(s)+"\n"); unreal.log("RFD: "+str(s))
 PKG="/Game/RecoveredMaps/FR-Horus_WIP03"
 world=ue.load_map(PKG)
 eas=ue.actors()
 # ---- revert the 63 broad overrides (log-driven) ----
 pairs=[]
-for L in open("/mnt/vms/work-mapport/door_panel_collfix.txt"):
+for L in open((__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/door_panel_collfix.txt"):
     mm=re.match(r"OVERRIDE (\S+)\.(\S+) (\S+) -> (\S+) ",L)
     if mm: pairs.append((mm.group(1),mm.group(2),mm.group(3)))
 by_actor={}

@@ -3,16 +3,18 @@
 #   - mounts: while the host's mapport_mounts.sh fails (after a reboot) no lane is started; the check repeats every minute
 #   - lanes of this host (lanes.conf): the first starts when the queue has a job this host can take; more up to hosts.conf max by measurement (10 min < 80 % busy, memory rule), one ends after its job above 95 %
 #   - stale claims: bq.py release-stale (heartbeats + container + log times; a live build is never touched, only the queue row is released)
-#   - node3 (WATCH_SYNC=1): keeps sync_tests.py (push to / pull from the test runner) running;  WATCH_STATUS=1: status.py every 10 minutes
+#   - host-a (WATCH_SYNC=1): keeps sync_tests.py (push to / pull from the test runner) running;  WATCH_STATUS=1: status.py every 10 minutes
 #   - every host: status.py --check, a stale STATUS.md becomes S/alerts/status-stale
 # Nothing is killed here, ever.  Log: <base>/work-mapport/batch59/auto-lanes/watch.log.
 # AFTER A REBOOT the watch has to be started again.  Least invasive way per host (proposal; nothing here installs it): a line in the pick user's own crontab,
 #   @reboot cd <base> && nohup bash ut4-map-converter/tools/batch59/auto/watch.sh <host> >> work-mapport/batch59/auto-lanes/watch.out 2>&1 &
-# (node3: WATCH_SYNC=1 WATCH_STATUS=1 in front).  The watch waits for the mounts, then starts the lanes the queue needs.  No system service, no root.
+# (host-a: WATCH_SYNC=1 WATCH_STATUS=1 in front).  The watch waits for the mounts, then starts the lanes the queue needs.  No system service, no root.
 set -u
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
+hostenv_need 
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 HOSTN="${1:?host name}"; MODE="${2:-loop}"
-CONF="${AUTO_LANES_CONF:-$HERE/lanes.conf}"
+CONF="${AUTO_LANES_CONF:-$(hostenv_conf lanes.conf "$HERE")}"
 S="${AUTO_S:-/mnt/nvme/ut4/mapport/work-mapport/batch59/auto}"
 BASE="${WATCH_BASE:-$(grep -v '^#' "$CONF" | awk -F'\t' -v h="$HOSTN" '$2==h{print $5; exit}')}"
 BQ="${WATCH_BQ:-$(grep -v '^#' "$CONF" | awk -F'\t' -v h="$HOSTN" '$2==h{print $6; exit}')}"
@@ -33,7 +35,7 @@ running_n() { local n=0 lane h; while IFS=$'\t' read -r lane h _; do [ "$h" = "$
 # lanes of this host: the first one starts whenever a job waits; more lanes (up to hosts.conf max) only by measurement (bq.py scale: 10 minutes below 80 % busy,
 # memory rule holds); above 95 % busy for 10 minutes the newest lane gets the stop file and ends after its job (a scale-down stop is cleared again by a later
 # scale-up; a guard or hand stop stays).  A lane that died and is not stopped is restarted as before while it is the first one.  Nothing is killed.
-MAXL="${WATCH_MAX_LANES:-$(grep -v '^#' "${AUTO_HOSTS_CONF:-$HERE/hosts.conf}" 2>/dev/null | awk -F'\t' -v h="$HOSTN" '$1==h{print $2; exit}')}"; MAXL="${MAXL:-1}"
+MAXL="${WATCH_MAX_LANES:-$(grep -v '^#' "${AUTO_HOSTS_CONF:-$(hostenv_conf hosts.conf "$HERE")}" 2>/dev/null | awk -F'\t' -v h="$HOSTN" '$1==h{print $2; exit}')}"; MAXL="${MAXL:-1}"
 scale_lanes() {
   local run lane h last first="" newest="" x dec act why
   run=$(running_n); last=$(cat "$LD/scale.last" 2>/dev/null || echo 0)
@@ -59,7 +61,7 @@ scale_lanes() {
 }
 # headless test slots (hosts.conf column 3): after the builds, free CPUs run tests (tlane.sh).  One more slot per minute while a test waits, the host below 80 % busy
 # (its last report), RAM available >= reserve + 1 GB per slot, no guard trip and no TESTS_PAUSED (the guard's soft stage) younger than 10 minutes.
-TESTSL="${WATCH_TEST_SLOTS:-$(grep -v '^#' "${AUTO_HOSTS_CONF:-$HERE/hosts.conf}" 2>/dev/null | awk -F'\t' -v h="$HOSTN" '$1==h{print $3; exit}')}"; TESTSL="${TESTSL:-0}"
+TESTSL="${WATCH_TEST_SLOTS:-$(grep -v '^#' "${AUTO_HOSTS_CONF:-$(hostenv_conf hosts.conf "$HERE")}" 2>/dev/null | awk -F'\t' -v h="$HOSTN" '$1==h{print $3; exit}')}"; TESTSL="${TESTSL:-0}"
 test_slots() {
   [ "$TESTSL" -gt 0 ] || return 0
   local n=0 i free_slot="" t cpu avail res
@@ -77,7 +79,7 @@ test_slots() {
   AUTO_S="$S" BQ="$BQ" BASE="$BASE" bash "$HERE/tlane.sh" "$HOSTN" "$free_slot" start >> "$LOG" 2>&1 8>&-
 }
 # phase 3 preparation (hosts.conf columns 4-6): when no build job and no test waits for this host, p3lane.sh slots run client jobs back to back (p3.conf has the commands)
-hcol() { grep -v '^#' "${AUTO_HOSTS_CONF:-$HERE/hosts.conf}" 2>/dev/null | awk -F'\t' -v h="$HOSTN" -v c="$1" '$1==h{print $c; exit}'; }
+hcol() { grep -v '^#' "${AUTO_HOSTS_CONF:-$(hostenv_conf hosts.conf "$HERE")}" 2>/dev/null | awk -F'\t' -v h="$HOSTN" -v c="$1" '$1==h{print $c; exit}'; }
 P3SL="${WATCH_P3_SLOTS:-$(hcol 4)}"; P3SL="${P3SL:-0}"
 p3_slots() {
   [ "$P3SL" -gt 0 ] || return 0
@@ -86,7 +88,7 @@ p3_slots() {
   for i in $(seq 1 "$P3SL"); do if alive "$LD/p$i.pid"; then n=$((n+1)); elif [ -z "$free_slot" ] && [ ! -f "$LD/p$i.stop" ]; then free_slot=$i; fi; done
   [ -n "$free_slot" ] || return 0
   [ -e "$BASE/GUARD_TRIPPED" ] && return 0
-  # p3_cpu_max 100 = the host's GPU slots belong to phase 3 (node2): they do not wait for an empty build queue; elsewhere builds first
+  # p3_cpu_max 100 = the host's GPU slots belong to phase 3 (host-b): they do not wait for an empty build queue; elsewhere builds first
   [ "${cmax%.*}" -ge 100 ] || { bq wants "$HOSTN" >/dev/null 2>&1 && return 0; }
   [ "$TESTSL" -gt 0 ] && bq wants-test >/dev/null 2>&1 && return 0                    # then tests
   bq wants-p3 "$kinds" >/dev/null 2>&1 || return 0
@@ -94,6 +96,18 @@ p3_slots() {
   say "phase 3 preparation waits: starting client slot $free_slot ($n running, cpu ${cpu}%, kinds $kinds)"
   AUTO_S="$S" BQ="$BQ" BASE="$BASE" bash "$HERE/p3lane.sh" "$HOSTN" "$free_slot" start >> "$LOG" 2>&1 8>&-
 }
+# a live file that is not the installed one (last line of install.log for that file): somebody wrote past the installer.  On 2026-12-26 a script copied five
+# unreleased files over symlinks; two maps lost their Blueprint actors before anybody saw it.
+drift_check() {
+  # an install is running: the files are swapped before their lines stand in install.log (host-b 2026-12-26, a false alert); the next round looks again
+  if command -v flock >/dev/null 2>&1 && [ -e "${DRIFT_DIR:-$HERE/..}/.scripts.lock" ] && ! flock -s -n "${DRIFT_DIR:-$HERE/..}/.scripts.lock" true; then return 0; fi
+  local w="${DRIFT_DIR:-$HERE/..}" bad; [ -s "$w/install.log" ] || return 0
+  bad=$(awk -F'\t' '$3 !~ /^clone:/ {h[$3]=$4} END{for(f in h) print f"\t"h[f]}' "$w/install.log" | while IFS=$'\t' read -r f h; do
+    for p in "$w/$f" "$w/auto/${f##*/}" "$w/${f##*/}"; do [ -f "$p" ] || continue; s=$(sha256sum "$p"); [ "${s:0:${#h}}" = "$h" ] || printf '%s ' "$f"; break; done; done)
+  if [ -n "$bad" ]; then [ "$(cat "$LD/drift.alert" 2>/dev/null)" = "$bad" ] || { echo "$bad" > "$LD/drift.alert"; say "live files changed past the installer: $bad"; bq alert "drift-$HOSTN" "$HOSTN: live files are not the installed ones: $bad(install them again and find out who wrote them)" >/dev/null 2>&1; }
+  elif [ -f "$LD/drift.alert" ]; then rm -f "$LD/drift.alert"; bq alert-clear "drift-$HOSTN" >/dev/null 2>&1; fi
+}
+
 # who holds the host's bake lock?  A holder that is no living build (no owner file, or its pid is gone) for 10 minutes, or one that holds it for 3 hours: an alert.
 # Nothing is killed: a person decides.
 BLK="$BASE/work-mapport/batch59/bake.lock"
@@ -110,13 +124,13 @@ bake_lock_check() {
 }
 last_status=0
 while :; do
-  bake_lock_check
+  bake_lock_check; drift_check
   mounts_ok=1
   if [ -x "$BASE/mapport_mounts.sh" ] && ! ( cd "$BASE"; . ./mapport_host.env 2>/dev/null; ./mapport_mounts.sh ) >> "$LOG" 2>&1; then mounts_ok=0; say "mounts not ready: no lane is started"; fi
   [ $mounts_ok = 1 ] && scale_lanes
   [ $mounts_ok = 1 ] && test_slots
   [ $mounts_ok = 1 ] && p3_slots
-  # a rootless host (nixtop) runs a second builder only while its health guard has not tripped and RAM is not short: a trip, or less than the host's
+  # a rootless host (host-d) runs a second builder only while its health guard has not tripped and RAM is not short: a trip, or less than the host's
   # reserve available, puts every lane but the first on its stop file (it ends AFTER its job: nothing is killed) and raises an alert
   rl=$(grep -v '^#' "$CONF" | awk -F'\t' -v h="$HOSTN" '$2==h && $3=="rootless"{print $1}')
   if [ -n "$rl" ] && [ "$(echo "$rl" | wc -l)" -gt 1 ]; then
@@ -132,8 +146,8 @@ while :; do
     say "starting sync_tests.py"; ( SID=""; command -v setsid >/dev/null 2>&1 && SID=setsid; nohup $SID python3 "$HERE/sync_tests.py" --state "$S" >> "$LD/sync.log" 2>&1 < /dev/null 8>&- & echo $! > "$LD/sync.pid" )
   fi
   now=$(date +%s)
-  # the test runner on node1 does not come back after a reboot by itself: when its pulled heartbeat is older than 5 minutes, start it over ssh (its own lock
-  # keeps it single).  HL_START_CMD = the full ssh command line, e.g. ssh -o BatchMode=yes pick@node1 'bash <clone>/tools/gametest/headless_daemon.sh start /mnt/nvme/ut4/gametest-srv/hl/daemon'
+  # the test runner on host-c does not come back after a reboot by itself: when its pulled heartbeat is older than 5 minutes, start it over ssh (its own lock
+  # keeps it single).  HL_START_CMD = the full ssh command line, e.g. ssh -o BatchMode=yes user@host-c 'bash <clone>/tools/gametest/headless_daemon.sh start /mnt/nvme/ut4/gametest-srv/hl/daemon'
   if [ "${WATCH_SYNC:-0}" = 1 ] && [ -n "${HL_START_CMD:-}" ]; then
     hbf="$S/pull/heartbeat.json"; hage=$(( now - $(stat -c %Y "$hbf" 2>/dev/null || echo 0) )); lastst=$(cat "$LD/hl.start" 2>/dev/null || echo 0)
     if [ "$hage" -gt 300 ] && [ $((now-lastst)) -gt 600 ]; then say "test runner heartbeat is ${hage}s old: starting it ($HL_START_CMD)"; echo "$now" > "$LD/hl.start"; bash -c "$HL_START_CMD" >> "$LOG" 2>&1 8>&-; fi

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""bq.py - the one build queue (S/build.queue), every access under one flock.  Run it on node3; remote lanes call it by ssh.
+"""bq.py - the one build queue (S/build.queue), every access under one flock.  Run it on host-a; remote lanes call it by ssh.
 
   bq.py [--state S] add PRIO TYPE MAP HOME MINGB REASON [--env K=V;K=V] [--blocked REASON]
         a map is in the queue (queued, running or blocked) only once: a second add is refused (exit 3)
         PRIO: 1 no pak ever, 2 failed without pak, 3 full, 4 repair; a decimal (3.1) orders named maps inside a class
-        TYPE: first | full | repair      HOME: node3 | node2 | nixtop | node1 (repair runs only there)
+        TYPE: first | full | repair      HOME: host-a | host-b | host-d | host-c (repair runs only there)
   bq.py claim LANE HOST FREE_GB [--ram GB --step GB --bake GB --reserve GB]      prints "MAP<TAB>TYPE<TAB>ENV<TAB>PRIO<TAB>TRIES<TAB>HOME"; exit 0 job, 1 nothing this host can ever take
                                      (the lane ends), 4 jobs wait but none fits the free memory (the lane waits), 6 the lane has a job already
   bq.py done MAP RC --lane L [--pak P] [--commit C] [--log F] [--secs N] [--host H]
@@ -16,6 +16,7 @@
   bq.py lane-end LANE REASON | block MAP REASON | unblock MAP | wants HOST | list [--json]
   bq.py rm MAP     take a queued/blocked map out (not a running one)
 Exit 2 = bad arguments.  All tables are rewritten atomically; a half-written line is ignored."""
+import calendar
 import json, os, re, sys, time, hashlib, subprocess
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -28,7 +29,7 @@ HOSTS_NEVER_REPAIR_ELSEWHERE = True
 INFRA_RC = {3, 4, 137, 143, 255}
 QUICK_SECS = float(os.environ.get("AUTO_QUICK_SECS", "120"))
 AWAY_RC = 254        # a push lane's job ends with it when its build host vanished: requeued WITHOUT using the infrastructure retry
-INFRA_RX = re.compile(r"KILLED-LOWMEM|Connection (refused|timed out|reset)|ssh: |Input/output error|Transport endpoint|Stale file handle|mount preflight failed|"
+INFRA_RX = re.compile(r"KILLED-LOWMEM|bake stopped by the watchdog|Connection (refused|timed out|reset)|ssh: |Input/output error|Transport endpoint|Stale file handle|mount preflight failed|"
                       r"mapport_mounts|cannot copy|could not copy|No space left|Cannot connect to the Docker daemon|docker: Error|OOM", re.I)
 ENV_OK = re.compile(r"^(FINISH|MAPPORT|RECONVERT|REPAIR)_[A-Z0-9_]+=[A-Za-z0-9_./:+,=@%-]*$")
 EVENTS = "events.log"
@@ -160,18 +161,23 @@ def host_lists(S):
 
 
 def order_key(r, host, hl):
-    """which job a host takes next.  A Blitz map that is on no list or on this host's own list comes first (by priority), then the Blitz maps of the other hosts' lists
-    (no Blitz map waits behind a slow host), then this host's own CTF/DM, then what is on no list, then the other hosts' CTF/DM"""
-    h = hl.get(r["map"], "")
-    if r["map"].startswith("FR-") or num(r["prio"]) < 20:
-        rank = 0 if h in ("", host) else 1
+    """which job a host takes next.
+    A host with a list works it off: its list (Blitz first, by priority) and the repairs only it can do, then Blitz maps on no list, then other lists' Blitz, then the rest.
+    A host without a list: Blitz on no list, then the lists' Blitz (no Blitz map waits behind a slow host), then CTF/DM on no list, then the lists' CTF/DM"""
+    h, own = hl.get(r["map"], ""), host in hl.values()
+    blitz = r["map"].startswith("FR-") or num(r["prio"]) < 20
+    if own and (h == host or r["type"] == "repair"):
+        rank = 0
+    elif blitz:
+        rank = 1 if h == "" else 2
     else:
-        rank = 2 if h == host else 3 if h == "" else 4
+        rank = 3 if h == "" else 4
     return (rank, num(r["prio"]), r["added"], r["map"])
 
 
 def candidates(rows, host, lane=None):
-    return [r for r in rows if r["state"] == "queued" and (r["type"] != "repair" or r["home"] == host) and not (lane and quick_lane(r) == lane)]
+    return [r for r in rows if r["state"] == "queued" and (r["type"] != "repair" or r["home"] == host) and not (lane and quick_lane(r) == lane)
+            and not r["note"].startswith("not-on %s:" % host)]
 
 
 def gb(x, d=0.0):
@@ -188,6 +194,13 @@ def job_caps(r, step, bake):
             if v:
                 return v, v
     return step, bake
+
+
+def really_free(rows, host, step, bake, ram, reserve, free, over=1.35):
+    """The caps are ceilings the jobs hardly reach (host-a 2026-12-26: four jobs with 50 GB of caps used 8 of 61 GB and two lanes stood still).  A job may also start
+    when the memory that IS free holds it, one whole bake and the reserve; the sum of the caps stays under 1.35 x RAM.  Every container keeps its own cap."""
+    ok, steps, bk = budget_ok(rows, host, step, bake, ram, reserve)
+    return free >= step + bk + reserve and steps + bk <= over * ram
 
 
 def budget_ok(rows, host, cand_step, cand_bake, ram, reserve, default_step=10.0, default_bake=16.0):
@@ -220,7 +233,7 @@ def c_claim(S, args, out):
         if not ram:                                    # the old rule: the job's minimum memory against the free memory
             return num(r["mingb"], 0) <= free
         st, bk = job_caps(r, lstep, lbake)
-        return st <= free and budget_ok(rows, host, st, bk, ram, reserve)[0]
+        return st <= free and (budget_ok(rows, host, st, bk, ram, reserve)[0] or really_free(rows, host, st, bk, ram, reserve, free))
     fits = [r for r in cand if fits_row(r)]
     if not fits:
         return 4
@@ -332,10 +345,11 @@ def c_done(S, args, out):
         event(S, "AWAY %s back in the queue (build host vanished; no retry counted)" % m)
         out("requeued: build host away, no retry consumed")
         return 0
-    infra = (rc in INFRA_RC) or bool(INFRA_RX.search(tail[-6000:]))
+    wrong_host = "FATAL: WRONG-HOST" in tail[-6000:]
+    infra = (rc in INFRA_RC) or wrong_host or bool(INFRA_RX.search(tail[-6000:]))
     # a job that ends with an error within 2 minutes built nothing: the host is not set up, or the map's input is wrong.  Back in the queue for the OTHER lanes;
     # a second lane failing the same way = the map's own fault (trouble).  Two such failures in a row on one lane: the lane must stop (exit 8) and an alert
-    # stands, so one broken host cannot send the whole queue to trouble (nixtop 2026-12-25: 39 jobs in 40 s).
+    # stands, so one broken host cannot send the whole queue to trouble (host-d 2026-12-25: 39 jobs in 40 s).
     if rc not in (0, AWAY_RC) and not infra and num(secs, 1e9) < QUICK_SECS and quick_lane(row) in ("", lane):
         mine = [h for h in A.read_tsv(hist, 9, False) if h[3] == lane]
         again = bool(mine) and mine[-1][8] == "quick"
@@ -351,7 +365,11 @@ def c_done(S, args, out):
     reason = why or "build failed rc=%d" % rc
     A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc if rc else 1), secs, "-", "infra" if infra else "fail"])
     if infra and row["infra"] == "0":
+        lhost = row["host"]
         row.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", infra="1", note="retry after infrastructure failure: " + reason)
+        if "bake stopped by the watchdog" in tail and row["type"] != "repair":
+            row["note"] = "not-on %s: its light bake hung there" % (lhost or "-")
+        if wrong_host: row.update(infra="0", note="not-on %s: its content is read-only and this map has meshes to repair there" % (lhost or "-"))      # not a try
         save(S, rows)
         event(S, "RETRY %s (infrastructure) rc=%d" % (m, rc))
         out("requeued once: infrastructure cause")
@@ -410,7 +428,7 @@ def c_requeue(S, args, out):
             keep.append(t)
             continue
         rb[(m, cls)] = rb.get((m, cls), 0) + 1
-        rows.append(new_row(p, want, m, home or "node3", 14 if want == "full" else 10, "requeue %s (rebuild %d)" % (cls, rb[(m, cls)])))
+        rows.append(new_row(p, want, m, home or A.local_env(("ID_BATCH",))["ID_BATCH"], 14 if want == "full" else 10, "requeue %s (rebuild %d)" % (cls, rb[(m, cls)])))
         n += 1
     if not dry:
         save(S, rows)
@@ -494,6 +512,20 @@ def c_lane_end(S, args, out):
     return 0
 
 
+def c_lane_why(S, args, out):
+    """lane-why <lane> <reason | ->: why this lane waits although jobs are queued; status.py shows it instead of an alert while it is fresh"""
+    os.makedirs(os.path.join(S, "lanes"), exist_ok=True); p = os.path.join(S, "lanes", args[0] + ".why"); r = " ".join(args[1:])
+    if r in ("", "-"):
+        if os.path.exists(p): os.remove(p)
+    else: A.write_text(p, r)
+    return 0
+
+
+def since_epoch(r):
+    try: return calendar.timegm(time.strptime(r["since"], "%Y-%m-%dT%H:%M:%SZ"))
+    except (ValueError, KeyError): return 0
+
+
 def c_release(S, args, out):
     hb = int(opt(args, "--hb-max", "1800"))
     lm = int(opt(args, "--log-max", "7200"))
@@ -506,12 +538,13 @@ def c_release(S, args, out):
         if l is None or now - l.get("seen", 0) > hb:
             why = "owner dead: no heartbeat from lane %s for %s min" % (r["lane"], "?" if l is None else int((now - l.get("seen", 0)) / 60))
         elif l.get("map") != r["map"]:
+            if now - since_epoch(r) < 300: continue      # just claimed: the lane's report is still the one of its last job (a1-1 2026-12-26: a claim taken away in the same second)
             if l.get("container"):
                 out("NOT released %s: lane %s reports no such job but a container of its worker id still runs" % (r["map"], r["lane"]))
                 continue
             why = "owner dead: lane %s works on %s now" % (r["lane"], l.get("map") or "nothing")
-        elif not l.get("container") and l.get("logmtime", 0) and now - l["logmtime"] > lm:
-            why = "log unchanged for %d min and no container runs" % int((now - l["logmtime"]) / 60)
+        elif not l.get("container") and l.get("logmtime", 0) and now - max(l["logmtime"], since_epoch(r)) > lm:      # a fresh claim still shows the map's old log
+            why = "log unchanged for %d min and no container runs" % int((now - max(l["logmtime"], since_epoch(r))) / 60)
         if why:
             r.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", note="released: " + why)
             n += 1
@@ -612,7 +645,7 @@ def c_scale(S, args, out):
 
 
 TCLAIM_S = int(os.environ.get("AUTO_TCLAIM_S", "900"))          # a test claim without a beat for this long = the runner vanished: the test goes back
-PUSHED_WAIT_S = int(os.environ.get("AUTO_PUSHED_WAIT_S", "1800"))  # a pak pushed to the node1 runner is left to it this long before another runner may take the test
+PUSHED_WAIT_S = int(os.environ.get("AUTO_PUSHED_WAIT_S", "1800"))  # a pak pushed to the host-c runner is left to it this long before another runner may take the test
 REMOTE_FAILS_MAX = 2
 
 
@@ -627,7 +660,7 @@ def tclaim_read(S, m, sha):
         return None
 
 
-RCLAIM_STALE_S = 1800        # node1's rule: a claim file nobody touched for 30 minutes is stale
+RCLAIM_STALE_S = 1800        # host-c's rule: a claim file nobody touched for 30 minutes is stale
 RCLAIM_SEEN_S = int(os.environ.get("AUTO_RCLAIM_SEEN_S", "240"))     # sync_tests.py refreshes S/rclaims every cycle; older than this and it is not trusted
 
 
@@ -645,7 +678,7 @@ def my_runners(S):
 
 
 def rclaim_live(S, m, sha, mine=None):
-    """a claim file on node1's daemon/claims (pulled by sync_tests.py) for this pak, made by someone else (node1's daemon, framepick's driver ...), still fresh"""
+    """a claim file on host-c's daemon/claims (pulled by sync_tests.py) for this pak, made by someone else (host-c's daemon, host-e's driver ...), still fresh"""
     p = os.path.join(S, "rclaims", tkey(m, sha) + ".json")
     try:
         d = json.load(open(p))
@@ -658,7 +691,7 @@ def rclaim_live(S, m, sha, mine=None):
 
 
 def tests_known(S):
-    """(map, sha) with a verdict: node1's pulled routing files and the remote runners' files"""
+    """(map, sha) with a verdict: host-c's pulled routing files and the remote runners' files"""
     k = set()
     for f, n in (("pull/phase3.tsv", 5), ("pull/trouble.tsv", 4), ("pull/remote_phase3.tsv", 5), ("pull/remote_trouble.tsv", 4)):
         for r in A.read_tsv(os.path.join(S, f), 2, False):
@@ -667,7 +700,7 @@ def tests_known(S):
 
 
 def c_test_claim(S, args, out):
-    """test-claim RUNNER : one test of the CURRENT pak of a map that has no verdict, no live claim, was not pushed to node1's runner recently (or never),
+    """test-claim RUNNER : one test of the CURRENT pak of a map that has no verdict, no live claim, was not pushed to host-c's runner recently (or never),
     and failed fewer than 2 times on remote runners.  Prints map, pak, sha256, commit.  The claim needs test-beat every minute; 15 minutes without one
     and the test is free again (a vanished host = the test goes back).  Exit 1 = nothing to take."""
     if len(args) != 1:
@@ -689,7 +722,7 @@ def c_test_claim(S, args, out):
             continue
         if c.get("fails", 0) >= REMOTE_FAILS_MAX:
             continue
-        if rclaim_live(S, m, r["sha256"], mine):                                  # node1's daemon or another driver has this pak
+        if rclaim_live(S, m, r["sha256"], mine):                                  # host-c's daemon or another driver has this pak
             continue
         pr = pushed.get(key)
         if pr and pr[2] == "pushed" and (len(pr) < 4 or now - A.parse_utc(pr[3]) < PUSHED_WAIT_S):
@@ -726,7 +759,7 @@ def c_test_beat(S, args, out):
 
 
 def c_test_fail(S, args, out):
-    """test-fail RUNNER MAP SHA WHY : the runner could not run it (infrastructure): the claim ends, the test is free again (2 such failures: node1's runner keeps it)"""
+    """test-fail RUNNER MAP SHA WHY : the runner could not run it (infrastructure): the claim ends, the test is free again (2 such failures: host-c's runner keeps it)"""
     c = tclaim_read(S, args[1], args[2]) if len(args) >= 3 else None
     if not c or c.get("runner") != args[0]:
         return 1
@@ -738,7 +771,7 @@ def c_test_fail(S, args, out):
 
 def c_test_done(S, args, out):
     """test-done RUNNER MAP SHA  (stdin: JSON {"phase3": [[map, sha, verdict, class, time]], "trouble": [[map, sha, class, reason, replay, log]], "headless": [[...]]})
-    appends the runner's routing lines to S/pull/remote_*.tsv (route.py reads them beside node1's), ends the claim, and marks the pak as handled (test.pushed)."""
+    appends the runner's routing lines to S/pull/remote_*.tsv (route.py reads them beside host-c's), ends the claim, and marks the pak as handled (test.pushed)."""
     if len(args) != 3:
         out("usage: test-done RUNNER MAP SHA < json")
         return 2
@@ -792,11 +825,24 @@ P3_SKIP_RETRY_S = int(os.environ.get("AUTO_P3_SKIP_RETRY_S", "1800"))
 
 
 def published_maps(S):
+    import unpublished
+    pub = unpublished.public(S)      # the release's own asset list; the archive only until it was fetched once
+    if pub: return set(pub)
     pubdir = os.environ.get("AUTO_PUBLISHED_DIR", os.path.normpath(os.path.join(S, "..", "..", "..", "..", "maps59", "linux")))
     try:
         return {re.sub(r"(-Recovered)?-LinuxNoEditor\.pak$", "", f) for f in os.listdir(pubdir)}
     except OSError:
         return set()
+
+
+def released(S, m, sha):
+    """True when the map's ready record is ready for exactly this pak: nothing left to prepare"""
+    p = os.path.join(os.environ.get("AUTO_READY_DIR", os.path.normpath(os.path.join(S, "..", "..", "ready"))), m + ".json")
+    try:
+        t = open(p).read()
+        return json.loads(t).get("status") == "ready" and sha in t
+    except (OSError, ValueError):
+        return False
 
 
 def p3_load(S):
@@ -814,7 +860,7 @@ def p3_fill(S, rows):
     p3 = [r[0] for r in A.read_tsv(os.path.join(S, "phase3.list"), 4, False)]
     inq = {r["map"] for r in load(S)}
     pub = published_maps(S)
-    want = {m for m in p3 if m not in inq and m in cur}
+    want = {m for m in p3 if m not in inq and m in cur and not released(S, m, cur[m]["sha256"])}
     rows = [r for r in rows if r["state"] != "queued" or (r["map"] in want and r["sha256"] == cur[r["map"]]["sha256"])]
     have = {(r["map"], r["kind"], r["sha256"]) for r in rows}
     for m in p3:
@@ -925,7 +971,7 @@ def c_list(S, args, out):
 
 
 COMMANDS = {"add": c_add, "claim": c_claim, "done": c_done, "requeue-class": c_requeue, "release-stale": c_release, "heartbeat": c_heartbeat,
-            "lane-end": c_lane_end, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "p3-requeue": c_p3_requeue, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
+            "lane-end": c_lane_end, "lane-why": c_lane_why, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "p3-requeue": c_p3_requeue, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
 
 
 def main(argv):

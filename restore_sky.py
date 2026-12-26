@@ -27,13 +27,13 @@ env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_STATUS
 import unreal, os, json, re, sys
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
 JSON_IN = os.environ.get("MAPPORT_JSON", "")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/restore_sky_status.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/restore_sky_status.txt")
 SKY_CAP = float(os.environ.get("MAPPORT_SKY_CAPTURE_INTENSITY", "0.9"))
 SUN_MAX = float(os.environ.get("MAPPORT_SUN_INTENSITY_MAX", "20"))
 FORCE = os.environ.get("MAPPORT_FORCE_SKY", "") == "1"

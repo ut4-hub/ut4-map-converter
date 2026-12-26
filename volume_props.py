@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """volume_props.py - the author's gameplay properties of a volume, from the dump, and the comparison with what the rebuilt volume
 holds.  Pure Python; rebuild_volumes.py (editor) feeds it.  The property lists are what the dumps of the 111 built maps really
-hold (swept 2026-12-25 over every <Map>-actors.json on node3, 14-46 maps per class), not a guess:
+hold (swept 2026-12-25 over every <Map>-actors.json on host-a, 14-46 maps per class), not a guess:
 
   UTPainVolume / PainCausingVolume  DamagePerSec bEntryPain DamageType PainInterval bWaterVolume FluidFriction Priority
                                     TerminalVelocity bPhysicsOnContact BrakingDecelerationSwimming PawnEntryVelZScaling EntrySound

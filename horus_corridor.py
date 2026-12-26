@@ -1,5 +1,5 @@
 import json,math
-d=json.load(open("/mnt/vms/work-mapport/FR-Horus_WIP03-actors.json"))
+d=json.load(open((__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/FR-Horus_WIP03-actors.json"))
 by_name={}
 for e in d: by_name.setdefault(e.get("Name"),[]).append(e)
 bv=set(a["Name"] for a in d if a.get("Type")=="BlockingVolume")

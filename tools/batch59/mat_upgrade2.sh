@@ -4,7 +4,7 @@
 # replaced, a genuine stock asset logs "mat exists (kept)").  Editor job: run it through the rerun slot, then
 # finish_map2.sh <Map> prep,bake,closure,cook,pak.  Output: work-mapport/takeover/mat/<Map>/recovered.txt
 # MAT_IF_COLOUR=1 (repair mode): only when the map has an opaque material with a wrong colour source (matcolor.py), else "MAT-COLOUR none" and out.
-# Base dir = $MAPPORT_DATA, else node3's.  A caller's MAPPORT_WORKER_ID / MAPPORT_MEM win.
+# Base dir = $MAPPORT_DATA, else host-a's.  A caller's MAPPORT_WORKER_ID / MAPPORT_MEM win.
 cd "${MAPPORT_DATA:-/mnt/nvme/ut4/mapport}" && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && export MAPPORT_WORKER_ID=${MAT_ID:-${MAPPORT_WORKER_ID:-3}}
 [ -z "${MAT_MEM:-}" ] || export MAPPORT_MEM=$MAT_MEM
 M=$1; R=${2:-mapsrc-out}; T=$MAPPORT_WORK/takeover/mat/$M; rm -rf $T; mkdir -p $T
@@ -30,6 +30,6 @@ json.dump(keep, open(p, "w"), indent=1); print("materials to rebuild: %d of %d m
 print("MAT-COLOUR %s" % (nc or "none")); open(os.path.join(d, "ncolour"), "w").write("%d\n" % nc)
 PY
 if [ "${MAT_IF_COLOUR:-0}" = 1 ] && [ "$(cat $T/recovered-assets/$M/ncolour 2>/dev/null)" = 0 ]; then exit 0; fi
-MAPPORT_MAT_UPGRADE=1 MAPPORT_MAT_REALPARENT=${MAPPORT_MAT_REALPARENT:-1} MAPPORT_RECOVER_DIR=$T/recovered-assets/$M MAPPORT_RECOVER_CREATED=$T/created.txt MAPPORT_STATUS=$T/recovered.txt bash work-mapport/run_editor.sh $MAPPORT_WORK/import_recovered.py $T/recovered.log
+MAPPORT_MAT_UPGRADE=1 MAPPORT_MAT_REALPARENT=${MAPPORT_MAT_REALPARENT:-1} MAPPORT_RECOVER_DIR=$T/recovered-assets/$M MAPPORT_RECOVER_CREATED=$T/created.txt MAPPORT_STATUS=$T/recovered.txt bash work-mapport/run_editor.sh ${MAPPORT_SCRIPTS:-$MAPPORT_WORK}/import_recovered.py $T/recovered.log
 echo "TYPED $(grep -c "^mat TYPED" $T/recovered.txt) INSTANCE $(grep -c "^mat INSTANCE /" $T/recovered.txt) INSTANCE-ON-STANDIN $(grep -c "^mat INSTANCE-ON-STANDIN" $T/recovered.txt) INSTANCE-FALLBACK $(grep -c "^mat INSTANCE-FALLBACK" $T/recovered.txt) kept $(grep -c "^mat exists (kept)" $T/recovered.txt)"
 grep "^mat [A-Z]\|^  \|built \|FAILED\|failed\|real-parent" $T/recovered.txt | cut -c1-260 | head -80; tail -1 $T/recovered.txt

@@ -44,7 +44,7 @@ env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_COLLISION_MODIFIED (out list)
 import unreal, os, math
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 import collfix
@@ -70,7 +70,7 @@ else:
 COPY_ONLY = os.environ.get("MAPPORT_FCOLL_COPY_ONLY", "0") == "1"
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/force_collision.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/force_collision.txt")
 MODOUT = os.environ.get("MAPPORT_COLLISION_MODIFIED", "")
 open(SF, "w").close()
 def m(s):

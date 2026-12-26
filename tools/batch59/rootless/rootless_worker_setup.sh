@@ -97,7 +97,7 @@ fi
 # DDC: a LOCAL store at the wrappers' shared-DDC knob (same cache graph and arguments on every leg as on the batch
 # hosts); it starts cold and persists across maps.  Nothing is written to any other host's cache.
 mkdir -p "$RL_BASE/ddc-local"; : > "$RL_BASE/ddc-local/.ut4-ddc"
-# RL_NFS_DDC (optional): the batch's shared DDC, READ-ONLY.  A cold store is not workable (nixtop: 18 min of global shader
+# RL_NFS_DDC (optional): the batch's shared DDC, READ-ONLY.  A cold store is not workable (host-d: 18 min of global shader
 # compiles in the bake, and a cook that had not finished after 47 min; with the shared store both take minutes).
 # The store's data dirs (Buckets, Content) are mounted from the NFS volume over the local store dir by volume-subpath:
 # reads hit the shared store, nothing can be written to it, new results stay in the editor's own local cache (uehome).
@@ -135,6 +135,7 @@ export MAPPORT_EDITOR_IMAGE=$RL_IMAGE
 # memory caps: FINISH_STEP_MEM (the lane's cap for every step) and FINISH_BAKE_MEM (the light bake only) win when the job sets them
 export MAPPORT_MEM=\${FINISH_STEP_MEM:-${RL_MEM:-12g}} MAPPORT_CPUS=${RL_CPUS:-8} MAPPORT_MIN_AVAIL_MB=${RL_MIN_AVAIL_MB:-5000}
 [ -z "\${FINISH_BAKE_MEM:-}" ] || export MAPPORT_BAKE_MEM=\$FINISH_BAKE_MEM
+[ -z "${RL_DDC_LOCAL:-}" ] || { export MAPPORT_DDC_LOCAL=$RL_DDC_LOCAL; export MAPPORT_DOCKER_EXTRA="\${MAPPORT_DOCKER_EXTRA:-} -v $RL_DDC_LOCAL:$RL_DDC_LOCAL"; }    # writable cache layer behind the read-only shared cache (one folder for all workers)
 [ -z "${RL_BAKE_CPUS:-}" ] || export MAPPORT_BAKE_CPUS=$RL_BAKE_CPUS    # the bake container alone may use more CPUs than the other steps
 [ -z "${RL_START_GAP_S:-}" ] || export MAPPORT_START_GAP_S=$RL_START_GAP_S MAPPORT_START_LOCK=$RL_START_LOCK    # no two container starts of the host within this many seconds
 [ -z "\${RL_BAKE_MIN_AVAIL_MB:-}" ] || export MAPPORT_BAKE_MIN_AVAIL_MB=\$RL_BAKE_MIN_AVAIL_MB

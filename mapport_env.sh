@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared, host-portable configuration for every mapport script.  Source it.
-# Every path is an env var with the nixtop default, so the pipeline moves to
-# another build host (picknode-02) by exporting these, not by editing scripts.
+# Every path is an env var with the host-d default, so the pipeline moves to
+# another build host (host-b) by exporting these, not by editing scripts.
 : "${MAPPORT_UE:=$HOME/workspace/ue58}"                 # UE5.8 engine + UT project root
 : "${MAPPORT_CONTENT:=$HOME/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content}"
 : "${MAPPORT_UEHOME:=$HOME/workspace/ue58-home}"        # editor \$HOME (DDC, config)
@@ -14,7 +14,12 @@ fi
 : "${MAPPORT_UE_VERSION:=5.8}"
 case "$MAPPORT_UE_VERSION" in 5.8|5.9) ;; *) echo "mapport: engine $MAPPORT_UE_VERSION is untested (supported: 5.8, 5.9)" >&2;; esac
 export MAPPORT_UE_VERSION
-: "${MAPPORT_DATA:=/mnt/vms}"                           # bind-mounted 1:1 into the container
+if [ -z "${MAPPORT_DATA:-}" ]; then   # not set by the host's own env file: the default comes from the local host file (not in git)
+  _HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done
+  type hostenv_need >/dev/null 2>&1 || { echo "mapport_env.sh: MAPPORT_DATA is not set and hostenv.sh was not found next to the scripts" >&2; return 78 2>/dev/null || exit 78; }
+  hostenv_need DATA_ROOT_DEFAULT; MAPPORT_DATA=$DATA_ROOT_DEFAULT
+fi
+: "${MAPPORT_DATA:?}"                                   # bind-mounted 1:1 into the container
 : "${MAPPORT_WORK:=$MAPPORT_DATA/work-mapport}"         # batch workdir (scripts + per-map logs)
 : "${MAPPORT_RECOVERED:=$MAPPORT_DATA/recovered}"       # per-map export bundles
 : "${MAPPORT_PAKS:=$MAPPORT_DATA/ut4-archive/blitz-maps/paks}"
@@ -27,13 +32,16 @@ export MAPPORT_UE_VERSION
 : "${MAPPORT_CPUS:=12}"
 : "${MAPPORT_WORKDIR:=$MAPPORT_WORK}"                    # name the audit/gate legs read
 export MAPPORT_WORKDIR
+# The scripts of this run: a job's own copy (job_scripts.sh, set by tools/batch59/reconvert_map.sh), so that an install never changes a build half way.
+# Not set = the live work dir.  Per-map data, logs and lists stay in MAPPORT_WORK.
+SC="${MAPPORT_SCRIPTS:-$MAPPORT_WORK}"
 # MAPPORT_DOCKER_EXTRA: host-wide extra `docker run` args (e.g. scratch mounts over
 # the engine tree's Saved/ dirs when the tree is shared and must stay untouched).
 export MAPPORT_UE MAPPORT_CONTENT MAPPORT_UEHOME MAPPORT_DATA MAPPORT_WORK \
        MAPPORT_RECOVERED MAPPORT_PAKS MAPPORT_EDITOR_IMAGE MAPPORT_MEM MAPPORT_CPUS
 
 # Shared derived data cache (optional).  MAPPORT_DDC=/mnt/ut4-ddc (set it in mapport_host.env) makes every editor
-# container reuse the LAN-shared DDC (picknode-02:/mnt/nvme/ut4/ddc-shared): texture/mesh/shader derived data and
+# container reuse the LAN-shared DDC (host-b:/mnt/nvme/ut4/ddc-shared): texture/mesh/shader derived data and
 # lightmap-prep builds are computed once and reused by every host.  It is only used when the share is really mounted
 # (marker file $MAPPORT_DDC/.ut4-ddc); otherwise nothing changes and the local DDC is used.  UE on Linux ignores the
 # UE-SharedDataCachePath env var, so the cache graph + path go on the editor command line (MAPPORT_DDC_ARGS, also
@@ -43,7 +51,13 @@ MAPPORT_DDC_ARGS=""
 if [ -n "$MAPPORT_DDC" ]; then
   if timeout 20 test -f "$MAPPORT_DDC/.ut4-ddc" 2>/dev/null; then
     case "$MAPPORT_UE_VERSION" in 5.9) _g='(ProjectPak,EnginePak,ZenLocal,ZenShared,Shared,Cloud)';; *) _g=Default;; esac
-    MAPPORT_DDC_ARGS="-DDC=$_g -SharedDataCachePath=$MAPPORT_DDC"
+    # MAPPORT_DDC_LOCAL=<writable dir under MAPPORT_DATA> (host file): a host that mounts the shared cache read-only needs a layer of its own, or whatever the share
+    # lacks is computed again at EVERY editor start (two hosts did that until 2026-12-26: "create dir ... failed: Read-only file system" in every log)
+    _l=""
+    if [ -n "${MAPPORT_DDC_LOCAL:-}" ] && [ "$MAPPORT_UE_VERSION" = 5.9 ] && mkdir -p "$MAPPORT_DDC_LOCAL" 2>/dev/null; then
+      _g='(ProjectPak,EnginePak,ZenLocal,Local,Shared)'; _l=" -LocalDataCachePath=$MAPPORT_DDC_LOCAL"
+    fi
+    MAPPORT_DDC_ARGS="-DDC=$_g -SharedDataCachePath=$MAPPORT_DDC$_l"
     # idempotent: this file is sourced again by every nested script, and docker
     # rejects a duplicated mount point
     case " ${MAPPORT_DOCKER_EXTRA:-} " in *" $MAPPORT_DDC:$MAPPORT_DDC "*) ;; *)

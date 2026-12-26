@@ -10,7 +10,7 @@
 # NA   = the level has no BSP model components.
 # FAIL = any of: dup > 25% of the components (and at least 2), dead > 25% (and at least 1), more than 25% of the starts without ground, any flag base without ground (CTF-Castle: floors cut away), grid under 25%.
 import unreal, os, sys
-sys.path.insert(0, os.environ.get("MAPPORT_WORK", "")); import ue_compat as ue
+sys.path.insert(0, os.environ.get("MAPPORT_SCRIPTS") or os.environ.get("MAPPORT_WORK", "")); import ue_compat as ue
 SF = os.environ["MAPPORT_STATUS"]; PKG = os.environ["MAPPORT_OUTPKG"]; out = []; verdict = "BSP-PROBE FAIL probe-error"
 def world_trace(w, a, b):
     h = unreal.SystemLibrary.line_trace_single(w, a, b, unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, True, [], unreal.DrawDebugTrace.NONE, False)

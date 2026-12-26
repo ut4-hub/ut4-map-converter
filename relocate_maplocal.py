@@ -28,7 +28,7 @@ env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_MATFIX_DIR (default
 import unreal, os, re
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 
@@ -69,8 +69,8 @@ def matfix_copy(src):
         _redirect[src] = None
         m("FAIL not loadable %s" % src)
         return None
-    dst = MATFIX + "/" + src.rsplit("/", 1)[-1]
-    if not ue.asset_exists(dst):
+    dst, have = ue.reloc_target(src, MATFIX)
+    if not have:
         EAL.make_directory(MATFIX)
         if not EAL.duplicate_asset(src, dst):
             _redirect[src] = None
@@ -78,6 +78,7 @@ def matfix_copy(src):
             return None
         # a copy that needs no internal repoint was never saved (fix_asset_internal_refs saves only what it changed): the
         # map was then saved pointing at a package that is not on disk and lost the reference at its next load
+        ue.reloc_mark(dst, src)
         try: EAL.save_asset(dst)
         except Exception as ex: m("save %s raised %r" % (dst, ex))
         created.append(dst)

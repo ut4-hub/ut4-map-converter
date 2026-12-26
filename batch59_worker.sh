@@ -12,6 +12,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 export MAPPORT_WORKER_ID="${1:?worker id}"; LIST="${2:?map list}"; ROOT="${3:?mapsrc root}"
 . "$HERE/mapport_env.sh"
+: "${SC:=${MAPPORT_SCRIPTS:-$MAPPORT_WORK}}"      # (the clone's mapport_env.sh may be older than this file)
 . "$HERE/map_name_ok.sh"            # the one name rule (also in rebake.sh): checked BEFORE the claim
 B=$MAPPORT_WORK/batch59; mkdir -p "$B/claims" "$B/logs" "$B/checkq"
 export MAPPORT_BAKE_LOCK="$B/bake.lock" MAPPORT_NAV_SOFT=1 MAPPORT_COLLISION_SOFT=1 MAPPORT_AUDIT_SOFT=1 MAPPORT_VISMESH_SOFT=1
@@ -38,10 +39,12 @@ while read -r M; do
   printf '%s\tw%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "$MAPPORT_WORKER_ID" "$rc" "${lit:--}" "${cook:--}" "${pak:--}" "$mb" "$(( $(date +%s)-t0 ))" "$(date -u +%FT%TZ)" >> "$TSV"
   if [ "$lit" = OK ] && [ "$cook" = OK ] && [ "$pak" = OK ] && [ -s "$P" ] && [ -s "$MAPPORT_RECOVERED/$M/viewpoints.json" ]; then
     python3 "$HERE/ready_record.py" "$M" --mapsrc "$ROOT/$M" --host "${MAPPORT_RECORD_HOST:-$(id -un)@$(hostname -I | awk '{print $1}')}" --hold "built; awaiting the client check" >/dev/null
-    bash "$HERE/stage_handoff.sh" "$M" "$HAND" > "$B/logs/$M.handoff.log" 2>&1 || true
+    # a failed hand-off (share away, disk full) was ignored: the Windows/Mac cooks and every repair then have no level.  Three tries, then a finding that holds the map
+    HOK=0; for _t in 1 2 3; do bash "$HERE/stage_handoff.sh" "$M" "$HAND" > "$B/logs/$M.handoff.log" 2>&1 && { HOK=1; break; }; sleep "${HANDOFF_RETRY_S:-30}"; done
+    HW=""; [ $HOK = 1 ] || HW="HANDOFF-CHECK FAIL the level was not handed off: $(tail -1 "$B/logs/$M.handoff.log" | cut -c1-160)"
     # build-time findings the client check cannot see (e.g. meshes with zero normals): the checker turns them into "pending"
     # (every finding of the last rebake run, one shared pattern: buildwarn_lines.sh; a helper that cannot run holds the map)
-    { bash "$MAPPORT_WORK/buildwarn_lines.sh" "$ST" || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; } > "$B/claims/$M/buildwarn"
+    { bash "$SC/buildwarn_lines.sh" "$ST" || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; [ -z "$HW" ] || echo "$HW"; } > "$B/claims/$M/buildwarn"
     : > "$B/checkq/$M"
   else
     why="build incomplete: convert_rc=$rc lighting=${lit:--} cook=${cook:--} pak=${pak:--}"
