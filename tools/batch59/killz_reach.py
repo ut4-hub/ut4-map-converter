@@ -346,6 +346,17 @@ def landscape_samples(mapdir, actors):
     return out, len(comps), min(sc[0], sc[1])
 
 
+def norm_mesh_path(p):
+    """Asset paths of the dump come as /Game/.../Name or UnrealTournament/Content/.../Name.2 (cooked reference): one form."""
+    p = p or ""
+    if p.startswith("UnrealTournament/Content/"):
+        p = "/Game/" + p[len("UnrealTournament/Content/"):]
+    i = p.rfind(".")
+    if i > p.rfind("/") and p[i + 1:].isdigit():
+        p = p[:i]
+    return p
+
+
 def mesh_bounds_index(mapdir):
     """{target asset path: (mn, mx)} of the meshes whose geometry is in the bundle (author-made meshes; stock game meshes are not)."""
     out = {}
@@ -362,7 +373,7 @@ def mesh_bounds_index(mapdir):
                 j = json.load(f)
             P = j.get("positions") or []
             if j.get("target") and len(P) >= 3:
-                out[j["target"]] = ([min(q[i] for q in P) for i in range(3)], [max(q[i] for q in P) for i in range(3)])
+                out[norm_mesh_path(j["target"])] = ([min(q[i] for q in P) for i in range(3)], [max(q[i] for q in P) for i in range(3)])
         except (OSError, ValueError, TypeError, IndexError):
             continue
     return out
@@ -466,6 +477,12 @@ def check(mapdir, ours, author_override="auto"):
             raise Unreadable("no player start readable")
         ref_low = min(p[2] for p in play)
         res["ref_low"] = ref_low
+        px, py = [q[0] for q in play], [q[1] for q in play]
+        box = (min(px) - 500, max(px) + 500, min(py) - 500, max(py) + 500)
+
+        def in_box(x, y):
+            return box[0] <= x <= box[1] and box[2] <= y <= box[3]
+        unsure_out = []   # bsp / mesh floors in the band outside the play box: no path node, start or objective near
 
         def stray(x, y):
             return not any((x - p[0]) ** 2 + (y - p[1]) ** 2 <= STRAY_RADIUS ** 2 for p in play)
@@ -488,12 +505,7 @@ def check(mapdir, ours, author_override="auto"):
             if z < ref_low - BSP_REACH:
                 ignored_far += 1
                 continue
-            res["hits"].append(("bsp", x, y, c))
-        px, py = [q[0] for q in play], [q[1] for q in play]
-        box = (min(px) - 500, max(px) + 500, min(py) - 500, max(py) + 500)
-
-        def in_box(x, y):
-            return box[0] <= x <= box[1] and box[2] <= y <= box[3]
+            (res["hits"] if in_box(x, y) else unsure_out).append(("bsp" if in_box(x, y) else "bsp(outside_play_box)", x, y, c))
         land, ncomp, lstep = landscape_samples(mapdir, actors)
         unsure_land = []
         if land:
@@ -544,7 +556,7 @@ def check(mapdir, ours, author_override="auto"):
                 unmeasured.append((a.get("name"), 0, 0, 0))
                 continue
             shape = SHAPES.get(ms.rsplit("/", 1)[-1]) if ms.startswith("/Engine/BasicShapes/") else None
-            bnd = ([-shape[0], -shape[1], -shape[2]], [shape[0], shape[1], shape[2]]) if shape else mb.get(ms)
+            bnd = ([-shape[0], -shape[1], -shape[2]], [shape[0], shape[1], shape[2]]) if shape else mb.get(norm_mesh_path(ms))
             if bnd:
                 top = box_top(bnd, sc, rt, (x, y, z))
                 c = top + CROUCH_HALF
@@ -552,7 +564,7 @@ def check(mapdir, ours, author_override="auto"):
                     if top < ref_low - BSP_REACH:
                         ignored_far += 1
                     else:
-                        res["hits"].append(("mesh:%s" % a.get("name"), x, y, c))
+                        (res["hits"] if in_box(x, y) else unsure_out).append(("mesh:%s" % a.get("name") + ("" if in_box(x, y) else "(outside_play_box)"), x, y, c))
             elif in_band(z + CROUCH_HALF) and z >= ref_low - BSP_REACH:
                 unmeasured.append((a.get("name"), x, y, z))
         # an unmeasured mesh with solid ground above it (landscape sample or BSP floor above the kill height within COVER_R
@@ -575,7 +587,7 @@ def check(mapdir, ours, author_override="auto"):
         res["unsure_mesh"] = unsure_mesh
         res["ignored_far"] = ignored_far
         res["landscape_comps"] = ncomp
-        res["unsure"] = unsure_mesh + unsure_land
+        res["unsure"] = unsure_mesh + unsure_land + unsure_out
     except Unreadable as e:
         res["verdict"], res["details"] = "FAIL", "UNREADABLE %s" % e
         return res
@@ -601,8 +613,8 @@ def check(mapdir, ours, author_override="auto"):
     elif res["unsure"]:
         res["verdict"] = "UNSURE"
         u = res["unsure"]
-        res["details"] = "unsure=%d (mesh_with_collision_unknown_geometry_in_play_box=%d, landscape=%d) first=%s %s" % (
-            len(u), len(unsure_mesh), len(unsure_land), "; ".join("%s@(%.0f,%.0f,%.0f)" % (q[0], q[1], q[2], q[3]) for q in u[:4]), base)
+        res["details"] = "unsure=%d (mesh_with_collision_unknown_geometry_in_play_box=%d, landscape=%d, bsp_or_mesh_outside_play_box=%d) first=%s %s" % (
+            len(u), len(unsure_mesh), len(unsure_land), len(unsure_out), "; ".join("%s@(%.0f,%.0f,%.0f)" % (q[0], q[1], q[2], q[3]) for q in u[:4]), base)
     else:
         res["verdict"], res["details"] = "OK", base
     if unmeasured and res["verdict"] != "UNSURE":
