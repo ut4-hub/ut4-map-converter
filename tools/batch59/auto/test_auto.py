@@ -283,7 +283,7 @@ def claim_by_memory_really_free():
 @case
 def release_stale_rules():
     S = S_()
-    for m in ("FR-Dead", "FR-Live", "FR-Idle", "FR-Hung", "FR-Fresh"): Q(S, "add", "3", "full", m, "host-a", "1", "t")
+    for k, m in enumerate(("FR-Dead", "FR-Live", "FR-Idle", "FR-Hung", "FR-Fresh")): Q(S, "add", "3.%d" % k, "full", m, "host-a", "1", "t")      # own priorities: with equal ones the order hung on whether a second ticked over between two adds
     for i, m in enumerate(("FR-Dead", "FR-Live", "FR-Idle", "FR-Hung", "FR-Fresh")): Q(S, "claim", "l%d" % i, "host-a", "9")
     now = time.time()
     Q(S, "heartbeat", "l0", "host-a", "1", "FR-Dead", "x", str(now - 100), "0")
