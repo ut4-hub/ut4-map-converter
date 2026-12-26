@@ -772,6 +772,14 @@ for PLAT in ${PLATFORMS//,/ }; do
       bake_unlock
     fi
     CU=$(find "$COOKDIR" -name "$MAP.umap" | head -1)
+    # COOK-MISSING-GUARD: a package the cook called missing although its file is in stock content or the hand-off = no pak, TROUBLE naming file and asker; a missing or old log = TROUBLE too
+    # (cook_missing_guard.py; judges the log of THIS cook: t0 is set before it).  Missing in both copies / preview pictures: one line each in ${MAP}_cook_missing_$PLAT.txt, no stop.
+    if [ -f "$SC/cook_missing_guard.py" ] && [ "${MAPPORT_COOK_MISSING_GUARD:-1}" != 0 ]; then
+      CMG=$(python3 "$SC/cook_missing_guard.py" "$W/${MAP}_cook_$PLAT.log" --since "$t0" --stock "${MAPPORT_STOCK_CONTENT:-$MAPPORT_CONTENT}" --handoff "${MAPPORT_HANDOFF_ROOT:-/mnt/ut4-ddc/handoff}/$MAP/Content" \
+            --map "$MAP" --platform "$PLAT" --record "$W/${MAP}_cook_missing_$PLAT.txt" 2>&1 | tail -1); say "  $CMG"
+      case "$CMG" in "COOK-MISSING-GUARD OK"*) type notrun_clear >/dev/null 2>&1 && notrun_clear cook-missing;;
+        *) type notrun_add >/dev/null 2>&1 && notrun_add cook-missing "${CMG:-COOK-MISSING-GUARD gave no line}"; say "  TROUBLE cook-missing: no $PLAT pak for $MAP"; rm -rf "$COOKDIR"; rc_all=11; continue;; esac
+    fi
     say "  $(python3 "$SC/cook_missing.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" "$MAP" 2>&1 | tail -1)"
     # colour rule decided TWIN / REBASE but the cooked asset is still the old mask-as-colour stand-in (FR-Gardens01 rocks): warn only, a repair (mat_upgrade2.sh) rebuilds them
     if [ -f "$SC/mat_stale.py" ] && [ -n "$CU" ]; then say "  $(python3 "$SC/mat_stale.py" "$W/recovered-assets/$MAP/materials" "${CU%%/Content/*}/Content" 2>&1 | tail -1 | cut -c1-400)"; fi
