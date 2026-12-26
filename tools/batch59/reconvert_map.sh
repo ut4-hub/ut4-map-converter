@@ -91,7 +91,7 @@ t0=$(date +%s); ST=$MAPPORT_WORK/${M}_rebake.status; P=$MAPPORT_RECOVERED/$M/pak
 # backup of what the build replaces, before anything is replaced: Linux pak, rebake status, built map + its BuiltData,
 # the record (a remote host fetches it from the batch host).  A file that does not exist is skipped; a copy that fails stops the run.
 BK=${FINISH_BACKUP:-$MAPPORT_WORK/reconvert-backup}/$M/$(date -u +%Y%m%dT%H%M%SZ); mkdir -p $BK || { say "FAILED $M: cannot create the backup dir $BK (nothing replaced)"; exit 5; }
-for f in $P $ST $MAPPORT_CONTENT/RecoveredMaps/$M.umap $MAPPORT_CONTENT/RecoveredMaps/${M}_BuiltData.uasset $MAPPORT_WORK/ready/$M.json; do
+for f in $P $P.status $P.level_sha256 $P.base_sha256 $ST $MAPPORT_CONTENT/RecoveredMaps/$M.umap $MAPPORT_CONTENT/RecoveredMaps/${M}_BuiltData.uasset $MAPPORT_WORK/ready/$M.json; do
   [ -e "$f" ] || continue; cp -p "$f" $BK/ || { say "FAILED $M: backup of $f failed (nothing replaced)"; exit 5; }; chmod u+w "$BK/$(basename "$f")" 2>/dev/null || :      # the backup is what a restore copies back: never r--r--r--
 done
 if [ $REMOTE = 1 ] && [ $LENT = 0 ] && rsh "[ -f $BD/work-mapport/ready/'$M'.json ]"; then rcopy -t "$BH:$BD/work-mapport/ready/$M.json" $BK/ || { say "FAILED $M: backup of the record from $BH failed (nothing replaced)"; exit 5; }; fi
@@ -285,7 +285,13 @@ restore_after_failed_repair() {   # $1 = rc of the repair (or of a resume: 26 = 
     [ -s "$BK/$f" ] || continue; cmp -s "$BK/$f" "$d/$f" && continue
     cp "$BK/$f" "$d/$f.tmp" && chmod u+w "$d/$f.tmp" && { touch -r "$BK/$f" "$d/$f.tmp" 2>/dev/null || :; } && mv -f "$d/$f.tmp" "$d/$f" && back="$back $f"
   done
-  [ -z "$back" ] || echo "REPAIR FAILED (rc=$1): level files put back from this run's backup ($BK):$back" | tee -a $B/logs/$M.log
+  # the last good pak and its side files (.status, .level_sha256, .base_sha256) go back with the level they belong to: the pak step deletes the old pak before the new one exists and a killed
+  # repair left a map without them (FR-FudgeFactory 2026-12-26: the publisher refused it, its .status was gone).  Only what is missing or differs from the backup is copied.
+  for f in "$(basename $P)" "$(basename $P).status" "$(basename $P).level_sha256" "$(basename $P).base_sha256"; do
+    [ -s "$BK/$f" ] || continue; cmp -s "$BK/$f" "$(dirname $P)/$f" && continue
+    cp "$BK/$f" "$(dirname $P)/$f.tmp" && chmod u+w "$(dirname $P)/$f.tmp" && { touch -r "$BK/$f" "$(dirname $P)/$f.tmp" 2>/dev/null || :; } && mv -f "$(dirname $P)/$f.tmp" "$(dirname $P)/$f" && back="$back $f"
+  done
+  [ -z "$back" ] || echo "REPAIR FAILED (rc=$1): level files and pak files put back from this run's backup ($BK):$back" | tee -a $B/logs/$M.log
 }
 # RECONVERT_MODE=resume (RESUME=cook): the finished level a failed full build saved (resume_level.sh) is put back and ONLY closure, cook and pak are built.  Refused (rc 26, nothing
 # touched) when the converter's level-changing scripts or the source are not the ones that built it.  A failure puts this run's own backup of the level back.

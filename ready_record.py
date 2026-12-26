@@ -147,6 +147,15 @@ for _p, _v in rec["paks"].items():
     _v["client_checked"] = _p in _chk or bool(_q.get("client_checked") and _q.get("sha256") == _v["sha256"])
 if a.fail:
     rec["status"] = "failed"; rec["reason"] = a.fail; rec["paks"] = {}
+elif a.hold and a.checked and _prev.get("status") == "ready" and "released:" in (_prev.get("reason") or "") \
+        and (_prev.get("paks") or {}).get("linux", {}).get("sha256") == (rec["paks"].get("linux") or {}).get("sha256") \
+        and (_prev.get("paks") or {}).get("linux", {}).get("level_sha256") == (rec["paks"].get("linux") or {}).get("level_sha256"):
+    # 2026-12-26 FR-Fortress-V5: a check run that began before the reviewer's release wrote its "look passed, waits for ..." hold afterwards and the released record was pending again.  A hold
+    # from a check run (--checked given) never takes back a release of exactly this Linux pak and level; an explicit hold file (claims/<Map>/hold) and a hold by hand (no --checked) still do.
+    rec["reason"] = _prev.get("reason")
+    for _k in ("notes", "accepted_dark"):
+        if _prev.get(_k) and not rec.get(_k): rec[_k] = _prev[_k]
+    print("HOLD-KEPT-OFF: the record is released for this Linux pak and level; the check run's hold is not applied: %s" % a.hold[:120])
 elif a.hold:
     rec["status"] = "pending"; rec["reason"] = a.hold
 elif a.pak and not rec["paks"]:
