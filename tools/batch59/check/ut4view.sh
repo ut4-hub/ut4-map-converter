@@ -95,6 +95,16 @@ if [ "${UT4VIEW_GATE:-1}" = 1 ]; then exec 9>>"${UT4_CLIENT_LOCK:-/tmp/ut4-clien
   # first come, first served, named maps first (client_queue.sh); a killed waiter must not let the run start without the lock: cq_lock only returns with the flock held
   . "$HERE/client_queue.sh"; cq_lock 9 "$L" "$MAP"
   echo "$$ $CN $(date -u +%FT%TZ)" > "$L.owner" 2>/dev/null; fi
+# the memory gate of this host (mem_gate.py, one lock per host, the sum of the expected peaks of all our containers must stay within RAM minus 8 GB): this client's cap is reserved
+# before the container starts and released when it is gone.  MEMGATE_PY names the file; else the places the hosts keep it (next to the check dir, in the work dir).  No file = no gate (MAPPORT_MEMGATE=0 also).
+# No start (exit 75, "memory gate: no start") is no result: the callers treat it as later, never as a finding about the map.
+MG=""; MGPY="${MEMGATE_PY:-}"
+if [ -z "$MGPY" ]; then for _c in "$HERE/mem_gate.py" "$HERE/../mem_gate.py" "$HERE/../work-mapport/mem_gate.py" "$HERE/../../mapport-w/work-mapport/mem_gate.py" "$HERE/../../mem_gate.py"; do [ -f "$_c" ] && { MGPY="$_c"; break; }; done; fi
+if [ -n "$MGPY" ] && [ -f "$MGPY" ] && [ "${MAPPORT_MEMGATE:-1}" != 0 ] && command -v python3 >/dev/null 2>&1; then
+  _g=$(printf '%s' "${UT4VIEW_DOCKER_ARGS-}" | sed -n 's/.*--memory[ =]\([0-9]*\)g.*/\1/p'); [ -n "$_g" ] || { _g="${P3R_MEM:-12g}"; _g="${_g%[gG]}"; _g="${_g%%[!0-9]*}"; }; _mb=$(( ${_g:-12} * 1024 ))
+  MG=$(python3 "$MGPY" reserve --mb "$_mb" --step client --name "$CN" ${MEMGATE_JOB:+--job "$MEMGATE_JOB"} --pid $$ --wait "${UT4VIEW_MEMGATE_WAIT_S:-3600}"); _mgrc=$?
+  if [ "$_mgrc" != 0 ]; then echo "[ut4view] memory gate: no start (rc $_mgrc, cap ${_g:-12} GB)"; exit 75; fi
+fi
 START=$(date +%s)
 docker rm -f "$CN" >/dev/null 2>&1
 ENVA=(); for kv in ${UT4VIEW_ENV:-}; do ENVA+=(-e "$kv"); done
@@ -108,6 +118,7 @@ RC=$?
 # take such a run for a verdict on the map)
 OOM=$(docker inspect -f '{{.State.OOMKilled}}' "$CN" 2>/dev/null); OOM=${OOM:-unknown}
 docker rm -f "$CN" >/dev/null 2>&1
+[ -z "$MG" ] || python3 "$MGPY" release "$MG" >/dev/null 2>&1
 echo "[ut4view] client rc=$RC oom=$OOM wall=$(( $(date +%s)-START ))s"
 python3 -I "$HERE/view_report.py" --map "$MAP" --dir "$MD" --viewpoints "$VPS" ${PREVIEW:+--preview "$PREVIEW"} --rc "$RC" --res "$RES"
 RC2=$?

@@ -84,6 +84,7 @@ R="al-$(echo "$M" | cut -d- -f2- | tr -cd 'A-Za-z0-9' | cut -c1-14)-$(date -u +%
 PAK="$W/paks/$M-Recovered-LinuxNoEditor.pak"
 ionice -c3 nice -n 19 rsync -a --bwlimit="${P3_BWLIMIT:-30m}" "$N3:$D/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak" "$PAK" || { for k in drop walk; do has $k && rc_ $k 1; done; exit 1; }
 scp -q -o BatchMode=yes "$N3:$D/recovered/$M/viewpoints.json" "$W/out/vp/$M.json" || { for k in drop walk; do has $k && rc_ $k 1; done; exit 1; }
+[ -f "$B/work-mapport/mem_gate.py" ] && export MEMGATE_PY="${MEMGATE_PY:-$B/work-mapport/mem_gate.py}"      # the memory gate of this host (ut4view.sh reserves this client's cap there)
 export P3R_CLIENT="${P3R_CLIENT:-$B/checker-client/Linux}" P3R_OUT="$W/out" P3R_TOOLS="$CK" P3R_MEM="${P3R_MEM:-${CLIENT_CAP:-6g}}" CROUCH=1
 case "$K" in all) CARGS=("${DARGS[@]}" "${WARGS[@]}");; drop) CARGS=("${DARGS[@]}");; walk) CARGS=("${WARGS[@]}");; esac
 runc() {
@@ -109,6 +110,7 @@ if [ "$rc" = 0 ] && grep -q "oom=true" "$W/out/view_$R.log" 2>/dev/null; then
 fi
 [ "$rc" = 79 ] && { echo "later: client run stopped or not started: $(tail -1 "$OUTD/run_client.log" | cut -c1-100)"; later 79; exit 79; }
 [ "$rc" = 0 ] || { echo "client run failed rc=$rc: $(tail -1 "$OUTD/run_client.log" | cut -c1-100)"; later "$rc"; exit "$rc"; }
+grep -q "memory gate: no start" "$W/out/view_$R.log" "$OUTD/run_client.log" 2>/dev/null && { echo "later: the memory gate of this host gave no client start (no verdict)"; later 79; exit 79; }
 grep -q "oom=true" "$W/out/view_$R.log" 2>/dev/null && { echo "later: the client was killed by its memory cap (oom=true): no verdict"; later 79; exit 79; }
 # a client killed from outside (rc 137 = SIGKILL: the host ran out of memory as a whole, 2026-12-26 10:44Z): infrastructure, never a finding about the map
 grep -qE "client rc=(137|9) " "$W/out/view_$R.log" 2>/dev/null && { echo "later: the client was killed from outside (rc 137, host memory): no verdict"; later 79; exit 79; }
