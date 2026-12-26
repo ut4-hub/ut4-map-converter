@@ -21,13 +21,14 @@ def bh(cmd, inp=None):
     return subprocess.run(c, input=inp, capture_output=True, text=True, timeout=90)
 def blob(p):
     d = open(p, "rb").read(); return hashlib.sha1(b"blob %d\0" % len(d) + d).hexdigest()
-g = "cd %s/ut4-map-converter && { timeout 30 git fetch -q origin || echo FETCHFAIL; git ls-tree -r origin/fidelity-v4; echo ==OK; git show origin/fidelity-v4:tools/batch59/drift_ok.tsv 2>/dev/null; true; }" % a.bd
+g = "cd %s/ut4-map-converter && { timeout 30 git fetch -q origin || echo FETCHFAIL; git ls-tree -r origin/fidelity-v4; echo ==OK; git show origin/fidelity-v4:tools/batch59/drift_ok.tsv 2>/dev/null; echo ==RT; git show origin/fidelity-v4:runtime.sh 2>/dev/null | grep '^FOLDERS='; true; }" % a.bd
 out = bh(g).stdout
 if "==OK" not in out: print("LEG-DRIFT NA the head could not be read"); sys.exit(0)
 tree, okt = out.split("==OK", 1); tip = {}
+okt, _, rt = okt.partition("==RT"); folders = (re.search(r'FOLDERS="([^"]*)"', rt) or [0, ""])[1].split()      # a head with folders (runtime.sh): its scripts lie in <folder>/ and run from the flat folder
 for l in tree.splitlines():
     x = re.match(r"\d+ blob (\w+)\t(.+\.(?:py|sh))$", l)
-    if x and (("/" not in x[2]) or x[2].startswith(("tools/batch59/", "gates/"))) and x[2].count("/") <= 2:
+    if x and (("/" not in x[2]) or x[2].startswith(("tools/batch59/", "gates/")) or x[2].split("/")[0] in folders) and x[2].count("/") <= 2:
         b = os.path.basename(x[2])
         if b not in tip or "/" not in x[2]: tip[b] = (x[1], x[2])
 ok = {l.split("\t")[0]: l.split("\t")[1] for l in okt.splitlines() if "\t" in l and not l.startswith("#")}
