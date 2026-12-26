@@ -4,7 +4,7 @@ _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
-SF = "/mnt/vms/work-mapport/probe_enum_status.txt"
+SF = (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/probe_enum_status.txt"
 open(SF, "w").close()
 def m(s):
     with open(SF, "a") as f: f.write(str(s)+"\n"); f.flush()

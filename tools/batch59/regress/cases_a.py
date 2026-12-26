@@ -454,7 +454,7 @@ def cook_killed_retries_with_bake_cap():
     o = subprocess.run(["bash", "-c", sh], capture_output=True, text=True).stdout; assert "rc=0" in o and "killed at 8g" in o, o
     assert open(d + "/n").read().split("\n")[:2] == ["run 8g", "run 16g"]
 def locks_wait_and_name_their_owner():
-    """nixtop 2026-12-26: a bake waited 20 minutes for a lock held from outside without a word; node2: a killed waiter started a client without the lock"""
+    """host-d 2026-12-26: a bake waited 20 minutes for a lock held from outside without a word; host-b: a killed waiter started a client without the lock"""
     import subprocess, tempfile
     d = tempfile.mkdtemp(); f = os.path.join(d, "flock"); open(f, "w").write('#!/bin/bash\n[ "$1" = -u ] && exit 0\nn=$(cat %s/n 2>/dev/null || echo 0); echo $((n+1)) > %s/n; [ $n -ge 2 ]\n' % (d, d)); os.chmod(f, 0o755)
     env = dict(os.environ, PATH=d + ":" + os.environ["PATH"], BAKE_LOCK_PAUSE_S="0", MAPPORT_BAKE_LOCK=d + "/b.lock", MAP="FR-T", MAPPORT_WORKER_ID="7")

@@ -1,5 +1,5 @@
 """test_score_digest.py: score_digest.digest() on synthetic client logs (the getall sample format of batch59_score_check.sh).
-`python3 test_score_digest.py`.  The real-log calibration (17 recorded matches, node2 2026-12-25) is in HANDOFF-5.9.md."""
+`python3 test_score_digest.py`.  The real-log calibration (17 recorded matches, host-b 2026-12-25) is in HANDOFF-5.9.md."""
 import score_digest as sd
 L = "/Game/RecoveredMaps/FR-X.FR-X:PersistentLevel."
 

@@ -5,7 +5,7 @@ for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspat
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 PKG = "/Game/RecoveredMaps/FR-Morbias"
-SF = "/mnt/vms/work-mapport/rmcam_status.txt"
+SF = (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/rmcam_status.txt"
 open(SF, "w").close()
 def m(s):
     with open(SF, "a") as f: f.write(str(s)+"\n"); f.flush()

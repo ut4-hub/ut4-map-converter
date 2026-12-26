@@ -16,7 +16,7 @@ import ue_compat as ue
 
 JSON_IN = os.environ["MAPPORT_JSON"]
 OUT_PKG = os.environ["MAPPORT_OUTPKG"]     # e.g. /Game/RecoveredMaps/FR-Morbias
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/import_status.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/import_status.txt")
 
 def mark(s):
     with open(SF, "a") as f:

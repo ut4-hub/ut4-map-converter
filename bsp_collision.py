@@ -73,12 +73,12 @@ def world_bsp_polys(model_json):
 
 if __name__ == "__main__":
     import json, os
-    SF = "/mnt/vms/work-mapport/bsp_collision.txt"; open(SF, "w").close()
+    SF = (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/bsp_collision.txt"; open(SF, "w").close()
     def m(s):
         with open(SF, "a") as f: f.write(str(s) + "\n")
         unreal.log("BSPCOL: " + str(s))
     try:
-        d = json.load(open(os.environ.get("MAPPORT_JSON", "/mnt/vms/work-mapport/FR-Morbias-actors.json")))
+        d = json.load(open(os.environ.get("MAPPORT_JSON", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/FR-Morbias-actors.json")))
         world = None
         for e in d:
             if e.get("Type") == "Model" and e.get("Outer") == "PersistentLevel" and (e.get("VertexBuffer") or {}).get("Vertices"):

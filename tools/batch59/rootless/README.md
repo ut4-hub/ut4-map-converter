@@ -1,12 +1,12 @@
 # Rootless editor build worker (read-only NFS engine tree)
 
 A build worker (convert, bake, cook, pak of one map at a time) on a host where we have docker but no root: no host
-mounts, no packages, no services.  Additive and off by default: nothing here is used by node2/node3.
-First used for the nixtop one-map test (HANDOFF-5.9.md, "nixtop editor-worker test").
+mounts, no packages, no services.  Additive and off by default: nothing here is used by host-b/host-a.
+First used for the host-d one-map test (HANDOFF-5.9.md, "host-d editor-worker test").
 
-How it differs from node2's worker (`node2_mapport_mounts.sh`, host bind + overlay mounts made with sudo):
+How it differs from host-b's worker (`check_host_mapport_mounts.sh`, host bind + overlay mounts made with sudo):
 
-| piece | node2 | rootless |
+| piece | host-b | rootless |
 |---|---|---|
 | engine tree | read-only bind mount of the shared tree | docker NFS volume (read-only export, `ro` mount, `soft`), `Engine/` and `UnrealTournament/` mounted by `volume-subpath` over a local stub dir that holds only what host-side scripts read (`Engine/Build/Build.version`, top-level files) |
 | dirs the editor writes (Intermediate, Engine/Binaries/Linux, Engine/Programs, project DerivedDataCache, UdpMessaging) | overlays (upper dirs in `ue59-scratch/`) | plain local copies in `ue59-scratch/{Int,Bin,Prog,Ddc,Udp}` (about 6 GB), with the source host's upper dirs copied on top (Lightmass: libembree4, libtbb, AgentInterface.dll, the UdpMessaging module) |
@@ -43,7 +43,7 @@ After a guard trip `<base>/GUARD_TRIPPED` holds the reason; preflight refuses to
 
 The bake and the GPU: every 5.9 bake on the batch hosts ran with the host render node in the bake container
 (`rebake.sh`, `MAPPORT_REBAKE_GPU=auto`).  With `none` (Mesa llvmpipe) the 5.9 bake crashed (SIGSEGV at its first Vulkan
-compute pipeline, nixtop 2026-12-25).  `rootless_run_map.sh` therefore runs the rebake in two calls: bake with
+compute pipeline, host-d 2026-12-25).  `rootless_run_map.sh` therefore runs the rebake in two calls: bake with
 `RL_REBAKE_GPU` (the only container that may get `/dev/dri`), then nav, closure, cook, pak with `none`.  While the bake
 runs the guard watches its log (`state/watch.log`) and records GPU memory in every sample.
 

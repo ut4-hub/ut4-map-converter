@@ -7,8 +7,10 @@
 # it is moved aside first and put back if a claim appeared meanwhile; the stager loop then pulls the current export.
 # A claimed map is never touched: it is only listed.
 set -uo pipefail
-SRC="${UTCC_SRC:-pick@192.168.69.1}"; SRCDIR="${UTCC_SRCDIR:-/mnt/nvme/ut4/mapport/mapsrc-out}"
-DST="${UTCC_DST:-pick@192.168.69.3}"; DSTBASE="${UTCC_DSTBASE:-/mnt/nvme/ut4/mapport}"; RM=0; [ "${1:-}" = --remove ] && RM=1
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
+hostenv_need SSH_TEST SSH_BATCH
+SRC="${UTCC_SRC:-$SSH_TEST}"; SRCDIR="${UTCC_SRCDIR:-/mnt/nvme/ut4/mapport/mapsrc-out}"
+DST="${UTCC_DST:-$SSH_BATCH}"; DSTBASE="${UTCC_DSTBASE:-/mnt/nvme/ut4/mapport}"; RM=0; [ "${1:-}" = --remove ] && RM=1
 # the signature covers everything that can differ between two exports of one map: the level (map.json, or its .gz twin), assets.json,
 # bundle.json (holds the bundle tarball's sha256 and size), landscape.json (root transform), and every material file (name + content).
 # (It used to hash map.json + assets.json + bundle.json only: a landscape-only or material-only re-export looked "not stale".)

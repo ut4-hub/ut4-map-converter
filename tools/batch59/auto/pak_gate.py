@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pak_gate.py: what is checked on a finished pak BEFORE it may cost a bot test.  Called by bq.py done (node3); command line: pak_gate.py MAP PAK [--state S].
+"""pak_gate.py: what is checked on a finished pak BEFORE it may cost a bot test.  Called by bq.py done (host-a); command line: pak_gate.py MAP PAK [--state S].
   nav-links       the cooked navigation graph is unfinished or has no team door link (nav_links_check.py --cooked on recovered/<Map>/cooked; else on the saved level)
                   -> bq queues the graph repair by itself, once; a second time it is trouble
   start-no-floor  the build's FLOOR-CHECK names player starts without floor below them (work-mapport/<Map>_rebake.status, last line of that check)

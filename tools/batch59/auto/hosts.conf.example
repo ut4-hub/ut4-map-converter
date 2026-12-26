@@ -1,0 +1,12 @@
+# host	max_lanes	test_slots	p3_slots	p3_kinds	p3_cpu_max
+# max_lanes: upper bound of build lanes the watch runs at once (lanes.conf lists the lanes that may exist).  host-a: never more than 4.  host-b: 5.  host-c: 2.
+#   host-d: 2 (a-host-d + a-host-d2; the health guard puts it back to 1).  host-e: what its agent measured (lanes a-fp1.. in lanes.conf, driven from the Mac).
+# test_slots: headless tests beside the builds (tlane.sh; one CPU and ~0.3 GB each, no GPU; the guard stops them first).  host-c has its own runner.
+# p3_slots / p3_kinds / p3_cpu_max: phase 3 preparation clients (p3lane.sh) when no build and no test waits.  host-b: the GPU slot, at most 2 clients back to back.
+#   host-a: none (the phase 3 worker: a client costs ~5 CPUs and 20 GB there, and it builds).  host-b: ONE slot, because the worker's scripts take p3/slot.lock for the whole run
+#   (the check loop's client is the second one on the host: the commands stop at 2 ut4view containers).
+host-a	4	0	0	-	0
+host-b	5	0	1	look,drop,walk	100
+host-c	2	0	0	-	0
+host-d	2	6	0	-	0
+host-e	3	0	0	-	0

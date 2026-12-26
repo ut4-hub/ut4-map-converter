@@ -11,7 +11,9 @@ The head comes from the batch host's clone (fetched there), so a host without re
 """
 import argparse, hashlib, os, re, socket, subprocess, sys, time
 ap = argparse.ArgumentParser(); ap.add_argument("--work", required=True); ap.add_argument("--clone", required=True)
-ap.add_argument("--bh", default="pick@192.168.69.3"); ap.add_argument("--bd", default="/mnt/nvme/ut4/mapport"); ap.add_argument("--map"); ap.add_argument("--print", action="store_true", dest="show")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "auto"))
+import autolib as A
+ap.add_argument("--bh", default=A.local_env(("SSH_BATCH",))["SSH_BATCH"]); ap.add_argument("--bd", default="/mnt/nvme/ut4/mapport"); ap.add_argument("--map"); ap.add_argument("--print", action="store_true", dest="show")
 a = ap.parse_args(); local = os.path.isdir(a.bd + "/work-mapport/batch59/claims") and os.path.realpath(a.work) == os.path.realpath(a.bd + "/work-mapport")
 CLONE_RUN = {"ready_record.py", "batch59_worker.sh", "batch59_worker_remote.sh", "batch59_remote_lib.sh", "build_from_mapsrc.sh", "mapsrc.py", "stage_handoff.sh", "publish_ready.sh"}
 def bh(cmd, inp=None):

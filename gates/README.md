@@ -77,7 +77,7 @@ the batch bottleneck: no map "passes" until its gates pass.
 bash gates/blitz_gates.sh FR-ChocolateFactory
 
 # batch summary across every converted map:
-python3 gates/blitz_gates.py --summary --workdir /mnt/vms/work-mapport
+python3 gates/blitz_gates.py --summary --workdir /path/to/data/work-mapport
 ```
 
 ## G10 determinism / limitation (honest)

@@ -1,8 +1,8 @@
 # reconvert_map.sh <Map>: FULL re-convert of one batch map by hand (a convert-leg change needs it), the way
 # batch59_worker.sh builds it, then the worker's post-build steps (results line, pending record, hand-off re-stage,
 # buildwarn, check queue).  One script for every build host, through the host's rerun slot (cwd = its mapport dir):
-#   node3 (the batch host):   FINISH_ID=4 bash work-mapport/reconvert_map.sh FR-Coastal
-#   node2 (a remote host):    FINISH_ID=25 bash work-mapport/reconvert_map.sh FR-District-v5
+#   host-a (the batch host):   FINISH_ID=4 bash work-mapport/reconvert_map.sh FR-Coastal
+#   host-b (a remote host):    FINISH_ID=25 bash work-mapport/reconvert_map.sh FR-District-v5
 # Base dir = $MAPPORT_DATA, else the cwd when it holds mapport_host.env, else /mnt/nvme/ut4/mapport.  A base dir other
 # than the batch host's dir (FINISH_BD) makes this a REMOTE build host, which does what batch59_worker_remote.sh does
 # (batch59_remote_lib.sh): the mapsrc and viewpoints.json are refreshed from the batch host before the build; outputs,
@@ -14,7 +14,7 @@
 # FINISH_KEEP_VIEWPOINTS=1 (default: put the map's previous viewpoints.json back after the build, so the client
 # check takes the same shots; 0 = keep the regenerated one), FINISH_MEM (container cap; default the host's, remote 16g),
 # FINISH_BACKUP (backup root, default $MAPPORT_WORK/reconvert-backup; the run's files go to <root>/<Map>/<UTC stamp>/),
-# FINISH_BH / FINISH_BD (batch host and its mapport dir, default pick@192.168.69.3 /mnt/nvme/ut4/mapport),
+# FINISH_BH / FINISH_BD (batch host and its mapport dir, default user@host-a /mnt/nvme/ut4/mapport),
 # FINISH_ROOT (local mapsrc root, default <base>/mapsrc-out), FINISH_MAPSRC (remote only: the map's mapsrc dir ON THE
 # BATCH HOST, default <FINISH_BD>/mapsrc-out/<Map>).  Any MAPPORT_* variable set by the caller reaches the legs.
 # REPAIR_ONLY=nav (with RECONVERT_MODE=repair): only the path graph is built again, then closure, cook, pak (about 10 minutes).
@@ -25,8 +25,10 @@
 # status, with the FAIL lines the last full build's lights / prep / bake steps left there.
 # Log: $MAPPORT_WORK/batch59/logs/<Map>.log (the build), <Map>.reconvert.log (this script); a remote host copies both
 # to the batch host's batch59/logs/.
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
+hostenv_need SSH_BATCH
 D=${MAPPORT_DATA:-$PWD}; [ -f "$D/mapport_host.env" ] || D=/mnt/nvme/ut4/mapport
-BH=${FINISH_BH:-pick@192.168.69.3}; BD=${FINISH_BD:-/mnt/nvme/ut4/mapport}
+BH=${FINISH_BH:-$SSH_BATCH}; BD=${FINISH_BD:-/mnt/nvme/ut4/mapport}
 REMOTE=1; [ "$D" = "$BD" ] && REMOTE=0
 cd "$D" && . ./mapport_host.env || { echo "reconvert_map.sh: cannot use $D (no mapport_host.env)" >&2; exit 2; }
 # Memory caps: a job's own FINISH_MEM (34g for FR-Mars) holds for every step and the bake.  Without it the steps outside the bake run under

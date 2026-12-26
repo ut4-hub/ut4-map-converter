@@ -37,7 +37,7 @@ def main(argv):
         print(__doc__); return 2
     M, label, sha, text = argv
     text = " ".join(text.replace("\t", " ").replace("'", "").split())[:400]
-    W = os.environ.get("MAPPORT_WORK", os.path.join(os.environ.get("MAPPORT_DATA", "/mnt/vms"), "work-mapport"))
+    W = os.environ.get("MAPPORT_WORK", os.path.join(os.environ.get("MAPPORT_DATA", "/path/to/data"), "work-mapport"))
     bd = os.path.join(W, "batch59", "botmatch"); os.makedirs(bd, exist_ok=True)
     tmp = os.path.join(bd, ".%s.%d" % (M, os.getpid()))
     with open(tmp, "w") as f:

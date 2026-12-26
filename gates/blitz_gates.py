@@ -258,7 +258,7 @@ def build(mp, w, rec):
 
 
 def per_map(args):
-    mp, w, rec = args.map, args.workdir, args.recovered or os.path.join("/mnt/vms/recovered", args.map)
+    mp, w, rec = args.map, args.workdir, args.recovered or os.path.join((__import__("os").environ.get("MAPPORT_RECOVERED") or "/path/to/recovered"), args.map)
     report = build(mp, w, rec)
     out = os.path.join(w, "%s-blitz_gates.json" % mp)
     json.dump(report, open(out, "w"), indent=1)
@@ -311,7 +311,7 @@ def main():
     ap.add_argument("map", nargs="?")
     ap.add_argument("--summary", action="store_true")
     ap.add_argument("--workdir", default=os.environ.get("MAPPORT_WORKDIR",
-                                                         "/mnt/vms/work-mapport"))
+                                                         (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport")))
     ap.add_argument("--recovered", default=None)
     args = ap.parse_args()
     if args.summary:

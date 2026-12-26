@@ -7,15 +7,17 @@
 # Jobs: first/full = work-mapport/reconvert_map.sh <Map> (a first build gets claims/<Map>/{owner,hold} first; an existing claims dir is never touched),
 #   repair = RECONVERT_MODE=repair ... ; MAPPORT_REBAKE_NAV=1 and FINISH_ID=<wid> are set; the job's own settings (FINISH_MEM=34g ...) come from the queue.
 set -u
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
+hostenv_need SSH_BATCH
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 LANE="${1:?lane id}"; ACT="${2:-run}"
-CONF="${AUTO_LANES_CONF:-$HERE/lanes.conf}"
+CONF="${AUTO_LANES_CONF:-$(hostenv_conf lanes.conf "$HERE")}"
 IFS=$'\t' read -r _ HOSTN KIND WID BASE BQ MINMEM DISKP MINDISK FMEM EXTRA < <(grep -v '^#' "$CONF" | awk -F'\t' -v l="$LANE" '$1==l{print; exit}')
 [ -n "${HOSTN:-}" ] || { echo "lane.sh: no lane '$LANE' in $CONF" >&2; exit 2; }
 [ "${FMEM:--}" = - ] && FMEM=""; [ "${EXTRA:--}" = - ] && EXTRA=""      # "-" = empty (tab is read as one separator)
 S="${AUTO_S:-/mnt/nvme/ut4/mapport/work-mapport/batch59/auto}"
 BQ_REMOTE="${BQ_REMOTE:-/mnt/nvme/ut4/mapport/work-mapport/auto/bq.py}"
-BH="${LANE_BH:-pick@192.168.69.3}"; BD="${LANE_BD:-/mnt/nvme/ut4/mapport}"           # the batch host and its mapport dir (claims, recovered, logs)
+BH="${LANE_BH:-$SSH_BATCH}"; BD="${LANE_BD:-/mnt/nvme/ut4/mapport}"           # the batch host and its mapport dir (claims, recovered, logs)
 LD="$BASE/work-mapport/batch59/auto-lanes"; mkdir -p "$LD/jobs" 2>/dev/null || { LD="${TMPDIR:-/tmp}/auto-lanes-$LANE"; mkdir -p "$LD/jobs"; }
 LOG="$LD/$LANE.log"; PIDF="$LD/$LANE.pid"; STOPF="$LD/$LANE.stop"
 # extra <key>: a value "$NAME" is read from the environment (a lent host's address stays out of git: MEASURE_SSH=$FP_SSH)
@@ -62,7 +64,7 @@ hb() { local m="${1:--}" c=0; container_up && c=1; bq heartbeat "$LANE" "$HOSTN"
 batch() { if [ "$KIND" = local ] || [ "$BQ" = local ]; then bash -c "$1"; else ssh -o BatchMode=yes -o ConnectTimeout=20 "$BH" "$1"; fi; }
 sleep_hb() { local t=0; while [ $t -lt "$1" ]; do hb -; sleep 30; t=$((t+30)); [ -f "$STOPF" ] && return; done; }
 
-# a lent host takes no job before its tools passed one dry check (framepick 2026-12-26: two maps failed at once on a wrapper fault)
+# a lent host takes no job before its tools passed one dry check (host-e 2026-12-26: two maps failed at once on a wrapper fault)
 if [ "$KIND" = push ] && [ -z "${LANE_JOB_CMD:-}" ]; then
   until chk=$("$(extra PUSH_JOB)" --check "$WID" 2>&1); do say "WAIT the dry check of worker $WID fails: $(echo "$chk" | tail -1)"; [ -f "$STOPF" ] && break; sleep_hb "$SLEEP"; done; say "dry check: $(echo "$chk" | tail -1)"
 fi

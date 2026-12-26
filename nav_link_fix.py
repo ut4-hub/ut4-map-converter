@@ -17,7 +17,7 @@ for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspat
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/nav_link_status.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/nav_link_status.txt")
 SNAP_MIN = float(os.environ.get("MAPPORT_NAV_SNAP_MIN", "60"))     # uu gap before snapping
 SNAP_LIFT = float(os.environ.get("MAPPORT_NAV_SNAP_LIFT", "40"))   # keep pickups above floor
 QUERY_EXT = unreal.Vector(200, 200, 500)

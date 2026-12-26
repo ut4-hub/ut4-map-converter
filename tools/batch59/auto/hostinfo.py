@@ -5,6 +5,8 @@ CPU busy = 100 * (1 - (idle+iowait) / total) between two reads of /proc/stat, `-
 Lanes running = lane pid files of this host (lanes.conf) whose process lives.  Tests running = processes whose command line matches AUTO_TEST_PATTERN
 (default: a UT client/server of a headless match, never the editor)."""
 import os, re, subprocess, sys, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import autolib as A
 
 TEST_RX = re.compile(os.environ.get("AUTO_TEST_PATTERN", r"headless_match|gametest|UnrealTournament(Server)?-Linux|UTServer-Linux"))
 
@@ -67,7 +69,9 @@ def tests_running():
 
 def main(argv):
     a = list(argv)
-    conf = os.environ.get("AUTO_LANES_CONF", os.path.join(os.path.dirname(os.path.abspath(__file__)), "lanes.conf"))
+    here = os.path.dirname(os.path.abspath(__file__))
+    ld = A.local_dir()
+    conf = os.environ.get("AUTO_LANES_CONF") or next((c for c in ((os.path.join(ld, "lanes.conf") if ld else ""), os.path.join(here, "lanes.conf")) if c and os.path.isfile(c)), os.path.join(here, "lanes.conf"))
     secs = 20.0
     while a and a[0].startswith("--"):
         k = a.pop(0)

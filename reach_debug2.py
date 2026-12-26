@@ -7,7 +7,7 @@ for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspat
 import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/reach_debug2.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/reach_debug2.txt")
 open(SF, "w").close()
 def m(s):
     open(SF, "a").write(str(s) + "\n"); unreal.log("RD2: " + str(s))

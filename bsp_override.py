@@ -10,7 +10,7 @@ import ue_compat as ue
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 MAT = os.environ.get("MAPPORT_BSP_MATERIAL",
                      "/Game/RestrictedAssets/Environments/Liandri/Materials/M_ConcreteWall_Medium")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/bsp_override_status.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/bsp_override_status.txt")
 open(SF, "w").close()
 def m(s):
     with open(SF, "a") as f: f.write(str(s)+"\n"); f.flush()

@@ -26,7 +26,7 @@ import ue_compat as ue
 PKG = os.environ["MAPPORT_OUTPKG"]
 FIXJSON = os.environ["MAPPORT_MATFIX_JSON"]
 CREATED_OUT = os.environ.get("MAPPORT_MATFIX_CREATED", "")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/matfix_status.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/matfix_status.txt")
 MATFIX_DIR = "/Game/RecoveredMaps/MatFix"
 PBR_PARENT = "/Game/RecoveredMaps/M_RecoveredPBR"
 

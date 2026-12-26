@@ -2,9 +2,9 @@
 # push_job_fp.sh <Map> <first|full|repair> <worker id>      PUSH_JOB of a "push" lane for the lent laptop (rootless worker).
 # Called by lane.sh; the exit code is the result:  0 built and delivered | 254 the build host is away / cannot start (the queue
 # takes the map back WITHOUT using its infrastructure retry) | 1 the build failed | other = the build's own rc.
-# Runs wherever the lane runs (the Mac now, node3 later: only the environment differs).  No address is stored here:
+# Runs wherever the lane runs (the Mac now, host-a later: only the environment differs).  No address is stored here:
 #   FP_SSH     ssh target of the laptop (an alias or user@host)            FP_BASE   its folder (parent of the per-worker dirs w<id>)
-#   BH_SSH     ssh target of the batch host (node3) or "local" when this runs ON it     BD   its mapport dir (default /mnt/nvme/ut4/mapport)
+#   BH_SSH     ssh target of the batch host (host-a) or "local" when this runs ON it     BD   its mapport dir (default /mnt/nvme/ut4/mapport)
 # Optional: FP_MIN_FREE_GB (keep this much free on the laptop's disk, default 20), FP_TTL_S (hard limit of one build, 14400),
 #   FP_LEASE_S (the laptop ends the build itself when nobody has touched its lease file for this long, default 900),
 #   FP_POLL (60), FP_LOST_MAX (consecutive failed polls = away, default 3), FP_BAKE_GPU (auto|none, default auto).

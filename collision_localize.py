@@ -54,10 +54,10 @@ except Exception as _ex:          # work dir without collfix.py: the inline clon
     unreal.log_warning("CLOC: collfix.py not importable (%r): inline clone" % (_ex,))
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
-BASEPAK = os.environ.get("MAPPORT_BASEPAK_LIST", "/mnt/vms/work-mapport/basepak-mac.list")
+BASEPAK = os.environ.get("MAPPORT_BASEPAK_LIST", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/basepak-mac.list")
 TRUTH = os.environ.get("MAPPORT_TRUTH_DIR", "")
 CREATED_OUT = os.environ.get("MAPPORT_COLLFIX_CREATED", "")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/collision_localize.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/collision_localize.txt")
 CLONE_ROOT = "/Game/RecoveredMaps/CollFix"
 WALK_CRITICAL = ("stair", "ramp", "step", "floor", "walk", "platform", "bridge")
 

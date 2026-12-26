@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
-# finish_map_remote.sh <Map> <rebake steps>      (on a build host other than the batch host, e.g. picknode-02)
+# finish_map_remote.sh <Map> <rebake steps>      (on a build host other than the batch host, e.g. host-b)
 # finish_map2.sh for a map that was built HERE (its editor assets are in this host's content tree): rerun rebake
 # steps, then do what the worker does after a build: outputs, status and leg logs to the batch host, pending record
-# there, hand-off re-staged here, buildwarn, check queue.  Run it through this host's rerun slot (node2_rerunq.sh).
+# there, hand-off re-staged here, buildwarn, check queue.  Run it through this host's rerun slot (check_host_rerunq.sh).
 # Env: FINISH_ID (worker id, default 25), FINISH_MEM (container cap, default 16g), FINISH_NAV=1 (rebuild nav),
 #      FINISH_NOQ=1 (no check queue), FINISH_MAPSRC (mapsrc dir ON THE BATCH HOST, default <dir>/mapsrc-out/<Map>),
-#      FINISH_ORIGIN, FINISH_HOLD, FINISH_BH / FINISH_BD (batch host, default pick@192.168.69.3 /mnt/nvme/ut4/mapport).
+#      FINISH_ORIGIN, FINISH_HOLD, FINISH_BH / FINISH_BD (batch host, default user@host-a /mnt/nvme/ut4/mapport).
 # Log: $MAPPORT_WORK/rerun/finish_<Map>.log (ends FINISH OK|FAILED; a failed run leaves the record as it was).
 # The batch host's viewpoints.json is kept (people add viewpoints there); this host's copy is not pushed.
 set -uo pipefail
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
+hostenv_need SSH_BATCH
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 M="${1:?map}"; STEPS="${2:?rebake steps, e.g. prep,bake,closure,cook,pak}"
 D="${MAPPORT_DATA:-$(cd "$REPO/.." && pwd)}"; cd "$D" && . ./mapport_host.env
 export MAPPORT_MEM="${FINISH_MEM:-16g}"; . "$REPO/mapport_env.sh"
 export MAPPORT_WORKER_ID="${FINISH_ID:-25}" MAPPORT_BAKE_LOCK="$MAPPORT_WORK/batch59/bake.lock"   # the workers' lock: one Lightmass at a time on this host
-BH="${FINISH_BH:-pick@192.168.69.3}"; BD="${FINISH_BD:-/mnt/nvme/ut4/mapport}"
+BH="${FINISH_BH:-$SSH_BATCH}"; BD="${FINISH_BD:-/mnt/nvme/ut4/mapport}"
 . "$REPO/batch59_remote_lib.sh"
 O="$MAPPORT_WORK/rerun"; mkdir -p "$O" "$MAPPORT_WORK/batch59/logs"; L="$O/finish_$M.log"; ST="$MAPPORT_WORK/${M}_rebake.status"
 say() { echo "$*" | tee -a "$L"; }

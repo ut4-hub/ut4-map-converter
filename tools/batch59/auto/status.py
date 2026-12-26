@@ -240,7 +240,7 @@ def build(S, now=None):
     tq, pushed = A.read_tsv(os.path.join(S, "test.queue"), 5, False), {(r[0], r[1]) for r in A.read_tsv(os.path.join(S, "test.pushed"), 2, False)}
     unp = sum(1 for r in tq if (r[0], r[2]) not in pushed)
     L += ["", "## Queues", "", "- build queue: %d queued, %d running, %d blocked" % (c["queued"], c["running"], c["blocked"]),
-          "- test queue: %d paks, %d not yet pushed to node1" % (len(tq), unp), "- phase3.list: %d maps; trouble.tsv: %d maps" % (len(p3), len(tr))]
+          "- test queue: %d paks, %d not yet pushed to %s" % (len(tq), unp, A.local_env().get("ID_TEST", "the test host")), "- phase3.list: %d maps; trouble.tsv: %d maps" % (len(p3), len(tr))]
     recent = [h for h in hist if h[5] == "0" and now - A.parse_utc(h[0]) <= 6 * 3600]
     last1 = [h for h in recent if now - A.parse_utc(h[0]) <= 3600]
     L.append("- maps per hour: last 1 h %.2f (%d built); last 6 h %.2f (%d built)" % (len(last1), len(last1), len(recent) / 6.0, len(recent)))

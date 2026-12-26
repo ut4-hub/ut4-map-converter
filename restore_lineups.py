@@ -36,7 +36,7 @@ import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 JSON_IN = os.environ["MAPPORT_JSON"]
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/restore_lineups_status.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/restore_lineups_status.txt")
 ZONE_CLASS = os.environ.get("MAPPORT_LINEUP_CLASS", "/Game/RestrictedAssets/Blueprints/LineUpZone")
 open(SF, "w").close()
 def m(s):

@@ -254,7 +254,7 @@ PY
   # blocking volumes that do not block (T3D-imported volumes without a collision body: the pawn falls through invisible
   # floors and walls the author placed): second, short client run that drops the pawn onto up to BVDROP_N sampled top
   # faces of the dump's pawn-blocking BlockingVolumes (bv_tops.py reads <Map>-actors.json on the host that built the
-  # map: the owner line of a node2-built map names its dir on this host).  A map without such volumes is not run.
+  # map: the owner line of a host-b-built map names its dir on this host).  A map without such volumes is not run.
   # The same run then teleports the pawn into one UTGameVolume when the dump has any (bvtops.json "gamevol"): the
   # volume must show up as the capsule's PhysicsVolume or the character's LastGameVolume ("gamevol=set").
   # A fall or "gamevol=none" is a finding unless accepted with a reason in claims/<Map>/acceptbvdrop.  BVDROP=0 switches the test off.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # batch59_push_job.sh <Map> <first|full|repair> <worker id>      the PUSH_JOB of a push lane (tools/batch59/auto/lane.sh, kind push)
-# Runs ON THE BATCH HOST (node3) for ONE map and builds it on a host that node3 can ssh to but that cannot ssh back (picknode-01:
-# node1 has no key on node3).  It does what reconvert_map.sh does in remote mode, from this side:
+# Runs ON THE BATCH HOST (host-a) for ONE map and builds it on a host that host-a can ssh to but that cannot ssh back (host-c:
+# host-c has no key on host-a).  It does what reconvert_map.sh does in remote mode, from this side:
 #   backup     the map's published pak, rebake status and pending record go to <work>/reconvert-backup/<Map>/<UTC stamp>/ first
 #   owner      claims/<Map>/owner = "<label> <time> built on <host> in <dir>" (the checker reads the dir from it); a hold is never touched
 #   source     mapsrc-out/<Map> and the map's viewpoints.json go to the build host
@@ -15,10 +15,12 @@
 # preflight failed (infrastructure, retried); 254 the build host vanished (ssh/transfer failed after the retries: nothing recorded, the
 # claim and the outputs stay, one line in batch59/host_alerts.tsv; requeued without using a retry); 2 bad arguments / no mapsrc;
 # 64 type repair: not supported here (a repair needs the map's editor assets and reconvert_map.sh's repair mode ON the host that has them).
-# Env: PUSH_BH (default pick@192.168.69.1), PUSH_BD (default /home/pick/ut4-build59), PUSH_LABEL (default n1), PUSH_RETRIES (5),
+# Env: PUSH_BH (default user@host-c), PUSH_BD (default /home/user/ut4-build59), PUSH_LABEL (default n1), PUSH_RETRIES (5),
 #      PUSH_SLEEP (30 s between retries), PUSH_POLL (60 s), FINISH_NOQ, FINISH_KEEP_VIEWPOINTS, FINISH_BACKUP, MAPPORT_HANDOFF (ON the host),
 #      PUSH_ENV ("K=V K=V": extra variables for the build on the host, e.g. MAPPORT_MEM=10g MAPPORT_BAKE_MEM=16g).
-# No keys are created or copied: it uses the ssh access that exists.  Base dir = $MAPPORT_DATA, else the cwd when it holds mapport_host.env, else node3's.
+# No keys are created or copied: it uses the ssh access that exists.  Base dir = $MAPPORT_DATA, else the cwd when it holds mapport_host.env, else host-a's.
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
+hostenv_need SSH_TEST PUSH_BD_DEFAULT
 M="${1:?map}"; TYPE="${2:?first|full|repair}"; WID="${3:?worker id}"
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"; [ -f "$HERE/mapport_env.sh" ] || HERE="$(cd "$HERE/../.." && pwd)"
 D=${MAPPORT_DATA:-$PWD}; [ -f "$D/mapport_host.env" ] || D=/mnt/nvme/ut4/mapport
@@ -27,7 +29,7 @@ cd "$D" && . ./mapport_host.env || { echo "batch59_push_job.sh: cannot use $D (n
 map_name_ok "$M" || exit 2
 case "$TYPE" in first|full) ;; repair) echo "batch59_push_job.sh: repair is not supported for a push host (needs reconvert_map.sh repair mode on the host with the map's editor assets)"; exit 64;; *) exit 2;; esac
 export MAPPORT_WORKER_ID="$WID"
-BH="${PUSH_BH:-pick@192.168.69.1}"; BD="${PUSH_BD:-/home/pick/ut4-build59}"; LBL="${PUSH_LABEL:-n1}"
+BH="${PUSH_BH:-$SSH_TEST}"; BD="${PUSH_BD:-$PUSH_BD_DEFAULT}"; LBL="${PUSH_LABEL:-n1}"
 W=$MAPPORT_WORK; B=$W/batch59; ROOT=$MAPPORT_DATA/mapsrc-out; mkdir -p "$B/logs" "$B/claims" "$B/checkq"
 L=$B/logs/$M.reconvert.log; say() { echo "$(date -u +%FT%TZ) $*" >> "$L"; echo "$*"; }
 RETRIES=${PUSH_RETRIES:-5}; PSLEEP=${PUSH_SLEEP:-30}; POLL=${PUSH_POLL:-60}; HAND="${MAPPORT_HANDOFF:-/mnt/ut4-ddc/handoff}"

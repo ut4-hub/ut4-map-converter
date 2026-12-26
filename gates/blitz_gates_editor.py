@@ -53,8 +53,8 @@ PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory"
 GAME = bo.game_type(PKG.rsplit("/", 1)[-1], os.environ.get("MAPPORT_GAMETYPE") or None)
 DUMP_JSON = os.environ.get("MAPPORT_JSON", "")
 OUT = os.environ.get("MAPPORT_GATES_OUT",
-                     "/mnt/vms/work-mapport/blitz_gates_static.json")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/blitz_gates_static.txt")
+                     (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/blitz_gates_static.json")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/blitz_gates_static.txt")
 TOL_XY = float(os.environ.get("MAPPORT_G1G2_TOL_XY", "250"))
 TOL_Z = float(os.environ.get("MAPPORT_G1G2_TOL_Z", "450"))
 WALK_FRAC = float(os.environ.get("MAPPORT_G7_WALK_FRAC", "0.30"))

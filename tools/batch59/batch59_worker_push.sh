@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # batch59_worker_push.sh <worker id> <build host user@ip> <build host base dir> <map list file> [label]
-# A build worker that runs ON THE BATCH HOST (node3) and builds on a host it can ssh to but that cannot ssh back (picknode-01:
-# node3 -> node1 works, node1 -> node3 has no key).  Everything the remote worker (batch59_worker_remote.sh) does by ssh to the
+# A build worker that runs ON THE BATCH HOST (host-a) and builds on a host it can ssh to but that cannot ssh back (host-c:
+# host-a -> host-c works, host-c -> host-a has no key).  Everything the remote worker (batch59_worker_remote.sh) does by ssh to the
 # batch host happens here locally; only the build and the hand-off staging run on the build host:
 #   claim    local atomic mkdir work-mapport/batch59/claims/<Map>; owner line "<label> <time> built on <host> in <dir>" (the
 #            checker reads the dir from it); BATCH_STOP / BATCH_STOP.<id> in $MAPPORT_DATA stop it between maps

@@ -56,7 +56,7 @@
 #   14. closure           dependency-closure list for the Mac pak step
 #   15. qa gate           qa_gate.py - hard PASS/FAIL before the map counts done
 #   16. export            umap + SM_* deps + provenance + SHA256SUMS ->
-#                          /mnt/vms/recovered/<Map>/
+#                          /path/to/data/recovered/<Map>/
 #
 # Then:  rebake.sh <Map> [platforms]  = source lights + Lightmass bake + cook + pak.
 #

@@ -4,7 +4,7 @@
 # replaced, a genuine stock asset logs "mat exists (kept)").  Editor job: run it through the rerun slot, then
 # finish_map2.sh <Map> prep,bake,closure,cook,pak.  Output: work-mapport/takeover/mat/<Map>/recovered.txt
 # MAT_IF_COLOUR=1 (repair mode): only when the map has an opaque material with a wrong colour source (matcolor.py), else "MAT-COLOUR none" and out.
-# Base dir = $MAPPORT_DATA, else node3's.  A caller's MAPPORT_WORKER_ID / MAPPORT_MEM win.
+# Base dir = $MAPPORT_DATA, else host-a's.  A caller's MAPPORT_WORKER_ID / MAPPORT_MEM win.
 cd "${MAPPORT_DATA:-/mnt/nvme/ut4/mapport}" && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && export MAPPORT_WORKER_ID=${MAT_ID:-${MAPPORT_WORKER_ID:-3}}
 [ -z "${MAT_MEM:-}" ] || export MAPPORT_MEM=$MAT_MEM
 M=$1; R=${2:-mapsrc-out}; T=$MAPPORT_WORK/takeover/mat/$M; rm -rf $T; mkdir -p $T

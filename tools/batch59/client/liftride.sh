@@ -1,5 +1,5 @@
 #!/bin/bash
-# liftride.sh <tag> <Map> <pak> <Game> "x,y,z;x,y,z;..."  (scoring3; node3 GPU, one client): a human pawn is put on each point
+# liftride.sh <tag> <Map> <pak> <Game> "x,y,z;x,y,z;..."  (scoring3; host-a GPU, one client): a human pawn is put on each point
 # (a lift's base, a little above it) for 30 game s and its capsule z is sampled every 15 frames -> score/ride_<tag>.txt:
 #   POINT i (x,y,z): z0=<first sample> zmax=<highest> rise=<zmax-z0> series=<z every 1.5 s>
 # One-time: getall Generic_Lift_C MoveLoopSound / CloseStopSound / Mesh (are the author's instance properties on the lifts?)

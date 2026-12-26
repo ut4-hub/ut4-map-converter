@@ -35,7 +35,7 @@ _min_z_env = os.environ.get("MAPPORT_WORLD_MIN_Z")
 _kill_z_env = os.environ.get("MAPPORT_KILL_Z")
 MIN_Z = float(_min_z_env) if _min_z_env not in (None, "") else None
 KILL_Z = float(_kill_z_env) if _kill_z_env not in (None, "") else None
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/fix_oow_status.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/fix_oow_status.txt")
 COLL_DIR = PKG.rsplit("/", 1)[0]
 MESH_NAME = "SM_%s_Collision" % PKG.rsplit("/", 1)[1].replace("-", "_")
 open(SF, "w").close()

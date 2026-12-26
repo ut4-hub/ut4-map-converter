@@ -42,7 +42,7 @@ Exit:    0 on PASS/PASS-WITH-GAPS, 4 on FAIL, so convert_map.sh can gate.
 """
 import json, os, re, sys, glob, collections
 
-W = os.environ.get("MAPPORT_WORKDIR", "/mnt/vms/work-mapport")
+W = os.environ.get("MAPPORT_WORKDIR", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import audit_census
 
@@ -220,7 +220,7 @@ def check_geometry(a, acc):
         os.environ.get("MAPPORT_CONTENT", "~/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content")))
     land_asset = (os.path.exists(os.path.join(
         content, "RecoveredMaps", "SM_%s_Landscape.uasset" % mb))
-        or os.path.exists(os.path.join(os.environ.get("MAPPORT_RECOVERED", "/mnt/vms/recovered"), a.map,
+        or os.path.exists(os.path.join(os.environ.get("MAPPORT_RECOVERED", (__import__("os").environ.get("MAPPORT_RECOVERED") or "/path/to/recovered")), a.map,
                                        "SM_%s_Landscape.uasset" % mb)))
     if orig_land and not (os.path.exists(lh) and os.path.getsize(lh) > 2):
         probs.append("original HAS a Landscape but no landheights extraction")
@@ -234,7 +234,7 @@ def check_geometry(a, acc):
                      "leg [11.7] to reconfirm")
     # BSP + BlockingVolume collision artifacts present iff original had them
     mb = a.map.replace("-", "_")
-    outdir = os.path.join(os.environ.get("MAPPORT_RECOVERED", "/mnt/vms/recovered"), a.map)
+    outdir = os.path.join(os.environ.get("MAPPORT_RECOVERED", (__import__("os").environ.get("MAPPORT_RECOVERED") or "/path/to/recovered")), a.map)
     # The audit runs BEFORE the export leg, so on a first conversion the export
     # dir is still empty: the content tree is the authoritative place to look.
     cdir = os.path.join(os.environ.get("MAPPORT_CONTENT_DIR", os.path.expanduser(os.environ.get(

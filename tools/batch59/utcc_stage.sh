@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 # utcc_stage.sh <list file on the batch host> [count]
 # Stage the next <count> (default 6) not-yet-staged, not-yet-claimed maps of a mass-pass list on the batch host
-# (node3): copy <Map>/mapsrc + <Map>.mapsrc-bundle.tar.gz from the extraction host (node1) into the batch host's
+# (host-a): copy <Map>/mapsrc + <Map>.mapsrc-bundle.tar.gz from the extraction host (host-c) into the batch host's
 # mapsrc-out, where the workers of every host find them (batch59_worker.sh skips a map with no mapsrc there, so a
 # map that is not staged yet is simply passed over and taken on a later pass of the list).
 # MODE=relay (default): run on a machine that can ssh to both hosts; the data is piped through it (no trust between
 #   the two hosts is needed).   MODE=pull: run with SRC reachable from the batch host by ssh key (rsync on the batch host).
 # The copy lands under a temp name and is renamed when complete and its bundle sha256 matches the source's.
 set -uo pipefail
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
+hostenv_need SSH_TEST SSH_BATCH
 LIST="${1:?list file on the batch host}"; N="${2:-6}"
 . "$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)/map_name_ok.sh"     # the one name rule: a refused name is never staged
-SRC="${UTCC_SRC:-pick@192.168.69.1}"; SRCDIR="${UTCC_SRCDIR:-/mnt/nvme/ut4/mapport/mapsrc-out}"
+SRC="${UTCC_SRC:-$SSH_TEST}"; SRCDIR="${UTCC_SRCDIR:-/mnt/nvme/ut4/mapport/mapsrc-out}"
 # UTCC_DST=local: this script runs ON the batch host (use with MODE=pull)
-DST="${UTCC_DST:-pick@192.168.69.3}"; DSTBASE="${UTCC_DSTBASE:-/mnt/nvme/ut4/mapport}"; MODE="${MODE:-relay}"
+DST="${UTCC_DST:-$SSH_BATCH}"; DSTBASE="${UTCC_DSTBASE:-/mnt/nvme/ut4/mapport}"; MODE="${MODE:-relay}"
 d() { if [ "$DST" = local ]; then bash -c "$1"; else ssh -n "$DST" "$1"; fi; }
 # UTCC_NEED_RECORD=<dir on the source>: stage a map only when its mapsrc-only record exists there (a map waiting for its
 # re-dump has none yet, so the old export is never staged)
