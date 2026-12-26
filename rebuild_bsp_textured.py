@@ -68,6 +68,25 @@ for d in MAT_DIRS:
     except Exception as ex:
         m("list_assets %s failed %r" % (d, ex))
 
+# 3. the stock editor tree (MAPPORT_STOCK_MATERIAL_LIST, else the list ue_compat.stock_packages() reads): stock materials that the shipped base-pak listing
+# lacks (Blank_concrete3, M_StoneFloor_MASTER, M_ConcreteSlab_MASTER: the authors pak does not hold them either, the maps external list names them) fell to the
+# sandstone fallback for 4700 polys of FR-Ozone.  A name that only the stock tree knows is kept apart (STOCK_ONLY) and must load as a material before it is bound.
+STOCK_ONLY = set()
+try:
+    _sl = os.environ.get("MAPPORT_STOCK_MATERIAL_LIST")
+    if _sl:
+        with open(_sl, encoding="utf-8", errors="replace") as _fh:
+            _stock = {l.strip() for l in _fh if l.startswith("/Game/")}
+    else:
+        _stock = ue.stock_packages()
+    for _p in sorted(_stock):
+        _lst = name_index.setdefault(_p.rsplit("/", 1)[1], [])
+        if _p not in _lst:
+            _lst.append(_p); STOCK_ONLY.add(_p)
+    m("stock index: %d packages, %d added to the name index" % (len(_stock), len(STOCK_ONLY)))
+except Exception as ex:
+    m("stock index failed %r" % (ex,))
+
 _resolved = {}
 def resolve(mat_ref):
     name = None
@@ -85,7 +104,7 @@ def resolve(mat_ref):
         # sandstone wall for 3100 polys): the own path is a candidate when it loads as a material
         if own and own not in cand and own.startswith("/") and isinstance(unreal.load_asset(own), unreal.MaterialInterface): cand.append(own)
         cand.sort(key=lambda c: c != own)
-        good = [c for c in cand if len(cand) == 1 or isinstance(unreal.load_asset(c), unreal.MaterialInterface)]
+        good = [c for c in cand if (len(cand) == 1 and c not in STOCK_ONLY) or isinstance(unreal.load_asset(c), unreal.MaterialInterface)]
         if len(cand) > 1 and cand[0] not in good: m("material %s: %s is no material, using %s" % (name, cand[0], good[0] if good else FALLBACK))
         _resolved[name] = good[0] if good else None
     return name or "None", _resolved[name] or FALLBACK

@@ -455,11 +455,34 @@ def bsp_material_by_type():
     class T2: pass
     kinds = {"/Game/A/Black": T2(), "/Game/MyContent/Black": MI(), "/Game/B/Wall": MI(), "/Game/C/Wall": MI(), "/Game/T/Only": T2(), "/Game/U/Only": T2()}
     class U: MaterialInterface = MI; load_asset = staticmethod(kinds.get)
-    g = {"re": __import__("re"), "unreal": U, "m": lambda s: None, "FALLBACK": "/F", "name_index": {"Black": ["/Game/A/Black", "/Game/MyContent/Black"], "Wall": ["/Game/B/Wall", "/Game/C/Wall"], "Only": ["/Game/T/Only", "/Game/U/Only"]}}
+    g = {"re": __import__("re"), "unreal": U, "m": lambda s: None, "FALLBACK": "/F", "STOCK_ONLY": set(), "name_index": {"Black": ["/Game/A/Black", "/Game/MyContent/Black"], "Wall": ["/Game/B/Wall", "/Game/C/Wall"], "Only": ["/Game/T/Only", "/Game/U/Only"]}}
     exec(r[i:j], g); ref = lambda n, p: {"ObjectName": "Material'%s'" % n, "ObjectPath": p}
     assert g["resolve"](ref("Black", "UnrealTournament/Content/X/Black.0"))[1] == "/Game/MyContent/Black"
     assert g["resolve"](ref("Wall", "UnrealTournament/Content/C/Wall.0"))[1] == "/Game/C/Wall"          # the dump's own path beats the first of the name
     assert g["resolve"](ref("Only", ""))[1] == "/F" and g["resolve"](None)[1] == "/F"
+def bsp_material_stock_tree():
+    """FR-Ozone 2026-12-26: Blank_concrete3, M_StoneFloor_MASTER and M_ConcreteSlab_MASTER are stock editor-tree materials missing from the base-pak listing; 4710 polys fell to the sandstone default.  The stock tree is a further index source"""
+    import tempfile
+    r = open(os.path.join(ROOT, "rebuild_bsp_textured.py")).read(); i = r.index("STOCK_ONLY = set()"); j = r.index("# --- parse model ---", i)
+    d = tempfile.mkdtemp(); lst = os.path.join(d, "stock.txt")
+    open(lst, "w").write("/Game/RestrictedAssets/Environments/Materials/Blank_concrete3\n/Game/RestrictedAssets/Environments/Materials/Blank_concrete\n/Game/Tex/OnlyTex\nnot a package\n")
+    class MI: pass
+    class T2: pass
+    kinds = {"/Game/RestrictedAssets/Environments/Materials/Blank_concrete3": MI(), "/Game/RestrictedAssets/Environments/Materials/Blank_concrete": MI(), "/Game/Tex/OnlyTex": T2()}
+    class U: MaterialInterface = MI; load_asset = staticmethod(kinds.get)
+    class UE: stock_packages = staticmethod(lambda: {"/Game/RestrictedAssets/Environments/Materials/Blank_concrete3"})
+    base = {"Blank_concrete": ["/Game/RestrictedAssets/Environments/Materials/Blank_concrete"]}
+    for env, want in ((lst, {"Blank_concrete3", "OnlyTex"}), (None, {"Blank_concrete3"})):
+        if env: os.environ["MAPPORT_STOCK_MATERIAL_LIST"] = env
+        else: os.environ.pop("MAPPORT_STOCK_MATERIAL_LIST", None)
+        g = {"os": os, "re": __import__("re"), "unreal": U, "ue": UE, "m": lambda s: None, "FALLBACK": "/F", "name_index": {k: list(v) for k, v in base.items()}}
+        exec(r[i:j], g); ref = lambda n: {"ObjectName": "Material'%s'" % n, "ObjectPath": ""}
+        assert set(g["name_index"]) - set(base) == want, (env, set(g["name_index"]))
+        assert g["name_index"]["Blank_concrete"] == base["Blank_concrete"]                    # a base-pak name is not doubled
+        assert g["resolve"](ref("Blank_concrete3"))[1] == "/Game/RestrictedAssets/Environments/Materials/Blank_concrete3"
+        assert g["resolve"](ref("Blank_concrete"))[1] == base["Blank_concrete"][0]
+        assert g["resolve"](ref("OnlyTex"))[1] == "/F"                                          # a stock texture is never bound as a material
+    os.environ.pop("MAPPORT_STOCK_MATERIAL_LIST", None)
 def cook_killed_retries_with_bake_cap():
     """FR-LostMemories: the cook died at the 8 GB step cap and the whole repair was lost"""
     import subprocess, tempfile
@@ -1414,4 +1437,4 @@ CASES = [("bsp_material_own_path_and_screenshot", bsp_material_own_path_and_scre
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
          ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("sublevel_merge", sublevel_merge), ("volume_properties_chocolate", volume_properties_chocolate),
-         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("looks_and_drops_one_start", looks_and_drops_one_start), ("volume_client_lost_rows", volume_client_lost_rows), ("p3cmp_death_and_missing_pose", p3cmp_death_and_missing_pose)]
+         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("looks_and_drops_one_start", looks_and_drops_one_start), ("volume_client_lost_rows", volume_client_lost_rows), ("p3cmp_death_and_missing_pose", p3cmp_death_and_missing_pose), ("bsp_material_stock_tree", bsp_material_stock_tree)]
