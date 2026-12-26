@@ -4,7 +4,8 @@ S/matfix.tsv: map TAB number of materials that are missing / stand-ins / incompl
   matfix_table.py --state S fill [--open-only] [--limit N]   compute the rows that are missing for the open queue rows (Blitz first, then CTF/DM); prints the hit rate
   matfix_table.py --state S show                              the hit rate of the table against the open rows
 Library: count(S, map) -> n or None (cannot be computed here), known(S) -> {map: n}, ensure(S, map) -> n or None (computed and stored when missing).
-Paths: <base>/mapsrc-out/<Map>/mapsrc and the content tree MAPPORT_CONTENT (env, or mapport_host.env of <base>); base = S/../../.. (the mapport dir)."""
+Paths: <base>/mapsrc-out/<Map>/mapsrc and the content tree MATFIX_CONTENT (of the laptop; see content_root); base = S/../../.. (the mapport dir).
+  matfix_table.py --state S compute <materials root> <content root> <maps file>   on the laptop host/container: prints "map TAB n" lines to be added to S/matfix.tsv (matfix_table.py merge)"""
 import os, re, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE); sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..", "..", "..")))
 import autolib as A
@@ -14,11 +15,9 @@ def base(S): return os.environ.get("MATFIX_BASE") or os.path.normpath(os.path.jo
 
 
 def content_root(S):
-    c = os.environ.get("MAPPORT_CONTENT")
-    if c: return c
-    try:
-        m = re.search(r"MAPPORT_CONTENT=(\S+)", open(os.path.join(base(S), "mapport_host.env")).read()); return m.group(1) if m else ""
-    except OSError: return ""
+    """the content tree of the HOST THAT WILL BUILD (the laptop's own, not the queue host's: the queue host's tree already holds the materials earlier jobs wrote into it, so it would say 0 for a map
+    the laptop still cannot build).  Only MATFIX_CONTENT names it; without it nothing is computed here and a map stays unknown (= not for the laptop)."""
+    return os.environ.get("MATFIX_CONTENT", "")
 
 
 def known(S):

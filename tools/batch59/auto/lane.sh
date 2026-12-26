@@ -121,6 +121,7 @@ while :; do
     if [ $hrc != 0 ]; then say "STOP $hok"; bq alert "lane-handoff-$LANE" "$LANE: $(echo "$hok" | tail -n 1 | cut -c1-200)" >/dev/null 2>&1; bq lane-end "$LANE" "no hand-off target" >/dev/null 2>&1; break; fi; fi
   ram=$(ram_gb)
   TYPES_ARG=(); [ -n "$(extra TYPES)" ] && TYPES_ARG=(--types "$(extra TYPES)")      # lanes.conf extra TYPES=repair: this lane takes only these job types (a repair of any home host)
+  [ "$(extra MATFREE)" = 1 ] && TYPES_ARG+=(--mat-free)      # lanes.conf extra MATFREE=1 (a lent host with a read-only content tree): claim only maps that need no new material (matfix_table.py)
   out=$(bq claim "$LANE" "$HOSTN" "$mem" --ram "$ram" --step "$STEP_MEM" --bake "$BAKE_MEM" --reserve "$RESERVE_GB" ${TYPES_ARG[@]+"${TYPES_ARG[@]}"}); rc=$?
   case $rc in
     0) :;;

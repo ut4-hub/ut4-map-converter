@@ -90,8 +90,9 @@ need=$(( MINFREE + 6 + size_mb * 3 / 1024 ))
 [ "${free:-0}" -ge "$need" ] || pause_then_away "disk: ${free:-?} GB free on the laptop, need $need (floor $MINFREE + map)"
 # ---- the frozen script copy on the laptop is compared with the release in force (bq req-sums, req_sums.py check, run on the laptop) at every hand-over.  Different = no hand-over: the row goes
 # back (254, no try) with ONE SCRIPT-DRIFT event naming the files; not checkable = hand over only while required.sums has never been written (fp_drift.sh).
-. "$(dirname "$0")/fp_drift.sh"; RSEEN="${TMPDIR:-/tmp}/fp-req-seen-w$WID"; RMSG="${TMPDIR:-/tmp}/fp-req-msg-w$WID"
+. "$(dirname "$0")/fp_drift.sh"; RMSG="${TMPDIR:-/tmp}/fp-req-msg-w$WID"
 sums=$(bh "python3 '$W/auto/bq.py' --state '$RB/auto' req-sums" 2>/dev/null); src=$?; [ -n "$sums" ] || src=3
+armed=0; [ "$(printf '%s\n' "$sums" | head -n 1)" = "#armed" ] && armed=1
 if [ $src -eq 0 ]; then
   printf '%s\n' "$sums" | fpin "cat > '$WB/state/req.sums.new' && mv '$WB/state/req.sums.new' '$WB/state/req.sums'" && fpin "cat > '$WB/state/req_sums.py'" < "$(dirname "$0")/req_sums.py" || src=3
 fi
@@ -99,11 +100,11 @@ if [ $src -eq 0 ]; then
   dout=$(fp "cd '$WB' && python3 state/req_sums.py check --sums state/req.sums --work '$WB/work-mapport' --clone-run '$WB/ut4-map-converter' --host '${FP_HOST_NAME:-laptop}'" 2>&1); drc=$?
 else dout="SCRIPT-DRIFT ${FP_HOST_NAME:-laptop} NA required.sums unreadable (rc $src)"; drc=3; fi
 dline=$(printf '%s\n' "$dout" | tail -n 1 | cut -c1-400)
-if [ "$(drift_verdict "$drc" "$RSEEN")" = back ]; then
+if [ "$(drift_verdict "$drc" "$armed")" = back ]; then
   [ "$dline" = "$(cat "$RMSG" 2>/dev/null)" ] || { printf '%s\n' "$dline" > "$RMSG"; bh "python3 '$W/auto/bq.py' --state '$RB/auto' event '$(printf %s "$dline" | tr -d "'\\")'" >/dev/null 2>&1; }
   say "$dline: no hand-over, the row goes back"; exit 254
 fi
-[ "$drc" = 0 ] || say "$dline: handing over (required.sums never written)"
+[ "$drc" = 0 ] || say "$dline: handing over (required.sums was never written)"
 # ---- a repair on this host: no bake (never), and the built level must be in the hand-off on the batch host (it is what the repair starts from)
 HAND="${FP_HANDOFF_DIR:-/mnt/ut4-ddc/handoff}"
 if [ "$T" = repair ]; then
@@ -189,6 +190,12 @@ say "build ended rc=$rc after $(( $(date +%s) - t0 )) s; fetching the results"
 if [ "$rc" != 0 ]; then
   bh "cd '$RB/logs' && [ -f '$M.log' ] && cp -p '$M.log' '$M.log.prev'; true" >/dev/null 2>&1
   fpin "cat '$WB/work-mapport/batch59/logs/$M.log'" | bhin "cat > '$RB/logs/$M.log.new' && mv '$RB/logs/$M.log.new' '$RB/logs/$M.log'" && say "log of the failed build delivered to the batch host" || say "WARN: the log of the failed build could not be delivered (it stays on the laptop)"
+fi
+# a map whose build must WRITE materials into the shared content tree (the repair of stand-in materials; read-only here) is not for this host: the row goes back with not-on (no try, no TROUBLE) and the
+# map is entered in S/matfix.tsv (matfix_table.py) so that a --mat-free lane does not claim it again
+if [ "$rc" != 0 ] && fp "grep -aq 'MATSTANDIN-FIX-CHECK FAIL' '$WB/work-mapport/batch59/logs/$M.log' 2>/dev/null"; then
+  bh "printf '%s\\t%s\\t%s\\n' '$M' 99 \"\$(date -u +%F)\" >> '$RB/auto/matfix.tsv'" >/dev/null 2>&1
+  refuse "the build must write materials into the shared content tree (MATSTANDIN-FIX-CHECK FAIL): read-only here"
 fi
 # a build that failed before it made anything (preflight refused, rc 1 in seconds) has no results to fetch: that is a FAILURE of the job, never "host away" (a lane that kept reporting
 # it as away lost four claims in 4 minutes, 2026-12-26).  A refused preflight is 253 (the lane brake counts it), any other early failure ends with the build's own rc.
