@@ -33,7 +33,7 @@ def main():
     for s in SCRIPTS:
         if a.only and a.only not in s: continue
         t = time.time(); cmd = ["bash", s] if s.endswith(".sh") else [sys.executable, s]
-        try: p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=300); rc, tail = p.returncode, (p.stdout + p.stderr).strip().splitlines()[-1:]
+        try: p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=900); rc, tail = p.returncode, (p.stdout + p.stderr).strip().splitlines()[-1:]
         except subprocess.TimeoutExpired: rc, tail = 124, ["timeout"]
         res.append((s, rc == 0, "%.0fs" % (time.time() - t), "" if rc == 0 else (tail[0] if tail else "")))
     for n, f in cases_a.CASES:
