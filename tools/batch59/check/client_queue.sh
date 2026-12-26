@@ -3,13 +3,15 @@
 # flock alone lets its waiters in at random; with a dozen jobs waiting a claimed job could sit for an hour.  Each waiter puts a ticket
 # <prio>-<epoch ns>-<pid> into <lock>.q and waits on the real lock (flock -w 20, order re-checked each time) only while its ticket is first in sort order; tickets of dead
 # pids are removed.  prio 1 = a map named in $CQ_FIRST (default <lock>.first; the queue's p3first.list copied to the host, one map per line),
-# prio 2 = a phase 3 job (CQ_PRIO=2), prio 5 = all others, prio 8 = scoring / experiments (CQ_PRIO=8), so a named map overtakes everybody who is still waiting.
+# (prio 1NNN = line NNN of that list: the list's order; a map on the list twice counts at its first line) prio 2 = a phase 3 job (CQ_PRIO=2), prio 5 = all others, prio 8 = scoring / experiments (CQ_PRIO=8), so a named map overtakes everybody who is still waiting.
 #   cq_lock <fd> <lock file> <map>   waits for its turn and takes the flock on <fd> (open on the lock file); the ticket is removed (also on exit)
 cq_lock() {
   local FD="$1" L="$2" M="$3" Q F f p head PR=5 t0 last
   Q="$L.q"; mkdir -p "$Q" 2>/dev/null; chmod a+rwx "$Q" 2>/dev/null
   [ -n "${CQ_PRIO:-}" ] && PR="$CQ_PRIO"      # 1 named in p3first.list, 2 a phase 3 job (p3run.sh sets it), 5 everything else, 8 scoring and experiments (batch59_score_check.sh sets it): they run only when no phase 3 job waits
-F="${CQ_FIRST:-$L.first}"; [ -f "$F" ] && grep -qxF -- "$M" "$F" 2>/dev/null && PR=1
+F="${CQ_FIRST:-$L.first}"
+# a map named in p3first.list: prio "1" + its line number in 3 digits (1001 = first line), so the list's ORDER decides among the named maps (arrival order only within the same line); every unnamed ticket stays behind (2, 5, 8)
+if [ -f "$F" ] && [ -n "$M" ]; then _ln=$(grep -vxF "" "$F" 2>/dev/null | grep -nxF -- "$M" | head -1 | cut -d: -f1); [ -n "$_ln" ] && PR=$(printf '1%03d' "$_ln"); fi
   CQ_TICKET="$Q/$PR-$(date +%s%N)-$$"; : > "$CQ_TICKET"; trap 'rm -f "$CQ_TICKET"' EXIT
   t0=$(date +%s); last=$t0
   while :; do
