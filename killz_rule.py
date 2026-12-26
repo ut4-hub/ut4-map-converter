@@ -326,11 +326,14 @@ def ghost_faces(faces, floor_ref):
     return sorted(out, reverse=True)
 
 
-def decide_final(author, faces=None, floor_ref=None, liquid_zmin=None, floor_fallback=False, margin=120.0):
+def decide_final(author, faces=None, floor_ref=None, liquid_zmin=None, floor_fallback=False, margin=120.0, known_floors=(), reach=None):
     """-> (kill_z, reason, notes).  The author's value exactly; else, when a ghost face lies below the lowest walkable floor, just above the highest
     one but below every floor and liquid bottom; else the engine default.  faces=None means no BSP data (the ghost check was not possible).
     floor_fallback=True (MAPPORT_KILLZ_FLOOR_FALLBACK=1, off by default): where the engine default would be taken (no author value, no separable ghost
-    face), keep the old floor rule instead: lowest walkable floor - margin, capped below every liquid bottom (reason "floor-rule", logged as source=floor-rule)."""
+    face), keep the old floor rule instead: lowest walkable floor - margin, capped below every liquid bottom (reason "floor-rule", logged as source=floor-rule).
+    The fallback value is refused (engine default, logged) when a known walkable floor lies at or below it: known_floors = z of BSP floors, path nodes, starts,
+    pickups ...; reach(kz) = callable returning a list of floors / places below kz that other data shows (KILLZ-REACH: landscape, meshes, volumes), or None when it
+    cannot tell (then the fallback is refused too: never on doubt)."""
     notes = []
 
     def dflt(why):
@@ -338,6 +341,16 @@ def decide_final(author, faces=None, floor_ref=None, liquid_zmin=None, floor_fal
             kz = floor_ref - margin
             if liquid_zmin is not None:
                 kz = min(kz, liquid_zmin - margin)
+            bad = sorted(z for z in known_floors if z <= kz)
+            if bad:
+                notes.append("floor fallback %.1f refused: %d known walkable floor(s) at or below it, lowest %.1f: engine default (was: %s)" % (kz, len(bad), bad[0], why))
+                return ENGINE_DEFAULT_KILLZ, "engine-default(floor fallback refused)", notes
+            if reach is not None:
+                hits = reach(kz)
+                if hits is None or hits:
+                    notes.append("floor fallback %.1f refused: %s: engine default (was: %s)" % (
+                        kz, "the reach check cannot tell" if hits is None else "reach check finds %d floor/place below it (first %s)" % (len(hits), hits[0]), why))
+                    return ENGINE_DEFAULT_KILLZ, "engine-default(floor fallback refused)", notes
             notes.append("floor fallback: lowest walkable %.1f - %.0f%s -> %.1f (was: %s)" % (
                 floor_ref, margin, ", capped below the lowest liquid bottom %.1f" % liquid_zmin if liquid_zmin is not None and liquid_zmin - margin < floor_ref - margin else "", kz, why))
             return kz, "floor-rule", notes

@@ -61,6 +61,18 @@ kz, why, _ = K.decide_final(None, None, 500.0, None, floor_fallback=True)
 check(kz == 380.0 and why == "floor-rule", "fallback on, no BSP data: floor rule")
 check(K.decide_final(None, None, None, None, floor_fallback=True)[0] == D, "fallback on without any floor: engine default")
 
+# fallback refused when a known walkable floor lies at or below the value (one case per side)
+kz, why, notes = K.decide_final(None, [UP], 500.0, None, floor_fallback=True, known_floors=[500.0, 450.0])
+check(kz == 380.0 and why == "floor-rule", "fallback: all known floors above the value (380): taken")
+kz, why, notes = K.decide_final(None, [UP], 500.0, None, floor_fallback=True, known_floors=[500.0, 380.0])
+check(kz == D and "refused" in why and any("refused" in n for n in notes), "fallback: a known floor at 380 = the value: engine default, logged (%s)" % why)
+check(K.decide_final(None, [UP], 500.0, None, floor_fallback=True, known_floors=[-2000.0])[0] == D, "fallback: a floor far below the value: engine default")
+check(K.decide_final(None, [UP], 500.0, None, floor_fallback=True, reach=lambda kz: [])[:2] == (380.0, "floor-rule"), "fallback: reach check finds nothing: taken")
+kz, why, notes = K.decide_final(None, [UP], 500.0, None, floor_fallback=True, reach=lambda kz: ["landscape@(1,2,300)"])
+check(kz == D and "refused" in why, "fallback: reach check finds a landscape floor below: engine default (%s)" % why)
+check(K.decide_final(None, [UP], 500.0, None, floor_fallback=True, reach=lambda kz: None)[0] == D, "fallback: reach check cannot tell: engine default")
+check(K.decide_final(None, [UP], 500.0, None, floor_fallback=False, known_floors=[100.0])[0] == D, "option off: engine default as before")
+
 root = os.environ.get("MAPPORT_TEST_MAPSRC_OUT")
 if root:
     import killz_reach as R

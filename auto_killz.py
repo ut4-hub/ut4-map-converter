@@ -81,8 +81,20 @@ for a_ in acts:
 liq=[v["zmin"] for v in vols if v.get("liquid") and v.get("zmin") is not None]
 floor_ref,low_kind=killz_rule.walkable_min(actor_min,nodes,floors)
 m("lowest walkable: start/pickup=%s path node=%s bsp floors=%d -> %s (%s); lowest liquid bottom %s" % (actor_min, nodes[0] if nodes else None, len(floors), floor_ref, low_kind, min(liq) if liq else None))
+known=[z for z in [q[2] for q in floors]+[q[2] for q in nodes]+zs if floor_ref is not None and z>=floor_ref-killz_rule.BSP_REACH]   # sky shells further down are no floors
+def reach(kz):
+    """KILLZ-REACH on the map data (landscape, meshes, BSP, volumes, actors): hits below kz, None when it cannot tell."""
+    if not MAPSRC or not os.path.isdir(os.path.join(MAPSRC,"..","bundle")): return None
+    try:
+        import killz_reach
+        r=killz_reach.check(os.path.dirname(os.path.abspath(MAPSRC)), kz)
+    except Exception as ex:
+        m("WARN reach check failed (%r)" % ex); return None
+    if r.get("verdict")=="FAIL" and not r.get("hits"): return None
+    return ["%s@(%.0f,%.0f,%.0f)" % h[:4] for h in r.get("hits") or []]
 new_killz, reason, dnotes = killz_rule.decide_final(author, faces, floor_ref, min(liq) if liq else None,
-    floor_fallback=os.environ.get("MAPPORT_KILLZ_FLOOR_FALLBACK","0")=="1", margin=float(os.environ.get("MAPPORT_KILLZ_MARGIN","120")))
+    floor_fallback=os.environ.get("MAPPORT_KILLZ_FLOOR_FALLBACK","0")=="1", margin=float(os.environ.get("MAPPORT_KILLZ_MARGIN","120")),
+    known_floors=known, reach=reach)
 for n in dnotes: m("NOTE "+n)
 m("KillZ: %.1f -> %.1f  rule=%s" % (old,new_killz,reason))
 m("KILLZ-SET %.1f rule=%s source=%s" % (new_killz, reason, "floor-rule" if reason=="floor-rule" else ("author" if author is not None else reason)))
