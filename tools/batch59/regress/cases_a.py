@@ -235,6 +235,27 @@ def volume_properties_chocolate():
     assert w["DamagePerSec"] == 75.0 and w["bEntryPain"] is True and w["PainInterval"] == 0.25
     assert vp.verdict(1, 1, 4, 4, 4, [], ["V.DamagePerSec"]).startswith("VOLUME-PROPS-CHECK FAIL")
 
+def ppv_serenity_volumes():
+    """FR-Serenity_UT4: both PostProcessVolumes (exposure 2.0/2.0 and IndirectLightingIntensity 4.0 in the big one, priority 2 + rotated box in the small one) must be in
+    the level.  The old lights_fix.py outcome (one unbound volume, a dozen settings) is PPV-CHECK FAIL; the restored list is OK; a lost setting or a moved bound is FAIL again."""
+    import ppv_fidelity as pf
+    src = pf.source_volumes(json.load(open(os.path.join(ROOT, "testdata", "ppv_serenity.json"))))
+    old = [{"name": "PPV_Restored", "unbound": True, "priority": 0.0, "blend_radius": 100.0, "blend_weight": 1.0, "enabled": True, "box": None,
+            "over": {"AutoExposureMinBrightness": 0.35, "AutoExposureMaxBrightness": 1.0, "AutoExposureBias": -1.5, "FilmToe": 0.4}}]
+    assert pf.compare(src, old)[0] == "FAIL"
+    good = []
+    for s in src:
+        a, _n, _u = pf.plan(s); cam = {}
+        for py, ov, v in a:
+            for k in s["over"]:
+                t = pf.target_name(k)
+                if t and pf.snake(t) == py: cam[t] = v
+        c, h = pf.aabb(s["box"]); good.append(dict(s, over=cam, box={"center": c, "half": h, "rot": (0, 0, 0), "aabb": True}))
+    assert pf.compare(src, good)[0] == "OK"
+    good[0]["over"].pop("IndirectLightingIntensity")
+    assert pf.compare(src, good)[0] == "FAIL"
+    assert "PPV-CHECK" in read("restore_ppv.py") and "restore_ppv.py" in read("rebake.sh")
+
 def install_hook_present():
     s = read("tools/batch59/install_legs.sh")
     assert "REGRESS_OVERRIDE" in s and "run_regress.py" in s, "install_legs.sh refuses a commit whose level A did not pass"
@@ -1108,7 +1129,7 @@ def light_sum_bake_start():
     assert "light_sum.verdict(" in read("rebake_prep.py") and "LIGHT-SUM" in read("rebake.sh")
 
 
-CASES = [("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+CASES = [("ppv_serenity_volumes", ppv_serenity_volumes), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),

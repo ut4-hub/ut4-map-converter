@@ -156,6 +156,10 @@ leg_done() { grep -aq '^done' "$W/${MAP}_$1.txt" 2>/dev/null && return 0; say " 
     rm -f "$W/${MAP}_rebuildvols.txt"
     MAPPORT_STATUS=$W/${MAP}_rebuildvols.txt ml_add vols $SC/rebuild_volumes.py $W/${MAP}_rebuildvols.log
   fi
+  if { has volumes || has lights; } && [ -f "$SC/restore_ppv.py" ]; then
+    rm -f "$W/${MAP}_ppv.txt"
+    MAPPORT_STATUS=$W/${MAP}_ppv.txt ml_add ppv $SC/restore_ppv.py $W/${MAP}_ppv.log
+  fi
   if has prep; then
     if [ -f "$SC/collfix.py" ] && [ "${MAPPORT_FCOLL_REBAKE:-0}" = 1 ]; then
       rm -f "$W/${MAP}_fcollfix.txt"
@@ -225,6 +229,14 @@ if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
   [ -n "$VP" ] && say "  $VP"                      # the author's gameplay properties of every volume (volume_props.py); FAIL holds the map
   VE="$(grep -a '^VOLUME-EXTENT-CHECK' "$W/${MAP}_rebuildvols.txt" 2>/dev/null | tail -1 | cut -c1-400)"
   [ -n "$VE" ] && say "  $VE"                      # a body that reaches outside its authored hull bounds (bv_tops.extent_probes); FAIL holds the map
+  # every PostProcessVolume of the source is in the level with its brush, priority, blend and every overridden setting (ppv_fidelity.py); a level
+  # that differs is repaired by respawning the source volumes, then checked again.  FAIL holds the map (buildwarn).
+  if [ -f "$SC/restore_ppv.py" ]; then
+    ml_ran R1 ppv || { rm -f "$W/${MAP}_ppv.txt"; MAPPORT_STATUS=$W/${MAP}_ppv.txt ed "$SC/restore_ppv.py" "$W/${MAP}_ppv.log"; }
+    PPVL="$(grep -a '^PPV-CHECK' "$W/${MAP}_ppv.txt" 2>/dev/null | tail -1 | cut -c1-400)"
+    say "  ${PPVL:-PPV-CHECK FAIL the leg did not finish (see $W/${MAP}_ppv.log)}"
+    grep -a '^PPV-SETTINGS-NO-COUNTERPART' "$W/${MAP}_ppv.txt" 2>/dev/null | tail -1 | cut -c1-300 | sed 's/^/  /' | tee -a "$ST"
+  fi
 fi
 
 if has bpactors; then
