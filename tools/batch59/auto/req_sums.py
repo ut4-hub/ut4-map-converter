@@ -47,7 +47,7 @@ def git(clone, *a, raw=False):
     return r.stdout if raw else r.stdout.decode(errors="replace")
 
 
-def release_set(clone, commit):
+def release_set(clone, commit, entry=ENTRY):
     """{repo path: bytes} of the files a job runs, found from the entry scripts"""
     tree = set(l for l in git(clone, "ls-tree", "-r", "--name-only", commit).splitlines())
     by_base = {}
@@ -78,7 +78,7 @@ def release_set(clone, commit):
             return False                    # mac-only, oracle, tools/ and the like are not what a build lane runs
         return p.endswith((".py", ".sh")) or b in ("class_registry.json", "map_aliases.json")
 
-    got, todo = {}, [e for e in ENTRY if e in tree]
+    got, todo = {}, [e for e in entry if e in tree]
     tok = re.compile(r"[A-Za-z0-9_./-]+\.(?:py|sh|json)\b")
     imp = re.compile(r"^\s*(?:from|import)\s+([A-Za-z0-9_]+)", re.M)
     while todo:
