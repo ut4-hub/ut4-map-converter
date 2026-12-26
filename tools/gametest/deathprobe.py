@@ -7,7 +7,7 @@ import argparse, os, re, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import headless as H, analysis
 
-DENSE = ["UTGameState MatchState", "CapsuleComponent RelativeLocation"]       # the command line is limited (headless.MAX_CMDLINE): two commands per sample, about 165 samples in 600 s
+DENSE = ["UTCarriedObject HoldingPawn", "CapsuleComponent RelativeLocation"]       # the command line is limited (headless.MAX_CMDLINE): two commands per sample, about 160 samples per run
 
 
 def exec_cmds(secs, fps, start_frame, every, header):
