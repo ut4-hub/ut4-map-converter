@@ -1194,6 +1194,20 @@ def trigger_doors_proof():
     ex[1]["Properties"]["GroupActorInfos"][0]["Actors"][0]["ObjectPath"] = "x.2"
     pl2 = DP.plan(ex, LT.read([uber, ev("TriggerVolume1", 100)]))
     assert not pl2["open"] and "also shuts" in pl2["findings"][0]["reason"], pl2
+    # FR-Morbias_Gothic WoodenDoor_Mesh5: two matinees with absolute keys, an opener (placed pose -> open) and a closer (open -> placed pose), each started by its own
+    # unconditional Play-only overlap event: the door is parked open (the opener decides, the closer is a note, not a finding)
+    ex[1]["Properties"]["GroupActorInfos"][0]["Actors"][0]["ObjectPath"] = "x.2"
+    for base, (a0, a1) in ((4, ((1.0, 2.0, 3.0), (1.0, 2.0, -397.0))), (9, ((1.0, 2.0, -397.0), (1.0, 2.0, 3.0)))):
+        pts = [{"InVal": 0.0, "OutVal": dict(zip("XYZ", a0))}, {"InVal": 1.5, "OutVal": dict(zip("XYZ", a1))}]
+        ex[base + 2]["Properties"]["PosTrack"] = {"Points": pts}
+    plain = lambda vol, mat: {"volume": vol, "event": "ActorBeginOverlap", "unconditional": True, "other": [], "steps": [{"t": 0.0, "op": "Play", "matinee": mat}]}
+    pl3 = DP.plan(ex, [plain("TriggerVolume1", "MatA"), plain("TriggerVolume2", "MatB")])
+    assert [d["actor"] for d in pl3["open"]] == ["Door_A1"] and pl3["open"][0]["to"] == [1.0, 2.0, -397.0] and "toggle pair" in pl3["open"][0]["reason"], pl3
+    assert not pl3["findings"] and pl3["notes"][0]["matinee"] == "MatB", pl3
+    # a closer that does not return to the placed pose is not a toggle pair
+    ex[11]["Properties"]["PosTrack"]["Points"][1]["OutVal"]["Z"] = -100.0
+    pl4 = DP.plan(ex, [plain("TriggerVolume1", "MatA"), plain("TriggerVolume2", "MatB")])
+    assert not pl4["open"] and pl4["findings"], pl4
     ot = read("open_trigger_doors.py"); rc = read("tools/batch59/reconvert_map.sh")
     assert "DOORS-CHECK" in ot and "Movable" in ot and 'REPAIR_ONLY:-}" = doors' in rc and "builtdata_same.py" in rc, "the repair leg and its lighting guard"
 
