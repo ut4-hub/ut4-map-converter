@@ -12,7 +12,7 @@ Without --do it only prints the verdict.  ready_record.py's own gates still appl
 """
 import sys, os, re, json, glob, hashlib, subprocess, time, argparse
 ap = argparse.ArgumentParser(); ap.add_argument("map"); ap.add_argument("--do", action="store_true"); ap.add_argument("--nav-ok", help="why an unfinished path graph is fine (e.g. the original has none either)"); ap.add_argument("--rows", action="store_true", help="stdin has the check rows of the other loop"); ap.add_argument("--bots", help="why a bot match that is not OK is no map fault (never accepted for no-route)"); ap.add_argument("--looked"); ap.add_argument("--drop-ok", dest="drop_ok"); ap.add_argument("--walk-ok", dest="walk_ok"); ap.add_argument("--met")
-ap.add_argument("--killz-ok", help="why a kill-height check that is UNSURE is fine for exactly this pak (written to killz_ok.tsv as KILLZ-REACH ACCEPTED with the pak sha; never covers FAIL)"); ap.add_argument("--text", help="the release text that goes out (its sentences)"); ap.add_argument("--standin-ok", help="why no stand-in sentence is needed although the share is 5 percent or more (the look decides)"); ap.add_argument("--gate-ok", action="append", default=[], help='one waived gate with its written reason, e.g. "G7=author\'s own volume, 100 percent both ways" (repeatable; only a gate that is not PASS)'); a = ap.parse_args(); M = a.map; D = os.environ.get("MAPPORT_DATA", "/mnt/nvme/ut4/mapport"); W = D + "/work-mapport"; B = W + "/batch59"
+ap.add_argument("--exception", help="reason for the written publish exception (only for a pak named in exception_named.tsv)"); ap.add_argument("--killz-ok", help="why a kill-height check that is UNSURE is fine for exactly this pak (written to killz_ok.tsv as KILLZ-REACH ACCEPTED with the pak sha; never covers FAIL)"); ap.add_argument("--text", help="the release text that goes out (its sentences)"); ap.add_argument("--standin-ok", help="why no stand-in sentence is needed although the share is 5 percent or more (the look decides)"); ap.add_argument("--gate-ok", action="append", default=[], help='one waived gate with its written reason, e.g. "G7=author\'s own volume, 100 percent both ways" (repeatable; only a gate that is not PASS)'); a = ap.parse_args(); M = a.map; D = os.environ.get("MAPPORT_DATA", "/mnt/nvme/ut4/mapport"); W = D + "/work-mapport"; B = W + "/batch59"
 P = "%s/recovered/%s/paks/%s-Recovered-LinuxNoEditor.pak" % (D, M, M); raw = open(P, "rb").read(); sha = hashlib.sha256(raw).hexdigest(); md5 = hashlib.md5(raw).hexdigest(); del raw
 rec = json.load(open("%s/ready/%s.json" % (W, M))); bad = []; note = []
 def rd(p):
@@ -102,6 +102,17 @@ if not bm: bad.append("no judged bot match of this pak")
 elif any("no route" in y or "route=no" in y or "nobody moves" in y for x, y in bm): bad.append("bots have no usable navigation: " + bm[-1][1][:160])
 elif not any(x == "PASS" for x, y in bm) and not a.bots: bad.append("bot match %s: %s" % (bm[-1][0], bm[-1][1][:160]))
 else: note.append("bots %s%s" % ("PASS" if any(x == "PASS" for x, y in bm) else bm[-1][0], " (%s)" % a.bots if a.bots else ""))
+# the publish gate decides at the upload by the bot verdict or by a written exception (publish_exceptions.tsv); a release it would refuse is said here, not "ready" that never goes up
+# (FR-FFwip7 2026-12-26).  --exception writes that line with the release, and only for a pak that exception_named.tsv (map TAB sha256 TAB who TAB date) names
+xw = None
+try:
+    sys.path[:0] = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."), D + "/ut4-map-converter", W]; import publish_gate
+    _pok, _pwhy = publish_gate.decide(M, sha, B + "/headless.tsv," + B + "/auto/pull/remote_headless.tsv", B + "/publish_exceptions.tsv")
+except ImportError: _pok, _pwhy = False, "publish_gate.py not found beside the converter"
+if not _pok:
+    _nm = [l.split("\t") for l in rd(B + "/exception_named.tsv").splitlines() if l.split("\t")[:2] == [M, sha] and l.count("\t") >= 3]
+    if _nm and len((a.exception or "").strip()) >= 20: xw = "\t".join([M, sha, _nm[-1][2], _nm[-1][3], " ".join(a.exception.split())]) + "\n"; note.append("publish exception will be written")
+    else: bad.append("publish gate would refuse this pak: %s; %s" % (_pwhy[:140], "named: give --exception \"<reason, 20 characters or more>\"" if _nm else "no line in publish_exceptions.tsv and not named in exception_named.tsv"))
 # kill height: KILLZ-REACH (killz_reach.py, source data) of exactly this pak, for a map from an extract (origin mapsrc) as in ready_record.py.
 # OK = accepted in place of a killz_ok line; FAIL / UNSURE / unreadable = refused unless killz_ok.tsv has a reviewed "KILLZ-REACH ACCEPTED" line for this map and sha256.
 kv = None
@@ -147,4 +158,6 @@ if kv and kv[0] and kv[1] == "killz-reach OK" and not any(l.split("\t")[:2] == [
 env = dict(os.environ, MAPPORT_DATA=D, MAPPORT_WORK=W, MAPPORT_RECOVERED=D + "/recovered")
 rc = subprocess.call([sys.executable, D + "/ut4-map-converter/ready_record.py", M, "--checked", "linux", "--release", why], cwd=D, env=env)
 if rc and os.path.exists(h2) and not os.path.exists(h): os.rename(h2, h)          # not released: the hold comes back
+if not rc and xw:
+    with open(B + "/publish_exceptions.tsv", "a") as f: f.write(xw)
 sys.exit(rc)
