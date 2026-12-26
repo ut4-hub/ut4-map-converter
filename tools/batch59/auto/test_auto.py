@@ -8,6 +8,7 @@ for _n in ("lanes.conf", "hosts.conf"): shutil.copy(os.path.join(HERE, _n + ".ex
 os.environ["MAPPORT_LOCAL"] = _LOC
 sys.path.insert(0, HERE)
 import autolib as A, bq, route, status, sync_tests, import_queues
+import pak_gate as pak_gate_
 
 CASES = []
 os.environ["AUTO_QUICK_SECS"] = "0"; bq.QUICK_SECS = 0      # the fake jobs here end at once; quick_failures_... sets the real limit
@@ -112,6 +113,28 @@ def gate_before_the_bot_test():
         assert bq.gate_late(S, "FR-L", p) == "nav-links" and [r["env"] for r in rows(S) if r["map"] == "FR-L"] == ["REPAIR_ONLY=nav"]
         assert bq.gate_late(S, "FR-OK", p.replace("FR-L", "FR-OK")) == ""
     finally: del os.environ["AUTO_NAVCHECK"]
+
+@case
+def author_route_is_a_note_with_a_row_per_source():
+    """pak_gate writes AUTHOR-ROUTE as a note (never a hold) and one row per (map, source checksum) in author_route.tsv"""
+    import gzip, hashlib, json as J
+    sys.path.insert(0, os.path.join(HERE, "..", "check")); import test_author_route as T
+    d = tempfile.mkdtemp(); S = os.path.join(d, "mapport", "work-mapport", "batch59", "auto"); os.makedirs(S)
+    src = os.path.join(d, "mapport", "mapsrc-out", "FR-Q"); os.makedirs(os.path.join(src, "bundle", "level")); os.makedirs(os.path.join(src, "mapsrc"))
+    nodes = {"A": dict(pois=["Spawner"], paths=[("B", "walk", 0)]), "B": dict(pois=["Deliver"])}
+    with gzip.open(os.path.join(src, "bundle", "level", "nav.json.gz"), "wt") as f: J.dump(T.nav(nodes), f)
+    J.dump(T.mapjson(), open(os.path.join(src, "mapsrc", "map.json"), "w"))
+    assert pak_gate_.author_route_note(S, "FR-None") == ""                                       # no source here: no note, no row
+    n = pak_gate_.author_route_note(S, "FR-Q"); assert n.startswith("AUTHOR-ROUTE YES source="), n
+    n2 = pak_gate_.author_route_note(S, "FR-Q"); assert n2 == n
+    rows_ = [l.split("\t") for l in open(os.path.join(S, "author_route.tsv")).read().splitlines()]
+    assert len(rows_) == 2 and rows_[1][1] == "FR-Q" and len(rows_[1][2]) == 12 and rows_[1][3] == "YES", rows_          # header + one row, the second call adds none
+    J.dump(T.mapjson(flag=(1, 1, 1)), open(os.path.join(src, "mapsrc", "map.json"), "w"))
+    pak_gate_.author_route_note(S, "FR-Q"); assert len(open(os.path.join(S, "author_route.tsv")).read().splitlines()) == 3      # the source changed: a new row
+    os.environ["AUTO_NAVCHECK"] = os.path.join(d, "none.py")
+    try: gc, _, notes = pak_gate_.gate(S, "FR-Q", os.path.join(d, "recovered", "FR-Q", "paks", "p.pak"))
+    finally: del os.environ["AUTO_NAVCHECK"]
+    assert gc == "" and any(x.startswith("AUTHOR-ROUTE") for x in notes), (gc, notes)
 
 @case
 def done_new_pak_retry_trouble():
