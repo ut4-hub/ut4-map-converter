@@ -809,6 +809,7 @@ def p3_claim_all_kinds_of_one_map():
     assert all(r["state"] == "queued" for r in rows if r["map"] == "FR-Oak")                                          # nothing of the other map
     assert Q(S, "p3-claim", "host-b-p2", "drop,walk", "--all-kinds")[1].split("\t")[:2] == ["FR-Oak", "drop,walk"]       # only the kinds this slot may run
     assert Q(S, "p3-done", "host-b-p1", "FR-Ash", "drop", "1", "boom")[0] == 0 and Q(S, "p3-done", "host-b-p1", "FR-Ash", "look", "0", "ok")[0] == 0   # each kind ends on its own
+    assert Q(S, "p3-claim", "host-b-p1", "look,drop,walk", "--all-kinds")[1].split("\t")[:2] == ["FR-Oak", "look"]       # a host with looks: the open look comes before a drop
     assert Q(S, "p3-claim", "host-b-p1", "look,drop,walk", "--all-kinds")[1].split("\t")[:2] == ["FR-Ash", "drop"]       # the failed drop is the only open row of FR-Ash
 
 
