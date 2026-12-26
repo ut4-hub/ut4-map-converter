@@ -3660,6 +3660,15 @@ def blocking_volume_top_is_floor():
     assert VF.judge(nodes, A, [dict(mine[0], blocks=False)])["n223"][0] == "LOST"                                   # ours does not block pawns: not a floor of ours
     assert VF.judge(nodes, VF.author_volumes(dump(False)), mine) == {}                                               # the author's volume does not block: no floor
     assert VF.judge([("hole", 0, 0, 4809), ("high", -8415, -9936, 9000)], A, mine) == {}                             # a real hole / far above: not explained, stays FAIL
+    # FR-RiverCity BlockingVolume4: a unit box scaled (2.75, 14.78125, 8.75), yaw 90, at (33600,-14710,1250): top 2125, x 32122..35078
+    rc = dump(); rc[1]["Properties"]["RelativeLocation"] = {"X": 33600.0, "Y": -14710.0, "Z": 1250.0}
+    rc[1]["Properties"]["RelativeRotation"] = {"Pitch": 0.0, "Roll": 0.0, "Yaw": 90.00005}
+    rc[1]["Properties"]["RelativeScale3D"] = {"X": 2.75, "Y": 14.78125, "Z": 8.75}
+    rc[2]["Properties"]["AggGeom"]["ConvexElems"][0]["VertexData"] = [{"X": sx * 100.0, "Y": sy * 100.0, "Z": sz * 100.0} for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]
+    R = VF.author_volumes(rc); assert len(R) == 1 and abs(R[0]["hi"][2] - 2125) < 1 and abs(R[0]["lo"][0] - 32122) < 2 and abs(R[0]["hi"][0] - 35078) < 2, R
+    assert VF.judge([("1076.JumpStart", 34155, -14886, 2138)], R, [dict(R[0], name="BlockingVolume4")])["1076.JumpStart"][0] == "OK"
+    rc[1]["Properties"]["RelativeRotation"]["Pitch"] = 10.0
+    assert VF.author_volumes(rc) == []                                                                              # a tilted brush has no flat top: not judged
     src = open(os.path.join(ROOT, "collision_qa.py"), encoding="utf-8").read()
     assert src.index("import volume_floor") < src.index("A node inside an author hazard") and "NODE-VOLUME-%s" in src and '("LOST", "SHIFTED")' in src
 

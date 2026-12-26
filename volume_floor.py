@@ -41,11 +41,15 @@ def author_volumes(dump):
         cp = comp.get("Properties") or {}
         if loc is None:
             continue
-        if cp.get("RelativeRotation") not in (None, {}) and any(abs(v) > 1e-3 for v in (cp.get("RelativeRotation") or {}).values() if isinstance(v, (int, float))):
-            continue
-        sc = cp.get("RelativeScale3D")
-        if isinstance(sc, dict) and any(abs(sc.get(k, 1.0) - 1.0) > 1e-6 for k in "XYZ"):
-            continue
+        rot = cp.get("RelativeRotation") or {}
+        yaw = float(rot.get("Yaw", 0.0)) if isinstance(rot, dict) else 0.0
+        if isinstance(rot, dict) and (abs(rot.get("Pitch", 0.0)) > 1e-3 or abs(rot.get("Roll", 0.0)) > 1e-3):
+            continue                                              # tilted brush: the top is not flat, not judged
+        q = round(yaw / 90.0)
+        if abs(yaw - 90.0 * q) > 0.01:
+            continue                                              # a yaw that is no multiple of 90: the box is no AABB, not guessed
+        sc = cp.get("RelativeScale3D") if isinstance(cp.get("RelativeScale3D"), dict) else {}
+        sx, sy, sz = (float(sc.get(k, 1.0)) for k in "XYZ")
         bs = None
         bsn = ((cp.get("BrushBodySetup") or {}).get("ObjectName") or "")
         bsname = bsn.split(".")[-1].rstrip("'") if bsn else ""
@@ -59,6 +63,9 @@ def author_volumes(dump):
                     pts.append((v["X"], v["Y"], v["Z"]))
         if not pts:
             continue
+        pts = [(p[0] * sx, p[1] * sy, p[2] * sz) for p in pts]
+        for _ in range(q % 4):                                    # yaw 90 degrees: (x, y) -> (-y, x)
+            pts = [(-p[1], p[0], p[2]) for p in pts]
         lo = tuple(min(p[i] for p in pts) + loc[i] for i in range(3))
         hi = tuple(max(p[i] for p in pts) + loc[i] for i in range(3))
         ap = a.get("Properties") or {}
