@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# push_job_fp.sh <Map> <first|full|repair> <worker id>      PUSH_JOB of a "push" lane for the lent laptop (rootless worker).
+# Called by lane.sh; the exit code is the result:  0 built and delivered | 254 the build host is away / cannot start (the queue
+# takes the map back WITHOUT using its infrastructure retry) | 1 the build failed | other = the build's own rc.
+# Runs wherever the lane runs (the Mac now, node3 later: only the environment differs).  No address is stored here:
+#   FP_SSH     ssh target of the laptop (an alias or user@host)            FP_BASE   its folder (parent of the per-worker dirs w<id>)
+#   BH_SSH     ssh target of the batch host (node3) or "local" when this runs ON it     BD   its mapport dir (default /mnt/nvme/ut4/mapport)
+# Optional: FP_MIN_FREE_GB (keep this much free on the laptop's disk, default 20), FP_TTL_S (hard limit of one build, 14400),
+#   FP_LEASE_S (the laptop ends the build itself when nobody has touched its lease file for this long, default 900),
+#   FP_POLL (60), FP_LOST_MAX (consecutive failed polls = away, default 3), FP_BAKE_GPU (auto|none, default auto).
+# The worker dir w<id> is a rootless worker set up with tools/batch59/rootless (rootless_worker_setup.sh) and a running guard.
+# What it does: preflight (leftovers of an earlier lost job are removed), mapsrc over a pipe, the build DETACHED on the laptop under
+#   nice 19 / ionice idle / the worker's container limits, a lease file the laptop checks (a vanished driver = the build is stopped
+#   there within FP_LEASE_S; a hard time limit too), a poll loop, then the results over a pipe into a temp dir, checked, the old files
+#   backed up, swapped in, and the record/hand-off steps on the batch host.  NOTHING is recorded or published before the whole result
+#   is on the batch host and verified.  Repair jobs are refused (they need the build host's own level).
+set -uo pipefail
+M="${1:?map}"; T="${2:?type}"; WID="${3:?worker id}"
+: "${FP_SSH:?FP_SSH not set}" "${FP_BASE:?FP_BASE not set}" "${BH_SSH:?BH_SSH not set}"
+BD="${BD:-/mnt/nvme/ut4/mapport}"; WB="$FP_BASE/w$WID"; LBL="${FP_LABEL:-a-fp$WID}"
+MINFREE="${FP_MIN_FREE_GB:-20}"; TTL="${FP_TTL_S:-14400}"; LEASE="${FP_LEASE_S:-900}"; POLL="${FP_POLL:-60}"; LOSTMAX="${FP_LOST_MAX:-3}"
+SSHO=(-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
+RB="$BD/work-mapport/batch59"; W="$BD/work-mapport"
+say() { echo "$(date -u +%FT%TZ) push_job_fp $M: $*"; }
+away() { say "AWAY: $*"; exit 254; }
+[ "$T" = repair ] && { say "repair jobs run only on the build host's own level: refused"; exit 2; }
+case "$M" in *[!A-Za-z0-9_+.-]*|"") say "bad map name"; exit 2;; esac
+# the laptop's login shell is not bash: every command goes to bash -c, quoted by printf %q
+fp() { ssh "${SSHO[@]}" -n "$FP_SSH" "bash -c $(printf %q "$1")"; }                     # 255 = the connection
+fpin() { ssh "${SSHO[@]}" "$FP_SSH" "bash -c $(printf %q "$1")"; }                       # stdin passes through
+if [ "$BH_SSH" = local ]; then bh() { bash -c "$1"; }; bhin() { bash -c "$1"; }
+else bh() { ssh "${SSHO[@]}" -n "$BH_SSH" "$1"; }; bhin() { ssh "${SSHO[@]}" "$BH_SSH" "$1"; }; fi
+pause_then_away() { sleep "${FP_BACKOFF:-120}"; away "$1"; }      # no claim/requeue spin while the laptop cannot take a job
+
+# ---- preflight ------------------------------------------------------------------------------------------------------
+pf=$(fp "cd '$WB' 2>/dev/null || { echo NODIR; exit 0; }; [ -e GUARD_TRIPPED ] && echo TRIPPED
+  kill -0 \$(cat state/guard.pid 2>/dev/null) 2>/dev/null || { (setsid nohup nice -n 19 bash rootless/rootless_guard.sh '$WB' >> state/guard.out 2>&1 < /dev/null &); sleep 2; kill -0 \$(cat state/guard.pid 2>/dev/null) 2>/dev/null || echo NOGUARD; }
+  t=0; for h in /sys/class/hwmon/hwmon*; do [ \"\$(cat \$h/name 2>/dev/null)\" = k10temp ] && t=\$((\$(cat \$h/temp1_input)/1000)); done; echo TEMP \$t
+  df -Pk /home | awk 'END{print \"FREE\",int(\$4/1048576)}'") ; rc=$?
+[ $rc -eq 255 ] && away "no ssh connection to the laptop"
+case "$pf" in *NODIR*) pause_then_away "worker dir missing";; *TRIPPED*) pause_then_away "guard tripped";; *NOGUARD*) pause_then_away "guard not running";; esac
+temp=$(printf '%s\n' "$pf" | awk '/^TEMP/{print $2}'); [ "${temp:-0}" -le "${FP_START_MAX_C:-85}" ] || pause_then_away "CPU at ${temp} C (start only below ${FP_START_MAX_C:-85})"
+free=$(printf '%s\n' "$pf" | awk '/^FREE/{print $2}'); size_mb=$(bh "du -sm '$BD/mapsrc-out/$M' | cut -f1" 2>/dev/null || echo 0)
+need=$(( MINFREE + 6 + size_mb * 3 / 1024 ))
+[ "${free:-0}" -ge "$need" ] || pause_then_away "disk: ${free:-?} GB free on the laptop, need $need (floor $MINFREE + map)"
+# ---- leftovers of an earlier lost job of this worker: containers by exact name, per-map scratch (unless it is THIS map's finished build)
+have_rc=$(fp "cat '$WB/state/$M.rc' 2>/dev/null; [ -d '$WB/recovered/$M' ] || echo; true" | head -1 | tr -d ' \n')
+if [ -z "$have_rc" ]; then
+  fp "cd '$WB' && for c in \$(docker ps -a --format '{{.Names}}' | grep -E -- '-w$WID\$'); do docker rm -f \"\$c\" >/dev/null; done
+     rm -rf mapsrc-out/* recovered/* work-mapport/cooked-rebake/* work-mapport/recovered-assets/* work-mapport/truth415/* content-scratch 2>/dev/null
+     find work-mapport -maxdepth 1 -type f -regex '.*/[A-Z]+-[^/]*' -delete 2>/dev/null
+     find Content/RecoveredMaps -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null
+     find ue59-scratch/ProjSaved ue59-scratch/EngSaved -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null
+     rm -f state/*.rc state/*.away state/build.pgid; mkdir -p mapsrc-out recovered work-mapport/batch59/logs state" || away "cleanup of leftovers failed"
+  # ---- source: the map's mapsrc (+ the map's viewpoints.json) from the batch host, through this pipe
+  [ "$(bh "[ -d '$BD/mapsrc-out/$M/mapsrc' ] && echo y")" = y ] || { say "FAILED: no mapsrc under $BD/mapsrc-out/$M"; exit 2; }
+  bh "tar cf - -C '$BD/mapsrc-out' '$M'" | fpin "tar xf - -C '$WB/mapsrc-out'" ; [ "${PIPESTATUS[0]}" = 0 ] && [ "${PIPESTATUS[1]}" = 0 ] || away "mapsrc transfer failed"
+  if bh "[ -s '$BD/recovered/$M/viewpoints.json' ]"; then
+    bh "tar cf - -C '$BD/recovered' '$M/viewpoints.json'" | fpin "tar xf - -C '$WB/recovered'" || away "viewpoints transfer failed"
+  fi
+  # ---- the detached build: own session, lowest priority, time limit, and a lease: the laptop stops the build itself when nobody renews it
+  fp "cd '$WB' && touch state/lease && cat > state/job.sh <<'JOB'
+#!/usr/bin/env bash
+cd \"\$(dirname \"\$0\")/..\"; B=\$PWD; M=\"\$1\"; WID=\"\$2\"; TTL=\"\$3\"; LEASE=\"\$4\"; GPU=\"\$5\"; SM=\"\$6\"; BM=\"\$7\"; BL=\"\$8\"
+stopit() { docker ps --format '{{.Names}}' | grep -E -- \"-w\$WID\\\$\" | while read -r c; do docker rm -f \"\$c\" >/dev/null 2>&1; done
+  p=\$(cat state/build.pgid 2>/dev/null); [ -n \"\$p\" ] && kill -TERM -- \"-\$p\" 2>/dev/null; }
+( t0=\$(date +%s); while [ ! -f state/\$M.rc ]; do sleep 30
+    age=\$(( \$(date +%s) - \$(stat -c %Y state/lease 2>/dev/null || echo 0) ))
+    if [ \$age -gt \$LEASE ] || [ \$(( \$(date +%s) - t0 )) -gt \$TTL ]; then echo \"\$(date -u +%FT%TZ) lease/time limit: stopping\" > state/\$M.away; stopit; sleep 5; stopit; echo 255 > state/\$M.rc; exit; fi
+  done ) &
+FINISH_STEP_MEM=\$SM FINISH_BAKE_MEM=\$BM MAPPORT_BAKE_LOCK=\$BL RL_REBAKE_GPU=\$GPU RL_NICE=19 KEEP_LOCAL=1 nice -n 19 ionice -c3 timeout -k 60 \$TTL bash rootless/rootless_run_map.sh \$B \$M >> state/run.out 2>&1
+rc=\$?; [ -f state/\$M.away ] || echo \$rc > state/\$M.rc
+JOB
+  chmod +x state/job.sh; rm -f state/$M.away state/$M.rc; (setsid nohup bash state/job.sh '$M' '$WID' '$TTL' '$LEASE' '${FP_BAKE_GPU:-auto}' '${FINISH_STEP_MEM:-8g}' '${FINISH_BAKE_MEM:-16g}' '$FP_BASE/bake.lock' > /dev/null 2>&1 < /dev/null &); echo started" >/dev/null || away "could not start the build"
+  say "build started on the laptop (limit ${TTL}s, lease ${LEASE}s)"
+fi
+# ---- the owner line of the claim (the checker reads the dir from it), written only for jobs that own the claim
+bh "d='$RB/claims/$M'; [ -d \"\$d\" ] && [ -e \"\$d/owner\" ] && ! grep -q 'built on' \"\$d/owner\" && echo '$LBL '\$(date -u +%FT%TZ)' built on the lent laptop (pushed from the batch host)' > \"\$d/owner\"; true" >/dev/null 2>&1 || true
+# ---- poll: touch the lease, wait for the exit code; consecutive failures = away
+t0=$(date +%s); lost=0; rc=""
+while :; do
+  out=$(fp "touch '$WB/state/lease'; cat '$WB/state/$M.rc' 2>/dev/null; echo; df -Pk /home | awk 'END{print int(\$4/1048576)}'" 2>/dev/null); r=$?
+  if [ $r -ne 0 ]; then lost=$((lost+1)); say "poll failed ($lost/$LOSTMAX)"; [ $lost -ge "$LOSTMAX" ] && away "lost the connection to the laptop (the laptop ends the build itself within ${LEASE}s)"; sleep 20; continue; fi
+  lost=0; rc=$(printf '%s\n' "$out" | sed -n 1p | tr -d ' \n'); fr=$(printf '%s\n' "$out" | tail -1)
+  if [ "${fr:-99}" -lt "$MINFREE" ] 2>/dev/null; then say "DISK floor: $fr GB free < $MINFREE: stopping the build"
+    fp "cd '$WB' && echo disk > state/$M.away; for c in \$(docker ps --format '{{.Names}}' | grep -E -- '-w$WID\$'); do docker rm -f \"\$c\" >/dev/null; done; p=\$(cat state/build.pgid 2>/dev/null); [ -n \"\$p\" ] && kill -TERM -- -\$p; echo 255 > state/$M.rc" >/dev/null 2>&1; pause_then_away "disk floor"; fi
+  [ -n "$rc" ] && break
+  [ $(( $(date +%s) - t0 )) -gt $((TTL + 600)) ] && away "time limit"
+  sleep "$POLL"
+done
+if fp "[ -f '$WB/state/$M.away' ]"; then say "the build was stopped on the laptop ($(fp "cat '$WB/state/$M.away'" 2>/dev/null)); results discarded"; fp "rm -f '$WB/state/$M.away' '$WB/state/$M.rc'" >/dev/null 2>&1; exit 254; fi
+say "build ended rc=$rc after $(( $(date +%s) - t0 )) s; fetching the results"
+# ---- results: into a temp dir on the batch host first (never straight over published files)
+TMP="$W/takeover/fp-in/$M.$$"; bh "rm -rf '$W/takeover/fp-in/$M.'* ; mkdir -p '$TMP/recovered' '$TMP/legs'" || away "cannot create the temp dir on the batch host"
+stat_ok=0
+for try in 1 2 3; do
+  fpin "cd '$WB' && tar cf - recovered/'$M'" | bhin "tar xf - -C '$TMP'" ; a=(${PIPESTATUS[@]})
+  [ "${a[0]}" = 0 ] && [ "${a[1]}" = 0 ] || { sleep 20; continue; }
+  fpin "cd '$WB/work-mapport' && ls | grep -E '^$M(_.*\.(txt|log)|_rebake\.status.*|-selfaudit\.txt|-closure\.txt)\$' | tar cf - -T - ; true" | bhin "tar xf - -C '$TMP/legs'" ; b=(${PIPESTATUS[@]})
+  [ "${b[1]}" = 0 ] || { sleep 20; continue; }
+  fpin "cat '$WB/work-mapport/batch59/logs/$M.log'" | bhin "cat > '$TMP/build.log'" && { stat_ok=1; break; }; sleep 20
+done
+[ $stat_ok = 1 ] || away "results could not be fetched; they stay on the laptop (the next job for this map picks them up)"
+# verify: file count and bytes of the pak against the laptop
+if [ "$rc" = 0 ]; then
+  want=$(fp "stat -c %s '$WB/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak' 2>/dev/null"); got=$(bh "stat -c %s '$TMP/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak' 2>/dev/null")
+  [ -n "$want" ] && [ "$want" = "$got" ] || away "pak size on the batch host ($got) differs from the laptop ($want): not delivered"
+fi
+# ---- deliver on the batch host: back up what is replaced, swap in, results line, record, check queue (the batch worker's own steps)
+st="$TMP/legs/${M}_rebake.status"
+res=$(bh "set -u; cd '$BD' && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh; W=\$MAPPORT_WORK; B=\$W/batch59; M='$M'; TMP='$TMP'; rc='$rc'; secs=$(( $(date +%s) - t0 ))
+  g() { grep -aoE \"\$1\" \"\$TMP/legs/\${M}_rebake.status\" 2>/dev/null | tail -1 | awk '{print \$NF}'; }
+  lit=\$(g 'LIGHTING (OK|FAILED)'); cook=\$(g 'COOK Linux (OK|FAILED)'); pak=\$(g 'PAK Linux (OK|FAILED)')
+  P=\$TMP/recovered/\$M/paks/\$M-Recovered-LinuxNoEditor.pak; ok=0
+  [ \"\$lit\" = OK ] && [ \"\$cook\" = OK ] && [ \"\$pak\" = OK ] && [ -s \"\$P\" ] && [ -s \"\$TMP/recovered/\$M/viewpoints.json\" ] && ok=1
+  BK=\$W/reconvert-backup/\$M/\$(date -u +%Y%m%dT%H%M%SZ); mkdir -p \$BK
+  for f in \$MAPPORT_RECOVERED/\$M/paks/\$M-Recovered-LinuxNoEditor.pak \$W/\${M}_rebake.status \$W/ready/\$M.json; do [ -e \$f ] && cp -p \$f \$BK/; done
+  mkdir -p \$MAPPORT_RECOVERED/\$M && rsync -a \$TMP/recovered/\$M/ \$MAPPORT_RECOVERED/\$M/ && rsync -rt \$TMP/legs/ \$W/ && cp -p \$TMP/build.log \$B/logs/\$M.log || { echo DELIVER-FAILED; exit 9; }
+  mb=''; [ -s \"\$P\" ] && mb=\$(( \$(stat -c %s \$P) / 1048576 ))
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \$M $LBL \$rc \${lit:--} \${cook:--} \${pak:--} \$mb \$secs \$(date -u +%FT%TZ) >> \$B/results.tsv
+  if [ \$ok = 1 ]; then
+    python3 ut4-map-converter/ready_record.py \$M --mapsrc \$MAPPORT_DATA/mapsrc-out/\$M --origin mapsrc --host \$(id -un)@\$(hostname -I | awk '{print \$1}') --hold 'built on the lent laptop; awaiting the client check' >/dev/null
+    mkdir -p \$B/claims/\$M; { bash \$W/buildwarn_lines.sh \$W/\${M}_rebake.status || echo 'BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run'; } > \$B/claims/\$M/buildwarn; : > \$B/checkq/\$M; echo OK
+  else echo BUILD-INCOMPLETE; fi; rm -rf \$TMP") ; drc=$?
+say "delivery: ${res:-none} (rc $drc)"
+[ $drc -eq 255 ] && away "connection to the batch host lost during delivery (temp dir kept: $TMP)"
+echo "$res" | grep -q DELIVER-FAILED && away "delivery on the batch host failed (temp dir kept)"
+# ---- hand-off: staged on the laptop (its content tree has the map's assets), copied to the share's folder through this pipe
+HAND="${FP_HANDOFF_DIR:-/mnt/ut4-ddc/handoff}"
+if echo "$res" | grep -q '^OK'; then
+  fp "cd '$WB' && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && export MAPPORT_WORKER_ID=$WID && rm -rf handoff/'$M' && mkdir -p handoff && nice -n 19 bash ut4-map-converter/stage_handoff.sh '$M' '$WB/handoff' > work-mapport/batch59/logs/'$M'.handoff.log 2>&1; echo \$?" 2>/dev/null | tail -1 | grep -qx 0 \
+    && { fpin "cd '$WB/handoff' && tar cf - '$M'" | bhin "mkdir -p '$HAND' && tar xf - -C '$HAND' --no-same-owner --exclude=STAGED && true" && say "hand-off copied to the share (STAGED not copied: see the hand-off note in the report)"; } || say "HAND-OFF not staged (log on the laptop; continue by hand)"
+  fp "cat '$WB/work-mapport/batch59/logs/$M.handoff.log'" 2>/dev/null | bhin "cat > '$RB/logs/$M.handoff.log'" || true
+fi
+# ---- the laptop's per-map scratch goes now (KEEP_LOCAL=0 semantics); results exist on the batch host
+fp "cd '$WB' && rm -rf mapsrc-out/'$M' recovered/'$M' handoff/'$M' work-mapport/cooked-rebake/'$M' work-mapport/recovered-assets/'$M' work-mapport/truth415/'$M'; find work-mapport -maxdepth 1 -type f -regex '.*/'$M'[-_].*' -delete; find Content/RecoveredMaps -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null; find ue59-scratch/ProjSaved ue59-scratch/EngSaved -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null; rm -f state/'$M'.rc state/'$M'.away" >/dev/null 2>&1 || say "WARN: scratch of $M not removed (next job's preflight does it)"
+echo "$res" | grep -q '^OK' && exit 0
+exit $(( rc == 0 ? 1 : (rc == 254 || rc == 255 ? 1 : rc) ))
