@@ -6,14 +6,17 @@
 # or game tree is written: the cook runs from a scratch project whose Content/
 # is a directory of symlinks to the real content plus a private RecoveredMaps/.
 # Env: UE59MAC (engine root, default /Volumes/UE59Mac/UnrealEngine),
-#      MAC_SCRATCH (default /Volumes/UE59Mac/mapport-scratch), MAPPORT_DDC (default ~/mnt/ut4-ddc),
+#      MAC_SCRATCH (default /Volumes/UE59Mac/mapport-scratch), MAPPORT_DDC (a LOCAL folder, default $MAC_SCRATCH/ddc-local; never a network share),
 #      MAPPORT_NETVERSION (default: the tree's compatible changelist).
 set -uo pipefail
 MAP="$1"; HAND="$2"; S="${MAC_SCRATCH:-/Volumes/UE59Mac/mapport-scratch}"; mkdir -p "$S"; CLOSURE="$S/${1}-closure.txt"; cp "${3:-$2/closure.txt}" "$CLOSURE"; BASELIST="${4:-${MAPPORT_BASEPAK_LIST:-}}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 U="${UE59MAC:-/Volumes/UE59Mac/UnrealEngine}"; P="$U/UnrealTournament"; S="${MAC_SCRATCH:-/Volumes/UE59Mac/mapport-scratch}"
-DDC="${MAPPORT_DDC:-$HOME/mnt/ut4-ddc}"; OUT="$S/paks"; ST="$S/${MAP}_mac.status"
+DDC="${MAPPORT_DDC:-$S/ddc-local}"; OUT="$S/paks"; ST="$S/${MAP}_mac.status"
 say() { echo "$*" | tee -a "$ST"; }
+# no network share anywhere on this path (a hung smb/nfs mount blocks even a test -d): hand-off, cache and scratch must be local folders (mac_noshare.sh; the wrapper mac_cook_remote.sh fetches the hand-off)
+. "$HERE/mac_noshare.sh"
+for _pair in "hand-off:$HAND" "cache:$DDC" "scratch:$S"; do _m=$(mac_noshare_assert "${_pair%%:*}" "${_pair#*:}") || { echo "$_m"; exit 6; }; done
 : > "$ST"
 [ -f "$HAND/Content/RecoveredMaps/$MAP.umap" ] || { say "FATAL: no $HAND/Content/RecoveredMaps/$MAP.umap"; exit 2; }
 # the hand-off must be the level of the Linux pak (handoff_fresh.sh: level checksums, else times); the caller passes LINUX_LEVEL_SHA / LINUX_PAK_EPOCH (batch59_mac.sh reads them from the build host)
@@ -33,6 +36,7 @@ if [ "${UT4_DDC_COLLISION:-private}" = private ] && [ -d "$DDC/Buckets" ]; then
   mkdir -p "$DDC_PRIV/Buckets/LegacyChaosGeometryData" "$DDC_PRIV/Buckets/LegacyNavCollision"
   for b in LegacyChaosGeometryData LegacyNavCollision; do [ -z "$(ls -A "$DDC_PRIV/Buckets/$b")" ] && [ ! -L "$DDC_PRIV/Buckets/$b" ] || { say "FATAL: DDC-COLLISION $b is not an empty folder of the job"; rm -rf "$DDC_PRIV"; exit 6; }; done
   DDC_GRAPH="(ProjectPak,EnginePak,Shared)"; DDC_USE="$DDC_PRIV"; say "DDC-COLLISION private $DDC_PRIV"
+elif [ "${UT4_DDC_COLLISION:-private}" = private ]; then say "FATAL: DDC-COLLISION private was asked for but is not active: no $DDC/Buckets (mac_ddc_prepare makes it; UT4_DDC_COLLISION=shared is the old way): no cook"; exit 6
 else say "DDC-COLLISION shared $DDC"; fi
 # scratch project view
 PROJ="$S/proj"; rm -rf "$PROJ"; mkdir -p "$PROJ/Content"
