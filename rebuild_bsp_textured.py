@@ -225,6 +225,11 @@ _share = (_nfb / float(NAMED_POLYS)) if NAMED_POLYS else 0.0
 m("BSP-MATERIAL-CHECK %s %d of %d polys that name an author material (%.1f%%, limit %.1f%%) fell back to %s%s" % (
   "FAIL" if _share > _lim else ("WARN" if _fb else "OK"), _nfb, NAMED_POLYS, 100.0 * _share, 100.0 * _lim, FALLBACK.rsplit("/", 1)[1],
   (": " + " ".join("%s=%d" % kv for kv in _fb[:6])) if _fb else ""))
+# the share the release text needs (main's rule): from 5 % some, from 76 % many walls and floors show a stand-in material.  This is the lost-material part (polys on the
+# fallback, by name); stand-in materials that exist under the right name (plain-colour or textured instances on the sandstone default) are counted by matstandin.py, not here.
+_pct = 100.0 * _share
+m("STANDIN-SHARE bsp-fallback %.1f%% of %d named polys%s" % (_pct, NAMED_POLYS,
+  (" SENTENCE: many walls and floors show a stand-in material." if _pct >= 76.0 else " SENTENCE: some walls and floors show a stand-in material.") if _pct >= 5.0 else ""))
 m("BSP-NAME-COLLISION %s %d names went to an asset that is no material (treated as missing)%s" % (
   "WARN" if NAME_COLLISIONS else "OK", len(set(NAME_COLLISIONS)), (": " + "; ".join(sorted(set(NAME_COLLISIONS))[:5])) if NAME_COLLISIONS else ""))
 
