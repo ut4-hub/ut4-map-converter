@@ -152,6 +152,8 @@ class DaemonRules(unittest.TestCase):
         res = dict(map="FR-A", sha256="a" * 64, sample_v=headless.SAMPLE_VERSION, judge_v=headless.JUDGE_VERSION, image_id="img",
                    verdict="PASS", reason="", route="phase3", **{"class": "pass"}, time="t")
         self.D.atomic_write(self.d.result_path(ent), json.dumps(res))
+        self.assertEqual([x[1] for x in self.d.todo("img")], ["rejudge"])        # no table row (lost in a race): judged again from the logs
+        with open(self.d.tsv, "a") as f: f.write("FR-A\t%s\n" % ("a" * 64))
         self.assertEqual(self.d.todo("img"), [])                                  # same key: nothing to do, routing line written
         self.assertTrue(os.path.exists(self.d.p("routing", "phase3.tsv")))
         self.assertEqual(self.d.todo("other-image"), [])                          # new server image: a clean result stays

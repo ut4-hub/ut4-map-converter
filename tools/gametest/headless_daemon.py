@@ -52,7 +52,7 @@ def classify(r):
 
 def atomic_write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = "%s.tmp%d" % (path, os.getpid())
+    tmp = "%s.tmp%d.%d" % (path, os.getpid(), threading.get_ident())
     with open(tmp, "w") as f:
         f.write(text); f.flush(); os.fsync(f.fileno())
     os.replace(tmp, path)
@@ -80,7 +80,7 @@ def replay_cmd(r, image):
 class Daemon:
     def __init__(self, a):
         self.a = a; self.home = os.path.abspath(a.home); self.running = {}; self.done_times = []; self.last = ""
-        self.lock = threading.Lock(); self.state = "starting"; self.image = a.image
+        self.lock = threading.Lock(); self.tsvlock = threading.Lock(); self.state = "starting"; self.image = a.image
         for d in ("queue", "inbox", "results", "routing", "heartbeat", "res"):
             os.makedirs(os.path.join(self.home, d), exist_ok=True)
         self.tsv = os.path.join(self.home, "headless.tsv")
@@ -128,6 +128,10 @@ class Daemon:
         try: os.unlink(self.claim_path(e))
         except FileNotFoundError: pass
 
+    def table_keys(self):
+        try: return {tuple(l.split("\t")[:2]) for l in open(self.tsv).read().splitlines()[1:]}
+        except FileNotFoundError: return set()
+
     def todo(self, img_id):
         """-> list of (priority, kind, entry): kind = run | rejudge | route."""
         out = []; latest = {}
@@ -146,7 +150,8 @@ class Daemon:
                         out.append((e.get("prio", 0), "run", e))
                 elif r.get("sample_v") != H.SAMPLE_VERSION or (r.get("image_id") != img_id and ("CRASH" in r.get("runs", "") or r.get("class", "").startswith("crash"))):
                     if e["_last"] or e.get("all"): out.append((5, "run", e))
-                elif r.get("judge_v") != H.JUDGE_VERSION:
+                elif r.get("judge_v") != H.JUDGE_VERSION or (e["map"], e["sha256"]) not in self.table_keys():
+                    # (a result whose table row was lost is judged again from its saved logs)
                     out.append((4, "rejudge", e))
                 else:
                     self.route(r)                         # write the routing line if it is missing
@@ -181,9 +186,10 @@ class Daemon:
                     "converter": e.get("converter", ""), "image": self.image})
         line = H.row(row) + "\t" + "\t".join(str(row.get(k, "")) for k in ("class", "route", "image_id", "sample_v", "judge_v", "converter", "image"))
         # replace an older row of the same pak (rejudge / rerun), append otherwise
-        old = open(self.tsv).read().splitlines() if os.path.exists(self.tsv) else []
-        keep = [x for x in old if not (x.split("\t")[0] == e["map"] and x.split("\t")[1] == e["sha256"])]
-        atomic_write(self.tsv, "\n".join(keep + [line]) + "\n")
+        with self.tsvlock:                                  # several finished tasks may update the table at once
+            old = open(self.tsv).read().splitlines() if os.path.exists(self.tsv) else []
+            keep = [x for x in old if not (x.split("\t")[0] == e["map"] and x.split("\t")[1] == e["sha256"])]
+            atomic_write(self.tsv, "\n".join(keep + [line]) + "\n")
         self.route(res)
         with self.lock:
             self.done_times.append(time.time()); self.last = "%s %s" % (e["map"], row["verdict"])
@@ -242,8 +248,9 @@ class Daemon:
 
     def rejudge(self, e, img_id):
         r = self.load_result(e); typ = H.type_of(H.game_of(e["map"])); best = None; seq = []; npass = 0
+        fps = r.get("fps") or 30; base = self.p("res", "screen") if fps != self.a.fps else self.p("res")      # a screened PASS keeps its logs apart
         for i in range(4):
-            f = self.p("res", "%s-%s-%d.log" % (e["map"], e["sha256"][:12], i + 1))
+            f = os.path.join(base, "%s-%s-%d.log" % (e["map"], e["sha256"][:12], i + 1))
             if not os.path.exists(f): break
             j = H.judge(open(f, errors="replace"), typ); seq.append("%s(%db)" % (j["verdict"], H.variant(i)["bots"])); npass += j["verdict"] == "PASS"
             if best is None or H.RANK[j["verdict"]] > H.RANK[best["verdict"]]: best = j
@@ -252,7 +259,7 @@ class Daemon:
         if npass >= 2: best["verdict"] = "PASS"
         elif npass == 1: best.update(verdict="WEAK", reason="capture and kills in 1 of %d runs" % len(seq))
         best.update(map=e["map"], sha256=e["sha256"], game=H.game_of(e["map"]), secs=r.get("secs", 600), runs=len(seq), time=now(), mem_mb=r.get("mem_mb", 0),
-                    fps=30, run_verdicts=",".join(seq), pass_runs="%d/%d" % (npass, len(seq)), speed=r.get("speed", 0), log=r.get("log", ""))
+                    fps=fps, screen=r.get("screen", ""), run_verdicts=",".join(seq), pass_runs="%d/%d" % (npass, len(seq)), speed=r.get("speed", 0), log=r.get("log", ""))
         self.finish(e, best, r.get("image_id", img_id))
 
     def disk_cleanup(self, just_done):
