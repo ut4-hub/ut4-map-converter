@@ -1,0 +1,38 @@
+"""volume_set_check.py - VOLUME-SET-CHECK OK|FAIL: the level's KillZ / pain / water volumes are exactly the author's (volume_box_check.set_problems).
+Editor script, read-only (nothing saved).  Run before the cook, after the last step that saves.  env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_STATUS,
+MAPPORT_VOLREC_STATUS (the volume leg's status: the water volumes it skipped because a pain box covers them).
+Why: relocate_maplocal.py removed every Recon_* actor, the Recon_Vol_* volumes with them (FudgeFactory, Foundry-WIP6, ChocolateFactory), and a hand-off level
+can hold an old box beside a new one (LostMemories); nothing at the end of a build looked."""
+import unreal, os, re, json
+import sys as _sys, os as _os
+_f = globals().get('__file__') or ''
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else ''):
+    if _p and _p not in _sys.path: _sys.path.insert(0, _p)
+import ue_compat as ue
+import volume_box_check as V
+SF = os.environ.get("MAPPORT_STATUS", "/tmp/volume_set_check.txt"); open(SF, "w").close()
+def m(s):
+    with open(SF, "a") as f: f.write(str(s) + "\n"); f.flush()
+    unreal.log("VOLSET: " + str(s))
+PKG = os.environ.get("MAPPORT_OUTPKG", "")
+try:
+    ex = json.load(open(os.environ["MAPPORT_JSON"]))
+    expected = [str(e.get("Name")) for e in ex if e.get("Type") in ("UTWaterVolume", "UTPainVolume", "KillZVolume")]
+    skipped = set(); note = ""
+    vs = os.environ.get("MAPPORT_VOLREC_STATUS", "")
+    if not (vs and os.path.exists(vs)):
+        note = " (no volume-leg status: the water volumes it may have skipped are not judged)"
+        skipped = {str(e.get("Name")) for e in ex if e.get("Type") == "UTWaterVolume"}
+    if vs and os.path.exists(vs):
+        skipped |= set(re.findall(r"skip redundant \w+ '([^']+)'", open(vs, errors="replace").read())) | set(re.findall(r"SKIP \w+ (\S+): no recoverable", open(vs, errors="replace").read()))
+    ue.load_map(PKG)
+    actual = []
+    for a in ue.actors().get_all_level_actors():
+        try: actual.append((a.get_actor_label(), a.get_class().get_name()))
+        except Exception: pass
+    bad = V.set_problems(expected, skipped, actual)
+    m("VOLUME-SET-CHECK %s expected=%d skipped=%d in_level=%d%s" % ("FAIL" if bad else "OK", len(expected), len(skipped), sum(1 for _l, c in actual if c in V.SWIM_DAMAGE), (": " + "; ".join(bad[:10])) if bad else "") + note)
+except Exception as ex_:
+    m("VOLUME-SET-CHECK FAIL the check raised %r" % (ex_,))
+m("done")
+unreal.SystemLibrary.quit_editor()

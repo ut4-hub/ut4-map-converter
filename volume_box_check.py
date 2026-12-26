@@ -39,3 +39,17 @@ def inside(center, size, rot, pt):
     cp, sp = math.cos(math.radians(-p)), math.sin(math.radians(-p)); x2, z2 = x1 * cp + z * sp, -x1 * sp + z * cp
     cr, sr = math.cos(math.radians(-r)), math.sin(math.radians(-r)); y3, z3 = y1 * cr - z2 * sr, y1 * sr + z2 * cr
     return abs(x2) <= size[0] / 2 and abs(y3) <= size[1] / 2 and abs(z3) <= size[2] / 2
+
+SWIM_DAMAGE = ("UTWaterVolume", "UTPainVolume", "KillZVolume", "UTBoxWaterVolume")
+
+def set_problems(expected, skipped, actual):
+    """VOLUME-SET-CHECK: expected = names of the dump's KillZ / pain / water volumes, skipped = names the volume leg left out on purpose (water a pain box covers),
+    actual = [(label, class)] of every volume of those classes in the level.  Every expected one exists once as Recon_Vol_<name>; nothing else of these classes stands there
+    (an old, too big box left beside the new one would still make swimmers swim: LostMemories)."""
+    want = {"Recon_Vol_" + n for n in expected if n not in skipped}
+    seen = {}
+    for lab, cls in actual:
+        if cls in SWIM_DAMAGE: seen[lab] = seen.get(lab, 0) + 1
+    out = ["missing %s" % n for n in sorted(want) if n not in seen]
+    out += ["extra %s (%s)" % (l, "twice" if seen[l] > 1 and l in want else "not in the author's data") for l in sorted(seen) if l not in want or seen[l] > 1]
+    return out
