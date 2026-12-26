@@ -7,19 +7,24 @@ Used by collision_qa.py so FLOORNODE-CHECK tells three cases apart:
   nosource  the source has no floor under the node either: no BSP polygon whose PLANE passes within a pawn's reach below the node
             (xy inside the polygon), no landscape under it, and no author mesh whose real bounds reach the node.  NOT silent:
             qa_findings prints FLOORNODE-NOSOURCE-CHECK FAIL ... needs a look (reaches buildwarn).
+  placeholder  the node's z is a constant the author's reach specs use where they have no z (95 nodes at z=5325 in FR-TheObservatory,
+            2000..5850 below the terrain): same z to the unit, >= 20 points and >= 5 percent of all, most of them > 300 from the terrain.
+  air       only landscape under the node, and the terrain lies more than REACH below it (mid-air jump point).
+            Both are counted and named in the log line, never silently OK and never a missing-floor FAIL.
   floor     anything else, including everything that cannot be determined: the node keeps failing FLOORNODE-CHECK.
 
 Rules (2026-12-25, after review):
   * BSP: every level Model with vertices; the polygon's plane height AT THE NODE's x,y (not the polygon's mean) must lie in
     [z-REACH, z+UP].  Up-facing means plane normal z > 0.7.
   * Landscape: a node inside the xy footprint of any LandscapeComponent (section base, root transform incl. rotation and scale,
-    landscape_xform.py) is "floor": the height field is not read here.
+    landscape_xform.py) is "floor" when the height field (landheights json) has the terrain within [z-REACH, z+UP] there; terrain far
+    below = air, terrain above the window = no floor from the landscape.  Without the height field every quad is a floor (old rule).
   * Meshes: the world AABB of the mesh actor (bounds supplied by the caller from the editor's copy of the actor, i.e. the real
     asset bounds times its world transform) must not overlap the window [z-REACH, z+UP] at the node's x,y.  A mesh whose bounds are
     not supplied, or whose transform cannot be resolved, counts as a possible floor for every node within UNKNOWN_R / in the
     window of unknown_window (an unresolvable transform: for every node).
 """
-import re
+import collections, json, os, re
 import xform_chain as xc
 import landscape_xform as lx
 
@@ -115,13 +120,67 @@ def mesh_items(dump, bounds):
         out.append(("unknown", w[0]) if w is not None else ("everywhere", None))
     return out
 
-def classify(x, y, z, polys, landscape, meshes, hazards):
+# ---- terrain height and placeholder z (FR-TheObservatory: 95 of 129 "no floor" nodes at z exactly 5325, 2000..5850 below the terrain)
+PH_MIN_COUNT = 20                  # a placeholder z is shared by at least this many distinct points ...
+PH_MIN_SHARE = 0.05                # ... and by at least this share of all the map's reach points ...
+PH_FAR = 300.0                     # ... and more than half of them lie farther than this from the terrain below them
+PH_FAR_SHARE = 0.5
+
+def load_terrain(path):
+    """f(x, y) -> world z of the author's landscape (bilinear, no rotation: the landheights json has one root), or None when
+    the file is missing / unreadable.  Same formula as import_landscape.py (z = rootLoc.z + (h-32768)/128*scale.z)."""
+    try:
+        L = json.load(open(path, encoding="utf-8"))
+        rl, rs = L["rootLoc"], L["rootScale"]; H = {}
+        for c in L["comps"]:
+            for j, row in enumerate(c["heights"]):
+                for i, h in enumerate(row): H[(c["bx"] + i, c["by"] + j)] = h
+    except Exception:
+        return None
+    def f(x, y):
+        gx = (x - rl[0]) / rs[0]; gy = (y - rl[1]) / rs[1]; ix, iy = int(gx // 1), int(gy // 1)
+        hs = [H.get((ix, iy)), H.get((ix + 1, iy)), H.get((ix, iy + 1)), H.get((ix + 1, iy + 1))]
+        if None in hs: return None
+        fx, fy = gx - ix, gy - iy
+        h = hs[0] * (1 - fx) * (1 - fy) + hs[1] * fx * (1 - fy) + hs[2] * (1 - fx) * fy + hs[3] * fx * fy
+        return rl[2] + (h - 32768) / 128.0 * rs[2]
+    return f
+
+def find_placeholders(points, terrain, polys=None):
+    """points [(name,x,y,z)] = ALL distinct reach points of the map -> {z: count} of z values that are a placeholder, not a floor:
+    the same z to the unit, shared by >= PH_MIN_COUNT points and >= PH_MIN_SHARE of all, and most of them far (> PH_FAR) from the
+    terrain under them and have no BSP floor polygon of the source within reach (real plateaus on BSP at z 6435 / 7565 in
+    FR-TheObservatory are far from the terrain too).  Without terrain nothing can be proven: {}."""
+    if terrain is None or not points: return {}
+    by = collections.defaultdict(list)
+    for _n, x, y, z in points: by[round(z)].append((x, y, z))
+    out = {}
+    for zr, ps in by.items():
+        if len(ps) < PH_MIN_COUNT or len(ps) < PH_MIN_SHARE * len(points): continue
+        far = tot = 0
+        for x, y, z in ps:
+            t = terrain(x, y)
+            if t is None: continue
+            tot += 1
+            if abs(t - z) > PH_FAR and not any(z - REACH <= plane_z(p, nrm, x, y) <= z + UP and _pt_in_poly(x, y, p) for p, nrm in (polys or ())): far += 1
+        if tot and far > PH_FAR_SHARE * tot: out[zr] = len(ps)
+    return out
+
+def classify(x, y, z, polys, landscape, meshes, hazards, terrain=None, placeholders=()):
+    """-> 'hazard' | 'placeholder' | 'floor' | 'air' | 'nosource'.  placeholder: z is a constant the author's data uses for "no z"
+    (find_placeholders).  air: only a landscape under the node, and it lies more than REACH below it (a jump's mid-air point)."""
     if in_hazard(x, y, z, hazards): return "hazard"
+    if round(z) in placeholders: return "placeholder"
     if landscape is None: return "floor"                    # landscape could not be read: undetermined
     for p, nrm in polys:
         if z - REACH <= plane_z(p, nrm, x, y) <= z + UP and _pt_in_poly(x, y, p): return "floor"
+    air = False
     for q in landscape:
-        if _pt_in_poly(x, y, q): return "floor"
+        if _pt_in_poly(x, y, q):
+            t = terrain(x, y) if terrain is not None else None
+            if t is None or z - REACH <= t <= z + UP: return "floor"      # no height known: a quad is a floor (old rule)
+            if t < z - REACH: air = True                       # terrain far below: nothing to stand on at the node
+            # terrain above the node's window: the node is under the ground, no floor from the landscape
     for kind, d in meshes:
         if kind == "everywhere": return "floor"
         if kind == "box":
@@ -129,9 +188,12 @@ def classify(x, y, z, polys, landscape, meshes, hazards):
             if x0 <= x <= x1 and y0 <= y <= y1 and z1 >= z - REACH and z0 <= z + UP: return "floor"
         else:
             if abs(d[0] - x) <= UNKNOWN_R and abs(d[1] - y) <= UNKNOWN_R and z + UNKNOWN_DZ[0] <= d[2] <= z + UNKNOWN_DZ[1]: return "floor"
-    return "nosource"
+    return "air" if air else "nosource"
 
-def classify_nodes(nodes, dump, bounds=None):
-    """nodes [(name,x,y,z)] -> {name: 'hazard'|'nosource'|'floor'}.  bounds: see mesh_items (None = no real bounds known)."""
+def classify_nodes(nodes, dump, bounds=None, terrain=None, all_points=None):
+    """nodes [(name,x,y,z)] -> {name: 'hazard'|'placeholder'|'air'|'nosource'|'floor'}.  bounds: see mesh_items (None = no real
+    bounds known).  terrain: load_terrain() (None = a landscape quad is a floor whatever its z, the old rule).  all_points: every
+    reach point of the map (the share of a z is judged against them; default: nodes)."""
     polys, land, meshes, haz = up_polys(dump), landscape_quads(dump), mesh_items(dump, bounds), hazard_boxes(dump)
-    return {n: classify(x, y, z, polys, land, meshes, haz) for n, x, y, z in nodes}
+    ph = find_placeholders(all_points if all_points is not None else nodes, terrain, polys)
+    return {n: classify(x, y, z, polys, land, meshes, haz, terrain, ph) for n, x, y, z in nodes}

@@ -90,6 +90,9 @@ def findings(W, M):
         mh = re.search(r"nodes_hazard=(\d+) nodes_nosource=(\d+)", q)
         nhaz, nsrc = (int(mh.group(1)), int(mh.group(2))) if mh else (0, 0)
         extra = " (%d more in an author hazard volume: not counted)" % nhaz if nhaz else ""
+        mp = re.search(r"nodes_placeholder=(\d+) nodes_air=(\d+)", q)
+        if mp and (int(mp.group(1)) or int(mp.group(2))):      # counted apart, never silently OK (source_floor.py)
+            extra += " (placeholder z: %d, mid-air jump points: %d: counted apart, not tested as floor)" % (int(mp.group(1)), int(mp.group(2)))
         for line in open(cqa, errors="ignore"):
             m2 = re.match(r"NODE-FAIL (\S+) \((-?\d+),\s*(-?\d+),\s*(-?\d+)\)", line)
             if m2: names.append("%s(%s,%s,%s)" % (m2.group(1).replace("UTPathNode_", "n"), m2.group(2), m2.group(3), m2.group(4)))

@@ -55,6 +55,33 @@ ok(cls(1201, 2000, 0, fan) == "nosource", "1 uu outside the box sideways: not a 
 ok(cls(1000, 2000, 41, fan) == "nosource", "1 uu above the box: not a hazard (no vertical tolerance either)")
 fan[0]["Properties"]["RelativeRotation"] = {"Pitch": 0, "Yaw": 90.0, "Roll": 0}
 ok(cls(1000, 2190, 0, fan) == "hazard" and cls(1190, 2000, 0, fan) == "nosource", "a yawed fan box is tested in its own frame")
+# 7. terrain height and placeholder z (FR-TheObservatory: 95 of 129 nodes at z=5325 under terrain 5260..11000)
+quad = [{"Type": "Landscape", "Name": "Landscape_1", "Outer": "PersistentLevel", "Properties": {"RootComponent": {"ObjectName": "SceneComponent'Landscape_1.RootComponent0'"}}},
+        {"Type": "SceneComponent", "Name": "RootComponent0", "Outer": "Landscape_1", "Properties": {"RelativeLocation": {"X": 0.0, "Y": 0.0, "Z": 0.0}, "RelativeScale3D": {"X": 100.0, "Y": 100.0, "Z": 100.0}}},
+        {"Type": "LandscapeComponent", "Name": "LC0", "Outer": "Landscape_1", "Properties": {"SectionBaseX": 0, "SectionBaseY": 0, "ComponentSizeQuads": 100, "RelativeLocation": {"X": 0, "Y": 0, "Z": 0}}}]
+def cls2(x, y, z, terrain, allp=None):
+    return sf.classify_nodes([("n", x, y, z)], quad, None, terrain, allp)["n"]
+hill = lambda x, y: 9000.0                                  # terrain 9000 everywhere
+allp = [("p%d" % i, 100 + i * 20, 500, 9060.0) for i in range(100)] + [("q%d" % i, 100 + i * 20, 700, 5325.0) for i in range(40)]
+ok(cls2(500, 500, 5325.0, hill, allp) == "placeholder", "40 of 140 points at z=5325, 3700 below the terrain: placeholder")
+ok(cls2(500, 500, 9060.0, hill, allp) == "floor", "a node standing on the terrain (z 9060 over 9000) is a floor")
+ok(cls2(500, 500, 9500.0, hill, allp) == "air", "a node 500 above the terrain, no other floor: air (counted apart)")
+ok(cls2(500, 500, 6000.0, hill, allp) == "nosource", "a node 3000 below the terrain with a z of its own: nosource (the 15 buried points stay a finding)")
+ok(cls2(500, 500, 5325.0, hill, allp[:100]) == "nosource", "the same z with no other point sharing it: not a placeholder")
+few = allp[:100] + [("q%d" % i, 100 + i * 20, 700, 5325.0) for i in range(5)]
+ok(cls2(500, 500, 5325.0, hill, few) == "nosource", "5 points at one z (below the minimum count of 20): not a placeholder")
+flat_t = lambda x, y: 5262.0                                 # a flat map: many nodes rightly share one z, ON the terrain
+flatp = [("f%d" % i, 100 + i * 20, 500, 5325.0) for i in range(120)]
+ok(cls2(500, 500, 5325.0, flat_t, flatp) == "floor", "flat map, 120 nodes share z=5325 on terrain 5262: not a placeholder, node has a floor")
+flat_missing = lambda x, y: 5262.0
+ok(sf.find_placeholders(flatp, flat_t) == {}, "find_placeholders: nothing on a flat map")
+ok(sf.find_placeholders(allp, hill) == {5325: 40}, "find_placeholders: z=5325 with its count")
+plat = [model([([(0, 0, 7565), (3000, 0, 7565), (3000, 3000, 7565), (0, 3000, 7565)], (0, 0, 1))])]
+platp = [("r%d" % i, 100 + i * 20, 500, 7565.0) for i in range(120)]
+ok(sf.find_placeholders(platp, hill, sf.up_polys(plat)) == {}, "a plateau of 120 nodes at z 7565 on a BSP floor (far from the terrain 9000): not a placeholder")
+ok(sf.find_placeholders(platp, hill, []) == {7565: 120}, "... the same nodes without a BSP floor under them are")
+ok(cls2(500, 500, 5325.0, None, allp) == "floor", "without terrain data nothing is proven: the old rule (landscape = floor) stays")
+ok(cls([(500, 500, 5325.0)][0][0], 500, 5325.0, [model([flat])]) == "nosource", "no landscape and no floor: still nosource (a really missing floor still fails)")
 # 5. nosource is its own finding and reaches buildwarn; hazards only count
 T = tempfile.mkdtemp()
 open(os.path.join(T, "FR-X_cqa.txt"), "w").write("NODE-NOSOURCE UTPathNode_9.JumpEnd (1,2,3) - x\nNODE-HAZARD UTPathNode_1.JumpEnd (1,2,3) - x\nQA-COLLISION: PASS client_passthrough_meshes=0 stairs_fail=0 grid_passthrough=0 grid_hover=0 nodes_nofloor=0/856 nodes_hazard=3 nodes_nosource=40 reach_fail=0/10 (allowed 0)\n")
