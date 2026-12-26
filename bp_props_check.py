@@ -304,6 +304,8 @@ def lift_check(sa, cls, la):
     pr = sa.get("props") or {}
     bad = []
     mesh_c = None
+    if la.get_class().get_path_name() == "/Script/Engine.Actor":
+        bad.append("a plain Actor: the lift class is not there (no lift logic, no body)")
     for lc in la.get_components_by_class(unreal.StaticMeshComponent):
         if lc.get_name() == "Mesh":
             mesh_c = lc
@@ -318,6 +320,16 @@ def lift_check(sa, cls, la):
             sm = mesh_c.get_editor_property("static_mesh")
             if sm is None:
                 bad.append("platform mesh is None")
+            if sm is not None:
+                try:
+                    bs = sm.get_editor_property("body_setup")
+                    g = bs.get_editor_property("agg_geom") if bs is not None else None
+                    simple = bs is not None and (bs.get_editor_property("collision_trace_flag") == unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE
+                                                 or any(len(g.get_editor_property(k)) for k in ("convex_elems", "box_elems", "sphere_elems", "sphyl_elems")))
+                    if not simple:
+                        bad.append("platform mesh %s has no simple collision (pawns fall through)" % sm.get_name())
+                except Exception:
+                    pass
             ce = mesh_c.get_collision_enabled()
             if ce == unreal.CollisionEnabled.NO_COLLISION:
                 bad.append("platform has no collision")

@@ -112,7 +112,17 @@ def main():
             except Exception: pass
         return out
     live = labels()
-    todo = [a for a in plan if a["name"] not in live]
+    # a play class (lift, door, pad ...) that an earlier step left as a plain Actor (no class, no logic, no body) is NOT built: it is rebuilt
+    # on its stock twin / ancestor, and the stand-in goes once the real actor is in the map
+    stand_ins = {}
+    for a in plan:
+        x = live.get(a["name"])
+        try:
+            if x is not None and x.get_class().get_path_name() == "/Script/Engine.Actor" and _play_cls(a["class"]):
+                stand_ins[a["name"]] = x
+        except Exception:
+            pass
+    todo = [a for a in plan if a["name"] not in live or a["name"] in stand_ins]
     m("source actors of map-local Blueprint classes: %d (already in the map: %d)" % (len(plan), len(plan) - len(todo)))
 
     # stock Blueprint index (basename -> package), as import_gameplay reads it
@@ -224,6 +234,12 @@ def main():
         text, moved = ue.fix_t3d_classes("Begin Map Name=MapportBpActorsT3D\n   Begin Level\n" + "\n".join(blocks) + "\n   End Level\nBegin Surface\nEnd Surface\nEnd Map\n")
         with open(T3D, "w") as fh: fh.write(text)
         n0 = len(live)
+        for nm_, x_ in stand_ins.items():
+            if nm_ in expect:
+                try:
+                    eas.destroy_actor(x_); m("REPAIR the plain stand-in %s gives way to its rebuilt class" % nm_)
+                except Exception as ex:
+                    m("REPAIR could not remove the stand-in %s: %r" % (nm_, ex))
         unreal.SystemLibrary.execute_console_command(world, "MAP IMPORTADD FILE=" + T3D)
         ok = ue.save_map(world, PKG)
         world = ue.load_map(PKG)
