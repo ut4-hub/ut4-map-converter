@@ -28,6 +28,9 @@ for line in open(sys.argv[1], errors="replace"):
     if row is not None:
         m = re.search(r"LogCheatManager: BugItGo (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)", line)
         if m and cur == "BugIt": row["pose"] = "%.0f %.0f %.0f" % tuple(float(g) for g in m.groups()); continue
+        # the same position is logged a second time in the next line ("?BugLoc=X=-495.000 Y=2475.000 Z=-1065.517"): when another thread's output cut the first one (host-b, 2026-12-26: "BugItGUE_PROFILER!...\no -495.000000 ...") the second one gives it
+        m = re.search(r"LogCheatManager: \?BugLoc=X=(-?[\d.]+) Y=(-?[\d.]+) Z=(-?[\d.]+)", line)
+        if m and cur == "BugIt" and row["pose"] == "?": row["pose"] = "%.0f %.0f %.0f" % tuple(float(g) for g in m.groups()); continue
         m = re.search(r"\]\d+\) (\w+) \S+PersistentLevel\.(\S+?)\.(\w+) = (.*)$", line)
         if m:
             cls, obj, prop, val = m.groups()
