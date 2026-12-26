@@ -1266,6 +1266,24 @@ def not_on_keeps_a_map_off_one_host():
     assert Q(S, "not-on", "FR-X", "host-c", "x")[0] == 1      # running: left alone
 
 @case
+def matfree_claim_takes_only_maps_without_new_materials():
+    """a lent host with a read-only content tree (claim --mat-free): a map that needs materials written, or one nobody has checked, stays for the other hosts; an unchecked one is computed first when nothing else is left"""
+    import tempfile
+    S = tempfile.mkdtemp(); base = tempfile.mkdtemp(); os.environ["MATFIX_BASE"] = base; os.environ["MATFIX_CONTENT"] = os.path.join(base, "Content"); os.makedirs(os.environ["MATFIX_CONTENT"])
+    try:
+        for m in ("FR-Need", "FR-Free", "FR-Unknown", "FR-Computed"): assert Q(S, "add", "1", "full", m, "host-a", "10", "t")[0] == 0
+        put(os.path.join(S, "matfix.tsv"), "FR-Need\t4\t2026-12-26\nFR-Free\t0\t2026-12-26\n")
+        os.makedirs(os.path.join(base, "mapsrc-out", "FR-Computed", "mapsrc", "materials"))             # a source with no material at all: nothing to write
+        mem = ["60", "--ram", "60", "--step", "7", "--bake", "12", "--mat-free"]
+        rc, o = Q(S, "claim", "l1", "host-c", *mem); assert rc == 0 and o.startswith("FR-Free"), o      # the known map without new materials
+        rc, o = Q(S, "claim", "l2", "host-c", *mem); assert rc == 0 and o.startswith("FR-Computed"), o  # nothing known is left: the unchecked one is computed first (0)
+        assert Q(S, "claim", "l3", "host-c", *mem)[0] == 1                                              # FR-Need needs 4 materials, FR-Unknown cannot be computed here: not for this host
+        assert Q(S, "claim", "l4", "host-a", "60", "--ram", "60", "--step", "7", "--bake", "12")[0] == 0   # another host takes them
+        import matfix_table; assert matfix_table.known(S)["FR-Computed"] == 0
+    finally:
+        os.environ.pop("MATFIX_BASE", None); os.environ.pop("MATFIX_CONTENT", None)
+
+@case
 def catalog_columns_add_up_to_the_catalog():
     """STATUS.md "Catalog": every map of the catalog (index + Blitz list + left out) is in exactly one column; LEFTOUT.md lists the left out and the blocked"""
     import catalog

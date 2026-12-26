@@ -22,6 +22,7 @@ import glob, json, os, re, sys, time, hashlib, subprocess
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import autolib as A
 import pak_gate
+import matfix_table
 
 COLS = ["prio", "type", "map", "home", "mingb", "reason", "tries", "added", "state", "lane", "host", "since", "env", "infra", "note", "step_gb", "bake_gb"]
 TYPES = ("first", "full", "repair")
@@ -239,6 +240,7 @@ def c_claim(S, args, out):
     if any(t not in TYPES for t in types):
         out("--types: %s" % ",".join(TYPES))
         return 2
+    matfree = opt(args, "--mat-free", flag=True)
     if len(args) != 3:
         out("usage: claim LANE HOST FREE_GB [--ram GB --step GB --bake GB --reserve GB --types T[,T]]")
         return 2
@@ -252,6 +254,13 @@ def c_claim(S, args, out):
     if pause_until > time.time():
         return 1                                       # LANE-SICK: the lane claims nothing until its pause is over
     cand = candidates(rows, host, lane, types)
+    if matfree:                           # a lent host with a read-only content tree: only maps that need no new material (S/matfix.tsv, matfix_table.py); unknown = not for it,
+        kn = matfix_table.known(S)                     # except when nothing else is left: then the map is computed first
+        okc = [r for r in cand if kn.get(r["map"]) == 0]
+        if not okc:
+            for r in [r for r in cand if r["map"] not in kn][:20]:
+                if matfix_table.ensure(S, r["map"]) == 0: okc.append(r)
+        cand = okc
     if not cand:
         return 1
     def fits_row(r):
