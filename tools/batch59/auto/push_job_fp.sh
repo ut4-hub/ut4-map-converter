@@ -54,7 +54,7 @@ if [ -z "$have_rc" ]; then
      rm -f state/*.rc state/*.away state/build.pgid; mkdir -p mapsrc-out recovered work-mapport/batch59/logs state" || away "cleanup of leftovers failed"
   # ---- source: the map's mapsrc (+ the map's viewpoints.json) from the batch host, through this pipe
   [ "$(bh "[ -d '$BD/mapsrc-out/$M/mapsrc' ] && echo y")" = y ] || { say "FAILED: no mapsrc under $BD/mapsrc-out/$M"; exit 2; }
-  bh "tar cf - -C '$BD/mapsrc-out' '$M'" | fpin "tar xf - -C '$WB/mapsrc-out'" ; [ "${PIPESTATUS[0]}" = 0 ] && [ "${PIPESTATUS[1]}" = 0 ] || away "mapsrc transfer failed"
+  bh "tar cf - -C '$BD/mapsrc-out' '$M'" | fpin "tar xf - -C '$WB/mapsrc-out'" ; ps=("${PIPESTATUS[@]}"); [ "${ps[0]}" = 0 ] && [ "${ps[1]}" = 0 ] || away "mapsrc transfer failed"
   if bh "[ -s '$BD/recovered/$M/viewpoints.json' ]"; then
     bh "tar cf - -C '$BD/recovered' '$M/viewpoints.json'" | fpin "tar xf - -C '$WB/recovered'" || away "viewpoints transfer failed"
   fi
