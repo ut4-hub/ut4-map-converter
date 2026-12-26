@@ -598,6 +598,17 @@ if [ "${MAPPORT_BPACTORS:-1}" = 1 ] && [ ! -f "$W/${MAP}_bpstatic.txt" ]; then
   grep -q "^done" $W/${MAP}_bpactors.txt || step_dead "restore_bp_actors leg produced no done marker (Blueprint actors of map-local classes are not in the map)"
 fi
 
+# Doors a Matinee moves on a trigger (FR-Flux_UT4: 4 doorways shut for good, the level blueprint that played the matinee is not restored): where the bytecode of the source level
+# blueprint proves that anybody can pass at any time, the door stands open (open_trigger_doors.py, door_plan.py).  Input $W/<Map>-lvlevents.json = lvl_triggers.py on the level_funcs.json that
+# tools/levelscript writes from the source pak; without it the step does nothing (no proof, no change).  DOORS-CHECK FAIL holds the map (qa_findings.py), DOORS-FINDING lines name what a trigger
+# moves and was left alone.
+if [ -s "$W/$MAP-lvlevents.json" ] && [ "${MAPPORT_TRIGGER_DOORS:-1}" = 1 ]; then
+  echo "=== [12.10] trigger doors (proof from the level blueprint bytecode)"
+  MAPPORT_LVLEVENTS="$W/$MAP-lvlevents.json" MAPPORT_STATUS=$W/${MAP}_doors.txt bash $SC/run_editor.sh $SC/open_trigger_doors.py $W/${MAP}_doors.log
+  grep -a "^DOORS-" $W/${MAP}_doors.txt | cut -c1-300
+  grep -q "^done" $W/${MAP}_doors.txt || step_dead "open_trigger_doors leg produced no done marker"
+fi
+
 echo "=== [13/16] navmesh (bounds + ticking-editor build)"
 ml_ran G4 navbounds || MAPPORT_STATUS=$W/${MAP}_navbounds.txt bash $SC/run_editor.sh $SC/build_navmesh.py $W/${MAP}_navbounds.log
 grep -q "^done" $W/${MAP}_navbounds.txt || step_dead "navigation bounds leg produced no done marker"

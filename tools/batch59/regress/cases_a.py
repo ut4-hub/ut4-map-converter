@@ -1148,6 +1148,81 @@ def landscape_material_slots():
         shutil.rmtree(T)
 
 
+def trigger_doors_proof():
+    """FR-Flux_UT4: four doors that a Matinee moves out of the doorway when a trigger volume is entered stood closed (the level blueprint that played the matinee is not restored).
+    lvl_triggers.py reads the cooked bytecode: an event that only Plays (and, after a Delay, Reverses) is unconditional; one with a branch is not.  door_plan.py puts a door at its
+    open end key only with that proof, one door-named collision mesh, one move track and no second matinee or event; everything else is a finding."""
+    import lvl_triggers as LT, door_plan as DP
+    V = lambda n: {"Inst": "EX_InstanceVariable", "Variable": {"Name": n + "_ExecuteUbergraph_L_RefProperty"}}
+    play = lambda mat, fn: {"Inst": "EX_Context", "ObjectExpression": V(mat), "ContextExpression": {"Inst": "EX_VirtualFunction", "Function": fn, "Parameters": []}}
+    delay = {"Inst": "EX_Context", "ObjectExpression": {"Inst": "EX_ObjectConst"}, "ContextExpression": {"Inst": "EX_FinalFunction", "Function": {"ObjectName": "Function'KismetSystemLibrary:Delay'"}, "Parameters": [{"Inst": "EX_Self"}, {"Inst": "EX_FloatConst", "Value": 2.0}, {"Inst": "EX_StructConst", "Properties": [{"Inst": "EX_SkipOffsetConst", "Value": 300}]}]}}
+    st = lambda i, x: dict(x, StatementIndex=i)
+    uber = {"Name": "ExecuteUbergraph_L", "ScriptBytecode": [
+        st(100, play("MatA", "Play")), st(110, delay), st(120, {"Inst": "EX_PopExecutionFlow"}),
+        st(300, play("MatA", "Reverse")), st(310, {"Inst": "EX_PopExecutionFlow"}),
+        st(400, {"Inst": "EX_JumpIfNot", "CodeOffset": 450}), st(410, play("MatB", "Play")), st(450, {"Inst": "EX_PopExecutionFlow"})]}
+    ev = lambda vol, off: {"Name": "BndEvt__%s_K2Node_ActorBoundEvent_1_ActorBeginOverlapSignature__DelegateSignature" % vol, "ScriptBytecode": [
+        {"Inst": "EX_VirtualFunction", "StatementIndex": 0, "Function": "ExecuteUbergraph_L", "Parameters": [{"Inst": "EX_IntConst", "Value": off}]}]}
+    got = {e["volume"]: e for e in LT.read([uber, ev("TriggerVolume1", 100), ev("TriggerVolume2", 400)])}
+    a = got["TriggerVolume1"]
+    assert a["unconditional"] and [(x["op"], x["t"]) for x in a["steps"]] == [("Play", 0.0), ("Reverse", 2.0)], a
+    assert not got["TriggerVolume2"]["unconditional"] and "JumpIfNot" in got["TriggerVolume2"]["other"], got["TriggerVolume2"]
+    # the dump: door (collision, Movable, door name) moved by MatA; MatB moves a hatch behind a conditional trigger
+    def mesh_actor(name, mesh, prof):
+        return [{"Type": "StaticMeshActor", "Name": name, "Properties": {"RootComponent": {"ObjectPath": "x.%d" % 99}}},
+                {"Type": "StaticMeshComponent", "Name": "StaticMeshComponent0", "Outer": name, "Properties": {"Mobility": "EComponentMobility::Movable", "StaticMesh": {"ObjectName": "StaticMesh'%s'" % mesh}, "BodyInstance": {"CollisionProfileName": prof}}}]
+    def matinee(name, actor_idx, data_idx):
+        return {"Type": "MatineeActor", "Name": name, "Properties": {"GroupActorInfos": [{"Actors": [{"ObjectPath": "x.%d" % actor_idx}]}], "MatineeData": {"ObjectPath": "x.%d" % data_idx}}}
+    def interp(keys):
+        return [{"Type": "InterpData", "Name": "D", "Properties": {"InterpGroups": [{"ObjectPath": "x.%d"}]}}]
+    ex = [None] * 40
+    ex[0] = matinee("MatA", 2, 4); ex[1] = matinee("MatB", 7, 9)
+    ex[2], ex[3] = mesh_actor("Door_A1", "SM_Door", "BlockAllDynamic")
+    ex[7], ex[8] = mesh_actor("Floor_Hatch", "SM_Hatch", "BlockAllDynamic")
+    for base, z in ((4, -400.0), (9, -300.0)):
+        ex[base] = {"Type": "InterpData", "Name": "D%d" % base, "Properties": {"InterpGroups": [{"ObjectPath": "x.%d" % (base + 1)}]}}
+        ex[base + 1] = {"Type": "InterpGroup", "Name": "G%d" % base, "Properties": {"InterpTracks": [{"ObjectPath": "x.%d" % (base + 2)}]}}
+        ex[base + 2] = {"Type": "InterpTrackMove", "Name": "T%d" % base, "Properties": {"PosTrack": {"Points": [{"InVal": 0.0, "OutVal": {"X": 0, "Y": 0, "Z": 0}}, {"InVal": 0.5, "OutVal": {"X": 0, "Y": 0, "Z": z}}]}}}
+    ex[99 - 60] = {"Type": "SceneComponent", "Name": "R", "Properties": {"RelativeLocation": {"X": 1, "Y": 2, "Z": 3}}}
+    ex[2]["Properties"]["RootComponent"] = {"ObjectPath": "x.39"}; ex[7]["Properties"]["RootComponent"] = {"ObjectPath": "x.39"}
+    ex[30] = {"Type": "TriggerVolume", "Name": "TriggerVolume1"}; ex[31] = {"Type": "TriggerVolume", "Name": "TriggerVolume2"}
+    ex = [e or {"Type": "Pad", "Name": "pad%d" % i} for i, e in enumerate(ex)]
+    pl = DP.plan(ex, LT.read([uber, ev("TriggerVolume1", 100), ev("TriggerVolume2", 400)]))
+    assert [d["actor"] for d in pl["open"]] == ["Door_A1"] and pl["open"][0]["delta"] == [0.0, 0.0, -400.0] and pl["open"][0]["to"] == [1.0, 2.0, -397.0], pl
+    assert [f["actor"] for f in pl["findings"]] == ["Floor_Hatch"] and "not proven" in pl["findings"][0]["reason"], pl
+    # a second matinee that moves the same door = a door that also shuts: no repair
+    ex[1]["Properties"]["GroupActorInfos"][0]["Actors"][0]["ObjectPath"] = "x.2"
+    pl2 = DP.plan(ex, LT.read([uber, ev("TriggerVolume1", 100)]))
+    assert not pl2["open"] and "also shuts" in pl2["findings"][0]["reason"], pl2
+    ot = read("open_trigger_doors.py"); rc = read("tools/batch59/reconvert_map.sh")
+    assert "DOORS-CHECK" in ot and "Movable" in ot and 'REPAIR_ONLY:-}" = doors' in rc and "builtdata_same.py" in rc, "the repair leg and its lighting guard"
+
+
+def bp_static_mesh_bind():
+    """FR-Flux_UT4 (14 fans), the published FR-FaceClassic-v04 (6 rocks), FR-Canyon_MMT (3): BP_Rotate_Mesh_C is a StaticMeshActor Blueprint whose mesh is only on the instance; the actors came out
+    meshless.  bp_mesh_bind.wanted() lists them from the dump, faithful_restore binds them, and qa_findings holds a build whose check still finds one (COMP-MESH-CHECK)."""
+    import bp_mesh_bind as BB, qa_findings as Q
+    dump = [{"Type": "UObject", "Name": "SM_Fan_1", "ClassPath": "/Game/RestrictedAssets/Blueprints/BP_Rotate_Mesh.BP_Rotate_Mesh_C"},
+            {"Type": "StaticMeshComponent", "Name": "StaticMeshComponent0", "Outer": "SM_Fan_1", "Properties": {
+                "StaticMesh": {"ObjectName": "StaticMesh'SM_Fan_Blades'", "ObjectPath": "/Game/RestrictedAssets/Environments/Liandri/Meshes/RK/SM_Fan_Blades"},
+                "OverrideMaterials": [None, {"ObjectName": "MaterialInstanceConstant'M'", "ObjectPath": "UnrealTournament/Content/madandy/Materials/M.0"}],
+                "BodyInstance": {"CollisionProfileName": "NoCollision"}}},
+            {"Type": "StaticMeshActor", "Name": "Plain", "ClassPath": "/Script/Engine.StaticMeshActor"}]
+    w = BB.wanted(dump)
+    assert w == [("SM_Fan_1", "StaticMeshComponent0", "/Game/RestrictedAssets/Environments/Liandri/Meshes/RK/SM_Fan_Blades", [None, "/Game/madandy/Materials/M"], "NoCollision")], w
+    assert "bp_mesh_bind.bind(" in read("faithful_restore.py") and "BPMESH-CHECK" in read("fix_bp_static_meshes.py")
+    T = tempfile.mkdtemp()
+    try:
+        open(os.path.join(T, "FR-X_vismesh.txt"), "w").write("FAIL-COMP-NOMESH\tRESTORED_SM_Fan_1(BP_Rotate_Mesh_C_0)\tStaticMeshActor with no mesh\n")
+        f = Q.findings(T, "FR-X")
+        assert f and f[0].startswith("COMP-MESH-CHECK FAIL 1"), f
+        import time; time.sleep(0.02)
+        open(os.path.join(T, "FR-X_bpmesh.txt"), "w").write("BPMESH-CHECK OK wanted=1 bound=1 already=0 not_bound=0\n")
+        assert not Q.findings(T, "FR-X"), "the repair leg cleared it"
+    finally:
+        shutil.rmtree(T)
+
+
 def light_sum_bake_start():
     """The bake must start with the authored light power (FR-LostTree_Test / FR-Schwanstein: dark rooms, the convert caps point lights at 400 and a later step
     restores them).  light_sum.py: a level whose 13 point lights are at 400 against the source's 13 x 10000 is a WARN, the restored level is OK; a convert-added
@@ -1185,7 +1260,7 @@ def skycube_legs_guard():
     assert blk.index("unlit_cube") < blk.index("mat_upgrade2.sh"), "guard must come before the material step"
 
 
-CASES = [("skycube_legs_guard", skycube_legs_guard), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+CASES = [("skycube_legs_guard", skycube_legs_guard), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("trigger_doors_proof", trigger_doors_proof), ("bp_static_mesh_bind", bp_static_mesh_bind), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
