@@ -15,7 +15,7 @@ std = set(getattr(sys, "stdlib_module_names", ())) | set(sys.builtin_module_name
 sys.path[:0] = [p for p in (d, os.path.join(d, "gates")) if os.path.isdir(p)]
 for dirpath, _, files in os.walk(d):
     for f in sorted(files):
-        if not f.endswith(".py") or f.startswith("test_"): continue      # tests are not legs
+        if not f.endswith(".py") or f.startswith(("test_", "._")): continue      # tests are not legs
         p = os.path.join(dirpath, f)
         try: tree = ast.parse(open(p, encoding="utf-8", errors="replace").read(), p)
         except SyntaxError as e: bad.append("%s: syntax error %s" % (os.path.relpath(p, d), e)); continue

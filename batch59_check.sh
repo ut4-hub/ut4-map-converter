@@ -52,13 +52,15 @@ client_sync() {
   if bash -c "$CLIENT_SYNC_CMD" > "$OUT/client_sync.log" 2>&1 < /dev/null; then echo "$now" > "$OUT/.client_sync"; else echo "$(date -u +%FT%TZ) client sync FAILED (see client_sync.log); checking with the client as it is" >> "$OUT/client_sync.history"; fi
   after=$(client_hash); [ "$before" = "$after" ] || echo "$(date -u +%FT%TZ) client $before -> $after" >> "$OUT/client_sync.history"
 }
-# qclaim: the command that, ON the build host, claims the oldest queue entry nobody holds and prints "<Map>\t<entry mtime>"
+# qclaim: the command that, ON the build host, claims the next queue entry nobody holds (no public version first, then oldest) and prints "<Map>\t<entry mtime>"
 # (nothing when the queue is empty or everything in it is claimed).  All claiming runs under one flock there, so two loops
 # never take the same entry; the mkdir is what an observer sees.  $1 = pids of this label's loops alive on this host.
 qclaim() { cat <<EOF
 mkdir -p $CL && cd $Q 2>/dev/null || exit 0
 exec 8>$CL/.lock; flock 8; now=\$(date +%s)
-ls -tr | while IFS= read -r m; do
+# maps without a public version first, then the rest, each oldest first (release list of auto/unpublished.py; without the list plain age)
+P=$BD/work-mapport/batch59/auto/release/linux.tsv; pub=" \$(sed -n 's/-Recovered-LinuxNoEditor[.]pak.*//p' "\$P" 2>/dev/null | tr '\n' ' ')"
+{ ls -tr | while IFS= read -r m; do case "\$pub" in *" \$m "*) ;; *) echo "\$m";; esac; done; ls -tr | while IFS= read -r m; do case "\$pub" in *" \$m "*) echo "\$m";; esac; done; } | while IFS= read -r m; do
   c=$CL/\$m; [ -f "\$m" ] || continue
   if [ -d "\$c" ]; then
     { read -r ol op ot _ < "\$c/owner"; } 2>/dev/null || { ol=; op=; ot=\$(stat -c %Y "\$c"); }

@@ -29,7 +29,8 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 FILES=$(git ls-tree --name-only "$FULL" | grep -E '\.(py|sh|json)$|^gates$')
 git archive "$FULL" $FILES | tar -x -C "$T" || { echo "git archive failed"; exit 1; }
 ST=".sync.$$"
-tar cf - -C "$T" . | ssh "${SSHO[@]}" "$FP_SSH" "bash -c $(printf %q "set -e; cd '$WB'; rm -rf $ST; mkdir $ST; tar xf - -C $ST")" 2>/dev/null || { echo "copy to the laptop failed"; exit 1; }
+find "$T" -name '._*' -delete      # macOS tar turns file attributes into ._* files; they are no scripts (the first sync, 2026-12-26, stopped a lane on one)
+COPYFILE_DISABLE=1 tar cf - --exclude '._*' -C "$T" . | ssh "${SSHO[@]}" "$FP_SSH" "bash -c $(printf %q "set -e; cd '$WB'; rm -rf $ST; mkdir $ST; tar xf - -C $ST")" 2>/dev/null || { echo "copy to the laptop failed"; exit 1; }
 cat "$HERE/fp_import_check.py" | ssh "${SSHO[@]}" "$FP_SSH" "bash -c $(printf %q "cat > '$WB/$ST/../.fp_import_check.py'")" 2>/dev/null
 CHK=$(fp "cd '$WB/$ST' && for f in \$(ls *.py gates/*.py 2>/dev/null); do python3 -m py_compile \$f 2>&1 || echo COMPILE-FAIL \$f; done | grep -c COMPILE-FAIL; for f in *.sh; do bash -n \$f 2>&1 || echo SH-FAIL \$f; done | grep -c SH-FAIL; python3 -I '$WB/.fp_import_check.py' '$WB/$ST'; echo IMPORT-RC \$?")
 find_bad=$(echo "$CHK" | grep -E "^MISSING-MODULE" )

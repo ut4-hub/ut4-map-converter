@@ -979,7 +979,38 @@ def push_jobs_answer_the_lane():
     return len(opts) >= 3 and not bad, "; ".join(bad) or "options %s known to both" % " ".join(opts)
 
 
-CASES = [("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def look_queue_order():
+    """2026-12-26, looks are the bottleneck: the check loop claims maps without a public version first, then the others, each oldest first"""
+    s = read("batch59_check.sh"); fn = s[s.index("qclaim() {"):]; fn = fn[:fn.index("\n}\n") + 3]; T = tempfile.mkdtemp()
+    try:
+        q = T + "/work-mapport/batch59/checkq"; os.makedirs(q); os.makedirs(T + "/work-mapport/batch59/auto/release")
+        for i, m in enumerate(("FR-Public", "FR-Heist", "FR-Heist+", "FR-New")): open(q + "/" + m, "w").close(); os.utime(q + "/" + m, (1000 + i, 1000 + i))
+        with open(T + "/work-mapport/batch59/auto/release/linux.tsv", "w") as h: h.write("FR-Public-Recovered-LinuxNoEditor.pak\taa\tt\nFR-Heist-Recovered-LinuxNoEditor.pak\tbb\tt\n")
+        head = "flock() { :; }; stat() { echo 1; }; export -f flock stat; BD=%s; Q=%s; CL=%s/cl; " % (T, q, T)
+        got = [subprocess.run(["bash", "-c", head + "LABEL=t%d;" % i + fn + '\nbash -c "$(qclaim 1)"'], capture_output=True, text=True).stdout.split("\t")[0] for i in range(5)]
+        os.remove(T + "/work-mapport/batch59/auto/release/linux.tsv"); shutil.rmtree(T + "/cl")
+        plain = subprocess.run(["bash", "-c", head + "LABEL=p;" + fn + '\nbash -c "$(qclaim 1)"'], capture_output=True, text=True).stdout.split("\t")[0]
+        return got == ["FR-Heist+", "FR-New", "FR-Public", "FR-Heist", ""] and plain == "FR-Public", "order %s, without the list %s" % (got, plain)
+    finally: shutil.rmtree(T)
+
+
+def no_kill_by_pattern():
+    """2026-12-26: a kill by pattern ended about 20 processes of the user on his own machine.  No script may stop a process by name or pattern: only `kill <PID>` of
+    a process the script started itself, or a container by its exact name"""
+    pat = re.compile(r"(?<![\w-])(p" + r"kill|kill" + r"all|skill|slay)(?![\w-])|xargs[^|;&\n]*\bkill\b|\bkill\b[^;&\n]*(\$\(|`)\s*(p" + r"grep|pidof)|p" + r"grep[^\n]*\|[^\n]*\bkill\b")      # no_kill_by_pattern: the check itself
+    probes = ["p" + "kill -f x", "sudo kill" + "all python", "p" + "grep -f foo | xargs kill", "kill $(p" + "grep foo)", "kill -9 $(pidof x)"]      # no_kill_by_pattern: the check itself
+    if not all(pat.search(x) for x in probes) or any(pat.search(x) for x in ("kill -TERM $PID", 'kill "$WP"', "docker rm -f exact-name", "fall_kill_height")): return False, "the check itself is wrong"
+    files = subprocess.run(["git", "-C", ROOT, "ls-files", "*.sh", "*.py", "*.service", "*.nix"], capture_output=True, text=True).stdout.split("\n")
+    bad = []
+    for p in filter(None, files):
+        try: t = read(p)
+        except (OSError, UnicodeDecodeError): continue
+        for n, l in enumerate(t.splitlines(), 1):
+            if pat.search(l) and not l.lstrip().startswith("#") and "no_kill_by_pattern" not in l: bad.append("%s:%d %s" % (p, n, l.strip()[:80]))
+    return len(files) > 50 and not bad, "; ".join(bad[:8]) or "%d scripts, no kill by name or pattern" % len(files)
+
+
+CASES = [("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),

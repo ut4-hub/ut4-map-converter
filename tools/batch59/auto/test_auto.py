@@ -574,7 +574,7 @@ def unpublished_counts_the_release_not_the_archive():
     for m, c in (("FR-Stuck", "s"), ("FR-Pulled", "p")): A.append_line(os.path.join(S, "test.queue"), [m, p, c * 64, "c0", "2026-12-25T10:00:00Z"])
     U.write(S, handoff=d); o = open(os.path.join(S, "UNPUBLISHED.md")).read(); row = {l.split(" | ")[0][2:]: l for l in o.splitlines() if l.startswith("| FR-")}
     assert set(row) == {"FR-Pulled", "FR-Author", "FR-Queued", "FR-Stuck"} and "Linux 1," in o and "of 4 to be published" in o, o
-    assert "nobody" in row["FR-Author"] and "old stair rule" in row["FR-Queued"] and "bot test" in row["FR-Pulled"], o
+    assert "closed" in row["FR-Author"] and "old stair rule" in row["FR-Queued"] and "bot test" in row["FR-Pulled"], o
 
 
 @case

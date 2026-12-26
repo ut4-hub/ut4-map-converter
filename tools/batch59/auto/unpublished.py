@@ -44,13 +44,13 @@ def rd(p):
 
 def step(m, q, t, rec, sha, tested, hold, nav, note, handoff):
     """(what is missing, who is next): the first open step decides"""
-    if note: return note, "nobody"
+    if note: return note, "closed"
     if q and q["state"] == "running": return "%s running on %s since %s" % (q["type"], q["host"], q["since"][11:16]), "pipeline"
     if q and q["state"] == "blocked": return "blocked: " + q["note"][:110], "coordinator"
     if q: return "%s, place %s: %s" % ("short repair" if q["type"] == "repair" else "full build", q["prio"], q["reason"][:110]), "pipeline"
     if not sha: return "no build" + (": " + t["reason"][:100] if t else ""), "troubleshooting"
     if rec.get("status") == "ready":
-        miss = [k for k, d in (("Windows", "win64"), ("Mac", "mac")) if not os.path.exists(os.path.join(handoff, m, d, "DONE"))]
+        miss = [k for k, d in (("Windows", "win64"),) if not os.path.exists(os.path.join(handoff, m, d, "DONE"))]
         return "released, waits for the upload" + (" (no %s cook in the hand-off yet)" % "/".join(miss) if miss else ""), "publishing"
     if not tested: return "bot test of the new pak", "pipeline"
     if tested not in ("PASS", "WEAK", "DOOR"): return "fails its bot test (%s)%s" % (tested, ": " + t["reason"][:110] if t else ""), "troubleshooting"
@@ -84,12 +84,12 @@ def write(S, now=None, handoff=None):
         miss, w = step(m, q.get(m), t, rec, sha, tested, rd(os.path.join(B, "claims", m, "hold")).replace("\n", " "), nav.get(m, ""), notes.get(m), handoff)
         who[w] = who.get(w, 0) + 1
         rows.append((float(q[m]["prio"]) if m in q else 0.0, m, tested or ("not tested" if sha else "never built"), miss, w))
-    order = {"publishing": 0, "reviewer": 1, "coordinator": 2, "troubleshooting": 3, "pipeline": 4, "nobody": 5}
+    order = {"publishing": 0, "reviewer": 1, "coordinator": 2, "troubleshooting": 3, "pipeline": 4, "closed": 5}
     rows.sort(key=lambda r: (order.get(r[4], 9), r[0], r[1]))
     goal = [m for m in uni if m not in notes]; age = int(now - os.path.getmtime(os.path.join(S, "release", "linux.tsv"))) // 60
     L = ["# Blitz maps that are not public", "", "generated %s, release lists %d min old" % (A.utc(now), age), "",
          "- public: Linux %d, Mac %s, Windows %s of %d to be published" % tuple([sum(m in (pub[o] or {}) for m in goal) if pub[o] is not None else "?" for o in SYSTEMS] + [len(goal)]),
-         "- not public: %d (%s)" % (len(rows), ", ".join("%s %d" % (k, who[k]) for k in sorted(who, key=lambda k: order.get(k, 9))))]
+         "- not public: %d (%s; closed = decided, not to be published)" % (len(rows), ", ".join("%s %d" % (k, who[k]) for k in sorted(who, key=lambda k: order.get(k, 9))))]
     for o in ("mac", "win"):
         d = [m for m in goal if m in pub["linux"] and m not in (pub[o] or {m: 1})]
         if d: L.append("- public on Linux but not on %s: %s" % (o, ", ".join(d)))
