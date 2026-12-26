@@ -6,7 +6,8 @@ H="$(cd "$(dirname "$0")" && pwd)"; fail=0
 ok() { if [ "$1" = 0 ]; then echo "ok   $2"; else echo "FAIL $2"; fail=$((fail+1)); fi; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/work" "$T/hostclone"
-printf '#!/bin/sh\nshift\n[ $# = 1 ] && exec sh -c "$1"\nexec "$@"\n' > "$T/bin/ssh"; chmod +x "$T/bin/ssh"
+# the ssh shim joins its arguments into ONE command line that a shell splits again, as the real ssh does (a space inside an argument splits it)
+printf '#!/bin/sh\nshift\nexec sh -c "$*"\n' > "$T/bin/ssh"; chmod +x "$T/bin/ssh"
 mkdir -p "$T/local"; export MAPPORT_LOCAL="$T/local"      # a local host file as the real one, with example ids
 printf 'H_host_a_SSH=u@h\nH_host_a_CLONE=%s\nH_host_a_WORK=%s\nH_host_d_SSH=u@h\nH_host_d_CLONE=%s\nH_host_d_WORK=%s\nH_host_d_BUNDLE=1\n' "$T/hostclone/c" "$T/work" "$T/x/clone" "$T/x/work" > "$T/local/hosts.local.env"
 printf 'a1\thost-a\tlocal\n' > "$T/local/lanes.conf"

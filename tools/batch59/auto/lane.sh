@@ -58,12 +58,30 @@ up_to_date() {
     meas "grep -qF -- $(printf '%q' "$t") $(printf '%q' "$(extra REQ_BASE | grep . || echo "$BASE")/work-mapport/$f")" </dev/null || { OLDF="$f"; return 1; }
   done <<< "$r"
   return 0; }
+# S/required.sums = the release IN FORCE (req_sums.py write, after a complete install; held-back files left out).  Before every claim the lane compares the scripts a job runs with it
+# (a few ms: sha256 of ~200 files): a difference or a missing file = NO claim, the lane stays alive and looks again every minute, ONE event per state (not per minute) naming the files,
+# the status page shows it as the lane's reason.  required.sums missing or unreadable (or the check itself failing) = ONE event "NA ... building on" and the lane builds: a broken check never stops the hosts.
+req_drift() {
+  [ "$KIND" = push ] && return 0      # a lent laptop: its frozen copy is compared when a job is handed over (push_job_fp.sh, req_sums.py check), not here
+  local sums rc out st CR; CR="$(extra CLONE_RUN | grep . || echo "$BASE/ut4-map-converter")"
+  sums=$(bq req-sums 2>/dev/null); rc=$?
+  if [ $rc -ne 0 ] || [ -z "$sums" ]; then out="SCRIPT-DRIFT $HOSTN NA required.sums missing or unreadable (rc $rc): the check is off, building on"; st=na; rc=2
+  else out=$(printf '%s\n' "$sums" | python3 "$HERE/req_sums.py" check --sums - --work "$BASE/work-mapport" --clone-run "$CR" --host "$HOSTN" 2>&1); rc=$?
+    case $rc in 0) st=ok;; 1) st="drift ${out#*files: }";; *) out="SCRIPT-DRIFT $HOSTN NA the drift check failed (rc $rc): $(echo "$out" | tail -n 1 | cut -c1-120); building on"; st=na; rc=2;; esac; fi
+  REQ_MSG=$(echo "$out" | tail -n 1)
+  if [ "$st" != "$(cat "$LD/req.state" 2>/dev/null)" ]; then      # one event per state, for the host (its lanes share the file)
+    echo "$st" > "$LD/req.state"; say "$REQ_MSG"
+    { [ "$st" = ok ] && [ -z "$(cat "$LD/req.was" 2>/dev/null)" ]; } || bq event "$REQ_MSG" >/dev/null 2>&1
+    case "$st" in ok) rm -f "$LD/req.was";; *) echo 1 > "$LD/req.was";; esac
+  fi
+  [ $rc = 1 ] && return 1
+  return 0; }
 container_up() { if [ -n "${LANE_CONTAINER_CMD:-}" ]; then bash -c "$LANE_CONTAINER_CMD"; else docker ps --format '{{.Names}}' 2>/dev/null | grep -qE -- "-w${WID}\$"; fi; }
 logmtime() { local m=0 t f; for f in "$BASE/work-mapport/batch59/logs/$1.log" "$BASE/work-mapport/${1}_rebake.status" "$LD/jobs/$1.out"; do t=$(stat -c %Y "$f" 2>/dev/null || echo 0); [ "$t" -gt "$m" ] && m=$t; done; echo $m; }
 hb() { local m="${1:--}" c=0; container_up && c=1; bq heartbeat "$LANE" "$HOSTN" "$$" "$m" "$([ "$m" = - ] && echo - || echo "$BASE/work-mapport/batch59/logs/$m.log")" "$([ "$m" = - ] && echo 0 || logmtime "$m")" "$c" >/dev/null 2>&1; }
 batch() { if [ "$KIND" = local ] || [ "$BQ" = local ]; then bash -c "$1"; else ssh -o BatchMode=yes -o ConnectTimeout=20 "$BH" "$1"; fi; }
 # sleep_hb <s> [reason]: the reason goes to S/lanes/<lane>.why, the status page shows it instead of an "idle lane" alert (memory, disk, guard: on purpose)
-sleep_hb() { local t=0; while [ $t -lt "$1" ]; do hb -; [ $t = 0 ] && bq lane-why "$LANE" "${2:--}" >/dev/null 2>&1; sleep 30; t=$((t+30)); [ -f "$STOPF" ] && return; done; }
+sleep_hb() { local t=0; while [ $t -lt "$1" ]; do hb -; [ $t = 0 ] && bq lane-why "$LANE" "${2:--}" >/dev/null 2>&1; sleep "${LANE_HB_STEP:-30}"; t=$((t+${LANE_HB_STEP:-30})); [ -f "$STOPF" ] && return; done; }
 
 # a lent host takes no job before its tools passed one dry check (host-e 2026-12-26: two maps failed at once on a wrapper fault)
 if [ "$KIND" = push ] && [ -z "${LANE_JOB_CMD:-}" ]; then
@@ -75,6 +93,7 @@ while :; do
   if ! guarded; then say "WAIT no living guard, or GUARD_TRIPPED"; sleep_hb "$SLEEP" "no living guard"; continue; fi
   if ! up_to_date; then say "WAIT the installed converter is older than a required fix: $OLDF (install it, then the lane goes on by itself)"; bq alert "lane-old-$HOSTN" "$HOSTN: installed $OLDF is older than a required fix (required.tsv): its lanes take no job" >/dev/null 2>&1; sleep_hb "$SLEEP"; continue; fi
   [ -n "${OLDF:-}" ] && { OLDF=""; bq alert-clear "lane-old-$HOSTN" >/dev/null 2>&1; }      # installed meanwhile
+  if ! req_drift; then say "WAIT $REQ_MSG"; sleep_hb "${LANE_DRIFT_SLEEP:-60}" "$(echo "$REQ_MSG" | cut -c1-200)"; continue; fi
   disk=$(free_disk_gb); mem=$(free_gb)
   if [ "${disk:-0}" -lt "${MINDISK:-0}" ]; then say "WAIT disk $disk GB free on $DISKP (< $MINDISK)"; sleep_hb "$SLEEP" "disk: $disk GB free, needs $MINDISK"; continue; fi
   # a lent host that is too hot waits WITHOUT holding a map (the push job's own heat gate would claim it and give it back every few minutes)
