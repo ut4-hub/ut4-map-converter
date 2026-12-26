@@ -20,11 +20,15 @@ _f = globals().get("__file__") or ""
 for _p in reversed((os.environ.get("MAPPORT_LEGS_DIR", ""), os.path.dirname(os.path.abspath(_f)) if _f else "", os.environ.get("MAPPORT_SCRIPTS") or os.environ.get("MAPPORT_WORK", ""))):
     if _p and _p not in sys.path: sys.path.insert(0, _p)
 import matstandin as ms
+import ue_compat as ue
 SRC = os.environ["MAPPORT_MAPSRC"]
 CONTENT = os.environ.get("MAPPORT_CONTENT") or os.path.join(unreal.Paths.project_dir(), "Content")
 SF = os.environ.get("MAPPORT_STATUS", "/tmp/repair_standin_materials.txt")
 DRY = os.environ.get("MAPPORT_MATFIX_DRY", "0") == "1"
 open(SF, "w").close()
+def exists(p):
+    """does_asset_exist answers from the registry, which a commandlet has not filled for /Engine; ue.asset_exists only covers /Game (FR-Fallen-v13, second try): an engine asset is loaded"""
+    return unreal.load_asset(p) is not None if str(p or "").startswith("/Engine/") else ue.asset_exists(p)
 def m(s):
     with open(SF, "a") as fh: fh.write(str(s) + "\n")
     unreal.log("MATFIX: " + str(s))
@@ -59,7 +63,7 @@ def fix_flat(target, j):
     import matcolor
     fl = matcolor.plain_constant(j, (j.get("properties") or {}).get("Properties") or {}, j.get("textureRefs") or [])
     fp = ms.asset_file(CONTENT, target)
-    if fl is None or not EAL.does_asset_exist(PBR_PARENT):
+    if fl is None or not exists(PBR_PARENT):
         m("MATSTANDIN-FIX %s: no flat parent / not a plain colour, left as it is" % target); failed.append(target); return False
     if DRY:
         m("MATSTANDIN-FIX %s: would become flat %s roughness %.2f" % (target, fl["hex"], fl["rough"])); return True
@@ -107,7 +111,7 @@ def fix(target):
     par = ms.norm(((P.get("Parent") or {}).get("ObjectPath")) or "")
     if par in bad and par != target:
         fix(par)                                                   # a map-local parent that is a stand-in itself is rebuilt first
-    if not par or not EAL.does_asset_exist(par):
+    if not par or not exists(par):
         m("MATSTANDIN-FIX %s: parent %s is not in the tree, left as it is" % (target, par)); failed.append(target); return False
     pa = unreal.load_asset(par)
     fp = ms.asset_file(CONTENT, target)
@@ -135,7 +139,7 @@ def fix(target):
         n = pn(e); v = e.get("ParameterValue"); cnt["texture"][1] += 1
         tp = ms.norm(v.get("ObjectPath") if isinstance(v, dict) else v)
         if not n or (tn is not None and n.lower() not in tn) or not tp: continue
-        tex = unreal.load_asset(tp) if EAL.does_asset_exist(tp) else None
+        tex = unreal.load_asset(tp) if exists(tp) else None
         if tex is None:
             notes.append("texture %s=%s not in the tree (parent default kept)" % (n, tp)); continue
         try: MEL.set_material_instance_texture_parameter_value(mic, n, tex); cnt["texture"][0] += 1

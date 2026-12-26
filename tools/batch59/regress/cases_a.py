@@ -4258,6 +4258,7 @@ def engine_parent_and_freed_landscape_materials():
     assert MS.norm("UnrealTournament/Content/A/M_B.3") == "/Game/A/M_B" and MS.norm("/Engine/X/Y.Y") == "/Engine/X/Y"
     j = {"properties": {"Properties": {"Parent": {"ObjectPath": "Engine/Content/T/M_P.0"}, "ScalarParameterValues": [{"ParameterName": "Metallic", "ParameterValue": 0.5}]}}}
     assert MS.verdict(j, b"/Engine/T/M_P Metallic")[0] == "ok" and MS.verdict(j, b"/Engine/T/M_Other")[0] != "ok"
+    q = read("repair_standin_materials.py"); assert "does_asset_exist(" not in q and q.count(" exists(") >= 3 and "import ue_compat as ue" in q and 'startswith("/Engine/")' in q, "the registry does not know /Engine in a commandlet"
     s = read("import_landscape.py"); t = s[s.index("def by_path("):]
     assert "enumerate(slot_mats)" not in t and t.count("enumerate(by_path(slot_mats))") == 2, "a material object is used after the collection"
     assert t.index("get_path_name()") < t.index("collect_garbage()")
