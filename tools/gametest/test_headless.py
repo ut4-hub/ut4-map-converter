@@ -121,6 +121,22 @@ class Types(unittest.TestCase):
         self.assertEqual(routeproof.judge(move)["verdict"], "ROUTE-NO-DELIVERY")
         self.assertEqual(routeproof.judge(sample(1, [0, 0], 0, "Home") + sample(2, [0, 0], 0, "Home"))["verdict"], "NO-CARRY")
 
+    def test_author_path_finds_the_route_with_the_smallest_jump(self):
+        import author_path
+        def node(i, paths, pois, specs=()):
+            return {"id": "UTPathNode_%d" % i, "props": {"Paths": paths, "POIs": [{"$ref": q} for q in pois]}, "sub": list(specs)}
+        spec = lambda i, rz, js: {"id": "Spec_%d" % i, "class": "/Script/UnrealTournament.UTReachSpec_HighJump", "props": {"RequiredJumpZ": rz, "JumpStart": js}}
+        P = lambda e, sp=None: dict(End={"$ref": "UTPathNode_%d" % e}, **({"Spec": {"$ref": "Spec_%d" % sp}} if sp is not None else {}))
+        nav = {"objects": [{"class": "UTRecastNavMesh", "sub": [
+            node(0, [], ["UTBlitzDeliveryPoint_1"]),
+            node(1, [P(2), P(0, 7)], ["UTBlitzFlagSpawner_1"], [spec(7, 950.0, {"X": 5.0, "Y": 6.0, "Z": 7.0})]),
+            node(2, [P(0, 8)], [], [spec(8, 1200.0, {"X": 1.0, "Y": 1.0, "Z": 1.0})])]}]}
+        g = author_path.A.graph(nav)
+        r = author_path.route(g, "UTBlitzFlagSpawner", "UTBlitzDeliveryPoint")
+        self.assertTrue(r["reachable"]); self.assertEqual(int(r["bottleneck"]), 950)
+        self.assertEqual([(a, b) for a, b, _ in r["hops"]], [("UTPathNode_1", "UTPathNode_0")])
+        self.assertTrue(r["hops"][0][2].startswith("HighJump/950"))
+
     def test_there_is_no_default_image(self):          # the helper ran the released image when gametest/IMAGE was not read: sound crashes counted as map faults
         self.assertEqual(headless.IMAGE, "")
         with self.assertRaises(SystemExit): headless.need_image("")
