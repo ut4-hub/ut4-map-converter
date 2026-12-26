@@ -68,6 +68,19 @@ class Plumbing(unittest.TestCase):
         v = [tuple(sorted(headless.variant(i).items())) for i in range(4)]
         self.assertEqual(len(set(v)), 4)
 
+    def test_blitz_runs_have_10_bots(self):                 # 6 bots skip the round-setup intermission: one team has no pawn in round 1
+        v = [headless.variant(i, "FR") for i in range(4)]
+        self.assertEqual({x["bots"] for x in v}, {10})
+        self.assertEqual(len({x["start_frame"] for x in v}), 4)
+        self.assertGreaterEqual(min(headless.variant(i, "FR")["bots"] for i in range(8)), 8)
+
+    def test_bots_of_log(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as f:
+            f.write("LogInit: Command line: ?BotFill=8?x\n")
+        self.assertEqual(headless.bots_of_log(f.name, 6), 8)
+        self.assertEqual(headless.bots_of_log("/nonexistent.log", 6), 6)
+
     def test_game_of(self):
         self.assertEqual([headless.game_of(x) for x in ("FR-Fort", "CTF-Face", "DM-Deadfall", "Dm-Mantle")], ["FlagRun", "CTF", "DM", "DM"])
 
