@@ -46,10 +46,19 @@ pause_then_away() { sleep "${FP_BACKOFF:-120}"; away "$1"; }      # no claim/req
 pf=$(fp "cd '$WB' 2>/dev/null || { echo NODIR; exit 0; }; [ -e GUARD_TRIPPED ] && echo TRIPPED
   kill -0 \$(cat state/guard.pid 2>/dev/null) 2>/dev/null || { (setsid nohup nice -n 19 bash rootless/rootless_guard.sh '$WB' >> state/guard.out 2>&1 < /dev/null &); sleep 2; kill -0 \$(cat state/guard.pid 2>/dev/null) 2>/dev/null || echo NOGUARD; }
   t=0; for h in /sys/class/hwmon/hwmon*; do [ \"\$(cat \$h/name 2>/dev/null)\" = k10temp ] && t=\$((\$(cat \$h/temp1_input)/1000)); done; echo TEMP \$t
+  tail -n 12 state/guard.samples 2>/dev/null | sed -n 's/.* temp=\\([0-9]*\\)C.*/\\1/p' | awk '{s+=\$1; if(\$1>m)m=\$1; n++}END{if(n)printf \"TEMPMEAN %d %d\\n\", s/n, m; else print \"TEMPMEAN 0 0\"}'
+  awk '/MemAvailable/{print \"AVAIL\", int(\$2/1048576)}' /proc/meminfo
   df -Pk /home | awk 'END{print \"FREE\",int(\$4/1048576)}'") ; rc=$?
 [ $rc -eq 255 ] && away "no ssh connection to the laptop"
+[ -n "${FP_DEBUG_PF:-}" ] && { echo "$pf"; exit 0; }
 case "$pf" in *NODIR*) pause_then_away "worker dir missing";; *TRIPPED*) pause_then_away "guard tripped";; *NOGUARD*) pause_then_away "guard not running";; esac
-temp=$(printf '%s\n' "$pf" | awk '/^TEMP/{print $2}'); [ "${temp:-0}" -le "${FP_START_MAX_C:-85}" ] || pause_then_away "CPU at ${temp} C (start only below ${FP_START_MAX_C:-85})"
+temp=$(printf '%s\n' "$pf" | awk '/^TEMP /{print $2}'); tmean=$(printf '%s\n' "$pf" | awk '/^TEMPMEAN/{print $2}'); tmax=$(printf '%s\n' "$pf" | awk '/^TEMPMEAN/{print $3}')
+[ "${tmean:-0}" -lt "${FP_START_MEAN_C:-85}" ] && [ "${tmax:-0}" -le "${FP_START_MAX_C:-92}" ] || pause_then_away "CPU mean ${tmean} C / peak ${tmax} C over the last minute (start below ${FP_START_MEAN_C:-85} / ${FP_START_MAX_C:-92})"
+avail=$(printf '%s\n' "$pf" | awk '/^AVAIL/{print $2}')
+# the job's own FINISH_MEM (queue setting, e.g. 34g) is honoured for steps and bake up to 40g, while 16 GB stay available beside it
+SMEM="${FINISH_STEP_MEM:-8g}"; BMEM="${FINISH_BAKE_MEM:-16g}"
+if [ -n "${FINISH_MEM:-}" ]; then fm=${FINISH_MEM%g}; [ "$fm" -gt 40 ] 2>/dev/null && fm=40; SMEM="${fm}g"; BMEM="${fm}g"
+  [ $(( ${avail:-0} - fm )) -ge "${FP_RESERVE_GB:-16}" ] || pause_then_away "FINISH_MEM ${fm}g would leave ${avail:-?} - ${fm} GB available (< ${FP_RESERVE_GB:-16})"; fi
 free=$(printf '%s\n' "$pf" | awk '/^FREE/{print $2}'); size_mb=$(bh "du -sm '$BD/mapsrc-out/$M' | cut -f1" 2>/dev/null || echo 0)
 need=$(( MINFREE + 6 + size_mb * 3 / 1024 ))
 [ "${free:-0}" -ge "$need" ] || pause_then_away "disk: ${free:-?} GB free on the laptop, need $need (floor $MINFREE + map)"
@@ -81,7 +90,7 @@ stopit() { docker ps --format '{{.Names}}' | grep -E -- \"-w\$WID\\\$\" | while 
 FINISH_STEP_MEM=\$SM FINISH_BAKE_MEM=\$BM MAPPORT_BAKE_LOCK=\$BL RL_REBAKE_GPU=\$GPU RL_NICE=19 KEEP_LOCAL=1 nice -n 19 ionice -c3 timeout -k 60 \$TTL bash rootless/rootless_run_map.sh \$B \$M >> state/run.out 2>&1
 rc=\$?; [ -f state/\$M.away ] || echo \$rc > state/\$M.rc
 JOB
-  chmod +x state/job.sh; rm -f state/$M.away state/$M.rc; (setsid nohup bash state/job.sh '$M' '$WID' '$TTL' '$LEASE' '${FP_BAKE_GPU:-auto}' '${FINISH_STEP_MEM:-8g}' '${FINISH_BAKE_MEM:-16g}' '$FP_BASE/bake.lock' > /dev/null 2>&1 < /dev/null &); echo started" >/dev/null || away "could not start the build"
+  chmod +x state/job.sh; rm -f state/$M.away state/$M.rc; (setsid nohup bash state/job.sh '$M' '$WID' '$TTL' '$LEASE' '${FP_BAKE_GPU:-auto}' '$SMEM' '$BMEM' '$FP_BASE/bake.lock' > /dev/null 2>&1 < /dev/null &); echo started" >/dev/null || away "could not start the build"
   say "build started on the laptop (limit ${TTL}s, lease ${LEASE}s)"
 fi
 # ---- the owner line of the claim (the checker reads the dir from it), written only for jobs that own the claim
