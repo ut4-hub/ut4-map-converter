@@ -181,7 +181,7 @@ class Daemon:
         res = dict(map=e["map"], sha256=e["sha256"], converter=e.get("converter", ""), sample_v=H.SAMPLE_VERSION, judge_v=H.JUDGE_VERSION,
                    image_id=img_id, verdict=row["verdict"], reason=row.get("reason", ""), runs=row.get("run_verdicts", ""),
                    **{k: row.get(k) for k in ("kills", "deaths", "pickups", "captures", "rounds", "env_deaths", "env_share", "killz", "stuck",
-                                              "door", "cells", "nodes", "lost_share", "speed", "secs", "pass_runs", "mem_mb", "fps", "screen", "spot_disagree")},
+                                              "door", "cells", "nodes", "lost_share", "speed", "secs", "pass_runs", "mem_mb", "fps", "screen", "spot_disagree", "wall_s")},
                    **{"class": cls, "route": route}, time=now(), log=row.get("log", ""),
                    evidence=dict(stuck=row.get("stuck"), falls_z=row.get("falls_z"), door=row.get("door"), lost_at=row.get("lost_at"),
                                  nav=[row.get("nav_team"), row.get("nav_jump"), row.get("nav_lift")], doors=row.get("doors_n"), lifts=row.get("lifts_n")))
@@ -239,7 +239,7 @@ class Daemon:
             try:
                 if H.sha256(pak) != e["sha256"]:
                     raise RuntimeError("sha256 mismatch (copy incomplete or replaced)")
-                row = self.screened(pak, e)
+                t0 = time.time(); row = self.screened(pak, e); row["wall_s"] = int(time.time() - t0)      # seconds of one slot for this map, retries not counted
                 infra = row["verdict"] == "FAIL" and row.get("game_s", 1) == 0 and row["runs"] == 1 and not row.get("reason", "").startswith("match never")
                 if (row["verdict"] == "CRASH" or infra) and attempt == 1:
                     continue                                  # one retry for a crash or an infrastructure problem
