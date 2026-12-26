@@ -67,6 +67,13 @@ for d in "$C"/UnrealTournament/Content/*; do b=$(basename "$d"); [ "$b" = Paks ]
 MNT+=(-v "$MD/paks:/client/UnrealTournament/Content/Paks:ro")
 echo "$(date -u +%FT%TZ) start $R secs=$SECS bots=$BOTS pak=${PAK:+$(md5sum "$PAK" | cut -c1-12)}" > "$MD/run.txt"
 # shellcheck disable=SC2086  # SCORE_DOCKER_ARGS is a list of docker options, split on purpose
+_gcap=$(printf '%s' "${SCORE_DOCKER_ARGS:-}" | sed -n 's/.*--memory[ =]\([0-9]*\)g.*/\1/p'); _gcap=${_gcap:-12}
+# the memory gate of this host (mem_gate.py): reserve this client's cap before the container starts, release it after; no gate file = no gate.  No start = exit 75 (no result).
+MG=""; MGPY="${MEMGATE_PY:-}"
+if [ -z "$MGPY" ]; then for _c in "$HERE"/mem_gate.py "$HERE"/../mem_gate.py "$HERE"/../work-mapport/mem_gate.py "$HERE"/../../mem_gate.py "$HERE"/../../mapport-w/work-mapport/mem_gate.py; do [ -f "$_c" ] && { MGPY="$_c"; break; }; done; fi
+if [ -n "$MGPY" ] && [ -f "$MGPY" ] && [ "${MAPPORT_MEMGATE:-1}" != 0 ] && command -v python3 >/dev/null 2>&1; then
+  MG=$(python3 "$MGPY" reserve --mb $(( _gcap * 1024 )) --step client --name "ut4view-$R" --pid $$ --wait "${UT4VIEW_MEMGATE_WAIT_S:-3600}") || { echo "memory gate: no start (cap $_gcap)"; kill ${WP:-} ${MP:-} 2>/dev/null; exit 75; }
+fi
 T0=$(date +%s)
 docker rm -f "ut4view-$R" >/dev/null 2>&1
 timeout -k 15 $((SECS*3+300)) docker run --network none --name "ut4view-$R" ${SCORE_DOCKER_ARGS:-} \
@@ -76,7 +83,7 @@ timeout -k 15 $((SECS*3+300)) docker run --network none --name "ut4view-$R" ${SC
   "$IMG" ./UnrealTournament/Binaries/Linux/UnrealTournament UnrealTournament \
   "$URL?Game=$GAME?BotFill=$BOTS?SpectatorOnly=1" -windowed -ResX=1280 -ResY=720 -nosound -unattended -NOSPLASH -log \
   -nocrashreports -NoCrashReportClient -RenderOffscreen -benchmark -fps=30 -benchmarkseconds=$((SECS+12)) -csvCaptureFrames=$FR "-csvExecCmds=$X" > "$MD/stdout.log" 2>&1
-RC=$?; WALL=$(( $(date +%s) - T0 )); OOM=$(docker inspect -f "{{.State.OOMKilled}}" "ut4view-$R" 2>/dev/null); docker rm -f "ut4view-$R" >/dev/null 2>&1; kill $WP $MP 2>/dev/null; OV=$(grep -c OVERLAP "$MD/overlap.log" 2>/dev/null); OV=${OV:-0}
+RC=$?; WALL=$(( $(date +%s) - T0 )); OOM=$(docker inspect -f "{{.State.OOMKilled}}" "ut4view-$R" 2>/dev/null); docker rm -f "ut4view-$R" >/dev/null 2>&1; [ -z "$MG" ] || python3 "$MGPY" release "$MG" >/dev/null 2>&1; kill $WP $MP 2>/dev/null; OV=$(grep -c OVERLAP "$MD/overlap.log" 2>/dev/null); OV=${OV:-0}
 echo "$(date -u +%FT%TZ) end rc=$RC overlaps=$OV" >> "$MD/run.txt"
 rm -rf "$MD/paks" "$MD/home" "$MD/esaved"
 read -r MPK MEND <<<"$(awk '{m=$2+$3; if(m>p) p=m; e=m} END{if(NR) print p, e; else print "- -"}' "$MD/mem.tsv" 2>/dev/null)"; MPK=${MPK:--}; MEND=${MEND:--}; MEM="mem_peak_mb=$MPK mem_end_mb=$MEND"
