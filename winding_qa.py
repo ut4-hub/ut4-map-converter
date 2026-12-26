@@ -3,9 +3,9 @@ Points = the author's reach points / starts of MAPPORT_WINDING_POINTS (json [[x,
 the pawn-profile trace DOWN through the window [z-45, z+15] passes without a hit and the trace UP through the same window hits this mesh = the floor under the
 author's node is a back face from above (a one-sided trimesh: a pawn falls through it).  allow_cpu_access is switched on in memory (never saved), as the nav step does.  Writes "WINDING-CHECK OK|FAIL ..." to MAPPORT_STATUS.  Nothing is changed or saved."""
 import os, json, sys, unreal
-import ue_compat as ue
 _d = os.path.dirname(os.path.abspath(__file__))
-if _d not in sys.path: sys.path.insert(0, _d)
+if _d not in sys.path: sys.path.insert(0, _d)      # before the first own module: the editor does not put the script's folder on the path
+import ue_compat as ue
 import winding_check as WC
 SF = os.environ["MAPPORT_STATUS"]
 def w(s):
