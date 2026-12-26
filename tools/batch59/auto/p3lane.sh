@@ -19,6 +19,17 @@ BQ_REMOTE="${BQ_REMOTE:-/mnt/nvme/ut4/mapport/work-mapport/auto/bq.py}"
 LD="$BASE/work-mapport/batch59/auto-lanes"; mkdir -p "$LD"; ID="$HOSTN-p$SLOT"
 LOG="$LD/p$SLOT.log"; PIDF="$LD/p$SLOT.pid"; STOPF="$LD/p$SLOT.stop"
 say() { echo "$(date -u +%FT%TZ) p3lane $ID $*" >> "$LOG"; }
+# the second and further slots of a host (hosts.conf p3_slots > 1): their own client lock file (a client of slot 1 does not hold them back), their own container cap (H_<host>_P3MEM2, default 12g) and a start only when
+# cap + P3_SLOT_KEEP_G (6) GB are available (checked before each claim).  The maps never meet: a map is claimed by one slot (bq p3-claim); containers are named by run and map.
+if [ "$SLOT" -ge 2 ]; then
+  export UT4_CLIENT_LOCK="${UT4_CLIENT_LOCK:-/tmp/ut4-client-p$SLOT.lock}"; export P3R_MEM="${P3R_MEM:-$(hostenv_var "$HOSTN" P3MEM2)}"; P3R_MEM="${P3R_MEM:-12g}"; export P3R_MEM
+fi
+slot_mem_wait() {   # slot >= 2: no claim while MemAvailable < cap + keep; the lane waits (a beat every minute is not needed: it holds no job)
+  [ "$SLOT" -ge 2 ] || return 0
+  local cap av; cap="${P3R_MEM%g}"; cap="${cap%%[!0-9]*}"; av="${P3_MEMAVAIL_G:-$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 99)}"
+  [ "${av:-99}" -ge $(( ${cap:-12} + ${P3_SLOT_KEEP_G:-6} )) ] && return 0
+  [ -n "${_SMW:-}" ] || say "waits for memory: ${av} GB available, the cap ${cap:-12} + keep ${P3_SLOT_KEEP_G:-6} GB needed"; _SMW=1; return 1
+}
 bq() {
   if [ "$BQ" = local ]; then python3 "$HERE/bq.py" --state "$S" "$@"; return $?; fi
   local a="" x; for x in "$@"; do a="$a $(printf '%q' "$x")"; done
@@ -51,6 +62,7 @@ while :; do
   [ -e "$BASE/GUARD_TRIPPED" ] && { say "guard tripped: ending"; break; }
   [ "$(sig)" = "$SIG0" ] || { say "p3lane.sh / p3.conf / p3cmds*.sh were replaced: ending, watch.sh starts the lane again with the new files"; break; }
   K=$(kinds); [ -n "$K" ] || { say "no command in $P3C for this host's kinds: ending"; break; }
+  if ! slot_mem_wait; then sleep "${P3_SLOT_WAIT_S:-60}"; continue; fi; _SMW=""
   # the queue's priority list (named maps first) for this host's client lock queue (client_queue.sh reads <lock>.first), refreshed at every claim; a failed copy keeps the old list
   { if [ "$BQ" = local ]; then cat "$S/p3first.list"; else ssh -o BatchMode=yes -o ConnectTimeout=20 "$BQ" "cat $(printf '%q' "$S")/p3first.list"; fi > "${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}.first.new" && mv -f "${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}.first.new" "${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}.first"; } 2>/dev/null || true
   line=$(bq p3-claim "$ID" "$K" ${P3_ALL:+--all-kinds}) || { say "no job: ending"; break; }
