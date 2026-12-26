@@ -756,6 +756,23 @@ def p3_first_and_walks_last():
 
 
 @case
+def p3_claim_all_kinds_of_one_map():
+    S = S_(); d = tempfile.mkdtemp(); pub = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = pub
+    ms = ("FR-Ash", "FR-Oak")
+    for i, m in enumerate(ms):
+        p = os.path.join(d, m + ".pak"); open(p, "wb").write(m.encode()); A.append_line(os.path.join(S, "test.queue"), [m, p, "%064x" % i, "c0", "2026-12-25T10:00:0%dZ" % i])
+    A.write_tsv(os.path.join(S, "phase3.list"), [[m, "%064x" % i, "pass", "t"] for i, m in enumerate(ms)])
+    rc, o = Q(S, "p3-claim", "host-b-p1", "look,drop,walk", "--all-kinds"); f = o.split("\t")
+    assert rc == 0 and f[0] == "FR-Ash" and f[1] == "look,drop,walk" and f[3] == "%064x" % 0, o                       # one claim, one map, every kind in order
+    rows = bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5)
+    assert {(r["kind"], r["state"], r["runner"]) for r in rows if r["map"] == "FR-Ash"} == {(k, "running", "host-b-p1") for k in ("look", "drop", "walk")}
+    assert all(r["state"] == "queued" for r in rows if r["map"] == "FR-Oak")                                          # nothing of the other map
+    assert Q(S, "p3-claim", "host-b-p2", "drop,walk", "--all-kinds")[1].split("\t")[:2] == ["FR-Oak", "drop,walk"]       # only the kinds this slot may run
+    assert Q(S, "p3-done", "host-b-p1", "FR-Ash", "drop", "1", "boom")[0] == 0 and Q(S, "p3-done", "host-b-p1", "FR-Ash", "look", "0", "ok")[0] == 0   # each kind ends on its own
+    assert Q(S, "p3-claim", "host-b-p1", "look,drop,walk", "--all-kinds")[1].split("\t")[:2] == ["FR-Ash", "drop"]       # the failed drop is the only open row of FR-Ash
+
+
+@case
 def p3_skipped_is_its_own_state_and_comes_back():
     import time as _t
     S = S_(); d = tempfile.mkdtemp(); pub = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = pub
