@@ -15,6 +15,7 @@
 # The work is tools/batch59/script_drift.py (taken from the commit being compared, run on the host); the same script runs hourly from watch.sh.
 # Only the clone's copy of a clone-run file is valid.  Installing one replaces its twin in the work dir / check folders by the same version (the old twin is kept as
 # <name>.old-<date>), because some callers find the work dir's copy first (batch59_push_job.sh, level_b.sh).
+# (the check folders travel as ONE argument joined by ":": ssh gives the remote shell one command line, a space would split it)
 # H_<id>_CLONE_RUN=<dir> in hosts.local.env: where the host's clone-run files live (INSTALL_CLONE_DEST overrides it); H_<id>_CHECKDIRS="<dir> ...": the check loop's folders.
 # INSTALL_DEST=<dir> installs into another live dir of that host instead of the work dir (the checker's dir).
 # LOCAL FILES (hosts.local.env, lanes.conf, hosts.conf of tools/batch59/local/: real hosts, not in git, so outside the commit check): an install copies the ones the host lacks
@@ -104,9 +105,9 @@ if [ "$MODE" = status ]; then
   exit 0
 fi
 INSTALL_ACK=$(printf %s "${INSTALL_ACK:-}" | tr -s " \n" ",")      # spaces would become extra file arguments on the other side
-ssh "$SSH" bash -s -- "$CLONE" "$W" "$C" "$WHO" "${INSTALL_ACK:-none}" "${CLONE_RUN_DEST:--}" "$W${CHECKDIRS:+ $CHECKDIRS}" "$@" <<'REMOTE'
+ssh "$SSH" "bash -s -- $(printf '%q ' "$CLONE" "$W" "$C" "$WHO" "${INSTALL_ACK:-none}" "${CLONE_RUN_DEST:--}" "$W${CHECKDIRS:+:$(printf %s "$CHECKDIRS" | tr -s " " ":")}" "$@")" <<'REMOTE'
 set -euo pipefail
-CLONE=$1; W=$2; C=$3; WHO=$4; ACK=$5; CD=$6; TWD=$7; [ "$CD" = - ] && CD=""; shift 7
+CLONE=$1; W=$2; C=$3; WHO=$4; ACK=$5; CD=$6; TWD=$(printf %s "$7" | tr ":" " "); [ "$CD" = - ] && CD=""; shift 7
 cd "$CLONE"; git fetch -q origin
 git merge-base --is-ancestor "$C" origin/fidelity-v4 || { echo "REFUSED: $C is not on origin/fidelity-v4 (commit and push first)"; exit 3; }
 FULL=$(git rev-parse "$C"); T=$(mktemp -d "$W/.install.XXXXXX"); trap 'rm -rf "$T"' EXIT
