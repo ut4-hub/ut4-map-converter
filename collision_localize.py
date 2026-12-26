@@ -179,6 +179,7 @@ def clone_for(orig_pkg, sm):
         cl.set_editor_property("body_setup", unreal.BodySetup())
         bs = cl.get_editor_property("body_setup")
     bs.set_editor_property("collision_trace_flag", CAS)
+    ue.set_cas_readable(cl)
     ue.assets.save_asset(clone_pkg)
     clones[orig_pkg] = clone_pkg
     created.append(clone_pkg)

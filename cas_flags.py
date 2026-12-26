@@ -1,0 +1,45 @@
+"""cas_flags.py - complex-only meshes need double_sided_geometry and allow_cpu_access (check, and repair without a rebuild).
+
+A mesh whose only collision is its render triangles (complex-as-simple, no simple shape) and that lacks either flag gives
+Recast no walkable surface (FR-SteakIsland: 2 of 13 starts on the nav mesh; both flags set in memory, same level and path
+step: 13 of 13) and is suspected of passing pawns in the cooked client (FR-BrokenStreet Tentacle2_N).  The flags touch no UVs
+and no lightmap data.
+
+Mode (env MAPPORT_CASFLAGS):  check (default: counts, writes nothing)  |  fix (sets the flags on every such mesh the converter
+built - ue_compat.converter_built - and saves it; a stock mesh of the shared tree is never written and is reported).
+Prints  CAS-FLAGS-CHECK OK|FAIL n of m complex-only meshes of the level lack the flags (owned a, stock b)  and one
+CAS-FLAGS <mesh> <owned|stock> line per mesh.   env: MAPPORT_OUTPKG  MAPPORT_STATUS  MAPPORT_CASFLAGS"""
+import os, sys, unreal
+_f = globals().get("__file__") or ""
+for _p in (os.environ.get("MAPPORT_SCRIPTS") or os.environ.get("MAPPORT_WORK", ""), os.path.dirname(os.path.abspath(_f)) if _f else ""):
+    if _p and _p not in sys.path: sys.path.insert(0, _p)
+import ue_compat as ue
+
+SF = os.environ.get("MAPPORT_STATUS", "")
+FIX = os.environ.get("MAPPORT_CASFLAGS", "check") == "fix"
+def m(s):
+    unreal.log(s)
+    if SF:
+        with open(SF, "a") as f: f.write(str(s) + "\n")
+
+ue.load_map(os.environ["MAPPORT_OUTPKG"])
+seen = {}
+for a in ue.actors().get_all_level_actors():
+    for c in a.get_components_by_class(unreal.StaticMeshComponent):
+        try: sm = c.get_editor_property("static_mesh")
+        except Exception: sm = None
+        if sm is not None and sm.get_path_name() not in seen: seen[sm.get_path_name()] = sm
+bad = []
+for path, sm in sorted(seen.items()):
+    if ue.mesh_cas_unreadable(sm): bad.append((path.split(".")[0], sm))
+owned = fixed = 0
+for pkg, sm in bad:
+    own = ue.converter_built(pkg, sm)
+    owned += bool(own)
+    if own and FIX and ue.set_cas_readable(sm):
+        ue.assets.save_asset(pkg); fixed += 1
+    m("CAS-FLAGS %s %s" % (pkg, "owned" if own else "stock"))
+left = [1 for pkg, sm in bad if ue.mesh_cas_unreadable(sm)]
+m("CAS-FLAGS-CHECK %s %d of %d complex-only meshes of the level lack double_sided_geometry/allow_cpu_access (owned %d, stock %d)%s" % (
+    "FAIL" if left else "OK", len(left), len(seen), owned, len(bad) - owned, "; fixed %d" % fixed if FIX else ""))
+m("done")
