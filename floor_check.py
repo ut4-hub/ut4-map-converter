@@ -334,18 +334,21 @@ else:
 try:
     SL = unreal.EditorStaticMeshLibrary
     bad_slot, grid_other, seen_m = [], 0, 0
+    skip = {"nomesh": 0, "hidden": 0, "invisible": 0, "nomainpass": 0, "noverts": 0}
     for a in acts:
         for c in a.get_components_by_class(unreal.StaticMeshComponent):
             sm = prop(c, "static_mesh")
-            if sm is None or prop(c, "hidden_in_game", False) or not prop(c, "visible", True) or not prop(c, "render_in_main_pass", True):
-                continue
-            try: nv = SL.get_number_verts(sm, 0)
+            if sm is None: skip["nomesh"] += 1; continue
+            if prop(c, "hidden_in_game", False): skip["hidden"] += 1; continue
+            if not prop(c, "visible", True): skip["invisible"] += 1; continue
+            if not prop(c, "render_in_main_pass", True): skip["nomainpass"] += 1; continue
+            try: _e = sm.get_bounds().box_extent; nv = 1 if (_e.x + _e.y + _e.z) > 1.0 else 0      # the mesh has geometry (get_number_verts answers 0 in this editor run)
             except Exception: nv = 1
-            if nv <= 0: continue
+            if nv <= 0: skip["noverts"] += 1; continue
             seen_m += 1
             lab = a.get_actor_label(); nm = c.get_num_materials(); mats = [c.get_material(i) for i in range(nm)]
             land = lab.startswith("COLLISION_Landscape")
-            if nm == 0: bad_slot.append("%s(no slot,%d verts)" % (lab, nv)); continue
+            if nm == 0: bad_slot.append("%s(no slot)" % lab); continue
             for mt in mats:
                 if mt is None: bad_slot.append("%s(empty slot)" % lab); break
                 if "WorldGridMaterial" in mt.get_path_name():
@@ -353,8 +356,9 @@ try:
                     grid_other += 1
     if bad_slot:
         m("SLOT-CHECK FAIL %d of %d visible mesh components draw without a material: %s%s (default grid material on other meshes: %d)" % (len(bad_slot), seen_m, " ".join(bad_slot[:8]), " ..." if len(bad_slot) > 8 else "", grid_other))
+        m("SLOT-CHECK skipped %s" % (skip,))
     else:
-        m("SLOT-CHECK OK %d visible mesh components, every slot set (default grid material on other meshes: %d)" % (seen_m, grid_other))
+        m("SLOT-CHECK OK %d visible mesh components, every slot set (default grid material on other meshes: %d; skipped %s)" % (seen_m, grid_other, skip))
 except Exception as _sx:
     m("SLOT-CHECK NA %r" % (_sx,))
 m("done")
