@@ -989,6 +989,8 @@ def volume_client_lost_rows():
         both = "\n".join(gone) + "\n" + "\n".join(r.replace("[711]", "[900]") for r in gone) + "\n"
         assert run(both).startswith("VOLUME-CLIENT UNKNOWN"), "a row lost from every list"
         assert run("\n".join(gone) + "\n" + one).startswith("VOLUME-CLIENT OK volumes=45"), "a row lost from one of two lists is filled from the other"
+        vcut = [re.sub(r"^.*?BrushBodySetup = ", "0.BrushBodySetup = ", r) if "UTGameVolume4_0" in r else r for r in rows]
+        assert run("\n".join(vcut) + "\n").startswith("VOLUME-CLIENT OK volumes=45 dead=0"), "a row cut before its actor name keeps the name in its value"
         diff = [r.replace("UTGameVolume4_0", "UTGameVolume99_0") for r in rows]
         assert run(one + "\n".join(diff) + "\n").startswith("VOLUME-CLIENT UNKNOWN"), "lists that differ"
         nb = [r.replace("BrushBodySetup = /Script", "BrushBodySetup = None #", 1) if "UTGameVolume4_0" in r else r for r in rows]
