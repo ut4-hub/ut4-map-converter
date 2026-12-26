@@ -564,6 +564,36 @@ def tclaim_read(S, m, sha):
         return None
 
 
+RCLAIM_STALE_S = 1800        # node1's rule: a claim file nobody touched for 30 minutes is stale
+RCLAIM_SEEN_S = int(os.environ.get("AUTO_RCLAIM_SEEN_S", "240"))     # sync_tests.py refreshes S/rclaims every cycle; older than this and it is not trusted
+
+
+def my_runners(S):
+    """every runner name that ever claimed here (the 'who' of claim files that are ours)"""
+    d = os.path.join(S, "tclaims")
+    out = set()
+    for f in os.listdir(d) if os.path.isdir(d) else []:
+        try:
+            c = json.load(open(os.path.join(d, f)))
+        except Exception:
+            continue
+        out.update(x for x in (c.get("runner"), c.get("last_runner")) if x)
+    return out
+
+
+def rclaim_live(S, m, sha, mine=None):
+    """a claim file on node1's daemon/claims (pulled by sync_tests.py) for this pak, made by someone else (node1's daemon, framepick's driver ...), still fresh"""
+    p = os.path.join(S, "rclaims", tkey(m, sha) + ".json")
+    try:
+        d = json.load(open(p))
+    except Exception:
+        return False
+    now = time.time()
+    if now - d.get("seen", 0) > RCLAIM_SEEN_S or d.get("age", 0) + (now - d.get("seen", 0)) >= RCLAIM_STALE_S:
+        return False
+    return d.get("who", "") not in (mine if mine is not None else my_runners(S))
+
+
 def tests_known(S):
     """(map, sha) with a verdict: node1's pulled routing files and the remote runners' files"""
     k = set()
@@ -582,6 +612,7 @@ def c_test_claim(S, args, out):
         return 2
     runner = args[0]
     now = int(time.time())
+    mine = my_runners(S)
     known = tests_known(S)
     pushed = {(r[0], r[1]): r for r in A.read_tsv(os.path.join(S, "test.pushed"), 3, False)}
     os.makedirs(os.path.join(S, "tclaims"), exist_ok=True)
@@ -594,6 +625,8 @@ def c_test_claim(S, args, out):
         if c.get("runner") and now - c.get("beat", 0) <= TCLAIM_S and not c.get("done"):
             continue
         if c.get("fails", 0) >= REMOTE_FAILS_MAX:
+            continue
+        if rclaim_live(S, m, r["sha256"], mine):                                  # node1's daemon or another driver has this pak
             continue
         pr = pushed.get(key)
         if pr and pr[2] == "pushed" and (len(pr) < 4 or now - A.parse_utc(pr[3]) < PUSHED_WAIT_S):
@@ -612,7 +645,7 @@ def c_test_claim(S, args, out):
         if c["fails"] >= REMOTE_FAILS_MAX:
             A.write_text(os.path.join(S, "tclaims", tkey(r["map"], r["sha256"]) + ".json"), json.dumps(c))
             return 1
-    c.update(runner=runner, since=now, beat=now, done=0, map=r["map"], sha256=r["sha256"])
+    c.update(runner=runner, last_runner=runner, since=now, beat=now, done=0, map=r["map"], sha256=r["sha256"])
     A.write_text(os.path.join(S, "tclaims", tkey(r["map"], r["sha256"]) + ".json"), json.dumps(c))
     event(S, "TEST-CLAIM %s by %s" % (r["map"], runner))
     out("\t".join([r["map"], r["pak"], r["sha256"], r["commit"]]))
@@ -681,6 +714,8 @@ def c_wants_test(S, args, out):
         c = tclaim_read(S, m, r["sha256"]) or {}
         if (c.get("runner") and now - c.get("beat", 0) <= TCLAIM_S and not c.get("done")) or c.get("fails", 0) >= REMOTE_FAILS_MAX:
             continue
+        if rclaim_live(S, m, r["sha256"]):
+            continue
         pr = pushed.get((m, r["sha256"]))
         if pr and (pr[2].startswith("remote:") or (pr[2] == "pushed" and (len(pr) < 4 or now - A.parse_utc(pr[3]) < PUSHED_WAIT_S))):
             continue
@@ -690,6 +725,7 @@ def c_wants_test(S, args, out):
 
 P3_COLS = ["prio", "map", "kind", "sha256", "state", "runner", "since", "beat", "tries", "note"]
 P3_KINDS = ("look", "drop", "walk")
+P3_SKIP_RETRY_S = int(os.environ.get("AUTO_P3_SKIP_RETRY_S", "1800"))
 
 
 def published_maps(S):
@@ -725,6 +761,9 @@ def p3_fill(S, rows):
             if (m, k, cur[m]["sha256"]) not in have:
                 rows.append({"prio": "1" if m in pub else "0", "map": m, "kind": k, "sha256": cur[m]["sha256"], "state": "queued", "runner": "", "since": "", "beat": "", "tries": "0", "note": ""})
     now = int(time.time())
+    for r in rows:                                                                   # skipped for a reason (no picture yet, the worker has the map, no spec ...): looked at again after P3_SKIP_RETRY_S
+        if r["state"] == "skipped" and now - int(num(r["beat"], 0)) >= P3_SKIP_RETRY_S:
+            r.update(state="queued", tries="0", note="retry after skip: " + r["note"][:150])
     for r in rows:                                                                   # a vanished runner: the job goes back (3 tries, then failed)
         if r["state"] == "running" and now - int(num(r["beat"], 0)) > TCLAIM_S:
             r.update(state="queued" if int(num(r["tries"], 0)) < 3 else "failed", runner="", note="runner %s vanished" % r["runner"])
@@ -771,7 +810,7 @@ def c_p3_done(S, args, out):
         if len(args) >= 4 and (r["map"], r["kind"], r["runner"], r["state"]) == (args[1], args[2], args[0], "running"):
             ok = args[3] == "0"
             if args[3] == "78":                                                       # skipped: nothing to run for this map (the note says why); not a failure, not retried for this pak
-                r.update(state="skipped", note=(" ".join(args[4:]) or "skipped")[:200])
+                r.update(state="skipped", runner="", beat=str(int(time.time())), note=(" ".join(args[4:]) or "skipped")[:200])
             elif args[3] == "79":                                                     # later (a slot or client limit): back in the queue, the try is not counted
                 r.update(state="queued", runner="", tries=str(max(0, int(num(r["tries"], 1)) - 1)), note=(" ".join(args[4:]) or "later")[:200])
             else:
@@ -780,6 +819,23 @@ def c_p3_done(S, args, out):
             event(S, "P3-%s %s %s by %s" % ("DONE" if ok else "FAIL", r["map"], r["kind"], args[0]))
             return 0
     return 1
+
+
+def c_p3_requeue(S, args, out):
+    """p3-requeue [--maps A,B] [--note-contains TEXT] [--state failed] : rows of that state (default failed) whose note contains TEXT (default "skipped") go back to queued with 0 tries.
+    This clears the false FAIL rows that an older p3lane.sh recorded for exit 78 (skipped): note starts with "skipped"."""
+    maps = (opt(args, "--maps", "") or "").split(",") if "--maps" in args else None
+    txt = opt(args, "--note-contains", "skipped")
+    st = opt(args, "--state", "failed")
+    rows = p3_load(S)
+    n = 0
+    for r in rows:
+        if r["state"] == st and txt in r["note"] and (maps is None or r["map"] in maps):
+            r.update(state="queued", runner="", tries="0", beat="", note="requeued (was %s: %s)" % (st, r["note"][:120]))
+            n += 1
+    p3_save(S, rows)
+    out("%d rows back in the queue" % n)
+    return 0
 
 
 def c_wants_p3(S, args, out):
@@ -806,7 +862,7 @@ def c_list(S, args, out):
 
 
 COMMANDS = {"add": c_add, "claim": c_claim, "done": c_done, "requeue-class": c_requeue, "release-stale": c_release, "heartbeat": c_heartbeat,
-            "lane-end": c_lane_end, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
+            "lane-end": c_lane_end, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "p3-requeue": c_p3_requeue, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
 
 
 def main(argv):

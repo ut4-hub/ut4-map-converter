@@ -3,7 +3,7 @@
 Per map: phase (queued | building | testing | phase3 | trouble | blocked), state and last result; per lane: job and since when; queue lengths; maps per hour
 (6 h); alerts: an idle lane while jobs wait, 2 failures in a row on a lane, disk, memory, the test runner's heartbeat older than 2 minutes, a pak push waiting,
 files of the state dir unreadable.  --check: exit 1 and print STATUS-STALE when STATUS.md is older than 20 minutes (any host's watch can call it)."""
-import json, os, re, shutil, sys, time
+import json, os, re, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import autolib as A
 import bq
@@ -78,6 +78,55 @@ def mean10(hist, now):
     if len(w) < 3 or now - min(x[0] for x in w) < 540:
         return None
     return sum(x[1] for x in w) / len(w)
+
+
+def nav_tool():
+    for p in (os.environ.get("AUTO_NAVCHECK", ""), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "nav_links_check.py"),
+              os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "nav_links_check.py")):
+        if p and os.path.isfile(p):
+            return os.path.normpath(p)
+    return None
+
+
+def nav_states(S, maps_list, budget_s=40):
+    """map -> (full | unfinished | unknown, note) from nav_links_check.py on recovered/<Map>/<Map>.umap.  Cached in S/navcache.json by the umap's mtime and size, so the checker
+    runs once per saved file; at most `budget_s` seconds of checking per call (the rest shows unknown until the next call).
+    full = OK or INFO; unfinished = FAIL (links lost, or the graph was saved before it was finished); unknown = no umap, NA, or not yet checked."""
+    root = os.environ.get("AUTO_RECOVERED", os.path.normpath(os.path.join(S, "..", "..", "..", "recovered")))
+    cp = os.path.join(S, "navcache.json")
+    try:
+        cache = json.load(open(cp))
+    except Exception:
+        cache = {}
+    tool, out, t0, dirty = nav_tool(), {}, time.time(), False
+    for m in maps_list:
+        u = os.path.join(root, m, m + ".umap")
+        try:
+            st = os.stat(u)
+        except OSError:
+            out[m] = ("unknown", "no umap")
+            continue
+        key = [int(st.st_mtime), st.st_size]
+        c = cache.get(m)
+        if c and c.get("key") == key:
+            out[m] = (c["state"], c.get("note", ""))
+            continue
+        if not tool or time.time() - t0 > budget_s:
+            out[m] = ("unknown", "not checked yet")
+            continue
+        try:
+            r = subprocess.run([sys.executable, tool, u], capture_output=True, text=True, timeout=120)
+            line = (r.stdout.strip().splitlines() or [""])[-1]
+        except Exception as e:
+            line = "NAV-LINKS-CHECK NA %s" % e
+        mm = re.match(r"NAV-LINKS-CHECK (OK|INFO|FAIL|NA)\b(.*)", line)
+        state = {"OK": "full", "INFO": "full", "FAIL": "unfinished"}.get(mm.group(1), "unknown") if mm else "unknown"
+        cache[m] = {"key": key, "state": state, "note": (mm.group(2).strip() if mm else line)[:160]}
+        out[m] = (state, cache[m]["note"])
+        dirty = True
+    if dirty:
+        A.write_text(cp, json.dumps(cache))
+    return out
 
 
 def build(S, now=None):
@@ -193,10 +242,18 @@ def build(S, now=None):
         if mg < MEM_MIN_GB:
             alerts.append("memory: %.1f GB available (< %.0f)" % (mg, MEM_MIN_GB))
     L += ["", "## Alerts", ""] + (["- " + a for a in alerts] if alerts else ["none"])
-    L += ["", "## Maps", "", "| map | phase | state | last build | published |", "|---|---|---|---|---|"]
+    nav = nav_states(S, sorted(maps)) if os.environ.get("AUTO_NAV", "1") != "0" else {}
+    for m, (ph, st) in list(maps.items()):
+        if nav.get(m, ("",))[0] == "unfinished" and ph in ("phase3", "trouble", "testing"):
+            maps[m] = (ph, "void (graph): the navigation graph is unfinished - %s [test: %s]" % (nav[m][1][:90], st))
+    cn = {}
+    for v in nav.values():
+        cn[v[0]] = cn.get(v[0], 0) + 1
+    L += ["", "## Maps", "", "- nav graph (nav_links_check.py on recovered/<Map>/<Map>.umap): full %d, unfinished %d, unknown %d" % (cn.get("full", 0), cn.get("unfinished", 0), cn.get("unknown", 0)), "",
+          "| map | phase | state | nav graph | last build | published |", "|---|---|---|---|---|---|"]
     order = {"building": 0, "queued": 1, "blocked": 2, "testing": 3, "trouble": 4, "phase3": 5}
     for m, (ph, st) in sorted(maps.items(), key=lambda kv: (order.get(kv[1][0], 9), kv[0])):
-        L.append("| %s | %s | %s | %s | %s |" % (m, ph, st, last.get(m, "-"), "yes" if m in pub else "-"))
+        L.append("| %s | %s | %s | %s | %s | %s |" % (m, ph, st, nav.get(m, ("-",))[0], last.get(m, "-"), "yes" if m in pub else "-"))
     return "\n".join(L) + "\n", alerts
 
 

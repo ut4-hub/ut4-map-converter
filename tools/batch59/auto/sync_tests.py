@@ -158,6 +158,67 @@ def pull(S, rem):
     return got
 
 
+def claims(S, rem):
+    """test claims both ways, once per cycle (one ssh call to read, one to write).
+    node1's <HL_DIR>/claims/<Map>-<sha12>: content `<who> <UTC>`, alive while its mtime is younger than 30 minutes; the claimer deletes it (node1's daemon for its own paks,
+    framepick's driver for framepick's slots, this function for the runners of bq.py test-claim).
+    PULL: every claim file of someone else -> S/rclaims/<name>.json (who, age at the time seen, when seen); bq.py test-claim and wants-test leave those paks alone.
+    PUSH: every live bq.py test-claim (beat younger than 15 min, not done) -> claims/<name> `<runner> <UTC>` created without overwriting, renewed by touch every cycle;
+    when the file is already there from someone else the local claim is dropped (that runner finds it out at its next beat).  A claim that ended (done, failed, vanished: beat too old)
+    -> its file is deleted when it is ours.  A vanished runner's claim therefore expires on both sides: locally after 15 minutes, on node1 deleted at once here (or stale after 30 minutes)."""
+    C = HL_DIR.rstrip("/") + "/claims"
+    r = rem.sh("cd %s 2>/dev/null && for f in *; do [ -f \"$f\" ] && echo \"$f|$(stat -c %%Y \"$f\" 2>/dev/null || stat -f %%m \"$f\")|$(head -c 200 \"$f\" | tr '\\n|' '  ')\"; done; echo \"NOW||$(date +%%s)\"" % shlex.quote(C))
+    lines = r.stdout.splitlines()
+    now_r = next((int(l.split("|")[2]) for l in lines if l.startswith("NOW||") and l.split("|")[2].isdigit()), None)
+    if r.returncode != 0 and now_r is None or now_r is None:
+        return 0
+    mine = bq.my_runners(S)
+    remote = {}
+    for l in lines:
+        p = l.split("|", 2)
+        if len(p) == 3 and p[0] != "NOW" and p[1].isdigit():
+            remote[p[0]] = (now_r - int(p[1]), p[2].split()[0] if p[2].split() else "")
+    d = os.path.join(S, "rclaims")
+    os.makedirs(d, exist_ok=True)
+    for f in os.listdir(d):
+        if f.endswith(".json") and f[:-5] not in remote:
+            os.remove(os.path.join(d, f))
+    for name, (age, who) in remote.items():
+        if who not in mine:
+            A.write_text(os.path.join(d, name + ".json"), json.dumps({"name": name, "who": who, "age": age, "seen": int(time.time())}))
+        elif os.path.exists(os.path.join(d, name + ".json")):
+            os.remove(os.path.join(d, name + ".json"))
+    now = int(time.time())
+    td = os.path.join(S, "tclaims")
+    cmds = []
+    for f in sorted(os.listdir(td)) if os.path.isdir(td) else []:
+        try:
+            c = json.load(open(os.path.join(td, f)))
+        except Exception:
+            continue
+        name = f[:-5]
+        live = c.get("runner") and not c.get("done") and now - c.get("beat", 0) <= bq.TCLAIM_S
+        who = c.get("runner") or c.get("last_runner") or ""
+        q = shlex.quote(name)
+        if live:
+            if name in remote and remote[name][1] != c["runner"]:
+                with A.lock(S):                                                  # someone else got it first: drop ours
+                    c2 = bq.tclaim_read(S, c["map"], c["sha256"])
+                    if c2 and c2.get("runner") == c["runner"]:
+                        c2.update(runner="", note="claimed on node1 by %s" % remote[name][1])
+                        A.write_text(os.path.join(td, f), json.dumps(c2))
+                bq.event(S, "TEST-CLAIM-LOST %s: node1 side has %s" % (c["map"], remote[name][1]))
+            elif name in remote:
+                cmds.append("touch %s" % q)
+            else:
+                cmds.append("( set -C; echo %s > %s ) 2>/dev/null || true" % (shlex.quote("%s %s" % (c["runner"], A.utc())), q))
+        elif name in remote and remote[name][1] == who and who:
+            cmds.append("rm -f %s" % q)
+    if cmds:
+        rem.sh("mkdir -p %s && cd %s && %s" % (shlex.quote(C), shlex.quote(C), " ; ".join(cmds)))
+    return len(cmds)
+
+
 def main(argv):
     a = list(argv)
     S = A.state_dir(bq.opt(a, "--state"))
@@ -168,6 +229,7 @@ def main(argv):
         try:
             g = pull(S, rem)
             resend(S, rem)
+            claims(S, rem)
             n = push(S, rem)
             with A.lock(S):
                 route.route(S)
