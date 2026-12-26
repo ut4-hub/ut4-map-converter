@@ -34,6 +34,17 @@ if [ "${1:-}" = --heat ]; then           # heat gate only, no job: push_job_fp.s
   if [ "$tm" -lt "${FP_START_MEAN_C:-85}" ] && [ "$tx" -le "${FP_START_MAX_C:-92}" ]; then echo "cool: mean $tm C peak $tx C"; exit 0; fi
   echo "hot: CPU mean $tm C / peak $tx C over the last minute (start below ${FP_START_MEAN_C:-85} / ${FP_START_MAX_C:-92})"; exit 1
 fi
+if [ "${1:-}" = --setcheck ]; then       # the installed script set of the worker is whole and is the commit it says: push_job_fp.sh --setcheck <worker id>  (exit 0 ok; 3 broken = the lane stops with a message, claims nothing)
+  WID="${2:?worker id}"; : "${FP_SSH:?FP_SSH not set}" "${FP_BASE:?FP_BASE not set}"; WB="$FP_BASE/w$WID"
+  C='cd '"$WB"'/work-mapport || { echo "no work-mapport"; exit 3; }; bad=""
+    for f in mapport_env.sh rebake.sh job_scripts.sh stage_handoff.sh push_job_leg.sh reconvert_map.sh level_sha.sh handoff_fresh.sh; do [ -f $f ] || continue
+      want=$(grep -a "	$f	" install.log | tail -n 1 | cut -f4); have=$( (sha256sum $f 2>/dev/null || shasum -a 256 $f) | cut -c1-16)
+      [ -z "$want" ] || [ "$want" = "$have" ] || bad="$bad $f(installed $have, install.log says $want)"; done
+    grep -q "^SC=" mapport_env.sh 2>/dev/null || bad="$bad mapport_env.sh(no SC=)"
+    grep -q "^leg_done()" rebake.sh 2>/dev/null || bad="$bad rebake.sh(no leg_done)"
+    if [ -n "$bad" ]; then echo "SET BROKEN on worker '"$WID"':$bad"; exit 3; fi; echo "set ok: $(tail -n 1 install.log | cut -f2)"'
+  out=$(ssh -o BatchMode=yes -o ConnectTimeout=15 -n "$FP_SSH" "bash -c $(printf %q "$C")" 2>/dev/null); rc=$?; echo "$out" | tail -n 1; [ $rc = 3 ] && exit 3; [ $rc = 0 ] || exit 1; exit 0
+fi
 if [ "${1:-}" = --sync ]; then           # script set check/sync, no job: push_job_fp.sh --sync <worker id>   (the lane asks before every claim; see fp_sync.sh for the exit codes)
   exec bash "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)/fp_sync.sh" "${2:?worker id}"
 fi
