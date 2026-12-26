@@ -96,6 +96,9 @@ def write(S, now=None, handoff=None):
     for o in ("mac", "win"):
         d = [m for m in goal if m in pub["linux"] and m not in (pub[o] or {m: 1})]
         if d: L.append("- public on Linux but not on %s: %s" % (o, ", ".join(d)))
+        why = {r[0]: r[2] for r in A.read_tsv(os.path.join(S, "cookfail.tsv"), 4, False) if r[1] == o}     # cook failures written by the Mac/Windows legs
+        for m in d:
+            if m in why: L.append("- public on Linux but not on %s: %s because: %s" % (o, m, why[m]))
     L += ["", "| map | last test of this pak | missing until release | next |", "|---|---|---|---|"] + ["| %s | %s | %s | %s |" % (m, v, x.replace("|", "/"), w) for _, m, v, x, w in rows]
     A.write_text(os.path.join(S, "UNPUBLISHED.md"), "\n".join(L) + "\n")
 
