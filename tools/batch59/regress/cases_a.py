@@ -669,9 +669,76 @@ def p3cmds_calls_the_generator():
     assert t.count("skipped: no dropq.list line") == 1 and "p3spec.py made none" in t and "no volrisk spec for $M and p3spec.py made none" in t
     assert "gen drop" in t and "gen walk" in t
 
+# ---- client slot on a host that also builds: p3cmp.py (two hosts agree), p3lane.sh host column, client_guard.sh, no kill with an empty pid
+def _res(h=100, x="10 20 30", extra="", vol="VOLUME-CLIENT OK volumes=38 dead=0", kz="KillZ = -460.000000"):
+    return ("== 2026-12-26T01:00:00Z FR-X rp-X-0100 pak=abc\n%s\n%s\n-- low1\n   f1830  pose=(%s) health=DefaultCharacter_C_1=%s move=MOVE_Walking capsulePhysVol=DefaultPhysicsVolume_9 lastGameVol=UTGameVolume4_0\n%s" % (kz, vol, x, h, extra))
+
+def p3cmp_tolerance_and_deaths():
+    """two hosts agree within 5 uu; a death on one host, another volume line, KillZ, a position 6 uu off, are differences"""
+    sys.path.insert(0, os.path.join(ROOT, "tools", "batch59", "check")); import p3cmp
+    d = tempfile.mkdtemp()
+    try:
+        w = lambda n, t: (open(d + "/" + n, "w").write(t), d + "/" + n)[1]
+        a = w("a", _res())
+        assert p3cmp.compare(a, w("b", _res(x="14 16 34"))) == [], "within 5 uu on every axis"
+        assert p3cmp.compare(a, w("c", _res(x="16 20 30"))), "6 uu off"
+        assert any("alive" in v for v in p3cmp.compare(a, w("d", _res(h="-875")))), "dead on one host"
+        assert any("alive" in v for v in p3cmp.compare(a, w("e", _res(h="NO-UTCharacter")))), "no pawn"
+        assert any("vol" in v for v in p3cmp.compare(a, w("f", _res(vol="VOLUME-CLIENT FAIL volumes=38 dead=3")))), "volume line"
+        assert any("killz" in v for v in p3cmp.compare(a, w("g", _res(kz="KillZ = -500.000000")))), "kill height"
+        wa = w("wa", "== h\nalive drop n44                    from [1, 2, 3] last alive at 100 200 300\nDIED  drop low2 safe        from [1, 2, 3] last alive at 5 5 5\nWALK-CHECK FAIL died=1 of 2\n")
+        assert p3cmp.compare(wa, w("wb", "== h\nalive drop n44                    from [1, 2, 3] last alive at 103 198 302\nDIED  drop low2 safe        from [1, 2, 3] last alive at 5 5 5\nWALK-CHECK FAIL died=1 of 2\n")) == []
+        assert p3cmp.compare(wa, w("wc", "== h\nalive drop n44                    from [1, 2, 3] last alive at 100 200 300\nalive drop low2 safe        from [1, 2, 3] last alive at 5 5 5\nWALK-CHECK OK died=0 of 2\n")), "a death seen on one host only"
+        assert p3cmp.compare(a, w("h", _res().replace("VOLUME-CLIENT OK volumes=38 dead=0\n", ""))) == [], "a line only one result has is not compared"
+    finally: shutil.rmtree(d)
+
+def p3lane_host_column():
+    """p3.conf: a line with an ID_ third column is for that host only and wins; hosts without one keep the plain line; no command, no kind"""
+    t = read("tools/batch59/auto/p3lane.sh"); f = t[t.index("cmdfor() {"):t.index("kinds() {")]
+    d = tempfile.mkdtemp()
+    try:
+        open(d + "/p3.conf", "w").write("# c\nlook\tL\ndrop\tPLAIN-DROP\nwalk\tPLAIN-WALK\ndrop\tRL-DROP\tID_ROOTLESS\nwalk\tRL-WALK\tID_ROOTLESS\n")
+        run = lambda h, k: subprocess.run(["bash", "-c", 'P3C=%s/p3.conf; ID_ROOTLESS=rl; ID_CHECK=chk; HOSTN=%s\n%s\ncmdfor %s' % (d, h, f, k)], capture_output=True, text=True).stdout.strip()
+        assert run("rl", "drop") == "RL-DROP" and run("rl", "walk") == "RL-WALK" and run("chk", "drop") == "PLAIN-DROP" and run("chk", "look") == "L" and run("rl", "bogus") == ""
+    finally: shutil.rmtree(d)
+    c = read("tools/batch59/auto/p3.conf"); assert "p3cmds_rl.sh\" drop\tID_ROOTLESS" in c and "look\tbash" in c and "p3cmds_rl.sh\" look" not in c, "no looks on the rootless host"
+    assert "p3cmd_rl" not in c and "scale up held" in read("tools/batch59/auto/watch.sh"), "a client slot holds back the second builder lane"
+
+def client_guard_lock_and_kill_rules():
+    """client_guard.sh takes the bake lock with its owner line, frees both when the command crashes, never kills with an empty / 0 pid; p3run.sh has no unguarded kill"""
+    for n in ("client_guard.sh", "p3run.sh"):
+        t = read("tools/batch59/check/" + n)
+        for l in t.split("\n"):
+            if re.search(r"\bkill\b", l) and not l.lstrip().startswith("#"):
+                assert '-gt 1' in l or "docker" in l, "%s: kill without a pid guard: %s" % (n, l.strip())
+    g = read("tools/batch59/check/client_guard.sh"); assert "mapport_wait_budget" in g and 'echo "$OWN" > "$LK.owner"' in g and "client-$R w-client" in g and "CLIENT_YIELD_S" in g
+    assert "|^ut4view-" in read("mapport_env.sh"), "client containers count in the budget"
+    if not os.path.exists("/proc/meminfo") or shutil.which("flock") is None: return          # the hosts have both
+    d = tempfile.mkdtemp()
+    try:
+        env = dict(os.environ, MAPPORT_BAKE_LOCK=d + "/bake.lock", CLIENT_NEED_MB="1", CLIENT_AVAIL_FLOOR_MB="1", CLIENT_YIELD_S="0")
+        sh = os.path.join(ROOT, "tools/batch59/check/client_guard.sh")
+        r = subprocess.run(["bash", sh, "t1", "--", "bash", "-c", 'cat "$MAPPORT_BAKE_LOCK.owner"; exit 7'], env=env, capture_output=True, text=True)
+        assert r.returncode == 7 and "client-t1 w-client" in r.stdout, (r.returncode, r.stdout, r.stderr)
+        assert not os.path.exists(d + "/bake.lock.owner"), "owner file removed after a crash"
+        assert subprocess.run(["flock", "-n", d + "/bake.lock", "true"]).returncode == 0, "lock free again"
+        h = subprocess.Popen(["flock", d + "/bake.lock", "sleep", "30"]); import time; time.sleep(1)
+        env2 = dict(env, BAKE_LOCK_SAY_S="1", CLIENT_WAIT_S="3")
+        r = subprocess.run(["bash", sh, "t2", "--", "true"], env=env2, capture_output=True, text=True); h.kill(); h.wait()
+        assert r.returncode == 79 and "WAIT for the bake lock" in r.stderr, "a held lock: the client waits, then comes back later (79): %s %s" % (r.returncode, r.stderr)
+        r = subprocess.run(["bash", sh, "t3", "--", "true"], env=dict(env, CLIENT_NEED_MB="99999999", CLIENT_WAIT_S="1"), capture_output=True, text=True)
+        assert r.returncode == 79, "memory short: later"
+    finally: shutil.rmtree(d)
+
+def p3cmds_rl_shape():
+    """the rootless slot: same pak check as host-b, generator before skipping, client through the guard, host noted in the log line, spot check of the first runs"""
+    t = read("tools/batch59/auto/p3cmds_rl.sh")
+    for need in ("client_guard.sh", "p3spec.py", "is not the pak that passed", "host=$P3_HOST", "SPOT_N", "p3cmp.py", "later: ", "--bwlimit", "ionice -c3 nice -n 19", "oom=true"): assert need in t, need
+    assert "look)" not in t and 'drop|walk' in t
+
 CASES = [("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
          ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("sublevel_merge", sublevel_merge), ("volume_properties_chocolate", volume_properties_chocolate),
-         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator)]
+         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape)]

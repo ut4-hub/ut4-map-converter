@@ -26,7 +26,11 @@ bq() {
 }
 hostcol() { grep -v '^#' "$HC" 2>/dev/null | awk -F'\t' -v h="$HOSTN" -v c="$1" '$1==h{print $c; exit}'; }
 # kinds this host may run AND that p3.conf has a command for
-kinds() { local k out=""; for k in $(echo "${P3_KINDS:-$(hostcol 5)}" | tr ',' ' '); do grep -v '^#' "$P3C" 2>/dev/null | awk -F'\t' -v k="$k" '$1==k && $2!=""{f=1}END{exit !f}' && out="$out${out:+,}$k"; done; echo "$out"; }
+# p3.conf: kind <TAB> command [<TAB> ID_xxx]; a line with a third column (the name of a host id variable of hosts.local.env, e.g. ID_ROOTLESS) is for that host only and wins over the plain line
+cmdfor() { local k="$1" kk cc hh want cmd=""; while IFS=$'\t' read -r kk cc hh; do [ "$kk" = "$k" ] && [ -n "$cc" ] || continue
+    if [ -z "$hh" ]; then [ -n "$cmd" ] || cmd="$cc"; else case "$hh" in ID_[A-Z]*) want=$(eval "echo \"\${$hh:-}\""); [ "$want" = "$HOSTN" ] && { cmd="$cc"; break; };; esac; fi
+  done < <(grep -v '^#' "$P3C" 2>/dev/null); echo "$cmd"; }
+kinds() { local k out=""; for k in $(echo "${P3_KINDS:-$(hostcol 5)}" | tr ',' ' '); do [ -n "$(cmdfor "$k")" ] && out="$out${out:+,}$k"; done; echo "$out"; }
 case "${3:-run}" in
   start) SID=""; command -v setsid >/dev/null 2>&1 && SID=setsid
          nohup $SID bash "$0" "$HOSTN" "$SLOT" run >> "$LOG" 2>&1 < /dev/null & echo $! > "$PIDF"; echo "$ID started (pid $!)"; exit 0;;
@@ -41,10 +45,10 @@ while :; do
   line=$(bq p3-claim "$ID" "$K") || { say "no job: ending"; break; }
   IFS=$'\t' read -r MAP KIND PAK SHA <<< "$line"
   OUT="$BASE/work-mapport/batch59/p3prep/$MAP-${SHA:0:12}/$KIND"; rm -rf "$OUT"; mkdir -p "$OUT"
-  CMD=$(grep -v '^#' "$P3C" | awk -F'\t' -v k="$KIND" '$1==k{print $2; exit}')
+  CMD=$(cmdfor "$KIND")
   say "JOB $MAP $KIND sha ${SHA:0:12} evidence=$EVID"
   ( while sleep 60; do bq p3-beat "$ID" "$MAP" "$KIND" >/dev/null 2>&1 || break; done ) >/dev/null 2>&1 & BEAT=$!
-  P3_HERE="$HERE" P3_MAP="$MAP" P3_PAK="$PAK" P3_SHA="$SHA" P3_OUT="$OUT" P3_HOST="$HOSTN" P3_EVIDENCE="$EVID" bash -c "$CMD" > "$OUT/run.log" 2>&1; rc=$?
+  P3_BASE="$BASE" P3_HERE="$HERE" P3_MAP="$MAP" P3_PAK="$PAK" P3_SHA="$SHA" P3_OUT="$OUT" P3_HOST="$HOSTN" P3_EVIDENCE="$EVID" bash -c "$CMD" > "$OUT/run.log" 2>&1; rc=$?
   kill "$BEAT" 2>/dev/null; wait "$BEAT" 2>/dev/null
   printf 'host=%s\nkind=%s\nrc=%s\nutc=%s\nsha256=%s\nevidence=%s\n' "$HOSTN" "$KIND" "$rc" "$(date -u +%FT%TZ)" "$SHA" "$EVID" > "$OUT/RESULT.txt"
   [ "$EVID" = looks-only ] && echo "looks only: this host's run is for the reviewer's eye, not release evidence" >> "$OUT/RESULT.txt"
