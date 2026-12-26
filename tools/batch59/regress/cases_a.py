@@ -1985,6 +1985,12 @@ def nav_killed_gets_double_cap_and_is_not_no_nodes():
     o = subprocess.run(["bash", d + "/run_editor_mainloop.sh", "x.py", d + "/l.log", st], capture_output=True, text=True, env=env).stderr
     assert open(d + "/n").read().split() == ["8g", "16g"], o
     assert "NOT-CHECKED memory" in open(st).read(), open(st).read()
+    # the first try with MAPPORT_NAV_MEM is clamped by MemAvailable minus 6 GB, never below the lane's cap
+    for avail, want in ((40, "18g"), (20, "14g"), (8, "8g")):
+        open(d + "/meminfo", "w").write("MemAvailable: %d kB\n" % (avail * 1048576)); os.remove(d + "/n")
+        subprocess.run(["bash", d + "/run_editor_mainloop.sh", "x.py", d + "/l.log", d + "/st2.txt"], capture_output=True, text=True, env=dict(env, MAPPORT_NAV_MEM="18g"))
+        assert open(d + "/n").read().split()[0] == want, (avail, open(d + "/n").read())
+    open(d + "/meminfo", "w").write("MemAvailable: %d kB\n" % (40 * 1048576))
     # the first try's cap comes from the landscape leg's block sizes
     e = read("mapport_env.sh"); i = e.index("navmem_from_landscape() {"); fn = e[i:e.index("\n}\n", i) + 3]
     for txt, want in (("mesh a tris=1587600\n", "18g"), ("mesh a tris=900000\nmesh b tris=900000\nmesh c tris=900000\nmesh d tris=900000\n", "18g"), ("mesh a tris=300000\n", "")):
@@ -1992,8 +1998,6 @@ def nav_killed_gets_double_cap_and_is_not_no_nodes():
         out = subprocess.run(["bash", "-c", fn + '\nnavmem_from_landscape "$1"', "_", f], capture_output=True, text=True).stdout.strip()
         assert out == want, (txt, out)
     r = read("rebake.sh"); assert "NAV NOT CHECKED" in r and "nav links NA not checked: memory" in r
-
-
 def buildwarn_keeps_findings_before_a_repair_block():
     """FR-Station 2026-12-26: OBJECTIVE-CHECK FAIL (a second flag spawner 12 uu above the author's) on line 12 of the status, REBAKE OK on line 25, then the
     "=== repair without a bake" block.  buildwarn_lines.sh kept only what follows the last REBAKE line, so nothing held the pak and it went public with two flags.
