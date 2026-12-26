@@ -192,6 +192,10 @@ if ml_on R1 && { has lights || has prep || has volumes; } && { ! has lights || g
     rm -f "$W/${MAP}_lvc.txt"
     MAPPORT_STATUS=$W/${MAP}_lvc.txt ml_add lvc $SC/light_values_check.py $W/${MAP}_lvc.log
   fi
+  if { has volumes || has lights; } && [ -f "$SC/light_rotation_check.py" ]; then
+    rm -f "$W/${MAP}_lrc.txt"
+    MAPPORT_STATUS=$W/${MAP}_lrc.txt ml_add lrc $SC/light_rotation_check.py $W/${MAP}_lrc.log
+  fi
   # the kill height is the author's (auto_killz.py, rule=source) in EVERY rebuild: a level converted by an older rule keeps its own value through a re-cook (Emberstorm -711 for -1000)
   # The collision check of the convert (<Map>_cqa.txt) runs BEFORE the volume bodies of a repair: a node whose floor is a BlockingVolume
 # (FR-Cheops n362, FR-D-Day-v3 n528/n529) failed there and the repair kept that stale verdict.  A check older than this run's volume bodies
@@ -308,6 +312,13 @@ if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
     ml_ran R1 lvc || { rm -f "$W/${MAP}_lvc.txt"; MAPPORT_STATUS=$W/${MAP}_lvc.txt ed "$SC/light_values_check.py" "$W/${MAP}_lvc.log"; }
     LVC="$(grep -a '^LIGHT-VALUES-CHECK' "$W/${MAP}_lvc.txt" 2>/dev/null | tail -1 | cut -c1-400)"
     say "  ${LVC:-LIGHT-VALUES-CHECK FAIL the leg did not finish (see $W/${MAP}_lvc.log)}"
+  fi
+  # the direction of every author DirectionalLight / SpotLight (a rotation missing in the dump is the class default: class_rot_default.py).  FAIL or no line = TROUBLE.
+  if [ -f "$SC/light_rotation_check.py" ]; then
+    ml_ran R1 lrc || { rm -f "$W/${MAP}_lrc.txt"; MAPPORT_STATUS=$W/${MAP}_lrc.txt ed "$SC/light_rotation_check.py" "$W/${MAP}_lrc.log"; }
+    LRC="$(grep -a '^LIGHT-ROTATION-CHECK' "$W/${MAP}_lrc.txt" 2>/dev/null | tail -1 | cut -c1-400)"
+    say "  ${LRC:-LIGHT-ROTATION-CHECK FAIL the leg did not finish (see $W/${MAP}_lrc.log)}"
+    case "$LRC" in "LIGHT-ROTATION-CHECK OK"*) notrun_clear light_rotation_check;; *) notrun_add light_rotation_check "${LRC:-no LIGHT-ROTATION-CHECK line: the check did not run or did not finish}";; esac
   fi
 fi
 
