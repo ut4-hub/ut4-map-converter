@@ -168,6 +168,12 @@ if fp "[ -f '$WB/state/$M.away' ]"; then say "the build was stopped on the lapto
 if fp "grep -qs 'CPU temperature' '$WB/GUARD_TRIPPED'"; then say "the guard stopped the build because of the heat; results discarded, the map goes back to the queue"
   fp "mv '$WB/GUARD_TRIPPED' '$WB/state/GUARD_TRIPPED.$(date -u +%H%M)'; rm -f '$WB/state/$M.rc'" >/dev/null 2>&1; exit 254; fi
 say "build ended rc=$rc after $(( $(date +%s) - t0 )) s; fetching the results"
+# a build that did not end well always leaves its log on the batch host, before anything else can fail (the results fetch below needs recovered/<Map>, which an early failure never made):
+# the log of the run before stays beside it as <Map>.log.prev.  The delivery step writes the same file again when it gets that far.
+if [ "$rc" != 0 ]; then
+  bh "cd '$RB/logs' && [ -f '$M.log' ] && cp -p '$M.log' '$M.log.prev'; true" >/dev/null 2>&1
+  fpin "cat '$WB/work-mapport/batch59/logs/$M.log'" | bhin "cat > '$RB/logs/$M.log.new' && mv '$RB/logs/$M.log.new' '$RB/logs/$M.log'" && say "log of the failed build delivered to the batch host" || say "WARN: the log of the failed build could not be delivered (it stays on the laptop)"
+fi
 # ---- results: into a temp dir on the batch host first (never straight over published files)
 TMP="$W/takeover/fp-in/$M.$$"; bh "rm -rf '$W/takeover/fp-in/$M.'* ; mkdir -p '$TMP/recovered' '$TMP/legs'" || away "cannot create the temp dir on the batch host"
 stat_ok=0
