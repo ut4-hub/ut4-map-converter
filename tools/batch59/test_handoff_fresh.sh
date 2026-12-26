@@ -31,7 +31,8 @@ iso $((now-30)) > "$H/STAGED"; bash "$R/handoff_fresh.sh" "$H" - "$now" >/dev/nu
 iso $((now-61)) > "$H/STAGED"; bash "$R/handoff_fresh.sh" "$H" - "$now" >/dev/null 2>&1; [ $? = 1 ]; ok $? "no checksums, staged 61 s before the pak: refused"
 bash "$R/handoff_fresh.sh" "$H" - - >/dev/null; ok $? "nothing known about the pak: nothing to compare, OK"
 # --- stage_handoff.sh: writes LEVEL_SHA256, refuses a level that is not the pak's
-S="$T/s"; mkdir -p "$S/scr" "$S/work" "$S/content/RecoveredMaps" "$S/rec/FR-X/paks" "$S/ue/Engine/Build"; cp "$R/stage_handoff.sh" "$R/level_sha.sh" "$R/handoff_fill_empty.sh" "$S/scr/"
+export HANDOFF_MIN_PRISTINE=0      # the fake tree has no list of original files
+S="$T/s"; mkdir -p "$S/scr" "$S/work" "$S/content/RecoveredMaps" "$S/rec/FR-X/paks" "$S/ue/Engine/Build"; cp "$R/stage_handoff.sh" "$R/level_sha.sh" "$R/handoff_fill_empty.sh" "$R/handoff_own_packages.py" "$S/scr/"
 echo '{"CompatibleChangelist": 1234}' > "$S/ue/Engine/Build/Build.version"
 cat > "$S/scr/mapport_env.sh" <<ENV
 export MAPPORT_WORK=$S/work MAPPORT_CONTENT=$S/content MAPPORT_UE=$S/ue MAPPORT_UE_VERSION=5.9 MAPPORT_RECOVERED=$S/rec

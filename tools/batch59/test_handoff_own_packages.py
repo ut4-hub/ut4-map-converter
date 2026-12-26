@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""handoff_own_packages.py: a map's own package under RestrictedAssets/ is staged, original files are not, a cooked package that is nowhere stops the hand-off"""
+import os, subprocess, sys, tempfile, shutil
+R = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); T = tempfile.mkdtemp(); F = 0
+def ok(c, n):
+    global F; print(("PASS " if c else "FAIL ") + n); F |= not c
+def w(p, t="x"): os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "w").write(t)
+try:
+    C, H, K = T + "/c", T + "/h", T + "/k"
+    w(T + "/sums", "RestrictedAssets/Env/Stock.uasset\tabc\n"); w(H + "/Content/RecoveredMaps/M.umap")
+    w(C + "/RestrictedAssets/Env/Stock.uasset"); w(C + "/RestrictedAssets/Maps/A/Floor_N.uasset", "floor"); w(C + "/RestrictedAssets/mm/Bridge.uasset", "b"); w(C + "/RestrictedAssets/mm/Empty.uasset", "")
+    w(T + "/clo", "/Game/RestrictedAssets/Env/Stock\n/Game/RestrictedAssets/mm/Bridge\n/Game/RestrictedAssets/mm/OnlyNamed\n/Game/RecoveredMaps/M\n/Engine/X\n")
+    w(K + "/RestrictedAssets/Maps/A/Floor_N.uasset"); w(K + "/RestrictedAssets/Env/Stock.uasset"); w(K + "/RecoveredMaps/M.umap")
+    def run(mn="1"): return subprocess.run([sys.executable, R + "/handoff_own_packages.py", H, C, T + "/clo", K, T + "/sums"], capture_output=True, text=True, env=dict(os.environ, HANDOFF_MIN_PRISTINE=mn))
+    r = run(); ok(r.returncode == 0 and "2 copied" in r.stdout, "own packages of the closure and of the cook are copied: " + r.stdout[-90:].strip())
+    ok(open(H + "/Content/RestrictedAssets/Maps/A/Floor_N.uasset").read() == "floor", "a rebuilt mesh under RestrictedAssets/ is in the hand-off")
+    ok(not os.path.exists(H + "/Content/RestrictedAssets/Env/Stock.uasset"), "a file of the original game is not")
+    ok("OnlyNamed" in r.stdout, "one that only the closure names is a note")
+    w(K + "/RestrictedAssets/mm/Gone.uasset"); r = run(); ok(r.returncode == 5 and "MISSING" in r.stdout and "Gone" in r.stdout, "a cooked package that is nowhere: exit 5")
+    os.remove(K + "/RestrictedAssets/mm/Gone.uasset"); w(K + "/RestrictedAssets/mm/Empty.uasset"); ok(run().returncode == 5, "an empty file in the tree does not count")
+    ok(run("10000").returncode == 7, "without a usable list of original files: exit 7")
+finally: shutil.rmtree(T)
+sys.exit(F)
