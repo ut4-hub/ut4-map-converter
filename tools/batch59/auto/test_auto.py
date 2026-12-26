@@ -337,7 +337,7 @@ def memory_budget_claim():
     for i in range(7): Q(S, "add", "3", "full", "FR-B%d" % i, "host-a", "14", "t")
     got = []
     for i in range(6):
-        rc, o = Q(S, "claim", "l%d" % i, "host-a", "40", "--ram", "64", "--step", "10g", "--bake", "16g", "--reserve", "6"); got.append(rc)
+        rc, o = Q(S, "claim", "l%d" % i, "host-a", "31", "--ram", "64", "--step", "10g", "--bake", "16g", "--reserve", "6"); got.append(rc)
     assert got == [0, 0, 0, 0, 4, 4], got                       # 4 x 10 + one bake 16 = 56 <= 58; a fifth lane would need 66
     assert [r["step_gb"] for r in rows(S) if r["state"] == "running"] == ["10"] * 4 and {r["bake_gb"] for r in rows(S) if r["state"] == "running"} == {"16"}
     S = S_(); Q(S, "add", "3", "full", "FR-Mars", "host-a", "34", "t", "--env", "FINISH_MEM=34g"); Q(S, "add", "3.5", "full", "FR-Small", "host-a", "14", "t")
