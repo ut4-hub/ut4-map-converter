@@ -103,6 +103,24 @@ class Types(unittest.TestCase):
         self.assertEqual([(x["delta"], x["kind"]) for x in st], [(1, "timeout"), (3, "delivery")])
         self.assertEqual(score_steps.steps(sample(1, [0, 3], 0, "Home") + sample(2, [3, 3], 0, "Home"))[0]["kind"], "round won without capture")
 
+    def test_route_proof_judges_deliveries_and_a_stopped_carrier(self):
+        import routeproof
+        def sample(n, scores, caps, obj, hold=None, pos=None):
+            L = ["[2026.12.26-04.00.00:000][%d]%d) UTTeamInfo /G.M:UTTeamInfo_%d.Score = %d" % (n, i, i, v) for i, v in enumerate(scores)]
+            L.append("[2026.12.26-04.00.00:001][%d]0) UTPlayerState /G.M:UTPlayerState_1.FlagCaptures = %d" % (n, caps))
+            L.append("[2026.12.26-04.00.00:002][%d]0) UTCarriedObject /G.M:F_1.ObjectState = %s" % (n, obj))
+            if hold:
+                L.append("[2026.12.26-04.00.00:003][%d]0) UTCarriedObject /G.M:G.M:PersistentLevel.F_1.HoldingPawn = /X.DefaultCharacter_C'/G.M:PersistentLevel.DefaultCharacter_C_%s'" % (n, hold))
+                L.append("[2026.12.26-04.00.00:004][%d]5) CapsuleComponent /G.M:PersistentLevel.DefaultCharacter_C_%s.CollisionCylinder.RelativeLocation = (X=%d.0,Y=2.0,Z=3.0)" % (n, hold, pos))
+            return L
+        ok = sample(1, [0, 0], 0, "Held", "11", 100) + sample(2, [3, 0], 1, "Home")
+        self.assertEqual(routeproof.judge(ok)["verdict"], "ROUTE-OK")
+        stop = sample(1, [0, 0], 0, "Held", "11", 100) + sample(2, [0, 0], 0, "Held", "11", 110) + sample(3, [0, 0], 0, "Held", "11", 105)
+        r = routeproof.judge(stop); self.assertEqual(r["verdict"], "ROUTE-STOP"); self.assertTrue(r["stopped"])
+        move = sample(1, [0, 0], 0, "Held", "11", 100) + sample(2, [0, 0], 0, "Held", "11", 5000)
+        self.assertEqual(routeproof.judge(move)["verdict"], "ROUTE-NO-DELIVERY")
+        self.assertEqual(routeproof.judge(sample(1, [0, 0], 0, "Home") + sample(2, [0, 0], 0, "Home"))["verdict"], "NO-CARRY")
+
     def test_there_is_no_default_image(self):          # the helper ran the released image when gametest/IMAGE was not read: sound crashes counted as map faults
         self.assertEqual(headless.IMAGE, "")
         with self.assertRaises(SystemExit): headless.need_image("")
