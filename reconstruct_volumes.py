@@ -485,9 +485,10 @@ try:
         eas.destroy_actor(_byk[_k])
     _left = [it for it in _items if it[0] not in set(_gone)]
     _bad = ["%s %d in the level, %d in the author's data" % (k, v[0], v[1]) for k, v in sorted(_vd.counts(_left, _author).items()) if v[0] != v[1]]
-    m("VOLUME-DEDUPE %s volumes_checked=%d removed=%d%s" % ("FAIL" if _bad else ("REMOVED" if _gone else "OK"), len(_items), len(_gone), (": " + "; ".join(_bad)) if _bad else ""))
+    # "<NAME>-CHECK FAIL" is the form buildwarn_lines.sh holds a map on (and a later OK clears)
+    m("VOLUME-DEDUPE-CHECK %s volumes_checked=%d removed=%d%s" % ("FAIL" if _bad else "OK", len(_items), len(_gone), (": " + "; ".join(_bad)) if _bad else ""))
 except Exception as _ex:
-    m("VOLUME-DEDUPE FAIL not run: %r" % (_ex,))
+    m("VOLUME-DEDUPE-CHECK FAIL not run: %r" % (_ex,))
 
 # --- VOLUME-BOX-CHECK: each built box against the source brush (centre, oriented extent, rotation); volume_box_check.py ---
 try:

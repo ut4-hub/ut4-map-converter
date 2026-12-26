@@ -279,8 +279,9 @@ if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
   if has volumes && [ -f "$SC/reconstruct_volumes.py" ] && [ "${MAPPORT_VOLREC:-1}" = 1 ]; then
     ml_ran R1 volrec || { rm -f "$W/${MAP}_volrec.txt"; MAPPORT_STATUS=$W/${MAP}_volrec.txt ed "$SC/reconstruct_volumes.py" "$W/${MAP}_volrec.log"; }
     leg_done volrec "volume reconstruction (reconstruct_volumes.py)"
-    grep -aE '^(VOLUME-BOX-CHECK|VOLUME-CLASSES|VOLUME-PARTS-CHECK|PARTS-|ROTATED )' "$W/${MAP}_volrec.txt" 2>/dev/null | cut -c1-500 | while IFS= read -r L_; do say "  $L_"; done      # FAIL holds the map (buildwarn_lines.sh)
+    grep -aE '^(VOLUME-BOX-CHECK|VOLUME-DEDUPE-CHECK|VOLUME-CLASSES|VOLUME-PARTS-CHECK|PARTS-|ROTATED )' "$W/${MAP}_volrec.txt" 2>/dev/null | cut -c1-500 | while IFS= read -r L_; do say "  $L_"; done      # FAIL holds the map (buildwarn_lines.sh)
     grep -aq '^VOLUME-BOX-CHECK' "$W/${MAP}_volrec.txt" 2>/dev/null || say "  VOLUME-BOX-CHECK FAIL the leg wrote no verdict (see ${MAP}_volrec.log)"
+    grep -aq '^VOLUME-DEDUPE-CHECK' "$W/${MAP}_volrec.txt" 2>/dev/null || say "  VOLUME-DEDUPE-CHECK FAIL the leg wrote no verdict (see ${MAP}_volrec.log)"
   fi
   ml_ran R1 vols || rm -f "$W/${MAP}_rebuildvols.txt"
   [ -f "$SC/rebuild_volumes.py" ] && { ml_ran R1 vols || MAPPORT_STATUS=$W/${MAP}_rebuildvols.txt ed "$SC/rebuild_volumes.py" "$W/${MAP}_rebuildvols.log"; }
