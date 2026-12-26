@@ -1954,8 +1954,8 @@ def handoff_helpers_found_from_the_clone():
 
 
 def cas_flags_complex_only_meshes():
-    """FR-SteakIsland: complex-as-simple meshes with no simple shape and without double_sided_geometry/allow_cpu_access gave Recast no floor (2 of 13 starts on
-    the nav mesh; both flags set in memory: 13 of 13).  ue_compat names such a mesh, sets both flags, and the clone, the copy, the force step and the nav step use it."""
+    """FR-SteakIsland: complex-as-simple meshes with no simple shape and without allow_cpu_access gave Recast no floor (2 of 13 starts on
+    the nav mesh; allow_cpu_access alone in memory: 13 of 13, double_sided alone: 2 of 13).  ue_compat names such a mesh, sets the flag, and the clone, the copy, the force step and the nav step use it."""
     import ast, types
     src = read("ue_compat.py"); tree = ast.parse(src)       # the two helpers only: importing ue_compat needs the editor's unreal module
     ue = types.SimpleNamespace(); ns = {}
@@ -1972,12 +1972,13 @@ def cas_flags_complex_only_meshes():
         return P(body_setup=P(collision_trace_flag=flag, agg_geom=ag, double_sided_geometry=ds), allow_cpu_access=cpu)
     CAS = "CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE"
     assert ue.mesh_cas_unreadable(mesh(CAS, 0, False, False)), "complex-only without flags is named"
-    assert ue.mesh_cas_unreadable(mesh(CAS, 0, True, False)) and ue.mesh_cas_unreadable(mesh(CAS, 0, False, True)), "either flag missing is named"
+    assert ue.mesh_cas_unreadable(mesh(CAS, 0, True, False)), "allow_cpu_access missing is named"
+    assert not ue.mesh_cas_unreadable(mesh(CAS, 0, False, True)), "double_sided is not needed for the nav mesh"
     assert not ue.mesh_cas_unreadable(mesh(CAS, 0, True, True)), "both flags: fine"
     assert not ue.mesh_cas_unreadable(mesh(CAS, 2, False, False)), "a mesh with simple shapes is not touched"
     assert not ue.mesh_cas_unreadable(mesh("CollisionTraceFlag.CTF_USE_DEFAULT", 0, False, False)), "default collision is not touched"
     m = mesh(CAS, 0, False, False)
-    assert ue.set_cas_readable(m) and m.get_editor_property("allow_cpu_access") and m.get_editor_property("body_setup").get_editor_property("double_sided_geometry")
+    assert ue.set_cas_readable(m) and m.get_editor_property("allow_cpu_access")
     assert not ue.set_cas_readable(m), "second call changes nothing"
     for f, k in (("ue_compat.py", "set_cas_readable(f)"), ("collfix.py", "ue.set_cas_readable(cl)"), ("collision_localize.py", "ue.set_cas_readable(cl)"), ("force_collision.py", "ue.set_cas_readable(sm)"), ("rebake.sh", "cas_flags.py")):
         assert k in read(f), "%s does not call the flag step (%s)" % (f, k)

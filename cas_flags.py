@@ -1,11 +1,11 @@
-"""cas_flags.py - complex-only meshes need double_sided_geometry and allow_cpu_access (check, and repair without a rebuild).
+"""cas_flags.py - complex-only meshes need allow_cpu_access (check, and repair without a rebuild).
 
-A mesh whose only collision is its render triangles (complex-as-simple, no simple shape) and that lacks either flag gives
-Recast no walkable surface (FR-SteakIsland: 2 of 13 starts on the nav mesh; both flags set in memory, same level and path
-step: 13 of 13) and is suspected of passing pawns in the cooked client (FR-BrokenStreet Tentacle2_N).  The flags touch no UVs
+A mesh whose only collision is its render triangles (complex-as-simple, no simple shape) and that lacks allow_cpu_access gives
+Recast no walkable surface (FR-SteakIsland: 2 of 13 starts on the nav mesh; allow_cpu_access set in memory, same level and path
+step: 13 of 13; double_sided_geometry alone: still 2 of 13) and is suspected of passing pawns in the cooked client (FR-BrokenStreet Tentacle2_N).  The flag touches no UVs
 and no lightmap data.
 
-Mode (env MAPPORT_CASFLAGS):  check (default: counts, writes nothing)  |  fix (sets the flags on every such mesh the converter
+Mode (env MAPPORT_CASFLAGS):  check (default: counts, writes nothing)  |  fix (sets the flag on every such mesh the converter
 built - ue_compat.converter_built - and saves it; a stock mesh of the shared tree is never written and is reported).
 Prints  CAS-FLAGS-CHECK OK|FAIL n of m complex-only meshes of the level lack the flags (owned a, stock b)  and one
 CAS-FLAGS <mesh> <owned|stock> line per mesh.   env: MAPPORT_OUTPKG  MAPPORT_STATUS  MAPPORT_CASFLAGS"""
@@ -40,6 +40,6 @@ for pkg, sm in bad:
         ue.assets.save_asset(pkg); fixed += 1
     m("CAS-FLAGS %s %s" % (pkg, "owned" if own else "stock"))
 left = [1 for pkg, sm in bad if ue.mesh_cas_unreadable(sm)]
-m("CAS-FLAGS-CHECK %s %d of %d complex-only meshes of the level lack double_sided_geometry/allow_cpu_access (owned %d, stock %d)%s" % (
+m("CAS-FLAGS-CHECK %s %d of %d complex-only meshes of the level lack allow_cpu_access (owned %d, stock %d)%s" % (
     "FAIL" if left else "OK", len(left), len(seen), owned, len(bad) - owned, "; fixed %d" % fixed if FIX else ""))
 m("done")

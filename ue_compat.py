@@ -436,15 +436,14 @@ def mesh_cas_unreadable(sm):
         if bs is None or "COMPLEX_AS_SIMPLE" not in str(bs.get_editor_property("collision_trace_flag")).upper(): return False
         ag = bs.get_editor_property("agg_geom")
         if sum(len(ag.get_editor_property(k)) for k in ("convex_elems", "box_elems", "sphere_elems", "sphyl_elems")): return False
-        return not (bs.get_editor_property("double_sided_geometry") and sm.get_editor_property("allow_cpu_access"))
+        return not sm.get_editor_property("allow_cpu_access")
     except Exception:
         return False
 
 def set_cas_readable(sm):
-    """Set double_sided_geometry and allow_cpu_access on a complex-only mesh (see mesh_cas_unreadable); True if changed.
-    The caller saves the asset.  Neither flag touches UVs or lightmap data."""
+    """Set allow_cpu_access on a complex-only mesh (see mesh_cas_unreadable); True if changed.  The caller saves the asset.
+    The flag touches no UVs or lightmap data."""
     if not mesh_cas_unreadable(sm): return False
-    sm.get_editor_property("body_setup").set_editor_property("double_sided_geometry", True)
     sm.set_editor_property("allow_cpu_access", True)
     return True
 
