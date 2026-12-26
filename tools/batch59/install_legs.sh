@@ -175,5 +175,12 @@ for f in "$@"; do
   printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "${FULL:0:10}" "$b" "$(sha256sum "$dst" | cut -c1-16)" "$WHO" >> "$W/install.log"
   echo "installed $b @ ${FULL:0:10}"
 done
+# one complete hand-off with what is installed now (every file can be fine and the path between them broken); the lock goes first, the test takes its shared side
+if command -v flock >/dev/null 2>&1; then exec 8>&-; fi
+if ! git cat-file -e "$FULL:tools/batch59/handoff_selftest.sh" 2>/dev/null; then echo "NOTE no hand-off test in this commit"
+elif [ -n "$CD" ] && [ -f "$CD/stage_handoff.sh" ] && [ -f "$W/job_scripts.sh" ]; then
+  git show "$FULL:tools/batch59/handoff_selftest.sh" > "$T/handoff_selftest.sh"
+  bash "$T/handoff_selftest.sh" "$W" "$CD" || { echo "INSTALLED, BUT THE HAND-OFF IS BROKEN ON THIS HOST: every build from now on has no Windows/Mac hand-off.  Fix or put the old files back now."; exit 11; }
+else echo "NOTE no hand-off test here (no clone destination or no job_scripts.sh in $W)"; fi
 REMOTE
 copy_local

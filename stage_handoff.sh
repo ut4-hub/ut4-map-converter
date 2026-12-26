@@ -15,8 +15,9 @@ cp "$W/${MAP}-closure.txt" "$H/closure.txt"
 { grep "^/Game/RecoveredMaps/" "$H/closure.txt" | sed 's#^/Game/##'; echo "RecoveredMaps/${MAP}_BuiltData"; } | sort -u | while read -r r; do
   for e in uasset umap; do if [ -f "$C/$r.$e" ]; then mkdir -p "$H/Content/$(dirname "$r")"; cp "$C/$r.$e" "$H/Content/$r.$e"; fi; done
 done
+# (a closure with no such line is fine: without the || true a map with only its own packages ended here without a word)
 # maps upgraded from a source tree keep assets at their own mount (builtdata.mount), e.g. /Game/58
-grep -v "^/Game/RecoveredMaps/\|^/Game/RestrictedAssets/\|^/Engine/\|^/Game/EpicInternal/" "$H/closure.txt" | grep "^/Game/" | sed 's#^/Game/##' | while read -r r; do
+{ grep -v "^/Game/RecoveredMaps/\|^/Game/RestrictedAssets/\|^/Engine/\|^/Game/EpicInternal/" "$H/closure.txt" || true; } | { grep "^/Game/" || true; } | sed 's#^/Game/##' | while read -r r; do
   for e in uasset umap; do if [ -f "$C/$r.$e" ] && ! grep -qxF "UnrealTournament/Content/$r.$e" "${MAPPORT_BASEPAK_LIST:-/dev/null}" 2>/dev/null; then mkdir -p "$H/Content/$(dirname "$r")"; cp "$C/$r.$e" "$H/Content/$r.$e"; fi; done
 done
 [ -f "$H/Content/RecoveredMaps/$MAP.umap" ] || { echo "FATAL: $MAP.umap not staged"; exit 3; }
