@@ -530,7 +530,7 @@ if ml_on G4; then
   ml_open G4 $W/${MAP}_G4.plan
   MAPPORT_MATFIX_DIR="/Game/RecoveredMaps/MatFix" MAPPORT_CREATED_OUT=$W/$MAP-recovered-created.txt \
     MAPPORT_GLASS_MANIFEST=$W/${MAP}-glassbind.tsv MAPPORT_STATUS=$W/${MAP}_liqmat.txt ml_add liqmat $SC/fix_liquid_material.py $W/${MAP}_liqmat.log
-  MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS=$W/${MAP}_killz.txt ml_add killz $SC/auto_killz.py $W/${MAP}_killz.log
+  MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_KILLZ_MAPSRC="$MAPPORT_DATA/mapsrc-out/$MAP/mapsrc" MAPPORT_STATUS=$W/${MAP}_killz.txt ml_add killz $SC/auto_killz.py $W/${MAP}_killz.log
   MAPPORT_STATUS=$W/${MAP}_lights.txt ml_add lights $SC/lights_fix.py $W/${MAP}_lights.log "@stop=$W/${MAP}_lights.txt::^done"
   MAPPORT_SKY_EXPOSURE_BIAS=-1.5 MAPPORT_SKY_EXPOSURE_MAX=1.0 MAPPORT_STATUS=$W/${MAP}_sky.txt ml_add sky $SC/restore_sky.py $W/${MAP}_sky.log
   MAPPORT_STATUS=$W/${MAP}_refl.txt ml_add refl $SC/restore_reflection.py $W/${MAP}_refl.log
@@ -556,19 +556,16 @@ ml_ran G4 liqmat || MAPPORT_MATFIX_DIR="/Game/RecoveredMaps/MatFix" \
   MAPPORT_STATUS=$W/${MAP}_liqmat.txt bash $SC/run_editor.sh $SC/fix_liquid_material.py $W/${MAP}_liqmat.log
 grep -q "^done" $W/${MAP}_liqmat.txt || step_dead "fix_liquid_material leg produced no done marker"
 
-echo "=== [11.95] auto-KillZ safety net (never trapped underneath the map)"
-# BSP collision seams (per-chunk complex-as-simple; BSP-vs-landscape/stair joints)
-# let a pawn drop through the floor.  A default/absent KillZ (blank maps ship it
-# far below, e.g. -2600) means the pawn falls a long way and SNAGS on the BSP
-# underside ABOVE the kill plane -> permanently trapped "underneath the map".
-# Rule (killz_rule.py, pure Python, test_killz_rule.py): the source's own KillZ when
-# the dump has one (WorldSettings carries a KillZ property = not the engine default);
-# else pin KillZ just below the lowest walkable reference (player starts/pickups/bases)
-# so any fall-through drops <margin and respawns instead of wedging, AND below the
-# bottom of every liquid/pain/physics volume (swimming deep must not kill: the old
-# floor-only rule put KillZ inside FR-Ceres' water and FR-CastleRush's lava).
+echo "=== [11.95] KillZ = the author's (auto_killz.py, killz_rule.py)"
+# Rule (killz_rule.py, test_killz_author.py): the author's own KillZ exactly (<Map>-actors.json, else
+# mapsrc/map.json WorldSettings); none of either readable = this step FAILS (no guess); readable but
+# the author has none = the engine default, except when a ghost BSP face (two-sided converted collision,
+# the original lets a pawn through) lies below every walkable floor: then just above it, below all floors/water.  History: "lowest walkable reference - 120" came in with
+# 5c1326f so a pawn that fell through a BSP collision seam would not snag on a BSP underside above a
+# far-away default kill plane (trapped under the map); it also replaced author values and cut off
+# real floors and water, so it is gone.
 # MAPPORT_KILLZ_DRYRUN=1 = report only, no save.
-ml_ran G4 killz || MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_KILLZ_MARGIN=120 \
+ml_ran G4 killz || MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_KILLZ_MAPSRC="$MAPPORT_DATA/mapsrc-out/$MAP/mapsrc" \
   MAPPORT_STATUS=$W/${MAP}_killz.txt bash $SC/run_editor.sh $SC/auto_killz.py $W/${MAP}_killz.log
 grep -q "^done" $W/${MAP}_killz.txt || step_dead "auto-KillZ leg produced no done marker"
 
@@ -804,6 +801,19 @@ if [ "${MAPPORT_SKIP_BLITZ_GATES:-0}" != "1" ]; then
     bash "$SC/gates/blitz_gates.sh" "$MAP" || echo "WARN: blitz-gates leg returned nonzero (verdict recorded)"
 else
   echo "  (MAPPORT_SKIP_BLITZ_GATES=1 -> skipping blitz acceptance-gate suite)"
+fi
+
+echo "=== [15.95] KILLZ-REACH on the finished level (log only: a FAIL holds the release in release_map.py, not this build)"
+# Is anything a player can stand or swim on between the author's kill height and the one in the level?
+# Needs the kill height of the finished level: the KILLZ-SET line of leg 11.95 (no later leg sets KillZ).
+KR="$SC/killz_reach.py"; [ -f "$KR" ] || KR="$SC/tools/batch59/killz_reach.py"
+KZ=$(grep -a '^KILLZ-SET ' "$W/${MAP}_killz.txt" 2>/dev/null | tail -1 | awk '{print $2}')
+LVSHA=$(sha256sum "$UMAP_SRC" 2>/dev/null | cut -d" " -f1)   # the finished level (the pak does not exist yet); release_map.py judges the pak itself
+if [ -f "$KR" ] && [ -n "$KZ" ] && [ -n "$LVSHA" ]; then
+  python3 -I "$KR" --src "$MAPPORT_DATA/mapsrc-out" --sha "$LVSHA" --ours "$KZ" "$MAP" > "$W/${MAP}_killz_reach.txt" 2>&1 || true
+  cat "$W/${MAP}_killz_reach.txt"
+else
+  echo "  KILLZ-REACH not run (killz_reach.py: $([ -f "$KR" ] && echo found || echo missing), kill height: ${KZ:-unknown})"
 fi
 
 echo "=== [16/16] export to $OUT"
