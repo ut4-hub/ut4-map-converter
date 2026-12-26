@@ -117,6 +117,19 @@ def case_differing_folders():
     rb = read("rebake.sh")
     assert re.search(r"-run=Cook.*?-filemapcachesize=0", rb, re.S) and 'cook_missing.py" "$W/${MAP}_cook_$PLAT.log"' in rb, "rebake.sh cooks with the path cache off and runs cook_missing.py on the cook log"
     assert "COOK-MISSING-CHECK" in read("cook_missing.py")
+    # the named cosmetic kinds (FR-Hill thumbnail, FR-Hydrodam own old map package) do not fail; any other package on disk still does
+    T = tempfile.mkdtemp()
+    try:
+        for n in ("Thumbnail_-_FR_Hill", "hydrodam", "Box"): open(T + "/" + n + ".uasset", "w").write("x")
+        log = "".join("dependency on package /Game/%s which does not exist\n" % n for n in ("Thumbnail_-_FR_Hill", "hydrodam", "Box"))
+        open(T + "/cook.log", "w").write(log)
+        run = lambda *a: subprocess.run([sys.executable, os.path.join(ROOT, "cook_missing.py"), T + "/cook.log", T] + list(a), capture_output=True, text=True).stdout
+        out = run("FR-Hydrodam"); assert out.startswith("COOK-MISSING-CHECK FAIL 1 of 3") and "cosmetic=2" in out and "Box" in out, out
+        open(T + "/cook.log", "w").write(log.replace("/Game/Box", "/Game/zz"))
+        out = run("FR-Hydrodam"); assert out.startswith("COOK-MISSING-CHECK OK 0 of 3") and "level-thumbnail:Thumbnail_-_FR_Hill" in out and "own-map-package:hydrodam" in out, out
+        out = run(); assert "own-map-package" not in out, out
+    finally: shutil.rmtree(T)
+    assert 'cook_missing.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" "$MAP"' in rb
 
 def no_bsp_step_platforms():
     """FR-Platforms: a map of meshes and landscape only: 11 empty Models, no ModelComponent.  That is 'no BSP', not a broken dump."""
@@ -387,6 +400,36 @@ def multi_proof_refuses():
     assert r.returncode == 2 and "no mapsrc" in r.stdout, r.stdout + r.stderr
     r = subprocess.run(["bash", sh, w, "FR-T", "clean"], capture_output=True, text=True); assert r.returncode == 0 and open(live).read() == "LIVE", r.stdout + r.stderr
 
+def ppv_check_line_is_found():
+    """restore_ppv.py writes "before PPV-CHECK" / "after PPV-CHECK"; rebake.sh looked for ^PPV-CHECK and held every map with a PostProcessVolume (FR-Serenity_UT4, 2026-12-26)"""
+    import re, subprocess, tempfile
+    m = re.search(r'PPVL="\$\((grep .*?)\)"', read("rebake.sh"))
+    assert m, "no PPVL line"
+    d = tempfile.mkdtemp()
+    def run(t):
+        open(os.path.join(d, "M_ppv.txt"), "w").write(t)
+        return subprocess.run(["bash", "-c", m.group(1)], env=dict(os.environ, W=d, MAP="M"), capture_output=True, text=True).stdout.strip()
+    assert run("before PPV-CHECK FAIL volumes=2\nsave_map ok=True\nafter PPV-CHECK OK volumes=2\ndone\n") == "PPV-CHECK OK volumes=2"
+    assert run("before PPV-CHECK FAIL volumes=2\nafter PPV-CHECK FAIL volumes=2\n").startswith("PPV-CHECK FAIL")
+    assert run("PPV-CHECK OK volumes=0 built=1\ndone\n").startswith("PPV-CHECK OK") and run("nothing\n") == ""
+
+def every_script_parses():
+    """a merge left an else after an except in import_gameplay.py and 129 other cases passed: every tracked .py and .sh must parse"""
+    import ast, subprocess
+    fs = subprocess.run(["git", "-C", ROOT, "ls-files", "*.py", "*.sh"], capture_output=True, text=True).stdout.split()
+    if not fs:
+        fs = [f for f in os.listdir(ROOT) if f.endswith((".py", ".sh"))]
+    bad = []
+    for f in fs:
+        p = os.path.join(ROOT, f)
+        if not os.path.exists(p):
+            continue
+        if f.endswith(".py"):
+            try: ast.parse(open(p, encoding="utf-8", errors="replace").read())
+            except SyntaxError as e: bad.append("%s:%s" % (f, e.lineno))
+        elif subprocess.run(["bash", "-n", p], capture_output=True).returncode: bad.append(f)
+    assert fs and not bad, bad
+
 def multi_groups_consistent():
     """every leg a group adds (ml_add) has its old launch line behind ml_ran with the same group, name and script, in the same order"""
     import re
@@ -413,13 +456,23 @@ def walk_judge_cut_run():
     d = tempfile.mkdtemp(); sp, dg = os.path.join(d, "s.json"), os.path.join(d, "d.txt")
     E = [{"t": "warm", "p": [0, 0, 200], "l": "a"}, {"t": "drop", "p": [0, 0, 200], "l": "a"}, {"t": "drop", "p": [900, 0, 200], "l": "b"}]
     json.dump(E, open(sp, "w"))
-    def tp(f, x, z): return "== frame %d teleport BugItGo\n" % f + "".join("   f%d  pose=(%d 0 %d) health=DefaultCharacter_C_21=100 move=MOVE_Walking\n" % (f + k, x, z) for k in (4, 70, 170))
+    def tp(f, x, z): return "== frame %d teleport BugItGo %d 0 200 0 0 0 -> %d 0 200 0 0 0\n" % (f, x, x) + "".join("   f%d  pose=(%d 0 %d) health=DefaultCharacter_C_21=100 move=MOVE_Walking\n" % (f + k, x, z) for k in (4, 70, 170))
     def run(t):
         open(dg, "w").write(t)
         return subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools/batch59/walk_judge.py"), sp, dg], capture_output=True, text=True).stdout
     assert "WALK-CHECK OK died=0 of 2" in run(tp(1800, 0, 180) + tp(2000, 0, 180) + tp(2200, 900, 180))
     assert "WALK-CHECK INCONCLUSIVE died=0 of 2 not_run=1" in run(tp(1800, 0, 180) + tp(2000, 0, 180))
     assert "WALK-CHECK FAIL died=1 of 2" in run(tp(1800, 0, 180) + tp(2000, 0, -400) + tp(2200, 900, 180))
+    # FR-CWLv9d wk-0513: the teleport line of the 2nd drop is missing from the log: its step has no verdict and must NOT read the next step's pawn (that gave 'died' for pawns alive at their own start)
+    r = run(tp(1800, 0, 180) + tp(2200, 900, 180))
+    assert "NORUN drop  b" not in r and "teleport line is not in the log" in r and "died=0" in r and "INCONCLUSIVE" in r, r
+    # a cut pose line ("pose=(?)", FR-Diesel rl-0458) is skipped: no crash (it was a ValueError), the step is judged on its other samples
+    cut = tp(1800, 0, 180) + tp(2000, 0, 180) + tp(2200, 900, 180)
+    cut = cut.replace("pose=(900 0 180) health=DefaultCharacter_C_21=100 move=MOVE_Walking\n", "pose=(?) health=DefaultCharacter_C_21=100 move=MOVE_Walking\n", 1)
+    assert "WALK-CHECK OK died=0 of 2" in run(cut), run(cut)
+    E.append({"t": "drop", "p": [1800, 0, 200], "l": "c"}); json.dump(E, open(sp, "w"))
+    r = run(tp(1800, 0, 180) + tp(2000, 0, 180) + tp(2400, 1800, 180))
+    assert "alive drop  c" in r and "teleport line is not in the log" in r and "died=0" in r, r
 def nav_links_diesel():
     """FR-Diesel's two paks of 2026-12-25 (cooked counts) + maps without doors; a name-table read of a saved map; the build loop is wired."""
     import nav_links_check as N, tempfile
@@ -442,7 +495,7 @@ def bsp_material_by_type():
     class T2: pass
     kinds = {"/Game/A/Black": T2(), "/Game/MyContent/Black": MI(), "/Game/B/Wall": MI(), "/Game/C/Wall": MI(), "/Game/T/Only": T2(), "/Game/U/Only": T2()}
     class U: MaterialInterface = MI; load_asset = staticmethod(kinds.get)
-    g = {"re": __import__("re"), "unreal": U, "m": lambda s: None, "FALLBACK": "/F", "name_index": {"Black": ["/Game/A/Black", "/Game/MyContent/Black"], "Wall": ["/Game/B/Wall", "/Game/C/Wall"], "Only": ["/Game/T/Only", "/Game/U/Only"]}}
+    g = {"re": __import__("re"), "unreal": U, "m": lambda s: None, "FALLBACK": "/F", "STOCK_ONLY": set(), "name_index": {"Black": ["/Game/A/Black", "/Game/MyContent/Black"], "Wall": ["/Game/B/Wall", "/Game/C/Wall"], "Only": ["/Game/T/Only", "/Game/U/Only"]}}
     exec(r[i:j], g); ref = lambda n, p: {"ObjectName": "Material'%s'" % n, "ObjectPath": p}
     assert g["resolve"](ref("Black", "UnrealTournament/Content/X/Black.0"))[1] == "/Game/MyContent/Black"
     assert g["resolve"](ref("Wall", "UnrealTournament/Content/C/Wall.0"))[1] == "/Game/C/Wall"          # the dump's own path beats the first of the name
@@ -454,6 +507,19 @@ def cook_killed_retries_with_bake_cap():
     sh = 'say(){ echo "$*"; }; mapport_docker(){ echo run $MAPPORT_MEM >> %s/n; [ "$MAPPORT_MEM" = 16g ] && return 0; return 137; }\nW=%s MAP=M PLAT=Linux COOKDIR=%s/c COOK_GPU_ARGS= COOK_MAP_ARG=-Map=x MAPPORT_MEM=8g MAPPORT_BAKE_MEM=16g\n%s\necho rc=$rc mem=$MAPPORT_MEM' % (d, d, d, r[i:j])
     o = subprocess.run(["bash", "-c", sh], capture_output=True, text=True).stdout; assert "rc=0" in o and "killed at 8g" in o, o
     assert open(d + "/n").read().split("\n")[:2] == ["run 8g", "run 16g"]
+def prep_killed_retries_with_big_cap():
+    """FR-U-Party x3 / FR-Mars: bake prep (landscape _U copies, ~3 GB each) died at the 8 GB step cap and ended rc=5 after two hours; now one retry at the big cap, and a prep that still fails ends 33, not 5"""
+    import subprocess, tempfile
+    r = read("rebake.sh"); i = r.index("  # prep rebuilds the zero-normal meshes"); j = r.index("\n", r.index("exit 33; }", i)); blk = r[i:j]
+    assert "exit 5" not in blk
+    for ok_at, want_rc, want in (("16g", 0, "again with 16g"), ("none", 33, "did not finish at 16g either")):
+        d = tempfile.mkdtemp()
+        sh = ('say(){ echo "$*"; }; bake_lock(){ :; }; bake_unlock(){ :; }; W=%s MAP=M SC=x MAPPORT_MEM=8g\n'
+              'ed(){ echo "$MAPPORT_MEM" >> %s/n; [ "$MAPPORT_MEM" = %s ] && echo done > "$MAPPORT_STATUS"; return 0; }\n'
+              '(%s\n)\necho "end rc=$?"' % (d, d, ok_at, blk))
+        o = subprocess.run(["bash", "-c", sh], capture_output=True, text=True).stdout
+        assert want in o and ("end rc=%d" % want_rc) in o, o
+        assert open(d + "/n").read().split() == ["16g"], o
 def locks_wait_and_name_their_owner():
     """host-d 2026-12-26: a bake waited 20 minutes for a lock held from outside without a word; host-b: a killed waiter started a client without the lock"""
     import subprocess, tempfile
@@ -497,6 +563,13 @@ def failed_repair_puts_the_level_back():
     os.system("rm -rf " + d)
     t = read("tools/batch59/reconvert_map.sh"); i = t.index("restore_after_failed_repair() {"); j = t.index("if [ \"${RECONVERT_MODE:-full}\" = repair ]; then repair")
     assert "cp -p" not in t[i:j] and "cp -p" not in t[t.index("level put back from the hand-off") - 700:t.index("level put back from the hand-off")], "cp -p fails with 'Operation not supported' when the source dir has ACLs (the hand-off dir; 8-Ball 2026-12-26)"
+def bsp_material_own_path_and_screenshot():
+    """FR-Hill 2026-12-26: map-local BSP materials never resolved (only the base list and MAPPORT_MATERIAL_DIRS were searched) and the level summary's thumbnail under .../Maps/... was never relocated"""
+    t = read("rebuild_bsp_textured.py")
+    i = t.index("def resolve("); j = t.index("# --- parse model ---")
+    assert "own not in cand" in t[i:j] and "MaterialInterface" in t[i:j]
+    assert "BSP-MATERIAL-CHECK" in t and "FELL_BACK" in t
+    g = read("import_gameplay.py"); assert '"/maps/" in ss_pkg.lower()' in g and 'startswith("/game/maps/")' not in g
 def _fake_unreal(disk):
     """ue_compat with a tiny in-memory asset store: {package: [class, tag]}"""
     import types
@@ -653,6 +726,42 @@ def p3spec_walk_scrapyard():
         for s in spec[1:]: assert s["p"][2] > -1000, s          # nothing at or under the kill height
     finally: shutil.rmtree(T)
 
+def p3spec_walk_all_starts_marked():
+    """every start marked FALL by the floor check (RuinCombat: floor in a merged sublevel): the spec still warms at the first start, with a note, instead of "no PlayerStart" """
+    p3spec, P, T = _p3tree(("FR-Scrapyard",))
+    try:
+        f = P["work"] + "/FR-Scrapyard_floorcheck.tsv"; rows = open(f).read().split("\n"); h = rows[0].split("\t"); out = [rows[0]]
+        for r in rows[1:]:
+            c = r.split("\t")
+            if len(c) == len(h) and c[0] == "START": c[h.index("verdict")] = "FALL"
+            out.append("\t".join(c))
+        out = [o for o in out if o.split("\t")[0] != "START"]
+        for lab, x, y in (("PlayerStart_a", -530, -3066),):                       # the fixture's first start
+            row = {"kind": "START", "label": lab, "x": str(x), "y": str(y), "z_pawn_centre": "215", "verdict": "FALL", "drop": "0", "note": "nothing above KillZ"}
+            out.append("\t".join(row.get(k, "") for k in h))
+        open(f, "w").write("\n".join(out) + "\n")
+        spec, notes = p3spec.walk_spec("FR-Scrapyard", P)
+        assert spec and spec[0]["t"] == "warm" and spec[0]["p"] == [-530, -3066, 215], (spec and spec[0], notes)
+        assert any("marked by the floor check" in n for n in notes), notes
+    finally: shutil.rmtree(T)
+
+def _start(name, x, y, z, team=0):
+    return {"class": "/Script/UnrealTournament.UTTeamPlayerStart", "id": name, "name": name, "props": ({"TeamNum": team} if team else {}), "sub": [{"class": "/Script/Engine.CapsuleComponent", "props": {"RelativeLocation": {"X": x, "Y": y, "Z": z}}}]}
+
+def p3spec_warm_not_in_enemy_safe_volume():
+    """FR-Lifted01 (UTGameVolume14_5) and FR-FudgeFactory (UTGameVolume2_4): the first start lies in team 0's safe volume, the test pawn is team 1 and dies there (-875 in 10 frames): warm at a start of team 1,
+    or else at one outside the enemy volume; a safe volume of team 1 itself is no problem.  Synthetic cases on the Scrapyard fixture (first start (-530,-3066,215))"""
+    # the fixture's own first start (-530,-3066,215) already lies in a team 0 safe volume of FR-Scrapyard
+    vol = lambda ti, x: _box_volume("UTGameVolume", x - 300, x - 300, 0, x + 300, x + 300, 600, bIsTeamSafeVolume=True, TeamIndex=ti)
+    for extra, want in (([_start("S_team1", 5000, 5000, 215, 1), _start("S_zero", 7000, 7000, 215)], [5000, 5000, 215]),             # own team start wins over an earlier-listed team 0 one
+                        ([vol(0, 5000), _start("S_in", 5000, 5000, 215), _start("S_out", 7000, 7000, 215)], [7000, 7000, 215]),      # the first start outside the enemy volume
+                        ([vol(1, 5000), _start("S_own", 5000, 5000, 215)], [5000, 5000, 215])):                                       # a safe volume of the pawn's own team is no problem
+        p3spec, P, T = _p3tree(("FR-Scrapyard",), extra)
+        try:
+            spec, notes = p3spec.walk_spec("FR-Scrapyard", P)
+            assert spec and spec[0] == {"t": "warm", "p": want}, (want, spec and spec[0])
+        finally: shutil.rmtree(T)
+
 def p3spec_walk_nothing_to_test():
     """FR-Station: no finding, no node without floor, no plug: no spec (a spec of a warm step alone tests nothing), and the reason is the last line"""
     p3spec, P, T = _p3tree(("FR-Station",))
@@ -768,11 +877,12 @@ def nav_links_original():
         put("FR-None", ["UTPathNode", "UTReachSpec_JumpPad"])
         os.environ["MAPPORT_ORIG_NAV_ROOT"] = T
         ours = {"nodes": 300, "doors": 5, "pads": 2, "lifts": 1, "team": 18, "pad": 0, "lift": 0}
-        v, why = N.verdict(ours, N.original_counts("/c/FR-Had.umap")); assert v == "INFO" and "6 lift links" in why and "team" not in why, (v, why)      # doors work, lifts do not: said, not held
+        v, why = N.verdict(ours, N.original_counts("/c/FR-Had.umap")); assert v == "FAIL" and "6 lift links" in why and "team links" not in why.split(", ours")[0], (v, why)      # a kind the author has and ours has none of holds (2026-12-26)
         v, why = N.verdict(dict(ours, team=0), N.original_counts("/c/FR-Had.umap")); assert v == "FAIL" and "20 team links" in why, (v, why)
         v, why = N.verdict(dict(ours, lift=4), N.original_counts("/c/FR-Had.umap")); assert v == "OK", (v, why)
-        v, why = N.verdict(dict(ours, team=0, lift=0, pads=0, lifts=0), N.original_counts("/c/FR-None.umap")); assert v == "OK", "original had no team link: ours has none, never a reason to hold"
-        v, why = N.verdict(dict(ours, pad=0), N.original_counts("/c/FR-None.umap")); assert v == "INFO" and "1 pad links" in why, (v, why)
+        v, why = N.verdict(dict(ours, team=0, lift=0, pad=1, pads=0, lifts=0), N.original_counts("/c/FR-None.umap")); assert v == "OK", "original had no team link: ours has none, never a reason to hold"
+        v, why = N.verdict(dict(ours, pad=0), N.original_counts("/c/FR-None.umap")); assert v == "FAIL" and "1 pad links" in why, (v, why)
+        v, why = N.verdict(dict(ours, lift=2), N.original_counts("/c/FR-Had.umap")); assert v == "INFO" and "under half" in why and "lift" in why, (v, why)      # 2 of 6
         v, why = N.verdict(dict(ours, team=0, pad=0), N.original_counts("/c/FR-None.umap")); assert v == "FAIL", (v, why)      # no link of any kind is left
         assert N.original_counts("/c/FR-Nofile.umap") is None and N.verdict(dict(ours, team=0), None)[0] == "FAIL", "without the original the old rule stays (doors without team links)"
     finally:
@@ -1300,6 +1410,25 @@ def trigger_doors_proof():
     ex[1]["Properties"]["GroupActorInfos"][0]["Actors"][0]["ObjectPath"] = "x.2"
     pl2 = DP.plan(ex, LT.read([uber, ev("TriggerVolume1", 100)]))
     assert not pl2["open"] and "also shuts" in pl2["findings"][0]["reason"], pl2
+    # FR-Morbias_Gothic WoodenDoor_Mesh5: two matinees with absolute keys, an opener (placed pose -> open) and a closer (open -> placed pose), each started by its own
+    # unconditional Play-only overlap event: the door is parked open (the opener decides, the closer is a note, not a finding)
+    ex[1]["Properties"]["GroupActorInfos"][0]["Actors"][0]["ObjectPath"] = "x.2"
+    for base, (a0, a1) in ((4, ((1.0, 2.0, 3.0), (1.0, 2.0, -397.0))), (9, ((1.0, 2.0, -397.0), (1.0, 2.0, 3.0)))):
+        pts = [{"InVal": 0.0, "OutVal": dict(zip("XYZ", a0))}, {"InVal": 1.5, "OutVal": dict(zip("XYZ", a1))}]
+        ex[base + 2]["Properties"]["PosTrack"] = {"Points": pts}
+    plain = lambda vol, mat: {"volume": vol, "event": "ActorBeginOverlap", "unconditional": True, "other": [], "steps": [{"t": 0.0, "op": "Play", "matinee": mat}]}
+    pl3 = DP.plan(ex, [plain("TriggerVolume1", "MatA"), plain("TriggerVolume2", "MatB")])
+    assert [d["actor"] for d in pl3["open"]] == ["Door_A1"] and pl3["open"][0]["to"] == [1.0, 2.0, -397.0] and "toggle pair" in pl3["open"][0]["reason"], pl3
+    assert not pl3["findings"] and pl3["notes"][0]["matinee"] == "MatB", pl3
+    # a closer that does not return to the placed pose is not a toggle pair
+    ex[11]["Properties"]["PosTrack"]["Points"][1]["OutVal"]["Z"] = -100.0
+    pl4 = DP.plan(ex, [plain("TriggerVolume1", "MatA"), plain("TriggerVolume2", "MatB")])
+    assert not pl4["open"] and pl4["findings"], pl4
+    # a door-looking matinee mover with no level-event file must hold the build: candidates() names it, convert_map.sh makes the file (dumper levelfuncs) or writes DOORS-CHECK FAIL no level events
+    assert sorted({c["actor"] for c in DP.candidates(ex)}) == ["Door_A1"], DP.candidates(ex)
+    cm = read("convert_map.sh")
+    assert "DOORS-CHECK FAIL no level events" in cm and "levelfuncs" in cm and "door_plan.py candidates" in cm, "the build makes the level-event file or fails"
+    assert '"levelfuncs"' in read("dumper/Program.cs")
     ot = read("open_trigger_doors.py"); rc = read("tools/batch59/reconvert_map.sh")
     assert "DOORS-CHECK" in ot and "Movable" in ot and 'REPAIR_ONLY:-}" = doors' in rc and "builtdata_same.py" in rc, "the repair leg and its lighting guard"
 
@@ -1416,7 +1545,7 @@ def killz_pak_matches_author_emberstorm():
     assert K.pak_gate(False, K.source_killz([])[0], -711.0) is None and K.pak_gate(True, -1000.0, None) is None, "no source value / not measured: no verdict"
     rr = read("ready_record.py"); rb = read("rebake.sh")
     assert "def killz_pak_gate" in rr and "killz_rule.pak_gate(" in rr and "killz_gate() or killz_pak_gate()" in rr, "ready_record must hold a pak whose kill height differs"
-    assert "ml_add killz $SC/auto_killz.py" in rb and "[1b2/7] kill height" in rb, "every rebuild re-runs the author's kill height"
+    assert "ml_add killz $SC/auto_killz.py" in rb and "[1b2/7] kill height" in rb and rb.count('[ -s "$MAPPORT_JSON" ] && [ "${MAPPORT_KILLZ_REBAKE:-1}" = 1 ]') == 2, "no dump = no leg (auto_killz.py without one computes its own value); every rebuild re-runs the author's kill height"
 
 
 def team_safe_start_not_judged():
@@ -1445,6 +1574,10 @@ def team_safe_start_not_judged():
         o = judge(plain); assert "WALK-CHECK FAIL died=1 of 1" in o and "NOTJ" not in o, o                # a real death is still a FAIL
         late = head + row(2004, "650 -13400 1210", 100, "MOVE_Walking") + row(2070, "-2450 -24850 10", -875, "MOVE_Falling") + row(2170, "-2450 -24850 10", 100, "MOVE_Walking")
         o = judge(late); assert "team-safe" not in o and "more than 5000 uu" in o, o                      # -875 later than 10 frames after the start is not the spawn protection; the far respawn alone is the second reason
+        still = head + row(2004, "650 -13400 1210", 100, "MOVE_Walking") + row(2070, "650 -13400 1210", 100, "MOVE_Walking") + row(2170, "655 -13395 1210", 100, "MOVE_Walking")
+        o = judge(still); assert "did not move at all" in o and "WALK-CHECK NOT-JUDGED" in o and "WALK-CHECK OK" not in o, o     # FR-FFwip7: the comma vector sent no input
+        moved = head + row(2004, "650 -13400 1210", 100, "MOVE_Walking") + row(2070, "300 -13400 1210", 100, "MOVE_Walking") + row(2170, "-100 -13400 1210", 100, "MOVE_Walking")
+        o = judge(moved); assert "WALK-CHECK OK died=0 of 1" in o, o
     finally: shutil.rmtree(T)
 
 
@@ -1486,9 +1619,162 @@ def material_step_rebuilds_on_decision_mismatch():
     os.system("rm -rf " + d)
 
 
-CASES = [("material_step_rebuilds_on_decision_mismatch", material_step_rebuilds_on_decision_mismatch), ("mat_decision_stale_gardens", mat_decision_stale_gardens), ("team_safe_start_not_judged", team_safe_start_not_judged), ("killz_pak_matches_author_emberstorm", killz_pak_matches_author_emberstorm), ("skymat_repair_flag", skymat_repair_flag), ("ppv_serenity_volumes", ppv_serenity_volumes), ("matfix_usage_runtime_line", matfix_usage_runtime_line), ("volume_priority_brokenstreet", volume_priority_brokenstreet), ("trigger_doors_proof", trigger_doors_proof), ("bp_static_mesh_bind", bp_static_mesh_bind), ("look_loop_never_sets_ready", look_loop_never_sets_ready), ("publish_gate_reads_the_verdict", publish_gate_reads_the_verdict), ("skycube_legs_guard", skycube_legs_guard), ("failed_repair_puts_the_level_back", failed_repair_puts_the_level_back), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def bsp_material_own_path_and_screenshot():
+    """FR-Hill 2026-12-26: map-local BSP materials never resolved (only the base list and MAPPORT_MATERIAL_DIRS were searched) and the level summary's thumbnail under .../Maps/... was never relocated"""
+    t = read("rebuild_bsp_textured.py")
+    i = t.index("def resolve("); j = t.index("# --- parse model ---")
+    assert "own not in cand" in t[i:j] and "MaterialInterface" in t[i:j]
+    assert "BSP-MATERIAL-CHECK" in t and "FELL_BACK" in t
+    g = read("import_gameplay.py"); assert '"/maps/" in ss_pkg.lower()' in g and 'startswith("/game/maps/")' not in g
+
+
+def repair_ppv_short():
+    """Published-class fault FR-Rooftops: the exposure volume arrived with the 5.9 default Max 8.0 for a setting the source overrides without a value (author 1.0): about
+    5 times darker.  It needs no bake: REPAIR_ONLY=ppv restores the volumes, then closure/cook/pak, lighting payload unchanged."""
+    rc = open(os.path.join(ROOT, "tools", "batch59", "reconvert_map.sh")).read()
+    assert 'REPAIR_ONLY:-}" = ppv' in rc and "restore_ppv.py" in rc and "MAPPORT_PPV_MODE=auto" in rc and "builtdata_same.py" in rc and "PPV-CHECK OK" in rc, "REPAIR_ONLY=ppv: restore, check OK required, closure/cook/pak, lighting unchanged"
+    import subprocess
+    assert subprocess.call(["bash", "-n", os.path.join(ROOT, "tools", "batch59", "reconvert_map.sh")]) == 0
+    fr = open(os.path.join(ROOT, "faithful_restore.py")).read()
+    assert "complete_settings" in fr, "the T3D leg writes the 4.15 default for an overridden setting without a value"
+    return "ok"
+
+
+def bsp_material_fail_share():
+    """2026-12-26: 21 public maps shipped walls of one fallback texture (FR-RAILROADS 37980 polys, FR-Grim 35929) and passed every check: BSP-MATERIAL-CHECK FAILs above 2 % of the polys that name an author material, qa_findings holds the map, convert_map.sh leg [8/16] is not Blitz-only"""
+    t = read("rebuild_bsp_textured.py")
+    assert "NAMED_POLYS += 1" in t and 'MAPPORT_BSP_MATERIAL_FAIL_SHARE", "0.02"' in t and '"FAIL" if _share > _lim' in t
+    assert '_nm not in ("None", "WorldGridMaterial")' in t, "the author own grid and surfaces without a material are not in the denominator"
+    c = read("convert_map.sh"); i = c.index("=== [8/16] BSP shell rebuild"); assert "rebuild_bsp_textured.py" in c[i:i + 1500]
+    assert "esac" not in c[i - 200:i], "the BSP leg is outside every game-type case"
+    import tempfile, subprocess
+    d = tempfile.mkdtemp()
+    for line, want in (("BSP-MATERIAL-CHECK FAIL 900 of 1000 polys that name an author material (90.0%, limit 2.0%) fell back to M_Shell_Anc_DesertWall_A: MM_Walls=900", True),
+                       ("BSP-MATERIAL-CHECK WARN 5 of 1000 polys that name an author material (0.5%, limit 2.0%) fell back to M_Shell_Anc_DesertWall_A: X=5", False),
+                       ("BSP-MATERIAL-CHECK OK 0 of 1000 polys that name an author material (0.0%, limit 2.0%) fell back to M_Shell_Anc_DesertWall_A", False)):
+        open(d + "/FR-X_bsptex.txt", "w").write(line + "\ndone\n")
+        out = subprocess.run([sys.executable, os.path.join(ROOT, "qa_findings.py"), d, "FR-X"], capture_output=True, text=True).stdout
+        assert ("BSP-MATERIAL-CHECK FAIL" in out) == want, (line, out)
+    os.system("rm -rf " + d)
+
+
+def automatic_hold_lifts_by_itself():
+    """2026-12-26: the 04:05Z automatic holds ("no bot verdict for exactly this pak") stayed for two hours after the verdict came and hid releasable maps; a hold with a line of a person stays"""
+    import tempfile, types
+    sys.path.insert(0, os.path.join(ROOT, "tools/batch59/auto")); import autohold as H
+    d = tempfile.mkdtemp(); S = d + "/auto"; os.makedirs(S); open(S + "/headless.tsv", "w").write("x\n")
+    t = "auto hold 2026-12-26 04:05Z: no PASS/WEAK/DOOR bot verdict for exactly this pak (aaaa: none); set by the gate\n"
+    for m, x in (("FR-Good", t), ("FR-Person", t + "HOLD reviewer: black floor\n"), ("FR-None", t), ("FR-Pull", "PULL: kill height\n")):
+        os.makedirs(d + "/claims/" + m); open(d + "/claims/%s/hold" % m, "w").write(x)
+    cur, gate = H.A.current_paks, H.gate
+    H.A.current_paks = lambda S: {m: {"sha256": "s" + m} for m in ("FR-Good", "FR-Person", "FR-None", "FR-Pull")}
+    H.gate = lambda: types.SimpleNamespace(decide=lambda m, sha, *a: (m != "FR-None", "PASS"))
+    try: got = H.lift(S)
+    finally: H.A.current_paks, H.gate = cur, gate
+    left = sorted(m for m in os.listdir(d + "/claims") if os.path.exists(d + "/claims/%s/hold" % m))
+    assert [g.split(":")[0] for g in got] == ["FR-Good"] and left == ["FR-None", "FR-Person", "FR-Pull"], (got, left)
+    os.system("rm -rf " + d)
+def mac_cook_plus_sign():
+    """FR-Heist+ 2026-12-26: nine Mac cooks failed unseen; the cook splits -Map= at "+" (rebake.sh already used a list file)"""
+    c = read("mac_cook_pak.sh"); assert "-PackageListFile=" in c and 'case "$MAP" in *+*)' in c and '-Map="/Game' not in c
+    assert "MAC-COOK FAILED:" in read("batch59_mac.sh")
+def liquid_keywords_are_words():
+    """FR-MoonPatrol 2026-12-26: the engine sphere Sphere2 (a place to stand) was made passable because its material Tarp contains the liquid keyword tar; substring matches also hit Altar, StarSphere, Alcantara, Coil, WarSpoils, BoilerPipes, Tinfoil. force_collision.py matches liquid WORDS (liquid_match.py)."""
+    import liquid_match as lm
+    kws = lm.keywords()
+    for n in ("Tarp", "Tarp03", "PROTO_Tarp7", "M_Industrial_Proxy_tarp_02", "shippingContainer_vertex_tarp", "SM_Altar", "SM_Temple_Altar_03", "SM_StarSphere",
+              "M_Stars_Face3", "M_Alcantara", "MI_Alcantara_Black", "SM_Rope_500_Coil02", "SM_Cave_WarSpoils_Axe", "M_Soil_Material_01", "MAT_Tinfoil",
+              "SM_Liandri_BoilerPipes", "Bigtestarea", "goodburger1", "DM-Goose2k4_scenery_goose_flag_red_Mat", "M_TaroPlant1", "oildrum_col_Mat",
+              "PP_Waterfog", "M_UnderwaterGlass", "mm_watertank_pipe_01_", "m_crackedmud"):
+        assert lm.match(n, kws) is None, ("not a liquid", n, lm.match(n, kws))
+    for n in ("SM_ChocolateWaterfall", "SM_WaterPlane", "M_Lava2", "volcano_interiorlava", "SM_Waterfall", "waterfall1", "CWLwater", "M_Tar_Pit", "tar01",
+              "M_Oil_Pool", "M_Mud", "SM_Pool_Surface", "M_Puddle01a", "M_Acid", "SM_Slime_02", "M_Liquid_Green", "SM_Tuba_Watermesh", "SM_Plasma_Pool",
+              "M_Goo", "SM_Sheet_Waterfall_500", "tarpit", "oilpool", "SM_TarPit", "SM_OilPuddle"):
+        assert lm.match(n, kws), ("liquid", n)
+    assert lm.match("M_Tarp", lm.keywords("tarp")) == "tarp", "MAPPORT_LIQUID_KEYWORDS still overrides the list"
+    f = read("force_collision.py")
+    assert "liquid_match.match(" in f and "if kw in ln" not in f, "force_collision.py no longer substring-matches"
+
+
+def gvdigest_pose_from_bugloc():
+    """host-b log: another thread's output cuts the BugItGo position line ('BugItGUE_PROFILER!...' then 'o -495.000000 ...'); the next line '?BugLoc=X=.. Y=.. Z=..' carries the same position."""
+    T = tempfile.mkdtemp()
+    try:
+        log = ('LogCsvProfiler: Display: Added CsvExecCommand - frame 1800 : BugItGo -495 2475 -1024 0 0 0\n'
+               '[2026.12.26-05.10.21:401][119]LogCsvProfiler: Display: CSVEvent "CsvExecCommand : BugItGo -495 2475 -1024 0 0 0" [Frame 1800]\n'
+               '[2026.12.26-05.10.21:401][119]LogCsvProfiler: Display: CSVEvent "CsvExecCommand : BugIt" [Frame 1804]\n'
+               '[2026.12.26-05.10.21:401][119]LogCheatManager: BugItGUE_PROFILER!BUGIT:/client/UnrealTournament/Saved/BugIt/Linux//_00000.txt\n'
+               'o -495.000000 2475.000000 -1065.516704 0.000000 0.000000 0.000000\n'
+               '[2026.12.26-05.10.21:402][119]LogCheatManager: ?BugLoc=X=-495.000 Y=2475.000 Z=-1065.517?BugRot=P=0.000000 Y=0.000000 R=0.000000\n')
+        open(T + "/l.log", "w").write(log)
+        o = subprocess.run([sys.executable, os.path.join(ROOT, "tools/batch59/check/gvdigest.py"), T + "/l.log"], capture_output=True, text=True).stdout
+        assert "pose=(-495 2475 -1066)" in o and "pose=(?)" not in o, o
+    finally: shutil.rmtree(T)
+
+
+def mkwalk_diagonal_has_no_comma_command():
+    """FR-FFwip7: 'X=0.6,Y=0.8' in one command is split by the client's command list at the comma: no input, the pawn never moved.  One command per axis, no comma inside a command."""
+    T = tempfile.mkdtemp()
+    try:
+        json.dump([{"t": "warm", "p": [0, 0, 0]}, {"t": "walk", "p": [0, 0, 0], "yaw": 51, "vec": "X=0.634,Y=0.773", "n": 3, "l": "d"}], open(T + "/s.json", "w"))
+        out = subprocess.run([sys.executable, os.path.join(ROOT, "tools/batch59/check/p3_mkwalk.py"), T + "/s.json"], capture_output=True, text=True).stdout.split("\n")[1]
+        cmds = [c for c in out.split(",") if "AddMovementInput" in c]
+        assert len(cmds) == 6 and all(re.match(r"^\d+:ke \* AddMovementInput \([XY]=1\.0\) -?[0-9.]+ true$", c) for c in cmds), cmds
+        assert any(c.endswith("0.634 true") for c in cmds) and any(c.endswith("0.773 true") for c in cmds)
+    finally: shutil.rmtree(T)
+
+
+def bsp_material_stock_tree():
+    """FR-Ozone 2026-12-26: Blank_concrete3, M_StoneFloor_MASTER and M_ConcreteSlab_MASTER are stock editor-tree materials missing from the base-pak listing; 4710 polys fell to the sandstone default.  The stock tree is a further index source"""
+    import tempfile
+    r = open(os.path.join(ROOT, "rebuild_bsp_textured.py")).read(); i = r.index("STOCK_ONLY = set()"); j = r.index("# --- parse model ---", i)
+    d = tempfile.mkdtemp(); lst = os.path.join(d, "stock.txt")
+    open(lst, "w").write("/Game/RestrictedAssets/Environments/Materials/Blank_concrete3\n/Game/RestrictedAssets/Environments/Materials/Blank_concrete\n/Game/Tex/OnlyTex\nnot a package\n")
+    class MI: pass
+    class T2: pass
+    kinds = {"/Game/RestrictedAssets/Environments/Materials/Blank_concrete3": MI(), "/Game/RestrictedAssets/Environments/Materials/Blank_concrete": MI(), "/Game/Tex/OnlyTex": T2()}
+    class U: MaterialInterface = MI; load_asset = staticmethod(kinds.get)
+    class UE: stock_packages = staticmethod(lambda: {"/Game/RestrictedAssets/Environments/Materials/Blank_concrete3"})
+    base = {"Blank_concrete": ["/Game/RestrictedAssets/Environments/Materials/Blank_concrete"]}
+    for env, want in ((lst, {"Blank_concrete3", "OnlyTex"}), (None, {"Blank_concrete3"})):
+        if env: os.environ["MAPPORT_STOCK_MATERIAL_LIST"] = env
+        else: os.environ.pop("MAPPORT_STOCK_MATERIAL_LIST", None)
+        g = {"os": os, "re": __import__("re"), "unreal": U, "ue": UE, "m": lambda s: None, "FALLBACK": "/F", "name_index": {k: list(v) for k, v in base.items()}}
+        exec(r[i:j], g); ref = lambda n: {"ObjectName": "Material'%s'" % n, "ObjectPath": ""}
+        assert set(g["name_index"]) - set(base) == want, (env, set(g["name_index"]))
+        assert g["name_index"]["Blank_concrete"] == base["Blank_concrete"]                    # a base-pak name is not doubled
+        assert g["resolve"](ref("Blank_concrete3"))[1] == "/Game/RestrictedAssets/Environments/Materials/Blank_concrete3"
+        assert g["resolve"](ref("Blank_concrete"))[1] == base["Blank_concrete"][0]
+        assert g["resolve"](ref("OnlyTex"))[1] == "/F"                                          # a stock texture is never bound as a material
+    os.environ.pop("MAPPORT_STOCK_MATERIAL_LIST", None)
+
+
+def release_reads_remote_matches_and_version_gate():
+    """FR-RuinCombat: its PASS stood only in the rows pulled from another host, the release tool said "no judged bot match".  And: a pak built after the
+    moment in version_gate.tsv never goes out while the converter version is unproven, one named there does."""
+    T = tempfile.mkdtemp()
+    try:
+        W = T + "/work-mapport"; os.makedirs(W + "/ready"); os.makedirs(W + "/batch59/auto/pull"); os.makedirs(T + "/recovered/FR-X/paks")
+        open(T + "/recovered/FR-X/paks/FR-X-Recovered-LinuxNoEditor.pak", "w").write("pak"); sha = hashlib.sha256(b"pak").hexdigest()
+        json.dump({"paks": {"linux": {"sha256": sha}}}, open(W + "/ready/FR-X.json", "w"))
+        def run():
+            p = subprocess.run([sys.executable, os.path.join(ROOT, "tools/batch59/release_map.py"), "FR-X"], env=dict(os.environ, MAPPORT_DATA=T), capture_output=True, text=True)
+            assert "FR-X pak=" in p.stdout, p.stdout + p.stderr
+            return p.stdout
+        row = lambda h, v: "\t".join(["FR-X", h] + ["0"] * 11 + [v, ""]) + "\n"
+        assert "no judged bot match" in run(), "no row at all"
+        open(W + "/batch59/auto/pull/remote_headless.tsv", "w").write(row("0" * 64, "PASS")); assert "no judged bot match" in run(), "a match of another pak does not count"
+        open(W + "/batch59/auto/pull/remote_headless.tsv", "w").write(row(sha, "PASS")); o = run(); assert "no judged bot match" not in o and "bots PASS" in o, o
+        assert "version gate" not in o, o
+        g = W + "/batch59/version_gate.tsv"
+        open(g, "w").write("2000-01-01T00:00:00Z\tproofs open\n"); assert "version gate: proofs open" in run()
+        open(g, "w").write("2000-01-01T00:00:00Z\tproofs open\tFR-Y,FR-X\n"); assert "version gate" not in run(), "a freed map"
+        open(g, "w").write("2999-01-01T00:00:00Z\tproofs open\n"); assert "version gate" not in run(), "built before"
+    finally: shutil.rmtree(T)
+
+CASES = [("release_reads_remote_matches_and_version_gate", release_reads_remote_matches_and_version_gate), ("ppv_check_line_is_found", ppv_check_line_is_found), ("every_script_parses", every_script_parses), ("automatic_hold_lifts_by_itself", automatic_hold_lifts_by_itself), ("mac_cook_plus_sign", mac_cook_plus_sign), ("bsp_material_stock_tree", bsp_material_stock_tree), ("mkwalk_diagonal_has_no_comma_command", mkwalk_diagonal_has_no_comma_command), ("gvdigest_pose_from_bugloc", gvdigest_pose_from_bugloc), ("bsp_material_fail_share", bsp_material_fail_share), ("liquid_keywords_are_words", liquid_keywords_are_words), ("repair_ppv_short", repair_ppv_short), ("bsp_material_own_path_and_screenshot", bsp_material_own_path_and_screenshot), ("material_step_rebuilds_on_decision_mismatch", material_step_rebuilds_on_decision_mismatch), ("mat_decision_stale_gardens", mat_decision_stale_gardens), ("team_safe_start_not_judged", team_safe_start_not_judged), ("killz_pak_matches_author_emberstorm", killz_pak_matches_author_emberstorm), ("skymat_repair_flag", skymat_repair_flag), ("ppv_serenity_volumes", ppv_serenity_volumes), ("matfix_usage_runtime_line", matfix_usage_runtime_line), ("volume_priority_brokenstreet", volume_priority_brokenstreet), ("trigger_doors_proof", trigger_doors_proof), ("bp_static_mesh_bind", bp_static_mesh_bind), ("look_loop_never_sets_ready", look_loop_never_sets_ready), ("publish_gate_reads_the_verdict", publish_gate_reads_the_verdict), ("skycube_legs_guard", skycube_legs_guard), ("failed_repair_puts_the_level_back", failed_repair_puts_the_level_back), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("prep_killed_retries_with_big_cap", prep_killed_retries_with_big_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
          ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("sublevel_merge", sublevel_merge), ("volume_properties_chocolate", volume_properties_chocolate),
-         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("looks_and_drops_one_start", looks_and_drops_one_start), ("volume_client_lost_rows", volume_client_lost_rows), ("p3cmp_death_and_missing_pose", p3cmp_death_and_missing_pose)]
+         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_all_starts_marked", p3spec_walk_all_starts_marked), ("p3spec_warm_not_in_enemy_safe_volume", p3spec_warm_not_in_enemy_safe_volume), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("looks_and_drops_one_start", looks_and_drops_one_start), ("volume_client_lost_rows", volume_client_lost_rows), ("p3cmp_death_and_missing_pose", p3cmp_death_and_missing_pose)]

@@ -17,7 +17,12 @@ for it in S:
     else:
         X+=",%d:BugItGo %s 0 %d 0"%(f,p,it["yaw"])
         X+=samp(f+25)
-        for k in range(it["n"]): X+=",%d:ke * AddMovementInput (%s) 1.0 true"%(f+30+k,it["vec"])
+        # the command list is split at commas: a vector with a comma ("X=0.6,Y=0.8") arrives as two broken commands and the pawn never moves (FR-FFwip7, 2026-12-26).
+        # Such a direction is sent as one command per axis with the component as the scale: (X=1.0) 0.6 and (Y=1.0) 0.8 in the same frame
+        ax = [(c.split("=")[0].strip(), float(c.split("=")[1])) for c in it["vec"].split(",") if "=" in c] if "," in it["vec"] else None
+        for k in range(it["n"]):
+            if ax: X += "".join(",%d:ke * AddMovementInput (%s=1.0) %s true" % (f + 30 + k, a, ("%g" % v)) for a, v in ax if v)
+            else: X += ",%d:ke * AddMovementInput (%s) 1.0 true" % (f + 30 + k, it["vec"])
         e=f+30+it["n"]
         for k in range(f+42,e+60,12): X+=samp(k)
         X+=samp(e+120)

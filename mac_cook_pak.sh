@@ -45,7 +45,10 @@ for bd in "$HAND"/Content/*/"${MAP}"_BuiltData.*; do [ -e "$bd" ] || continue; r
 say "copy checked against SHA256SUMS: $nsum files equal"
 COOK="$S/cooked/$MAP/Mac"; rm -rf "$S/cooked/$MAP"; mkdir -p "$COOK" "$OUT"
 t0=$(date +%s)
-"$P/Binaries/Mac/UnrealTournamentEditor" "$PROJ/UnrealTournament.uproject" -run=Cook -Map="/Game/RecoveredMaps/$MAP" -TargetPlatform=Mac \
+# the cook splits -Map= at "+": such a name (FR-Heist+) goes in through a list file, as in rebake.sh
+COOK_MAP_ARG="-Map=/Game/RecoveredMaps/$MAP"
+case "$MAP" in *+*) echo "/Game/RecoveredMaps/$MAP" > "$S/${MAP}_cookmap.lst"; COOK_MAP_ARG="-PackageListFile=$S/${MAP}_cookmap.lst";; esac
+"$P/Binaries/Mac/UnrealTournamentEditor" "$PROJ/UnrealTournament.uproject" -run=Cook "$COOK_MAP_ARG" -TargetPlatform=Mac \
   -unversioned -noiostore -OutputDir="$COOK" -IgnoreCookErrors -unattended -stdout -NoLogTimes -nocrashreports \
   "-ini:Engine:[CookSettings]:CookProcessCount=1" "-DDC=(ProjectPak,EnginePak,ZenLocal,ZenShared,Shared,Cloud)" -SharedDataCachePath="$DDC" \
   > "$S/${MAP}_cook_mac.log" 2>&1

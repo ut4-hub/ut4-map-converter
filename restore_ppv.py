@@ -31,7 +31,10 @@ def m(s):
 
 BASE = "PPV_Restored"
 exports = json.load(open(os.environ["MAPPORT_JSON"], encoding="utf-8"))
-src = pf.source_volumes(exports)
+if os.environ.get("MAPPORT_PPV_SRC") == "mapsrc":         # the sweep over delivered levels: the source is mapsrc/map.json, bounds are not compared
+    src = pf.from_mapsrc(exports.get("actors", []) + exports.get("level_objects", []))
+else:
+    src = pf.source_volumes(exports)
 m("source volumes=%d (unbound %d)" % (len(src), sum(1 for s in src if s["unbound"])))
 none_all = sorted({n for s in src for n in s["over"] if pf.target_name(n) is None})
 if none_all:
@@ -81,10 +84,28 @@ def built_volumes():
                     "enabled": bool(g("enabled", True)), "box": box, "over": over})
     return out
 
+def expo(over):
+    """exposure scale of a volume's settings in 4.15 terms: 2^bias / average(min, max); what is not overridden is the base (min = max = 1, bias 1)"""
+    mn = over.get("AutoExposureMinBrightness", 1.0); mx = over.get("AutoExposureMaxBrightness", 1.0); bi = over.get("AutoExposureBias", 1.0)
+    try: return (2.0 ** float(bi)) / max(1e-6, (float(mn) + float(mx)) / 2.0)
+    except Exception: return None
+
+def expo_lines(b):
+    out = []
+    bn = {x["name"]: x for x in b}
+    for i, s in enumerate(src):
+        if not any(k.startswith("AutoExposure") and k != "AutoExposureMethod" for k in s["over"]): continue
+        x = bn.get(s["name"]) or (b[i] if i < len(b) else None)
+        a = expo(s["over"]); o = expo(x["over"]) if x else None
+        if a and o: out.append("PPV-EXPOSURE %s author=%.2f built=%.2f ours_over_author=%.2f" % (s["name"], a, o, o / a))
+        elif a: out.append("PPV-EXPOSURE %s author=%.2f built=none" % (s["name"], a))
+    return out
+
 def check(tag):
     b = built_volumes()
     st, line, det = pf.compare(src, b)
     m("%s %s" % (tag, line))
+    for e in expo_lines(b): m("%s %s" % (tag, e))
     for d in det[:20]: m("  " + d)
     return st, line
 

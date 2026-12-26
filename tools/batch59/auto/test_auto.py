@@ -404,6 +404,20 @@ def own_step_cap_counts_in_the_claim():
     assert bq.job_caps({"env": ""}, 7.0, 12.0) == (7.0, 12.0)
 
 @case
+def claim_types_filter_takes_repairs_of_any_home():
+    # a lent host (no content tree of its own) works a "--types repair" lane: only repairs, whatever their home host; without --types a repair stays on its home host
+    S = S_(); Q(S, "add", "3", "full", "FR-Full", "host-a", "14", "t"); Q(S, "add", "5", "repair", "FR-Rep-A", "host-b", "10", "t"); Q(S, "add", "4", "repair", "FR-Rep-B", "any", "10", "t")
+    assert Q(S, "claim", "l0", "host-c", "50", "--types", "repair")[1].startswith("FR-Rep-B")                 # the repair of the best priority, no matter whose home it is
+    assert Q(S, "claim", "l1", "host-c", "50", "--types", "repair")[1].startswith("FR-Rep-A")
+    assert Q(S, "claim", "l2", "host-c", "50", "--types", "repair")[0] == 1                                    # the full build stays: this lane never takes it
+    assert [r["state"] for r in rows(S) if r["map"] == "FR-Full"] == ["queued"]
+    S = S_(); Q(S, "add", "5", "repair", "FR-Rep-A", "host-b", "10", "t"); assert Q(S, "claim", "l0", "host-c", "50")[0] == 1                       # no --types: not its home, not taken
+    assert Q(S, "claim", "l0", "host-b", "50")[1].startswith("FR-Rep-A")                                                                         # ... its home takes it
+    S = S_(); Q(S, "add", "3", "full", "FR-Full", "host-a", "14", "t"); assert Q(S, "claim", "l0", "host-c", "50", "--types", "bogus")[0] == 2
+    S = S_(); Q(S, "add", "5", "repair", "FR-Rep-A", "host-b", "10", "t"); Q(S, "not-on", "FR-Rep-A", "host-c", "needs a bake")
+    assert Q(S, "claim", "l0", "host-c", "50", "--types", "repair")[0] == 1                                    # a not-on note still holds
+
+@case
 def bake_caps_and_one_lock():
     base = tempfile.mkdtemp(); bd = tempfile.mkdtemp(); S = S_()
     conf = os.path.join(base, "lanes.conf")

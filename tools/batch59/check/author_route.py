@@ -98,7 +98,7 @@ def _loc(a):
 def objectives(mp):
     """map.json -> (mode, {role: (actor id, position)}, [start positions]).  roles: flagA/flagB (ctf) or flag/deliv (blitz)."""
     acts = mp.get("actors", [])
-    blitz = [a for a in acts if str(a.get("class", "")).endswith(("UTBlitzFlagSpawner_C", "UTBlitzDeliveryPoint_C"))]
+    blitz = [a for a in acts if str(a.get("class", "")).endswith(("UTBlitzFlagSpawner_C", "UTBlitzFlagSpawner", "UTBlitzDeliveryPoint_C", "UTBlitzDeliveryPoint"))]   # FR-MiddlePoint: the class has no _C
     out = {}; mode = "ctf"
     if blitz:
         mode = "blitz"

@@ -91,7 +91,8 @@ while :; do
   if [ "$KIND" != push ] && [ -z "${LANE_JOB_CMD:-}" ] && [ -f "$HERE/handoff_ok.sh" ]; then hok=$(bash "$HERE/handoff_ok.sh" "$BASE" "$( [ "$BQ" = local ] && echo local || echo "$BH" )" 2>&1); hrc=$?
     if [ $hrc != 0 ]; then say "STOP $hok"; bq alert "lane-handoff-$LANE" "$LANE: $(echo "$hok" | tail -n 1 | cut -c1-200)" >/dev/null 2>&1; bq lane-end "$LANE" "no hand-off target" >/dev/null 2>&1; break; fi; fi
   ram=$(ram_gb)
-  out=$(bq claim "$LANE" "$HOSTN" "$mem" --ram "$ram" --step "$STEP_MEM" --bake "$BAKE_MEM" --reserve "$RESERVE_GB"); rc=$?
+  TYPES_ARG=(); [ -n "$(extra TYPES)" ] && TYPES_ARG=(--types "$(extra TYPES)")      # lanes.conf extra TYPES=repair: this lane takes only these job types (a repair of any home host)
+  out=$(bq claim "$LANE" "$HOSTN" "$mem" --ram "$ram" --step "$STEP_MEM" --bake "$BAKE_MEM" --reserve "$RESERVE_GB" ${TYPES_ARG[@]+"${TYPES_ARG[@]}"}); rc=$?
   case $rc in
     0) :;;
     1) say "queue empty (no job this host can take): lane ends"; bq lane-end "$LANE" "queue empty" >/dev/null 2>&1; break;;

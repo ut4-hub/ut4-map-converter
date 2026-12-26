@@ -21,7 +21,9 @@ position and left where it is: passing through a hatch that opens in the floor w
 plan(dump, events) -> {"open": [{actor, matinee, volume, delta, from, to, kind, reason}],
                        "findings": [{actor, matinee, volume, reason}], "moved_by_trigger": n}
 """
+import json
 import re
+import sys
 
 DOOR_RE = re.compile(r"door|gate|portcullis|shutter", re.I)
 TRIGGER_TYPES = ("TriggerVolume", "TriggerBox", "TriggerSphere", "TriggerCapsule")
@@ -81,6 +83,38 @@ def _move_keys(d, matinee):
     return moves, others
 
 
+
+def _single_play(evs):
+    """the one unconditional ActorBeginOverlap event that only Plays the matinee at t=0, else None"""
+    if len(evs) != 1 or not evs[0].get("unconditional") or evs[0]["event"] != "ActorBeginOverlap":
+        return None
+    st = evs[0]["steps"]
+    return evs[0] if len(st) == 1 and st[0]["op"] == "Play" and st[0]["t"] == 0 else None
+
+
+def _toggle(d, ex, act, mn, movers, ev_of, mat, tol=2.0):
+    """A door moved by exactly two matinees, an opener (key 0 = the placed pose) and a closer (back to the placed pose), each
+    started by one unconditional Play-only overlap event: "opener" (this matinee opens, -> name of the closer) or "closer" (this
+    one shuts), None when it is anything else.  Keys are absolute poses in the dump."""
+    if len(movers) != 2 or mn not in movers:
+        return None
+    other = [m for m in movers if m != mn][0]
+    if not (_single_play(ev_of.get(mn, [])) and _single_play(ev_of.get(other, []))) or other not in mat:
+        return None
+    rp = (d.get((act.get("Properties") or {}).get("RootComponent")) or {}).get("Properties") or {}
+    loc = _vec(rp.get("RelativeLocation"))
+    ks = {}
+    for m in (mn, other):
+        moves, others = _move_keys(d, mat[m])
+        if others or len(moves) != 1 or len(moves[0]) != 2:
+            return None
+        ks[m] = (moves[0][0][1], moves[0][1][1])
+    near = lambda a, b: max(abs(a[i] - b[i]) for i in range(3)) <= tol
+    for opener, closer in ((mn, other), (other, mn)):
+        if near(ks[opener][0], loc) and near(ks[closer][0], ks[opener][1]) and near(ks[closer][1], loc):
+            return other if mn == opener else "closer"
+    return None
+
 def plan(ex, events):
     d = Dump(ex)
     out = {"open": [], "findings": [], "moved_by_trigger": 0}
@@ -129,8 +163,13 @@ def plan(ex, events):
         ok_seq = steps and steps[0]["op"] == "Play" and steps[0]["t"] == 0 and all(s["op"] == "Reverse" and s["t"] > 0 for s in steps[1:]) and len(steps) <= 2
         if not ok_seq or any(s["matinee"] != mn for s in ev["steps"]):
             fnd("event sequence is not Play (then Reverse after a delay) of this matinee alone"); continue
+        toggle = None
         if moved_by.get(act["Name"], []) != [mn]:
-            fnd("the same mesh is moved by %s: a door that also shuts" % ",".join(moved_by.get(act["Name"], []))); continue
+            toggle = _toggle(d, ex, act, mn, moved_by.get(act["Name"], []), ev_of, mat)
+            if toggle is None:
+                fnd("the same mesh is moved by %s: a door that also shuts" % ",".join(moved_by.get(act["Name"], []))); continue
+            if toggle == "closer":
+                out.setdefault("notes", []).append({"actor": act["Name"], "matinee": mn, "reason": "closing half of a toggle pair, the opening half decides"}); continue
         tv = [e for e in ex if e.get("Name") == ev["volume"]]
         if not tv or not any(any(t in str(e.get("Type", "")) for t in TRIGGER_TYPES) for e in tv):
             fnd("event volume %s is not a Trigger volume/box/sphere in the dump" % ev["volume"]); continue
@@ -157,6 +196,41 @@ def plan(ex, events):
         loc = _vec(rp.get("RelativeLocation"))
         out["open"].append({"actor": act["Name"], "matinee": mn, "volume": ev["volume"], "delta": delta, "from": loc,
                             "to": [round(loc[i] + delta[i], 3) for i in range(3)], "kind": "door",
-                            "reason": "%s overlap -> Play%s, no condition" % (ev["volume"], (", Reverse after %.1f s" % steps[1]["t"]) if len(steps) > 1 else "")})
+                            "reason": "%s overlap -> Play%s, no condition%s" % (ev["volume"], (", Reverse after %.1f s" % steps[1]["t"]) if len(steps) > 1 else "", ("; toggle pair with %s (shuts it again), parked open" % toggle) if toggle else "")})
     # movers that no trigger event starts (autoplay, loops, unknown starters) are not this repair's business
     return out
+
+
+def candidates(ex):
+    """matinees that move one door-looking StaticMeshActor (door name or mesh, one move track of at least 50 uu): the ones a missing
+    level-event file would leave shut.  -> list of {"matinee", "actor"}"""
+    d = Dump(ex)
+    out = []
+    for m in ex:
+        if m.get("Type") != "MatineeActor":
+            continue
+        group = []
+        for gi in (m.get("Properties") or {}).get("GroupActorInfos", []) or []:
+            for a in gi.get("Actors", []) or []:
+                group.append(d.get(a))
+        if len(group) != 1 or group[0] is None or group[0].get("Type") != "StaticMeshActor":
+            continue
+        act = group[0]
+        smc = d.comps(act["Name"], "StaticMeshComponent")
+        mesh = str(((smc[0].get("Properties") or {}).get("StaticMesh") or {}).get("ObjectName", "")) if smc else ""
+        if not (DOOR_RE.search(act["Name"]) or DOOR_RE.search(mesh)):
+            continue
+        moves, others = _move_keys(d, m)
+        if others or len(moves) != 1 or len(moves[0]) < 2:
+            continue
+        k0, k1 = moves[0][0][1], moves[0][-1][1]
+        if max(abs(k1[i] - k0[i]) for i in range(3)) >= 50:
+            out.append({"matinee": m["Name"], "actor": act["Name"]})
+    return out
+
+
+if __name__ == "__main__":
+    # door_plan.py candidates <actors.json> : one line per door-looking matinee mover (empty = nothing the level-event file could open)
+    if len(sys.argv) == 3 and sys.argv[1] == "candidates":
+        for c in candidates(json.load(open(sys.argv[2], encoding="utf-8"))):
+            print("%s %s" % (c["matinee"], c["actor"]))

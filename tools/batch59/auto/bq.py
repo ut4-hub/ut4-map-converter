@@ -175,9 +175,11 @@ def order_key(r, host, hl):
     return (rank, num(r["prio"]), r["added"], r["map"])
 
 
-def candidates(rows, host, lane=None):
-    return [r for r in rows if r["state"] == "queued" and (r["type"] != "repair" or r["home"] == host) and not (lane and quick_lane(r) == lane)
-            and not r["note"].startswith("not-on %s:" % host)]
+def candidates(rows, host, lane=None, types=None):
+    """types (claim --types repair; a lane setting): the lane takes only jobs of these types, and a repair of ANY home host (its level comes from the hand-off, see
+    push_job_fp.sh) - a lent host has no content tree of its own.  Without types: as before, a repair only on its home host."""
+    return [r for r in rows if r["state"] == "queued" and (not types or r["type"] in types) and (r["type"] != "repair" or r["home"] == host or (types and "repair" in types))
+            and not (lane and quick_lane(r) == lane) and not r["note"].startswith("not-on %s:" % host)]
 
 
 def gb(x, d=0.0):
@@ -219,15 +221,19 @@ def c_claim(S, args, out):
     lstep = gb(opt(args, "--step", ""), 10.0)
     lbake = gb(opt(args, "--bake", ""), 16.0)
     reserve = gb(opt(args, "--reserve", ""), 6.0)
+    types = [t for t in opt(args, "--types", "").split(",") if t]
+    if any(t not in TYPES for t in types):
+        out("--types: %s" % ",".join(TYPES))
+        return 2
     if len(args) != 3:
-        out("usage: claim LANE HOST FREE_GB [--ram GB --step GB --bake GB --reserve GB]")
+        out("usage: claim LANE HOST FREE_GB [--ram GB --step GB --bake GB --reserve GB --types T[,T]]")
         return 2
     lane, host, free = args[0], args[1], num(args[2], -1)
     rows = load(S)
     if any(r["state"] == "running" and r["lane"] == lane for r in rows):
         out("lane %s has a job already" % lane)
         return 6
-    cand = candidates(rows, host, lane)
+    cand = candidates(rows, host, lane, types)
     if not cand:
         return 1
     def fits_row(r):
