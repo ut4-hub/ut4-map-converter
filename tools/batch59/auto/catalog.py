@@ -14,7 +14,7 @@ Every map is in exactly ONE column, the first that applies:
   left out  S/leftout.tsv (no download, wrong MD5, not a map, ...): listed with its reason in LEFTOUT.md
   no list   in the catalog and in no queue and no list (must be 0 when everything was queued)
 so the columns add up to the catalog.  A queue name may carry the alias suffix __utcc<N> (a same-name different map)."""
-import os, sys
+import os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import autolib as A
 
@@ -96,6 +96,15 @@ def leftout_md(cat, where, left, blk, maps):
         if where.get(m) == "blocked":
             note = blk.get(m) or next((maps[k][1] for k in [m] + [k for k in maps if k.startswith(m + "__utcc")] if k in maps and maps[k][0] == "blocked"), "")
             L.append("| %s | %s | %s |" % (m, cat[m], str(note).replace("|", "/")))
+    # the shopping list for the owner: one line per type and missing package ("game mode content missing (<package>)" in the block note)
+    need = {}
+    for m in cat:
+        if where.get(m) != "blocked": continue
+        note = blk.get(m) or next((maps[k][1] for k in [m] + [k for k in maps if k.startswith(m + "__utcc")] if k in maps and maps[k][0] == "blocked"), "")
+        mm = re.search(r"game mode content missing \(([^)]*)\)", str(note))
+        if mm: need.setdefault((cat[m], mm.group(1)), []).append(m)
+    L += ["", "## Mod content to obtain (the owner's shopping list)", "", "| type | missing package | maps |", "|---|---|---|"]
+    for (g, pkg), ms in sorted(need.items()): L.append("| %s | %s | %d |" % (g, pkg, len(ms)))
     return "\n".join(L) + "\n"
 
 

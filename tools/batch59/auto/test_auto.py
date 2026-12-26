@@ -803,6 +803,7 @@ def catalog_columns_add_up_to_the_catalog():
     L2 = catalog.write(S, maps, {"FR-Heist+"}); assert L2 and "LEFTOUT.md" in "\n".join(L2)
     md = open(os.path.join(S, "LEFTOUT.md")).read()
     assert "| DM-Gone | Deathmatch | no download |" in md and "| AS-E | Assault | game mode content missing (/Game/Assault/UTASGameMode) |" in md and "| DM-F | Deathmatch | blocked: note |" in md, md
+    assert "| Assault | /Game/Assault/UTASGameMode | 1 |" in md, md
 
 def main():
     bad = 0
