@@ -1410,6 +1410,27 @@ def repair_is_claimed_only_by_its_home_host_unless_a_push_lane_and_the_row_allow
     assert Q(S, "claim", "l5", "host-b", *mem, "--types", "repair", "--push")[0] == 1                                # FR-Home-A has no REPAIR_ALLOW=push
     rc, o = Q(S, "claim", "l6", "host-a", *mem); assert rc == 0 and o.startswith("FR-Home-A"), o                     # its own host takes it
 
+@case
+def away_within_seconds_counts_as_a_quick_host_failure():
+    """2026-12-26: two lanes handed two maps back 8 times each within 2 s (rc 254, "build host vanished"): an AWAY within AWAY_QUICK_SECS of the claim is a quick host failure: no try, the row as it was
+    (its not-on note stays), two in a row = the lane pauses and claims nothing; a long AWAY (the laptop really went away) does not count"""
+    S = S_(); old = bq.SICK_PAUSE; bq.SICK_PAUSE = 600.0
+    try:
+        for i in range(4): Q(S, "add", "2", "full", "FR-A%d" % i, "ha", "14", "t")
+        def away(lane, secs):
+            rc, o = Q(S, "claim", lane, "ha", "20"); assert rc == 0, o
+            return Q(S, "done", o.split("\t")[0], "254", "--lane", lane, "--pak", "-", "--commit", "c", "--log", "-", "--secs", secs)
+        away("l1", "900"); away("l1", "900")
+        assert Q(S, "claim", "l1", "ha", "20")[0] == 0, "a long AWAY is not a quick failure"
+        S = S_()
+        for i in range(4): Q(S, "add", "2", "full", "FR-B%d" % i, "ha", "14", "t")
+        away("l1", "2"); away("l1", "3")
+        assert Q(S, "claim", "l1", "ha", "20")[0] == 1, "two quick AWAYs in a row: the lane is paused"
+        assert Q(S, "claim", "l2", "ha", "20")[0] == 0, "another lane is not paused"
+        ev = open(os.path.join(S, "events.log")).read(); assert ev.count("LANE-SICK l1 ") == 1, ev[-500:]
+        assert all(r["tries"] == "0" for r in rows(S) if r["lane"] == ""), "no try used"
+    finally: bq.SICK_PAUSE = old
+
 def main():
     bad = 0
     for f in CASES:
