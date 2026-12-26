@@ -52,16 +52,16 @@ if [ "$ORIGIN" = "uncooked-source" ]; then
   case ",$STEPS," in *,import,*)
     python3 "$HERE/dump_to_t3d.py" "$W/$MAP-actors.json" "$W/$MAP-source.t3d" --package "/Game/MapSrcImport/$MAP"
     MAPPORT_T3D_IN="$W/$MAP-source.t3d" MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_STATUS="$W/${MAP}_t3dsrc.txt" \
-      bash "$W/run_editor.sh" "$W/import_t3d_source.py" "$W/${MAP}_t3dsrc.log"
+      bash "$SC/run_editor.sh" "$SC/import_t3d_source.py" "$W/${MAP}_t3dsrc.log"
     grep -q "^done" "$W/${MAP}_t3dsrc.txt" || { echo "FATAL: T3D source import failed (see $W/${MAP}_t3dsrc.log)"; exit 4; }
     cat "$W/${MAP}_t3dsrc.txt"; mkdir -p "$MAPPORT_RECOVERED/$MAP"; echo "CONVERT OK: $MAP";; esac
   case ",$STEPS," in *,rebake,*)
-    MAPPORT_REBAKE_STEPS="${MAPPORT_REBAKE_STEPS:-prep,bake,nav,closure,cook,pak}" MAPPORT_REBAKE_NAV=1 bash "$W/rebake.sh" "$MAP" "$PLAT";; esac
+    MAPPORT_REBAKE_STEPS="${MAPPORT_REBAKE_STEPS:-prep,bake,nav,closure,cook,pak}" MAPPORT_REBAKE_NAV=1 bash "$SC/rebake.sh" "$MAP" "$PLAT";; esac
 else
 case ",$STEPS," in *,import,*)
-  MAPPORT_FROM_MAPSRC=1 bash "$W/convert_map.sh" "$MAP" ${WITHPAK:+"$WITHPAK"};; esac
+  MAPPORT_FROM_MAPSRC=1 bash "$SC/convert_map.sh" "$MAP" ${WITHPAK:+"$WITHPAK"};; esac
 case ",$STEPS," in *,rebake,*)
-  bash "$W/rebake.sh" "$MAP" "$PLAT";; esac
+  bash "$SC/rebake.sh" "$MAP" "$PLAT";; esac
 fi
 # screenshot viewpoints for the renderer (+ the staged pak of this engine/platform when it exists)
 mkdir -p "$MAPPORT_RECOVERED/$MAP"

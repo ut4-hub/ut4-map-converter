@@ -100,7 +100,7 @@ for f in $(git ls-tree -r --name-only "$FULL" | grep -E '^([^/]+\.(py|sh)|gates/
   out=$(cmpone "$f" "$W/$b" "$b") ; rc=$?; [ -n "$out" ] && { echo "$out"; nd=$((nd+1)); }
 done
 echo "-- called by the tip's convert_map.sh / rebake.sh / batch59_check.sh but not in the work dir:"
-for s in $(for t in convert_map.sh rebake.sh batch59_check.sh; do git show "$FULL:$t" 2>/dev/null; done | grep -oE '\$W/[A-Za-z0-9_]+\.(py|sh)' | sed 's#\$W/##' | sort -u); do
+for s in $(for t in convert_map.sh rebake.sh batch59_check.sh; do git show "$FULL:$t" 2>/dev/null; done | grep -oE '\$(W|SC)/[A-Za-z0-9_]+\.(py|sh)' | sed -E 's#\$(W|SC)/##' | sort -u); do
   [ -f "$W/$s" ] || { git cat-file -e "$FULL:$s" 2>/dev/null && { echo "MISSING $s (in the repo, not installed)"; nm=$((nm+1)); } || echo "MISSING $s (not in the repo at the tip either)"; }
 done
 if [ -n "$CD" ]; then echo "== clone-run files in $CD"
@@ -158,6 +158,8 @@ for f in "$@"; do
     [ $n -le 1 ] || [ -z "$miss" ] || { echo "REFUSED: $b carries $n commits since its live version; acknowledge each with INSTALL_ACK (missing:$miss)"; exit 7; }
   fi
 done
+# a job copies the scripts at its start (job_scripts.sh) under the shared side of this lock: it gets the set before or after this install, never a mixture
+if command -v flock >/dev/null 2>&1; then exec 8> "$W/.scripts.lock"; flock -w 120 8 || { echo "REFUSED: a job has been copying the scripts for 2 minutes ($W/.scripts.lock)"; exit 10; }; fi
 for f in "$@"; do
   b=$(live_name "$f"); dst=$(dest_of "$f"); is_clone_run "$f" && b="clone:$f"; mkdir -p "$(dirname "$dst")"; [ -f "$dst" ] && chmod --reference="$dst" "$T/$f" 2>/dev/null || true
   cp "$T/$f" "$dst.new.$$"; mv "$dst.new.$$" "$dst"

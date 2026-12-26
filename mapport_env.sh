@@ -32,6 +32,9 @@ fi
 : "${MAPPORT_CPUS:=12}"
 : "${MAPPORT_WORKDIR:=$MAPPORT_WORK}"                    # name the audit/gate legs read
 export MAPPORT_WORKDIR
+# The scripts of this run: a job's own copy (job_scripts.sh, set by tools/batch59/reconvert_map.sh), so that an install never changes a build half way.
+# Not set = the live work dir.  Per-map data, logs and lists stay in MAPPORT_WORK.
+SC="${MAPPORT_SCRIPTS:-$MAPPORT_WORK}"
 # MAPPORT_DOCKER_EXTRA: host-wide extra `docker run` args (e.g. scratch mounts over
 # the engine tree's Saved/ dirs when the tree is shared and must stay untouched).
 export MAPPORT_UE MAPPORT_CONTENT MAPPORT_UEHOME MAPPORT_DATA MAPPORT_WORK \

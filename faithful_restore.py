@@ -39,7 +39,7 @@ try:
     import unreal
     import sys as _sys
     _f = globals().get("__file__") or ""
-    for _p in (os.environ.get("MAPPORT_WORK", ""), os.path.dirname(os.path.abspath(_f)) if _f else ""):
+    for _p in (os.environ.get("MAPPORT_SCRIPTS") or os.environ.get("MAPPORT_WORK", ""), os.path.dirname(os.path.abspath(_f)) if _f else ""):
         if _p and _p not in _sys.path: _sys.path.insert(0, _p)
     import ue_compat as ue
 except ImportError:          # offline import for unit tests of the text writer

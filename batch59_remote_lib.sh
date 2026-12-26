@@ -42,6 +42,6 @@ remote_pending() {
   local HW="" _t; for _t in 1 2 3; do handoff_once "$M" "$HERE_" && { HW=""; break; }; HW="HANDOFF-CHECK FAIL the level was not handed off: $(tail -1 "$MAPPORT_WORK/batch59/logs/$M.handoff.log" | cut -c1-160)"; sleep "${HANDOFF_RETRY_S:-30}"; done
   rcopy -t "$MAPPORT_WORK/batch59/logs/$M.handoff.log" "$BH:$RB/logs/" || true
   rsh "mkdir -p $RB/claims/'$M'"
-  rwrite "$RB/claims/$M/buildwarn" "$(bash "$MAPPORT_WORK/buildwarn_lines.sh" "$MAPPORT_WORK/${M}_rebake.status" || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; [ -z "$HW" ] || echo "$HW")"
+  rwrite "$RB/claims/$M/buildwarn" "$(bash "$SC/buildwarn_lines.sh" "$MAPPORT_WORK/${M}_rebake.status" || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; [ -z "$HW" ] || echo "$HW")"
   [ "${REMOTE_NOQ:-0}" = 1 ] || rsh ": > $RB/checkq/'$M'"
 }

@@ -336,7 +336,7 @@ def multi_legs_shell_glue():
     put("l1.py", "import os\nopen(os.environ['MAPPORT_STATUS'], 'w').write('done l1 k=%s\\n' % os.environ.get('MAPPORT_K'))\n")
     put("l2.py", "import os\nraise RuntimeError('x')\n")
     put("l3.py", "import os\nopen(os.environ['MAPPORT_STATUS'], 'w').write('done l3\\n')\n")
-    put("t.sh", 'W="%s"; export W; MAPPORT_WORK="$W"; export MAPPORT_WORK\n. "$W/multi_legs.sh"\n'
+    put("t.sh", 'W="%s"; export W; MAPPORT_WORK="$W"; export MAPPORT_WORK; SC="$W"\n. "$W/multi_legs.sh"\n'
         'MAPPORT_MULTI_LEGS="${GROUPS_ON:-}"\n'
         'if ml_on G1; then ml_open G1 $W/g1.plan\n'
         '  MAPPORT_K=one MAPPORT_STATUS=$W/l1.st ml_add l1 $W/l1.py $W/l1.log\n  MAPPORT_STATUS=$W/l2.st ml_add l2 $W/l2.py $W/l2.log\n'
@@ -547,7 +547,24 @@ def no_ignored_step():
         open(d + "/stage_handoff.sh", "w").write(stage)
         return subprocess.run(["bash", "-c", "rcopy() { %s; }\n%s\nhandoff_once M %s" % (copy, fn, d)], env=dict(os.environ, MAPPORT_WORK=d + "/w", MAPPORT_HANDOFF=d + "/h", MAPPORT_HANDOFF_PUSH="u@h:/x")).returncode
     assert run("exit 0", "true") == 0 and run("exit 3", "true") != 0 and run("exit 0", "false") != 0
-CASES = [("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def own_scripts_per_job():
+    """an install in the middle of a build changed its later steps: a job runs from its own copy, taken once at its start"""
+    d = os.path.realpath(tempfile.mkdtemp()); w = d + "/work-mapport"; c = d + "/ut4-map-converter"; os.makedirs(w + "/auto"); os.makedirs(w + "/gates"); os.makedirs(c)
+    def put(p, t): open(p, "w").write(t)
+    put(d + "/mapport_host.env", "MAPPORT_DATA=%s; export MAPPORT_DATA\n" % d); put(c + "/x.sh", ""); put(c + "/y.py", ""); put(w + "/leg.py", "print('old')\n"); put(w + "/install.log", "t\tabc123\tleg.py\ts\tu\n")
+    shutil.copy(os.path.join(ROOT, "job_scripts.sh"), w); s = read("tools/batch59/reconvert_map.sh"); i = s.index("D0=$PWD; D="); j = s.index("\n", s.index('CL="${MAPPORT_CLONE_RUN'))
+    put(w + "/reconvert_map.sh", "set -u; SSH_BATCH=u@h\n%s\n" % s[i:j] + "printf \"print('new')\\n\" > %s/leg.py      # an install while the job runs\n" % w
+        + 'SC="${MAPPORT_SCRIPTS:-$MAPPORT_WORK}"; python3 "$SC/leg.py"; echo "map=$1 cl=$CL sc=$SC"\n')
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("MAPPORT_", "FINISH_"))}
+    run = lambda **k: subprocess.run(["bash", w + "/reconvert_map.sh", "FR-Heist+"], cwd=d, env=dict(env, FINISH_BD=d, FINISH_ID="7", **k), capture_output=True, text=True)
+    r = run(); t = w + "/job-scripts/w7"; o = r.stdout
+    assert o.startswith("old\n") and "map=FR-Heist+" in o and "sc=%s/work" % t in o and "cl=%s/clone" % t in o, r.stdout + r.stderr
+    assert open(t + "/COMMIT").read().strip() == "abc123"
+    r = run(); assert r.stdout.startswith("new\n") and os.listdir(w + "/job-scripts") == ["w7"], r.stdout + r.stderr       # the next job has the installed version; one copy per worker
+    for f in ("convert_map.sh", "rebake.sh", "build_from_mapsrc.sh", "multi_legs.sh", "tools/batch59/reconvert_map.sh"):          # nobody reaches past the copy
+        for l in read(f).split("\n"):
+            assert l.lstrip().startswith("#") or not re.search(r"\$\{?(W|w|MAPPORT_WORK)\}?/(gates/)?[A-Za-z0-9_]+\.(py|sh)\b", l), "%s: %s" % (f, l[:150])
+CASES = [("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),

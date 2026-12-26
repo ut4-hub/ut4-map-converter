@@ -117,7 +117,7 @@ while :; do
   kill "$HBP" 2>/dev/null; wait "$HBP" 2>/dev/null
   PAK="$BD/recovered/$MAP/paks/$MAP-Recovered-LinuxNoEditor.pak"
   # the converter version = the newest installed leg commit (install.log); the clone's checkout is old by design
-  COMMIT=$(tail -n 1 "$BASE/work-mapport/install.log" 2>/dev/null | cut -f2); COMMIT="${COMMIT:--}"
+  COMMIT=$(cat "$BASE/work-mapport/job-scripts/w$WID/COMMIT" 2>/dev/null); [ -n "$COMMIT" ] || COMMIT=$(tail -n 1 "$BASE/work-mapport/install.log" 2>/dev/null | cut -f2); COMMIT="${COMMIT:--}"
   LOGF="$BD/work-mapport/batch59/logs/$MAP.log"; [ "$KIND" = local ] || true
   res=$(bq done "$MAP" "$JRC" --lane "$LANE" --pak "$PAK" --commit "$COMMIT" --log "$LOGF" --secs "$(( $(date +%s)-T0 ))"); drc=$?
   say "END $MAP rc=$JRC done_rc=$drc: $res"

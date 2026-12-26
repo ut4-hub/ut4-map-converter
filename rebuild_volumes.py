@@ -27,7 +27,7 @@ Status: `VOLUME-BODIES OK|FAIL|INFO mode=... samples=N before=a after_rebuildvol
 import unreal, os, collections, json, time, re
 import sys as _sys
 _f = globals().get('__file__') or ''
-for _p in (os.path.dirname(os.path.abspath(_f)) if _f else '', os.environ.get('MAPPORT_WORK', ''),
+for _p in (os.path.dirname(os.path.abspath(_f)) if _f else '', os.environ.get('MAPPORT_SCRIPTS') or os.environ.get('MAPPORT_WORK', ''),
            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(_f)))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.append(_p)
 import ue_compat as ue

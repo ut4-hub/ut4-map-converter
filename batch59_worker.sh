@@ -43,7 +43,7 @@ while read -r M; do
     HW=""; [ $HOK = 1 ] || HW="HANDOFF-CHECK FAIL the level was not handed off: $(tail -1 "$B/logs/$M.handoff.log" | cut -c1-160)"
     # build-time findings the client check cannot see (e.g. meshes with zero normals): the checker turns them into "pending"
     # (every finding of the last rebake run, one shared pattern: buildwarn_lines.sh; a helper that cannot run holds the map)
-    { bash "$MAPPORT_WORK/buildwarn_lines.sh" "$ST" || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; [ -z "$HW" ] || echo "$HW"; } > "$B/claims/$M/buildwarn"
+    { bash "$SC/buildwarn_lines.sh" "$ST" || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; [ -z "$HW" ] || echo "$HW"; } > "$B/claims/$M/buildwarn"
     : > "$B/checkq/$M"
   else
     why="build incomplete: convert_rc=$rc lighting=${lit:--} cook=${cook:--} pak=${pak:--}"
