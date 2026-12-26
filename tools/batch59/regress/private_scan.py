@@ -20,8 +20,8 @@ GENERIC = [
     ("private IPv4 172.16/12", r"(?<![\d.])172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}(?![\d])"),
     ("shared/CGNAT IPv4 100.64/10", r"(?<![\d.])100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}(?![\d])"),
     ("link-local IPv4 169.254/16", r"(?<![\d.])169\.254\.\d{1,3}\.\d{1,3}(?![\d])"),
-    ("home directory /home/<name>", r"/home/(?!%s(?![A-Za-z0-9_.-]))[A-Za-z0-9_][A-Za-z0-9_.-]*" % PLACEHOLDER),
-    ("home directory /Users/<name>", r"/Users/(?!%s(?![A-Za-z0-9_.-]))[A-Za-z0-9_][A-Za-z0-9_.-]*" % PLACEHOLDER),
+    ("home directory /home/<name>", r"(?<![A-Za-z0-9_.%%}\)-])/home/(?!%s(?![A-Za-z0-9_.-]))[A-Za-z0-9_][A-Za-z0-9_.-]*" % PLACEHOLDER),
+    ("home directory /Users/<name>", r"(?<![A-Za-z0-9_.%%}\)-])/Users/(?!%s(?![A-Za-z0-9_.-]))[A-Za-z0-9_][A-Za-z0-9_.-]*" % PLACEHOLDER),
     ("home directory C:\\Users\\<name>", r"[A-Za-z]:\\+Users\\+(?!%s(?![A-Za-z0-9_.-]))[A-Za-z0-9_][A-Za-z0-9_.-]*" % PLACEHOLDER),
 ]
 

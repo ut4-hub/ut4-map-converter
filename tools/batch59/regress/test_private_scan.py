@@ -16,7 +16,7 @@ def git(cwd, *a):
 # generic
 for bad in (IP, "ssh me@" + IP, HOME + "/x", MAC + "/y", "10." + "0.0.5", "172." + "20.1.1", "100." + "64.0.1", "C:\\Us" + "ers\\" + "zed\\a"):
     rc, o = run(["--stdin", "t"], bad); check("generic refuses: " + bad[:6], rc == 1)
-for ok in ("/home/user/x", "/Users/<name>/x", "/home/ut/x", "/home/$USER/x", "version 10.0.1", "1.10.2.3", "8.8.8.8", "user@host-a", "/path/to/work"):
+for ok in ("/home/user/x", "run s%d/home/queue/q", "/Users/<name>/x", "/home/ut/x", "/home/$USER/x", "version 10.0.1", "1.10.2.3", "8.8.8.8", "user@host-a", "/path/to/work"):
     rc, o = run(["--stdin", "t"], ok); check("generic allows: " + ok, rc == 0)
 rc, o = run(["--stdin", "t"], "x " + IP); check("the output never contains the matched value", IP not in o)
 # local file

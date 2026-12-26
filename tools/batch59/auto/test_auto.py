@@ -39,7 +39,7 @@ def host_lists_are_a_reservation_not_a_wall():
     import status, time as _t
     S = S_()
     for m, pr in (("CTF-A", "21.1"), ("CTF-B", "21.2"), ("DM-C", "30.1"), ("FR-Theirs", "3"), ("FR-Mine", "3.5"), ("FR-Free", "4"), ("CTF-Free", "21.05"), ("CTF-Held", "21")):
-        Q(S, "add", pr, "first" if pr > "2" and not m.startswith("FR") else "full", m, "node3", "14", "t", *(["--blocked", "gate"] if m == "CTF-Held" else []))
+        Q(S, "add", pr, "first" if pr > "2" and not m.startswith("FR") else "full", m, "host-a", "14", "t", *(["--blocked", "gate"] if m == "CTF-Held" else []))
     A.write_tsv(os.path.join(S, "hostlist.tsv"), [["CTF-A", "hb", "CTF"], ["CTF-B", "ha", "CTF"], ["DM-C", "ha", "DM"], ["FR-Theirs", "hb", "Blitz"], ["FR-Mine", "ha", "Blitz"], ["CTF-Held", "ha", "CTF"]])
     got = []
     for i in range(7):
