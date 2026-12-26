@@ -251,10 +251,9 @@ for a in live_all:
     by_cls.setdefault(a.get_class().get_name(), []).append(a)
 
 def find_live(sa):
+    """the live actor of a source actor.  The PLACE decides: an earlier step may have renamed actors (Aycombohon's lifts carry the labels
+    of their neighbours), so a label is believed only where the actor stands at the source position (2 uu); no known position: the label."""
     n = sa.get("name")
-    for lab in ("RESTORED_" + str(n), str(n)):
-        for a in by_label.get(lab, []):
-            return a
     cn = (sa.get("class") or "").rsplit(".", 1)[-1]
     rc = None
     sid = (sa.get("props") or {}).get("RootComponent") or {}
@@ -263,11 +262,64 @@ def find_live(sa):
         if s.get("id") == rid:
             rc = (s.get("props") or {}).get("RelativeLocation")
     if rc:
+        cands = []
         for a in by_cls.get(cn, []):
             l = a.get_actor_location()
-            if abs(l.x - rc["X"]) + abs(l.y - rc["Y"]) + abs(l.z - rc["Z"]) <= 1.5:
-                return a
+            if abs(l.x - rc["X"]) + abs(l.y - rc["Y"]) + abs(l.z - rc["Z"]) <= 2.0:
+                cands.append(a)
+        for lab in ("RESTORED_" + str(n), str(n)):
+            for a in cands:
+                if a.get_actor_label() == lab:
+                    return a
+        return cands[0] if cands else None
+    for lab in ("RESTORED_" + str(n), str(n)):
+        for a in by_label.get(lab, []):
+            return a
     return None
+
+LIFT_RE = re.compile(r"Lift|Elevator", re.I)
+lift_bad = []; lifts_n = [0]
+def _vec(v):
+    return (v.get("X", 0.0), v.get("Y", 0.0), v.get("Z", 0.0)) if isinstance(v, dict) else None
+def lift_check(sa, cls, la):
+    """a lift must carry players: a platform mesh, collision on it, the author's travel and time (LIFT-BAD lines, LIFT-CHECK verdict)"""
+    lifts_n[0] += 1
+    nm = sa.get("name")
+    pr = sa.get("props") or {}
+    bad = []
+    mesh_c = None
+    for lc in la.get_components_by_class(unreal.StaticMeshComponent):
+        if lc.get_name() == "Mesh":
+            mesh_c = lc
+    if mesh_c is None:
+        for lc in la.get_components_by_class(unreal.StaticMeshComponent):
+            if not lc.get_name().startswith(("Top", "Preview")):
+                mesh_c = lc; break
+    if mesh_c is None:
+        bad.append("no platform mesh component")
+    else:
+        try:
+            sm = mesh_c.get_editor_property("static_mesh")
+            if sm is None:
+                bad.append("platform mesh is None")
+            ce = mesh_c.get_collision_enabled()
+            if ce == unreal.CollisionEnabled.NO_COLLISION:
+                bad.append("platform has no collision")
+        except Exception as ex:
+            bad.append("platform unreadable %s" % str(ex)[:40])
+    dest = _vec(pr.get("Lift Destination"))
+    cur = read(la, "Lift Destination")
+    if dest is not None and cur is not NOPROP and cur is not None:
+        try:
+            if abs(cur.x - dest[0]) + abs(cur.y - dest[1]) + abs(cur.z - dest[2]) > 1.5:
+                bad.append("end offset %.0f,%.0f,%.0f built %.0f,%.0f,%.0f" % (dest + (cur.x, cur.y, cur.z)))
+        except Exception:
+            pass
+    lt = pr.get("Lift Time"); curt = read(la, "Lift Time")
+    if isinstance(lt, (int, float)) and isinstance(curt, (int, float)) and abs(curt - lt) > 0.01:
+        bad.append("lift time %s built %s" % (lt, curt))
+    for b in bad:
+        lift_bad.append("%s %s %s" % (cls, nm, b))
 
 cnt = collections.Counter()
 by_prop = collections.Counter()
@@ -310,7 +362,12 @@ for sa in d.get("actors", []):
     la = find_live(sa)
     if la is None:
         note("NOACTOR", cls, "-", sa.get("name"), "-")
+        if LIFT_RE.search(cls):
+            lift_bad.append("%s %s no live lift at the source position" % (cls, sa.get("name")))
+            lifts_n[0] += 1
         continue
+    if LIFT_RE.search(cls):
+        lift_check(sa, cls, la)
     rootid = ((sa.get("props") or {}).get("RootComponent") or {}).get("$ref")
     for p, v in (sa.get("props") or {}).items():
         if p in BOOK or isref(v) or (isinstance(v, list) and v and all(isref(x) for x in v)):
@@ -351,5 +408,8 @@ m("BPPROP-SUMMARY map=%s source_bp_actors=%d checked=%d same=%d lost=%d noasset=
     d.get("name"), nactors, cnt["checked"], cnt["same"], cnt["LOST"], cnt["NOASSET"], cnt["REMAP"], cnt["NOACTOR"], cnt["NOCOMP"], cnt["UNREAD"], cnt["UNCHECKED"]))
 for (cls, comp, prop), n in by_prop.most_common(40):
     m("BPPROP-TOP %s %s %s x%d" % (cls, comp, prop, n))
+for b in lift_bad:
+    m("LIFT-BAD " + b)
+m("LIFT-CHECK %s lifts=%d bad=%d" % ("FAIL" if lift_bad else "OK", lifts_n[0], len(lift_bad)))
 m("BP-PROPS-CHECK %s lost=%d" % ("FAIL" if cnt["LOST"] else "OK", cnt["LOST"]))
 m("done")

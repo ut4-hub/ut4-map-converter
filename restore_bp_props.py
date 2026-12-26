@@ -89,19 +89,29 @@ def live_of(ai):
         return _live[ai]
     e = ck.ex[ai]
     r = None
-    for lab in ("RESTORED_" + str(e.get("Name")), str(e.get("Name"))):
-        for a in by_label.get(lab, []):
-            r = a; break
-        if r is not None:
-            break
-    if r is None:
-        ri = ck.ref_idx((e.get("Properties") or {}).get("RootComponent"))
-        loc = ((ck.ex[ri].get("Properties") or {}).get("RelativeLocation") if ri is not None else None)
-        if loc:
-            for a in by_cls.get(ck.cls_name(ai), []):
-                l = a.get_actor_location()
-                if abs(l.x - loc.get("X", 0)) + abs(l.y - loc.get("Y", 0)) + abs(l.z - loc.get("Z", 0)) <= 1.5:
+    ri = ck.ref_idx((e.get("Properties") or {}).get("RootComponent"))
+    loc = ((ck.ex[ri].get("Properties") or {}).get("RelativeLocation") if ri is not None else None)
+    # the PLACE decides: an earlier step may have renamed a lift (the labels of Aycombohon's lifts are shifted by one), so a label
+    # is only believed where the actor also stands at the source position.  No known position: the label alone.
+    def near(a, tol):
+        l = a.get_actor_location()
+        return abs(l.x - loc.get("X", 0)) + abs(l.y - loc.get("Y", 0)) + abs(l.z - loc.get("Z", 0)) <= tol
+    if loc:
+        cands = [a for a in by_cls.get(ck.cls_name(ai), []) if near(a, 2.0)]
+        for lab in ("RESTORED_" + str(e.get("Name")), str(e.get("Name"))):
+            for a in cands:
+                if a.get_actor_label() == lab:
                     r = a; break
+            if r is not None:
+                break
+        if r is None and cands:
+            r = cands[0]
+    else:
+        for lab in ("RESTORED_" + str(e.get("Name")), str(e.get("Name"))):
+            for a in by_label.get(lab, []):
+                r = a; break
+            if r is not None:
+                break
     _live[ai] = r
     return r
 

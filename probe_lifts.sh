@@ -9,4 +9,4 @@ cp "$SRCUMAP" "$DEST" || exit 1
 for f in ue_compat.py hull_geom.py xform_chain.py; do [ -f "$OUT/$f" ] || cp "$MAPPORT_WORK/$f" "$OUT/"; done
 env MAPPORT_MEM=${BPP_MEM:-6g} MAPPORT_DOCKER_NAME=ut4-bpprops-$M MAPPORT_OUTPKG=/Game/RecoveredMaps/_Regress/${M}_bpp MAPPORT_STATUS=$OUT/$M.lifts.st MAPPORT_SCRIPTS=$OUT \
   nice -n 15 bash $MAPPORT_WORK/run_editor.sh $OUT/probe_lifts.py $OUT/$M.lifts.log
-grep "LIFTPROBE" $OUT/$M.lifts.log > $OUT/$M.lifts.txt; rm -f "$DEST"; cat $OUT/$M.lifts.txt
+cp $OUT/$M.lifts.st $OUT/$M.lifts.txt; rm -f "$DEST"; cat $OUT/$M.lifts.txt

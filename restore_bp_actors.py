@@ -321,6 +321,10 @@ def main():
                                    "mesh_expected": want, "mesh_built": got, "timeline": a["timeline"], "max_offset": round(worst, 2),
                                    "light_expected": lwant, "light_built": lgot}
         st["built"] += 1; st["exp"] += want; st["got"] += got; st["off"] = max(st["off"], worst)
+        # a plain Actor stands in for a class whose meshes only its construction script makes (spline ramps ...): it is EMPTY, not built
+        ucs_meshes = sum(1 for c in a["comps"] if c["method"] == "UserConstructionScript" and bt.leaf(c["class"]) in ("SplineMeshComponent", "StaticMeshComponent", "InstancedStaticMeshComponent", "HierarchicalInstancedStaticMeshComponent"))
+        if ucs_meshes and got == 0 and la.get_class().get_path_name() == "/Script/Engine.Actor":
+            st["empty"] = st.get("empty", 0) + 1
         st["lexp"] += lwant; st["lgot"] += lgot
         if kind == "existing":
             st["as"] = la.get_class().get_path_name()
@@ -329,13 +333,13 @@ def main():
         # what is missing from a class that was built, by name: mesh / light counts, and the assets the tree does not have
         # (a skeletal mesh or a particle system is not imported by any leg: no geometry in the bundle, see HANDOFF)
         lost = sorted(set("%s.%s" % (c_, k_) for (c_, _cl, k_, _a) in dropped.get(cp, []) if k_ in ("SkeletalMesh", "StaticMesh", "Template")))
-        bad = st["built"] < st["n"] or st["got"] < st["exp"] or st["off"] > 5.0 or st["lgot"] < st["lexp"] or bool(lost)
+        bad = st["built"] < st["n"] or st["got"] < st["exp"] or st["off"] > 5.0 or st["lgot"] < st["lexp"] or bool(lost) or bool(st.get("empty"))
         short += 1 if bad else 0
         st["assets_missing"] = lost
         rec["classes"][cp] = st
         m("BP-ACTOR %s %s x%d built=%d as=%s kind=%s meshes=%d/%d lights=%d/%d max_offset=%.1f timeline=%s%s" % (
             "SHORT" if bad else "ok", cp, st["n"], st["built"], st["as"], st["kind"], st["got"], st["exp"], st["lgot"], st["lexp"], st["off"],
-            st["timeline"], (" assets_missing=" + ",".join(lost)) if lost else ""))
+            st["timeline"], ((" assets_missing=" + ",".join(lost)) if lost else "") + ((" EMPTY=%d (a plain Actor without the meshes its construction script makes)" % st["empty"]) if st.get("empty") else "")))
     for x in light_debug:
         m("LIGHT-MISSING " + x)
     rec["ignored"] = dict((bt.leaf(c), {"kind": v[0], "reason": v[1], "n": v[2]}) for c, v in ign.items())
@@ -346,7 +350,7 @@ def main():
         "FAIL" if (rec["missing"] or short) else "OK", len(per), len(plan), len(rec["built"]), len(rec["missing"]), short, REC))
     # the build guard line (buildwarn_lines.sh picks "<NAME>-CHECK FAIL"): the classes that are still short, by name
     bad_cls = ["%s x%d" % (bt.leaf(c), st["n"]) for c, st in sorted(per.items()) if c in rec["classes"] and (
-        st["built"] < st["n"] or st["got"] < st["exp"] or st["off"] > 5.0 or st["lgot"] < st["lexp"] or st.get("assets_missing"))]
+        st["built"] < st["n"] or st["got"] < st["exp"] or st["off"] > 5.0 or st["lgot"] < st["lexp"] or st.get("assets_missing") or st.get("empty"))]
     m("BP-ACTOR-CHECK %s %s" % ("FAIL" if bad_cls else "OK", ("%d class(es) short: %s" % (len(bad_cls), ", ".join(bad_cls))) if bad_cls
                                 else "every Blueprint actor class built with its meshes and lights"))
     # the sky: an actor of the source level that makes it (a Blueprint with a star sphere and planes, a skybox mesh ...) must be in
