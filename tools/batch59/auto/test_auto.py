@@ -127,6 +127,7 @@ def done_new_pak_retry_trouble():
     Q(S, "add", "3", "full", "FR-B", "host-a", "1", "t"); Q(S, "claim", "l1", "host-a", "9")
     log = os.path.join(d, "b.log"); put(log, "x\nssh: connect to host failed: Connection refused\n")
     assert Q(S, "done", "FR-B", "4", "--lane", "l1", "--log", log)[0] == 0 and rows(S)[0]["state"] == "queued" and rows(S)[0]["infra"] == "1"    # ONE retry for infrastructure
+    assert bq.INFRA_RX.search("  LIGHTING FAILED rc=137 (no fresh BuiltData)") and not bq.INFRA_RX.search("  LIGHTING FAILED rc=1 (no fresh BuiltData)")      # a bake killed for memory is not the map's fault
     Q(S, "claim", "l1", "host-a", "9"); Q(S, "done", "FR-B", "4", "--lane", "l1", "--log", log)
     t = bq.trouble_rows(S); assert [x["class"] for x in t] == ["build-infra"] and not rows(S), t
     Q(S, "add", "3", "full", "FR-AW", "host-a", "1", "t")

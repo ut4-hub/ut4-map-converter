@@ -29,7 +29,7 @@ HOSTS_NEVER_REPAIR_ELSEWHERE = True
 INFRA_RC = {3, 4, 137, 143, 255}
 QUICK_SECS = float(os.environ.get("AUTO_QUICK_SECS", "120"))
 AWAY_RC = 254        # a push lane's job ends with it when its build host vanished: requeued WITHOUT using the infrastructure retry
-INFRA_RX = re.compile(r"KILLED-LOWMEM|bake stopped by the watchdog|Connection (refused|timed out|reset)|ssh: |Input/output error|Transport endpoint|Stale file handle|mount preflight failed|"
+INFRA_RX = re.compile(r"KILLED-LOWMEM|LIGHTING FAILED rc=(137|143)|bake stopped by the watchdog|Connection (refused|timed out|reset)|ssh: |Input/output error|Transport endpoint|Stale file handle|mount preflight failed|"
                       r"mapport_mounts|cannot copy|could not copy|No space left|Cannot connect to the Docker daemon|docker: Error|OOM", re.I)
 ENV_OK = re.compile(r"^(FINISH|MAPPORT|RECONVERT|REPAIR)_[A-Z0-9_]+=[A-Za-z0-9_./:+,=@%-]*$")
 EVENTS = "events.log"
