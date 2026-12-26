@@ -17,7 +17,7 @@ GEN="${P3SPEC:-$_HD/p3spec.py}"; gen() { [ -f "$GEN" ] || { echo "no generator $
 cur=$(n3 "sha256sum $D/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak 2>/dev/null | cut -d' ' -f1")
 [ "$cur" = "$SHA" ] || { echo "skipped: recovered/$M/paks is not the pak that passed (${cur:0:12} vs ${SHA:0:12})"; exit 78; }
 # looks and drops in one client start (batch59_check.sh, CHECK_DROPS=1): when the check run already put this pak's complete drop result into dropq.log there is nothing to run
-if [ "$K" = drop ]; then pm5=$(n3 "md5sum $D/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak 2>/dev/null | cut -c1-12"); [ -z "$pm5" ] || ! n3 "grep -q ' $M .* pak=$pm5' $D/verify59-n3/floor3/dropq.log" || { echo "done: the check run already made the drop result for this pak (looks and drops in one client start)"; exit 0; }; fi
+if [ "$K" = drop ]; then pm5=$(n3 "md5sum $D/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak 2>/dev/null | cut -c1-12"); [ -z "$pm5" ] || ! n3 "awk -v m=' $M ' -v p='pak=$pm5 ' '/^== /{ok=(index(\$0,m) && index(\$0 \" \",p) && \$0 !~ / (hand|probe|extra-nodes)/); a=0; b=0; c=0} ok && /^-- low1/{a=1} ok && /^-- low2/{b=1} ok && /^-- low3/{c=1} ok && a && b && c{f=1} END{exit !f}' $D/verify59-n3/floor3/dropq.log" || { echo "done: the check run already made the drop result for this pak (looks and drops in one client start)"; exit 0; }; fi   # only a block with this pak AND the three low points counts: a hand probe block (extra nodes, one point) never settles the row (FR-Mars 2026-12-26: 9 s)
 R="rl-$(echo "$M" | cut -d- -f2- | tr -cd 'A-Za-z0-9' | cut -c1-14)-$(date -u +%H%M)"
 case "$K" in
   drop) l=$(n3 "grep -m1 '^$M|' $D/verify59-n3/floor3/dropq.list")
