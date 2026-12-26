@@ -12,14 +12,14 @@ S="${MAC_SCRATCH:-/Volumes/UE59Mac/mapport-scratch}"; mkdir -p "$S"; LOG="$S/bat
 for M in $(ssh -n "$BH" "cd $BD/work-mapport/ready && grep -l '\"status\": \"ready\"' *.json | sed 's/\\.json\$//'"); do
   [ -f "$S/MAC_STOP" ] && break
   ssh -n "$BH" "ls $BD/recovered/$M/paks/*-MacNoEditor.pak >/dev/null 2>&1" && continue
-  [ -f "$HAND/$M/STAGED" ] || { echo "$M: no staged hand-off"; continue; }
+  ssh -n "$BH" "test -f '$HAND/$M/STAGED'" || { echo "$M: no staged hand-off"; continue; }
   # the hand-off must be the level of the Linux pak: its level checksum and mtime come from the build host, handoff_fresh.sh decides (one line, refused = no cook)
   lv=$(ssh -n "$BH" "cat $BD/recovered/$M/paks/*-LinuxNoEditor.pak.level_sha256 $BD/recovered/$M/paks/$M-LinuxNoEditor.pak.level_sha256 2>/dev/null | head -n 1; ls -t $BD/recovered/$M/paks/*LinuxNoEditor.pak 2>/dev/null | head -n 1 | xargs -r stat -c %Y" 2>/dev/null)
   export LINUX_LEVEL_SHA=$(printf '%s\n' "$lv" | grep -E '^[0-9a-f]{64}$' | head -n 1); LINUX_LEVEL_SHA=${LINUX_LEVEL_SHA:--}; export LINUX_PAK_EPOCH=$(printf '%s\n' "$lv" | grep -E '^[0-9]+$' | tail -n 1); LINUX_PAK_EPOCH=${LINUX_PAK_EPOCH:--}
-  fv=$(bash "$HERE/handoff_fresh.sh" "$HAND/$M" "$LINUX_LEVEL_SHA" "$LINUX_PAK_EPOCH") || { echo "$fv"; printf '%s\tREFUSED stale hand-off\t\t0\t%s\n' "$M" "$(date -u +%FT%TZ)" >> "$LOG"; continue; }
   stem=Recovered; ssh -n "$BH" "ls $BD/recovered/$M/paks/$M-LinuxNoEditor.pak >/dev/null 2>&1" && plain=1 || plain=0
   t0=$(date +%s)
-  MAPPORT_PAK_PLAIN=$plain bash "$HERE/mac_cook_pak.sh" "$M" "$HAND/$M" "" "$BASE" > "$S/${M}_mac.out" 2>&1; rc=$?
+  MAPPORT_PAK_PLAIN=$plain MAC_BUILD_SSH="$BH" MAC_BUILD_HANDOFF="$HAND" bash "$HERE/mac_cook_remote.sh" "$M" "$BASE" > "$S/${M}_mac.out" 2>&1; rc=$?   # the hand-off comes by rsync over ssh; <hand-off root> is a path on the build host
+  if [ $rc = 4 ]; then tail -n 1 "$S/${M}_mac.out"; printf '%s\tREFUSED stale hand-off\t\t0\t%s\n' "$M" "$(date -u +%FT%TZ)" >> "$LOG"; continue; fi
   P=$(ls "$S/paks/$M"-*MacNoEditor.pak 2>/dev/null | head -1)
   if [ $rc = 0 ] && [ -s "$P" ]; then
     rsync -a "$P" "$P.base_sha256" $( [ -f "$P.level_sha256" ] && echo "$P.level_sha256" ) "$BH:$BD/recovered/$M/paks/" && \
