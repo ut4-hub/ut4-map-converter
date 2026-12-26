@@ -173,6 +173,11 @@ PY
       if ! diff -rq "$tmp" "$MAPSRC_REPO/$gt/$MAP/mapsrc" >/dev/null 2>&1; then
         mkdir -p "$MAPSRC_REPO/$gt/$MAP"; rm -rf "$MAPSRC_REPO/$gt/$MAP/mapsrc"; cp -R "$tmp" "$MAPSRC_REPO/$gt/$MAP/mapsrc"; n_src=$((n_src+1))
       fi
+      # the build file of this release (build_file.py, written beside the mapsrc folder at release): how the pak came to be, so the steps can be replayed; never a reason to hold the map
+      bf="$STAGE/mapsrc/$MAP.build.json"; rm -f "$bf"
+      if rsync -a "$HOSTN:$(dirname "$MSRC")/$MAP.build.json" "$bf" 2>/dev/null && python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$bf" 2>/dev/null; then
+        if ! cmp -s "$bf" "$MAPSRC_REPO/$gt/$MAP/$MAP.build.json" 2>/dev/null; then mkdir -p "$MAPSRC_REPO/$gt/$MAP"; cp "$bf" "$MAPSRC_REPO/$gt/$MAP/$MAP.build.json"; n_src=$((n_src+1)); fi
+      else say "note: no build file for $MAP yet"; fi
     fi
   fi
 done
