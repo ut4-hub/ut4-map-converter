@@ -20,6 +20,8 @@ Containers of ours that run WITHOUT a reservation (old frozen jobs, clients, han
 (the name without -w<id>) when peaks.tsv has one; without a cap they count MEMGATE_UNCAPPED_MB.  They are seen through docker ps / docker inspect, names matching MEMGATE_NAME_RX only.
 Expected peak = the cap, or, when peaks.tsv has measured values for this step and size: max measured * 1.5 with fewer than 3 values, * 1.15 with 3 or more, never above the cap.
 A job (--kind job) reserves for its whole run; the steps of that job (--job JOB) take over that reservation: a job counts max(its own reservation, the sum of its steps).
+Per STEP, not per job: the lanes hold nothing between the steps of a job.  Fairness: waiters queue by age (a ticket in <dir>/wait); a start that would fit still stands back for an older
+waiter, so a bake is not starved by small steps.  A wait is no failure: the caller uses no try and the step is not timed while it waits at the gate.
 Environment: MEMGATE_DIR (state, default /tmp/ut4-memgate), MEMGATE_RESERVE_MB (8192), MEMGATE_AVAIL_MARGIN_MB (0), MEMGATE_POLL_S (10), MEMGATE_MAX_WAIT_S (21600),
 MEMGATE_UNCAPPED_MB (16384, a running container of ours without a cap), MEMGATE_PENDING_S (600), MEMGATE_NAME_RX, and for tests MEMGATE_FAKE_TOTAL_MB / MEMGATE_FAKE_AVAIL_MB / MEMGATE_FAKE_DOCKER."""
 import fcntl, json, os, re, subprocess, sys, time
@@ -128,9 +130,28 @@ def holders(extra=None):
         solo += mb; lines.append((n + (" (no reservation)" if cap > 0 else " (no cap, no reservation)"), mb))
     return solo + sum(max(g["job"], g["steps"]) for g in groups.values()), lines
 
-def decide(req):
+def tickets():
+    """the live waiters, oldest first: [(id, label, mb)]  (a waiter whose process is gone is dropped)"""
+    d = os.path.join(D, "wait"); out = []
+    try: names = sorted(os.listdir(d))
+    except OSError: return out
+    for f in names:
+        p = os.path.join(d, f)
+        try: e = json.load(open(p))
+        except (OSError, ValueError): continue
+        if not alive(e.get("pid", 0)):
+            try: os.remove(p)
+            except OSError: pass
+            continue
+        out.append((f, e.get("label", "?"), e.get("mb", 0)))
+    return out
+
+def decide(req, rid=None):
     used, lines = holders(req); limit = total_mb() - RESERVE; av = avail_mb()
     ok = used <= limit and av >= req["mb"] + MARGIN
+    if ok and rid:                                   # whoever has waited longest gets the next free memory: a start that fits still stands back for an older waiter
+        older = [t for t in tickets() if t[0] < rid]
+        if older: ok = False; lines = lines + [("behind %s (waiting, needs)" % older[0][1], older[0][2])]
     return ok, used, limit, av, lines
 
 def cmd_reserve(a, own_pid=None):
@@ -142,16 +163,27 @@ def cmd_reserve(a, own_pid=None):
     kind = a.get("kind", "step"); label = "%s:%s" % (a.get("job") or "-", a.get("step", "?"))
     rid = "%d.%d.%d" % (int(time.time() * 1000), pid, os.getpid())
     req = {"pid": pid, "mb": mb, "name": a.get("name", ""), "job": a.get("job", ""), "kind": kind, "label": label, "t": time.time()}
-    t0 = time.time(); last = 0; maxw = float(a.get("wait") or MAXWAIT)
-    while True:
+    t0 = time.time(); last = 0; maxw = float(a.get("wait") or MAXWAIT); tk = os.path.join(D, "wait", rid); settled = False
+    with Lock():
+        os.makedirs(os.path.join(D, "wait"), exist_ok=True); json.dump({"pid": pid, "mb": mb, "label": label, "t": req["t"]}, open(tk, "w"))      # the queue ticket: older tickets go first
+    try:
+      while True:
         with Lock():
-            ok, used, limit, av, lines = decide(dict(req))
+            ok, used, limit, av, lines = decide(dict(req), rid)
             if ok:
-                json.dump(req, open(os.path.join(D, "res", rid), "w")); print(rid); return 0, rid
+                json.dump(req, open(os.path.join(D, "res", rid), "w"))
+                try: os.remove(tk)                    # admitted: the reservation takes the ticket's place in one step (under the lock)
+                except OSError: pass
+                print(rid); return 0, rid
         if time.time() - t0 > maxw: event("TIMEOUT %s waited %d s for %d MB" % (label, time.time() - t0, mb)); return 4, None
+        if last == 0 and not settled and any(str(x[0]).startswith("behind ") for x in lines):      # the older waiter is deciding right now: look again in a second before saying who holds what
+            settled = True; time.sleep(min(POLL, 1.0)); continue
         if time.time() - last >= 300 or last == 0:
             event("WAIT %s needs %d MB: with it ours would hold %d of the %d MB allowed (now: %s); available %d MB" % (label, mb, used, limit, ", ".join("%s=%d" % x for x in lines) or "-", av)); last = time.time()
         time.sleep(POLL)
+    finally:
+        try: os.remove(tk)
+        except OSError: pass
 
 def cmd_release(rid):
     try: os.remove(os.path.join(D, "res", rid))

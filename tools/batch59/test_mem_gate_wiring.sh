@@ -12,7 +12,7 @@ STUB_RC=7 run 20g; rc=$?; ok "the container's own exit code is kept (7)" '( . "$
 ok "and its reservation is gone as well" '[ -z "$(ls "$T/mg/res" 2>/dev/null)" ]'
 : > "$T/docker.calls"; run 39g; ok "a start that can never fit (39g on 40000-8192 MB) never reaches docker run" '! grep -q "run --rm" "$T/docker.calls"'
 L="$HERE/auto/lane.sh"
-ok "lane.sh reserves for the job, hands MEMGATE_JOB to its steps and releases after the job" 'grep -q "reserve --kind job --job" "$L" && grep -q "export MEMGATE_JOB=" "$L" && grep -q "mem_gate.py\" release \"\$MGJ\"\|\$MGPY\" release" "$L"'
+ok "lane.sh holds nothing per job (no job reservation, no release); steps label themselves with MEMGATE_JOB" '! grep -q "reserve --kind job" "$L" && ! grep -q "\$MGPY\" release" "$L" && grep -q "export MEMGATE_JOB=" "$L"'
 F="$HERE/auto/fp_sync.sh"
 ok "fp_sync.sh also installs the worker's rootless/ scripts (parse-checked, renamed into place, logged)" 'grep -q "tools/batch59/rootless/" "$F" && grep -q "rootless/\\\\\$f does not parse" "$F" && grep -q "\\.sh\\.new\\.sync\\|\\.new\\.sync && mv rootless" "$F"'
 exit $fail

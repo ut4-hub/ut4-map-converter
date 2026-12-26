@@ -1,5 +1,5 @@
 """test_mem_gate.py -- python3 tools/batch59/test_mem_gate.py   (the memory gate, mem_gate.py: no docker, no root; fake host totals and a fake container list)"""
-import os, subprocess, sys, tempfile, time
+import json, os, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__)); GATE = os.path.join(HERE, "..", "..", "mem_gate.py")
 fail = []
 def check(c, what):
@@ -84,6 +84,30 @@ try:
     r = gate(e, "reserve", "--mb", "16384", "--step", "job", "--kind", "job", "--job", "B", "--pid", str(holder()), "--wait", "1"); ev = open(os.path.join(d, "events.log")).read()
     check(r.returncode == 4 and "WAIT B" in ev.replace("-:", "B:") or ("WAIT" in ev and r.returncode == 4), "second job waits (rc %d) and says WAIT with the holders (%r)" % (r.returncode, ev[:200]))
     check(gate(e, "reserve", "--mb", "4096", "--step", "small", "--pid", str(holder())).returncode == 0, "a small start (4 GB) still fits in the 4 GB left")
+    # 13. per STEP, not per job: on a 30 GB host job A's bake (18 GB) and job B's small step (4 GB) share the memory; nothing is held between the steps of a job
+    d = tempfile.mkdtemp(); e = env(d, total=30720)
+    ra = gate(e, "reserve", "--mb", "18432", "--step", "bake", "--job", "A", "--pid", str(holder()))
+    check(ra.returncode == 0 and gate(e, "reserve", "--mb", "4096", "--step", "import", "--job", "B", "--pid", str(holder())).returncode == 0, "one bake (18 GB) plus one small step (4 GB) of another job fit together")
+    check(gate(e, "reserve", "--mb", "18432", "--step", "bake", "--job", "B", "--pid", str(holder()), "--wait", "1").returncode == 4, "two bakes wait for each other")
+    gate(e, "release", ra.stdout.strip())
+    check(gate(e, "reserve", "--mb", "18432", "--step", "bake", "--job", "B", "--pid", str(holder()), "--wait", "1").returncode == 0, "after A's bake ended (between two steps of A) B's bake starts: nothing is held for A's job")
+    # 14. whoever has waited longest gets the next free memory: a bake is not starved by small steps that would each fit
+    d = tempfile.mkdtemp(); e = env(d, total=30720)
+    big = gate(e, "reserve", "--mb", "18432", "--step", "bake", "--job", "A", "--pid", str(holder()))           # holds 18 of 22.5 GB
+    w = subprocess.Popen([sys.executable, GATE, "reserve", "--mb", "18432", "--step", "bake", "--job", "B", "--pid", str(os.getpid()), "--wait", "20"], env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    time.sleep(2.5)                                                                                              # the bake of B is now queued
+    s1 = gate(e, "reserve", "--mb", "2048", "--step", "small", "--job", "C", "--pid", str(holder()), "--wait", "2")
+    check(s1.returncode == 4, "a small step that fits by the numbers still stands back for the older waiter (rc %d)" % s1.returncode)
+    ev = open(os.path.join(d, "events.log")).read(); check("behind B:bake" in ev, "its WAIT event names the waiter it stands behind (%r)" % ev[-300:])
+    gate(e, "release", big.stdout.strip()); out, _ = w.communicate(timeout=30)
+    check(w.returncode == 0, "the older bake starts as soon as the memory is free (rc %d)" % w.returncode)
+    check(not os.listdir(os.path.join(d, "wait")), "no ticket is left behind")
+    # 15. a waiter whose process died does not block the queue
+    d = tempfile.mkdtemp(); e = env(d, total=30720)
+    big = gate(e, "reserve", "--mb", "18432", "--step", "bake", "--pid", str(holder()))
+    dead = subprocess.Popen(["sleep", "0"]); dead.wait(); os.makedirs(os.path.join(d, "wait"), exist_ok=True)
+    json.dump({"pid": dead.pid, "mb": 18432, "label": "X:bake", "t": 1}, open(os.path.join(d, "wait", "1.%d.1" % dead.pid), "w"))
+    check(gate(e, "reserve", "--mb", "2048", "--step", "small", "--pid", str(holder())).returncode == 0, "a ticket of a dead waiter is ignored")
 finally:
     for p in sleepers: p.kill()
 print("PASS" if not fail else "FAILED %d" % len(fail)); sys.exit(1 if fail else 0)
