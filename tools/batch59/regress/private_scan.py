@@ -4,7 +4,7 @@ local host file (hosts.local.env: ID_*, SSH_*, H_*_SSH, HOST_ALIASES, NAME_*, PR
 
   private_scan.py --tree [--root DIR]      every tracked file of the checkout in DIR (cwd); without a git repository (git archive): every file below DIR
   private_scan.py --pre-push               git pre-push hook mode (stdin: "<local ref> <local sha> <remote ref> <remote sha>" lines): for every pushed tip
-                                           (a) its FILES, (b) the ADDED lines and (c) the MESSAGES of the commits that are pushed.  A tip violation that the
+                                           (a) its FILES, (b) the ADDED lines and (c) the MESSAGES and the author / committer NAMES of the commits that are pushed.  A tip violation that the
                                            remote's old tip already has (same line text) is tolerated, so a push that only removes such lines is never blocked
                                            (PRIVATE_SCAN_STRICT=1: no tolerance).  A new branch is checked in full.
   private_scan.py --stdin NAME             the text on stdin (for tests)
@@ -25,6 +25,10 @@ GENERIC = [
     ("home directory /Users/<name>", r"(?<![A-Za-z0-9_.%%}\)-])/Users/(?!%s(?![A-Za-z0-9_.-]))[A-Za-z0-9_][A-Za-z0-9_.-]*" % PLACEHOLDER),
     ("home directory C:\\Users\\<name>", r"[A-Za-z]:\\+Users\\+(?!%s(?![A-Za-z0-9_.-]))[A-Za-z0-9_][A-Za-z0-9_.-]*" % PLACEHOLDER),
 ]
+
+
+# author and committer names that may stand in a pushed commit: the public project account and the web interface; anything else (a real name, a host's default) is refused
+AUTHORS = ("itpick", "GitHub")
 
 
 def find_local(root):
@@ -215,6 +219,9 @@ def cmd_pre_push(root):
         commits = git(["rev-list"] + rng, root).stdout.decode().split()
         added = []
         for c in commits:
+            for who, n in zip(("author", "committer"), git(["log", "-1", "--format=%an%n%cn", c], root).stdout.decode("utf-8", "replace").split("\n")):
+                if n not in AUTHORS and not n.endswith("[bot]"):
+                    added.append(("commit %s" % c[:10], 0, "%s name is not the project account (git config user.name)" % who, ""))
             msg = git(["log", "-1", "--format=%B", c], root).stdout.decode("utf-8", "replace")
             for i, k, ln in sc.text(msg):
                 added.append(("commit %s message" % c[:10], i, k, ln))
