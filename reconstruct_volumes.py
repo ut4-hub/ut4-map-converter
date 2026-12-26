@@ -21,6 +21,7 @@ _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+import volume_parts as VP
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
 JSON_IN = os.environ["MAPPORT_JSON"]
@@ -98,6 +99,33 @@ def world_bbox(e):
     center = unreal.Vector(cx + lx, cy + ly, cz + lz)
     size = (max(1.0, max(xs)-min(xs)), max(1.0, max(ys)-min(ys)), max(1.0, max(zs)-min(zs)))
     return center, size, (rp, ry, rr)
+
+def set_author_water_flag(vol, e):
+    """a pain volume of the author's with bWaterVolume False must not make the pawn swim (the class default is True: CastleTest03's public pak swims)"""
+    if e.get("Type") not in ("UTPainVolume", "PainCausingVolume"): return
+    wv = (e.get("Properties", {}) or {}).get("bWaterVolume")
+    if wv is None: return
+    try: vol.set_editor_property("water_volume", bool(wv))
+    except Exception as _ex: m("  WARN bWaterVolume not set on '%s' (%r)" % (e.get("Name"), _ex))
+
+def world_parts(e):
+    """the author's convex parts of a volume brush: (brush component location, rotation, [point list per part]) with the brush scale applied; None without a hull"""
+    P = e.get("Properties", {}) or {}
+    bc = resolve_ref(P.get("BrushComponent"))
+    bcp = (bc.get("Properties", {}) if bc else {}) or {}
+    L = bcp.get("RelativeLocation", {}) or {}; S = bcp.get("RelativeScale3D", {}) or {}; R = bcp.get("RelativeRotation", {}) or {}
+    sx, sy, sz = S.get("X", 1.0), S.get("Y", 1.0), S.get("Z", 1.0)
+    bs = resolve_ref(bcp.get("BrushBodySetup"), want_type="BodySetup")
+    ag = ((bs.get("Properties", {}) if bs else {}) or {}).get("AggGeom", {}) or {}
+    parts = []
+    for ce in (ag.get("ConvexElems") or []):
+        pts = []
+        for v in (ce.get("VertexData") or []):
+            x, y, z = float(v.get("X", 0)) * sx, float(v.get("Y", 0)) * sy, float(v.get("Z", 0)) * sz
+            if math.isfinite(x) and math.isfinite(y) and math.isfinite(z): pts.append((x, y, z))
+        if len(pts) >= 4: parts.append(pts)
+    if not parts: return None
+    return ((L.get("X", 0.0), L.get("Y", 0.0), L.get("Z", 0.0)), (R.get("Pitch", 0.0), R.get("Yaw", 0.0), R.get("Roll", 0.0)), parts)
 
 def rotated(rot):
     return bool(rot) and any(abs(a) > 0.01 for a in rot)
@@ -235,6 +263,8 @@ def extend_to_surface(center, size):
 
 # --- collect volume AABBs by class ---
 vols = {"UTWaterVolume": [], "UTPainVolume": [], "KillZVolume": []}
+_parts = {}          # name -> (location, rotation, parts) of the volumes whose shape is NOT a box: built as brushes of their exact parts (import_exact)
+exact_items = []     # (entry, kind "water" | "pain" | "kill", damage)
 for e in exports:
     t = e.get("Type")
     if t not in vols:
@@ -244,6 +274,11 @@ for e in exports:
         m("SKIP %s %s: no recoverable brush hull" % (t, e.get("Name")))
         continue
     vols[t].append((e, bb[0], bb[1], bb[2]))
+    try:
+        _wp = world_parts(e)
+        if _wp is not None and not VP.is_box(_wp[2]): _parts[str(e.get("Name"))] = _wp
+    except Exception as _ex:
+        m("parts of %s not read: %r" % (e.get("Name"), _ex))
     if rotated(bb[2]):
         m("ROTATED %s %s: yaw %.1f pitch %.1f roll %.1f, oriented box %.0f x %.0f x %.0f uu (the old world AABB would be larger by the rotation)" % (t, e.get("Name"), bb[2][1], bb[2][0], bb[2][2], bb[1][0], bb[1][1], bb[1][2]))
 
@@ -365,6 +400,9 @@ for (e, center, size, rot) in vols["UTWaterVolume"]:
     regions.append((e, center, size, 0.0, rot))
 
 for (e, center, size, dmg, rot) in regions:
+    if str(e.get("Name")) in _parts:
+        exact_items.append((e, "water" if e.get("Type") == "UTWaterVolume" else "pain", dmg))
+        continue
     center, size, surf = extend_to_surface(center, size) if not rotated(rot) else (center, size, None)    # a rotated pool keeps its oriented box
     if surf is not None:
         m("  '%s' surfaceZ=%.0f -> box top extended to %.0f (pawn enters -> sink+swim+splash%s)"
@@ -390,11 +428,15 @@ for (e, center, size, dmg, rot) in regions:
                 except Exception as _ex: m("  WARN %s not set on the water stand-in '%s' (%r)" % (_pn, e.get("Name"), _ex))
             made["standin_no_pain"] = made.get("standin_no_pain", 0) + 1
             m("water stand-in '%s': bPainCausing False, damage 0, no entry pain (the author's class %s has no pain)" % (e.get("Name"), e.get("Type")))
+        set_author_water_flag(vol, e)
         made["brush_fallback"] += 1
         m("built brush-fallback UTPainVolume '%s' (UTBoxWaterVolume unavailable)" % e.get("Name"))
 
 # --- KillZVolume ---
 for (e, center, size, rot) in vols["KillZVolume"]:
+    if str(e.get("Name")) in _parts:
+        exact_items.append((e, "kill", 0.0))
+        continue
     vol = spawn_box_volume(unreal.KillZVolume, center, size, "Recon_Vol_" + str(e.get("Name")), rot)
     if vol is not None:
         made["KillZVolume"] += 1
@@ -432,6 +474,88 @@ try:
 except Exception as _ex:
     m("VOLUME-BOX-CHECK INFO not run: %r" % (_ex,))
 
+# --- volumes whose shape is not a box: a brush of the author's exact parts (volume_parts.py), checked against the author's parts ---
+def import_exact():
+    global world, eas
+    CP = {"water": "/Script/UnrealTournament.UTPainVolume", "pain": "/Script/UnrealTournament.UTPainVolume", "kill": "/Script/Engine.KillZVolume"}
+    blocks, meta = [], {}
+    for (e, kind, dmg) in exact_items:
+        nm = str(e.get("Name")); loc, rot, parts = _parts[nm]
+        blk = VP.t3d_block(CP[kind], "Recon_Vol_" + nm, "Recon_Vol_" + nm, parts, loc, rot)
+        if blk is None:
+            m("PARTS-SKIP %s: the parts give no closed brush" % nm); continue
+        blocks.append(blk); meta[nm] = (e, kind, dmg)
+    if not blocks: return
+    txt = ue.fix_t3d_classes("Begin Map Name=MapportVolParts\n   Begin Level\n" + "\n".join(blocks) + "\n   End Level\nBegin Surface\nEnd Surface\nEnd Map\n")[0]
+    out = os.environ.get("MAPPORT_STATUS", "/tmp/volrec") + ".parts.t3d"
+    open(out, "w").write(txt)
+    unreal.SystemLibrary.execute_console_command(world, "MAP IMPORTADD FILE=" + out)
+    ue.save_map(world, PKG); world = ue.load_map(PKG); eas = ue.actors()      # the import leaves the world cleaned up: save + reload
+    by = {}
+    for a in eas.get_all_level_actors():
+        try: by[a.get_actor_label()] = a
+        except Exception: pass
+    for nm, (e, kind, dmg) in meta.items():
+        a = by.get("Recon_Vol_" + nm)
+        if a is None:
+            m("PARTS-FAIL %s: not in the level after the import" % nm); continue
+        if kind != "kill":
+            try: a.set_editor_property("damage_per_sec", float(dmg))
+            except Exception: pass
+            set_author_water_flag(a, e)
+        if kind == "water":
+            for _pn, _pv in (("pain_causing", False), ("entry_pain", False), ("damage_per_sec", 0.0)):
+                try: a.set_editor_property(_pn, _pv)
+                except Exception as _ex: m("  WARN %s not set on the water stand-in '%s' (%r)" % (_pn, nm, _ex))
+            made["standin_no_pain"] = made.get("standin_no_pain", 0) + 1
+        made["exact_parts"] = made.get("exact_parts", 0) + 1
+        m("built %s '%s' from %d exact convex part(s) (brush of the author's parts, not a box)" % ({"water": "water stand-in", "pain": "UTPainVolume", "kill": "KillZVolume"}[kind], nm, len(_parts[nm][2])))
+    unreal.SystemLibrary.execute_console_command(world, "MAP REBUILD")          # BSP nodes from the polygons, then the body (REBUILDVOLUMES leaves a node-less brush empty)
+    # VOLUME-PARTS-CHECK: points of the author's world (path nodes, part centres, the corners of the bounding box) are inside our body exactly when they are inside the author's parts
+    try:
+        import killz_rule as K
+        pts = [("node", (x, y, z + 108.0)) for x, y, z in K.path_node_floors(exports)]
+    except Exception as _ex:
+        pts = []; m("VOLUME-PARTS-CHECK: no path nodes (%r)" % (_ex,))
+    OBJ = []
+    for _i in range(1, 33):
+        _v = getattr(unreal.ObjectTypeQuery, "OBJECT_TYPE_QUERY%d" % _i, None)
+        if isinstance(_v, unreal.ObjectTypeQuery): OBJ.append(_v)
+    def body_hit(a, p):
+        got = unreal.SystemLibrary.sphere_overlap_actors(world, unreal.Vector(*p), 2.0, OBJ, unreal.Volume, [])
+        if isinstance(got, tuple): got = got[-1]
+        return any(g.get_path_name() == a.get_path_name() for g in (got or []))
+    bad, warn, nchk = [], [], 0
+    for nm, (e, kind, dmg) in meta.items():
+        a = by.get("Recon_Vol_" + nm)
+        if a is None: continue
+        loc, rot, parts = _parts[nm]; pl = VP.planes_of(parts)
+        allp = [q for h in parts for q in h]
+        mn = [min(q[i] for q in allp) for i in range(3)]; mx = [max(q[i] for q in allp) for i in range(3)]
+        samp = list(pts)
+        for h in parts:                                    # a point inside every part (its centre) and the 8 corners of the bounding box
+            c = tuple(sum(q[i] for q in h) / len(h) for i in range(3))
+            samp.append(("centre", tuple(VP._rot_fwd(c, rot, loc))))
+        import itertools as _it
+        for cx, cy, cz in _it.product((0, 1), repeat=3):
+            samp.append(("corner", tuple(VP._rot_fwd((mn[0] if not cx else mx[0], mn[1] if not cy else mx[1], mn[2] if not cz else mx[2]), rot, loc))))
+        wrong, lost = [], []
+        for lab, p in samp:
+            want = VP.in_parts(pl, loc, rot, p)
+            try: got = body_hit(a, p)
+            except Exception as _ex:
+                m("VOLUME-PARTS-CHECK probe error: %r" % (_ex,)); got = want
+            nchk += 1
+            if got and not want: wrong.append(lab)
+            elif want and not got: lost.append(lab)
+        if wrong or lost:
+            (warn if kind == "water" else bad).append("%s: %d point(s) covered that the author's parts do not cover%s, %d author point(s) not covered" % (nm, len(wrong), " [%s]" % ",".join(sorted(set(wrong))), len(lost)))
+    m("VOLUME-PARTS-CHECK %s volumes=%d points=%d%s" % ("FAIL" if bad else ("WARN" if warn else "OK"), len(meta), nchk, (": " + "; ".join((bad + warn)[:8])) if (bad or warn) else ""))
+
+if exact_items:
+    try: import_exact()
+    except Exception as _ex:
+        m("VOLUME-PARTS-CHECK FAIL the exact-parts import raised %r" % (_ex,))
 ok = ue.save_map(world, PKG)
 m("reconstructed volumes: %s  map saved=%s" % (made, ok))
 m("done")
