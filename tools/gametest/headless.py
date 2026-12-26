@@ -36,6 +36,8 @@ SAMPLE = ["UTGameState MatchState", "UTFlagRunGameState CTFRound", "UTTeamInfo S
 HEADER = ["UTGameObjective bHidden", "UTFlagRunGameState DeliveryPoint", "UTFlagRunGameState FlagSpawner",
           "UTWorldSettings KillZ", "SceneComponent RelativeLocation", "UTPathNode NearbyDeaths",
           "UTReachSpec_Team Distance", "UTReachSpec_JumpPad Distance", "UTReachSpec_Lift Distance"]   # once: kill height, door/start positions, node count
+PROBE_SAMPLE = ["UTGameState MatchState", "CapsuleComponent RelativeLocation"]   # lift probe: pawn positions only, every few game seconds
+PROBE = False
 MUTE = ["LogNetLifecycle", "LogStreaming", "LogConfig", "LogAnimMarkerSync", "LogStaticMesh"]
 MAX_CMDLINE = 15000
 SAMPLE_VERSION = "1"   # bump when the command set or the run variants change: matches run again
@@ -63,12 +65,14 @@ def exec_cmds(secs, samples=24, start_frame=60, fps=30):
     """-csvExecCmds string: start the match, then `samples` rounds of getall."""
     total = secs * fps
     first = 300
-    step = max(len(SAMPLE) + 5, (total - 600) // max(1, samples - 1))
+    sample = PROBE_SAMPLE if PROBE else SAMPLE
+    if PROBE: samples = 70
+    step = max(len(sample) + 5, (total - 600) // max(1, samples - 1))
     c = ["50:set UTGameMode AutoRestartTime 1000000", "%d:set UTGameMode bDelayedStart False" % start_frame]
     c += ["%d:getall %s" % (280 + i, h) for i, h in enumerate(HEADER)]
     f = first
-    while f + len(SAMPLE) < total - 20:
-        c += ["%d:getall %s" % (f + i, g) for i, g in enumerate(SAMPLE)]
+    while f + len(sample) < total - 20:
+        c += ["%d:getall %s" % (f + i, g) for i, g in enumerate(sample)]
         f += step
     return ",".join(c)
 
@@ -171,7 +175,7 @@ def judge(lines, typ="FR", secs=None):
              nodes=sum(1 for l in lines if "UTPathNode_" in l and ".NearbyDeaths = " in l),
              stuck="%d" % len(st) + ("; " + "; ".join("%s@%d,%d,%d %ds %s" % (x["bot"][-4:], x["at"][0], x["at"][1], x["at"][2], x["seconds"], x["goal"][:24]) for x in st[:3]) if st else ""),
              door="%d@%s %ds" % (dr["bots"], dr["door"], dr["seconds"]) if dr["bots"] else "",
-             falls_z=f["last_z"], door_case=dr["door_case"], doors_n=dr["doors"], nav_team=nav["UTReachSpec_Team"],
+             falls_z=f["last_z"], door_case=dr["door_case"], doors_n=dr["doors"], lifts_n=len(an.get("lift_pos", {})), nav_team=nav["UTReachSpec_Team"],
              nav_jump=nav["UTReachSpec_JumpPad"], nav_lift=nav["UTReachSpec_Lift"], lost_at=(kv.get("lost_at") or "")[:300])
     body = re.sub(r"^(SCORE-CHECK )?(FAIL |OK |NOTJUDGED )?", "", line).split(" captures=")[0].strip()
     if crash:

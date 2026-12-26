@@ -139,6 +139,13 @@ class DaemonRules(unittest.TestCase):
         self.assertEqual((row["verdict"], row["fps"], row["spot_disagree"]), ("WEAK", 30, 1))
         self.assertIn("PASS@20", open(self.d.p("routing", "spot_disagree.tsv")).read())
 
+    def test_lifts_without_lift_links_are_listed_once(self):
+        r = dict(map="FR-A", sha256="a" * 64, verdict="PASS", route="phase3", time="t", reason="", **{"class": "pass"}, evidence=dict(lifts=3, nav=[5, 2, 0]))
+        self.d.route(r); self.d.route(r)
+        self.assertEqual(open(self.d.p("routing", "lift_links_missing.tsv")).read().count("FR-A"), 1)
+        r2 = dict(r, map="FR-B", evidence=dict(lifts=3, nav=[5, 2, 7])); self.d.route(r2)
+        self.assertNotIn("FR-B", open(self.d.p("routing", "lift_links_missing.tsv")).read())
+
     def test_claim_is_exclusive_and_stale_claims_expire(self):
         ent = dict(map="FR-A", sha256="a" * 64, pak="/x")
         self.assertTrue(self.d.try_claim(ent, "host-a")); self.assertFalse(self.d.try_claim(ent, "host-b"))

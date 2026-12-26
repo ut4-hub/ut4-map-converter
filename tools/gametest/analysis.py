@@ -26,7 +26,7 @@ def _xyz(v):
 def parse(lines, fps=30):
     """-> dict(samples=[{t, pos:{pawn:xyz}, goal:{bot:str}, bot_pawn:{bot:pawn}, held:bool}], killz, doors:{name:xyz},
               kills:{ps:n}, deaths:{ps:n}, starts:{name:xyz})"""
-    out = dict(samples=[], killz=None, doors={}, kills={}, deaths={}, starts={}, nodes=0)
+    out = dict(samples=[], killz=None, doors={}, lifts={}, kills={}, deaths={}, starts={}, nodes=0)
     cur = None; s = None; frame = 0
     for l in lines:
         if "commandline=" in l:
@@ -49,6 +49,9 @@ def parse(lines, fps=30):
             v = _xyz(val)
             if v and (len(comp) == 1 or comp[-1] == "Arrow1" or comp[0] not in out["doors"]):
                 out["doors"][comp[0]] = v
+        elif prop == "RelativeLocation" and "Lift_C_" in obj and obj.endswith(".Scene1"):
+            v = _xyz(val)
+            if v: out["lifts"][obj.split(".")[0].split(":")[-1]] = v          # the lift's own location (its platform moves relative to it)
         elif prop == "RelativeLocation" and cls == "CapsuleComponent" and s is not None and cur.startswith("getall CapsuleComponent"):
             v = _xyz(val); pw = obj.split(".")[0]
             if v: s["pos"][pw] = v
@@ -114,6 +117,42 @@ def stuck(p):
     return res
 
 
+def lift_use(p, r_xy=350.0, rise=150.0):
+    """What the samples can say about each lift (one position per bot every ~25 game seconds, so this is thin evidence):
+    bots seen within r_xy of the lift at its base height ('low'), above it by more than `rise` ('high'), both in the same run = 'ride seen'
+    only when a bot is high there and was low there earlier or the same pawn is high at the lift.  -> {lift: dict(low, high, evidence)}"""
+    out = {}
+    for name, (lx, ly, lz) in p.get("lifts", {}).items():
+        low = high = 0
+        for sm in p["samples"]:
+            for pw, (x, y, z) in sm["pos"].items():
+                if (x - lx) ** 2 + (y - ly) ** 2 > r_xy ** 2: continue
+                if z - lz > rise and z - lz < 2500: high += 1
+                elif abs(z - lz) <= 120: low += 1
+        out[name] = dict(low=low, high=high, evidence="top reached" if high else ("bots at the base only" if low else "no bot near"))
+    return out
+
+
+def lift_rides(p, r_xy=300.0, rise=120.0, window=4):
+    """Dense probe samples (a few game seconds apart): a ride is a pawn that stays within r_xy of the lift's xy while its z climbs by `rise` or
+    more within `window` samples.  -> {lift: dict(rides, near_pawns, evidence)}; evidence: 'ride seen' | 'bots near, no rise' | 'no bot near'."""
+    out = {}; tracks = {}
+    for sm in p["samples"]:
+        for pw, v in sm["pos"].items(): tracks.setdefault(pw, []).append(v)
+    for name, (lx, ly, lz) in p.get("lifts", {}).items():
+        rides = 0; near = set()
+        for pw, tr in tracks.items():
+            for i in range(len(tr)):
+                x, y, z = tr[i]
+                if (x - lx) ** 2 + (y - ly) ** 2 > r_xy ** 2: continue
+                near.add(pw)
+                seg = tr[i:i + window + 1]
+                if all((q[0] - lx) ** 2 + (q[1] - ly) ** 2 <= (r_xy * 1.6) ** 2 for q in seg) and max(q[2] for q in seg) - z >= rise:
+                    rides += 1; break
+        out[name] = dict(rides=rides, near_pawns=len(near), evidence="ride seen" if rides else ("bots near, no rise" if near else "no bot near"))
+    return out
+
+
 def doors(p, held_ever):
     """Bots that stood still (a stuck run of >= STUCK_S s) within DOOR_R uu (xy; z within 300) of a team door.  The locked
     team door case: >= 3 such bots and the flag never held.  -> dict(bots, door (nearest to most), seconds, doors, door_case)"""
@@ -146,4 +185,4 @@ def analyze(lines, held_ever=False):
     f = falls(p); st = stuck(p)
     sp = [x for x in st if not x["holding"]]
     d = doors(p, held_ever)
-    return dict(falls=f, stuck=st, stuck_moving_goal=len(sp), doors=d, cells=coverage(p), samples=len(p["samples"]), door_pos=p["doors"])
+    return dict(falls=f, stuck=st, stuck_moving_goal=len(sp), doors=d, cells=coverage(p), samples=len(p["samples"]), door_pos=p["doors"], lift_pos=p.get("lifts", {}))

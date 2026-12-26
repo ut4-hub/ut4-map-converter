@@ -169,6 +169,11 @@ class Daemon:
         else:
             append_line(f, "\t".join([r["map"], r["sha256"], r["class"], r["reason"][:300].replace("\t", " "), r.get("replay_cmd", ""), r.get("log", "")]))
         atomic_write(tag, r["class"])
+        ev = r.get("evidence", {})
+        if ev.get("lifts") and (ev.get("nav") or [None, None, None])[2] == 0:        # lifts in the map and not one lift link: bots cannot ride
+            lt = self.p("routing", ".lift-%s-%s" % (r["map"], r["sha256"][:12]))
+            if not os.path.exists(lt):
+                append_line(self.p("routing", "lift_links_missing.tsv"), "\t".join([r["map"], r["sha256"], str(ev["lifts"]), r["verdict"], r["time"]])); atomic_write(lt, "1")
 
     def finish(self, e, row, img_id):
         cls, route = classify(row)
@@ -179,7 +184,7 @@ class Daemon:
                                               "door", "cells", "nodes", "lost_share", "speed", "secs", "pass_runs", "mem_mb", "fps", "screen", "spot_disagree")},
                    **{"class": cls, "route": route}, time=now(), log=row.get("log", ""),
                    evidence=dict(stuck=row.get("stuck"), falls_z=row.get("falls_z"), door=row.get("door"), lost_at=row.get("lost_at"),
-                                 nav=[row.get("nav_team"), row.get("nav_jump"), row.get("nav_lift")], doors=row.get("doors_n")))
+                                 nav=[row.get("nav_team"), row.get("nav_jump"), row.get("nav_lift")], doors=row.get("doors_n"), lifts=row.get("lifts_n")))
         res["replay_cmd"] = replay_cmd(dict(row, variant_i=row.get("worst_i", 0)), self.image)
         atomic_write(self.result_path(e), json.dumps(res, indent=1))
         row.update({"class": cls, "route": route, "image_id": img_id, "sample_v": H.SAMPLE_VERSION, "judge_v": H.JUDGE_VERSION,
