@@ -222,19 +222,14 @@ def what(t):
 # capsule centre the one with the highest Priority; a KillZVolume kills on entry.  A volume without a body (the T3D
 # import drops volume bodies) is not found here either, as in the game.  Equal priorities: the engine takes whichever
 # the overlap query returns first, so a lethal volume tied with a harmless one is reported as TIE, not as a verdict.
-OT = [unreal.ObjectTypeQuery.OBJECT_TYPE_QUERY1, unreal.ObjectTypeQuery.OBJECT_TYPE_QUERY2]
+OT = [unreal.ObjectTypeQuery.OBJECT_TYPE_QUERY1, unreal.ObjectTypeQuery.OBJECT_TYPE_QUERY2, unreal.ObjectTypeQuery.ECC_GAME_VOLUME]
 def pawn_overlaps(x, y, z):
-    """Actors the Pawn collision profile overlaps at a point.  The object-type list OT does not reach the UTGameVolume channel (ECC_GAME_VOLUME),
-    so every team volume read as 'no body' and a start in a kill slab AND a team volume looked like a plain fall; a Pawn-profile trace sees both."""
-    out = []
-    try:
-        for h in (unreal.SystemLibrary.capsule_trace_multi_by_profile(world, unreal.Vector(x, y, z), unreal.Vector(x, y, z), 1.0, 1.0, "Pawn", False, [], NONE, True) or []):
-            a = h.to_tuple()[9]
-            if a is not None: out.append(a)
-    except Exception:
-        try: out = list(unreal.SystemLibrary.sphere_overlap_actors(world, unreal.Vector(x, y, z), 1.0, OT, unreal.PhysicsVolume, []) or [])
-        except Exception: out = []
-    return out
+    """Volumes that contain the point: the object-type query of before (world static / dynamic) PLUS the game-volume channel.  A UTGameVolume
+    has object type ECC_GAME_VOLUME, which the two-type list did not reach: every team volume read as 'no body', and a start in a kill slab
+    AND a team volume looked like a plain fall.  (A capsule sweep by the Pawn profile is no replacement: a multi sweep reports no initial
+    overlap of an overlap-type volume unless it also hits something blocking.)"""
+    try: return list(unreal.SystemLibrary.sphere_overlap_actors(world, unreal.Vector(x, y, z), 1.0, OT, unreal.PhysicsVolume, []) or [])
+    except Exception: return []
 def volume_at(x, y, z):
     cand = [v for v in physvols if v["box"][0] <= x <= v["box"][1] and v["box"][2] <= y <= v["box"][3] and v["box"][4] <= z <= v["box"][5]]
     if not cand: return None, False
@@ -244,7 +239,10 @@ def volume_at(x, y, z):
     top = max(v["prio"] for v in inside); best = [v for v in inside if v["prio"] == top]
     leth = [v for v in best if v["lethal"]]
     if not leth: return None, False
-    return leth[0]["label"] + ("" if len(leth) == len(best) else " tied with " + ",".join(v["label"] for v in best if not v["lethal"])), len(leth) != len(best)
+    # a KillZVolume kills on entry: tied with a harmless volume (a team volume at the same priority) the pawn lives or dies by the order of the engine's overlap
+    # result, which is not a verdict to wave through (FR-BrokenStreet: 19 of 19 deaths) -> it counts as lethal, whatever the point.  Pain volumes keep the TIE.
+    kz = any("KillZ" in v["a"].get_class().get_name() for v in leth)
+    return leth[0]["label"] + ("" if len(leth) == len(best) else " tied with " + ",".join(v["label"] for v in best if not v["lethal"])), (len(leth) != len(best)) and not kz
 def killed(x, y, ztop, zbot):
     # (volume, tie) for the pawn centre at the point, where it lands, and inside every lethal volume it passes on the way
     zs = [ztop, zbot]

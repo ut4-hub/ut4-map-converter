@@ -1040,7 +1040,7 @@ def volume_priority_brokenstreet():
     rv = read("rebuild_volumes.py"); fc = read("floor_check.py")
     assert "vpri.plan(" in rv and "VOLUME-PRIORITY-CHECK" in rv and "VOLUME-PRIORITY" in read("rebake.sh")
     # FLOOR-CHECK: the Pawn profile sees the team volume (the object-type list did not), and a tie at a start is a FALL
-    assert "def pawn_overlaps" in fc and '"Pawn"' in fc and 'kind != "START"' in fc
+    assert "def pawn_overlaps" in fc and "ObjectTypeQuery.ECC_GAME_VOLUME" in fc and 'kind != "START"' in fc, "the object-type list must reach the game-volume channel"
 
 
 def volume_extent_probes_steakisland():
