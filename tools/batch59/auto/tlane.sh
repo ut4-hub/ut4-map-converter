@@ -17,6 +17,7 @@ BASE="${BASE:-$(grep -v '^#' "$CONF" | awk -F'\t' -v h="$HOSTN" '$2==h{print $5;
 BQ="${BQ:-$(grep -v '^#' "$CONF" | awk -F'\t' -v h="$HOSTN" '$2==h{print $6; exit}')}"
 BQ_REMOTE="${BQ_REMOTE:-/mnt/nvme/ut4/mapport/work-mapport/auto/bq.py}"
 GAMETEST="${GAMETEST:-$BASE/gametest/tools/gametest}"
+HL_IMAGE="${HL_IMAGE:-$(head -n 1 "$BASE/gametest/IMAGE" 2>/dev/null)}"      # the server image this host tests with; no file = the runner's default
 LD="$BASE/work-mapport/batch59/auto-lanes"; mkdir -p "$LD"; ID="$HOSTN-t$SLOT"
 LOG="$LD/t$SLOT.log"; PIDF="$LD/t$SLOT.pid"; STOPF="$LD/t$SLOT.stop"
 say() { echo "$(date -u +%FT%TZ) tlane $ID $*" >> "$LOG"; }
