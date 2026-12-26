@@ -66,6 +66,16 @@ echo b > "$HM/Content/RecoveredMaps/FR-Y_BuiltData.uasset"; echo u > "$HM/Conten
 HP="$T/hm/FR-P+"; mkdir -p "$HP/Content/RecoveredMaps"; echo u > "$HP/Content/RecoveredMaps/FR-P+.umap"; echo b > "$HP/Content/RecoveredMaps/FR-P+_BuiltData.uasset"; echo x > "$HP/closure.txt"
 ( cd "$HP" && find Content closure.txt -type f | LC_ALL=C sort | xargs shasum -a 256 > SHA256SUMS ); date -u +%FT%TZ > "$HP/STAGED"
 o=$(PATH="$T/nopg:$PATH" UE59MAC="$U" MAC_SCRATCH="$T/ms" MAPPORT_DDC="$T/ddc" bash "$R/mac_cook_pak.sh" "FR-P+" "$HP" "$HP/closure.txt" "$T/base.txt" 2>&1); echo "$o" | grep -q "copy checked against SHA256SUMS: 2 files equal"; ok $? "mac_cook_pak: a map name with a plus sign passes the SUMS check (names are text, not patterns)"
+# --- handoff_copy_check.sh (the Windows cook's check; the same rules as the Mac cook)
+HW="$T/hw2/FR-W+"; CP="$T/cp2"; mkdir -p "$HW/Content/RecoveredMaps" "$CP/Content/RecoveredMaps"; echo u > "$HW/Content/RecoveredMaps/FR-W+.umap"; echo b > "$HW/Content/RecoveredMaps/FR-W+_BuiltData.uasset"; echo x > "$HW/closure.txt"
+( cd "$HW" && find Content closure.txt -type f | LC_ALL=C sort | xargs shasum -a 256 > SHA256SUMS ); cp -R "$HW/Content/." "$CP/Content/"
+cc() { bash "$R/handoff_copy_check.sh" "FR-W+" "$HW" "$CP" 2>&1; }
+o=$(cc); [ $? = 0 ] && echo "$o" | grep -q "^OK FR-W+: the copy equals the hand-off (2 files"; ok $? "copy check: an equal copy passes (plus sign in the name)"
+rm "$CP/Content/RecoveredMaps/FR-W+_BuiltData.uasset"; o=$(cc); [ $? = 5 ] && echo "$o" | grep -q "^REFUSE FR-W+: the copy differs.*BuiltData"; ok $? "copy check: BuiltData missing from the copy: refused, one line naming the map"
+echo b > "$CP/Content/RecoveredMaps/FR-W+_BuiltData.uasset"; echo other > "$CP/Content/RecoveredMaps/FR-W+.umap"; o=$(cc); [ $? = 5 ]; ok $? "copy check: another checksum: refused"
+echo u > "$CP/Content/RecoveredMaps/FR-W+.umap"; ( cd "$HW" && shasum -a 256 closure.txt > SHA256SUMS ); o=$(cc); [ $? = 5 ] && echo "$o" | grep -q "names no Content"; ok $? "copy check: SHA256SUMS without a Content/ line: refused (not 0 files equal)"
+( cd "$HW" && shasum -a 256 Content/RecoveredMaps/FR-W+_BuiltData.uasset > SHA256SUMS ); o=$(cc); [ $? = 5 ] && echo "$o" | grep -q "level Content/RecoveredMaps/FR-W+.umap is not in SHA256SUMS"; ok $? "copy check: the level not in SHA256SUMS: refused"
+( cd "$HW" && shasum -a 256 Content/RecoveredMaps/FR-W+.umap > SHA256SUMS ); o=$(cc); [ $? = 5 ] && echo "$o" | grep -q "BuiltData.uasset is in the hand-off but not in SHA256SUMS"; ok $? "copy check: an existing BuiltData not in SHA256SUMS: refused"
 # --- ready_record.py / publish_ready.sh: source-level checks of the rules (they need a whole build tree to run)
 grep -q "def handoff_gate" "$R/ready_record.py" && grep -q "level_of(p)" "$R/ready_record.py" && grep -q "_lin_lv" "$R/ready_record.py"; ok $? "ready_record.py: hand-off gate and the level checksum in the stale rule"
 grep -q "LVBAD" "$R/publish_ready.sh" && grep -q "level checksums differ" "$R/publish_ready.sh"; ok $? "publish_ready.sh: refuses a pak of another level"
