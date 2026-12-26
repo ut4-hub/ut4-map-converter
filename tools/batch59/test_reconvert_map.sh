@@ -166,4 +166,28 @@ back; rs_run STUB_REBAKE_FAIL=1
 ck "a failed resume puts the level back that stood there before it" "! grep -qx 'exit=0' '$x/TRACE' && grep -q '^rebake.sh' '$x/TRACE' && grep -q 'garbage umap' '$x/Content/RecoveredMaps/$M.umap'"
 x="$r/none"; mk "$x" 1; : > "$x/TRACE"; runlocal "$NEW" "$x" RECONVERT_MODE=resume
 ck "resume with nothing saved is refused" "! grep -qx 'exit=0' '$x/TRACE' && grep -q 'RESUME refused: no saved level' '$x/work-mapport/batch59/logs/$M.log'"
+# ---- a FAILED repair leaves the map's own files as they were (FR-LavaGiant 2026-12-26: a nav repair rewrote a mesh, ended rc 28; the next repair died at the hand-off check)
+echo "== failed repair puts back its own files"
+x="$T/ownrestore/x"; mk "$x" 1; W="$x/work-mapport"; B="$W/batch59"; : > "$x/TRACE"; echo '{"status": "ready", "map": "FR-Test"}' > "$W/ready/$M.json"
+H="$x/handoff"; C="$x/Content/RecoveredMaps"; echo '{}' > "$W/$M-actors.json"; cp "$REPO/handoff_files_check.py" "$W/"
+for r in FR-Test/Content/RecoveredMaps FR-Other/Content/RecoveredMaps; do mkdir -p "$H/$r/MatFix"; done
+for f in $M.umap ${M}_BuiltData.uasset; do cp "$C/$f" "$H/$M/Content/RecoveredMaps/$f"; done
+mkdir -p "$C/MatFix"; echo "dragon mesh" > "$C/MatFix/dragon_N.uasset"; echo "own mesh" > "$C/SM_FR_Test_BSP_0_N.uasset"; echo "master pbr A" > "$C/M_RecoveredPBR.uasset"
+for f in MatFix/dragon_N.uasset SM_FR_Test_BSP_0_N.uasset M_RecoveredPBR.uasset; do cp "$C/$f" "$H/$M/Content/RecoveredMaps/$f"; done; cp "$C/M_RecoveredPBR.uasset" "$H/FR-Other/Content/RecoveredMaps/"
+cat > "$W/rebake.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "rebake.sh $* | steps=$MAPPORT_REBAKE_STEPS" >> "$TRACE"
+if [ "${STUB_REBAKE_FAIL:-0}" = 1 ]; then   # the nav step (cas_flags.py) rewrites owned meshes; another step touched a shared master; then the run died
+  echo "dragon mesh REWRITTEN" > "$MAPPORT_CONTENT/RecoveredMaps/MatFix/dragon_N.uasset"; echo "master pbr B" > "$MAPPORT_CONTENT/RecoveredMaps/M_RecoveredPBR.uasset"
+  printf 'REBAKE FAILED: %s\n' "$1" > "$MAPPORT_WORK/${1}_rebake.status"; exit 1
+fi
+EOF
+runlocal "$NEW" "$x" RECONVERT_MODE=repair REPAIR_ONLY=nav HANDOFF_DIR="$H" STUB_REBAKE_FAIL=1
+ck "the failed repair exits non-zero" "! grep -qx 'exit=0' '$x/TRACE' && grep -q '^rebake.sh' '$x/TRACE'"
+ck "the owned mesh the run rewrote is back, byte for byte" "grep -qx 'dragon mesh' '$C/MatFix/dragon_N.uasset'"
+ck "the shared master stays as the run left it" "grep -qx 'master pbr B' '$C/M_RecoveredPBR.uasset'"
+ck "one log line per file: OWN-RESTORED for the mesh, OWN-NOTE for the master" "grep -q 'OWN-RESTORED MatFix/dragon_N.uasset' '$B/logs/$M.reconvert.log' && grep -q 'OWN-NOTE shared file M_RecoveredPBR.uasset' '$B/logs/$M.reconvert.log' && [ \$(grep -c 'OWN-RESTORED' '$B/logs/$M.reconvert.log') = 1 ]"
+ck "the backup holds the snapshot of the own files" "grep -q 'dragon_N.uasset' \$(echo '$W'/reconvert-backup/$M/*/own/manifest.tsv)"
+: > "$x/TRACE"; runlocal "$NEW" "$x" RECONVERT_MODE=repair REPAIR_ONLY=nav HANDOFF_DIR="$H" STUB_REBAKE_FAIL=0
+ck "the NEXT repair is not refused at the hand-off check (a NOTE for the shared master only)" "grep -q '^rebake.sh' '$x/TRACE' && ! grep -q 'own files on this host are not the hand-off' '$B/logs/$M.log'"
 [ $FAILS = 0 ] && echo "ALL OK" || echo "$FAILS FAILED"; [ $FAILS = 0 ]

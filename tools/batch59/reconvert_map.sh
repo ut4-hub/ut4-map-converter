@@ -96,6 +96,15 @@ for f in $P $ST $MAPPORT_CONTENT/RecoveredMaps/$M.umap $MAPPORT_CONTENT/Recovere
 done
 if [ $REMOTE = 1 ] && [ $LENT = 0 ] && rsh "[ -f $BD/work-mapport/ready/'$M'.json ]"; then rcopy -t "$BH:$BD/work-mapport/ready/$M.json" $BK/ || { say "FAILED $M: backup of the record from $BH failed (nothing replaced)"; exit 5; }; fi
 say "backup in $BK: $(ls $BK | tr '\n' ' ')"
+# the map's own mesh and material files in the editor tree (the ones handoff_files_check.py compares), backed up too: a run that FAILS puts back exactly the ones it changed (FR-LavaGiant 2026-12-26: a nav repair
+# rewrote MatFix/sleeping_dragon_N, ended rc 28, and the next repair died at the hand-off check).  Only files this map alone has in its hand-off; the shared master materials are never put back, their sha goes in the log.
+HFC="$SC/handoff_files_check.py"; OWN_SNAP=0
+if [ "${RECONVERT_MODE:-full}" = repair ] || [ "${RECONVERT_MODE:-full}" = resume ]; then
+  if [ "${MAPPORT_HANDOFF_CHECK:-1}" != 0 ] && [ -f "$HFC" ]; then
+    osn=$(python3 "$HFC" snapshot "$M" "$MAPPORT_CONTENT/RecoveredMaps" "${HANDOFF_DIR:-/mnt/ut4-ddc/handoff}" "$BK" 2>&1) || { say "FAILED $M: backup of the own files failed (nothing replaced): $(printf '%s' "$osn" | tail -n 2 | tr '\n' ' ')"; exit 5; }
+    printf '%s\n' "$osn" | while IFS= read -r _l; do say "$_l"; done; OWN_SNAP=1
+  else say "WARN: own files not backed up ($HFC missing or MAPPORT_HANDOFF_CHECK=0): a failed run cannot put them back"; fi
+fi
 [ "${RECONVERT_MODE:-full}" = finish ] || rm -f $ST          # a convert that fails must not be judged by the previous build's status (rebake.sh only truncates it when it starts)
 # true when the newest finished run in the reconvert log that touched the level failed (a refusal, rc 25, touched nothing)
 last_repair_failed() { grep -aE "RECONVERT (OK|DONE|FAILED)" "${RLOG:-$L}" 2>/dev/null | grep -v "convert_rc=25 " | tail -1 | grep -q "RECONVERT FAILED"; }
@@ -302,6 +311,10 @@ ok=0; case "${RECONVERT_MODE:-full}" in repair|finish|resume) [ $rc = 0 ] || lit
 # a build step that did not run is never DONE: a line left in the job's notrun file (refused, not started, no done marker; not on the allowlist) ends the build as failed, also with rc 0
 NRP="${MAPPORT_NOTRUN_PY:-$SC/notrun.py}"; [ -f "$NRP" ] || NRP="$SC/notrun.py"
 if [ -f "$NRP" ]; then NRL=$(python3 "$NRP" check 2>/dev/null) || { ok=0; say "$NRL"; }; else say "NOTRUN-TOOL notrun.py not found: the step records were not checked"; fi
+# a run that FAILED leaves the map's own files as they were (see the snapshot above): exactly the exclusive ones whose content changed go back, one line per file, also when the convert said rc 0 and a later check failed
+if [ $ok = 0 ] && [ $OWN_SNAP = 1 ]; then
+  python3 "$HFC" restore "$M" "$MAPPORT_CONTENT/RecoveredMaps" "${HANDOFF_DIR:-/mnt/ut4-ddc/handoff}" "$BK" 2>&1 | while IFS= read -r _l; do say "$_l"; echo "$_l" >> $B/logs/$M.log; done
+fi
 [ $REMOTE = 1 ] || printf '%s\n' "$line" >> $B/results.tsv
 if [ $ok = 1 ] && [ "${FINISH_KEEP_VIEWPOINTS:-1}" = 1 ] && [ -s $VPB ] && ! cmp -s $VP $VPB; then
   cp -p $VP $B/logs/$M.viewpoints.regenerated.json; cp -p $VPB $VP.tmp && mv $VP.tmp $VP; say "viewpoints.json differed from the previous build's: previous one put back"
@@ -329,6 +342,11 @@ if [ $ok = 1 ]; then
     if grep -q "built on" "$B/claims/$M/owner" 2>/dev/null; then echo "w$MAPPORT_WORKER_ID $(date -u +%FT%TZ)" > "$B/claims/$M/owner"; say "owner line rewritten: built on the batch host"; fi
     python3 "$CL/ready_record.py" $M --mapsrc $ROOT/$M --host $BH --hold "built; awaiting the client check" >/dev/null
     HOK=0; for _t in 1 2 3; do bash "$CL/stage_handoff.sh" $M "${MAPPORT_HANDOFF:-/mnt/ut4-ddc/handoff}" > $B/logs/$M.handoff.log 2>&1 && { HOK=1; break; }; sleep "${HANDOFF_RETRY_S:-30}"; done
+    # after a good hand-off the next repair's own-files check must pass: the same check, now (the tree and the new hand-off are the same files unless the staging missed one)
+    if [ $HOK = 1 ] && [ "${MAPPORT_HANDOFF_CHECK:-1}" != 0 ] && [ -f "$HFC" ]; then
+      hv=$(python3 "$HFC" "$M" "$MAPPORT_CONTENT/RecoveredMaps" "${MAPPORT_HANDOFF:-/mnt/ut4-ddc/handoff}" 2>&1 | tail -n 1)
+      case "$hv" in "HANDOFF-FILES FAIL"*) HOK=0; echo "$hv" >> $B/logs/$M.handoff.log;; *) say "after the hand-off: $hv";; esac
+    fi
     HW=""; [ $HOK = 1 ] || { HW="HANDOFF-CHECK FAIL the level was not handed off: $(tail -1 $B/logs/$M.handoff.log | cut -c1-160)"; say "$HW"; printf '%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "w$MAPPORT_WORKER_ID" "$M" "HAND-OFF FAILED after 3 tries: $(tail -1 $B/logs/$M.handoff.log | cut -c1-160)" >> $B/host_alerts.tsv; }
     mkdir -p $B/claims/$M; { bash $SC/buildwarn_lines.sh $ST || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; [ -z "$HW" ] || echo "$HW"; } > $B/claims/$M/buildwarn
     [ "${FINISH_NOQ:-0}" = 1 ] || : > $B/checkq/$M
