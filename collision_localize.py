@@ -47,6 +47,7 @@ _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+import mesh_records
 try:
     import collfix
 except Exception as _ex:          # work dir without collfix.py: the inline clone below
@@ -187,6 +188,18 @@ def clone_for(orig_pkg, sm):
 
 repointed = 0
 prior_copies = 0
+nocoll = 0; nocoll_meshes = []; unknown_logged = set()
+RECORDS = {}; AUTHOR_OWN = set(); NODES = []
+try:
+    if os.environ.get("MAPPORT_MESH_RECORDS"): RECORDS = json.load(open(os.environ["MAPPORT_MESH_RECORDS"]))
+    if os.environ.get("MAPPORT_AUTHOR_ACTORS"): AUTHOR_OWN = mesh_records.author_collision_actors(json.load(open(os.environ["MAPPORT_AUTHOR_ACTORS"])))
+    if os.environ.get("MAPPORT_AUTHOR_NODES"): NODES = [tuple(p) for p in json.load(open(os.environ["MAPPORT_AUTHOR_NODES"]))]
+except Exception as ex:
+    m("MESHREC-INPUT unreadable (%r): rule off" % (ex,)); RECORDS = {}
+def critical_name(n): return any(k in n for k in WALK_CRITICAL)
+def actor_bounds(a):
+    o, e = a.get_actor_bounds(False)
+    return (o.x - e.x, o.y - e.y, o.z - e.z, o.x + e.x, o.y + e.y, o.z + e.z)
 for a in actors:
     if a.get_class().get_name() != "StaticMeshActor":
         continue  # never touch gameplay BP components (pickup bases etc.)
@@ -205,6 +218,26 @@ for a in actors:
             continue  # base-pak copy has authored simple collision - fine
         t = truth_415(path)
         name = path.rsplit("/", 1)[-1].lower()
+        rv = mesh_records.verdict(RECORDS.get(path.rsplit("/", 1)[-1]))
+        if rv == "UNKNOWN" and "grass" in name and path not in unknown_logged:
+            unknown_logged.add(path); m("GRASS-UNKNOWN %s" % path)
+        if rv == "NONE" and t is not True and not critical_name(name):
+            # author-era copies of this mesh have no simple shape and no trace flag: pawns passed through it in the original.  The author's own
+            # component setting and an author path node standing on the mesh keep it as it is; otherwise the component gets no collision (a
+            # copy with complex-as-simple would block, and so would the base-pak mesh).
+            an = a.get_name()
+            if an in AUTHOR_OWN:
+                m("MESHREC-KEEP %s on %s: the author set collision on the component" % (path, an))
+            elif NODES and mesh_records.node_stands_on(actor_bounds(a), NODES):
+                m("MESHREC-KEEP %s on %s: an author path node stands on it" % (path, an))
+            else:
+                try:
+                    c.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+                    nocoll += 1
+                    if path not in nocoll_meshes: nocoll_meshes.append(path)
+                except Exception as ex:
+                    m("MESHREC-FAIL %s on %s: %r" % (path, an, ex))
+                continue
         critical = any(k in name for k in WALK_CRITICAL)
         if t is False and not critical:
             if path not in skipped_auth:
@@ -221,6 +254,7 @@ m("clones=%d repointed_components=%d already_on_copy=%d%s" % (len(clones), repoi
   (" (copies made=%d reused=%d name_clash=%d)" % (collfix.stats["made"], collfix.stats["reused"], collfix.stats["name_clash"])) if collfix is not None else " (inline clone: no collfix.py)"))
 for o, c in sorted(clones.items()):
     m("LOCALIZED %s -> %s" % (o, c))
+m("MESHREC records=%d no_collision_components=%d meshes=%s" % (len(RECORDS), nocoll, ",".join(x.rsplit("/", 1)[-1] for x in nocoll_meshes)))
 for p in skipped_auth:
     m("AUTHENTIC-NOCOLL (kept pass-through, matches original 4.15) %s" % p)
 
