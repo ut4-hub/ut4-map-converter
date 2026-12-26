@@ -138,7 +138,7 @@ if [ -z "$have_rc" ]; then
     # the built level (hand-off: umap + BuiltData + the map's own assets, no Windows pak), the map's work files (actor dump, landscape heights, mesh refs ...) and its recovered assets, all from the batch host
     fp "mkdir -p '$WB/handoff-in' '$WB/work-mapport/recovered-assets' '$WB/work-mapport/truth415'" || away "cannot make the staging dirs"
     bh "tar cf - --exclude=win64 -C '$HAND' '$M'" | fpin "tar xf - -C '$WB/handoff-in'"; ps=("${PIPESTATUS[@]}"); [ "${ps[0]}" = 0 ] && [ "${ps[1]}" = 0 ] || away "hand-off transfer failed"
-    bh "cd '$W' && ls | grep -E '^$M[-_]' | tar cf - -T -" | fpin "tar xf - -C '$WB/work-mapport'"; ps=("${PIPESTATUS[@]}"); [ "${ps[0]}" = 0 ] && [ "${ps[1]}" = 0 ] || away "work files transfer failed"
+    bh "cd '$W' && ls | grep -E '^$(printf %s "$M" | sed 's/[][+.*^$?(){}|\\]/\\&/g')[-_]' | tar cf - -T -" | fpin "tar xf - -C '$WB/work-mapport'"; ps=("${PIPESTATUS[@]}"); [ "${ps[0]}" = 0 ] && [ "${ps[1]}" = 0 ] || away "work files transfer failed"
     for d in recovered-assets truth415; do
       if [ "$(bh "[ -d '$W/$d/$M' ] && echo y")" = y ]; then bh "tar cf - -C '$W/$d' '$M'" | fpin "tar xf - -C '$WB/work-mapport/$d'"; ps=("${PIPESTATUS[@]}"); [ "${ps[0]}" = 0 ] && [ "${ps[1]}" = 0 ] || away "$d transfer failed"; fi
     done
