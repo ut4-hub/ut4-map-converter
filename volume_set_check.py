@@ -43,6 +43,9 @@ try:
             if not ae: continue
             dmg = float(a.get_editor_property("damage_per_sec")); pc = bool(a.get_editor_property("pain_causing"))
             bad += V.pain_problems(lab, cn, dmg, pc, ae.get("Type"), (ae.get("Properties") or {}).get("DamagePerSec"))
+            try: wv = bool(a.get_editor_property("water_volume"))
+            except Exception: wv = None
+            bad += V.water_flag_problems(lab, cn, wv, ae.get("Type"), (ae.get("Properties") or {}).get("bWaterVolume"))
         except Exception as ex2: bad.append("%s: damage / bPainCausing not read (%r)" % (lab, ex2))       # an unread volume is no pass
     m("VOLUME-SET-CHECK %s expected=%d+%d skipped=%d in_level=%d%s" % ("FAIL" if bad else "OK", len(expected), len(other), len(skipped), sum(1 for _l, c in actual if c in V.SWIM_DAMAGE or c in V.IMPORTED), (": " + "; ".join(bad[:10])) if bad else "") + note)
 except Exception as ex_:

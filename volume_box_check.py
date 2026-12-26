@@ -77,3 +77,12 @@ def pain_problems(label, cls, dmg, pain, author_type, author_dmg):
         want = 1.0 if author_dmg is None else float(author_dmg)
         return ["%s: damage %g, the author's %g" % (label, dmg, want)] if abs(dmg - want) > 0.01 else []
     return []
+
+
+def water_flag_problems(label, cls, water, author_type, author_water):
+    """VOLUME-SET-CHECK: a UTPainVolume / PainCausingVolume that stands for the author's pain volume has the author's bWaterVolume (the class default True where the dump
+    lacks it).  CastleTest03: the author's False, ours True = the pawn swims.  water None = not read = a finding."""
+    if cls not in PAIN_AUTHOR or author_type not in PAIN_AUTHOR: return []
+    want = True if author_water is None else bool(author_water)
+    if water is None: return ["%s: bWaterVolume not read" % label]
+    return ["%s: bWaterVolume %s, the author's %s (the pawn %s)" % (label, water, want, "swims where it should not" if water else "does not swim")] if bool(water) != want else []
