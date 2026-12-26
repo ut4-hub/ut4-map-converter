@@ -461,24 +461,30 @@ for (e, center, size, rot) in extra_vols:
     m("built missing %s '%s' center=(%.0f,%.0f,%.0f) box %.0f x %.0f x %.0f yaw %.1f dmg=%s (oriented box of the author's hull; properties from the dump by the volume-body leg)" % (
         t, e.get("Name"), center.x, center.y, center.z, size[0], size[1], size[2], (rot or (0, 0, 0))[1], P_.get("DamagePerSec")))
 
-# --- doubled volumes: a copy that is not ours but stands for a Recon_Vol_ one (same author name or same class and box) is destroyed (volume_dedupe.py) ---
+# --- doubled volumes: the author's data decides how many copies stay (volume_dedupe.py); afterwards the count per class must equal the author's ---
 try:
     import volume_dedupe as _vd
+    _author = []
+    for _e in exports:
+        if _e.get("Type") in OTHER_CLASSES and str(_e.get("Name")) != "DefaultPhysicsVolume":
+            _bb = world_bbox(_e)
+            _author.append((str(_e.get("Name")), _e.get("Type"), (_bb[0].x, _bb[0].y, _bb[0].z) if _bb else None, tuple(v / 2.0 for v in _bb[1]) if _bb else None))
     _items = []; _byk = {}
     for _a in eas.get_all_level_actors():
         try:
             _c = _a.get_class().get_name()
-            if _c not in OTHER_CLASSES: continue
+            if _c not in OTHER_CLASSES or _a.get_actor_label() == "DefaultPhysicsVolume": continue
             _o, _x = _a.get_actor_bounds(False)
             _items.append((len(_items), _a.get_actor_label(), _c, (_o.x, _o.y, _o.z), (_x.x, _x.y, _x.z))); _byk[len(_items) - 1] = _a
         except Exception:
             pass
-    _known = set(str(e.get("Name")) for e in exports)
-    _gone = _vd.surplus(_items, _known)
+    _gone = _vd.surplus(_items, _author)
     for _k in _gone:
-        m("VOLUME-DEDUPE removed %s (a Recon_Vol_ copy or an equal box stands for it)" % _items[_k][1])
+        m("VOLUME-DEDUPE removed %s (the author's name is represented by another actor, or the box exceeds the author's count)" % _items[_k][1])
         eas.destroy_actor(_byk[_k])
-    m("VOLUME-DEDUPE %s volumes_checked=%d removed=%d" % ("OK" if not _gone else "REMOVED", len(_items), len(_gone)))
+    _left = [it for it in _items if it[0] not in set(_gone)]
+    _bad = ["%s %d in the level, %d in the author's data" % (k, v[0], v[1]) for k, v in sorted(_vd.counts(_left, _author).items()) if v[0] != v[1]]
+    m("VOLUME-DEDUPE %s volumes_checked=%d removed=%d%s" % ("FAIL" if _bad else ("REMOVED" if _gone else "OK"), len(_items), len(_gone), (": " + "; ".join(_bad)) if _bad else ""))
 except Exception as _ex:
     m("VOLUME-DEDUPE INFO not run: %r" % (_ex,))
 
