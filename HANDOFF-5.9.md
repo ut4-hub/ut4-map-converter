@@ -3696,6 +3696,15 @@ Pending with an unknown cause:
 
 ## Open items
 
+- **Moving pot of FR-Foundry-WIP6 (for 5.9.1; known gap, map releases with it).** The source has one logic-only actor
+  `BP_Foundry_PotPath_1940` at (200,-7000,-900) (sphere overlap + 12-point spline from (0,0,0) to (-6800,-7750,2250)). When
+  a carrier overlaps the sphere it spawns `BP_Foundry_Pot_C` (parts `SM_Pot`, `SM_Pot_Arm`, `PourMesh`, `SM_WR_Straight_500`)
+  and moves it along the spline. The converter skips the actor as pure logic, so the pot never exists in the pak. Decision:
+  no static stand-in (a pot standing at the spline start would be collision where the original has something moving);
+  the map ships with the note below once drop and look are clean; the bot test passed without the pot. Real fix: a
+  handler that rebuilds the spawn-and-move logic (spline follow of the spawned class), or an engine-side Blueprint path.
+  Catalog / ready-record note (`ready_record.py --note`): `known gap: the moving pot of the Foundry path is missing`.
+  Not checked: whether the pot's wall-run strip carries collision that the original had.
 - **BSP collision engine fix (for 5.9.1).** Every BSP body setup that `UModelComponent::InvalidateCollisionData()`
   touches (a lighting build rebuilds BSP) gets the same `BodySetupGuid`, and `UModelComponent` has no mesh id, so a
   level's BSP components share one physics DDC key; at 16384+ BSP vertices they all load the first component's
