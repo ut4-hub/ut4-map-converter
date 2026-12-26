@@ -40,7 +40,7 @@ MAPPORT_BAKE_LOCK="${MAPPORT_BAKE_LOCK:-$B/work-mapport/batch59/bake.lock}" MAPP
 if grep -q "oom=true" "$W/out/view_$R.log" 2>/dev/null; then echo "later: the client was killed by its memory cap (oom=true): no verdict"; exit 79; fi
 RES="$W/out/${K}_$R.res"; [ -s "$RES" ] || { echo "no result file $RES"; exit 1; }
 grep -q "^INCOMPLETE" "$RES" && { echo "later: $(grep '^INCOMPLETE' "$RES" | head -1 | cut -c1-120)"; exit 79; }
-sed -i "1s/\$/ host=$P3_HOST provisional/" "$RES"; cp "$RES" "$P3_OUT/"
+sed -i "1s/\$/ host=$P3_HOST/" "$RES"; cp "$RES" "$P3_OUT/"
 # a finding of this host never holds a map by itself: it goes to <log>.repeat (not to the log the release tool reads) and host-b runs the job again (bq.py p3-done rc 76)
 bad=""; grep -q "^VOLUME-CLIENT OK" "$RES" || bad="volumes"; grep -q "^WALK-CHECK" "$RES" && ! grep -q "^WALK-CHECK OK" "$RES" && bad="walk"
 [ "$K" = drop ] && awk '/^-- low/{l=1} /^-- /&&!/^-- low/{l=0} l&&(/NO-UTCharacter/||/=-[0-9]/||/MOVE_None/){x=1} END{exit !x}' "$RES" && bad="drop point died"

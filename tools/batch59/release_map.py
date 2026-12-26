@@ -62,7 +62,7 @@ else:
     vl = [re.findall(r"VOLUME-CLIENT.*", x) or ["no line"] for x in blk]
     if any(v[0].startswith("VOLUME-CLIENT FAIL") for v in vl) or not any(v[0].startswith("VOLUME-CLIENT OK") for v in vl): bad.append("volumes: " + next((v[0] for v in vl if v[0].startswith("VOLUME-CLIENT FAIL")), vl[-1][0]))
     if (dead or len(d) < 6 or not {"low1", "low2", "low3"} <= lows) and not a.drop_ok: bad.append("drop %s: died or vanished at %s (%d samples, low points with samples %s)" % (run, dead, len(d), sorted(lows)))
-    note.append("drop %s%s, %s" % (run, " (host %s, provisional)" % re.search(r"host=(\S+)", b)[1] if "host=" in b.split("\n")[0] else "", (re.findall(r"KillZ = \S+", b) or ["KillZ ?"])[0]))
+    note.append("drop %s%s, %s" % (run, " (host %s)" % re.search(r"host=(\S+)", b)[1] if "host=" in b.split("\n")[0] else "", (re.findall(r"KillZ = \S+", b) or ["KillZ ?"])[0]))
 # walks at places where the published pak killed players (volrisk/specs), repeated on THIS pak by dropq.sh
 if os.path.exists(D + "/verify59-n3/volrisk/specs/%s.json" % M):
     w = [b for b in re.split(r"(?m)^(?=== )", rd(D + "/verify59-n3/floor3/walkq.log")) if (" %s " % M) in b.split("\n")[0] and "pak=" + md5[:12] in b.split("\n")[0]]
