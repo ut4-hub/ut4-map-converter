@@ -13,4 +13,5 @@ insums "Content/RecoveredMaps/$M.umap" || refuse "the level Content/RecoveredMap
 for bd in "$HAND"/Content/*/"${M}"_BuiltData.*; do [ -e "$bd" ] || continue; r="${bd#$HAND/}"; insums "$r" || refuse "$r is in the hand-off but not in SHA256SUMS"; done
 bad=$(grep -E '^[0-9a-f]{64}  Content/' "$HAND/SHA256SUMS" | while read -r h f; do g="$COPY/$f"; [ -f "$g" ] && [ "$(sha "$g")" = "$h" ] || echo "$f"; done | head -n 5)
 [ -z "$bad" ] || refuse "the copy differs from the hand-off (missing or other checksum): $(echo $bad | cut -c1-300)"
+cf=$(python3 "$(dirname "$0")/case_fold.py" --sums "$HAND/SHA256SUMS" 2>&1 | tail -1); case "$cf" in "CASE-FOLD-CHECK FAIL"*) refuse "$cf";; esac
 echo "OK $M: the copy equals the hand-off ($n files, sha256)"
