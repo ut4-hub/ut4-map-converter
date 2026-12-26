@@ -72,6 +72,42 @@ class Plumbing(unittest.TestCase):
         self.assertEqual([headless.game_of(x) for x in ("FR-Fort", "CTF-Face", "DM-Deadfall", "Dm-Mantle")], ["FlagRun", "CTF", "DM", "DM"])
 
 
+class Types(unittest.TestCase):
+    """a map of another mode is not judged as a Flag Run map any more (game_of used to answer FlagRun for everything but CTF and DM)"""
+    def test_every_catalog_type(self):
+        want = {"FlagRun": ("FlagRun", "FR", "PASS"), "CTF": ("CTF", "CTF", "PASS"), "Deathmatch": ("DM", "DM", "PASS"),
+                "TeamDeathmatch": ("TeamDeathmatch", "DM", "PASS"), "Duel": ("Duel", "DM", "PASS"), "Elimination": ("Elimination", "DM", "PASS"),
+                "Domination": ("Domination", "LOADOK", "LOAD-OK"), "BombingRun": ("BombingRun", "LOADOK", "LOAD-OK"),
+                "Assault": ("Assault", "LOADOK", "LOAD-OK"), "Clutch": ("Clutch", "LOADOK", "LOAD-OK"), "KnockOut": ("KnockOut", "LOADOK", "LOAD-OK"),
+                "BunnyTrack": ("BunnyTrack", "LOADOK", "LOAD-OK"), "Misc": ("Misc", "LOADOK", "LOAD-OK")}
+        for t, (g, typ, good) in want.items():
+            self.assertEqual(headless.game_of("X-Whatever", t), g, t); self.assertEqual(headless.type_of(g), typ, t); self.assertEqual(headless.good_verdict(g), good, t)
+
+    def test_index_beats_the_prefix_and_unknown_is_not_flagrun(self):
+        self.assertEqual(headless.game_of("DM-1v1-Shaft-b03", "Duel"), "Duel"); self.assertEqual(headless.game_of("DM-Cannon-DOM", "Domination"), "Domination")
+        self.assertEqual([headless.game_of(x) for x in ("AS-Bakara-2021", "BT-2P-DualRun", "BR-Anubis", "CL-ArchWays-B009", "KO-AW-BigTop-v8", "DOM-X", "Tdm-Y", "iCTF-Gauss")],
+                         ["Assault", "BunnyTrack", "BombingRun", "Clutch", "KnockOut", "Domination", "TeamDeathmatch", "CTF"])
+        self.assertEqual(headless.game_of("Hitscan Simulator"), "Misc"); self.assertEqual(headless.game_of("FR-Fort"), "FlagRun")
+
+    def test_server_game_alias_and_duel_player_count(self):
+        self.assertEqual([headless.server_game(g) for g in ("FlagRun", "CTF", "DM", "TeamDeathmatch", "Duel", "Elimination", "BunnyTrack")],
+                         ["FlagRun", "CTF", "DM", "TDM", "DUEL", "DM", "DM"])
+        self.assertIn("?Game=TDM?", headless.server_args("/Game/X", "TeamDeathmatch", 60)[1])
+
+    def test_load_ok_is_a_verdict_of_its_own(self):
+        r = headless.judge(log("fort_pass"), "LOADOK")          # a match with kills and movement
+        self.assertEqual(r["verdict"], "LOAD-OK"); self.assertNotEqual(r["verdict"], "PASS")
+        r = headless.judge(log("megapheus_falls"), "LOADOK")    # deaths without a killer stay FALLS
+        self.assertEqual(r["verdict"], "FALLS")
+        r = headless.judge(log("loh4_soundwave_crash"), "LOADOK")
+        self.assertEqual(r["verdict"], "CRASH")
+
+    def test_load_ok_is_routed_apart_from_phase3(self):
+        import headless_daemon
+        self.assertEqual(headless_daemon.classify(dict(verdict="LOAD-OK")), ("load-ok", "loadok"))
+        self.assertEqual(headless_daemon.CLASS_OF["PASS"][1], "phase3")
+
+
 class GraphCmp(unittest.TestCase):
     def test_sign_test(self):
         import graphcmp

@@ -7,6 +7,7 @@ import json, os, re, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import autolib as A
 import bq
+import catalog
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -314,6 +315,7 @@ def build(S, now=None):
     cn = {}
     for v in nav.values():
         cn[v[0]] = cn.get(v[0], 0) + 1
+    L += [""] + catalog.write(S, maps, pub)
     L += ["", "## Maps", "", "- nav graph (nav_links_check.py on recovered/<Map>/<Map>.umap): full %d, unfinished %d, unknown %d" % (cn.get("full", 0), cn.get("unfinished", 0), cn.get("unknown", 0)), "",
           "| map | phase | state | nav graph | last build | published |", "|---|---|---|---|---|---|"]
     order = {"building": 0, "queued": 1, "blocked": 2, "testing": 3, "trouble": 4, "phase3": 5}
