@@ -1,0 +1,67 @@
+"""test_mem_gate.py -- python3 tools/batch59/test_mem_gate.py   (the memory gate, mem_gate.py: no docker, no root; fake host totals and a fake container list)"""
+import os, subprocess, sys, tempfile, time
+HERE = os.path.dirname(os.path.abspath(__file__)); GATE = os.path.join(HERE, "..", "..", "mem_gate.py")
+fail = []
+def check(c, what):
+    if not c: fail.append(what); print("FAIL " + what)
+
+def env(d, total=40000, avail=40000, docker=None, **kw):
+    e = dict(os.environ, MEMGATE_DIR=d, MEMGATE_FAKE_TOTAL_MB=str(total), MEMGATE_FAKE_AVAIL_MB=str(avail), MEMGATE_POLL_S="0.2", MEMGATE_MAX_WAIT_S="2")
+    if docker is not None: e["MEMGATE_FAKE_DOCKER"] = docker
+    e.update(kw); return e
+def gate(e, *a):
+    return subprocess.run([sys.executable, GATE] + list(a), capture_output=True, text=True, env=e)
+sleepers = []
+def holder():
+    p = subprocess.Popen(["sleep", "120"]); sleepers.append(p); return p.pid
+
+try:
+    # limit = 40000 - 8192 = 31808 MB
+    # 1. two simultaneous starts that cannot both fit: exactly one goes, the other waits and times out; the lock makes them see each other
+    d = tempfile.mkdtemp(); e = env(d); h1, h2 = holder(), holder()
+    p1 = subprocess.Popen([sys.executable, GATE, "reserve", "--mb", "20000", "--step", "bake", "--pid", str(h1), "--wait", "2"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=e)
+    p2 = subprocess.Popen([sys.executable, GATE, "reserve", "--mb", "20000", "--step", "bake", "--pid", str(h2), "--wait", "2"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=e)
+    r = sorted([p1.wait(), p2.wait()]); check(r == [0, 4], "two simultaneous starts of 20000 MB on 31808: exactly one goes, one waits out (got %s)" % r)
+    ev = open(os.path.join(d, "events.log")).read(); check("WAIT" in ev and "TIMEOUT" in ev, "the wait and the timeout are events, with the holders named (%r)" % ev[:200])
+    check("holders" not in ev and "bake=20000" in ev.replace(":", "=") or "-:bake=20000" in ev, "the wait line says who holds how much (%r)" % ev[:300])
+    # 2. a starter that died leaves nothing behind
+    d = tempfile.mkdtemp(); e = env(d); dead = subprocess.Popen(["true"]); dead.wait()
+    rc = gate(e, "reserve", "--mb", "30000", "--step", "bake", "--pid", str(dead.pid)).returncode; check(rc == 0, "reserve for a pid that is gone works once (first)")
+    r2 = gate(e, "reserve", "--mb", "30000", "--step", "bake", "--pid", str(holder()), "--wait", "1"); check(r2.returncode == 0, "a dead starter's reservation does not block the next start (rc %d)" % r2.returncode)
+    # 3. a job with several steps does not block itself, a stranger counts
+    d = tempfile.mkdtemp(); e = env(d); hj = holder()
+    check(gate(e, "reserve", "--mb", "20000", "--step", "job", "--job", "J", "--kind", "job", "--pid", str(hj)).returncode == 0, "the job reserves 20000")
+    s1 = gate(e, "reserve", "--mb", "12000", "--step", "prep", "--job", "J", "--pid", str(hj)); check(s1.returncode == 0, "step 1 (12000) takes over the job's reservation, not adds to it")
+    s2 = gate(e, "reserve", "--mb", "18000", "--step", "bake", "--job", "J", "--pid", str(hj), "--wait", "1")
+    check(s2.returncode == 0, "step 2 (18000) while step 1 still counts: 30000 <= 31808 (the job's 20000 is not added)")
+    st = gate(e, "status").stdout; check("30000" in st or "ours hold 30000" in st, "status: the job counts max(job, steps) = 30000 (%r)" % st)
+    gate(e, "release", s1.stdout.strip()); gate(e, "release", s2.stdout.strip())
+    s3 = gate(e, "reserve", "--mb", "31000", "--step", "cook", "--job", "J", "--pid", str(hj), "--wait", "1"); check(s3.returncode == 0, "after both steps ended, a bigger step goes")
+    gate(e, "release", s3.stdout.strip())
+    other = gate(e, "reserve", "--mb", "15000", "--step", "view", "--pid", str(holder()), "--wait", "1"); check(other.returncode == 4, "another job's 15000 next to the job's 20000 does not fit (rc %d)" % other.returncode)
+    # 4. refused without a cap
+    r = gate(env(tempfile.mkdtemp()), "reserve", "--step", "x", "--pid", str(holder())); check(r.returncode == 3, "no cap: refused (rc %d)" % r.returncode)
+    r = gate(env(tempfile.mkdtemp()), "reserve", "--mb", "0", "--step", "x", "--pid", str(holder())); check(r.returncode == 3, "cap 0: refused")
+    # 5. can never fit
+    r = gate(env(tempfile.mkdtemp()), "reserve", "--mb", "35000", "--step", "x", "--pid", str(holder())); check(r.returncode == 5, "bigger than RAM minus 8 GB: refused at once (rc %d)" % r.returncode)
+    # 6. a running container of ours counts once (its entry or its cap, not both); an uncapped one counts heavy; others are never looked at
+    d = tempfile.mkdtemp(); dk = os.path.join(d, "docker.txt"); open(dk, "w").write("ut4-mapport-w1 20000\nsomething-else 30000\nut4-view-x 0\n")
+    e = env(d, docker=dk, MEMGATE_UNCAPPED_MB="5000")
+    st = gate(e, "status").stdout; check("something-else" not in st and "ut4-mapport-w1" in st and "25000" in st, "status lists only our containers: 20000 + uncapped 5000 (%r)" % st)
+    hh = holder(); r = gate(e, "reserve", "--mb", "20000", "--step", "bake", "--name", "ut4-mapport-w1", "--pid", str(hh), "--wait", "1")
+    check(r.returncode == 4, "a start named like a visible container: the container counts once (20000) and the entry replaces its cap: 25000 + 20000 does not fit")
+    # 7. foreign memory: MemAvailable must hold the new peak
+    r = gate(env(tempfile.mkdtemp(), avail=5000), "reserve", "--mb", "9000", "--step", "x", "--pid", str(holder()), "--wait", "1"); check(r.returncode == 4, "MemAvailable 5000 < peak 9000: waits (rc %d)" % r.returncode)
+    # 8. measured peaks: conservative with few values, never above the cap
+    d = tempfile.mkdtemp(); e = env(d)
+    check(gate(e, "peak", "--step", "nav", "--size", "big", "--cap", "18000").stdout.strip() == "18000", "no value: the cap")
+    gate(e, "record", "--step", "nav", "--size", "big", "--peak", "10000"); check(gate(e, "peak", "--step", "nav", "--size", "big", "--cap", "18000").stdout.strip() == "15000", "one value: x1.5")
+    for v in (10000, 11000): gate(e, "record", "--step", "nav", "--size", "big", "--peak", str(v))
+    check(gate(e, "peak", "--step", "nav", "--size", "big", "--cap", "18000").stdout.strip() == "12650", "three values: x1.15 of the max")
+    check(gate(e, "peak", "--step", "nav", "--size", "big", "--cap", "9000").stdout.strip() == "9000", "never above the cap")
+    # 9. run: reserves for the command and drops it afterwards
+    d = tempfile.mkdtemp(); e = env(d)
+    check(gate(e, "run", "--mb", "30000", "--step", "x", "--", "true").returncode == 0 and gate(e, "run", "--mb", "30000", "--step", "x", "--", "true").returncode == 0, "run twice in a row: the reservation was dropped after the first")
+finally:
+    for p in sleepers: p.kill()
+print("PASS" if not fail else "FAILED %d" % len(fail)); sys.exit(1 if fail else 0)

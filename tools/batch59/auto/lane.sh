@@ -117,8 +117,16 @@ while :; do
     ( for kv in $(printf '%s' "$ENVS" | tr ';' ' '); do [ "$kv" = - ] || export "$kv"; done
       "$(extra PUSH_JOB)" "$MAP" "$TYPE" "$WID" ) >> "$JOUT" 2>&1; JRC=$?
   else
+    # the memory gate (mem_gate.py): the job reserves its biggest step once; its steps (MEMGATE_JOB) take that reservation over instead of adding to it.  Best effort: with no gate or a
+    # refusal the job still runs and every container start asks the gate by itself.
+    MGJ=""; MGPY="$BASE/ut4-map-converter/mem_gate.py"
+    if [ -f "$MGPY" ] && [ "${MAPPORT_MEMGATE:-1}" != 0 ]; then
+      MGMB=$(( ( $(printf '%s' "$BAKE_MEM" | tr -dc 0-9) + 0 ) * 1024 )); [ "$MGMB" -ge $(( $(printf '%s' "$STEP_MEM" | tr -dc 0-9) * 1024 )) ] || MGMB=$(( $(printf '%s' "$STEP_MEM" | tr -dc 0-9) * 1024 ))
+      MGJ=$(python3 "$MGPY" reserve --kind job --job "$LANE-$MAP" --step job --mb "$MGMB" --pid $$ --wait 3600 2>>"$JOUT") || { say "WAIT memory gate: no room for the job reservation of $MAP (${MGMB} MB): it starts anyway, every container asks by itself"; MGJ=""; }
+    fi
     ( cd "$BASE" || exit 2
       export FINISH_ID="$WID" MAPPORT_REBAKE_NAV=1
+      [ -z "$MGJ" ] || export MEMGATE_JOB="$LANE-$MAP"
       # grouped editor starts (multi_legs.sh): on while <base>/work-mapport/batch59/MULTI_LEGS exists (its text = the groups, normally 1).  Read before every job;
       # switch back = remove the file.  A job's own setting wins.
       ML=$(head -n 1 work-mapport/batch59/MULTI_LEGS 2>/dev/null); [ -n "$ML" ] && export MAPPORT_MULTI_LEGS="$ML"
@@ -129,6 +137,7 @@ while :; do
       for kv in $(printf '%s' "$ENVS" | tr ';' ' '); do [ "$kv" = - ] || export "$kv"; done
       [ "$TYPE" = repair ] && export RECONVERT_MODE=repair
       bash work-mapport/reconvert_map.sh "$MAP" ) >> "$JOUT" 2>&1; JRC=$?
+    [ -z "$MGJ" ] || python3 "$MGPY" release "$MGJ" >/dev/null 2>&1
     if [ "$KIND" = rootless ] && [ "$BASE/GUARD_TRIPPED" -nt "$JOUT" ] 2>/dev/null; then say "the guard tripped during $MAP: reported as an infrastructure failure"; JRC=143; fi
   fi
   kill "$HBP" 2>/dev/null; wait "$HBP" 2>/dev/null

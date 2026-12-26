@@ -35,6 +35,8 @@ PREFLIGHT_RC = 253    # the build host's own preflight refused before the build 
 AWAY_RC = 254        # a push lane's job ends with it when its build host vanished: requeued WITHOUT using the infrastructure retry
 INFRA_RX = re.compile(r"KILLED-LOWMEM|LIGHTING FAILED rc=(137|143)|bake stopped by the watchdog|Connection (refused|timed out|reset)|ssh: |Input/output error|Transport endpoint|Stale file handle|mount preflight failed|"
                       r"mapport_mounts|cannot copy|could not copy|No space left|Cannot connect to the Docker daemon|docker: Error|OOM", re.I)
+OOM_FREE = 3
+OOM_RX = re.compile(r"KILLED-LOWMEM|oom-kill|Out of memory: Killed|\bKilled\b\s*(?:\n|$)|exit(?:ed)? (?:with )?(?:code|status) 137|rc=137", re.I)
 ENV_OK = re.compile(r"^(FINISH|MAPPORT|RECONVERT|REPAIR)_[A-Z0-9_]+=[A-Za-z0-9_./:+,=@%-]*$")
 EVENTS = "events.log"
 
@@ -423,6 +425,18 @@ def c_done(S, args, out):
         event(S, "AWAY %s back in the queue (%s; no retry counted)" % (m, "too hot to start" if "AWAY: CPU" in tail[-3000:] else "build host vanished"))
         out("requeued: too hot to start, no retry consumed" if "AWAY: CPU" in tail[-3000:] else "requeued: build host away, no retry consumed")
         return 0
+    # a kill for memory (the global OOM killer took the container: rc 137, "Killed", "oom-kill", KILLED-LOWMEM) says something about the HOST's memory at that moment, not about the map:
+    # back in the queue without a try (FR-FudgeFactory 2026-12-26 10:44:43Z went to trouble as build-fail).  Three in a row on one row end the free passes (note "oom=3").
+    if rc != 0 and (rc == 137 or OOM_RX.search(tail[-6000:])):
+        mo = re.search(r"oom=(\d+)", row.get("note") or ""); n_oom = int(mo.group(1)) if mo else 0
+        if n_oom < OOM_FREE:
+            row.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", tries=str(max(0, int(num(row.get("tries"), 1)) - 1)),
+                       note="oom=%d: killed for memory on the host, back in the queue (no try used)" % (n_oom + 1))
+            save(S, rows)
+            A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc), secs, "-", "oom"])
+            event(S, "OOM %s rc=%d killed for memory, back in the queue (no try used, %d of %d)" % (m, rc, n_oom + 1, OOM_FREE))
+            out("requeued: killed for memory, no try consumed")
+            return 0
     wrong_host = "FATAL: WRONG-HOST" in tail[-6000:]
     infra = (rc in INFRA_RC) or wrong_host or bool(INFRA_RX.search(tail[-6000:]))
     # a job that ends with an error within 2 minutes built nothing: the host is not set up, or the map's input is wrong.  Back in the queue for the OTHER lanes;
