@@ -41,6 +41,16 @@ def floor(S, m):
     return (L[-1] if L else "FLOOR-CHECK NA no line in the build status"), os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(S)), "claims", m, "acceptfloor"))
 
 
+NODE_RATIO_FAIL = 0.55      # 2026-12-26: Garden 49 of 1290 and LavaGiant 274 of 506 (shared cache with bad collision records) were wrong without an error; 499 of 506 is right
+
+
+def node_ratio_verdict(ours, author):
+    """-> "FAIL" (our graph has under NODE_RATIO_FAIL of the author's path nodes), "OK", or "NA" (a number is missing).  A finding for the reviewers like the note; no release waits for it."""
+    if not ours or not author:
+        return "NA"
+    return "FAIL" if ours / float(author) < NODE_RATIO_FAIL else "OK"
+
+
 def node_ratio(ours, author):
     """-> (ratio or None, note).  ours/author path nodes: below 0.8 a finding for the reviewers (never a hold), below 0.6 look for ground without navmesh."""
     if not ours or not author:
@@ -48,6 +58,8 @@ def node_ratio(ours, author):
     r = ours / float(author)
     if r >= 0.8:
         return r, ""
+    if r < NODE_RATIO_FAIL:
+        return r, "NODE-RATIO FAIL %.2f ours=%d author=%d (under %.2f of the author's graph: a floor without collision geometry or a nav build that started too early)" % (r, ours, author, NODE_RATIO_FAIL)
     return r, "NODE-RATIO %.2f ours=%d author=%d%s" % (r, ours, author, " look for ground without navmesh" if r < 0.6 else "")
 
 
