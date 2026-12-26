@@ -136,7 +136,8 @@ while :; do
   # the converter version = the newest installed leg commit (install.log); the clone's checkout is old by design
   COMMIT=$(cat "$BASE/work-mapport/job-scripts/w$WID/COMMIT" 2>/dev/null); [ -n "$COMMIT" ] || COMMIT=$(tail -n 1 "$BASE/work-mapport/install.log" 2>/dev/null | cut -f2); COMMIT="${COMMIT:--}"
   LOGF="$BD/work-mapport/batch59/logs/$MAP.log"; [ "$KIND" = local ] || true
-  res=$(bq done "$MAP" "$JRC" --lane "$LANE" --pak "$PAK" --commit "$COMMIT" --log "$LOGF" --secs "$(( $(date +%s)-T0 ))"); drc=$?
+  PWHY=""; case "$JRC" in 253|3|137|143|255) PWHY=$(grep -a "PREFLIGHT\|mapport_mounts\|preflight" "$JOUT" 2>/dev/null | tail -n 1 | cut -c1-300);; esac
+  res=$(bq done "$MAP" "$JRC" --lane "$LANE" --pak "$PAK" --commit "$COMMIT" --log "$LOGF" --secs "$(( $(date +%s)-T0 ))" ${PWHY:+--why "$PWHY"}); drc=$?
   say "END $MAP rc=$JRC done_rc=$drc: $res"
   if [ $drc -eq 8 ]; then say "two jobs in a row failed at once: this host is not set up right, the lane stops (alert lane-$LANE)"; touch "$STOPF"; continue; fi
   if [ $drc -eq 255 ]; then sleep 60; res=$(bq done "$MAP" "$JRC" --lane "$LANE" --pak "$PAK" --commit "$COMMIT" --log "$LOGF" --secs "$(( $(date +%s)-T0 ))"); say "END retry: $res"; fi

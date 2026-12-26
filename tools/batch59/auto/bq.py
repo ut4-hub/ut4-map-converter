@@ -28,6 +28,10 @@ TYPES = ("first", "full", "repair")
 HOSTS_NEVER_REPAIR_ELSEWHERE = True
 INFRA_RC = {3, 4, 137, 143, 255}
 QUICK_SECS = float(os.environ.get("AUTO_QUICK_SECS", "120"))
+SICK_SECS = float(os.environ.get("AUTO_SICK_SECS", "60"))      # a job that fails within this many seconds of its claim, for a host reason, did not start
+SICK_PAUSE = float(os.environ.get("AUTO_SICK_PAUSE", "300"))   # the lane claims nothing for this long after two such failures in a row
+SICK_MAX = int(os.environ.get("AUTO_SICK_MAX", "3"))           # pauses, then the lane stops
+PREFLIGHT_RC = 253    # the build host's own preflight refused before the build started: a state of the HOST, the row goes back untouched (tries as before the claim)
 AWAY_RC = 254        # a push lane's job ends with it when its build host vanished: requeued WITHOUT using the infrastructure retry
 INFRA_RX = re.compile(r"KILLED-LOWMEM|LIGHTING FAILED rc=(137|143)|bake stopped by the watchdog|Connection (refused|timed out|reset)|ssh: |Input/output error|Transport endpoint|Stale file handle|mount preflight failed|"
                       r"mapport_mounts|cannot copy|could not copy|No space left|Cannot connect to the Docker daemon|docker: Error|OOM", re.I)
@@ -233,6 +237,10 @@ def c_claim(S, args, out):
     if any(r["state"] == "running" and r["lane"] == lane for r in rows):
         out("lane %s has a job already" % lane)
         return 6
+    try: pause_until = float(open(os.path.join(S, "lane-pause", lane)).read().strip())
+    except (OSError, ValueError): pause_until = 0.0
+    if pause_until > time.time():
+        return 1                                       # LANE-SICK: the lane claims nothing until its pause is over
     cand = candidates(rows, host, lane, types)
     if not cand:
         return 1
@@ -284,14 +292,66 @@ def gate_late(S, m, pak):
     return gcls
 
 
+def _sick_state(S, lane):
+    p = os.path.join(S, "lane-sick", lane + ".json")
+    try: return json.load(open(p))
+    except (OSError, ValueError): return {"streak": [], "pauses": 0}
+
+
+def _sick_save(S, lane, st):
+    os.makedirs(os.path.join(S, "lane-sick"), exist_ok=True)
+    A.write_text(os.path.join(S, "lane-sick", lane + ".json"), json.dumps(st))
+
+
+def lane_sick(S, rows, row, lane, m, rc, secs, tail, why_arg, out):
+    snap = dict(row); snap.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", tries=str(max(0, int(num(row["tries"], 1)) - 1)))
+    err = (why_arg or "").strip()
+    if not err:
+        ls = [l.strip() for l in tail.splitlines() if re.search(r"FAIL|REFUS|PREFLIGHT|Error|error|mounts", l)]
+        err = ls[-1] if ls else "rc %d, no error line" % rc
+    err = err[:300]
+    hist = os.path.join(S, "build.done.tsv")
+    st = _sick_state(S, lane)
+    st["streak"] = st["streak"] + [snap]
+    for i, r in enumerate(rows):
+        if r["map"] == m: rows[i] = snap; break
+    A.append_line(hist, [A.utc(), m, row["type"], lane, "-", str(rc), secs, "-", "host-refused"])
+    if len(st["streak"]) < 2:
+        _sick_save(S, lane, st); save(S, rows)
+        event(S, "HOST-REFUSED %s rc=%d on %s after %s s, back in the queue, no try: %s" % (m, rc, lane, secs, err))
+        out("requeued: host refused, no try")
+        return 0
+    # the second in a row: every row of the streak is back as it was (also one that another lane took meanwhile and sent to trouble), the lane pauses
+    maps = [x["map"] for x in st["streak"]]
+    tr = [r for r in trouble_rows(S) if r["map"] not in maps]
+    A.write_tsv(os.path.join(S, "trouble.tsv"), [[r[c] for c in TROUBLE_COLS] for r in tr], TROUBLE_COLS)
+    for x in {y["map"]: y for y in st["streak"]}.values():
+        rows[:] = [r for r in rows if r["map"] != x["map"]] + [x]
+    save(S, rows)
+    st["pauses"] = int(st.get("pauses", 0)) + 1; st["streak"] = []
+    _sick_save(S, lane, st)
+    os.makedirs(os.path.join(S, "lane-pause"), exist_ok=True)
+    A.write_text(os.path.join(S, "lane-pause", lane), "%d\n" % int(time.time() + SICK_PAUSE))
+    event(S, "LANE-SICK %s pause %d of %d (%d s): %s" % (lane, st["pauses"], SICK_MAX, SICK_PAUSE, err))
+    if st["pauses"] >= SICK_MAX:
+        os.makedirs(os.path.join(S, "alerts"), exist_ok=True)
+        A.write_text(os.path.join(S, "alerts", "lane-" + lane), "lane %s stopped: its host refused %d times (%s)\n" % (lane, SICK_MAX * 2, err))
+        out("lane sick: stops")
+        return 8
+    out("lane sick: pauses %d s, no try counted" % SICK_PAUSE)
+    return 0
+
+
 def c_done(S, args, out):
+    secs_given = "--secs" in args                       # a done line without the job's duration (tests, hand calls) is never "within SICK_SECS of its claim"
     lane = opt(args, "--lane", "")
     pak = opt(args, "--pak", "")
     commit = opt(args, "--commit", "-")
     log = opt(args, "--log", "-")
     secs = opt(args, "--secs", "0")
+    why_arg = opt(args, "--why", "")
     if len(args) != 2 or not lane:
-        out("usage: done MAP RC --lane L [--pak P] [--commit C] [--log F] [--secs N]")
+        out("usage: done MAP RC --lane L [--pak P] [--commit C] [--log F] [--secs N] [--why TEXT]")
         return 2
     m, rc = args[0], int(args[1])
     rows = load(S)
@@ -301,6 +361,10 @@ def c_done(S, args, out):
         event(S, "DONE-IGNORED %s rc=%s lane=%s (not the owner)" % (m, rc, lane))
         return 5
     hist = os.path.join(S, "build.done.tsv")
+    if not (rc == PREFLIGHT_RC or (rc in INFRA_RC and secs_given and num(secs, 1e9) < SICK_SECS)):           # anything else ends a run of host refusals
+        _st = _sick_state(S, lane)
+        if _st["streak"] or (rc == 0 and _st.get("pauses")):
+            _st["streak"] = []; _st["pauses"] = 0 if rc == 0 else _st.get("pauses", 0); _sick_save(S, lane, _st)
     ok = rc == 0 and bool(pak) and os.path.isfile(pak) and os.path.getsize(pak) > 0
     why = ""
     if rc == 0 and not ok:
@@ -347,6 +411,11 @@ def c_done(S, args, out):
         event(S, "DONE %s rc=0 %s" % (m, "new pak " + sha[:12] if new else "same pak"))
         out("ok %s %s" % (m, "new pak, test queued" if new else "pak unchanged, not queued again"))
         return 0
+    if rc == PREFLIGHT_RC or (rc in INFRA_RC and secs_given and num(secs, 1e9) < SICK_SECS):
+        # the job ended within SICK_SECS of its claim for a reason of the HOST (its own preflight refused = 253, or an infrastructure code before anything was built): the map did
+        # nothing, so no try and no trouble: the row goes back as it was (priority, note, not-on).  Two such failures in a row on one lane = the lane is sick: it pauses
+        # SICK_PAUSE seconds (claim answers nothing), ONE LANE-SICK event with the last error line; after SICK_MAX pauses the lane stops (exit 8) with an alert.
+        return lane_sick(S, rows, row, lane, m, rc, secs, tail, why_arg, out)
     if rc == AWAY_RC:          # the build host vanished (laptop taken away): not the map's fault and not the retry's either
         row.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", note="host away (rc %d): back in the queue" % AWAY_RC)
         save(S, rows)

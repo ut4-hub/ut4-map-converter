@@ -22,7 +22,7 @@ O="$MAPPORT_WORK/rerun"; mkdir -p "$O" "$MAPPORT_WORK/batch59/logs"; L="$O/finis
 say() { echo "$*" | tee -a "$L"; }
 : > "$L"
 [ -f "$MAPPORT_CONTENT/RecoveredMaps/$M.umap" ] || { say "FINISH FAILED $M: not built on this host (no $MAPPORT_CONTENT/RecoveredMaps/$M.umap)"; exit 2; }
-[ ! -x "$D/mapport_mounts.sh" ] || "$D/mapport_mounts.sh" >> "$L" 2>&1 || { say "FINISH FAILED $M: mount preflight failed"; exit 3; }
+[ ! -x "$D/mapport_mounts.sh" ] || "$D/mapport_mounts.sh" >> "$L" 2>&1 || { say "PREFLIGHT $M: the host refused to start a job: $(tail -n 3 "$L" 2>/dev/null | tr '\n' ' ' | cut -c1-300)"; exit 253; }
 MAPPORT_REBAKE_NAV="${FINISH_NAV:-0}" MAPPORT_REBAKE_STEPS="$STEPS" nice -n 10 bash "$MAPPORT_WORK/rebake.sh" "$M" Linux >> "$L" 2>&1; rc=$?
 P="$MAPPORT_RECOVERED/$M/paks/$M-Recovered-LinuxNoEditor.pak"
 # a build that was stopped in its bake never reached build_from_mapsrc.sh's last step, the viewpoints: make them now

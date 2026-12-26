@@ -73,7 +73,7 @@ VP=$MAPPORT_RECOVERED/$M/viewpoints.json; VPB=$B/logs/$M.viewpoints.before-recon
 if [ $REMOTE = 1 ] && [ $LENT = 0 ]; then
   . "$CL/batch59_remote_lib.sh"           # RB, rsh, rwrite, rcopy, remote_push, remote_pending
   MS=${FINISH_MAPSRC:-$BD/mapsrc-out/$M}; HERE_LINE="built on $(hostname) in $MAPPORT_DATA"
-  [ ! -x ./mapport_mounts.sh ] || ./mapport_mounts.sh >> $L 2>&1 || { say "FAILED $M: mount preflight failed"; exit 3; }
+  [ ! -x ./mapport_mounts.sh ] || ./mapport_mounts.sh >> $L 2>&1 || { say "PREFLIGHT $M: the host refused to start a job: $(tail -n 3 $L 2>/dev/null | tr '\n' ' ' | cut -c1-300)"; exit 253; }
   # the batch host's mapsrc is the source (it is edited there), and its viewpoints.json is the one people edit
   rsh "[ -d '$MS'/mapsrc ]" || { say "FAILED $M: no mapsrc under $BH:$MS"; exit 2; }
   mkdir -p "$ROOT/$M" && rcopy -a --delete "$BH:$MS/" "$ROOT/$M/" || { say "FAILED $M: cannot copy its mapsrc from $BH:$MS"; exit 2; }
