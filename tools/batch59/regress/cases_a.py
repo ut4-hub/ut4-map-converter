@@ -547,9 +547,114 @@ def no_ignored_step():
         open(d + "/stage_handoff.sh", "w").write(stage)
         return subprocess.run(["bash", "-c", "rcopy() { %s; }\n%s\nhandoff_once M %s" % (copy, fn, d)], env=dict(os.environ, MAPPORT_WORK=d + "/w", MAPPORT_HANDOFF=d + "/h", MAPPORT_HANDOFF_PUSH="u@h:/x")).returncode
     assert run("exit 0", "true") == 0 and run("exit 3", "true") != 0 and run("exit 0", "false") != 0
+# ---- p3spec.py: drop line and walk spec made from the build outputs (fixture p3spec_cut.json.gz: lowest path nodes, volumes, cqa/killz/floor check rows of
+# FR-Diofra, FR-Ceres, FR-Invictus-Beta009W, FR-Scrapyard, FR-Station, cut from the batch host's outputs)
+def _p3tree(maps=None, extra_actors=()):
+    sys.path.insert(0, os.path.join(ROOT, "tools", "batch59", "auto")); import p3spec
+    cut = fx("p3spec_cut.json.gz"); T = tempfile.mkdtemp()
+    for M, d in cut.items():
+        if maps and M not in maps: continue
+        os.makedirs(T + "/src/%s/bundle/level" % M); os.makedirs(T + "/src/%s/mapsrc" % M); os.makedirs(T + "/work", exist_ok=True)
+        json.dump(d["nav"], gzip.open(T + "/src/%s/bundle/level/nav.json.gz" % M, "wt"))
+        json.dump({"actors": d["actors"] + [dict(a) for a in extra_actors]}, open(T + "/src/%s/mapsrc/map.json" % M, "w"))
+        for suf, t in d["files"].items(): open(T + "/work/%s%s" % (M, suf), "w").write(t)
+    P = {"work": T + "/work", "src": T + "/src", "droplist": T + "/dropq.list", "specs": T + "/specs"}
+    return p3spec, P, T
+
+def _box_volume(cls, x0, y0, z0, x1, y1, z1, **props):
+    v = [{"X": x, "Y": y, "Z": z} for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+    return {"class": "/Script/Engine." + cls, "id": cls + "_t", "props": props, "sub": [{"class": "/Script/Engine.BrushComponent", "props": {}, "sub": [{"props": {"AggGeom": {"ConvexElems": [{"VertexData": v}]}}}]}]}
+
+def p3spec_drop_equals_hand_made():
+    """FR-Diofra and FR-Ceres: the generated line has the hand-made points (3 lowest author nodes, floor + 112), in the hand-made order"""
+    p3spec, P, T = _p3tree()
+    try:
+        for M, hand in (("FR-Diofra", "1125 -5602 -873|1677 -5244 -855|824 -5720 -828"), ("FR-Ceres", "-2736 5880 -2730|-2604 1962 -2724|-2046 2952 -2720")):
+            line, notes = p3spec.drop_line(M, P)
+            assert line and line.split("|", 2)[2] == hand and line.startswith(M + "|"), "%s: %s" % (M, line)
+            assert len(line.split("|")) == 5 and all(len(p.split()) == 3 for p in line.split("|")[2:]), "dropq.list format"
+    finally: shutil.rmtree(T)
+
+def p3spec_drop_keeps_pawns_out_of_hazards():
+    """Invictus: the hand-made points lie under the kill height (-750) now; Diofra with a pain volume / water / enemy safe volume over the lowest node: the next one is taken"""
+    p3spec, P, T = _p3tree(("FR-Invictus-Beta009W",))
+    try:
+        line, notes = p3spec.drop_line("FR-Invictus-Beta009W", P)
+        pts = [tuple(int(v) for v in p.split()) for p in line.split("|")[2:]]
+        assert all(p[2] - 112 > -750 for p in pts), "no drop point at or under the kill height: %s" % pts
+        assert (2760, -14478, -645) not in pts and "kill height" in notes[0], notes
+    finally: shutil.rmtree(T)
+    for cls, props in (("UTPainVolume", {"DamagePerSec": 50}), ("UTWaterVolume", {}), ("UTGameVolume", {"bIsTeamSafeVolume": True}), ("KillZVolume", {})):
+        p3spec, P, T = _p3tree(("FR-Diofra",), [_box_volume(cls, 1000, -5700, -1100, 1250, -5500, -800, **props)])
+        try:
+            line, _ = p3spec.drop_line("FR-Diofra", P)
+            assert "1125 -5602 -873" not in line and line.count("|") == 4, "%s over the lowest node: %s" % (cls, line)
+        finally: shutil.rmtree(T)
+    p3spec, P, T = _p3tree(("FR-Diofra",), [_box_volume("UTGameVolume", 1000, -5700, -1100, 1250, -5500, -800, bIsDefenderBase=True)])
+    try: assert "1125 -5602 -873" in p3spec.drop_line("FR-Diofra", P)[0], "an ordinary game volume is no hazard"
+    finally: shutil.rmtree(T)
+
+def p3spec_drop_leaves_out_nodes_without_floor():
+    """a NODE-FAIL node of the collision QA (the build found no pawn floor) is a finding, not a place to stand"""
+    p3spec, P, T = _p3tree(("FR-Diofra",))
+    try:
+        open(P["work"] + "/FR-Diofra_cqa.txt", "a").write("NODE-FAIL UTPathNode_9.JumpStart (1125,-5602,-975) - original walkable spot has NO pawn floor\n")
+        line, notes = p3spec.drop_line("FR-Diofra", P)
+        assert "1125 -5602" not in line and "1 without pawn floor" in notes[0], (line, notes)
+    finally: shutil.rmtree(T)
+
+def p3spec_walk_scrapyard():
+    """FR-Scrapyard: warm = first PlayerStart; every NODE-FAIL node and every BlockingVolume floor of the floor check becomes a drop (named); the command list fits mk.py's limit"""
+    p3spec, P, T = _p3tree(("FR-Scrapyard",))
+    try:
+        spec, notes = p3spec.walk_spec("FR-Scrapyard", P)
+        assert spec[0] == {"t": "warm", "p": [-530, -3066, 215]}, spec[0]
+        lab = [s["l"] for s in spec[1:]]
+        assert {"n44", "n134", "n110", "n48"} <= set(lab) and any(l.startswith("plug BlockingVolume_") for l in lab), lab
+        assert all(s["t"] in ("drop", "walk") for s in spec[1:]) and all(len(s["p"]) == 3 for s in spec)
+        assert p3spec.cmd_len(spec) == 4025 <= p3spec.CMD_LIMIT, "same length as volrisk/mk.py makes of it on the host: %d" % p3spec.cmd_len(spec)
+        assert json.loads(json.dumps(spec)) == spec
+        for s in spec[1:]: assert s["p"][2] > -1000, s          # nothing at or under the kill height
+    finally: shutil.rmtree(T)
+
+def p3spec_walk_nothing_to_test():
+    """FR-Station: no finding, no node without floor, no plug: no spec (a spec of a warm step alone tests nothing), and the reason is the last line"""
+    p3spec, P, T = _p3tree(("FR-Station",))
+    try:
+        spec, notes = p3spec.walk_spec("FR-Station", P)
+        assert spec is None and "nothing to test" in notes[-1], (spec, notes)
+        env = dict(os.environ, P3S_BASE=T, P3S_WORK=P["work"], P3S_SRC=P["src"], P3S_DROPLIST=P["droplist"], P3S_SPECS=P["specs"])
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "tools/batch59/auto/p3spec.py"), "walk", "FR-Station", "--write"], env=env, capture_output=True, text=True)
+        assert r.returncode == 78 and "nothing to test" in r.stdout.splitlines()[-1] and not os.path.exists(P["specs"] + "/FR-Station.json"), (r.returncode, r.stdout)
+    finally: shutil.rmtree(T)
+
+def p3spec_never_over_hand_made():
+    """--write adds a line / spec only when none exists; a hand-made one is printed and kept; a second run changes nothing"""
+    p3spec, P, T = _p3tree(("FR-Diofra", "FR-Scrapyard"))
+    try:
+        env = dict(os.environ, P3S_BASE=T, P3S_WORK=P["work"], P3S_SRC=P["src"], P3S_DROPLIST=P["droplist"], P3S_SPECS=P["specs"])
+        run = lambda *a: subprocess.run([sys.executable, os.path.join(ROOT, "tools/batch59/auto/p3spec.py")] + list(a) + ["--write"], env=env, capture_output=True, text=True)
+        hand = "FR-Diofra|1798228453|1 2 3|4 5 6|7 8 9"; open(P["droplist"], "w").write(hand + "\n")
+        os.makedirs(P["specs"]); open(P["specs"] + "/FR-Scrapyard.json", "w").write('[{"t": "warm", "p": [1, 2, 3]}]')
+        r = run("both", "FR-Diofra"); assert r.stdout.splitlines()[0] == hand and open(P["droplist"]).read() == hand + "\n", r.stdout
+        r = run("walk", "FR-Scrapyard"); assert r.returncode == 0 and open(P["specs"] + "/FR-Scrapyard.json").read() == '[{"t": "warm", "p": [1, 2, 3]}]'
+        os.makedirs(os.path.dirname(P["droplist"]), exist_ok=True); os.remove(P["droplist"])
+        r = run("drop", "FR-Diofra"); l1 = open(P["droplist"]).read(); assert r.returncode == 0 and l1.count("\n") == 1
+        run("drop", "FR-Diofra"); assert open(P["droplist"]).read() == l1, "twice = one line"
+        os.remove(P["specs"] + "/FR-Scrapyard.json"); run("walk", "FR-Scrapyard"); w1 = open(P["specs"] + "/FR-Scrapyard.json").read(); run("walk", "FR-Scrapyard")
+        assert open(P["specs"] + "/FR-Scrapyard.json").read() == w1 and json.loads(w1)[0]["t"] == "warm" and not [f for f in os.listdir(P["specs"]) if f.endswith(".new")]
+    finally: shutil.rmtree(T)
+
+def p3cmds_calls_the_generator():
+    """p3cmds.sh asks p3spec.py (piped to the batch host) before it skips a map for a missing drop line / walk spec; the file is not installed anywhere"""
+    t = read("tools/batch59/auto/p3cmds.sh")
+    assert "p3spec.py" in t and "python3 - $1 $M --write" in t and "< \"$GEN\"" in t
+    assert t.count("skipped: no dropq.list line") == 1 and "p3spec.py made none" in t and "no volrisk spec for $M and p3spec.py made none" in t
+    assert "gen drop" in t and "gen walk" in t
+
 CASES = [("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
          ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("sublevel_merge", sublevel_merge), ("volume_properties_chocolate", volume_properties_chocolate),
-         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live)]
+         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator)]
