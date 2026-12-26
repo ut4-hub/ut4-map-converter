@@ -227,6 +227,29 @@ def sublevel_merge():
     finally: shutil.rmtree(T)
     assert 'merge_sublevels.py" list' in read("extract_batch.sh") and "SUBLEVEL-MERGE FAIL" in read("extract_batch.sh"), "extract_batch.sh runs the merge and fails the extract without it"
 
+def nav_links_original():
+    """The author's cooked path graph (bundle level/nav.json.gz) is the measure: original had N lift/pad/team links and ours 0 holds the map; original
+    0 never does; without the file the old rule stays (FR-HighRoad-UC: original 6 lift links, ours 0; FR-Basilica-v2: original 0, ours 0)."""
+    import gzip, nav_links_check as N
+    T = tempfile.mkdtemp(); old = os.environ.get("MAPPORT_ORIG_NAV_ROOT")
+    try:
+        def put(m, classes):
+            os.makedirs(os.path.join(T, m, "bundle", "level"))
+            gzip.open(os.path.join(T, m, "bundle", "level", "nav.json.gz"), "wt").write(json.dumps({"objects": [{"class": "/Script/UnrealTournament." + c} for c in classes]}))
+        put("FR-Had", ["UTPathNode"] + ["UTReachSpec_Lift"] * 6 + ["UTReachSpec_Team"] * 20)
+        put("FR-None", ["UTPathNode", "UTReachSpec_JumpPad"])
+        os.environ["MAPPORT_ORIG_NAV_ROOT"] = T
+        ours = {"nodes": 300, "doors": 5, "pads": 2, "lifts": 1, "team": 18, "pad": 0, "lift": 0}
+        v, why = N.verdict(ours, N.original_counts("/c/FR-Had.umap")); assert v == "FAIL" and "6 lift links" in why and "team" not in why, (v, why)
+        v, why = N.verdict(dict(ours, lift=4), N.original_counts("/c/FR-Had.umap")); assert v == "OK", (v, why)
+        v, why = N.verdict(dict(ours, team=0, lift=0, pads=0, lifts=0), N.original_counts("/c/FR-None.umap")); assert v == "OK", "original had no team link: ours has none, never a reason to hold"
+        v, why = N.verdict(dict(ours, pad=0), N.original_counts("/c/FR-None.umap")); assert v == "FAIL" and "1 pad links" in why, (v, why)
+        assert N.original_counts("/c/FR-Nofile.umap") is None and N.verdict(dict(ours, team=0), None)[0] == "FAIL", "without the original the old rule stays (doors without team links)"
+    finally:
+        shutil.rmtree(T)
+        if old is None: os.environ.pop("MAPPORT_ORIG_NAV_ROOT", None)
+        else: os.environ["MAPPORT_ORIG_NAV_ROOT"] = old
+
 def volume_properties_chocolate():
     """FR-ChocolateFactory UTPainVolume_2: 75 damage/s, entry pain, 0.25 s, drown: all four reach the rebuilt volume."""
     import volume_props as vp
@@ -482,5 +505,5 @@ CASES = [("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
-         ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("sublevel_merge", sublevel_merge), ("volume_properties_chocolate", volume_properties_chocolate),
+         ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("sublevel_merge", sublevel_merge), ("nav_links_original", nav_links_original), ("volume_properties_chocolate", volume_properties_chocolate),
          ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live)]

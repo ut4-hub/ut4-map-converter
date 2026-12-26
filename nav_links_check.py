@@ -38,8 +38,28 @@ def unfinished(nodes, linked, share):
     return share < 0.9 and (tail * dens >= 8 or share == 0.0 and nodes >= 200)
 
 
-def verdict(c):
+def original_counts(path):
+    """UTReachSpec_Team / _JumpPad / _Lift counts of the author's own cooked path graph (<mapsrc>/<Map>/bundle/level/nav.json.gz, where the source pak had one).
+    None without that file: the rules below then stay as they were.  Root: MAPPORT_ORIG_NAV_ROOT, else <MAPPORT_DATA>/mapsrc-out."""
+    import gzip
+    m = os.path.splitext(os.path.basename(path))[0]
+    root = os.environ.get("MAPPORT_ORIG_NAV_ROOT") or os.path.join(os.environ.get("MAPPORT_DATA", ""), "mapsrc-out")
+    f = os.path.join(root, m, "bundle", "level", "nav.json.gz")
+    if not os.path.isfile(f): return None
+    try: txt = gzip.open(f, "rt").read()
+    except Exception: return None
+    n = collections.Counter(re.findall(r'"class":\s*"/Script/UnrealTournament\.(UTReachSpec_\w+|UTPathNode)"', txt))
+    return None if not n["UTPathNode"] else {"team": n["UTReachSpec_Team"], "pad": n["UTReachSpec_JumpPad"], "lift": n["UTReachSpec_Lift"]}
+
+
+def verdict(c, orig=None):
     if not c["nodes"]: return "FAIL", "the map has no path nodes"
+    if orig is not None:
+        # the original is the measure: it had links of a kind and ours has none (the map has such actors) = ours lost them or its level differs there;
+        # the original had none = nothing to hold for, whatever the actors.
+        lost = ["%d %s links" % (orig[k], k) for k, a in (("team", "doors"), ("pad", "pads"), ("lift", "lifts")) if orig[k] > 0 and c[a] and not c[k]]
+        if lost: return "FAIL", "the original had %s, ours has 0" % " and ".join(lost)
+        return "OK", "original: team=%d pad=%d lift=%d" % (orig["team"], orig["pad"], orig["lift"])
     if c["doors"] and not c["team"]: return "FAIL", "team doors without any link: bots cannot use doors, pads or lifts"
     if not c["doors"] and (c["pads"] or c["lifts"]) and not (c["pad"] or c["lift"]): return "INFO", "no link for any pad or lift"
     return "OK", ""
@@ -47,7 +67,7 @@ def verdict(c):
 
 if __name__ == "__main__":
     ck = "--cooked" in sys.argv; p = [a for a in sys.argv[1:] if not a.startswith("--")][0]
-    try: c = counts(p, ck); v, why = verdict(c)
+    try: c = counts(p, ck); orig = original_counts(p); v, why = verdict(c, orig)
     except Exception as e: print("NAV-LINKS-CHECK NA %s: %s" % (type(e).__name__, e)); sys.exit(0)
     try:
         r = reach(p); why += "%s jump links: %d of %d nodes, pass reached %.0f %%" % (";" if why else "", r[1], r[0], 100 * r[2])
