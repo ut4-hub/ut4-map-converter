@@ -6,14 +6,17 @@
 # or game tree is written: the cook runs from a scratch project whose Content/
 # is a directory of symlinks to the real content plus a private RecoveredMaps/.
 # Env: UE59MAC (engine root, default /Volumes/UE59Mac/UnrealEngine),
-#      MAC_SCRATCH (default /Volumes/UE59Mac/mapport-scratch), MAPPORT_DDC (default ~/mnt/ut4-ddc),
+#      MAC_SCRATCH (default /Volumes/UE59Mac/mapport-scratch), MAPPORT_DDC (a LOCAL folder, default $MAC_SCRATCH/ddc-local; never a network share),
 #      MAPPORT_NETVERSION (default: the tree's compatible changelist).
 set -uo pipefail
 MAP="$1"; HAND="$2"; S="${MAC_SCRATCH:-/Volumes/UE59Mac/mapport-scratch}"; mkdir -p "$S"; CLOSURE="$S/${1}-closure.txt"; cp "${3:-$2/closure.txt}" "$CLOSURE"; BASELIST="${4:-${MAPPORT_BASEPAK_LIST:-}}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 U="${UE59MAC:-/Volumes/UE59Mac/UnrealEngine}"; P="$U/UnrealTournament"; S="${MAC_SCRATCH:-/Volumes/UE59Mac/mapport-scratch}"
-DDC="${MAPPORT_DDC:-$HOME/mnt/ut4-ddc}"; OUT="$S/paks"; ST="$S/${MAP}_mac.status"
+DDC="${MAPPORT_DDC:-$S/ddc-local}"; OUT="$S/paks"; ST="$S/${MAP}_mac.status"
 say() { echo "$*" | tee -a "$ST"; }
+# no network share anywhere on this path (a hung smb/nfs mount blocks even a test -d): hand-off, cache and scratch must be local folders (mac_noshare.sh; the wrapper mac_cook_remote.sh fetches the hand-off)
+. "$HERE/mac_noshare.sh"
+for _pair in "hand-off:$HAND" "cache:$DDC" "scratch:$S"; do _m=$(mac_noshare_assert "${_pair%%:*}" "${_pair#*:}") || { echo "$_m"; exit 6; }; done
 : > "$ST"
 [ -f "$HAND/Content/RecoveredMaps/$MAP.umap" ] || { say "FATAL: no $HAND/Content/RecoveredMaps/$MAP.umap"; exit 2; }
 # the hand-off must be the level of the Linux pak (handoff_fresh.sh: level checksums, else times); the caller passes LINUX_LEVEL_SHA / LINUX_PAK_EPOCH (batch59_mac.sh reads them from the build host)
@@ -33,6 +36,7 @@ if [ "${UT4_DDC_COLLISION:-private}" = private ] && [ -d "$DDC/Buckets" ]; then
   mkdir -p "$DDC_PRIV/Buckets/LegacyChaosGeometryData" "$DDC_PRIV/Buckets/LegacyNavCollision"
   for b in LegacyChaosGeometryData LegacyNavCollision; do [ -z "$(ls -A "$DDC_PRIV/Buckets/$b")" ] && [ ! -L "$DDC_PRIV/Buckets/$b" ] || { say "FATAL: DDC-COLLISION $b is not an empty folder of the job"; rm -rf "$DDC_PRIV"; exit 6; }; done
   DDC_GRAPH="(ProjectPak,EnginePak,Shared)"; DDC_USE="$DDC_PRIV"; say "DDC-COLLISION private $DDC_PRIV"
+elif [ "${UT4_DDC_COLLISION:-private}" = private ]; then say "FATAL: DDC-COLLISION private was asked for but is not active: no $DDC/Buckets (mac_ddc_prepare makes it; UT4_DDC_COLLISION=shared is the old way): no cook"; exit 6
 else say "DDC-COLLISION shared $DDC"; fi
 # scratch project view
 PROJ="$S/proj"; rm -rf "$PROJ"; mkdir -p "$PROJ/Content"
@@ -41,6 +45,11 @@ for d in Config Binaries Plugins Source Build; do [ -e "$P/$d" ] && ln -s "$P/$d
 for e in "$P"/Content/*; do b=$(basename "$e"); [ "$b" = RecoveredMaps ] || ln -s "$e" "$PROJ/Content/$b" 2>/dev/null || true; done
 # every top-level folder of the hand-off Content/ becomes a private real dir (RecoveredMaps, 58, ...)
 for hd in "$HAND"/Content/*/; do b=$(basename "$hd"); rm -f "$PROJ/Content/$b"; mkdir -p "$PROJ/Content/$b"; cp -R "$hd." "$PROJ/Content/$b/" || { say "FATAL: copy of $hd failed (share gone?): no cook"; exit 5; }; done
+# a top folder that the stock game has too (StarterContent, Assets, ...) is the union of both: the hand-off's files win, every other stock file is linked in.
+# (2026-12-26 Ceres: the hand-off's 26 StarterContent textures hid the stock game's 104, and the cook left out what the map's own materials use)
+. "$HERE/mac_stock_union.sh" || { say "FATAL: mac_stock_union.sh is missing: no cook"; exit 5; }
+for hd in "$HAND"/Content/*/; do b=$(basename "$hd"); [ "$b" = RecoveredMaps ] && continue; [ -d "$P/Content/$b" ] || continue
+  stock_union "$P/Content/$b" "$PROJ/Content/$b" || { say "FATAL: cannot link the stock files of $b: no cook"; exit 5; }; done
 # the finished copy must be the hand-off: every file of SHA256SUMS (paths relative to the hand-off; Content/<top>/... = $PROJ/Content/<top>/...) present with the same checksum, else no cook
 # (2026-12-26: a cook ran on a copy without BuiltData while the share was down: a pak without lighting or collision)
 [ -s "$HAND/SHA256SUMS" ] || { say "FATAL: no SHA256SUMS in the hand-off: cannot check the copy"; exit 5; }
@@ -73,6 +82,9 @@ case "$MAP" in *+*) echo "/Game/RecoveredMaps/$MAP" > "$S/${MAP}_cookmap.lst"; C
   "-ini:Engine:[CookSettings]:CookProcessCount=1" "-DDC=$DDC_GRAPH" -SharedDataCachePath="$DDC_USE" \
   > "$S/${MAP}_cook_mac.log" 2>&1
 rc=$?
+# buckets the cook made new are real folders in the job folder: keep them in the local cache (all but the two private ones), or every cook starts cold
+if [ -n "$DDC_PRIV" ]; then for e in "$DDC_PRIV"/Buckets/*; do b=$(basename "$e"); case "$b" in LegacyChaosGeometryData|LegacyNavCollision) continue;; esac
+  [ -d "$e" ] && [ ! -L "$e" ] && [ ! -e "$DDC/Buckets/$b" ] && mv "$e" "$DDC/Buckets/$b"; done; fi
 [ -z "$DDC_PRIV" ] || rm -rf "$DDC_PRIV"      # links and the two job folders only; the share itself is not touched
 CU="$COOK/UnrealTournament/Content/RecoveredMaps/$MAP.umap"
 if [ -s "$CU" ] && grep -q "Cook by the book total time" "$S/${MAP}_cook_mac.log"; then
