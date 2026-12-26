@@ -50,12 +50,14 @@ export MAPPORT_UE MAPPORT_CONTENT MAPPORT_UEHOME MAPPORT_DATA MAPPORT_WORK \
 MAPPORT_DDC_ARGS=""
 if [ -n "$MAPPORT_DDC" ]; then
   if timeout 20 test -f "$MAPPORT_DDC/.ut4-ddc" 2>/dev/null; then
-    case "$MAPPORT_UE_VERSION" in 5.9) _g='(ProjectPak,EnginePak,ZenLocal,ZenShared,Shared,Cloud)';; *) _g=Default;; esac
+    # No Zen layer (2026-12-26): the cache server of one container is invisible to the next (own process space, shared home), so nearly every editor start waited
+    # 30 s for it and then went on without it: 243 minutes of waiting in 90 minutes of a host with 6 lanes.  The file caches hold the same data.
+    case "$MAPPORT_UE_VERSION" in 5.9) _g='(ProjectPak,EnginePak,Shared)';; *) _g=Default;; esac
     # MAPPORT_DDC_LOCAL=<writable dir under MAPPORT_DATA> (host file): a host that mounts the shared cache read-only needs a layer of its own, or whatever the share
     # lacks is computed again at EVERY editor start (two hosts did that until 2026-12-26: "create dir ... failed: Read-only file system" in every log)
     _l=""
     if [ -n "${MAPPORT_DDC_LOCAL:-}" ] && [ "$MAPPORT_UE_VERSION" = 5.9 ] && mkdir -p "$MAPPORT_DDC_LOCAL" 2>/dev/null; then
-      _g='(ProjectPak,EnginePak,ZenLocal,Local,Shared)'; _l=" -LocalDataCachePath=$MAPPORT_DDC_LOCAL"
+      _g='(ProjectPak,EnginePak,Local,Shared)'; _l=" -LocalDataCachePath=$MAPPORT_DDC_LOCAL"
     fi
     MAPPORT_DDC_ARGS="-DDC=$_g -SharedDataCachePath=$MAPPORT_DDC$_l"
     # idempotent: this file is sourced again by every nested script, and docker
