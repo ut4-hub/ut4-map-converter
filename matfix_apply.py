@@ -79,7 +79,7 @@ def ensure_pbr_parent():
     except Exception:
         pass
     mel.connect_material_property(norm, "RGB", unreal.MaterialProperty.MP_NORMAL)
-    mel.recompile_material(mat)
+    ue.compile_material(mat, m)
     ue.assets.save_asset(PBR_PARENT)
     created.append(PBR_PARENT)
     m("built PBR parent %s" % PBR_PARENT)

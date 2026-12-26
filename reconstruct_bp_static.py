@@ -127,9 +127,9 @@ for (iname, icls, iloc, irot, iscale) in instances:
         # to their MatFix relocation/rebuild if one exists.
         mesh_path = tpl["mesh"]
         if mesh_path.startswith("/Game/Maps/"):
-            dst = "/Game/RecoveredMaps/MatFix/" + mesh_path.rsplit("/", 1)[-1]
-            if not ue.asset_exists(dst):
-                ue.assets.duplicate_asset(mesh_path, dst)
+            dst, have = ue.reloc_target(mesh_path)
+            if not have:
+                ue.assets.duplicate_asset(mesh_path, dst); ue.reloc_mark(dst, mesh_path)
                 dup = unreal.load_asset(dst)
                 if dup is not None:
                     sms = list(dup.get_editor_property("static_materials"))
@@ -141,7 +141,7 @@ for (iname, icls, iloc, irot, iscale) in instances:
                         mp = mi.get_path_name().split(".")[0]
                         if mp.startswith("/Game/Maps/"):
                             nm2 = mp.rsplit("/", 1)[-1]
-                            for cand in ("/Game/RecoveredMaps/MatFix/" + nm2,
+                            for cand in (ue.reloc_alt_name(mp), "/Game/RecoveredMaps/MatFix/" + nm2,
                                          "/Game/RecoveredMaps/MatFix/M_" + nm2 + "_Rebuilt",
                                          "/Game/RecoveredMaps/MatFix/" + nm2 + "_Rebuilt"):
                                 if ue.asset_exists(cand):

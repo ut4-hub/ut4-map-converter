@@ -68,10 +68,11 @@ def work():
     # trace sanity: a known-any hit must exist somewhere in the level or the
     # audit is vacuous -- probe straight down over every volume centre
     changed = 0
-    sane = False
+    sane = False; nvol = 0
     for a in eas.get_all_level_actors():
         if a.get_class().get_name() != "UTBoxWaterVolume":
             continue
+        nvol += 1
         lbl = a.get_actor_label()
         poc = a.get_editor_property("physics_on_contact")
         be = a.get_editor_property("box_extent")
@@ -165,6 +166,9 @@ def work():
                     and abs(pz - o2.z) <= e2.z + 5):
                 cands.append(a2.get_actor_label())
         m("OFFPT (%.0f,%.0f,z=%.0f) inside-bounds-of: %s" % (px, py, pz, cands[:8]))
+    if nvol == 0:
+        m("NA this map has no pool volume"); m("done")
+        return
     if not sane:
         m("WARN trace sanity FAILED (no hits even through volume columns) -- audit VOID, nothing applied")
         return

@@ -502,6 +502,15 @@ def c_lane_end(S, args, out):
     return 0
 
 
+def c_lane_why(S, args, out):
+    """lane-why <lane> <reason | ->: why this lane waits although jobs are queued; status.py shows it instead of an alert while it is fresh"""
+    os.makedirs(os.path.join(S, "lanes"), exist_ok=True); p = os.path.join(S, "lanes", args[0] + ".why"); r = " ".join(args[1:])
+    if r in ("", "-"):
+        if os.path.exists(p): os.remove(p)
+    else: A.write_text(p, r)
+    return 0
+
+
 def c_release(S, args, out):
     hb = int(opt(args, "--hb-max", "1800"))
     lm = int(opt(args, "--log-max", "7200"))
@@ -943,7 +952,7 @@ def c_list(S, args, out):
 
 
 COMMANDS = {"add": c_add, "claim": c_claim, "done": c_done, "requeue-class": c_requeue, "release-stale": c_release, "heartbeat": c_heartbeat,
-            "lane-end": c_lane_end, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "p3-requeue": c_p3_requeue, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
+            "lane-end": c_lane_end, "lane-why": c_lane_why, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "p3-requeue": c_p3_requeue, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
 
 
 def main(argv):

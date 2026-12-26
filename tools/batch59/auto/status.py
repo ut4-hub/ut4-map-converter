@@ -225,7 +225,15 @@ def build(S, now=None):
         job = next((r for r in q if r["state"] == "running" and r["lane"] == n), None)
         age = now - l.get("seen", 0)
         L.append("| %s | %s | %s | %s | %s | %d s ago |" % (n, l.get("host"), l.get("state"), job["map"] if job else l.get("ended", "") or "-", job["since"] if job else "-", age))
-        if l.get("state") in ("idle", "ended") and waiting.get(l.get("host")):
+        why = ""
+        try:
+            wp = os.path.join(S, "lanes", n + ".why")
+            why = open(wp).read().strip() if now - os.path.getmtime(wp) < 900 else ""
+        except OSError: pass
+        if l.get("state") == "ended" and "stop file" in str(l.get("ended")): why = "switched off on purpose"
+        if why and not job:
+            L[-1] = L[-1].replace("| %s | " % l.get("state"), "| %s (%s) | " % ("off" if l.get("state") == "ended" else "waits", why), 1)
+        elif l.get("state") in ("idle", "ended") and waiting.get(l.get("host")):
             alerts.append("idle lane %s on %s while jobs wait for that host" % (n, l.get("host")))
         if job and age > 1800:
             alerts.append("lane %s: no heartbeat for %d min while it holds %s" % (n, age / 60, job["map"]))

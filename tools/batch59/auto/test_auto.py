@@ -253,7 +253,9 @@ def status_alerts():
     status.DISK_MIN_GB = 0
     for m in ("FR-X", "FR-Y"):
         Q(S, "add", "1", "full", m, "host-a", "1", "t"); rc, o = Q(S, "claim", "bad1", "host-a", "9"); assert o.startswith(m), o; Q(S, "done", m, "1", "--lane", "bad1")
+    Q(S, "heartbeat", "wait1", "host-a", "1", "-", "-", "0", "0"); Q(S, "lane-why", "wait1", "memory: 3 GB free"); Q(S, "heartbeat", "off1", "host-a", "1", "-", "-", "0", "0"); Q(S, "lane-end", "off1", "stopped by the stop file")
     text, alerts = status.build(S)
+    assert "waits (memory: 3 GB free)" in text and "switched off on purpose" in text and not any("wait1" in a or "off1" in a for a in alerts), (text, alerts)
     assert any("idle lane idle1" in a for a in alerts) and any("2 failures in a row" in a for a in alerts), alerts
     assert "| FR-C+ | blocked | blocked: not Blitz |" in text and "maps per hour" in text and "| FR-X | trouble |" in text, text
     status.main(["--state", S]); assert os.path.exists(os.path.join(S, "STATUS.md")) and status.main(["--state", S, "--check"]) == 0

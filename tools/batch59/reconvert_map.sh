@@ -179,8 +179,9 @@ if [ $ok = 1 ]; then
     # built here although another host's owner line stood: the checker and the repairs must look here now (no "built on" = the batch host)
     if grep -q "built on" "$B/claims/$M/owner" 2>/dev/null; then echo "w$MAPPORT_WORKER_ID $(date -u +%FT%TZ)" > "$B/claims/$M/owner"; say "owner line rewritten: built on the batch host"; fi
     python3 ut4-map-converter/ready_record.py $M --mapsrc $ROOT/$M --host $BH --hold "built; awaiting the client check" >/dev/null
-    bash ut4-map-converter/stage_handoff.sh $M /mnt/ut4-ddc/handoff > $B/logs/$M.handoff.log 2>&1 || true
-    mkdir -p $B/claims/$M; { bash $MAPPORT_WORK/buildwarn_lines.sh $ST || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; } > $B/claims/$M/buildwarn
+    HOK=0; for _t in 1 2 3; do bash ut4-map-converter/stage_handoff.sh $M /mnt/ut4-ddc/handoff > $B/logs/$M.handoff.log 2>&1 && { HOK=1; break; }; sleep "${HANDOFF_RETRY_S:-30}"; done
+    HW=""; [ $HOK = 1 ] || { HW="HANDOFF-CHECK FAIL the level was not handed off: $(tail -1 $B/logs/$M.handoff.log | cut -c1-160)"; say "$HW"; }
+    mkdir -p $B/claims/$M; { bash $MAPPORT_WORK/buildwarn_lines.sh $ST || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; [ -z "$HW" ] || echo "$HW"; } > $B/claims/$M/buildwarn
     [ "${FINISH_NOQ:-0}" = 1 ] || : > $B/checkq/$M
   fi
   say "RECONVERT OK $M rc=$rc secs=$(( $(date +%s)-t0 ))"; [ $REMOTE = 1 ] && rcopy -t $L "$BH:$RB/logs/"; exit 0

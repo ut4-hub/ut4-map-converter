@@ -96,6 +96,16 @@ p3_slots() {
   say "phase 3 preparation waits: starting client slot $free_slot ($n running, cpu ${cpu}%, kinds $kinds)"
   AUTO_S="$S" BQ="$BQ" BASE="$BASE" bash "$HERE/p3lane.sh" "$HOSTN" "$free_slot" start >> "$LOG" 2>&1 8>&-
 }
+# a live file that is not the installed one (last line of install.log for that file): somebody wrote past the installer.  On 2026-12-26 a script copied five
+# unreleased files over symlinks; two maps lost their Blueprint actors before anybody saw it.
+drift_check() {
+  local w="${DRIFT_DIR:-$HERE/..}" bad; [ -s "$w/install.log" ] || return 0
+  bad=$(awk -F'\t' '$3 !~ /^clone:/ {h[$3]=$4} END{for(f in h) print f"\t"h[f]}' "$w/install.log" | while IFS=$'\t' read -r f h; do
+    for p in "$w/$f" "$w/auto/${f##*/}" "$w/${f##*/}"; do [ -f "$p" ] || continue; s=$(sha256sum "$p"); [ "${s:0:${#h}}" = "$h" ] || printf '%s ' "$f"; break; done; done)
+  if [ -n "$bad" ]; then [ "$(cat "$LD/drift.alert" 2>/dev/null)" = "$bad" ] || { echo "$bad" > "$LD/drift.alert"; say "live files changed past the installer: $bad"; bq alert "drift-$HOSTN" "$HOSTN: live files are not the installed ones: $bad(install them again and find out who wrote them)" >/dev/null 2>&1; }
+  elif [ -f "$LD/drift.alert" ]; then rm -f "$LD/drift.alert"; bq alert-clear "drift-$HOSTN" >/dev/null 2>&1; fi
+}
+
 # who holds the host's bake lock?  A holder that is no living build (no owner file, or its pid is gone) for 10 minutes, or one that holds it for 3 hours: an alert.
 # Nothing is killed: a person decides.
 BLK="$BASE/work-mapport/batch59/bake.lock"
@@ -112,7 +122,7 @@ bake_lock_check() {
 }
 last_status=0
 while :; do
-  bake_lock_check
+  bake_lock_check; drift_check
   mounts_ok=1
   if [ -x "$BASE/mapport_mounts.sh" ] && ! ( cd "$BASE"; . ./mapport_host.env 2>/dev/null; ./mapport_mounts.sh ) >> "$LOG" 2>&1; then mounts_ok=0; say "mounts not ready: no lane is started"; fi
   [ $mounts_ok = 1 ] && scale_lanes

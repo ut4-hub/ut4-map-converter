@@ -478,7 +478,76 @@ def repair_after_a_failed_repair():
     assert run("t RECONVERT OK M rc=0\nt RECONVERT FAILED M convert_rc=23 x\nt RECONVERT FAILED M convert_rc=25 x\n") == "handed"
     assert run("t RECONVERT FAILED M convert_rc=23 x\nt RECONVERT OK M rc=0\n") == "other"        # somebody saved the level since: still refused
     assert run("") == "other"
-CASES = [("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def _fake_unreal(disk):
+    """ue_compat with a tiny in-memory asset store: {package: [class, tag]}"""
+    import types
+    class A:
+        def __init__(self, p): self.p = p
+        def get_class(self): return disk[self.p][0]
+        def get_name(self): return self.p.rsplit("/", 1)[-1]
+    src = read("ue_compat.py"); i = src.index("def compile_material("); j = src.index("def load_map(pkg)")
+    u = types.SimpleNamespace(load_asset=lambda p: A(p) if p in disk else None)
+    g = {"unreal": u, "asset_exists": lambda p: p in disk,
+         "assets": types.SimpleNamespace(get_metadata_tag=lambda a, t: disk[a.p][1], set_metadata_tag=lambda a, t, v: disk[a.p].__setitem__(1, v))}
+    exec(src[i:j], g); return g, A
+def relocated_copies_keep_their_source():
+    """FR-Rooftops: 'graf01' is a texture and a material; both got the copy MatFix/graf01, the leg died on the wrong type.  Two maps' 'Streetlamp' shared one mesh."""
+    d = {"/Game/Maps/R/T/graf01": ["Texture2D", ""], "/Game/Maps/R/M/graf01": ["MIC", ""], "/Game/Maps/Other/T/graf01": ["Texture2D", ""]}
+    g, _ = _fake_unreal(d); t = g["reloc_target"]
+    def put(src):
+        dst, have = t(src)
+        if not have: d[dst] = [d[src][0], ""]; g["reloc_mark"](dst, src)
+        return dst
+    a, b, c = put("/Game/Maps/R/T/graf01"), put("/Game/Maps/R/M/graf01"), put("/Game/Maps/Other/T/graf01")
+    assert a == "/Game/RecoveredMaps/MatFix/graf01" and len({a, b, c}) == 3, (a, b, c)
+    assert [d[x][0] for x in (a, b, c)] == ["Texture2D", "MIC", "Texture2D"]
+    assert (put("/Game/Maps/R/T/graf01"), put("/Game/maps/R/M/graf01") if "/Game/maps/R/M/graf01" in d else b) == (a, b) and t("/Game/Maps/R/M/graf01") == (b, True)      # found again on the next run
+    d["/Game/RecoveredMaps/MatFix/old"] = ["Texture2D", ""]; d["/Game/Maps/R/old"] = ["Texture2D", ""]
+    assert t("/Game/Maps/R/old") == ("/Game/RecoveredMaps/MatFix/old", True)          # a copy from before the tag stays in use
+    for f in ("relocate_maplocal.py", "verify_visible.py", "import_recovered.py", "reconstruct_bp_static.py"): assert "ue.reloc_target(" in read(f), f
+def no_renderer_is_not_a_crash():
+    """hosts with an empty MatFix folder: recompile_material refuses under -nullrhi, the liquid/glass leg died and the build went on with a WARN"""
+    g, A = _fake_unreal({"/m": ["Material", ""]}); import types
+    def lib(msg):
+        def f(mat):
+            if msg: raise RuntimeError(msg)
+        g["unreal"].MaterialEditingLibrary = types.SimpleNamespace(recompile_material=f)
+    lib("Cannot compile material 'x': this editor has no renderer, so materials can't be compiled."); g["compile_material"](A("/m"))
+    lib("Cannot compile a null material.")
+    try: g["compile_material"](A("/m")); raise AssertionError("another error was swallowed")
+    except RuntimeError: pass
+    for f in ("fix_liquid_material.py", "verify_visible.py", "matfix_apply.py"): assert "EL.recompile_material(" not in read(f) and "el.recompile_material(" not in read(f), f
+def dead_step_stops_the_build():
+    s = read("convert_map.sh"); l = [x for x in s.splitlines() if x.startswith("step_dead() {")][0]
+    r = subprocess.run(["bash", "-c", l + '\nstep_dead "x leg"; echo on'], capture_output=True, text=True); assert r.returncode == 28 and "DEAD-STEP x leg" in r.stdout and "on" not in r.stdout.split(), r
+    r = subprocess.run(["bash", "-c", l + '\nMAPPORT_DEAD_STEP_OK=1; step_dead "x leg"; echo on'], capture_output=True, text=True); assert r.returncode == 0 and "WARN: x leg" in r.stdout
+    assert "echo \"WARN: " not in "\n".join(x for x in s.splitlines() if "no done marker" in x) and s.count("|| step_dead ") >= 17, s.count("|| step_dead ")
+def live_file_drift_alert():
+    """a script wrote unreleased legs over the live ones through symlinks: the watch must say which files are not the installed ones"""
+    if shutil.which("sha256sum") is None: return            # macOS without coreutils: the hosts have it
+    import hashlib
+    d = tempfile.mkdtemp(); os.makedirs(d + "/auto"); os.makedirs(d + "/ld"); w = read("tools/batch59/auto/watch.sh"); f = w[w.index("drift_check() {"):w.index("\n}\n", w.index("drift_check() {")) + 3]
+    h = lambda t: hashlib.sha256(t.encode()).hexdigest()[:16]
+    for n, t in (("a.py", "new"), ("auto/b.sh", "b")): open(d + "/" + n, "w").write(t)
+    open(d + "/install.log", "w").write("".join("t\tc\t%s\t%s\tu\n" % x for x in (("a.py", h("old")), ("a.py", h("new")), ("tools/batch59/auto/b.sh", h("b")), ("clone:m.py", h("zz")))))
+    run = lambda: subprocess.run(["bash", "-c", 'say() { :; }; bq() { echo "BQ $*"; }; HOSTN=h LD=%s/ld DRIFT_DIR=%s HERE=%s/auto\n%s\ndrift_check' % (d, d, d, f.replace(">/dev/null 2>&1", ""))], capture_output=True, text=True).stdout
+    assert run() == ""; open(d + "/a.py", "w").write("stray"); o = run(); assert "BQ alert drift-h" in o and "a.py" in o and "b.sh" not in o, o
+    assert run() == ""; open(d + "/a.py", "w").write("new"); assert "alert-clear drift-h" in run()
+def no_ignored_step():
+    """every editor step of the build scripts that writes a status file is looked at, and a check without a verdict holds the map"""
+    for f in ("convert_map.sh", "rebake.sh"):
+        t = read(f)
+        for n in sorted(set(re.findall(r"MAPPORT_STATUS=\"?\$W/\$\{MAP\}_(\w+)\.txt", t))):
+            if n == "closure": continue        # its product, <Map>-closure.txt, is checked
+            assert re.search(r"leg_done %s |(grep|\[ -s)[^\n]*_%s\.txt" % (n, n), t), "%s: nobody looks at the end of %s" % (f, n)
+        assert "wrote no verdict" not in "".join(re.findall(r"-CHECK NA the (?:check|probe) wrote no verdict", t)), f
+    d = tempfile.mkdtemp(); lib = read("batch59_remote_lib.sh"); fn = lib[lib.index("handoff_once() {"):lib.index("# remote_pending <Map>")]
+    os.makedirs(d + "/w/batch59/logs"); os.makedirs(d + "/h/M"); open(d + "/h/M/STAGED", "w").write("x")
+    def run(stage, copy):
+        open(d + "/stage_handoff.sh", "w").write(stage)
+        return subprocess.run(["bash", "-c", "rcopy() { %s; }\n%s\nhandoff_once M %s" % (copy, fn, d)], env=dict(os.environ, MAPPORT_WORK=d + "/w", MAPPORT_HANDOFF=d + "/h", MAPPORT_HANDOFF_PUSH="u@h:/x")).returncode
+    assert run("exit 0", "true") == 0 and run("exit 3", "true") != 0 and run("exit 0", "false") != 0
+CASES = [("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),

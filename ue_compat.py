@@ -174,6 +174,47 @@ def asset_exists(path):
         pass
     return False
 
+def compile_material(mat, log=None):
+    """MaterialEditingLibrary.recompile_material for legs that may run without a renderer (-nullrhi).  The engine passes the graph edits on to
+    the material BEFORE it refuses ("this editor has no renderer"), so only the shader compile is missing and the bake and the cook do that.
+    Exactly this refusal is accepted; every other error is raised.  Uncaught it ended the liquid/glass leg and the visible-mesh check of every map that needed a new material."""
+    try:
+        unreal.MaterialEditingLibrary.recompile_material(mat)
+    except RuntimeError as ex:
+        if "no renderer" not in str(ex):
+            raise
+        if log: log("  shader compile of %s left to the bake/cook (no renderer in this editor)" % mat.get_name())
+
+RELOC_TAG = "MatFixSrc"
+
+def reloc_target(src, folder="/Game/RecoveredMaps/MatFix"):
+    """-> (package for the shippable copy of src, does a copy of THIS src exist there already).  The folder is shared by all maps and the copies
+    keep the short name, so two sources with one short name (a texture and a material 'graf01' of one map; 'Streetlamp' of two maps) got one
+    copy: the second user was bound to the first one's asset, or the leg died on the wrong type.  A copy carries its source in a tag; another source gets its own name."""
+    src = str(src).split(".")[0]; leaf = src.rsplit("/", 1)[-1]
+    want = "%s/%s" % (folder, leaf); alt = reloc_alt_name(src, folder)
+    for dst in (want, alt):
+        if not asset_exists(dst):
+            continue
+        a = unreal.load_asset(dst); s = unreal.load_asset(src)
+        tag = str(assets.get_metadata_tag(a, RELOC_TAG) or "") if a is not None else ""
+        if tag.lower() == src.lower():
+            return dst, True
+        if not tag and dst == want and a is not None and (s is None or a.get_class() == s.get_class()):
+            return dst, True                      # a copy from before the tag: same name and same class
+        if dst == alt:
+            return dst, True
+    return (alt if asset_exists(want) else want), False
+
+def reloc_alt_name(src, folder="/Game/RecoveredMaps/MatFix"):
+    import hashlib
+    src = str(src).split(".")[0]
+    return "%s/%s_%s" % (folder, src.rsplit("/", 1)[-1], hashlib.sha1(src.lower().encode()).hexdigest()[:8])
+
+def reloc_mark(dst, src):
+    try: assets.set_metadata_tag(unreal.load_asset(dst), RELOC_TAG, str(src).split(".")[0])
+    except Exception: pass
+
 def load_map(pkg):
     return unreal.EditorLoadingAndSavingUtils.load_map(pkg)
 

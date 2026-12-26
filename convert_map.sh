@@ -72,6 +72,10 @@ cd "$MAPPORT_WORK"
 # MAPPORT_MULTI_LEGS=1 or "G1,G2,G3,G4": groups of legs run as ONE editor start (multi_legs.py); default off.  A leg a group ran is not
 # launched again below (ml_ran G <leg> ||); the greps after each leg stay where they were.  Groups: G1 import..gameplay(+blitz),
 # G2 bsp..force_collision, G3 collision_localize..verify_visible, G4 liquid..navmesh bounds.
+# A step that ends without its done marker has died half way: whatever it repairs is missing in the map.  Until 2026-12-26 this was a WARN and the build
+# went on (no liquid/glass repair on hosts with a new MatFix folder, half a visible-mesh check on 9 maps, no Blueprint actors on 2): now the build stops here.
+# MAPPORT_DEAD_STEP_OK=1 = the old behaviour, for a deliberate look at the rest of the build.
+step_dead() { [ "${MAPPORT_DEAD_STEP_OK:-0}" = 1 ] && { echo "WARN: $1"; return 0; }; echo "FATAL: DEAD-STEP $1"; exit 28; }
 if [ -f "$MAPPORT_WORK/multi_legs.sh" ] && [ -f "$MAPPORT_WORK/multi_legs.py" ] && [ -f "$MAPPORT_WORK/run_editor_multi.sh" ]; then . "$MAPPORT_WORK/multi_legs.sh"
 else ml_on() { return 1; }; ml_ran() { return 1; }; fi
 
@@ -139,7 +143,7 @@ if [ "$FROM_MAPSRC" != "1" ]; then
 python3 $W/pak_pkgs.py "$PAK" $W/$MAP-pak-pkgs.txt \
   || echo "WARN: pak_pkgs produced no packages for $PAK"
 fi
-python3 $W/recover_list.py "$MAPPORT_JSON" "$PROJ_CONTENT" $W/$MAP-recover.txt $W/$MAP-pak-pkgs.txt || true
+python3 $W/recover_list.py "$MAPPORT_JSON" "$PROJ_CONTENT" $W/$MAP-recover.txt $W/$MAP-pak-pkgs.txt || step_dead "recover_list.py failed: the map's own missing assets are unknown"
 RDIR=$W/recovered-assets/$MAP
 if [ -s "$W/$MAP-recover.txt" ] && [ "$FROM_MAPSRC" = "1" ]; then
   # mapsrc restore laid down EVERY pak asset; keep exactly the ones the tree lacks
@@ -151,7 +155,7 @@ json.dump(keep, open(sys.argv[1], "w"), indent=1); print("  mapsrc assets to imp
 PYEOF3
   MAPPORT_RECOVER_DIR="$RDIR" MAPPORT_RECOVER_CREATED=$W/$MAP-recovered-created.txt \
     MAPPORT_STATUS=$W/${MAP}_recovered.txt bash $W/run_editor.sh $W/import_recovered.py $W/${MAP}_recovered.log
-  grep -q "^done" $W/${MAP}_recovered.txt || echo "WARN: recover leg produced no done marker"
+  grep -q "^done" $W/${MAP}_recovered.txt || step_dead "recover leg produced no done marker"
 elif [ -s "$W/$MAP-recover.txt" ]; then
   mkdir -p "$RDIR"
   RPAKDIR=$(mktemp -d "$W/rec.XXXX")
@@ -161,7 +165,7 @@ elif [ -s "$W/$MAP-recover.txt" ]; then
   rm -rf "$RPAKDIR"
   MAPPORT_RECOVER_DIR="$RDIR" MAPPORT_RECOVER_CREATED=$W/$MAP-recovered-created.txt \
     MAPPORT_STATUS=$W/${MAP}_recovered.txt bash $W/run_editor.sh $W/import_recovered.py $W/${MAP}_recovered.log
-  grep -q "^done" $W/${MAP}_recovered.txt || echo "WARN: recover leg produced no done marker"
+  grep -q "^done" $W/${MAP}_recovered.txt || step_dead "recover leg produced no done marker"
 else
   echo "no missing source-pak assets to recover"
 fi
@@ -199,7 +203,7 @@ echo "=== [3.4] relocate map-local /Game/Maps/<Map> assets -> shippable MatFix +
 ml_ran G1 reloc || MAPPORT_MATFIX_DIR="/Game/RecoveredMaps/MatFix" \
   MAPPORT_CREATED_OUT=$W/$MAP-recovered-created.txt \
   MAPPORT_STATUS=$W/${MAP}_reloc.txt bash $W/run_editor.sh $W/relocate_maplocal.py $W/${MAP}_reloc.log
-grep -q "^done" $W/${MAP}_reloc.txt || echo "WARN: relocate_maplocal leg produced no done marker"
+grep -q "^done" $W/${MAP}_reloc.txt || step_dead "relocate_maplocal leg produced no done marker"
 
 echo "=== [3.45] reconstruct gameplay physics volumes (water/pain/killz)"
 # import_map2 skips volume actors, so a reconstructed map has no water/pain/killz
@@ -209,7 +213,7 @@ echo "=== [3.45] reconstruct gameplay physics volumes (water/pain/killz)"
 # CLASS, size its brush to that box, copy gameplay props.  Generic; no-op when
 # the dump has no such volumes.
 ml_ran G1 volrec || MAPPORT_STATUS=$W/${MAP}_volrec.txt bash $W/run_editor.sh $W/reconstruct_volumes.py $W/${MAP}_volrec.log
-grep -q "^done" $W/${MAP}_volrec.txt || echo "WARN: reconstruct_volumes leg produced no done marker"
+grep -q "^done" $W/${MAP}_volrec.txt || step_dead "reconstruct_volumes leg produced no done marker"
 
 # NOTE: BP gadget reconstruction (elevators/lifts) is handled by import_gameplay,
 # which -- now that the rebuilt editor loads the stock 4.15 content -- places the
@@ -278,7 +282,7 @@ if [ -n "$BPCLASSES" ] && [ -n "$PAK" ]; then
   if [ "${MAPPORT_BPSTATIC_LEGACY:-0}" = 1 ]; then
   MAPPORT_BPDUMP_DIR=$BPDUMP MAPPORT_STATUS=$W/${MAP}_bpstatic.txt \
     bash $W/run_editor.sh $W/reconstruct_bp_static.py $W/${MAP}_bpstatic.log
-  grep -q "^done" $W/${MAP}_bpstatic.txt || echo "WARN: bp-static leg produced no done marker"
+  grep -q "^done" $W/${MAP}_bpstatic.txt || step_dead "bp-static leg produced no done marker"
   fi
 fi
 
@@ -292,7 +296,7 @@ fi
 
   echo "=== [7/16] blitz doors (rally-point -> team-door ControlledActors link)"
   ml_ran G1 blitzdoors || MAPPORT_STATUS=$W/${MAP}_blitzdoors.txt bash $W/run_editor.sh $W/fix_blitz_doors.py $W/${MAP}_blitzdoors.log
-  grep -q "^done" $W/${MAP}_blitzdoors.txt || echo "WARN: blitz-doors leg produced no done marker"
+  grep -q "^done" $W/${MAP}_blitzdoors.txt || step_dead "blitz-doors leg produced no done marker"
   ;;
 esac
 
@@ -333,7 +337,7 @@ grep -q "^done" $W/${MAP}_lineups.txt || { echo "FATAL: restore_lineups leg fail
 if grep -q "^loading_cam=NONE" $W/${MAP}_lineups.txt; then
   echo "=== [10b] no authentic pre-game camera source in dump; adding synthetic spectator camera"
   ml_ran G2 spectcam || MAPPORT_STATUS=$W/${MAP}_spectcam.txt bash $W/run_editor.sh $W/add_spectator_camera.py $W/${MAP}_spectcam.log
-  grep -q "^done" $W/${MAP}_spectcam.txt || echo "WARN: synthetic spectator camera leg failed (pre-game cam will fall back to origin)"
+  grep -q "^done" $W/${MAP}_spectcam.txt || step_dead "synthetic spectator camera leg produced no done marker"
 fi
 
 echo "=== [11/16] out-of-world (z-filter sub-floor + KillZ=0 safety net)"
@@ -348,7 +352,7 @@ echo "=== [11.5] force walkable collision on all placed static-mesh geometry"
 # raycast-verify.  Records modified packages so the Mac pak re-ships them.
 ml_ran G2 fcoll || MAPPORT_STATUS=$W/${MAP}_fcoll.txt MAPPORT_COLLISION_MODIFIED=$W/$MAP-collision-modified.txt \
   bash $W/run_editor.sh $W/force_collision.py $W/${MAP}_fcoll.log
-grep -q "^done" $W/${MAP}_fcoll.txt || echo "WARN: force_collision leg produced no done marker"
+grep -q "^done" $W/${MAP}_fcoll.txt || step_dead "force_collision leg produced no done marker"
 
 echo "=== [11.55] pool-volume walkable containment (ticking editor; data-driven membership)"
 # Line traces are DEAD in the plain pythonscript commandlet (silently return
@@ -359,7 +363,7 @@ echo "=== [11.55] pool-volume walkable containment (ticking editor; data-driven 
 # clean -> keep contact swim.
 MAPPORT_STATUS=$W/${MAP}_volcontain.txt \
   bash $W/run_editor_mainloop.sh $W/volume_contain.py $W/${MAP}_volcontain.log $W/${MAP}_volcontain.txt
-grep -q "^done" $W/${MAP}_volcontain.txt || echo "WARN: volume containment produced no done marker"
+grep -q "^done" $W/${MAP}_volcontain.txt || step_dead "volume containment produced no done marker"
 
 echo "=== [11.6] client-side collision localize (base-pak skew fix)"
 # THE SKEW: the client resolves stock packages from the BASE pak; collision
@@ -371,7 +375,7 @@ echo "=== [11.6] client-side collision localize (base-pak skew fix)"
 # Authenticity: meshes the ORIGINAL 4.15 pak carried WITHOUT collision stay
 # pass-through (matches the original game) unless walk-critical.
 truth_extract() {
-python3 $W/refs_from_dump.py "$MAPPORT_JSON" $W/$MAP-meshrefs.txt || true
+python3 $W/refs_from_dump.py "$MAPPORT_JSON" $W/$MAP-meshrefs.txt || step_dead "refs_from_dump.py failed: no mesh list for the collision copies"
 if [ -s "$W/$MAP-meshrefs.txt" ] && [ -n "$PAK" ]; then
   (cd $W/dumper && nix-shell -p dotnet-sdk_9 --run \
     "DOTNET_ROLL_FORWARD=Major ZLIBNG_PATH='$ZLIBNG_PATH' dotnet run -c Release --no-build dumppkg '$PAKDIR' '$W/truth415/$MAP' $(tr '\n' ' ' < $W/$MAP-meshrefs.txt)") \
@@ -477,6 +481,7 @@ ml_ran G3 vismesh || MAPPORT_FIX=1 \
   MAPPORT_PAKLISTS="$W/basepak-mac.list:$W/${MAP}-closure.txt" \
   MAPPORT_CREATED_OUT=$W/$MAP-recovered-created.txt \
   MAPPORT_STATUS=$W/${MAP}_vismesh.txt bash $W/run_editor.sh $W/verify_visible.py $W/${MAP}_vismesh.log
+grep -q "^done fails=" $W/${MAP}_vismesh.txt || step_dead "visible-mesh check died before its end (see ${MAP}_vismesh.log)"
 if ! grep -q "^done fails=0" $W/${MAP}_vismesh.txt; then
   # SOFT MODE (MAPPORT_VISMESH_SOFT=1 or $W/VISMESH_SOFT marker): the auto-fix
   # above already relocated/rebuilt/tan-fell-back everything it could; a RESIDUAL
@@ -525,7 +530,7 @@ ml_ran G4 liqmat || MAPPORT_MATFIX_DIR="/Game/RecoveredMaps/MatFix" \
   MAPPORT_CREATED_OUT=$W/$MAP-recovered-created.txt \
   MAPPORT_GLASS_MANIFEST=$W/${MAP}-glassbind.tsv \
   MAPPORT_STATUS=$W/${MAP}_liqmat.txt bash $W/run_editor.sh $W/fix_liquid_material.py $W/${MAP}_liqmat.log
-grep -q "^done" $W/${MAP}_liqmat.txt || echo "WARN: fix_liquid_material leg produced no done marker"
+grep -q "^done" $W/${MAP}_liqmat.txt || step_dead "fix_liquid_material leg produced no done marker"
 
 echo "=== [11.95] auto-KillZ safety net (never trapped underneath the map)"
 # BSP collision seams (per-chunk complex-as-simple; BSP-vs-landscape/stair joints)
@@ -541,7 +546,7 @@ echo "=== [11.95] auto-KillZ safety net (never trapped underneath the map)"
 # MAPPORT_KILLZ_DRYRUN=1 = report only, no save.
 ml_ran G4 killz || MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_KILLZ_MARGIN=120 \
   MAPPORT_STATUS=$W/${MAP}_killz.txt bash $W/run_editor.sh $W/auto_killz.py $W/${MAP}_killz.log
-grep -q "^done" $W/${MAP}_killz.txt || echo "WARN: auto-KillZ leg produced no done marker"
+grep -q "^done" $W/${MAP}_killz.txt || step_dead "auto-KillZ leg produced no done marker"
 
 echo "=== [12/16] lights"
 # MAPPORT_CENTER_DAMP is per-map Morbias tuning - intentionally left UNSET here.
@@ -554,7 +559,7 @@ echo "=== [12.5] sky (SkyAtmosphere + reconstructed sun + captured skylight)"
 # sky is a black void and the ground light is flat.  Runs AFTER lights so it owns
 # the sun/sky.  No-op on maps with no sky signature in the dump.
 ml_ran G4 sky || MAPPORT_SKY_EXPOSURE_BIAS=-1.5 MAPPORT_SKY_EXPOSURE_MAX=1.0 MAPPORT_STATUS=$W/${MAP}_sky.txt bash $W/run_editor.sh $W/restore_sky.py $W/${MAP}_sky.log
-grep -q "^done" $W/${MAP}_sky.txt || echo "WARN: sky leg produced no done marker"
+grep -q "^done" $W/${MAP}_sky.txt || step_dead "sky leg produced no done marker"
 
 echo "=== [12.7] reflection captures (authored Sphere/Box probes from the dump)"
 # The originals ship reflection probes that shape metal/specular ambient; the
@@ -562,7 +567,7 @@ echo "=== [12.7] reflection captures (authored Sphere/Box probes from the dump)"
 # brightness.  Probes' HDR data still needs a real-RHI build (GPU rebake leg)
 # to contribute on desktop clients -- placement is the data-fix prerequisite.
 ml_ran G4 refl || MAPPORT_STATUS=$W/${MAP}_refl.txt bash $W/run_editor.sh $W/restore_reflection.py $W/${MAP}_refl.log
-grep -q "^done" $W/${MAP}_refl.txt || echo "WARN: reflection-capture leg produced no done marker"
+grep -q "^done" $W/${MAP}_refl.txt || step_dead "reflection-capture leg produced no done marker"
 
 echo "=== [12.8] FAITHFUL RESTORE (generic cooked-export -> source actors + properties)"
 # Everything above restores the classes it knows, a few properties each.  This
@@ -578,7 +583,7 @@ echo "=== [12.8] FAITHFUL RESTORE (generic cooked-export -> source actors + prop
 ml_ran G4 faithful || MAPPORT_FAITHFUL_LIGHTS=${MAPPORT_FAITHFUL_LIGHTS:-0} MAPPORT_FAITHFUL_T3D=$W/${MAP}-faithful.t3d \
   MAPPORT_STATUS=$W/${MAP}_faithful.txt bash $W/run_editor.sh $W/faithful_restore.py $W/${MAP}_faithful.log
 grep -q "^done" $W/${MAP}_faithful.txt && grep "^summary" $W/${MAP}_faithful.txt \
-  || echo "WARN: faithful_restore leg produced no done marker (map keeps the per-class reconstruction)"
+  || step_dead "faithful_restore leg produced no done marker (map keeps the per-class reconstruction)"
 
 echo "=== [12.9] actors of map-local Blueprint classes (class templates + instance delta -> stock twin / parent / plain actor)"
 # faithful_restore cannot load a class that only exists cooked in the map's pak ("unresolved classes"); this leg
@@ -590,11 +595,12 @@ if [ "${MAPPORT_BPACTORS:-1}" = 1 ] && [ ! -f "$W/${MAP}_bpstatic.txt" ]; then
     MAPPORT_BPACTORS_JSON=$W/${MAP}-bpactors.json MAPPORT_BPACTORS_T3D=$W/${MAP}-bpactors.t3d \
     bash $W/run_editor.sh $W/restore_bp_actors.py $W/${MAP}_bpactors.log
   grep -a "^BP-ACTOR\|^SKY-ACTOR-CHECK" $W/${MAP}_bpactors.txt | cut -c1-300
-  grep -q "^done" $W/${MAP}_bpactors.txt || echo "WARN: restore_bp_actors leg produced no done marker (Blueprint actors of map-local classes are not in the map)"
+  grep -q "^done" $W/${MAP}_bpactors.txt || step_dead "restore_bp_actors leg produced no done marker (Blueprint actors of map-local classes are not in the map)"
 fi
 
 echo "=== [13/16] navmesh (bounds + ticking-editor build)"
 ml_ran G4 navbounds || MAPPORT_STATUS=$W/${MAP}_navbounds.txt bash $W/run_editor.sh $W/build_navmesh.py $W/${MAP}_navbounds.log
+grep -q "^done" $W/${MAP}_navbounds.txt || step_dead "navigation bounds leg produced no done marker"
 bash $W/run_editor_mainloop.sh $W/nav_editor_build.py $W/${MAP}_naved.log $W/${MAP}_naved.txt
 if grep -q "done - quitting" $W/${MAP}_naved.txt; then
   echo "nav_complete" > $W/${MAP}_navstatus.txt
@@ -621,7 +627,7 @@ echo "=== [13.5] gameplay-actor sanity (floor-snap flag bases + team-assign star
 # nearest team-tagged base so both teams spawn.  No-op when everything is already
 # correct (as on FR-ChocolateFactory); protects the batch on maps that aren't.
 MAPPORT_STATUS=$W/${MAP}_snap.txt bash $W/run_editor.sh $W/snap_gameplay_actors.py $W/${MAP}_snap.log
-grep -q "^done" $W/${MAP}_snap.txt || echo "WARN: snap_gameplay_actors leg produced no done marker"
+grep -q "^done" $W/${MAP}_snap.txt || step_dead "snap_gameplay_actors leg produced no done marker"
 
 echo "=== [14/16] dependency closure (packages the Mac pak step must ship)"
 MAPPORT_CLOSURE_OUT=$W/${MAP}-closure.txt MAPPORT_STATUS=$W/${MAP}_closure.txt \
@@ -654,6 +660,7 @@ if ! grep -q "QA-COLLISION: PASS" $W/${MAP}_cqa.txt; then
     echo "=== [15.6] auto-patch no-floor nodes + re-verify collision (closed loop)"
     MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP" MAPPORT_CQA_STATUS=$W/${MAP}_cqa.txt \
       MAPPORT_STATUS=$W/${MAP}_patchnf.txt bash $W/run_editor.sh $W/patch_nofloor.py $W/${MAP}_patchnf.log
+      grep -q "^done" $W/${MAP}_patchnf.txt || step_dead "no-floor patch leg produced no done marker"
     MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_TRUTH_DIR=$W/truth415/$MAP \
       MAPPORT_MAINLOOP=1 MAPPORT_STATUS=$W/${MAP}_cqa.txt \
       bash $W/run_editor_mainloop.sh $W/collision_qa.py $W/${MAP}_cqa2.log $W/${MAP}_cqa.txt
@@ -694,7 +701,7 @@ echo "=== [15.65] REASSERT liquid/glass rebinds (LAST map mutation before export
 MAPPORT_MATFIX_DIR="/Game/RecoveredMaps/MatFix" \
   MAPPORT_GLASS_MANIFEST=$W/${MAP}-glassbind.tsv \
   MAPPORT_STATUS=$W/${MAP}_liqmat2.txt bash $W/run_editor.sh $W/fix_liquid_material.py $W/${MAP}_liqmat2.log
-grep -q "^done" $W/${MAP}_liqmat2.txt || echo "WARN: liquid/glass reassert produced no done marker"
+grep -q "^done" $W/${MAP}_liqmat2.txt || step_dead "liquid/glass reassert produced no done marker"
 
 echo "=== [15.7] completeness census (map-pak inventory + original base reference graph)"
 # Offline (no editor): the audit dumper enumerates every package in the

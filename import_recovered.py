@@ -163,10 +163,11 @@ def build_mesh(j):
         if cand and cand.startswith("/Game/"):
             # cooker refuses /Game/Maps/** packages: relocate those under RecoveredMaps
             if cand.startswith("/Game/Maps/"):
-                reloc = "/Game/RecoveredMaps/MatFix/" + cand.rsplit("/", 1)[-1]
-                if not exists(reloc) and exists(cand):
+                reloc, have = ue.reloc_target(cand)
+                if not have and exists(cand):
                     ue.assets.make_directory("/Game/RecoveredMaps/MatFix")
                     if ue.assets.duplicate_asset(cand, reloc):
+                        ue.reloc_mark(reloc, cand)
                         ue.assets.save_asset(reloc)
                         created.append(reloc)
                         m("  relocated uncookable %s -> %s" % (cand, reloc))

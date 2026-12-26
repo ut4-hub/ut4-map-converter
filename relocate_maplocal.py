@@ -69,8 +69,8 @@ def matfix_copy(src):
         _redirect[src] = None
         m("FAIL not loadable %s" % src)
         return None
-    dst = MATFIX + "/" + src.rsplit("/", 1)[-1]
-    if not ue.asset_exists(dst):
+    dst, have = ue.reloc_target(src, MATFIX)
+    if not have:
         EAL.make_directory(MATFIX)
         if not EAL.duplicate_asset(src, dst):
             _redirect[src] = None
@@ -78,6 +78,7 @@ def matfix_copy(src):
             return None
         # a copy that needs no internal repoint was never saved (fix_asset_internal_refs saves only what it changed): the
         # map was then saved pointing at a package that is not on disk and lost the reference at its next load
+        ue.reloc_mark(dst, src)
         try: EAL.save_asset(dst)
         except Exception as ex: m("save %s raised %r" % (dst, ex))
         created.append(dst)

@@ -172,14 +172,14 @@ def relocate(pkg):
     if not exists(pkg):
         _reloc[pkg] = None
         return None
-    dst = MATFIX_DIR + "/" + pkg.rsplit("/", 1)[-1]
-    if not exists(dst):
+    dst, have = ue.reloc_target(pkg, MATFIX_DIR)
+    if not have:
         EAL.make_directory(MATFIX_DIR)
         if not EAL.duplicate_asset(pkg, dst):
             _reloc[pkg] = None
             rec("FAIL-RELOCATE", pkg, "duplicate_asset failed")
             return None
-        created.append(dst)
+        ue.reloc_mark(dst, pkg); created.append(dst)
         rec("FIXED-RELOCATED", pkg, "-> " + dst)
     _reloc[pkg] = dst
     # a relocated MIC/mesh may itself drag /Game/Maps deps: fix it too
@@ -344,7 +344,7 @@ def reconstruct_material(mi, owner, slot_desc):
         ets = MEL.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -400, 500)
         ets.set_editor_property("texture", roles["emissive"])
         MEL.connect_material_property(ets, "RGB", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
-    MEL.recompile_material(mat)
+    ue.compile_material(mat, m)
     EAL.save_asset(dst)
     created.append(dst)
     _recon_cache[dst] = mat

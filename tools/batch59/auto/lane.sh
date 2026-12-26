@@ -62,7 +62,8 @@ container_up() { if [ -n "${LANE_CONTAINER_CMD:-}" ]; then bash -c "$LANE_CONTAI
 logmtime() { local m=0 t f; for f in "$BASE/work-mapport/batch59/logs/$1.log" "$BASE/work-mapport/${1}_rebake.status" "$LD/jobs/$1.out"; do t=$(stat -c %Y "$f" 2>/dev/null || echo 0); [ "$t" -gt "$m" ] && m=$t; done; echo $m; }
 hb() { local m="${1:--}" c=0; container_up && c=1; bq heartbeat "$LANE" "$HOSTN" "$$" "$m" "$([ "$m" = - ] && echo - || echo "$BASE/work-mapport/batch59/logs/$m.log")" "$([ "$m" = - ] && echo 0 || logmtime "$m")" "$c" >/dev/null 2>&1; }
 batch() { if [ "$KIND" = local ] || [ "$BQ" = local ]; then bash -c "$1"; else ssh -o BatchMode=yes -o ConnectTimeout=20 "$BH" "$1"; fi; }
-sleep_hb() { local t=0; while [ $t -lt "$1" ]; do hb -; sleep 30; t=$((t+30)); [ -f "$STOPF" ] && return; done; }
+# sleep_hb <s> [reason]: the reason goes to S/lanes/<lane>.why, the status page shows it instead of an "idle lane" alert (memory, disk, guard: on purpose)
+sleep_hb() { local t=0; while [ $t -lt "$1" ]; do hb -; [ $t = 0 ] && bq lane-why "$LANE" "${2:--}" >/dev/null 2>&1; sleep 30; t=$((t+30)); [ -f "$STOPF" ] && return; done; }
 
 # a lent host takes no job before its tools passed one dry check (host-e 2026-12-26: two maps failed at once on a wrapper fault)
 if [ "$KIND" = push ] && [ -z "${LANE_JOB_CMD:-}" ]; then
@@ -71,16 +72,17 @@ fi
 while :; do
   if [ -f "$STOPF" ]; then say "stop file: ending"; bq lane-end "$LANE" "stopped by the stop file" >/dev/null 2>&1; break; fi
   if [ -x "$BASE/mapport_mounts.sh" ] && ! ( cd "$BASE"; . ./mapport_host.env 2>/dev/null; ./mapport_mounts.sh ) >> "$LOG" 2>&1; then say "WAIT mounts not ready"; sleep_hb "$SLEEP"; continue; fi
-  if ! guarded; then say "WAIT no living guard, or GUARD_TRIPPED"; sleep_hb "$SLEEP"; continue; fi
+  if ! guarded; then say "WAIT no living guard, or GUARD_TRIPPED"; sleep_hb "$SLEEP" "no living guard"; continue; fi
   if ! up_to_date; then say "WAIT the installed converter is older than a required fix: $OLDF (install it, then the lane goes on by itself)"; bq alert "lane-old-$HOSTN" "$HOSTN: installed $OLDF is older than a required fix (required.tsv): its lanes take no job" >/dev/null 2>&1; sleep_hb "$SLEEP"; continue; fi
+  [ -n "${OLDF:-}" ] && { OLDF=""; bq alert-clear "lane-old-$HOSTN" >/dev/null 2>&1; }      # installed meanwhile
   disk=$(free_disk_gb); mem=$(free_gb)
-  if [ "${disk:-0}" -lt "${MINDISK:-0}" ]; then say "WAIT disk $disk GB free on $DISKP (< $MINDISK)"; sleep_hb "$SLEEP"; continue; fi
+  if [ "${disk:-0}" -lt "${MINDISK:-0}" ]; then say "WAIT disk $disk GB free on $DISKP (< $MINDISK)"; sleep_hb "$SLEEP" "disk: $disk GB free, needs $MINDISK"; continue; fi
   ram=$(ram_gb)
   out=$(bq claim "$LANE" "$HOSTN" "$mem" --ram "$ram" --step "$STEP_MEM" --bake "$BAKE_MEM" --reserve "$RESERVE_GB"); rc=$?
   case $rc in
     0) :;;
     1) say "queue empty (no job this host can take): lane ends"; bq lane-end "$LANE" "queue empty" >/dev/null 2>&1; break;;
-    4) say "WAIT jobs wait but none fits $mem GB free memory"; sleep_hb "$SLEEP"; continue;;
+    4) say "WAIT jobs wait but none fits $mem GB free memory"; sleep_hb "$SLEEP" "memory: $mem GB free, no waiting job fits beside the running ones"; continue;;
     *) say "WAIT claim rc=$rc: $out"; sleep_hb "$SLEEP"; continue;;
   esac
   IFS=$'\t' read -r MAP TYPE ENVS PRIO TRIES HOME <<< "$out"

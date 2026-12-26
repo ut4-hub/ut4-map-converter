@@ -9,7 +9,7 @@ set -euo pipefail
 . "$(dirname "$(readlink -f "$0")")/mapport_env.sh"
 MAP="$1"; H="$2/$MAP"; W="$MAPPORT_WORK"; C="$MAPPORT_CONTENT"
 [ -s "$W/${MAP}-closure.txt" ] || { echo "FATAL: no closure for $MAP (run rebake)"; exit 2; }
-ls "$C/RecoveredMaps/${MAP}_BuiltData.uasset" >/dev/null 2>&1 || grep -q "_BuiltData$" "$W/${MAP}-closure.txt" || echo "WARN: $MAP has no built lighting data"
+ls "$C/RecoveredMaps/${MAP}_BuiltData.uasset" >/dev/null 2>&1 || grep -q "_BuiltData$" "$W/${MAP}-closure.txt" || { [ "${HANDOFF_NOLIGHT:-0}" = 1 ] && echo "WARN: $MAP has no built lighting data" || { echo "FATAL: $MAP has no built lighting data"; exit 4; }; }
 rm -rf "$H"; mkdir -p "$H/Content"
 cp "$W/${MAP}-closure.txt" "$H/closure.txt"
 { grep "^/Game/RecoveredMaps/" "$H/closure.txt" | sed 's#^/Game/##'; echo "RecoveredMaps/${MAP}_BuiltData"; } | sort -u | while read -r r; do
