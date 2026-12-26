@@ -20,6 +20,7 @@
 # REPAIR_ONLY=nav (with RECONVERT_MODE=repair): only the path graph is built again, then closure, cook, pak (about 10 minutes).
 # REPAIR_SKYCUBE=1 (off by default): import the map's cube textures + rebuild the cube sky materials (see below).
 # REPAIR_ONLY=slots (with RECONVERT_MODE=repair): only the landscape meshes get their material slots (import_landscape.py MAPPORT_LAND_SLOTS_ONLY=1), then closure, cook, pak; level, lights and nav stay.
+# REPAIR_ONLY=doors (with RECONVERT_MODE=repair): trigger doors with proof stand open, Blueprint StaticMeshActors get their mesh (open_trigger_doors.py, fix_bp_static_meshes.py), then closure, cook, pak; lighting stays.
 # REPAIR_BPACTORS=1 / REPAIR_BPLIGHTS=1 (with RECONVERT_MODE=repair, both off by default): see rebake.sh steps bpactors, bplights.
 # RECONVERT_MODE=repair: NO convert and NO bake.  The existing converted and lit level (this host's Content tree) gets its
 # kill height (auto_killz.py), loses old HolePatch boxes (then the floor QA runs again) and gets volume bodies (rebake.sh step "volumes"), then nav, checks, closure, cook, pak and the
@@ -130,6 +131,27 @@ repair() {          # RECONVERT_MODE=repair, see the head
     { echo "=== landscape slot repair only"; echo "  LIGHTING KEPT OK"; echo "  $h1"; grep -a "^LAND-SLOTS" "$w/${M}_slots.txt" | tail -1; grep -a "^SLOT-CHECK" "$w/${M}_floorcheck.txt" | tail -1
       [ ! -s "$BK/${M}_rebake.status" ] || grep -aE "^ *[A-Z0-9-]+-CHECK |^ *(PREP|BAKE|LIGHT|ACTOR|T3D-IMPORT|OVERRIDE)[A-Z-]* FAIL" "$BK/${M}_rebake.status" | grep -v "stale built data\|SLOT-" | while IFS= read -r l; do
         k=$(printf '%s' "$l" | grep -aoE "[A-Z0-9-]+-CHECK" | head -1); [ -n "$k" ] && grep -aq "$k" "$ST" && continue; printf '%s\n' "$l"; done; } > "$w/${M}_slotcarry.txt"; cat "$w/${M}_slotcarry.txt" >> "$ST"
+    return 0
+  fi
+  # REPAIR_ONLY=doors: doors a trigger moved in the source stand open where the source's bytecode proves anybody can pass (open_trigger_doors.py), and Blueprint
+  # StaticMeshActors get their mesh (fix_bp_static_meshes.py: the fans of FR-Flux_UT4), then closure, cook, pak.  Both only move/bind Movable meshes: the built lighting must
+  # stay the same data.  Needs $w/$M-lvlevents.json (lvl_triggers.py on the level_funcs.json that tools/levelscript writes from the source pak).
+  if [ "${REPAIR_ONLY:-}" = doors ]; then
+    [ -s "$w/$M-lvlevents.json" ] || { echo "REPAIR FAILED: no $M-lvlevents.json on this host (tools/levelscript, then lvl_triggers.py)"; return 31; }
+    : > "$w/${M}_doors.txt"; : > "$w/${M}_bpmesh.txt"
+    MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_LVLEVENTS="$w/$M-lvlevents.json" MAPPORT_STATUS="$w/${M}_doors.txt" \
+      bash "$SC/run_editor.sh" "$SC/open_trigger_doors.py" "$w/${M}_doors.log" > /dev/null
+    grep -a "^DOORS-" "$w/${M}_doors.txt"
+    grep -aq "^DOORS-CHECK OK" "$w/${M}_doors.txt" || { echo "REPAIR FAILED: the door leg"; return 31; }
+    MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_STATUS="$w/${M}_bpmesh.txt" \
+      bash "$SC/run_editor.sh" "$SC/fix_bp_static_meshes.py" "$w/${M}_bpmesh.log" > /dev/null
+    grep -a "^BPMESH" "$w/${M}_bpmesh.txt"
+    grep -aq "^BPMESH-CHECK OK" "$w/${M}_bpmesh.txt" || { echo "REPAIR FAILED: the Blueprint mesh leg"; return 32; }
+    MAPPORT_ALLOW_NOBAKE=1 MAPPORT_REBAKE_STEPS=closure,cook,pak bash "$SC/rebake.sh" "$M" Linux || return 23
+    h1=$(python3 "$SC/builtdata_same.py" "$BK/${M}_BuiltData.uasset" "$bd") || { echo "REPAIR FAILED: the built lighting changed: $h1"; return 24; }
+    { echo "=== door and Blueprint mesh repair only"; echo "  LIGHTING KEPT OK"; echo "  $h1"; grep -a "^DOORS-\(OPEN\|FINDING\|CHECK\)" "$w/${M}_doors.txt"; grep -a "^BPMESH-CHECK" "$w/${M}_bpmesh.txt"
+      [ ! -s "$BK/${M}_rebake.status" ] || grep -aE "^ *[A-Z0-9-]+-CHECK |^ *(PREP|BAKE|LIGHT|ACTOR|T3D-IMPORT|OVERRIDE)[A-Z-]* FAIL" "$BK/${M}_rebake.status" | grep -v "stale built data\|DOORS-\|BPMESH-" | while IFS= read -r l; do
+        k=$(printf '%s' "$l" | grep -aoE "[A-Z0-9-]+-CHECK" | head -1); [ -n "$k" ] && grep -aq "$k" "$ST" && continue; printf '%s\n' "$l"; done; } > "$w/${M}_doorcarry.txt"; cat "$w/${M}_doorcarry.txt" >> "$ST"
     return 0
   fi
   rm -f "$w/${M}_killz.txt"
