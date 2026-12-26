@@ -449,7 +449,9 @@ def bake_caps_and_one_lock():
     assert "step=9g bake=15g" in text or "step=10g bake=12g" in text, text                                                     # lane caps (the old finish_mem column = the bake cap)
     assert "own=FINISH_MEM=34g" in text                                                                                                  # a job's own FINISH_MEM reaches the leg
     rb = open(os.path.join(HERE, "..", "..", "..", "rebake.sh")).read()
-    assert 'MAPPORT_MEM="${MAPPORT_BAKE_MEM:-$MAPPORT_MEM}"' in rb and "mapport_docker \"ut4-rebake-${MAP//" in rb              # the bake container alone gets the bake cap
+    i = rb.index("bake_run() {"); j = rb.index("bake_unlock", i); bk = rb[i:j]                                                 # the first try, the second try and only then the unlock
+    assert 'MAPPORT_MEM="$1"' in bk and "mapport_docker \"ut4-rebake-${MAP//" in bk and 'BAKE_CAP="${MAPPORT_BAKE_MEM:-$MAPPORT_MEM}"' in bk and 'bake_run "$BAKE_CAP"' in bk
+    assert '_max="${MAPPORT_BAKE_RETRY_MAX:-24}"' in bk and bk.count("bake_run ") == 2              # the bake container alone gets the bake cap
 
 @case
 def reconvert_memory_rule():

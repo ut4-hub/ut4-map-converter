@@ -354,6 +354,8 @@ if has prep; then
   if [ "${LT:-0}" -ge 1000000 ] && ! grep -aq 'landscape normals: split back vertices' "$W/${MAP}_land.txt" 2>/dev/null; then
     case "$MAPPORT_MEM" in 8g|4g|6g|[0-9]g|1[0-5]g) PREP_FIRST="${MAPPORT_PREP_MEM:-16g}"; say "  bake prep: largest landscape block has $LT triangles: first try at $PREP_FIRST";; esac
   fi
+  # a cap that the job or the person running it SETS for the prep (MAPPORT_PREP_MEM, e.g. from the queue row) wins over the lane's cap: it is the first try, never only a later one
+  if [ -n "${MAPPORT_PREP_MEM:-}" ] && [ "${MAPPORT_PREP_MEM%g}" -gt "${PREP_FIRST%g}" ] 2>/dev/null; then PREP_FIRST="$MAPPORT_PREP_MEM"; say "  bake prep: first try at $PREP_FIRST (MAPPORT_PREP_MEM)"; fi
   [ "$PREP_FIRST" = "$MAPPORT_MEM" ] || bake_lock
   ml_ran R1 prep || MAPPORT_MEM="$PREP_FIRST" MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ed "$SC/rebake_prep.py" "$W/${MAP}_rebakeprep.log"
   [ "$PREP_FIRST" = "$MAPPORT_MEM" ] || bake_unlock
@@ -448,9 +450,9 @@ if has bake; then
   bake_run "$BAKE_CAP"
   rc=$?
   # Lightmass killed by the memory cap (the container's kernel OOM kill takes the Lightmass child, the editor lives on): "Expected N tasks, only M were reported" or rc=137.
-  # One more try at 1.5 times the cap (24 GB at most) when the host has that much available besides the 6 GB the others need (FR-Forever-Beta003 at 12 GB).
+  # One more try at 1.5 times the cap (at most MAPPORT_BAKE_RETRY_MAX, 24 GB) when the host has that much available besides the 6 GB the others need (FR-Forever-Beta003 at 12 GB).
   if { [ $rc -eq 137 ] || grep -aqE "Expected [0-9]+ tasks, only [0-9]+ were reported|Lightmass.*(Killed|out of memory)" "$W/${MAP}_lightmass.log" 2>/dev/null; } && [ ! -s "$W/${MAP}_bakestall.txt" ]; then
-    _g=$(( ${BAKE_CAP%g} * 3 / 2 )) 2>/dev/null || _g=0; [ "$_g" -le 24 ] || _g=24; _av=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
+    _g=$(( ${BAKE_CAP%g} * 3 / 2 )) 2>/dev/null || _g=0; _max="${MAPPORT_BAKE_RETRY_MAX:-24}"; _max="${_max%g}"; [ "$_g" -le "$_max" ] || _g="$_max"; _av=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
     if [ "$_g" -gt "${BAKE_CAP%g}" ] && [ "${_av:-0}" -ge $(( _g * 1024 + 6000 )) ]; then
       say "  LIGHTING lost Lightmass tasks at ${BAKE_CAP} (memory cap): one more try at ${_g}g ($_av MB available)"
       cp "$W/${MAP}_lightmass.log" "$W/${MAP}_lightmass.oom.log" 2>/dev/null || true; rm -f "$BUILT"
