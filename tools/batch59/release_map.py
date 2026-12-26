@@ -40,10 +40,16 @@ if ((r and r[1] == "WARN") or bw) and not a.looked: bad.append("needs a look: %s
 blk = [b for b in re.split(r"(?m)^(?=== )", rd(D + "/verify59-n3/floor3/dropq.log")) if (" %s " % M) in b.split("\n")[0] and "pak=" + md5[:12] in b.split("\n")[0]]
 if not blk: bad.append("no drop run of this pak")
 else:
-    b = blk[-1]; run = b.split("\n")[0].split()[3]; d = [l for l in b.split("\n") if "pose=" in l]
-    pts = re.split(r"(?m)^-- ", b)[1:]; dead = [p.split("\n")[0] for p in pts if p.startswith("low") and ("NO-UTCharacter" in p or re.search(r"=-\d", p) or "MOVE_None" in p)]
-    if "VOLUME-CLIENT OK" not in b: bad.append("volumes: " + (re.findall(r"VOLUME-CLIENT.*", b) or ["no line"])[0])
-    if (dead or len(d) < 6) and not a.drop_ok: bad.append("drop %s: died or vanished at %s (%d samples)" % (run, dead, len(d)))
+    # ALL blocks of this checksum together (City 01987dde6448: the point runs came in parts - extra-nodes17-parta/b/c - and the newest block alone held a third of them): a low point with
+    # samples in ANY block counts, a real death in ANY block still blocks, the volume line must be OK in one block and FAIL in none
+    b = blk[-1]; run = ",".join(x.split("\n")[0].split()[3] for x in blk); d = []; dead = []; lows = set()
+    for x in blk:
+        pts = re.split(r"(?m)^-- ", x)[1:]; d += [l for l in x.split("\n") if "pose=" in l]
+        dead += ["%s (%s)" % (p.split("\n")[0], x.split("\n")[0].split()[3]) for p in pts if p.startswith("low") and ("NO-UTCharacter" in p or re.search(r"=-\d", p) or "MOVE_None" in p)]
+        lows |= {p.split("\n")[0].strip() for p in pts if p.startswith("low") and "pose=" in p}
+    vl = [re.findall(r"VOLUME-CLIENT.*", x) or ["no line"] for x in blk]
+    if any(v[0].startswith("VOLUME-CLIENT FAIL") for v in vl) or not any(v[0].startswith("VOLUME-CLIENT OK") for v in vl): bad.append("volumes: " + next((v[0] for v in vl if v[0].startswith("VOLUME-CLIENT FAIL")), vl[-1][0]))
+    if (dead or len(d) < 6 or not {"low1", "low2", "low3"} <= lows) and not a.drop_ok: bad.append("drop %s: died or vanished at %s (%d samples, low points with samples %s)" % (run, dead, len(d), sorted(lows)))
     note.append("drop %s%s, %s" % (run, " (host %s, provisional)" % re.search(r"host=(\S+)", b)[1] if "host=" in b.split("\n")[0] else "", (re.findall(r"KillZ = \S+", b) or ["KillZ ?"])[0]))
 # walks at places where the published pak killed players (volrisk/specs), repeated on THIS pak by dropq.sh
 if os.path.exists(D + "/verify59-n3/volrisk/specs/%s.json" % M):
