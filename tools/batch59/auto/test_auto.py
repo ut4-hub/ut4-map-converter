@@ -54,6 +54,13 @@ def host_lists_are_a_reservation_not_a_wall():
     t = status.build(S, _t.time())[0]; line = [x for x in t.splitlines() if x.startswith("| ha | 4 (1/2/1)")]; assert line and "| 1 of 4 | 0 | 1 |" in line[0] and "50 (last 1 maps)" in line[0], t[t.index("## Host lists"):][:600]
 
 @case
+def hung_bake_goes_to_another_host():
+    S = S_(); Q(S, "add", "2", "full", "FR-V", "ha", "14", "t"); Q(S, "claim", "l1", "ha", "20")
+    lg = os.path.join(S, "v.log"); put(lg, "x\n  BAKE-CHECK FAIL bake stopped by the watchdog: hang: log silent\n")
+    rc, o = Q(S, "done", "FR-V", "1", "--lane", "l1", "--pak", "/none", "--commit", "c", "--log", lg, "--secs", "3000"); assert "requeued once" in o, o
+    assert Q(S, "claim", "l1", "ha", "20")[0] == 1 and Q(S, "claim", "l2", "hb", "20")[1].startswith("FR-V\t")
+
+@case
 def claim_order_host_memory():
     S = S_()
     Q(S, "add", "4", "repair", "FR-Rep2", "host-b", "10", "r"); Q(S, "add", "3", "full", "FR-Full", "host-a", "14", "f")

@@ -28,7 +28,7 @@ HOSTS_NEVER_REPAIR_ELSEWHERE = True
 INFRA_RC = {3, 4, 137, 143, 255}
 QUICK_SECS = float(os.environ.get("AUTO_QUICK_SECS", "120"))
 AWAY_RC = 254        # a push lane's job ends with it when its build host vanished: requeued WITHOUT using the infrastructure retry
-INFRA_RX = re.compile(r"KILLED-LOWMEM|Connection (refused|timed out|reset)|ssh: |Input/output error|Transport endpoint|Stale file handle|mount preflight failed|"
+INFRA_RX = re.compile(r"KILLED-LOWMEM|bake stopped by the watchdog|Connection (refused|timed out|reset)|ssh: |Input/output error|Transport endpoint|Stale file handle|mount preflight failed|"
                       r"mapport_mounts|cannot copy|could not copy|No space left|Cannot connect to the Docker daemon|docker: Error|OOM", re.I)
 ENV_OK = re.compile(r"^(FINISH|MAPPORT|RECONVERT|REPAIR)_[A-Z0-9_]+=[A-Za-z0-9_./:+,=@%-]*$")
 EVENTS = "events.log"
@@ -175,7 +175,8 @@ def order_key(r, host, hl):
 
 
 def candidates(rows, host, lane=None):
-    return [r for r in rows if r["state"] == "queued" and (r["type"] != "repair" or r["home"] == host) and not (lane and quick_lane(r) == lane)]
+    return [r for r in rows if r["state"] == "queued" and (r["type"] != "repair" or r["home"] == host) and not (lane and quick_lane(r) == lane)
+            and not r["note"].startswith("not-on %s:" % host)]
 
 
 def gb(x, d=0.0):
@@ -355,7 +356,10 @@ def c_done(S, args, out):
     reason = why or "build failed rc=%d" % rc
     A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc if rc else 1), secs, "-", "infra" if infra else "fail"])
     if infra and row["infra"] == "0":
+        lhost = row["host"]
         row.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", infra="1", note="retry after infrastructure failure: " + reason)
+        if "bake stopped by the watchdog" in tail and row["type"] != "repair":
+            row["note"] = "not-on %s: its light bake hung there" % (lhost or "-")
         save(S, rows)
         event(S, "RETRY %s (infrastructure) rc=%d" % (m, rc))
         out("requeued once: infrastructure cause")
