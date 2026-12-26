@@ -5,7 +5,7 @@
 # clone, compiles it, import-tests it when it is pure Python (no `import unreal`), installs it into the host's work dir by
 # rename, and appends one line per file to <work dir>/install.log (time, commit, file, sha256, who).
 # CLONE-RUN files (they run from the host's clone, not from the work dir): ready_record.py batch59_worker.sh
-# batch59_worker_remote.sh build_from_mapsrc.sh mapsrc.py stage_handoff.sh map_aliases.json map_name_ok.sh, 
+# batch59_worker_remote.sh batch59_remote_lib.sh build_from_mapsrc.sh mapsrc.py stage_handoff.sh map_aliases.json map_name_ok.sh, 
 # same rule (commit on origin/fidelity-v4, compile, RIDES ALONG + INSTALL_ACK, install.log), target = the CLONE's copy at the same
 # repo path.  The clone's checkout is never touched otherwise (no checkout, no reset).  A host with H_<id>_BUNDLE=1 has no repository checkout:
 # INSTALL_CLONE_DEST=<dir> names where its clone-run files live, else they are refused there.
@@ -72,7 +72,7 @@ fi
 CLONE_RUN_DEST="${INSTALL_CLONE_DEST:-}"; [ -z "$CLONE_RUN_DEST" ] && [ -z "$BUNDLE" ] && CLONE_RUN_DEST="$CLONE"
 [ "$MODE" = local ] && { copy_local; exit 0; }
 if [ "$MODE" = install ]; then for f in "$@"; do
-  case "$f" in ready_record.py|batch59_worker.sh|batch59_worker_remote.sh|build_from_mapsrc.sh|mapsrc.py|stage_handoff.sh|map_aliases.json|map_name_ok.sh)
+  case "$f" in ready_record.py|batch59_worker.sh|batch59_worker_remote.sh|batch59_remote_lib.sh|build_from_mapsrc.sh|mapsrc.py|stage_handoff.sh|map_aliases.json|map_name_ok.sh)
     [ -n "$CLONE_RUN_DEST" ] || { echo "REFUSED: $f runs from the clone and $H has no clone destination (set INSTALL_CLONE_DEST)"; exit 2; };; esac
 done; fi
 if [ -n "$BUNDLE" ]; then
@@ -84,7 +84,7 @@ ssh "$SSH" bash -s -- "$CLONE" "$W" "$C" "${CLONE_RUN_DEST:--}" <<'STATUS'
 set -uo pipefail
 CLONE=$1; W=$2; C=$3; CD=$4; [ "$CD" = - ] && CD=""      # ssh drops an empty argument
 cd "$CLONE"; git fetch -q origin 2>/dev/null; FULL=$(git rev-parse "$C" 2>/dev/null) || { echo "the host's clone does not know ${C:0:10}: run an install first (it fetches)"; exit 3; }
-CRL="ready_record.py batch59_worker.sh batch59_worker_remote.sh build_from_mapsrc.sh mapsrc.py stage_handoff.sh map_aliases.json map_name_ok.sh"
+CRL="ready_record.py batch59_worker.sh batch59_worker_remote.sh batch59_remote_lib.sh build_from_mapsrc.sh mapsrc.py stage_handoff.sh map_aliases.json map_name_ok.sh"
 cmpone() {  # $1 repo path  $2 live path  $3 label
   [ -f "$2" ] || return 1
   want=$(git show "$FULL:$1" 2>/dev/null | sha1sum | cut -d' ' -f1); have=$(sha1sum "$2" | cut -d' ' -f1)
@@ -123,7 +123,7 @@ FULL=$(git rev-parse "$C"); T=$(mktemp -d "$W/.install.XXXXXX"); trap 'rm -rf "$
 # where a file lives in the work dir: flat, except the gate suite, which keeps its gates/ subdirectory
 live_name() { case "$1" in gates/*) echo "$1";; *) basename "$1";; esac; }
 # clone-run files install into the clone (CD) at the same repo path, everything else into the work dir
-is_clone_run() { case "$1" in ready_record.py|batch59_worker.sh|batch59_worker_remote.sh|build_from_mapsrc.sh|mapsrc.py|stage_handoff.sh|map_aliases.json|map_name_ok.sh) return 0;; *) return 1;; esac; }
+is_clone_run() { case "$1" in ready_record.py|batch59_worker.sh|batch59_worker_remote.sh|batch59_remote_lib.sh|build_from_mapsrc.sh|mapsrc.py|stage_handoff.sh|map_aliases.json|map_name_ok.sh) return 0;; *) return 1;; esac; }
 dest_of() { if is_clone_run "$1"; then echo "$CD/$1"; else echo "$W/$(live_name "$1")"; fi; }
 for f in "$@"; do is_clone_run "$f" && [ -z "$CD" ] && { echo "REFUSED: $f runs from the clone and this host has no clone destination (set INSTALL_CLONE_DEST)"; exit 2; }; done
 for f in "$@"; do
