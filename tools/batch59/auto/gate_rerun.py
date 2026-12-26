@@ -81,7 +81,7 @@ def run_driver(m):
     p = (os.environ.get("GR_RESULT") or os.path.join(os.environ.get("GD_S", "/mnt/nvme/ut4/mapport/bpprops-scratch2"), "gc", "W3-{M}", "{M}-blitz_gates.json")).replace("{M}", m)
     try: os.remove(p)      # a result left by an earlier run must never be taken for this one
     except OSError: pass
-    names = [x for x in os.environ.get("GR_CONTAINERS", "ut4-bpprops-cqa,ut4-mapport-loop").split(",") if x]
+    names = [x for x in os.environ.get("GR_CONTAINERS", "ut4-bpprops-cqa,ut4-bpprops-gates").split(",") if x]
     before = containers(); t0 = time.time()
     ch = subprocess.Popen(drv + " " + m, shell=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     try: rc = ch.wait(timeout=int(os.environ.get("GR_TIMEOUT", "2100")))
@@ -91,9 +91,8 @@ def run_driver(m):
             except OSError: pass
             try: ch.wait(timeout=20); break
             except subprocess.TimeoutExpired: pass
-        for n in names:
-            if n in containers() - before or any(x.startswith(n + "-w") for x in containers() - before):
-                for x in sorted(c for c in containers() - before if c == n or c.startswith(n + "-w")): subprocess.run(["docker", "rm", "-f", x], capture_output=True, timeout=120)
+        # exact names only, and only the driver's own two: a build lane's container is called ut4-mapport-loop-w<n> and must never be hit here
+        for x in sorted((containers() - before) & set(names)): subprocess.run(["docker", "rm", "-f", x], capture_output=True, timeout=120)
         return None, "the gates driver ran longer than %s s: ended by its PID, its new container removed by name, nothing installed" % os.environ.get("GR_TIMEOUT", "2100")
     if rc != 0: return None, "the gates driver ended with rc %d" % rc
     if not os.path.exists(p): return None, "the gates driver left no fresh result file (%s)" % p
