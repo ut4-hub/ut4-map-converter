@@ -41,6 +41,9 @@ trip() {
   done
   echo "guard: tripped ($why)"; rm -f "$RL_STATE/guard.pid"; exit 3
 }
+# RL_TESTS_PAUSED_FILE: ONE file for every worker of the host (default <base>/TESTS_PAUSED); RL_BAKE_LOCK_FILE: the host's bake lock - while a bake holds it the
+# file is renewed every cycle (the bake heats the same chip: no tests beside it)
+PF="${RL_TESTS_PAUSED_FILE:-$RL_BASE/TESTS_PAUSED}"; BL="${RL_BAKE_LOCK_FILE:-}"
 idle_since=""
 echo "guard: started $(rl_now) pid $$ thresholds memavail<${MINA}M psi_full>${MAXP}% temp>${MAXT}C health=${RL_HEALTH_GLOB:-none}"
 while :; do
@@ -74,12 +77,15 @@ while :; do
   # <base>/TESTS_PAUSED is written; the test lanes (auto/tlane.sh) start nothing while it is younger than 10 minutes.  A build is not touched here.
   if [ "$ma" -lt "${RL_GUARD_SOFT_AVAIL_MB:-4000}" ] || [ "$tc" -gt "${RL_GUARD_SOFT_TEMP_C:-88}" ] || awk -v a="$psi" -v b="${RL_GUARD_SOFT_PSI_FULL:-2}" 'BEGIN{exit !(a>b)}'; then
     tcs=$(docker ps --format '{{.Names}}' | grep -E '^ut4hl-' || true)
-    date +%s > "$RL_BASE/TESTS_PAUSED"
+    date +%s > "$PF"
     [ -n "$tcs" ] && { for n in $tcs; do docker stop -t 3 "$n" >/dev/null 2>&1; done; echo "guard: soft limit (memavail=${ma}M psi=$psi temp=${tc}C): stopped tests $tcs $(rl_now)" >> "$RL_STATE/guard.samples"; }
   fi
   [ "$ma" -lt "$MINA" ] && why="memavail ${ma}M < ${MINA}M"
   awk -v a="$psi" -v b="$MAXP" 'BEGIN{exit !(a>b)}' && why="memory PSI full avg10 $psi% > $MAXP%"
   [ "$tc" -gt "$MAXT" ] && why="CPU temperature ${tc}C > ${MAXT}C"
-  [ -n "$why" ] && trip "$why"
+  if [ -n "$why" ]; then          # a hard limit stops a BUILD; with none running there is nothing to stop (no trip file: it would only block the next start)
+    if [ -s "$RL_STATE/build.pgid" ] || [ -n "$(rl_containers)" ]; then trip "$why"; else echo "$(rl_now) hard limit reached with no build running ($why): nothing to stop" >> "$RL_STATE/guard.samples"; fi
+  fi
+  if [ -n "$BL" ] && [ -e "$BL" ] && ! ( flock -n 7 ) 7>"$BL" 2>/dev/null; then date +%s > "$PF"; fi
   sleep 5
 done

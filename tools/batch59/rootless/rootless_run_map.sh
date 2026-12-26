@@ -21,7 +21,7 @@ fi
 [ -d "$RL_BASE/mapsrc-out/$M/mapsrc" ] || { echo "FATAL: no $RL_BASE/mapsrc-out/$M/mapsrc"; exit 2; }
 cd "$RL_BASE" && . "./$RL_HOSTENV" && . ut4-map-converter/mapport_env.sh
 W=$MAPPORT_WORK; B=$W/batch59; mkdir -p "$B/logs"
-export MAPPORT_BAKE_LOCK="$B/bake.lock" MAPPORT_NAV_SOFT=1 MAPPORT_COLLISION_SOFT=1 MAPPORT_AUDIT_SOFT=1 MAPPORT_VISMESH_SOFT=1   # as batch59_worker_remote.sh
+export MAPPORT_BAKE_LOCK="${MAPPORT_BAKE_LOCK:-$B/bake.lock}" MAPPORT_NAV_SOFT=1 MAPPORT_COLLISION_SOFT=1 MAPPORT_AUDIT_SOFT=1 MAPPORT_VISMESH_SOFT=1   # as batch59_worker_remote.sh
 t0=$(date +%s)
 echo "BUILD START $M $(rl_now) worker id $RL_WORKER_ID mem $MAPPORT_MEM cpus $MAPPORT_CPUS only=${RL_ONLY:-all} bake gpu=${RL_REBAKE_GPU:-none}"
 # The driver, in its own session (= own process group, so the guard can end exactly this build):

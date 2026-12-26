@@ -132,9 +132,13 @@ export MAPPORT_CONTENT=$C
 export MAPPORT_UEHOME=$RL_BASE/uehome
 export MAPPORT_DATA=$RL_BASE
 export MAPPORT_EDITOR_IMAGE=$RL_IMAGE
-export MAPPORT_MEM=${RL_MEM:-12g} MAPPORT_CPUS=${RL_CPUS:-8} MAPPORT_MIN_AVAIL_MB=${RL_MIN_AVAIL_MB:-5000}
+# memory caps: FINISH_STEP_MEM (the lane's cap for every step) and FINISH_BAKE_MEM (the light bake only) win when the job sets them
+export MAPPORT_MEM=\${FINISH_STEP_MEM:-${RL_MEM:-12g}} MAPPORT_CPUS=${RL_CPUS:-8} MAPPORT_MIN_AVAIL_MB=${RL_MIN_AVAIL_MB:-5000}
+[ -z "\${FINISH_BAKE_MEM:-}" ] || export MAPPORT_BAKE_MEM=\$FINISH_BAKE_MEM
+[ -z "\${RL_BAKE_MIN_AVAIL_MB:-}" ] || export MAPPORT_BAKE_MIN_AVAIL_MB=\$RL_BAKE_MIN_AVAIL_MB
 export MAPPORT_WORKER_ID=$RL_WORKER_ID
 export MAPPORT_REBAKE_GPU=${RL_REBAKE_GPU:-none} MAPPORT_COOK_GPU=none   # render node: bake container only
+${RL_REBAKE_NODE:+export MAPPORT_REBAKE_NODE=$RL_REBAKE_NODE   # exactly this one render node (rebake.sh), never all of /dev/dri}
 export PATH=$RL_BASE/bin:\$PATH
 export ZLIBNG_PATH=$RL_BASE/work-mapport/libz-ng.so
 export MAPPORT_DOCKER_EXTRA="--cpu-shares ${RL_CPU_SHARES:-256} --mount type=volume,src=$RL_VOL_UE,dst=/ue/Engine,volume-subpath=Engine,readonly --mount type=volume,src=$RL_VOL_UE,dst=/ue/UnrealTournament,volume-subpath=UnrealTournament,readonly -v $S/ProjSaved:/ue/UnrealTournament/Saved -v $S/EngSaved:/ue/Engine/Saved -v $S/Int:/ue/UnrealTournament/Intermediate -v $S/Bin:/ue/Engine/Binaries/Linux -v $S/Prog:/ue/Engine/Programs -v $S/Ddc:/ue/UnrealTournament/DerivedDataCache -v $S/Udp:/ue/Engine/Plugins/Messaging/UdpMessaging$content_mounts$ddc_mounts"

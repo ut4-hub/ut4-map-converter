@@ -18,7 +18,8 @@ BQ_REMOTE="${BQ_REMOTE:-/mnt/nvme/ut4/mapport/work-mapport/auto/bq.py}"
 BH="${LANE_BH:-pick@192.168.69.3}"; BD="${LANE_BD:-/mnt/nvme/ut4/mapport}"           # the batch host and its mapport dir (claims, recovered, logs)
 LD="$BASE/work-mapport/batch59/auto-lanes"; mkdir -p "$LD/jobs" 2>/dev/null || { LD="${TMPDIR:-/tmp}/auto-lanes-$LANE"; mkdir -p "$LD/jobs"; }
 LOG="$LD/$LANE.log"; PIDF="$LD/$LANE.pid"; STOPF="$LD/$LANE.stop"
-extra() { printf '%s' "$EXTRA" | tr ';' '\n' | sed -n "s/^$1=//p" | head -1; }
+# extra <key>: a value "$NAME" is read from the environment (a lent host's address stays out of git: MEASURE_SSH=$FP_SSH)
+extra() { local v n; v=$(printf '%s' "$EXTRA" | tr ';' '\n' | sed -n "s/^$1=//p" | head -1); case "$v" in \$[A-Za-z_]*) n=${v#\$}; v="${!n:-}";; esac; printf '%s' "$v"; }
 SLEEP="${LANE_SLEEP:-120}"
 # memory caps (GB): STEP = every step outside the bake, BAKE = the light bake only (one bake at a time per host: the lock below), RESERVE = RAM kept free
 # for the host.  lanes.conf extra STEP_MEM / BAKE_MEM / RESERVE_GB; the old finish_mem column counts as the bake cap.
@@ -43,7 +44,7 @@ bq() {
   local i rc=255 a=""; for x in "$@"; do a="$a $(printf '%q' "$x")"; done
   for i in 1 2 3; do ssh -o BatchMode=yes -o ConnectTimeout=20 "$BQ" "python3 $(printf '%q' "$BQ_REMOTE") --state $(printf '%q' "$S")$a"; rc=$?; [ $rc -ne 255 ] && return $rc; sleep 10; done; return $rc
 }
-meas() { local ms; ms="$(extra MEASURE_SSH)"; if [ -n "$ms" ]; then ssh -o BatchMode=yes -o ConnectTimeout=20 "$ms" "$1"; else bash -c "$1"; fi; }
+meas() { local ms; ms="$(extra MEASURE_SSH)"; if [ -n "$ms" ]; then ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "$ms" "$1"; else bash -c "$1"; fi; }
 free_gb() { [ -n "${AUTO_FREE_GB:-}" ] && { echo "$AUTO_FREE_GB"; return; }; meas "awk '/MemAvailable/{print int(\$2/1048576)}' /proc/meminfo" 2>/dev/null || echo 0; }
 ram_gb() { [ -n "${AUTO_RAM_GB:-}" ] && { echo "$AUTO_RAM_GB"; return; }; meas "awk '/MemTotal/{print int(\$2/1048576)}' /proc/meminfo" 2>/dev/null || echo 0; }
 free_disk_gb() { [ -n "${AUTO_FREE_DISK_GB:-}" ] && { echo "$AUTO_FREE_DISK_GB"; return; }; meas "df -Pk '$DISKP' | tail -1 | awk '{print int(\$4/1048576)}'" 2>/dev/null || echo 0; }
@@ -58,7 +59,7 @@ up_to_date() {
 container_up() { if [ -n "${LANE_CONTAINER_CMD:-}" ]; then bash -c "$LANE_CONTAINER_CMD"; else docker ps --format '{{.Names}}' 2>/dev/null | grep -qE -- "-w${WID}\$"; fi; }
 logmtime() { local m=0 t f; for f in "$BASE/work-mapport/batch59/logs/$1.log" "$BASE/work-mapport/${1}_rebake.status" "$LD/jobs/$1.out"; do t=$(stat -c %Y "$f" 2>/dev/null || echo 0); [ "$t" -gt "$m" ] && m=$t; done; echo $m; }
 hb() { local m="${1:--}" c=0; container_up && c=1; bq heartbeat "$LANE" "$HOSTN" "$$" "$m" "$([ "$m" = - ] && echo - || echo "$BASE/work-mapport/batch59/logs/$m.log")" "$([ "$m" = - ] && echo 0 || logmtime "$m")" "$c" >/dev/null 2>&1; }
-batch() { if [ "$KIND" = local ]; then bash -c "$1"; else ssh -o BatchMode=yes -o ConnectTimeout=20 "$BH" "$1"; fi; }
+batch() { if [ "$KIND" = local ] || [ "$BQ" = local ]; then bash -c "$1"; else ssh -o BatchMode=yes -o ConnectTimeout=20 "$BH" "$1"; fi; }
 sleep_hb() { local t=0; while [ $t -lt "$1" ]; do hb -; sleep 30; t=$((t+30)); [ -f "$STOPF" ] && return; done; }
 
 while :; do
