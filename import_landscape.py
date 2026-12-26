@@ -123,13 +123,18 @@ def build_mesh(MESH, xf, mine, slot_of=lambda c: "SAND", shared=False):
     grps = {}; slot_keys = []
     vid_of = {}; pos_of = {}; inst_of = {}
     lo = [1e30] * 3; hi = [-1e30] * 3
-    def vid(k):
-        v = vid_of.get(k)
+    def vid(k, side=0):
+        # shared mode: the back side has its OWN vertices at the same positions.  Vertex instances alone are not enough: the engine's normal
+        # computation groups the triangles of one POSITION, front and back (opposite faces) cancel to a zero-length normal, and the mesh then
+        # needed ue_compat._unshared_copy (one vertex per corner, 3 GB per block of 1.6 M triangles, the editor killed at 8 GB: FR-U-Party x3,
+        # FR-Mars).  Two vertices per grid point cost nothing against that and clone_with_normals gets normals at the first clone (measured).
+        kk = (k, side) if shared else k
+        v = vid_of.get(kk)
         if v is None:
             v = desc.create_vertex()
-            p = lx.world_point(xf, k[0], k[1], zmap[k])
+            p = pos_of.get(k) or lx.world_point(xf, k[0], k[1], zmap[k])
             desc.set_vertex_position(v, unreal.Vector(p[0], p[1], p[2]))
-            vid_of[k] = v; pos_of[k] = p
+            vid_of[kk] = v; pos_of[k] = p
             for i in range(3):
                 lo[i] = min(lo[i], p[i]); hi[i] = max(hi[i], p[i])
         return v
@@ -145,6 +150,7 @@ def build_mesh(MESH, xf, mine, slot_of=lambda c: "SAND", shared=False):
                 g = [(bx + x, by + y), (bx + x + 1, by + y),
                      (bx + x + 1, by + y + 1), (bx + x, by + y + 1)]
                 corners = {k: vid(k) for k in g}
+                corners_back = {k: vid(k, 1) for k in g} if shared else corners
                 # double-sided (matches the proven BSP-shell approach: source
                 # winding is untrustworthy; coplanar reversed copies cannot
                 # z-fight - culling picks exactly one per side)
@@ -162,7 +168,7 @@ def build_mesh(MESH, xf, mine, slot_of=lambda c: "SAND", shared=False):
                             ik = (k, ti >> 1)
                             vi = inst_of.get(ik)
                             if vi is None:
-                                vi = desc.create_vertex_instance(corners[k]); inst_of[ik] = vi
+                                vi = desc.create_vertex_instance((corners_back if ti >> 1 else corners)[k]); inst_of[ik] = vi
                                 try:
                                     desc.set_vertex_instance_uv(vi, unreal.Vector2D(pos_of[k][0] * UVS, pos_of[k][1] * UVS), 0)
                                 except Exception:
@@ -340,6 +346,7 @@ built = []
 nmesh = 0
 BIG = sum(int(c["size"]) ** 2 for _g, _x, _m in groups for _r, c in _m) > lx.BIG_TERRAIN_QUADS      # a terrain this size is built with shared vertex instances
 if BIG: m("LANDSCAPE big terrain: shared vertex instances (smooth shading), blocks of at most %d quads" % lx.MAX_BLOCK_QUADS)
+if BIG: m("landscape normals: split back vertices (no unshared copy needed in bake prep)")
 for gi, (gname, xf, mine) in enumerate(groups):
     plan, mats, slot_of = actor_materials(gname, mine)
     parts = lx.blocks(mine)
