@@ -349,6 +349,20 @@ def memory_budget_claim():
     S = S_(); Q(S, "add", "3", "full", "FR-A", "host-a", "14", "t"); assert Q(S, "claim", "l0", "host-a", "9")[0] == 4 and Q(S, "claim", "l0", "host-a", "20")[0] == 0   # without --ram: the old rule
 
 @case
+def own_step_cap_counts_in_the_claim():
+    # 2026-12-26: TheObservatory (FINISH_STEP_MEM=16g) was claimed with the lane's 7 GB and went to a host where 16 GB did not fit
+    S = S_(); Q(S, "add", "3", "full", "FR-Obs", "host-a", "14", "t", "--env", "FINISH_STEP_MEM=16g")
+    assert Q(S, "claim", "l0", "host-a", "30", "--ram", "32", "--step", "7g", "--bake", "12g", "--reserve", "6")[0] == 4        # 16 + 12 + 6 > 32: not offered there
+    S = S_(); Q(S, "add", "3", "full", "FR-Obs", "host-a", "14", "t", "--env", "FINISH_STEP_MEM=16g")
+    rc, o = Q(S, "claim", "l0", "host-a", "60", "--ram", "64", "--step", "7g", "--bake", "12g", "--reserve", "6")
+    assert rc == 0 and o.startswith("FR-Obs"), (rc, o)
+    r = [r for r in rows(S) if r["map"] == "FR-Obs"][0]; assert (r["step_gb"], r["bake_gb"]) == ("16", "12"), r           # the claim records the job's own step cap and the lane's bake cap
+    S = S_(); Q(S, "add", "3", "full", "FR-Big", "host-a", "14", "t", "--env", "FINISH_BAKE_MEM=30g")
+    r = bq.job_caps({"env": "FINISH_BAKE_MEM=30g"}, 7.0, 12.0); assert r == (7.0, 30.0), r
+    assert bq.job_caps({"env": "FINISH_MEM=34g;FINISH_STEP_MEM=20g"}, 7.0, 12.0) == (20.0, 34.0)
+    assert bq.job_caps({"env": ""}, 7.0, 12.0) == (7.0, 12.0)
+
+@case
 def bake_caps_and_one_lock():
     base = tempfile.mkdtemp(); bd = tempfile.mkdtemp(); S = S_()
     conf = os.path.join(base, "lanes.conf")
