@@ -162,3 +162,23 @@ def height_at(xf, comp, heights, wx, wy):
         if abs(p[0] - wx) < 0.5 and abs(p[1] - wy) < 0.5:
             break
     return res
+
+
+BIG_TERRAIN_QUADS = 1000000   # above this the terrain meshes share their vertex instances (below: flat per-quad instances as always)
+MAX_BLOCK_QUADS = 400000      # quads per landscape mesh: 4 triangles, 12 vertex instances each in the editor's mesh description
+
+
+def blocks(mine, max_quads=MAX_BLOCK_QUADS):
+    """Split one Landscape actor's [(rel, comp)] into blocks that are built, saved and freed one at a time.
+    One description for the whole actor held every vertex instance of the terrain at once: FR-Mars (256 components of 126 x 126 quads,
+    4.06 M quads, 16 M triangles with both windings) was killed by the memory limit at 34 GB.  Components are ordered by their grid position, so
+    a block is a compact piece of terrain; the blocks share no vertex (heights of a shared edge are equal in both, no crack)."""
+    order = sorted(mine, key=lambda rc: (round(rc[0][1]), round(rc[0][0])))
+    out, cur, q = [], [], 0
+    for rc in order:
+        n = int(rc[1]["size"]) ** 2
+        if cur and q + n > max_quads:
+            out.append(cur); cur, q = [], 0
+        cur.append(rc); q += n
+    if cur: out.append(cur)
+    return out

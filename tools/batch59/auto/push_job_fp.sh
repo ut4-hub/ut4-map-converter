@@ -25,6 +25,18 @@ if [ "${1:-}" = --check ]; then          # dry check of the worker's tools, no j
     bash -n rootless/rootless_run_map.sh && echo "w'"$WID"' tools ok"'
   ssh "${SSHC[@]}" -n "$FP_SSH" "bash -c $(printf %q "$C")" 2>/dev/null; exit $?
 fi
+if [ "${1:-}" = --heat ]; then           # heat gate only, no job: push_job_fp.sh --heat <worker id>   (exit 0 = cool enough to start; 1 = wait; the lane asks BEFORE it claims a map)
+  WID="${2:?worker id}"; : "${FP_SSH:?FP_SSH not set}" "${FP_BASE:?FP_BASE not set}"; WB="$FP_BASE/w$WID"
+  if [ -n "${FP_HEAT_FAKE:-}" ]; then hv="$FP_HEAT_FAKE"        # test hook: "<mean> <max>"
+  else hv=$(ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -n "$FP_SSH" "bash -c $(printf %q "cd '$WB' 2>/dev/null && tail -n 12 state/guard.samples 2>/dev/null | sed -n 's/.* temp=\\([0-9]*\\)C.*/\\1/p' | awk '{s+=\$1; if(\$1>m)m=\$1; n++}END{if(n)printf \"%d %d\\n\", s/n, m; else print \"0 0\"}'")" 2>/dev/null | tail -n 1); fi
+  [ -n "$hv" ] || { echo "no heat reading (ssh failed)"; exit 1; }
+  set -- $hv; tm="$1"; tx="${2:-0}"
+  if [ "$tm" -lt "${FP_START_MEAN_C:-85}" ] && [ "$tx" -le "${FP_START_MAX_C:-92}" ]; then echo "cool: mean $tm C peak $tx C"; exit 0; fi
+  echo "hot: CPU mean $tm C / peak $tx C over the last minute (start below ${FP_START_MEAN_C:-85} / ${FP_START_MAX_C:-92})"; exit 1
+fi
+if [ "${1:-}" = --sync ]; then           # script set check/sync, no job: push_job_fp.sh --sync <worker id>   (the lane asks before every claim; see fp_sync.sh for the exit codes)
+  exec bash "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)/fp_sync.sh" "${2:?worker id}"
+fi
 M="${1:?map}"; T="${2:?type}"; WID="${3:?worker id}"
 : "${FP_SSH:?FP_SSH not set}" "${FP_BASE:?FP_BASE not set}" "${BH_SSH:?BH_SSH not set}"
 BD="${BD:-/mnt/nvme/ut4/mapport}"; WB="$FP_BASE/w$WID"; LBL="${FP_LABEL:-a-fp$WID}"
@@ -92,6 +104,9 @@ stopit() { docker ps --format '{{.Names}}' | grep -E -- \"-w\$WID\\\$\" | while 
     age=\$(( \$(date +%s) - \$(stat -c %Y state/lease 2>/dev/null || echo 0) ))
     if [ \$age -gt \$LEASE ] || [ \$(( \$(date +%s) - t0 )) -gt \$TTL ]; then echo \"\$(date -u +%FT%TZ) lease/time limit: stopping\" > state/\$M.away; stopit; sleep 5; stopit; echo 255 > state/\$M.rc; exit; fi
   done ) &
+# the build runs from this job's OWN copy of the scripts (job_scripts.sh): an install that goes live meanwhile is for the next job
+if [ -f work-mapport/job_scripts.sh ]; then . work-mapport/job_scripts.sh && job_scripts_make work-mapport ut4-map-converter work-mapport/job-scripts/w\$WID || { echo \"\$(date -u +%FT%TZ) no own copy of the scripts\" > state/\$M.away; echo 254 > state/\$M.rc; exit 254; }
+  export MAPPORT_SCRIPTS=\$PWD/work-mapport/job-scripts/w\$WID/work MAPPORT_CLONE_RUN=\$PWD/work-mapport/job-scripts/w\$WID/clone; fi
 FINISH_STEP_MEM=\$SM FINISH_BAKE_MEM=\$BM MAPPORT_BAKE_LOCK=\$BL RL_REBAKE_GPU=\$GPU RL_NICE=19 KEEP_LOCAL=1 nice -n 19 ionice -c3 timeout -k 60 \$TTL bash rootless/rootless_run_map.sh \$B \$M >> state/run.out 2>&1
 rc=\$?; [ -f state/\$M.away ] || echo \$rc > state/\$M.rc
 JOB

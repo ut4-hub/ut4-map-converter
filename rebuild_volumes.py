@@ -189,6 +189,33 @@ if _ent:
     for s_ in _un[:10]: m("  VOLUME-PROP-UNREADABLE " + s_)
     for s_ in sorted(set(vp.NOCLASS))[:10]: m("  VOLUME-PROP-vp.NOCLASS %s (only in the author's pak: the class default stays, damage unchanged)" % s_)
 
+# ---- body EXTENT: a body must not reach outside the bounds of its authored hulls (bv_tops.extent_probes) --------------------------
+# FR-SteakIsland BlockingVolume_6 got a body that reached 20000 uu (overlapping polygons of a dome and a sliver in one brush): a flat top
+# over the island and a plane through it, bots stood inside it.  A kill or pain volume grown like that would be worse.  A small sphere
+# at 14 points just outside the authored bounds must not overlap the volume itself.
+grown = []
+try:
+    _px = bv_tops.extent_probes(_dump) if "_dump" in globals() else []
+    _by_label = {}
+    for a in ue.actors().get_all_level_actors():
+        if isinstance(a, unreal.Volume):
+            try: _by_label[a.get_actor_label()] = a
+            except Exception: pass
+    _label_of = {a.get_path_name(): lab for lab, a in _by_label.items()}
+    for pr in _px:
+        if pr["name"] not in _by_label: continue
+        far = 0.0
+        for (x, y, z) in pr["points"]:
+            got = unreal.SystemLibrary.sphere_overlap_actors(world, unreal.Vector(x, y, z), 6.0, OBJ, unreal.Volume, [])
+            if isinstance(got, tuple): got = got[-1]
+            if any(_label_of.get(g.get_path_name()) == pr["name"] for g in (got or [])):
+                far = max(far, max(max(pr["lo"][i] - (x, y, z)[i], (x, y, z)[i] - pr["hi"][i]) for i in range(3)))
+        if far > 0.0:
+            grown.append("%s(%s) body reaches %.0f uu outside its authored hull bounds" % (pr["name"], pr["cls"], far))
+    m("VOLUME-EXTENT-CHECK %s volumes=%d probed=%d grown=%d%s" % ("FAIL" if grown else "OK", len(vols), len(_px), len(grown), (": " + "; ".join(grown[:10])) if grown else ""))
+except Exception as ex:
+    m("VOLUME-EXTENT-CHECK INFO not run: %r" % ex)
+
 final = res.get("after_reload", res["before"])
 verdict = "INFO" if not smp else ("OK" if final == len(smp) else "FAIL")
 m("VOLUME-BODIES %s mode=%s volumes=%d samples=%d %s saved=%s t=%.0fs" % (

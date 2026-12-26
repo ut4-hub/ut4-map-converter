@@ -33,7 +33,7 @@ echo "BUILD START $M $(rl_now) worker id $RL_WORKER_ID mem $MAPPORT_MEM cpus $MA
 # rebake.sh truncates its status file per call: the bake phase's copy is <Map>_rebake.status.bake.
 cat > "$RL_STATE/driver.sh" <<'DRV'
 set -uo pipefail
-echo $$ > "$RL_STATE/build.pgid"; BF="$RL_BASE/ut4-map-converter/build_from_mapsrc.sh"; SRC="$RL_BASE/mapsrc-out/$M"; rc=0
+echo $$ > "$RL_STATE/build.pgid"; BF="${MAPPORT_CLONE_RUN:-$RL_BASE/ut4-map-converter}/build_from_mapsrc.sh"; SRC="$RL_BASE/mapsrc-out/$M"; rc=0
 if [ "${RL_ONLY:-all}" != rebake ]; then
   rm -f "$W/${M}_rebake.status" "$W/${M}_rebake.status.bake"
   nice -n "${RL_NICE:-10}" bash "$BF" "$SRC" --engine "$MAPPORT_UE" --platform Linux --steps restore,import || rc=$?

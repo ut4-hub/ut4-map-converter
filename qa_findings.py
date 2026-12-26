@@ -131,6 +131,11 @@ def findings(W, M):
     l = last(bt, r"^BSP-CHECK") if os.path.exists(bt) else None
     if l and l.startswith("BSP-CHECK FAIL"):
         out.append(l[:300])
+    # ---- a visible mesh without a material slot (floor_check.py SLOT-CHECK): the terrain draws as the grey-blue default checkerboard
+    fc = p("_floorcheck.txt")
+    l = last(fc, r"^SLOT-CHECK") if os.path.exists(fc) else None
+    if l and l.startswith("SLOT-CHECK FAIL"):
+        out.append(l[:300])
     # ---- streaming sublevels: not dumped, not converted
     sl = [x for x in sublevels(p("-actors.json")) if not x[2]]          # merged ones are in the map (merge_sublevels.py)
     if sl:
