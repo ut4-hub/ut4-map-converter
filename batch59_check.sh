@@ -125,6 +125,8 @@ botnote() { bhin "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_
 # is somebody holding a flock on file $1 (this host)?  read from /proc/locks, the lock itself is not touched
 lock_held() { read -r d i <<<"$(stat -c '%D %i' "$1" 2>/dev/null)"; [ -n "${i:-}" ] || return 1; d=$((16#$d)); grep -q "FLOCK.* $(printf '%02x:%02x' $((d >> 8)) $((d & 255))):$i " /proc/locks 2>/dev/null; }
 while [ ! -f "$OUT/CHECK_STOP" ]; do
+  # the queue's priority list (named maps first) for the client lock queue of this host (client_queue.sh reads <lock>.first); a failed copy keeps the old list
+  { bh "cat $BD/work-mapport/batch59/auto/p3first.list 2>/dev/null" > "${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}.first.new" && mv -f "${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}.first.new" "${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}.first"; } 2>/dev/null || true
   client_sync; CH=$(client_hash)
   if [ -n "${CHECK_PAUSE_LOCK:-}" ] && lock_held "$CHECK_PAUSE_LOCK"; then sleep 30; continue; fi
   # idle preference: the loop that holds a map's claim also runs its bot match, which doubles the client time per map;
