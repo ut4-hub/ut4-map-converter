@@ -610,8 +610,8 @@ fi
 echo "=== [12.95] the author's per-placement settings of the Blueprint actors (restore_bp_props.py)"
 # What the author changed on a placed Blueprint actor (component overrides, meshes/materials/collision of Blueprint components that
 # have none, components added to one placement, lift meshes ...) and the earlier legs did not carry.  Counted, never silent: BPPROPS-SKIP
-# lines, BPPROPS-CHECK OK|FAIL (rebake.sh step bpprops repeats it on a lit level and holds the map on FAIL).  MAPPORT_BPPROPS=0 = off.
-if [ "${MAPPORT_BPPROPS:-1}" = 1 ] && [ -f "$SC/restore_bp_props.py" ]; then
+# lines, BPPROPS-CHECK OK|FAIL (rebake.sh step bpprops repeats it on a lit level and holds the map on FAIL).  MAPPORT_BPPROPS=1 = on (default off until a full build and bot test ran with it).
+if [ "${MAPPORT_BPPROPS:-0}" = 1 ] && [ -f "$SC/restore_bp_props.py" ]; then
   rm -f $W/${MAP}_bpprops.txt
   MAPPORT_STATUS=$W/${MAP}_bpprops.txt bash $SC/run_editor.sh $SC/restore_bp_props.py $W/${MAP}_bpprops.log
   grep -a "^BPPROPS-SUMMARY\|^BPPROPS-CHECK\|^BPPROPS-ASSET-WARN\|^ADDED " $W/${MAP}_bpprops.txt | cut -c1-300
