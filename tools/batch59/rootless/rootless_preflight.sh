@@ -33,6 +33,7 @@ done
 for d in ProjSaved EngSaved Int Bin Prog Ddc Udp; do [ -d "$RL_S/$d" ] && [ -w "$RL_S/$d" ] || { say "FAIL $RL_S/$d missing or not writable"; bad=1; }; done
 # the tree through the volume, as the editor container sees it (also proves the NFS source answers and is read-only)
 if [ $bad = 0 ]; then
+  docker rm -f "$RL_PREFIX-preflight-w$RL_WORKER_ID" >/dev/null 2>&1 || true      # exactly this worker's check container of a dead run, never another lane's
   out=$(timeout 90 docker run --rm --name "$RL_PREFIX-preflight-w$RL_WORKER_ID" --network none $(rl_limits) -u "$(id -u):$(id -g)" \
         --mount "type=volume,src=$RL_VOL_UE,dst=/ue/Engine,volume-subpath=Engine,readonly" \
         --mount "type=volume,src=$RL_VOL_UE,dst=/ue/UnrealTournament,volume-subpath=UnrealTournament,readonly" \

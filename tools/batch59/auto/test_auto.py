@@ -75,6 +75,57 @@ def hung_bake_goes_to_another_host():
     assert Q(S, "claim", "l1", "ha", "20")[0] == 1 and Q(S, "claim", "l2", "hb", "20")[1].startswith("FR-V\t")
 
 @case
+def a_refusing_host_leaves_the_queue_unchanged():
+    """two lanes of one host that refuses every job at once (rc 3 and rc 253, 1 s after the claim), ten rows: afterwards all ten are queued with tries 0 and their old note and priority,
+    nothing in trouble, exactly one LANE-SICK event per lane and pause, the lane stops after 3 pauses with an alert (a refusing host once put nine public full builds in TROUBLE within 25 s)"""
+    S = S_(); old_pause = bq.SICK_PAUSE; bq.SICK_PAUSE = 0.0
+    try:
+        for i in range(10): Q(S, "add", "2", "full", "FR-V%d" % i, "ha", "14", "t%d" % i)
+        before = {r["map"]: (r["tries"], r["note"], r["prio"], r["infra"]) for r in rows(S)}
+        stopped = {}
+        for rnd in range(40):
+            for lane in ("l1", "l2"):
+                if stopped.get(lane): continue
+                rc, o = Q(S, "claim", lane, "ha", "20")
+                if rc != 0: continue
+                m = o.split("\t")[0]
+                code = "253" if rnd % 2 else "3"
+                rc, o = Q(S, "done", m, code, "--lane", lane, "--pak", "-", "--commit", "c", "--log", "-", "--secs", "1", "--why", "mapport_mounts: FAIL only 37 GB free (min 40)")
+                if rc == 8: stopped[lane] = True
+        assert stopped == {"l1": True, "l2": True}, stopped
+        after = {r["map"]: (r["tries"], r["note"], r["prio"], r["infra"]) for r in rows(S)}
+        assert after == before and all(r["state"] == "queued" for r in rows(S)), (before, after)
+        tp = os.path.join(S, "trouble.tsv"); assert not os.path.exists(tp) or not any(l.startswith("FR-V") for l in open(tp).read().splitlines()[1:])
+        ev = open(os.path.join(S, "events.log")).read() if os.path.exists(os.path.join(S, "events.log")) else ""
+        for lane in ("l1", "l2"):
+            n = len([l for l in ev.splitlines() if "LANE-SICK %s " % lane in l]); assert n == 3, (lane, n, ev[-600:])
+            assert os.path.exists(os.path.join(S, "alerts", "lane-" + lane)), "alert"
+        assert "mapport_mounts: FAIL only 37 GB free (min 40)" in ev, "the preflight's own line is in the event"
+    finally:
+        bq.SICK_PAUSE = old_pause
+
+@case
+def lane_pause_and_a_job_that_runs_end_the_streak():
+    S = S_(); old = bq.SICK_PAUSE; bq.SICK_PAUSE = 600.0
+    try:
+        for i in range(4): Q(S, "add", "2", "full", "FR-W%d" % i, "ha", "14", "t")
+        def fail(lane, secs="1"):
+            rc, o = Q(S, "claim", lane, "ha", "20"); assert rc == 0, o
+            return Q(S, "done", o.split("\t")[0], "3", "--lane", lane, "--pak", "-", "--commit", "c", "--log", "-", "--secs", secs)
+        fail("l1"); fail("l1")
+        assert Q(S, "claim", "l1", "ha", "20")[0] == 1, "paused lane claims nothing"
+        assert Q(S, "claim", "l2", "ha", "20")[0] == 0, "another lane is not paused"
+        S2 = S_()
+        for i in range(3): Q(S2, "add", "2", "full", "FR-X%d" % i, "ha", "14", "t")
+        rc, o = Q(S2, "claim", "l1", "ha", "20"); Q(S2, "done", o.split("\t")[0], "3", "--lane", "l1", "--pak", "-", "--commit", "c", "--log", "-", "--secs", "1")
+        rc, o = Q(S2, "claim", "l1", "ha", "20"); Q(S2, "done", o.split("\t")[0], "1", "--lane", "l1", "--pak", "/none", "--commit", "c", "--log", "-", "--secs", "900")
+        rc, o = Q(S2, "claim", "l1", "ha", "20"); assert rc == 0, o
+        Q(S2, "done", o.split("\t")[0], "3", "--lane", "l1", "--pak", "-", "--commit", "c", "--log", "-", "--secs", "1")
+        ev = open(os.path.join(S2, "events.log")).read(); assert "LANE-SICK" not in ev, "a job that ran between the refusals ends the streak"
+    finally:
+        bq.SICK_PAUSE = old
+
+@case
 def claim_order_host_memory():
     S = S_()
     Q(S, "add", "4", "repair", "FR-Rep2", "host-b", "10", "r"); Q(S, "add", "3", "full", "FR-Full", "host-a", "14", "f")

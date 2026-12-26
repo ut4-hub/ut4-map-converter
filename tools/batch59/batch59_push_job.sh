@@ -11,8 +11,8 @@
 #              the build log, the leg logs and statuses come back; results line; hand-off staged ON the build host (its content
 #              tree has the editor assets; its /mnt/ut4-ddc is the same share); buildwarn; ready_record.py with --hold (pending,
 #              never ready); the check queue file (FINISH_NOQ=1: none)
-# Exit code (the lane reports it to bq.py): 0 built and recorded; 1 the build ran and failed (recorded as failed); 3 the build host's
-# preflight failed (infrastructure, retried); 254 the build host vanished (ssh/transfer failed after the retries: nothing recorded, the
+# Exit code (the lane reports it to bq.py): 0 built and recorded; 1 the build ran and failed (recorded as failed); 253 the build host's
+# preflight refused (a host state: the row goes back untouched, the lane waits); 254 the build host vanished (ssh/transfer failed after the retries: nothing recorded, the
 # claim and the outputs stay, one line in batch59/host_alerts.tsv; requeued without using a retry); 2 bad arguments / no mapsrc;
 # 64 type repair: not supported here (a repair needs the map's editor assets and reconvert_map.sh's repair mode ON the host that has them).
 # Env: PUSH_BH (default user@host-c), PUSH_BD (default /home/user/ut4-build59), PUSH_LABEL (default n1), PUSH_RETRIES (5),
@@ -58,9 +58,10 @@ capenv() { local v c=""; v=${FINISH_MEM:-}; [[ "$v" =~ ^[0-9]+g$ ]] && c="MAPPOR
 henv() { echo "cd $BD && . ./mapport_host.env && export MAPPORT_WORKER_ID=$WID MAPPORT_BAKE_LOCK=$BD/work-mapport/batch59/bake.lock MAPPORT_NAV_SOFT=1 MAPPORT_COLLISION_SOFT=1 MAPPORT_AUDIT_SOFT=1 MAPPORT_VISMESH_SOFT=1 ${MAPPORT_MULTI_LEGS:+MAPPORT_MULTI_LEGS=$MAPPORT_MULTI_LEGS} $(capenv) ${PUSH_ENV:-} && . ut4-map-converter/mapport_env.sh && $1"; }
 [ -d "$ROOT/$M/mapsrc" ] || { say "FAILED $M: no mapsrc under $ROOT"; exit 2; }
 # the build host: reachable, mounts/disk/engine fine (rc 255 = vanished, other = its own preflight said no)
-hsh "cd $BD && . ./mapport_host.env && { [ ! -x ./mapport_mounts.sh ] || ./mapport_mounts.sh; }"; rc=$?
+pfo=$(hsh "cd $BD && . ./mapport_host.env && { [ ! -x ./mapport_mounts.sh ] || ./mapport_mounts.sh; }" 2>&1); rc=$?
 [ $rc = 255 ] && { alert "ssh to $BH failed ($RETRIES tries) before the build"; exit 254; }
-[ $rc = 0 ] || { say "FAILED $M: mount preflight failed on $BH"; exit 3; }
+# a refusal of the HOST (rc 253, before the build starts) is a state of the host, not a try of the map: the queue puts the row back as it was, the lane waits and alerts with this reason
+[ $rc = 0 ] || { say "PREFLIGHT $M: the build host refused to start a job: $(printf '%s' "$pfo" | grep -v '^$' | tail -n 3 | tr '\n' ' ' | cut -c1-300)"; exit 253; }
 # backup of what the build replaces, before anything is replaced
 P=$MAPPORT_RECOVERED/$M/paks/$M-Recovered-LinuxNoEditor.pak; ST=$W/${M}_rebake.status
 BK=${FINISH_BACKUP:-$W/reconvert-backup}/$M/$(date -u +%Y%m%dT%H%M%SZ); mkdir -p "$BK" || { say "FAILED $M: cannot create the backup dir $BK (nothing replaced)"; exit 5; }
