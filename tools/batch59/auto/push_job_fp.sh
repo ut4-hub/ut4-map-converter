@@ -183,7 +183,7 @@ fi
 # ---- results: into a temp dir on the batch host first (never straight over published files)
 TMP="$W/takeover/fp-in/$M.$$"; bh "rm -rf '$W/takeover/fp-in/$M.'* ; mkdir -p '$TMP/recovered' '$TMP/legs'" || away "cannot create the temp dir on the batch host"
 stat_ok=0
-for try in 1 2 3; do
+for try in 1 2 3 4 5 6 7 8 9; do          # "away" only after nine contacts over about 3 minutes (each one waits 20 s)
   fpin "cd '$WB' && tar cf - recovered/'$M'" | bhin "tar xf - -C '$TMP'" ; a=(${PIPESTATUS[@]})
   [ "${a[0]}" = 0 ] && [ "${a[1]}" = 0 ] || { sleep 20; continue; }
   fpin "cd '$WB/work-mapport' && ls | grep -E '^$M(_.*\.(txt|log)|_rebake\.status.*|-selfaudit\.txt|-closure\.txt)\$' | tar cf - -T - ; true" | bhin "tar xf - -C '$TMP/legs'" ; b=(${PIPESTATUS[@]})
