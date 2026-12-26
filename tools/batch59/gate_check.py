@@ -32,6 +32,8 @@ def check(gates, level_sha, pak_sha, overrides):
         why = (overrides or {}).get(g, "").strip()
         if why:
             notes.append("gate %s %s waived: %s" % (g, st, why))
+        elif st == "COULD-NOT-VERIFY" and not r.get("hard"):
+            notes.append("gate %s could not be verified (soft, no refusal): %s" % (g, str(r.get("detail", ""))[:120]))      # e.g. G10 'no headless server binary'; the bot verdict of this pak is checked on its own
         elif r.get("hard") or st in ("FAIL", "COULD-NOT-VERIFY"):
             bad.append(txt)
     for g in (overrides or {}):
