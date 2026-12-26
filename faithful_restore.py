@@ -978,6 +978,8 @@ def main():
 
     pst = {"set": 0, "same": 0, "skip": 0, "noattr": 0, "err": 0, "owned": 0}
     noattr, errs = {}, {}
+    skips = {}          # value could not be converted to the live property's type: counted below, never silent
+    nocomp = {}         # cooked component with no live namesake: its properties were not applied
     def same(a, b):
         try:
             if isinstance(a, float) or isinstance(b, float):
@@ -1010,7 +1012,7 @@ def main():
             before = cur
         nv = conv(cur, v, owner_actor)
         if nv is SKIP:
-            pst["skip"] += 1; return
+            pst["skip"] += 1; skips["%s.%s" % (tag, key)] = skips.get("%s.%s" % (tag, key), 0) + 1; return
         if same(before, nv):
             pst["same"] += 1; return
         try:
@@ -1046,6 +1048,7 @@ def main():
                 continue
             lc = live_comps.get(c["Name"])
             if lc is None:
+                _k = "%s.%s" % (cn, c.get("Name")); nocomp[_k] = nocomp.get(_k, 0) + 1
                 continue
             ccn = (c.get("ClassPath") or "").rsplit(".", 1)[-1]
             if any(h in ccn for h in LIGHT_COMP_HINT) and not LIGHTS and "ReflectionCapture" not in ccn:
@@ -1135,6 +1138,10 @@ def main():
     m("patched actors=%d props=%s" % (patched, pst))
     top = sorted(noattr.items(), key=lambda kv: -kv[1])[:25]
     m("not script-settable (top): %s" % top)
+    m("FAITHFUL-SKIP unconverted values: %d kinds, %d values; top: %s" % (len(skips), sum(skips.values()), sorted(skips.items(), key=lambda kv: -kv[1])[:25]))
+    m("FAITHFUL-SKIP components without a live namesake: %d (restore_bp_props.py adds the instance ones); top: %s" % (sum(nocomp.values()), sorted(nocomp.items(), key=lambda kv: -kv[1])[:25]))
+    _bp_nolive = [ck.cls_name(i) + " " + ck.ex[i].get("Name", "") for i in ck.actors if ck.cls_name(i).endswith("_C") and (ck.ex[i].get("ClassPath") or "").startswith("/Game/") and i not in live_of]
+    m("FAITHFUL-SKIP Blueprint actors without a live actor: %d %s" % (len(_bp_nolive), _bp_nolive[:25]))
     if errs:
         m("set errors (sample): %s" % list(errs.items())[:15])
 
@@ -1263,5 +1270,5 @@ def main():
         len(blocks), patched, pst["set"], pst["same"], len(unresolved), LIGHTS))
     m("done")
 
-if unreal is not None:
+if unreal is not None and not os.environ.get("MAPPORT_IMPORT_ONLY"):     # restore_bp_props.py imports the helpers above
     main()

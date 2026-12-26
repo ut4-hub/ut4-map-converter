@@ -37,6 +37,10 @@
 #                        (repair_bp_lights.py: wrong RESTORED_ spots of Blueprint actors deleted, missing Blueprint lights added
 #                        as Movable lights).  Both are off unless named, change no lighting file, need no bake (not in LVL below)
 #                        and make the nav step rebuild (new actors can collide).  Order: bpactors, then bplights.
+#   bpprops              restore_bp_props.py: the author's per-placement settings of the Blueprint actors (component overrides, meshes and
+#                        materials of Blueprint components that have none, collision, components added to one placement, lift meshes ...) put
+#                        back where the level lost them; every value it does not carry is a BPPROPS-SKIP line, BPPROPS-CHECK FAIL holds the map
+#                        for a lift / door / jump pad / teleporter / mover / volume / hazard.  Runs before the bake like bplights.
 #   skymat               repair_sky_material.py: the material override the source sets on a sky mesh, where the level lost it (FR-8-Ball); needs the material
 #                        in the tree (REPAIR_SKYCUBE=1 builds it first); saves the level only when it changed something, BuiltData untouched.
 #   MAPPORT_ALLOW_NOBAKE 1 = allow lights/volumes/prep followed by cook/pak without a bake (default: refused, rc 14)
@@ -307,6 +311,16 @@ if has skymat; then
   grep -a '^SKYMAT' "$W/${MAP}_skymat.txt" 2>/dev/null | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"
 fi
 
+if has bpprops; then
+  say "=== [1f/7] the author's settings of the Blueprint actors (restore_bp_props.py, LIT)"
+  rm -f "$W/${MAP}_bpprops.txt"
+  if [ -f "$SC/restore_bp_props.py" ]; then
+    MAPPORT_BPPROPS_LIT=1 MAPPORT_STATUS=$W/${MAP}_bpprops.txt ed "$SC/restore_bp_props.py" "$W/${MAP}_bpprops.log"
+  fi
+  grep -aq '^done' "$W/${MAP}_bpprops.txt" 2>/dev/null || say "  BPPROPS-CHECK FAIL the leg did not finish (see ${MAP}_bpprops.log)"
+  grep -a '^BPPROPS-SUMMARY\|^BPPROPS-CHECK\|^BPPROPS-ASSET-WARN\|^ADDED ' "$W/${MAP}_bpprops.txt" 2>/dev/null | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"
+fi
+
 if has prep; then
   say "=== [2/7] bake prep (lightmap UVs, importance volume)"
   # A map converted before 0f5cd87 relies on stock tree meshes that the collision leg had flagged IN PLACE; once the
@@ -516,7 +530,7 @@ nav_probe() {
   NAVP=$(grep -a '^NAV-CHECK' "$W/${MAP}_navprobe.txt" 2>/dev/null | tail -1); NAVP=${NAVP:-NAV-CHECK FAIL the probe wrote no verdict}
 }
 NAV_BUILT=0; NAV_WHY=""
-if has lights || has volumes || has prep || has bake || has bpactors || has bplights || [ "${FAITHFUL_RAN:-0}" = 1 ]; then NAV_WHY="this run saved the map"
+if has lights || has volumes || has prep || has bake || has bpactors || has bplights || has bpprops || [ "${FAITHFUL_RAN:-0}" = 1 ]; then NAV_WHY="this run saved the map"
 elif has nav && [ "${MAPPORT_REBAKE_NAV:-0}" = "1" ]; then NAV_WHY="MAPPORT_REBAKE_NAV=1"
 elif has nav && ! grep -q "nav_complete" "$W/${MAP}_navstatus.txt" 2>/dev/null; then NAV_WHY="no complete nav build on record"; fi
 if [ -n "$NAV_WHY" ]; then nav_build "$NAV_WHY"; elif has nav; then say "=== [4/7] NAV: nav_complete on record and no map save in this run -- kept"; fi

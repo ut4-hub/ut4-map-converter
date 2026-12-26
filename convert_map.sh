@@ -607,6 +607,16 @@ if [ "${MAPPORT_BPACTORS:-1}" = 1 ] && [ ! -f "$W/${MAP}_bpstatic.txt" ]; then
   grep -q "^done" $W/${MAP}_bpactors.txt || step_dead "restore_bp_actors leg produced no done marker (Blueprint actors of map-local classes are not in the map)"
 fi
 
+echo "=== [12.95] the author's per-placement settings of the Blueprint actors (restore_bp_props.py)"
+# What the author changed on a placed Blueprint actor (component overrides, meshes/materials/collision of Blueprint components that
+# have none, components added to one placement, lift meshes ...) and the earlier legs did not carry.  Counted, never silent: BPPROPS-SKIP
+# lines, BPPROPS-CHECK OK|FAIL (rebake.sh step bpprops repeats it on a lit level and holds the map on FAIL).  MAPPORT_BPPROPS=1 = on (default off until a full build and bot test ran with it).
+if [ "${MAPPORT_BPPROPS:-0}" = 1 ] && [ -f "$SC/restore_bp_props.py" ]; then
+  rm -f $W/${MAP}_bpprops.txt
+  MAPPORT_STATUS=$W/${MAP}_bpprops.txt bash $SC/run_editor.sh $SC/restore_bp_props.py $W/${MAP}_bpprops.log
+  grep -a "^BPPROPS-SUMMARY\|^BPPROPS-CHECK\|^BPPROPS-ASSET-WARN\|^ADDED " $W/${MAP}_bpprops.txt | cut -c1-300
+  grep -q "^done" $W/${MAP}_bpprops.txt || step_dead "restore_bp_props leg produced no done marker (the author's Blueprint settings are not carried)"
+fi
 # Doors a Matinee moves on a trigger (FR-Flux_UT4: 4 doorways shut for good, the level blueprint that played the matinee is not restored): where the bytecode of the source level
 # blueprint proves that anybody can pass at any time, the door stands open (open_trigger_doors.py, door_plan.py).  Input $W/<Map>-lvlevents.json = lvl_triggers.py on the level_funcs.json that
 # tools/levelscript writes from the source pak; without it the step does nothing (no proof, no change).  DOORS-CHECK FAIL holds the map (qa_findings.py), DOORS-FINDING lines name what a trigger

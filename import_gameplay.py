@@ -23,6 +23,11 @@ _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+try:
+    import bp_props
+except Exception:                       # the pure rules are optional here: without them no twin is looked for
+    class bp_props:
+        stock_twin = staticmethod(lambda base, names: None)
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 JSON_IN = os.environ["MAPPORT_JSON"]
@@ -139,6 +144,7 @@ eas = ue.actors()
 existing = {a.get_actor_label() for a in eas.get_all_level_actors()}
 
 spawned, skipped = {}, {}
+prop_skips = {}    # (class, property, reason) -> actors: every instance property this leg did not set
 LIGHT_OVR = {}     # light overrides applied from the dump, by property
 import bp_light_values as blv
 _LIGHT_BY_OUTER = blv.index(exports)
@@ -156,13 +162,23 @@ def _orphan_at(cls, loc):
                 return x
     return None
 for e in exports:
-    if e.get("Type") != "UObject" or e.get("Outer") != "PersistentLevel":
+    if (e.get("Type") != "UObject" and not (ONLY and str(e.get("Type") or "").endswith("_C"))) or e.get("Outer") != "PersistentLevel":
         continue
     if ONLY and not any(o in (e.get("ClassPath") or "").rsplit(".", 1)[-1] for o in ONLY):
         continue
     name = e.get("Name", "")
     label = "RESTORED_" + name
-    if label in existing:
+    _stand_ins = []
+    if label in existing and ONLY:
+        # repair of a built map: an earlier step may have left a plain Actor under this label (no class, no logic, no body); it is
+        # replaced once the real actor exists (below), never before
+        for x in eas.get_all_level_actors():
+            try:
+                if x.get_actor_label() == label and x.get_class().get_path_name() == "/Script/Engine.Actor":
+                    _stand_ins.append(x)
+            except Exception:
+                pass
+    if label in existing and not _stand_ins:
         continue
     props = e.get("Properties", {}) or {}
     b = base_name(name)
@@ -187,11 +203,21 @@ for e in exports:
     if b in subs and not pak_index.get(b):
         b = subs[b]
     cands = pak_index.get(b, [])
+    _twin_used = False
     cls = true_cls
     if cls is None and len(cands) >= 1:
         # prefer Blueprints/Pickups paths on ambiguity
         cands = sorted(cands, key=lambda p: ("/Blueprints/" not in p and "/Pickups/" not in p, len(p)))
         cls = ue.assets.load_blueprint_class(cands[0])
+    if cls is None:
+        # a map-local Blueprint of the Generic_Lift family whose own class does not load: the stock lift stands in with the author's values
+        _fam = bp_props.stock_twin(b, set(pak_index))
+        if _fam and pak_index.get(_fam):
+            _c = sorted(pak_index[_fam], key=lambda p: ("/Blueprints/" not in p, len(p)))
+            cls = ue.assets.load_blueprint_class(_c[0])
+            if cls is not None:
+                m("SPAWN-TWIN %s (%s): the class does not load, the stock %s stands in" % (name, b, _fam))
+                _twin_used = True
     if cls is None:
         cls = getattr(unreal, b, None)          # native class fallback
         try:
@@ -229,6 +255,25 @@ for e in exports:
             continue
         m("SPAWN-ADOPT %s (%s): construction script raised (%s); actor %s kept and configured" % (name, b, str(ex)[:120], a.get_name()))
         adopted.append(a)
+    for x in _stand_ins:
+        if a is not None and x is not a:
+            try:
+                eas.destroy_actor(x); m("REPAIR replaced the plain stand-in %s" % label)
+            except Exception:
+                pass
+    if a is not None and _twin_used:
+        # an earlier step left a plain Actor of the same name at this place (no logic, no body): the twin replaces it
+        for x in list(eas.get_all_level_actors()):
+            try:
+                if x is a or x.get_class().get_path_name() != "/Script/Engine.Actor":
+                    continue
+                if x.get_actor_label() not in (name, "RESTORED_" + name):
+                    continue
+                l = x.get_actor_location()
+                if abs(l.x - loc.x) + abs(l.y - loc.y) + abs(l.z - loc.z) <= 2.0:
+                    eas.destroy_actor(x); m("SPAWN-TWIN removed the plain stand-in %s" % x.get_actor_label())
+            except Exception:
+                pass
     if a is None:
         m("SPAWN-NONE %s (%s)" % (name, b))
         skipped[b] = skipped.get(b, 0) + 1
@@ -243,7 +288,11 @@ for e in exports:
             continue
         try:
             val = convert_val(v)
-        except Exception:
+        except Exception as cex:
+            # counted, not silent: faithful_restore / restore_bp_props.py try these values again later; what they cannot carry is
+            # named in BPPROPS-SKIP lines and the BPPROPS-CHECK verdict.  A reference into the level is by design not set here.
+            why = str(cex).split(" ")[0] or "unconverted"
+            prop_skips[(b, k, why)] = prop_skips.get((b, k, why), 0) + 1
             continue
         ok = False
         cands = [k, snake(k)]
@@ -293,6 +342,8 @@ for e in exports:
                     break
         if ok:
             applied.append(k)
+        else:
+            prop_skips[(b, k, "set-refused")] = prop_skips.get((b, k, "set-refused"), 0) + 1
     # The author's per-instance values of the Blueprint's OWN light components (a WallTorch with Intensity 9000 and
     # AttenuationRadius 3000 on its "PointLight") are exports of their own in the dump; the pass above skips component
     # refs, so the spawned torch kept the class default (5500 / 375) and no room got the torch light (FR-Serenity_UT4: all 22).
@@ -315,6 +366,9 @@ for e in exports:
             m("  ADOPT-CHECK FAIL %s (%s): construction script still raises with the instance properties set: %s" % (label, b, str(ex2)[:160]))
 
 if adopted: m("ADOPTED after a construction-script error: %d" % len(adopted))
+for (_c, _k, _why), _n in sorted(prop_skips.items(), key=lambda kv: -kv[1])[:80]:
+    m("GAMEPLAY-PROP-SKIP %s %s %s x%d" % (_c, _k, _why.replace(" ", "_"), _n))
+m("GAMEPLAY-PROP-SKIPS total=%d kinds=%d (not final: restore_bp_props.py carries what it can, its verdict is BPPROPS-CHECK)" % (sum(prop_skips.values()), len(prop_skips)))
 m("SPAWNED by class: %s" % json.dumps(spawned))
 m("LIGHT-OVERRIDES applied from the dump: %s" % json.dumps(LIGHT_OVR))
 m("SKIPPED (no class): %s" % json.dumps(skipped))

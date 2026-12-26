@@ -66,6 +66,12 @@ def m(s):
     with open(SF, "a") as fh: fh.write(str(s) + "\n")
     unreal.log("BPACTORS: " + str(s))
 
+try:
+    import bp_props as _bpp
+    _play_cls = lambda cp: _bpp.play_class(bt.leaf(cp))
+except Exception:
+    _play_cls = lambda cp: False
+
 def main():
     exports = json.load(open(JSON_IN, encoding="utf-8"))
     cd = bt.ClassDumps(DIRS)
@@ -113,7 +119,17 @@ def main():
             except Exception: pass
         return out
     live = labels()
-    todo = [a for a in plan if a["name"] not in live]
+    # a play class (lift, door, pad ...) that an earlier step left as a plain Actor (no class, no logic, no body) is NOT built: it is rebuilt
+    # on its stock twin / ancestor, and the stand-in goes once the real actor is in the map
+    stand_ins = {}
+    for a in plan:
+        x = live.get(a["name"])
+        try:
+            if x is not None and x.get_class().get_path_name() == "/Script/Engine.Actor" and _play_cls(a["class"]):
+                stand_ins[a["name"]] = x
+        except Exception:
+            pass
+    todo = [a for a in plan if a["name"] not in live or a["name"] in stand_ins]
     m("source actors of map-local Blueprint classes: %d (already in the map: %d)" % (len(plan), len(plan) - len(todo)))
 
     # stock Blueprint index (basename -> package), as import_gameplay reads it
@@ -225,6 +241,12 @@ def main():
         text, moved = ue.fix_t3d_classes("Begin Map Name=MapportBpActorsT3D\n   Begin Level\n" + "\n".join(blocks) + "\n   End Level\nBegin Surface\nEnd Surface\nEnd Map\n")
         with open(T3D, "w") as fh: fh.write(text)
         n0 = len(live)
+        for nm_, x_ in stand_ins.items():
+            if nm_ in expect:
+                try:
+                    eas.destroy_actor(x_); m("REPAIR the plain stand-in %s gives way to its rebuilt class" % nm_)
+                except Exception as ex:
+                    m("REPAIR could not remove the stand-in %s: %r" % (nm_, ex))
         unreal.SystemLibrary.execute_console_command(world, "MAP IMPORTADD FILE=" + T3D)
         ok = ue.save_map(world, PKG)
         world = ue.load_map(PKG)
@@ -366,6 +388,10 @@ def main():
                                    "mesh_expected": want, "mesh_built": got, "timeline": a["timeline"], "max_offset": round(worst, 2),
                                    "light_expected": lwant, "light_built": lgot}
         st["built"] += 1; st["exp"] += want; st["got"] += got; st["off"] = max(st["off"], worst)
+        # a plain Actor stands in for a class whose meshes only its construction script makes (spline ramps ...): it is EMPTY, not built
+        ucs_meshes = sum(1 for c in a["comps"] if c["method"] == "UserConstructionScript" and bt.leaf(c["class"]) in ("SplineMeshComponent", "StaticMeshComponent", "InstancedStaticMeshComponent", "HierarchicalInstancedStaticMeshComponent"))
+        if la.get_class().get_path_name() == "/Script/Engine.Actor" and ((ucs_meshes and got == 0) or _play_cls(a["class"])):
+            st["empty"] = st.get("empty", 0) + 1     # a lift / door / pad as a plain Actor has no logic and no body: that is a lost class, not "ok"
         st["lexp"] += lwant; st["lgot"] += lgot
         if kind == "existing":
             st["as"] = la.get_class().get_path_name()
@@ -379,13 +405,13 @@ def main():
             rec["gaps"][cp] = gaps
             for g_ in gaps:
                 m("BP-ACTOR-GAP %s x%d %s (no geometry in the bundle: known gap, the actor stands without it)" % (bt.leaf(cp), st["n"], g_))
-        bad = st["built"] < st["n"] or st["got"] < st["exp"] or st["off"] > 5.0 or st["lgot"] < st["lexp"] or bool(lost)
+        bad = st["built"] < st["n"] or st["got"] < st["exp"] or st["off"] > 5.0 or st["lgot"] < st["lexp"] or bool(lost) or bool(st.get("empty"))
         short += 1 if bad else 0
         st["assets_missing"] = lost
         rec["classes"][cp] = st
         m("BP-ACTOR %s %s x%d built=%d as=%s kind=%s meshes=%d/%d lights=%d/%d max_offset=%.1f timeline=%s%s" % (
             "SHORT" if bad else "ok", cp, st["n"], st["built"], st["as"], st["kind"], st["got"], st["exp"], st["lgot"], st["lexp"], st["off"],
-            st["timeline"], (" assets_missing=" + ",".join(lost)) if lost else ""))
+            st["timeline"], ((" assets_missing=" + ",".join(lost)) if lost else "") + ((" EMPTY=%d (a plain Actor without the meshes its construction script makes)" % st["empty"]) if st.get("empty") else "")))
     for x in light_debug:
         m("LIGHT-MISSING " + x)
     rec["ignored"] = dict((bt.leaf(c), {"kind": v[0], "reason": v[1], "n": v[2]}) for c, v in ign.items())
@@ -396,7 +422,7 @@ def main():
         "FAIL" if (rec["missing"] or short) else "OK", len(per), len(plan), len(rec["built"]), len(rec["missing"]), short, REC))
     # the build guard line (buildwarn_lines.sh picks "<NAME>-CHECK FAIL"): the classes that are still short, by name
     bad_cls = ["%s x%d" % (bt.leaf(c), st["n"]) for c, st in sorted(per.items()) if c in rec["classes"] and (
-        st["built"] < st["n"] or st["got"] < st["exp"] or st["off"] > 5.0 or st["lgot"] < st["lexp"] or st.get("assets_missing"))]
+        st["built"] < st["n"] or st["got"] < st["exp"] or st["off"] > 5.0 or st["lgot"] < st["lexp"] or st.get("assets_missing") or st.get("empty"))]
     m("BP-ACTOR-CHECK %s %s" % ("FAIL" if bad_cls else "OK", ("%d class(es) short: %s" % (len(bad_cls), ", ".join(bad_cls))) if bad_cls
                                 else "every Blueprint actor class built with its meshes and lights%s" % (
                                     " (known gaps, named in BP-ACTOR-GAP: %d)" % sum(len(v) for v in rec["gaps"].values()) if rec["gaps"] else "")))
