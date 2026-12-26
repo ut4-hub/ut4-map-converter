@@ -828,6 +828,23 @@ def unpublished_counts_the_release_not_the_archive():
 
 
 @case
+def a_pull_hold_beats_a_ready_record():
+    """2026-12-26: two maps taken offline still said ready in their records; the lists must follow the hold"""
+    import unpublished as U
+    S = S_(); d = tempfile.mkdtemp(); sha = "a" * 64; os.environ["AUTO_READY_DIR"] = d
+    try:
+        put(os.path.join(d, "FR-X.json"), json.dumps({"status": "ready", "paks": {"linux": {"sha256": sha}}}))
+        h = os.path.join(S, "..", "claims", "FR-X", "hold"); rec = {"status": "ready"}
+        assert bq.released(S, "FR-X", sha) and "released" in U.step("FR-X", None, None, rec, sha, "PASS", "", "", None, d)[0]
+        os.makedirs(os.path.dirname(h), exist_ok=True)
+        for t in ("PULL 2026-12-26: no floor", "half of the map has no ground\nPULL 2026-12-26: x"):
+            put(h, t); assert not bq.released(S, "FR-X", sha), t
+            miss, who = U.step("FR-X", None, None, rec, sha, "PASS", t, "", None, d); assert who == "reviewer" and "hold: " in miss and "\n" not in miss, miss
+        put(h, "WAIT: a look"); assert bq.released(S, "FR-X", sha)                                      # only a pull overrides the record
+    finally: os.environ.pop("AUTO_READY_DIR", None)
+
+
+@case
 def phase3_prep_queue_and_lane():
     import time as _t
     S = S_(); d = tempfile.mkdtemp(); pub = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = pub

@@ -993,6 +993,8 @@ def published_maps(S):
 
 def released(S, m, sha):
     """True when the map's ready record is ready for exactly this pak: nothing left to prepare"""
+    import unpublished
+    if unpublished.pulled(unpublished.rd(os.path.join(S, "..", "claims", m, "hold"))): return False      # a PULL hold beats a record that still says ready
     p = os.path.join(os.environ.get("AUTO_READY_DIR", os.path.normpath(os.path.join(S, "..", "..", "ready"))), m + ".json")
     try:
         t = open(p).read()

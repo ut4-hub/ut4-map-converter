@@ -42,6 +42,11 @@ def rd(p):
     except OSError: return ""
 
 
+def pulled(hold):
+    """True for a hold of a map that was taken offline (a line of it starts with PULL): whatever the ready record says, the map is not released"""
+    return any(l.lstrip().startswith("PULL") for l in hold.splitlines())
+
+
 def step(m, q, t, rec, sha, tested, hold, nav, note, handoff):
     """(what is missing, who is next): the first open step decides"""
     if note: return note, "closed"
@@ -49,14 +54,14 @@ def step(m, q, t, rec, sha, tested, hold, nav, note, handoff):
     if q and q["state"] == "blocked": return "blocked: " + q["note"][:110], "coordinator"
     if q: return "%s, place %s: %s" % ("short repair" if q["type"] == "repair" else "full build", q["prio"], q["reason"][:110]), "pipeline"
     if not sha: return "no build" + (": " + t["reason"][:100] if t else ""), "troubleshooting"
-    if rec.get("status") == "ready":
+    if rec.get("status") == "ready" and not pulled(hold):
         miss = [k for k, d in (("Windows", "win64"),) if not os.path.exists(os.path.join(handoff, m, d, "DONE"))]
         return "released, waits for the upload" + (" (no %s cook in the hand-off yet)" % "/".join(miss) if miss else ""), "publishing"
     if not tested: return "bot test of the new pak", "pipeline"
     if tested not in ("PASS", "WEAK", "DOOR"): return "fails its bot test (%s)%s" % (tested, ": " + t["reason"][:110] if t else ""), "troubleshooting"
     if nav == "unfinished": return "unfinished path graph, no repair queued", "coordinator"
     chk = "awaiting the client check" in str(rec.get("reason") or "")
-    return ("client check, look, drop" if chk else "look and drop") + (" | hold: " + hold[:110] if hold else ""), "reviewer"
+    return ("client check, look, drop" if chk else "look and drop") + (" | hold: " + hold.replace("\n", " ")[:110] if hold else ""), "reviewer"
 
 
 def write(S, now=None, handoff=None):
@@ -84,7 +89,7 @@ def write(S, now=None, handoff=None):
         sha = (cur.get(m) or {}).get("sha256", ""); v = ver.get((m, sha), []); t = tr.get(m)
         tested = "PASS" if "PASS" in v else v[-1] if v else ""
         if t and t.get("sha256", "") in ("", sha) and tested != "PASS" and t["mark"] in ("WEAK", "DOOR"): tested = t["mark"]
-        miss, w = step(m, q.get(m), t, rec, sha, tested, rd(os.path.join(B, "claims", m, "hold")).replace("\n", " "), nav.get(m, ""), notes.get(m), handoff)
+        miss, w = step(m, q.get(m), t, rec, sha, tested, rd(os.path.join(B, "claims", m, "hold")), nav.get(m, ""), notes.get(m), handoff)
         who[w] = who.get(w, 0) + 1
         rows.append((float(q[m]["prio"]) if m in q else 0.0, m, tested or ("not tested" if sha else "never built"), miss, w))
     order = {"publishing": 0, "reviewer": 1, "coordinator": 2, "troubleshooting": 3, "pipeline": 4, "closed": 5}
