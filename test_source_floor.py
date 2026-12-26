@@ -55,12 +55,55 @@ ok(cls(1201, 2000, 0, fan) == "nosource", "1 uu outside the box sideways: not a 
 ok(cls(1000, 2000, 41, fan) == "nosource", "1 uu above the box: not a hazard (no vertical tolerance either)")
 fan[0]["Properties"]["RelativeRotation"] = {"Pitch": 0, "Yaw": 90.0, "Roll": 0}
 ok(cls(1000, 2190, 0, fan) == "hazard" and cls(1190, 2000, 0, fan) == "nosource", "a yawed fan box is tested in its own frame")
+# 7. terrain height and placeholder z (FR-TheObservatory: 95 of 129 nodes at z=5325 under terrain 5260..11000)
+quad = [{"Type": "Landscape", "Name": "Landscape_1", "Outer": "PersistentLevel", "Properties": {"RootComponent": {"ObjectName": "SceneComponent'Landscape_1.RootComponent0'"}}},
+        {"Type": "SceneComponent", "Name": "RootComponent0", "Outer": "Landscape_1", "Properties": {"RelativeLocation": {"X": 0.0, "Y": 0.0, "Z": 0.0}, "RelativeScale3D": {"X": 100.0, "Y": 100.0, "Z": 100.0}}},
+        {"Type": "LandscapeComponent", "Name": "LC0", "Outer": "Landscape_1", "Properties": {"SectionBaseX": 0, "SectionBaseY": 0, "ComponentSizeQuads": 100, "RelativeLocation": {"X": 0, "Y": 0, "Z": 0}}}]
+def cls2(x, y, z, terrain, allp=None):
+    return sf.classify_nodes([("n", x, y, z)], quad, None, terrain, allp)["n"]
+hill = lambda x, y: 9000.0                                  # terrain 9000 everywhere
+allp = [("p%d" % i, 100 + i * 20, 500, 9060.0) for i in range(100)] + [("q%d" % i, 100 + i * 20, 700, 5325.0) for i in range(40)]
+ok(cls2(500, 500, 5325.0, hill, allp) == "placeholder", "40 of 140 points at z=5325, 3700 below the terrain: placeholder")
+ok(cls2(500, 500, 9060.0, hill, allp) == "floor", "a node standing on the terrain (z 9060 over 9000) is a floor")
+ok(cls2(500, 500, 9500.0, hill, allp) == "air", "a node 500 above the terrain, no other floor: air (counted apart)")
+ok(cls2(500, 500, 6000.0, hill, allp) == "nosource", "a node 3000 below the terrain with a z of its own: nosource (the 15 buried points stay a finding)")
+ok(cls2(500, 500, 5325.0, hill, allp[:100]) == "nosource", "the same z with no other point sharing it: not a placeholder")
+few = allp[:100] + [("q%d" % i, 100 + i * 20, 700, 5325.0) for i in range(5)]
+ok(cls2(500, 500, 5325.0, hill, few) == "nosource", "5 points at one z (below the minimum count of 20): not a placeholder")
+flat_t = lambda x, y: 5262.0                                 # a flat map: many nodes rightly share one z, ON the terrain
+flatp = [("f%d" % i, 100 + i * 20, 500, 5325.0) for i in range(120)]
+ok(cls2(500, 500, 5325.0, flat_t, flatp) == "floor", "flat map, 120 nodes share z=5325 on terrain 5262: not a placeholder, node has a floor")
+flat_missing = lambda x, y: 5262.0
+ok(sf.find_placeholders(flatp, flat_t) == {}, "find_placeholders: nothing on a flat map")
+ok(sf.find_placeholders(allp, hill) == {5325: 40}, "find_placeholders: z=5325 with its count")
+plat = [model([([(0, 0, 7565), (3000, 0, 7565), (3000, 3000, 7565), (0, 3000, 7565)], (0, 0, 1))])]
+platp = [("r%d" % i, 100 + i * 20, 500, 7565.0) for i in range(120)]
+ok(sf.find_placeholders(platp, hill, sf.up_polys(plat)) == {}, "a plateau of 120 nodes at z 7565 on a BSP floor (far from the terrain 9000): not a placeholder")
+ok(sf.find_placeholders(platp, hill, []) == {7565: 120}, "... the same nodes without a BSP floor under them are")
+ok(cls2(500, 500, 5325.0, None, allp) == "floor", "without terrain data nothing is proven: the old rule (landscape = floor) stays")
+ok(cls([(500, 500, 5325.0)][0][0], 500, 5325.0, [model([flat])]) == "nosource", "no landscape and no floor: still nosource (a really missing floor still fails)")
 # 5. nosource is its own finding and reaches buildwarn; hazards only count
 T = tempfile.mkdtemp()
 open(os.path.join(T, "FR-X_cqa.txt"), "w").write("NODE-NOSOURCE UTPathNode_9.JumpEnd (1,2,3) - x\nNODE-HAZARD UTPathNode_1.JumpEnd (1,2,3) - x\nQA-COLLISION: PASS client_passthrough_meshes=0 stairs_fail=0 grid_passthrough=0 grid_hover=0 nodes_nofloor=0/856 nodes_hazard=3 nodes_nosource=40 reach_fail=0/10 (allowed 0)\n")
 f = qf.findings(T, "FR-X")
 ok(len(f) == 2 and f[0].startswith("FLOORNODE-CHECK OK 0 of 856") and "3 more in an author hazard" in f[0], "hazard nodes are counted, silent")
 ok(f[1].startswith("FLOORNODE-NOSOURCE-CHECK FAIL 40 of 856") and "needs a look" in f[1] and "n9.JumpEnd(1,2,3)" in f[1], "nosource: its own FAIL finding, with names")
+# 8. stale collision check (FR-Cheops n362 on BlockingVolume3_3: the check ran with 19 volume bodies, the repair then built 21)
+T2 = tempfile.mkdtemp(); cq = os.path.join(T2, "FR-C_cqa.txt"); rv = os.path.join(T2, "FR-C_rebuildvols.txt")
+open(cq, "w").write("NODE-FAIL UTPathNode_362.JumpStart (495,-1080,-1207) - x\nQA-COLLISION: FAIL client_passthrough_meshes=0 stairs_fail=0 grid_passthrough=0 grid_hover=0 nodes_nofloor=1/155 nodes_hazard=0 nodes_nosource=0 reach_fail=0/374 (allowed 0)\n")
+open(rv, "w").write("VOLUME-BODIES OK 21\n")
+os.utime(cq, (1000, 1000)); os.utime(rv, (2000, 2000))
+f = qf.findings(T2, "FR-C")
+ok(f and f[0].startswith("FLOORNODE-CHECK FAIL 1 of 155") and "STALE" in f[0], "check older than this repair's volume bodies, still failing: FAIL marked STALE (the repair repeats it)")
+os.utime(cq, (3000, 3000))
+f = qf.findings(T2, "FR-C")
+ok(f and f[0].startswith("FLOORNODE-CHECK FAIL 1 of 155") and "STALE" not in f[0], "a fresh check (after the bodies) that fails: still FAIL, a really missing volume stays a finding")
+open(cq, "w").write("QA-COLLISION: PASS client_passthrough_meshes=0 stairs_fail=0 grid_passthrough=0 grid_hover=0 nodes_nofloor=0/155 nodes_hazard=0 nodes_nosource=0 reach_fail=0/374 (allowed 0)\n"); os.utime(cq, (3000, 3000))
+f = qf.findings(T2, "FR-C")
+ok(f and f[0].startswith("FLOORNODE-CHECK OK 0 of 155"), "the repeated check passes: OK")
+shutil.rmtree(T2)
+rb = open(os.path.join(HERE, "rebake.sh")).read()
+ok("[1b3/7] collision check repeated after the volume bodies" in rb and "-nt" in rb and "MAPPORT_CQA_REFRESH" in rb and "grep -aq '^NODE-FAIL'" in rb, "rebake.sh repeats the stored collision check after [1b/7] when it is older and lists NODE-FAIL")
 import subprocess
 open(os.path.join(T, "FR-X_rebake.status"), "w").write("REBAKE OK\n")
 b = subprocess.run(["bash", os.path.join(HERE, "buildwarn_lines.sh"), os.path.join(T, "FR-X_rebake.status")], capture_output=True, text=True).stdout

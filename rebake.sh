@@ -191,7 +191,21 @@ if ml_on R1 && { has lights || has prep || has volumes; } && { ! has lights || g
     MAPPORT_STATUS=$W/${MAP}_lvc.txt ml_add lvc $SC/light_values_check.py $W/${MAP}_lvc.log
   fi
   # the kill height is the author's (auto_killz.py, rule=source) in EVERY rebuild: a level converted by an older rule keeps its own value through a re-cook (Emberstorm -711 for -1000)
-  if [ -f "$SC/auto_killz.py" ] && [ -s "$MAPPORT_JSON" ] && [ "${MAPPORT_KILLZ_REBAKE:-1}" = 1 ]; then
+  # The collision check of the convert (<Map>_cqa.txt) runs BEFORE the volume bodies of a repair: a node whose floor is a BlockingVolume
+# (FR-Cheops n362, FR-D-Day-v3 n528/n529) failed there and the repair kept that stale verdict.  A check older than this run's volume bodies
+# that still lists NODE-FAIL lines is repeated here, on the level as the volume step left it (MAPPORT_CQA_REFRESH=0 skips; qa_findings.py
+# marks a check that is still older than the bodies STALE).
+if [ "${MAPPORT_CQA_REFRESH:-1}" = 1 ] && has volumes && [ -f "$W/${MAP}_cqa.txt" ] && [ -f "$W/${MAP}_rebuildvols.txt" ] \
+   && [ "$W/${MAP}_rebuildvols.txt" -nt "$W/${MAP}_cqa.txt" ] && grep -aq '^NODE-FAIL' "$W/${MAP}_cqa.txt" && [ -f "$SC/run_editor_mainloop.sh" ]; then
+  say "=== [1b3/7] collision check repeated after the volume bodies (the stored one is older than they are)"
+  mv -f "$W/${MAP}_cqa.txt" "$W/${MAP}_cqa.stale.txt"
+  MAPPORT_BASEPAK_LIST=$W/basepak-mac.list MAPPORT_TRUTH_DIR=$W/truth415/$MAP MAPPORT_MAINLOOP=1 MAPPORT_STATUS=$W/${MAP}_cqa.txt \
+    MAPPORT_DOCKER_NAME=ut4-rebake-loop bash "$SC/run_editor_mainloop.sh" "$SC/collision_qa.py" "$W/${MAP}_cqa.log" "$W/${MAP}_cqa.txt" >/dev/null 2>&1 || true
+  [ -s "$W/${MAP}_cqa.txt" ] || mv -f "$W/${MAP}_cqa.stale.txt" "$W/${MAP}_cqa.txt"      # the repeat produced nothing: keep the old verdict (it is marked STALE)
+  say "  $(grep -a 'QA-COLLISION:' "$W/${MAP}_cqa.txt" 2>/dev/null | tail -1 | cut -c1-300)"
+fi
+
+if [ -f "$SC/auto_killz.py" ] && [ -s "$MAPPORT_JSON" ] && [ "${MAPPORT_KILLZ_REBAKE:-1}" = 1 ]; then
     rm -f "$W/${MAP}_killz.txt"
     MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS=$W/${MAP}_killz.txt ml_add killz $SC/auto_killz.py $W/${MAP}_killz.log
   fi
