@@ -19,9 +19,12 @@ if [ -n "${MAPPORT_NAV_MEM:-}" ]; then
   _av0=$(( $(awk '/^MemAvailable/{print $2}' "${MAPPORT_MEMINFO:-/proc/meminfo}" 2>/dev/null || echo 0) / 1048576 - 6 ))
   case "$_nm$_lm" in *[!0-9]*|'') ;; *) [ "$_av0" -gt 0 ] && [ "$_nm" -gt "$_av0" ] && _nm=$_av0; [ "$_nm" -lt "$_lm" ] && _nm=$_lm; MAPPORT_MEM="${_nm}g";; esac
 fi
+# the child shell gets ALL functions (mapport_docker calls others of mapport_env.sh; with only itself handed over the memory gate refused every start, 2026-12-26)
+# and the gate script by path (BASH_SOURCE is empty there)
+export MAPPORT_MEMGATE_PY="${MAPPORT_MEMGATE_PY:-$(dirname "$(readlink -f "$0")")/mem_gate.py}"
 launch() {
   mapport_wait_mem || true
-  timeout "${MAPPORT_MAINLOOP_TIMEOUT:-1800}" bash -c "$(declare -f mapport_docker); mapport_docker \"\$@\"" _ \
+  timeout "${MAPPORT_MAINLOOP_TIMEOUT:-1800}" bash -c "$(declare -f); mapport_docker \"\$@\"" _ \
     "$MAPPORT_DOCKER_NAME" \
     ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd \
       /ue/UnrealTournament/UnrealTournament.uproject \
