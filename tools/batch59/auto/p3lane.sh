@@ -37,6 +37,7 @@ case "${3:-run}" in
   stop)  touch "$STOPF"; echo "$ID ends after its job"; exit 0;;
 esac
 echo $$ > "$PIDF"; trap 'rm -f "$PIDF"' EXIT
+[ -n "${P3_ALL:-}" ] || P3_ALL="$(hostenv_var "$HOSTN" P3ALL)"; export P3_ALL      # H_<id>_P3ALL=1 in the local host file: this host claims all kinds of a map at once
 EVID=release; [ "${HOSTN}" = "$ID_BATCH" ] && EVID=looks-only; EVID="${P3_EVIDENCE:-$EVID}"
 while :; do
   [ -f "$STOPF" ] && { say "stop file: ending"; break; }

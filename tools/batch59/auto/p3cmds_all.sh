@@ -10,7 +10,10 @@ _HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/
 hostenv_need SSH_BATCH
 [ -e "${P3_DIR:-/mnt/nvme/ut4/verify59/p3}/claims/${P3_MAP:-}" ] && { echo "skipped: the phase 3 worker has ${P3_MAP} (claims/${P3_MAP})"; exit 78; }
 M="${P3_MAP:?}"; SHA="${P3_SHA:?}"; B="${P3_BASE:?P3_BASE}"; KS="${P3_KINDS_CLAIMED:-${1:?kind(s) or P3_KINDS_CLAIMED}}"; OUTD="${P3_OUT:?}"; N3="${N3:-$SSH_BATCH}"; D="${N3DIR:-/mnt/nvme/ut4/mapport}"
-W="$B/p3slot"; mkdir -p "$W/paks" "$W/out/vp"; CK="${CHECKTOOLS:-$_HD/../check}"
+W="$B/p3slot"; mkdir -p "$W/paks" "$W/out/vp"
+# per-host settings of the local file (hosts.local.env: H_<id>_CHECKTOOLS = dir with p3run.sh ut4view.sh droptail.sh walktail.sh ..., H_<id>_CLIENT = client dir, H_<id>_P3MEM = container cap)
+HID="${P3_HOST:-}"; CK="${CHECKTOOLS:-$(hostenv_var "$HID" CHECKTOOLS)}"; CK="${CK:-$_HD/../check}"; [ -f "$CK/p3run.sh" ] || { echo "no p3run.sh in $CK (set H_${HID}_CHECKTOOLS)"; exit 2; }
+P3R_CLIENT="${P3R_CLIENT:-$(hostenv_var "$HID" CLIENT)}"; P3R_MEM="${P3R_MEM:-$(hostenv_var "$HID" P3MEM)}"
 n3() { ssh -o BatchMode=yes -o ConnectTimeout=20 "$N3" "$@"; }
 rc_() { echo "$2" > "$OUTD/$1.rc"; }
 has() { case ",$KS," in *",$1,"*) return 0;; esac; return 1; }
