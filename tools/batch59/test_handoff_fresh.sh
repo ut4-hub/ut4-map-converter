@@ -59,6 +59,13 @@ o=$(mc); echo "$o" | grep -q "copy checked against SHA256SUMS: 2 files equal"; o
 rm "$HM/Content/RecoveredMaps/FR-Y_BuiltData.uasset"; o=$(mc); rc=$?; [ $rc = 5 ] && echo "$o" | grep -q "FATAL: the copy differs.*BuiltData"; ok $? "mac_cook_pak: BuiltData missing from the copy: FATAL 5, no cook"
 echo b > "$HM/Content/RecoveredMaps/FR-Y_BuiltData.uasset"; echo other > "$HM/Content/RecoveredMaps/FR-Y.umap"; o=$(mc); [ $? = 5 ]; ok $? "mac_cook_pak: another checksum: FATAL 5"
 rm "$HM/SHA256SUMS"; o=$(mc); [ $? = 5 ] && echo "$o" | grep -q "no SHA256SUMS"; ok $? "mac_cook_pak: no SHA256SUMS: no cook"
+# SHA256SUMS that checks nothing: no Content/ line at all, the level missing from it, an existing BuiltData missing from it
+echo b > "$HM/Content/RecoveredMaps/FR-Y_BuiltData.uasset"; echo u > "$HM/Content/RecoveredMaps/FR-Y.umap"; ( cd "$HM" && shasum -a 256 closure.txt > SHA256SUMS ); o=$(mc); [ $? = 5 ] && echo "$o" | grep -q "names no Content"; ok $? "mac_cook_pak: SHA256SUMS without a Content/ line: FATAL 5 (not '0 files equal')"
+( cd "$HM" && shasum -a 256 Content/RecoveredMaps/FR-Y_BuiltData.uasset closure.txt > SHA256SUMS ); o=$(mc); [ $? = 5 ] && echo "$o" | grep -q "level Content/RecoveredMaps/FR-Y.umap is not in SHA256SUMS"; ok $? "mac_cook_pak: the level itself not in SHA256SUMS: FATAL 5"
+( cd "$HM" && shasum -a 256 Content/RecoveredMaps/FR-Y.umap closure.txt > SHA256SUMS ); o=$(mc); [ $? = 5 ] && echo "$o" | grep -q "FR-Y_BuiltData.uasset is in the hand-off but not in SHA256SUMS"; ok $? "mac_cook_pak: an existing BuiltData not in SHA256SUMS: FATAL 5"
+HP="$T/hm/FR-P+"; mkdir -p "$HP/Content/RecoveredMaps"; echo u > "$HP/Content/RecoveredMaps/FR-P+.umap"; echo b > "$HP/Content/RecoveredMaps/FR-P+_BuiltData.uasset"; echo x > "$HP/closure.txt"
+( cd "$HP" && find Content closure.txt -type f | LC_ALL=C sort | xargs shasum -a 256 > SHA256SUMS ); date -u +%FT%TZ > "$HP/STAGED"
+o=$(PATH="$T/nopg:$PATH" UE59MAC="$U" MAC_SCRATCH="$T/ms" MAPPORT_DDC="$T/ddc" bash "$R/mac_cook_pak.sh" "FR-P+" "$HP" "$HP/closure.txt" "$T/base.txt" 2>&1); echo "$o" | grep -q "copy checked against SHA256SUMS: 2 files equal"; ok $? "mac_cook_pak: a map name with a plus sign passes the SUMS check (names are text, not patterns)"
 # --- ready_record.py / publish_ready.sh: source-level checks of the rules (they need a whole build tree to run)
 grep -q "def handoff_gate" "$R/ready_record.py" && grep -q "level_of(p)" "$R/ready_record.py" && grep -q "_lin_lv" "$R/ready_record.py"; ok $? "ready_record.py: hand-off gate and the level checksum in the stale rule"
 grep -q "LVBAD" "$R/publish_ready.sh" && grep -q "level checksums differ" "$R/publish_ready.sh"; ok $? "publish_ready.sh: refuses a pak of another level"

@@ -34,7 +34,15 @@ for hd in "$HAND"/Content/*/; do b=$(basename "$hd"); rm -f "$PROJ/Content/$b"; 
 [ -s "$HAND/SHA256SUMS" ] || { say "FATAL: no SHA256SUMS in the hand-off: cannot check the copy"; exit 5; }
 bad=$(cd "$HAND" && grep -E '^[0-9a-f]{64}  Content/' SHA256SUMS | while read -r h f; do g="$PROJ/$f"; [ -f "$g" ] && [ "$(shasum -a 256 "$g" | cut -c1-64)" = "$h" ] || echo "$f"; done | head -n 5)
 [ -z "$bad" ] || { say "FATAL: the copy differs from the hand-off (missing or other checksum), no cook: $(echo $bad | cut -c1-300)"; exit 5; }
-nsum=$(grep -cE '^[0-9a-f]{64}  Content/' "$HAND/SHA256SUMS"); say "copy checked against SHA256SUMS: $nsum files equal"
+nsum=$(grep -cE '^[0-9a-f]{64}  Content/' "$HAND/SHA256SUMS")
+# a SHA256SUMS that names no Content file, or not the level itself, or not a BuiltData file that is there, checks nothing: no cook (an empty list would pass the loop above)
+[ "$nsum" -gt 0 ] || { say "FATAL: SHA256SUMS of the hand-off names no Content/ file (0 files checked): no cook"; exit 5; }
+# (names are compared as text, not as patterns: FR-Heist+ has a plus sign)
+insums() { awk -v p="$1" 'length($1)==64 && substr($0,67)==p {f=1} END{exit f?0:1}' "$HAND/SHA256SUMS"; }
+insums "Content/RecoveredMaps/$MAP.umap" || { say "FATAL: the level Content/RecoveredMaps/$MAP.umap is not in SHA256SUMS: no cook"; exit 5; }
+for bd in "$HAND"/Content/*/"${MAP}"_BuiltData.*; do [ -e "$bd" ] || continue; r="${bd#$HAND/}"
+  insums "$r" || { say "FATAL: $r is in the hand-off but not in SHA256SUMS: no cook"; exit 5; }; done
+say "copy checked against SHA256SUMS: $nsum files equal"
 COOK="$S/cooked/$MAP/Mac"; rm -rf "$S/cooked/$MAP"; mkdir -p "$COOK" "$OUT"
 t0=$(date +%s)
 "$P/Binaries/Mac/UnrealTournamentEditor" "$PROJ/UnrealTournament.uproject" -run=Cook -Map="/Game/RecoveredMaps/$MAP" -TargetPlatform=Mac \
