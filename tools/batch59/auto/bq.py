@@ -351,8 +351,8 @@ def c_done(S, args, out):
         row.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", note="host away (rc %d): back in the queue" % AWAY_RC)
         save(S, rows)
         A.append_line(hist, [A.utc(), m, row["type"], lane, row["host"], str(rc), secs, "-", "away"])
-        event(S, "AWAY %s back in the queue (build host vanished; no retry counted)" % m)
-        out("requeued: build host away, no retry consumed")
+        event(S, "AWAY %s back in the queue (%s; no retry counted)" % (m, "too hot to start" if "AWAY: CPU" in tail[-3000:] else "build host vanished"))
+        out("requeued: too hot to start, no retry consumed" if "AWAY: CPU" in tail[-3000:] else "requeued: build host away, no retry consumed")
         return 0
     wrong_host = "FATAL: WRONG-HOST" in tail[-6000:]
     infra = (rc in INFRA_RC) or wrong_host or bool(INFRA_RX.search(tail[-6000:]))
