@@ -24,10 +24,21 @@ case "$K" in
   all)
     { read -r X; read -r F; } < <(BASE=1690 bash "$(tool droptail.sh)" cmds "$1" "$2" "$3"); PTS=("$1" "$2" "$3"); SPEC="$4"
     { read -r XW; read -r FW; } < <(BASE=$((1690 + F)) bash "$(tool walktail.sh)" cmds "$SPEC"); X="$X,$XW"; f=$((1690 + F + FW - 200))
-    [ "${#X}" -lt 14000 ] || { echo "command list too long: ${#X}"; exit 2; };;
+    if [ "${#X}" -ge "${P3R_LIMIT:-14000}" ]; then   # drop + walk too long for one client start: the drop and the first steps in one run, the rest in more runs, judged together
+      n=$(python3 -I "$(tool p3split.py)" split "$SPEC" $(( ${P3R_LIMIT:-14000} - 1000 )) "$O/split_$R" $(( ${P3R_LIMIT:-14000} - 1000 - ${#X} + ${#XW} )) ) || exit 2
+      echo "$(date -u +%FT%TZ) drop + walk of $M: command list ${#X} > ${P3R_LIMIT:-14000}: $n client runs (drop with the first part)"
+      P3R_LIMIT=99999999 bash "$0" all "$R" "$M" "$PAK" "${PTS[@]}" "$O/split_$R.1.json" || exit $?; mv "walk_$R.res" "walk_$R-p1.res"; ins=("walk_$R-p1.res")
+      for i in $(seq 2 "$n"); do bash "$0" walk "$R-p$i" "$M" "$PAK" "$O/split_$R.$i.json" || exit $?; ins+=("walk_$R-p$i.res"); done
+      python3 -I "$(tool p3split.py)" merge "walk_$R.res" "${ins[@]}"; cat "walk_$R.res"; exit 0
+    fi;;
   walk)
     { read -r f; read -r X; } < <(python3 -I "$(tool p3_mkwalk.py)" "$1")
-    [ "${#X}" -lt 14000 ] || { echo "command list too long: ${#X}"; exit 2; };;
+    if [ "${#X}" -ge "${P3R_LIMIT:-14000}" ]; then   # too long for one client start: several runs, judged together, no step dropped (p3split.py)
+      n=$(python3 -I "$(tool p3split.py)" split "$1" $(( ${P3R_LIMIT:-14000} - 1000 )) "$O/split_$R") || exit 2; ins=()
+      echo "$(date -u +%FT%TZ) walk spec of $M: command list ${#X} > ${P3R_LIMIT:-14000}: $n client runs"
+      for i in $(seq 1 "$n"); do bash "$0" walk "$R-p$i" "$M" "$PAK" "$O/split_$R.$i.json" || exit $?; ins+=("walk_$R-p$i.res"); done
+      python3 -I "$(tool p3split.py)" merge "walk_$R.res" "${ins[@]}"; cat "walk_$R.res"; exit 0
+    fi;;
   *) echo "unknown kind $K"; exit 2;;
 esac
 VP="$O/vp/$M.json"; if [ "${P3R_ONE_VP:-1}" = 1 ]; then python3 -I -c 'import json,sys
