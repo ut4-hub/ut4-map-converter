@@ -71,6 +71,10 @@ if os.path.exists(D + "/verify59-n3/volrisk/specs/%s.json" % M):
     else:
         note.append("walks " + w[-1].split("\n")[0].split()[3])
         if "WALK-CHECK OK" not in w[-1] and not a.walk_ok: bad.append("walks: " + "; ".join(l for l in w[-1].split("\n") if l.startswith(("DIED", "FELL", "NOTJ", "WALK-CHECK"))))
+else:          # no walk list: only valid if the floor check TABLE of this pak's build run was read and had nothing to walk (2026-12-26: a hand 'nowalk' block without any table released H21 with a plug point unwalked)
+    _tx, _ts = "%s/%s_floorcheck.txt" % (W, M), "%s/%s_floorcheck.tsv" % (W, M)
+    if not (os.path.exists(_tx) and os.path.exists(_ts) and abs(os.path.getmtime(_ts) - os.path.getmtime(_tx)) <= 600):
+        if not a.walk_ok: bad.append("no walk list and no floor check table of this pak's build run (%s_floorcheck.tsv missing or not from the run of its _floorcheck.txt): a 'nothing to walk' block without it is not accepted" % M)
 # the bot match of THIS pak
 rows_b = sorted((l.split("\t") for f in ("/headless.tsv", "/auto/pull/remote_headless.tsv") for l in rd(B + f).splitlines() if l.startswith("%s\t%s\t" % (M, sha)) and l.count("\t") > 14), key=lambda x: x[15])
 bm = [(x[13], x[14]) for x in rows_b if x[13] not in ("NOTJUDGED", "CRASH")]          # a server crash or a cut-short match says nothing about the bots
