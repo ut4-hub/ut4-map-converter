@@ -141,6 +141,17 @@ mapport_write_probe() {
   if [ $rc != 0 ]; then echo "${out:-WRITE-PROBE FAIL the probe container did not run (rc $rc)}" | tail -n 1; return 1; fi
   return 0
 }
+# ---- list of the pristine hashes of the stock content (path<TAB>sha256, or a tree_guard manifest): the grid rule "as in the original" (collision_qa.py, grid_rule.py)
+# counts a pass-through on a stock mesh only when the mesh file equals the pristine one.  MAPPORT_PRISTINE_SRC = the list on this host (the tree guard's manifest where one exists); it is copied into the
+# work dir, which the editor container sees.  No list = the rule stays off and the cells fail as before (the reason is in the collision check's GRID-NOT-ORIGINAL lines).
+if [ -z "${MAPPORT_PRISTINE_SUMS:-}" ]; then
+  if [ -n "${MAPPORT_PRISTINE_SRC:-}" ] && [ -f "$MAPPORT_PRISTINE_SRC" ]; then
+    cmp -s "$MAPPORT_PRISTINE_SRC" "$MAPPORT_WORK/pristine-sums.tsv" 2>/dev/null || cp "$MAPPORT_PRISTINE_SRC" "$MAPPORT_WORK/pristine-sums.tsv" 2>/dev/null
+    [ -f "$MAPPORT_WORK/pristine-sums.tsv" ] && export MAPPORT_PRISTINE_SUMS="$MAPPORT_WORK/pristine-sums.tsv"
+  else
+    echo "PRISTINE-LIST none (MAPPORT_PRISTINE_SRC unset or missing): the grid rule 'as in the original' is off, as before" >&2
+  fi
+fi
 # ---- a build step that did not run is never DONE (notrun.py).  One file per job (MAPPORT_NOTRUN_FILE: the lane hands it down, the drivers make their own when run by hand): a line per
 # step that was refused (memory gate), not started (docker 125 to 127) or ended without its done marker.  A later successful run of the same step removes its line; at the end of the job
 # the lane / reconvert_map.sh looks: any line left (not on the allowlist in notrun.py) = TROUBLE "step not run: names", also with rc 0.

@@ -38,6 +38,11 @@ def class_path_of_ref(ref):
         return None
     return "%s.%s" % (game_path(ref.get("ObjectPath") or ""), ref_name(ref))
 
+def ucs_node(comp_name):
+    """'NODE_AddSplineMeshComponent-1_0' -> 'NODE_AddSplineMeshComponent-1' (the script node that made the component), else None"""
+    m = re.match(r"^(NODE_Add[A-Za-z]+Component-\d+)(?:_\d+)?$", comp_name or "")
+    return m.group(1) if m else None
+
 class ClassDump(object):
     def __init__(self, exports):
         self.ex = exports
@@ -73,6 +78,11 @@ class ClassDump(object):
                     cv = (nodes[ci].get("Properties") or {}).get("InternalVariableName")
                     if cv in self.scs and P.get("InternalVariableName"):
                         self.scs[cv][1] = P["InternalVariableName"]
+        self.ucs = {}          # construction-script node template name (NODE_AddSplineMeshComponent-1) -> props: a script's AddComponent node makes one
+        for e in exports:      # component per loop pass, named <node>_<pass> in the level; the class keeps the node's defaults (mesh, collision)
+            if e.get("Outer") == self.name and isinstance(e.get("Properties"), dict) and str(e.get("Name") or "").startswith("NODE_Add") \
+                    and (e.get("Type") or "").endswith("Component"):
+                self.ucs[e["Name"]] = e["Properties"]
         self.native = {}       # CDO subobject name -> props (native components the Blueprint's defaults edit)
         for e in exports:
             if e.get("Outer") == "Default__" + self.name and isinstance(e.get("Properties"), dict):
@@ -160,12 +170,16 @@ class ClassDumps(object):
         return any(self.get(cp) is not None and comp_name in self.get(cp).ich for cp in self.chain(class_path))
 
     def template(self, class_path, comp_name):
-        """(props, scs parent name, known) of a component: base class first, overrides on top"""
+        """(props, scs parent name, known) of a component: base class first, overrides on top.  A component the construction script made
+        (NODE_AddSplineMeshComponent-1_0, pass 0 of node -1) takes the node's template (NODE_AddSplineMeshComponent-1) as its class default."""
         props, parent, known = {}, None, False
+        node = ucs_node(comp_name)
         for cp in reversed(self.chain(class_path)):
             cd = self.get(cp)
             if cd is None:
                 continue
+            if node and node in cd.ucs:
+                props.update(cd.ucs[node]); known = True
             for src in (cd.native.get(comp_name), (cd.scs.get(comp_name) or [None])[0], cd.ich.get(comp_name)):
                 if src is not None:
                     props.update(src); known = True
@@ -259,7 +273,7 @@ ACTOR_SKIP = {"RootComponent", "Brush", "BrushComponent", "SavedSelections", "bI
               "Tags_DEPRECATED", "LevelBuildDataId", "NavData", "UberGraphFrame", "bActorSeamlessTraveled"}
 COMP_SKIP = {"AttachParent", "AttachSocketName", "AttachChildren", "bNetAddressable", "CreationMethod", "UCSModifiedProperties",
              "UCSSerializationIndex", "VisibilityId", "StreamingTextureData", "LightGuid", "MapBuildDataId", "BodySetup",
-             "CachedMaxDrawDistance", "StateId", "LODData", "IrrelevantLights", "bHasCachedStaticLighting", "OwnerActor",
+             "CachedMaxDrawDistance", "CachedMeshBodySetupGuid", "StateId", "LODData", "IrrelevantLights", "bHasCachedStaticLighting", "OwnerActor",
              "PrimaryComponentTick", "AssetUserData", "SavedMaterials", "EmitterMaterials", "bWasActive",
              "PerInstanceSMData", "SortedInstances", "InstanceReorderTable", "ClusterTreePtr", "BuiltInstanceBounds",
              "UnbuiltInstanceBounds", "UnbuiltInstanceBoundsList", "InstancingRandomSeed"}
@@ -487,6 +501,27 @@ def safe_name(n):
 def leaf(class_path):
     return (class_path or "").rsplit(".", 1)[-1]
 
+def script_less(subst_class):
+    """True when nothing runs the Blueprint's construction script for an actor built as `subst_class`: a plain Actor or a native class.  A stock
+    Blueprint (/Game/...) twin or ancestor runs its own script on spawn and makes its own components, so the components the map-local script
+    made are not added again."""
+    return not str(subst_class or "").startswith("/Game/")
+
+def ucs_wanted(c):
+    """a component the map-local class's construction script made, of a kind the writer adds (geometry, text, particles, audio, decals)"""
+    cl = leaf(c["class"])
+    return c["method"] == "UserConstructionScript" and cl not in LIGHT_ADD and not any(h in cl for h in NO_ADD) and not any(h in cl for h in NO_PROPS)
+
+def ucs_expected(a, subst_class):
+    """names of the script-made components an actor built as `subst_class` must carry (none for a stock twin: its script makes them)"""
+    return [c["name"] for c in a["comps"] if script_less(subst_class) and ucs_wanted(c)]
+
+def ucs_missing(a, built_as, live_names):
+    """script-made components (see ucs_expected) that the built actor does not carry: BP-ACTOR-CHECK counts them, so a class whose instances
+    have geometry made by the script can never be 'ok' with 0 of it"""
+    have = set(live_names)
+    return [n for n in ucs_expected(a, built_as) if safe_name(n) not in have]
+
 def actor_t3d(a, subst_class, live_names, live_root, asset_ok=None, with_actor_props=True, stats=None):
     """T3D text for planned actor `a` as an actor of class `subst_class` (a class path that loads).
     live_names: component names a fresh actor of that class has; live_root: its root component's name (None
@@ -503,9 +538,12 @@ def actor_t3d(a, subst_class, live_names, live_root, asset_ok=None, with_actor_p
     decl, blocks, expected, added = [], [], [], []
     comp_by_name = dict((c["name"], c) for c in a["comps"])
     sky = is_sky_plan(a)
+    no_script = script_less(subst_class)
     def payload(c):
         cl = leaf(c["class"])
-        return c["method"] != "UserConstructionScript" and (cl in LIGHT_ADD or (sky and cl in SKY_MOVE_ADD) or not any(h in cl for h in NO_ADD))
+        if c["method"] == "UserConstructionScript":
+            return no_script and ucs_wanted(c)           # nobody runs the class's script: the components it made are added from the instance data
+        return cl in LIGHT_ADD or (sky and cl in SKY_MOVE_ADD) or not any(h in cl for h in NO_ADD)
     # the source root and every attach ancestor of a component that is added are added too, whatever their class
     # (FR-City WallClock_C: the root is an ArrowComponent; without it the three hands sat at the world origin)
     needed = set()
@@ -517,14 +555,12 @@ def actor_t3d(a, subst_class, live_names, live_root, asset_ok=None, with_actor_p
             while par is not None and par in comp_by_name and hops < 64:
                 needed.add(par); par = comp_by_name[par].get("parent"); hops += 1
     def addable(c):
-        if c["method"] == "UserConstructionScript":
-            return False
-        return payload(c) or c["name"] in needed
+        return payload(c) or (c["method"] != "UserConstructionScript" and c["name"] in needed) or (c["method"] == "UserConstructionScript" and no_script and c["name"] in needed)
     for c in a["comps"]:
         cl = leaf(c["class"])
         name = out_name(c["name"])
         exists = name in live_names
-        if c["method"] == "UserConstructionScript":
+        if c["method"] == "UserConstructionScript" and not (no_script and (ucs_wanted(c) or c["name"] in needed)):
             continue                                   # the construction script of the class in use makes its own
         if not exists and not addable(c):
             stats["comp_not_added:" + cl] = stats.get("comp_not_added:" + cl, 0) + 1

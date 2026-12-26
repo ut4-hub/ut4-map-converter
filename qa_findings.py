@@ -18,6 +18,8 @@ they reach claims/<Map>/buildwarn and the map is held.
   LANDSCAPE-CHECK FAIL ...      import_landscape.py's verdict, repeated
   KILLZ-CHECK FAIL ...          auto_killz.py's verdict (<Map>_killz.txt), repeated
   BVHULL-CHECK FAIL ...         rebuild_bv_from_hulls.py's verdict (<Map>_bvh.txt), repeated
+  SPLINEBODY-CHECK FAIL ...     spline_bodies.py (<Map>_splinebodies.txt): a trace down the middle of an author body of a spline mesh component misses it
+                                (no author spline data = NOT-JUDGED line in that file, no finding)
   BSP-MATERIAL-CHECK FAIL ...   rebuild_bsp_textured.py's verdict (<Map>_bsptex.txt): more than 2 % (MAPPORT_BSP_MATERIAL_FAIL_SHARE) of the polys that name an author
       material ended on the fallback material (the walls show one sandstone texture); every game type, CTF and DM too
   SUBLEVEL-CHECK FAIL n streaming sublevel(s) ...   the source World streams other levels (LevelStreaming* exports in <Map>-actors.json); the dumper
@@ -161,6 +163,15 @@ def findings(W, M):
     l = last(bv, r"^BVHULL-CHECK") if os.path.exists(bv) else None
     if l and l.startswith("BVHULL-CHECK FAIL"):
         out.append(l[:300])
+    # ---- spline mesh bodies of the author (spline_bodies.py): a body the trace down its middle does not hit holds the pak
+    sb = p("_splinebodies.txt")
+    l = last(sb, r"^SPLINE-BODIES") if os.path.exists(sb) else None
+    if l:
+        mo = re.search(r"check failures=(\d+)", l)
+        if mo and int(mo.group(1)) > 0:
+            out.append("SPLINEBODY-CHECK FAIL %d spline body check(s) failed: %s" % (int(mo.group(1)), l[:200]))
+    elif os.path.exists(sb) and not any(re.match(r"^done", x) for x in open(sb, errors="ignore")):
+        out.append("SPLINEBODY-CHECK FAIL the spline_bodies leg did not finish (see %s_splinebodies.log)" % M)
     # ---- the BSP shell lost polys on the way (rebuild_bsp_textured.py: BSP-CHECK FAIL)
     bt = p("_bsptex.txt")
     l = last(bt, r"^BSP-CHECK") if os.path.exists(bt) else None

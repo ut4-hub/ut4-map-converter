@@ -331,6 +331,7 @@ def run_probes():
     m("STAIR-WALK actors=%d" % len(stair_comps))
     stair_fail = []
     auth_hover = []
+    orig_hover = []
     import hull_resolve as _hr, hull_env as _he
     _hull_cache = {}
     def _on_author_envelope(c, path, px, py, hz):
@@ -353,6 +354,83 @@ def run_probes():
         except Exception as ex:
             m("AUTHOR-ENVELOPE probe error %s" % ex)
             return False
+    import grid_rule as _gr
+    import hashlib as _hl
+    _sums = _gr.load_sums(os.environ.get("MAPPORT_PRISTINE_SUMS", ""))
+    _cdir = unreal.Paths.project_content_dir()
+    def _sha(rel):
+        try:
+            return _hl.sha256(open(os.path.join(_cdir, rel), "rb").read()).hexdigest()
+        except Exception:
+            return None
+    _stock_cache = {}
+    def _stock_ok(mp):
+        # stock = base-pak list or Epic's own roots AND the file equals the pristine snapshot (a path alone is not enough)
+        if mp not in _stock_cache:
+            if _gr.is_stock(mp, basepak):
+                _stock_cache[mp] = _gr.stock_unchanged(mp, _sums, _sha)
+            elif mp and mp.startswith(_gr.COLLFIX_DIR):
+                _stock_cache[mp] = _collfix_ok(mp)
+            else:
+                _stock_cache[mp] = (False, "custom mesh")
+        return _stock_cache[mp]
+    _stock_note = {}
+    _all_meshes = []
+    def _soup(sm):
+        vs, ts = [], []
+        for sec in range(max(1, sm.get_num_sections(0))):
+            v, t, _n, _u, _tg = unreal.ProceduralMeshLibrary.get_section_from_static_mesh(sm, 0, sec)
+            base = len(vs); vs += [(q.x, q.y, q.z) for q in v]; ts += [base + i for i in t]
+        return vs, ts
+    def _collfix_ok(mp):
+        # a CollFix copy of a stock mesh counts like the stock mesh only when: exactly one stock mesh has its name,
+        # that original is unchanged against the pristine list, and the copy's triangles equal the original's
+        if not _all_meshes:
+            reg = unreal.AssetRegistryHelpers.get_asset_registry()
+            try: ads = reg.get_assets_by_class(unreal.TopLevelAssetPath("/Script/Engine", "StaticMesh"), False)
+            except Exception: ads = reg.get_assets_by_class("StaticMesh", False)
+            _all_meshes.extend(str(a.package_name) for a in ads)
+        cand = _gr.stock_candidates(mp, _all_meshes)
+        if len(cand) != 1:
+            return False, "CollFix copy: %d stock meshes of that name (need exactly one)" % len(cand)
+        ok0, why0 = _gr.stock_unchanged(cand[0], _sums, _sha)
+        if not ok0:
+            return False, "CollFix copy: its stock original %s" % why0
+        try:
+            a_, b_ = ue.assets.load_asset(mp), ue.assets.load_asset(cand[0])
+            fa, fb = _gr.mesh_fingerprint(*_soup(a_)), _gr.mesh_fingerprint(*_soup(b_))
+        except Exception as ex:
+            return False, "CollFix copy: triangles not readable (%s)" % ex
+        if fa != fb:
+            return False, "CollFix copy: its triangles differ from the stock mesh's"
+        _stock_note[mp] = cand[0]
+        return True, ""
+    _gr_dump = json.load(open(DUMP_JSON, encoding="utf-8")) if DUMP_JSON and os.path.exists(DUMP_JSON) else None
+    _gr_by_name = {a.get_name(): a for a in actors}
+    _as_orig_cache = {}
+    def _as_orig(actor_name):
+        if actor_name not in _as_orig_cache:
+            _as_orig_cache[actor_name] = _as_orig_raw(actor_name)
+        return _as_orig_cache[actor_name]
+    def _as_orig_raw(actor_name):
+        """(True, '') when this actor's surface is 'as in the original': stock mesh (or its unchanged CollFix copy), nothing overridden, placement = the author's."""
+        if _gr_dump is None:
+            return False, "no author actor dump"
+        a = _gr_by_name.get(actor_name)
+        if a is None:
+            return False, "actor not found"
+        mp = None
+        try:
+            mp = a.static_mesh_component.static_mesh.get_path_name().split(".")[0] if isinstance(a, unreal.StaticMeshActor) else None
+        except Exception:
+            mp = None
+        ours = None
+        try:
+            tr = a.get_actor_transform(); r = tr.rotation.rotator()
+            ours = ((tr.translation.x, tr.translation.y, tr.translation.z), (r.pitch, r.yaw, r.roll), (tr.scale3d.x, tr.scale3d.y, tr.scale3d.z))
+        except Exception:
+            ours = None
+        return _gr.classify(_stock_ok(mp), False, ours, _gr.author_transform(_gr_dump, name2label.get(actor_name, actor_name)))  # the author's dump names an actor by its label
     for label, path, c in stair_comps:
         o, e = comp_bounds(c)
         if e.x >= e.y:
@@ -387,6 +465,10 @@ def run_probes():
                     # what the original player stood on - counted and named, not failed.  Wrong place/scale still fails.
                     if _on_author_envelope(c, path, px, py, hz):
                         auth_hover.append((label, path.rsplit("/", 1)[-1], px, py, lz, hz))
+                    elif hwho and _as_orig(hwho)[0]:
+                        # the surface the pawn stands on belongs to another actor: a stock mesh (or its unchanged CollFix copy)
+                        # at the author's own placement - the original player stood on it too
+                        orig_hover.append((label, hwho, px, py, lz, hz))
                     else:
                         bad_treads.append((px, py, lz, hz, "HOVER", hwho))
         # A stair the player floats over is BROKEN no matter WHOSE surface
@@ -405,7 +487,9 @@ def run_probes():
               % (kind, px, py, lz, ("%.0f" % sz) if sz is not None else "MISS", who))
     for _l, _mn, _x, _y, _lz, _hz in auth_hover[:12]:
         m("   TREAD-AUTHOR-ENVELOPE (%.0f,%.0f) see_z=%.0f sweep_z=%.0f on the author's own hull of %s (%s): authentic hover, not failed" % (_x, _y, _lz, _hz, _mn, _l))
-    m("STAIR-WALK failing=%d of %d (treads on the author's own hull envelope, counted not failed: %d)" % (len(stair_fail), len(stair_comps), len(auth_hover)))
+    for _l, _w, _x, _y, _lz, _hz in orig_hover[:12]:
+        m("   TREAD-AS-ORIGINAL (%.0f,%.0f) see_z=%.0f sweep_z=%.0f on %s (%s): stock mesh or its unchanged CollFix copy at the author's placement, as in the original, not failed" % (_x, _y, _lz, _hz, _w, _l))
+    m("STAIR-WALK failing=%d of %d (treads on the author's own hull envelope, counted not failed: %d; on an unchanged stock surface at the author's placement: %d)" % (len(stair_fail), len(stair_comps), len(auth_hover), len(orig_hover)))
 
     # ---------------- B2. full-map pass-through grid -----------------------------
     mn = [1e9, 1e9, 1e9]; mx = [-1e9, -1e9, -1e9]
@@ -482,37 +566,10 @@ def run_probes():
     # collision in the base game): the same cells are pass-through in the original.  Counted and NAMED, not failed.
     # A custom mesh, a stock mesh we moved, or an unknown author placement still fails.
     if pass_through and DUMP_JSON and os.path.exists(DUMP_JSON):
-        import grid_rule as _gr
-        _dump = json.load(open(DUMP_JSON, encoding="utf-8"))
-        _by_name = {a.get_name(): a for a in actors}
         _keep, _orig, _why_not = [], {}, {}
-        import hashlib as _hl
-        _sums = _gr.load_sums(os.environ.get("MAPPORT_PRISTINE_SUMS", ""))
-        _cdir = unreal.Paths.project_content_dir()
-        def _sha(rel):
-            try:
-                return _hl.sha256(open(os.path.join(_cdir, rel), "rb").read()).hexdigest()
-            except Exception:
-                return None
-        _stock_cache = {}
-        def _stock_ok(mp):
-            # stock = base-pak list or Epic's own roots AND the file equals the pristine snapshot (a path alone is not enough)
-            if mp not in _stock_cache:
-                if not _gr.is_stock(mp, basepak):
-                    _stock_cache[mp] = (False, "custom mesh")
-                else:
-                    _stock_cache[mp] = _gr.stock_unchanged(mp, _sums, _sha)
-            return _stock_cache[mp]
         for t in pass_through:
-            _a = _by_name.get(t[4]); _mp = _mesh_of.get(t[4])
-            _ours = None
-            if _a is not None:
-                try:
-                    _tr = _a.get_actor_transform(); _r = _tr.rotation.rotator()
-                    _ours = ((_tr.translation.x, _tr.translation.y, _tr.translation.z), (_r.pitch, _r.yaw, _r.roll), (_tr.scale3d.x, _tr.scale3d.y, _tr.scale3d.z))
-                except Exception:
-                    _ours = None
-            _okc, _why = _gr.classify(_stock_ok(_mp), False, _ours, _gr.author_transform(_dump, name2label.get(t[4], t[4])))  # the author's dump names an actor by its label
+            _okc, _why = _as_orig(t[4])
+            _mp = _mesh_of.get(t[4])
             if _okc:
                 _orig.setdefault((_mp, t[4]), []).append(t)
             else:
@@ -522,7 +579,7 @@ def run_probes():
             m("GRID-NOT-ORIGINAL actor=%s label=%s mesh=%s: %s" % (_nm, name2label.get(_nm, "?"), _mesh_of.get(_nm, "?").rsplit("/", 1)[-1], _w))
         for (_mp, _nm), _ts in sorted(_orig.items()):
             _sm = ue.assets.load_asset(_mp)
-            m("GRID-AS-ORIGINAL %s actor=%s cells=%d: stock mesh, unchanged, placement equals the author's; simple shapes of the mesh=%d (the rest of the visible surface, e.g. a crown, has no simple collision in the original either)" % (_mp.rsplit("/", 1)[-1], _nm, len(_ts), prim_count(_sm) if _sm else -1))
+            m("GRID-AS-ORIGINAL %s%s actor=%s cells=%d: stock mesh, unchanged, placement equals the author's; simple shapes of the mesh=%d (the rest of the visible surface, e.g. a crown, has no simple collision in the original either)" % (_mp.rsplit("/", 1)[-1], (" (CollFix copy, triangles equal to %s)" % _stock_note[_mp]) if _mp in _stock_note else "", _nm, len(_ts), prim_count(_sm) if _sm else -1))
         if _orig:
             m("GRID pass_through as-in-the-original=%d hard=%d" % (sum(len(v) for v in _orig.values()), len(_keep)))
         pass_through = _keep
