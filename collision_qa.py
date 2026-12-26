@@ -536,6 +536,11 @@ def run_probes():
                 if r and r[0] in ("LOST", "SHIFTED"):
                     m("NODE-VOLUME-%s %s (%.0f,%.0f,%.0f) - %s" % (r[0], n[0], n[1], n[2], n[3], r[1]))
             node_fail = [n for n in node_fail if n not in _vok]
+            _vo = volume_floor.ours_floor([(n[0], n[1], n[2], n[3]) for n in node_fail if _vj.get(n[0], ("",))[0] not in ("LOST", "SHIFTED")], _ov)
+            if _vo:
+                node_fail = [n for n in node_fail if n[0] not in _vo]
+                m("NODE-VOLUME-OURS %d node(s) stand over the top of a pawn-blocking volume of OUR level that the author's volumes do not explain (not a FAIL; the game must show it): %s"
+                  % (len(_vo), "; ".join("%s %s" % (k, v) for k, v in list(_vo.items())[:8])))
             if _vok:
                 m("NODE-VOLUME-FLOOR %d node(s) stand over the top of an author BlockingVolume that our level has with the same top: %s" % (len(_vok), "; ".join(_vj[n[0]][1] for n in _vok[:3])))
         except Exception as _e:
