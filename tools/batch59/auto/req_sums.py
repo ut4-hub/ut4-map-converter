@@ -25,8 +25,8 @@ ENTRY = ("convert_map.sh", "rebake.sh", "tools/batch59/reconvert_map.sh", "tools
 def live_path(repo_path, work, clone_run):
     """where the installer puts a repository file on a host"""
     b = os.path.basename(repo_path)
-    if repo_path in CLONE_RUN:
-        return os.path.join(clone_run, repo_path) if clone_run else None
+    if b in CLONE_RUN and repo_path.count("/") <= 1 and not repo_path.startswith(("gates/", "tools/")):      # top level, or a folder of runtime.sh: the run folder is flat
+        return os.path.join(clone_run, b) if clone_run else None
     if repo_path.startswith("gates/"):
         return os.path.join(work, repo_path)
     if repo_path.startswith("tools/batch59/auto/"):
@@ -61,6 +61,12 @@ def release_set(clone, commit, entry=ENTRY):
             if l and not l.startswith("#") and "\t" in l:
                 ok.add(l.split("\t")[0])
     prefer = ("", "tools/batch59/", "tools/batch59/auto/", "gates/")
+    try:                                    # a commit with folders (runtime.sh: FOLDERS="..."): the scripts lie in <folder>/<name> and run from the flat folder
+        m = re.search(r'^FOLDERS="([^"]*)"', git(clone, "show", "%s:runtime.sh" % commit), re.M)
+    except RuntimeError:
+        m = None
+    folders = tuple(m[1].split()) if m else ()
+    prefer += tuple(f + "/" for f in folders)
 
     def resolve(tok):
         if tok in tree:
@@ -76,11 +82,11 @@ def release_set(clone, commit, entry=ENTRY):
         if b.startswith("test_") or "/regress/" in p or "/testdata/" in p or b in ok:
             return False
         d = os.path.dirname(p)
-        if d not in ("", "gates", "tools/batch59", "tools/batch59/auto"):
+        if d not in ("", "gates", "tools/batch59", "tools/batch59/auto") + folders:
             return False                    # mac-only, oracle, tools/ and the like are not what a build lane runs
         return p.endswith((".py", ".sh")) or b in ("class_registry.json", "map_aliases.json")
 
-    got, todo = {}, [e for e in entry if e in tree]
+    got, todo = {}, [r for r in (resolve(e) for e in entry) if r]
     tok = re.compile(r"[A-Za-z0-9_./-]+\.(?:py|sh|json)\b")
     imp = re.compile(r"^\s*(?:from|import)\s+([A-Za-z0-9_]+)", re.M)
     while todo:
@@ -108,7 +114,7 @@ def cmd_write(a):
         want = hashlib.sha256(files[p]).hexdigest()
         lp = live_path(p, a.work, a.clone_run)
         have = sha256_file(lp) if lp else None
-        if have is None and p not in ENTRY:
+        if have is None and os.path.basename(p) not in set(os.path.basename(e) for e in ENTRY):
             left.append(p); continue         # a script this (release) host never had is not part of what a job runs: left out, named below
         if have != want:
             bad.append("%s%s" % (p, " (missing)" if have is None else ""))

@@ -59,7 +59,7 @@ def live_files(d):
 
 def history_note(clone, ref, path, live):
     """'BEHIND' with the number of newer commits when the live blob is one of the last 60 versions of the file, else 'DIFFERS'."""
-    rc, out = git(clone, "log", "-60", "--no-abbrev", "--raw", "--format=C %h", ref, "--", path)
+    rc, out = git(clone, "log", "-60", "--no-abbrev", "--raw", "--format=C %h", ref, "--", path, os.path.basename(path))   # (the bare name: where the file lay before the folders)
     n, cur = 0, None
     for l in out.splitlines():
         if l.startswith("C "):
@@ -88,6 +88,14 @@ def main(argv=None):
     by_name = {}
     for p in tree:
         by_name.setdefault(os.path.basename(p), []).append(p)
+    # a head with folders (runtime.sh: FOLDERS="..."): its scripts lie in <folder>/<name> and run from the flat folder, side by side; the flat name is looked up like a top-level file
+    rc, rt = git(a.clone, "show", "%s:runtime.sh" % a.ref)
+    m = re.search(r'^FOLDERS="([^"]*)"', rt, re.M) if rc == 0 else None
+    real = {}
+    for p in list(tree):
+        d, _, b = p.partition("/")
+        if m and d in m[1].split() and "/" not in b and b not in tree:
+            tree[b] = tree[p]; real[b] = p
 
     def candidates(name, kind):
         """Repository paths that a live file of this name in this kind of folder can be."""
@@ -128,7 +136,7 @@ def main(argv=None):
             live = blob_of(os.path.join(d, n))
             if any(tree[c] == live for c in cands):
                 continue
-            k, why = history_note(a.clone, a.ref, cands[0], live)
+            k, why = history_note(a.clone, a.ref, real.get(cands[0], cands[0]), live)
             report(k, prefix + n, why, n)
 
     work = a.work
@@ -153,7 +161,7 @@ def main(argv=None):
     for n in CLONE_RUN:
         p = os.path.join(work, n)
         if os.path.isfile(p) and n in tree and tree[n] != blob_of(p):
-            k, why = history_note(a.clone, a.ref, n, blob_of(p))
+            k, why = history_note(a.clone, a.ref, real.get(n, n), blob_of(p))
             report("TWIN", n + " (work)", "second copy differs from the head (%s): only the clone's copy is valid (the installer replaces the twin)" % why, n)
     # the clone-run files themselves
     cr = a.clone_run or a.clone
@@ -165,13 +173,13 @@ def main(argv=None):
             report("MISSING", "clone/" + n, "clone-run file not in %s" % "the clone-run folder", n); continue
         live = blob_of(p)
         if live != tree[n]:
-            k, why = history_note(a.clone, a.ref, n, live)
+            k, why = history_note(a.clone, a.ref, real.get(n, n), live)
             report(k, "clone/" + n, why, n)
     # scripts the head's callers name and the work folder lacks
     called = set()
     for t in CALLERS:
         if t in tree:
-            rc, txt = git(a.clone, "show", "%s:%s" % (a.ref, t))
+            rc, txt = git(a.clone, "show", "%s:%s" % (a.ref, real.get(t, t)))
             called |= set(re.findall(r"\$(?:\{W\}|\{SC\}|W|SC)/([A-Za-z0-9_]+\.(?:py|sh))", txt))
     for s in sorted(called):
         if not os.path.isfile(os.path.join(work, s)) and s not in CLONE_RUN:

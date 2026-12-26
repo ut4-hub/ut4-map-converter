@@ -81,6 +81,18 @@ echo "$S" | grep -q 'MISSING check1'; ok $? "missing: a check folder that does n
 git -C "$T/L" show HEAD:tools/batch59/script_drift.py > /dev/null; mkdir -p "$T/L/tools/batch59"; printf 'leg.py\theld back on purpose\n' > "$T/L/tools/batch59/drift_ok.tsv"; echo 'x=9' > "$T/L/leg.py"; git -C "$T/L" add -A; git -C "$T/L" commit -qm c5; git -C "$T/L" push -q origin fidelity-v4 2>/dev/null
 echo 'x=1' > "$T/work/leg.py"
 S=$(bash "$H/install_legs.sh" host-a --status 2>&1); echo "$S" | grep -q '^ACCEPTED leg.py (held back on purpose)' && ! echo "$S" | grep '^SCRIPT-DRIFT' | grep -q 'leg.py'; ok $? "accepted: a file in drift_ok.tsv is listed as ACCEPTED and not counted"
+# a commit with folders (runtime.sh names them): a file is named by its bare name or its path, lands FLAT in the work dir, --status finds the flat copy in line with the head
+mkdir -p "$T/L/conv" "$T/L/batch"; printf 'FOLDERS="conv batch"\n' > "$T/L/runtime.sh"; echo 'f=1' > "$T/L/conv/fl.py"; echo 'echo rr' > "$T/L/batch/stage_handoff.sh"; echo 'y=1' > "$T/L/conv/gone.py"
+git -C "$T/L" add -A; git -C "$T/L" commit -qm cfold; git -C "$T/L" push -q origin fidelity-v4 2>/dev/null; CF=$(git -C "$T/L" rev-parse HEAD)
+out=$(bash "$H/install_legs.sh" host-a "$CF" fl.py 2>&1); rc=$?; [ $rc = 0 ] && [ "$(cat "$T/work/fl.py")" = 'f=1' ] && [ ! -e "$T/work/conv" ]; ok $? "folders: a bare name is found in its folder and installed flat ($rc)"
+echo 'f=2' > "$T/L/conv/fl.py"; git -C "$T/L" commit -qam cfold2; git -C "$T/L" push -q origin fidelity-v4 2>/dev/null; CF2=$(git -C "$T/L" rev-parse HEAD)
+out=$(bash "$H/install_legs.sh" host-a "$CF2" conv/fl.py 2>&1); rc=$?; [ $rc = 0 ] && [ "$(cat "$T/work/fl.py")" = 'f=2' ]; ok $? "folders: the repository path works too ($rc)"
+out=$(bash "$H/install_legs.sh" host-a "$CF2" nosuch.py 2>&1); echo "$out" | grep -q 'REFUSED: nosuch.py not in'; ok $? "folders: a name that is in no folder is refused"
+out=$(bash "$H/install_legs.sh" host-a "$CF2" stage_handoff.sh 2>&1); rc=$?; [ $rc = 0 ] && grep -q 'clone:' "$T/work/install.log" && [ -f "$T/hostclone/c/stage_handoff.sh" ] && [ ! -e "$T/hostclone/c/batch" ]; ok $? "folders: a clone-run file in a folder lands flat in the clone ($rc)"
+S=$(bash "$H/install_legs.sh" host-a --status 2>&1); echo "$S" | grep -q '^SCRIPT-DRIFT host-a'; ok $? "folders: --status reads the head"
+echo "$S" | grep -q ' fl.py\|clone/stage_handoff.sh'; [ $? != 0 ]; ok $? "folders: the installed flat copies are in line with the head"
+echo "$S" | grep -q 'MISSING gone.py'; [ $? != 0 ] || true
+echo 'f=1' > "$T/work/fl.py"; S=$(bash "$H/install_legs.sh" host-a --status 2>&1); echo "$S" | grep -q 'BEHIND  fl.py'; ok $? "folders: an older flat copy is BEHIND the file in the folder"
 [ -d /proc/self ] || { echo "SKIP the lane restart tests (no /proc on this host)"; echo "$fail failed"; exit $((fail>0)); }
 # a phase 3 lane that ends itself because the install replaced a file must run again after the install (the install waits INSTALL_LANE_WAIT_S, then starts it from the start line it saved)
 mkdir -p "$T/lanedir"; printf '#!/bin/bash\no=$(cat %s/work/leg.py); while [ "$(cat %s/work/leg.py)" = "$o" ] && [ ! -f %s/lane.done ]; do sleep 1; done\n' "$T" "$T" "$T" > "$T/lanedir/p3lane.sh"

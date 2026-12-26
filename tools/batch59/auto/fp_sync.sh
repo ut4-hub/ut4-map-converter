@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # fp_sync.sh <worker id> [--commit C] [--force]     bring a lent worker's script set (work-mapport/ and the clone-run files of its clone) to ONE commit of origin/fidelity-v4.
 #   Without --commit: the commit the queue host last installed (last line of its work-mapport/install.log).  Same commit as the lane's own install.log = nothing to do (exit 0).
-#   The commit's top-level *.py/*.sh/*.json and gates/ are staged inside the worker folder, checked there (python compiles, bash -n, every module-level import
+#   The commit's top-level *.py/*.sh/*.json and gates/ (of its flat run folder, runtime.sh, when it has folders) are staged inside the worker folder, checked there (python compiles, bash -n, every module-level import
 #   resolves: fp_import_check.py), and only then moved live by rename under the scripts lock.  A failed check installs NOTHING (exit 3 = a module is missing
 #   from the set: the lane must stop and alert).  Refuses while a job of the worker runs (exit 4).  install.log gets one line per changed file plus a marker line:
 #   the last line's second column is the installed commit (job_scripts.sh reads it).  Env: FP_SSH, FP_BASE, BH_SSH, BD.  Exit 0 ok, 1 error, 3 missing module, 4 busy.
@@ -26,8 +26,15 @@ if [ "$FORCE" = 0 ] && [ -n "$have" ] && [ "${FULL:0:${#have}}" = "$have" ]; the
 JP="${TMPDIR:-/tmp}/fp-job-w$WID.pid"; if [ -f "$JP" ] && kill -0 "$(cat "$JP")" 2>/dev/null; then echo "BUSY: a job of worker $WID runs"; exit 4; fi
 [ -z "$(fp "docker ps --format '{{.Names}}' | grep -E -- '-w$WID\$'")" ] || { echo "BUSY: a container of worker $WID runs"; exit 4; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+if git cat-file -e "$FULL:runtime.sh" 2>/dev/null; then      # a commit with folders: the set is the top level of its flat run folder (runtime.sh), as on every host
+  RA=$(mktemp -d); RFD=$(mktemp -d); git archive "$FULL" | tar -x -C "$RA" || { echo "git archive failed"; exit 1; }
+  bash "$RA/runtime.sh" "$RFD/flat" "$RA" >/dev/null || { echo "the flat run folder cannot be built"; exit 1; }
+  (cd "$RFD/flat" && tar cf - $(ls -p | grep -v / | grep -E '\.(py|sh|json)$') gates) | tar -x -C "$T" || { echo "flat run folder copy failed"; exit 1; }
+  rm -rf "$RA" "$RFD"
+else
 FILES=$(git ls-tree --name-only "$FULL" | grep -E '\.(py|sh|json)$|^gates$')
 git archive "$FULL" $FILES | tar -x -C "$T" || { echo "git archive failed"; exit 1; }
+fi
 # a few scripts live in tools/batch59/ in the repository and sit beside the others in work-mapport/ on a host (the installer's layout); the lent worker runs them too (2026-12-26: its hand-copied
 # leg_drift.py was older than the callers and a job died on "unrecognized arguments").  Only these: LAPTOP_TOOLS.  leg_drift.py reads auto/autolib.py.
 LAPTOP_TOOLS="leg_drift.py reconvert_map.sh resume_level.sh mat_upgrade2.sh killz_reach.py"
