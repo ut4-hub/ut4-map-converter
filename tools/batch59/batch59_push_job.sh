@@ -57,7 +57,9 @@ hsh "mkdir -p $BD/mapsrc-out $BD/recovered/'$M' $BD/state $BD/work-mapport/batch
   || { alert "cannot copy the mapsrc to $BH"; exit 254; }
 [ $HAVEVP = 1 ] && { hcopy -t "$VP" "$BH:$BD/recovered/$M/" || { alert "cannot copy viewpoints.json to $BH"; exit 254; }; }
 t0=$(date +%s)
-INNER="nice -n 10 bash ut4-map-converter/build_from_mapsrc.sh mapsrc-out/$M --engine \$MAPPORT_UE --platform Linux > work-mapport/batch59/logs/$M.log 2>&1; echo \$? > state/$M.rc"
+# the build runs from this job's OWN copy of the scripts (job_scripts.sh on the host; an install that goes live meanwhile is for the next job);
+# a host without job_scripts.sh builds from its live folders as before
+INNER="if [ -f work-mapport/job_scripts.sh ]; then . work-mapport/job_scripts.sh && job_scripts_make work-mapport ut4-map-converter work-mapport/job-scripts/w$WID || { echo no own copy of the scripts > work-mapport/batch59/logs/$M.log; echo 3 > state/$M.rc; exit 3; }; export MAPPORT_SCRIPTS=\$PWD/work-mapport/job-scripts/w$WID/work MAPPORT_CLONE_RUN=\$PWD/work-mapport/job-scripts/w$WID/clone; BFM=\$MAPPORT_CLONE_RUN/build_from_mapsrc.sh; else BFM=ut4-map-converter/build_from_mapsrc.sh; fi; nice -n 10 bash \$BFM mapsrc-out/$M --engine \$MAPPORT_UE --platform Linux > work-mapport/batch59/logs/$M.log 2>&1; echo \$? > state/$M.rc"
 hsh "rm -f $BD/state/$M.rc $BD/work-mapport/${M}_rebake.status; ( $(henv "setsid nohup bash -c '$INNER'") ) > /dev/null 2>&1 < /dev/null &" \
   || { alert "could not start the build on $BH"; exit 254; }
 rc=""; miss=0
@@ -86,9 +88,15 @@ printf '%s\n' "$line" >> "$B/results.tsv"
 REC="${MAPPORT_RECORD_HOST:-$(id -un)@$(hostname -I | awk '{print $1}')}"
 if [ $ok = 1 ]; then
   python3 "$HERE/ready_record.py" "$M" --mapsrc "$ROOT/$M" --origin mapsrc --host "$REC" --hold "built; awaiting the client check" >/dev/null
-  hsh "$(henv "bash ut4-map-converter/stage_handoff.sh '$M' '$HAND' > work-mapport/batch59/logs/'$M'.handoff.log 2>&1")" || true
+  HO=0; for _t in 1 2 3; do
+    hsh "$(henv "S=\${MAPPORT_CLONE_RUN:-ut4-map-converter}; [ -d work-mapport/job-scripts/w$WID/clone ] && S=work-mapport/job-scripts/w$WID/clone; bash \$S/stage_handoff.sh '$M' '$HAND' > work-mapport/batch59/logs/'$M'.handoff.log 2>&1")" && hsh "[ -f '$HAND/$M/STAGED' ]" && { HO=1; break; }
+    say "hand-off try $_t failed"; sleep "$PSLEEP"; done
   hcopy -t "$BH:$BD/work-mapport/batch59/logs/$M.handoff.log" "$B/logs/" || true
   { bash "$W/buildwarn_lines.sh" "$ST" || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; } > "$B/claims/$M/buildwarn"
+  if [ $HO = 0 ]; then   # no hand-off: the map is held (never queued for the check) until somebody stages it
+    [ -e "$B/claims/$M/hold" ] || echo "hand-off to the share failed 3 times (see logs/$M.handoff.log)" > "$B/claims/$M/hold"
+    alert "hand-off of $M failed 3 times; the map is held, no check queue entry"; say "DONE $M built, HAND-OFF FAILED, held: $line"; exit 0
+  fi
   [ "${FINISH_NOQ:-0}" = 1 ] || : > "$B/checkq/$M"
   say "DONE $M ok: $line"; exit 0
 fi
