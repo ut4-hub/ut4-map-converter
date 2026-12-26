@@ -168,6 +168,11 @@ def gate_cook(w, mp):
         for cand in ("%s_cook.log" % mp, "%s-cook.log" % mp):
             if os.path.exists(os.path.join(w, cand)):
                 log = os.path.join(w, cand); break
+        if not log:
+            # rebake.sh writes <Map>_cook_<Platform>.log (and keeps a killed first try as <Map>_cook_<Platform>.killed.log, which is no cook): the Linux log first, else the newest other
+            cands = [c for c in glob.glob(os.path.join(w, "%s_cook_*.log" % glob.escape(mp))) if not c.endswith(".killed.log")]
+            cands.sort(key=lambda c: (not c.endswith("_Linux.log"), -os.path.getmtime(c)))
+            if cands: log = cands[0]
     if not log or not os.path.exists(log):
         return cnv("no cook log (map is uncooked; cook-integrity is verified at the "
                    "cook stage)", reason="deferred-to-cook")

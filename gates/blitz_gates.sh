@@ -21,6 +21,9 @@ export MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP"
 export MAPPORT_JSON="${MAPPORT_JSON:-$W/$MAP-actors.json}"
 export MAPPORT_WORKDIR="$W"
 
+if [ "${MAPPORT_GATES_SKIP_EDITOR:-0}" = 1 ]; then
+echo "=== [BG1] in-editor static gates: SKIPPED, the result file $MAP-blitz_gates_static.json is newer than the level"
+else
 echo "=== [BG1] in-editor static gates (G1/G2/G3/G6/G7) -- ticking editor, read-only"
 MAPPORT_GATES_OUT="$W/$MAP-blitz_gates_static.json" \
 MAPPORT_MAINLOOP=1 \
@@ -29,6 +32,7 @@ MAPPORT_STATUS="$W/${MAP}_blitzgates.txt" \
        "$W/${MAP}_blitzgates.log" "$W/${MAP}_blitzgates.txt"
 grep -q "^done" "$W/${MAP}_blitzgates.txt" 2>/dev/null \
   || echo "  NOT-RUN: static-gate editor run produced no done marker (gates -> COULD-NOT-VERIFY); the step is recorded as not run and the build ends as TROUBLE"
+fi
 
 echo "=== [BG2] behavioural bot flag-carry (G10) -- soft, best-effort"
 # Deferred to COULD-NOT-VERIFY unless MAPPORT_G10_SERVER points at a cooked-build
