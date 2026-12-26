@@ -1,0 +1,274 @@
+{
+  "name": "M_Cave_Ice",
+  "target": "/Game/madandy/Materials/M_Cave_Ice",
+  "type": "Material",
+  "textureRefs": [
+    "/Game/Environment/Textures/Ice/T_Cave_Ice_Noise_D.T_Cave_Ice_Noise_D",
+    "/Game/Environment/Textures/Ice/T_Cave_Ice_Veins_D.T_Cave_Ice_Veins_D",
+    "/Game/Environment/Textures/T_Aurora01_Noise.T_Aurora01_Noise",
+    "/Game/Environment/Textures/T_Cave_Snow_D.T_Cave_Snow_D",
+    "/Game/Environment/Textures/T_Glacier_Cap_N.T_Glacier_Cap_N",
+    "/Game/Environment/Textures/T_Glacier_CliffSide_N.T_Glacier_CliffSide_N"
+  ],
+  "properties": {
+    "Type": "Material",
+    "Name": "M_Cave_Ice",
+    "Class": "UScriptClass'Material'",
+    "Properties": {
+      "BaseColor": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 1,
+        "MaskR": 1,
+        "MaskG": 1,
+        "MaskB": 1,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionTextureSample_5",
+        "UseConstant": false,
+        "Constant": {
+          "B": 128,
+          "G": 128,
+          "R": 128,
+          "A": 255,
+          "Hex": "808080"
+        }
+      },
+      "Metallic": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionConstant_1",
+        "UseConstant": false,
+        "Constant": 0.0
+      },
+      "Specular": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionConstant_15",
+        "UseConstant": false,
+        "Constant": 0.5
+      },
+      "Roughness": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionConstant_14",
+        "UseConstant": false,
+        "Constant": 0.5
+      },
+      "Normal": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionAdd_13",
+        "UseConstant": false,
+        "Constant": {
+          "X": 0.0,
+          "Y": 0.0,
+          "Z": 0.0
+        }
+      },
+      "Opacity": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionConstant_0",
+        "UseConstant": false,
+        "Constant": 1.0
+      },
+      "ShadingModel": "MSM_Subsurface",
+      "SubsurfaceColor": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionAdd_18",
+        "UseConstant": false,
+        "Constant": {
+          "B": 0,
+          "G": 0,
+          "R": 0,
+          "A": 0,
+          "Hex": "000000"
+        }
+      },
+      "bUsedWithStaticLighting": true,
+      "Expressions": [
+        {
+          "ObjectName": "MaterialExpressionTextureSample'M_Cave_Ice:MaterialExpressionTextureSample_5'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/M_Cave_Ice.8"
+        },
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Cave_Ice:MaterialExpressionScalarParameter_1'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/M_Cave_Ice.4"
+        },
+        null,
+        null,
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'M_Cave_Ice:MaterialExpressionMaterialFunctionCall_14'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/M_Cave_Ice.3"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureObject'M_Cave_Ice:MaterialExpressionTextureObject_5'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/M_Cave_Ice.7"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'M_Cave_Ice:MaterialExpressionMaterialFunctionCall_13'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/M_Cave_Ice.2"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureObject'M_Cave_Ice:MaterialExpressionTextureObject_4'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/M_Cave_Ice.6"
+        },
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'M_Cave_Ice:MaterialExpressionMaterialFunctionCall_12'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/M_Cave_Ice.1"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureObject'M_Cave_Ice:MaterialExpressionTextureObject_3'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/M_Cave_Ice.5"
+        },
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureSample'M_Cave_Ice:MaterialExpressionTextureSample_8'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/M_Cave_Ice.9"
+        },
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureSample'M_Cave_Ice:MaterialExpressionTextureSample_9'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/M_Cave_Ice.10"
+        },
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureSampleParameter2D'M_Cave_Ice:MaterialExpressionTextureSampleParameter2D_3'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/M_Cave_Ice.11"
+        },
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'M_Cave_Ice:MaterialExpressionVectorParameter_0'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/M_Cave_Ice.12"
+        },
+        null
+      ],
+      "MaterialFunctionInfos": [
+        {
+          "StateId": "A51E0969-4B5D54D5-6D9D7CA2-31FADCD9",
+          "Function": {
+            "ObjectName": "MaterialFunction'WorldAlignedTexture'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedTexture"
+          }
+        },
+        {
+          "StateId": "B7C71B91-4E2BB667-772D6CBE-2AB55665",
+          "Function": {
+            "ObjectName": "MaterialFunction'LinearGradient'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Gradient/LinearGradient"
+          }
+        },
+        {
+          "StateId": "3FA44BF2-462D624C-FA222987-6FE1F968",
+          "Function": {
+            "ObjectName": "MaterialFunction'CheapContrast'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast"
+          }
+        },
+        {
+          "StateId": "A51E0969-4B5D54D5-6D9D7CA2-31FADCD9",
+          "Function": {
+            "ObjectName": "MaterialFunction'WorldAlignedTexture'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedTexture"
+          }
+        },
+        {
+          "StateId": "B7C71B91-4E2BB667-772D6CBE-2AB55665",
+          "Function": {
+            "ObjectName": "MaterialFunction'LinearGradient'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Gradient/LinearGradient"
+          }
+        },
+        {
+          "StateId": "3FA44BF2-462D624C-FA222987-6FE1F968",
+          "Function": {
+            "ObjectName": "MaterialFunction'CheapContrast'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast"
+          }
+        },
+        {
+          "StateId": "A51E0969-4B5D54D5-6D9D7CA2-31FADCD9",
+          "Function": {
+            "ObjectName": "MaterialFunction'WorldAlignedTexture'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedTexture"
+          }
+        },
+        {
+          "StateId": "B7C71B91-4E2BB667-772D6CBE-2AB55665",
+          "Function": {
+            "ObjectName": "MaterialFunction'LinearGradient'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Gradient/LinearGradient"
+          }
+        },
+        {
+          "StateId": "3FA44BF2-462D624C-FA222987-6FE1F968",
+          "Function": {
+            "ObjectName": "MaterialFunction'CheapContrast'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast"
+          }
+        }
+      ],
+      "bCanMaskedBeAssumedOpaque": true,
+      "StateId": "CF751201-44432830-E9A60C81-B92DCAEF"
+    }
+  }
+}

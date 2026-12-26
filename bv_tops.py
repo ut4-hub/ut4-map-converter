@@ -126,6 +126,36 @@ def gamevol(exports):
     c = [sum(p[i] for p in pts) / len(pts) for i in range(3)]
     return len(set(h[0] for h in gs)), {"name": nm, "x": round(c[0], 1), "y": round(c[1], 1), "z": round(c[2], 1)}
 
+EXTENT_MARGIN_MIN = 32.0     # uu
+EXTENT_MARGIN_REL = 0.05     # of the volume's largest side
+
+def extent_probes(exports):
+    """[{name, cls, lo, hi, points}] for every brush volume of the dump that has hulls: lo/hi = bounds of ALL its authored hulls, points = the
+    14 probe points (6 face centres, 8 corners) just outside those bounds (margin = max(32 uu, 5 % of the largest side)).  A body that is
+    right never reaches a point outside the union of its hulls' bounds, whatever the concave shape; a body that grew does (FR-SteakIsland
+    BlockingVolume_6, whose body reached 20000 uu).  The editor check in rebuild_volumes.py overlaps a small sphere with each point."""
+    classes = sorted(set(e.get("Type") for e in exports if str(e.get("Type") or "").endswith("Volume")))
+    out = []
+    for cls in classes:
+        by = {}
+        for nm, _blocks, pts in hulls(exports, cls):
+            by.setdefault(nm, []).extend(pts)
+        for nm, pts in by.items():
+            lo = [min(p[i] for p in pts) for i in range(3)]; hi = [max(p[i] for p in pts) for i in range(3)]
+            m = max(EXTENT_MARGIN_MIN, EXTENT_MARGIN_REL * max(hi[i] - lo[i] for i in range(3)))
+            c = [(lo[i] + hi[i]) / 2.0 for i in range(3)]
+            P = []
+            for i in range(3):
+                for side, v in ((0, lo[i] - m), (1, hi[i] + m)):
+                    q = list(c); q[i] = v; P.append(tuple(q))
+            for xi in (lo[0] - m, hi[0] + m):
+                for yi in (lo[1] - m, hi[1] + m):
+                    for zi in (lo[2] - m, hi[2] + m):
+                        P.append((xi, yi, zi))
+            out.append({"name": nm, "cls": cls, "lo": lo, "hi": hi, "points": P})
+    return out
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit("usage: bv_tops.py <Map>-actors.json [n]")

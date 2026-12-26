@@ -1,7 +1,7 @@
 # UE 5.9 verification
 
-State of the 5.9 engine option, checked on picknode-03 (editor tree `/mnt/nvme/ut4/ue59`, read-only; writes go
-to overlay/scratch mounts) with client checks on picknode-02 (5.9 Linux Development client, Intel GPU).
+State of the 5.9 engine option, checked on host-a (editor tree `/mnt/nvme/ut4/ue59`, read-only; writes go
+to overlay/scratch mounts) with client checks on host-b (5.9 Linux Development client, Intel GPU).
 Numbers are from runs on 2026-12-23/24. Items marked **not proven** have not been run or did not pass.
 
 ## Selecting the engine
@@ -84,7 +84,7 @@ Other real defects found on the way (each needed, none sufficient alone):
 Ruled out by experiment: the sky light's scene capture (switching it to its specified cubemap changed prop
 tint but not the shell), and "the bake blackens every static mesh" (FR-Fort5's meshes are lit after a rebake).
 
-Reports (picknode-02): `/mnt/nvme/ut4/mapport/verify59/view/<run>/FR-Blackstone-stock/report.html`,
+Reports (host-b): `/mnt/nvme/ut4/mapport/verify59/view/<run>/FR-Blackstone-stock/report.html`,
 `/mnt/nvme/ut4/mapport/verify59/korbin/view/k1/DM-GD57_Korbin/report.html`.
 
 Real-source FR-Blackstone in the client: BSP lit and textured, 10/10 shots, but several static meshes are black

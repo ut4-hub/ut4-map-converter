@@ -45,7 +45,7 @@ env: MAPPORT_MESH_DIR (dir with the mesh *.json), MAPPORT_STATUS, MAPPORT_UV_MAX
 import unreal, os, json, glob
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.environ.get('MAPPORT_LEG_DIR', '')):   # MAPPORT_LEG_DIR: a proof run's own copies (takeover/<dir>) come first
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.environ.get('MAPPORT_LEG_DIR', '')):   # MAPPORT_LEG_DIR: a proof run's own copies (takeover/<dir>) come first
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 import uv_match

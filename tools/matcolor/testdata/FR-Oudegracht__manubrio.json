@@ -1,0 +1,37 @@
+{
+  "name": "manubrio",
+  "target": "/Game/RestrictedAssets/Maps/P4V/Y2020A-Y2-DP-Production/UnrealTournament/Team3/Hulst_Jordi/Meshes/manubrio",
+  "type": "Material",
+  "textureRefs": [],
+  "properties": {
+    "Type": "Material",
+    "Name": "manubrio",
+    "Class": "UScriptClass'Material'",
+    "Properties": {
+      "BaseColor": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 1,
+        "MaskR": 1,
+        "MaskG": 1,
+        "MaskB": 1,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionVectorParameter_0",
+        "UseConstant": false,
+        "Constant": {
+          "B": 128,
+          "G": 128,
+          "R": 128,
+          "A": 255,
+          "Hex": "808080"
+        }
+      },
+      "Expressions": [
+        null
+      ],
+      "bCanMaskedBeAssumedOpaque": true,
+      "StateId": "B8B1937D-4F607540-0E0B4E86-0344A550"
+    }
+  }
+}

@@ -28,9 +28,10 @@ env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_MATFIX_DIR (default
 import unreal, os, re
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+import loss_ok
 
 OUTPKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
 SF = os.environ.get("MAPPORT_STATUS", "/tmp/relocate_maplocal.txt")
@@ -69,8 +70,8 @@ def matfix_copy(src):
         _redirect[src] = None
         m("FAIL not loadable %s" % src)
         return None
-    dst = MATFIX + "/" + src.rsplit("/", 1)[-1]
-    if not ue.asset_exists(dst):
+    dst, have = ue.reloc_target(src, MATFIX)
+    if not have:
         EAL.make_directory(MATFIX)
         if not EAL.duplicate_asset(src, dst):
             _redirect[src] = None
@@ -78,6 +79,11 @@ def matfix_copy(src):
             return None
         # a copy that needs no internal repoint was never saved (fix_asset_internal_refs saves only what it changed): the
         # map was then saved pointing at a package that is not on disk and lost the reference at its next load
+        ue.reloc_mark(dst, src)
+        try:        # 5.x refuses a wrong sampler type that 4.15 let through: the copy (never the source) gets the type of its texture
+            _a = unreal.load_asset(dst)
+            if isinstance(_a, unreal.Material): ue.fix_sampler_types(_a, m)
+        except Exception as ex: m("sampler repair of %s raised %r" % (dst, ex))
         try: EAL.save_asset(dst)
         except Exception as ex: m("save %s raised %r" % (dst, ex))
         created.append(dst)
@@ -242,6 +248,11 @@ for a in actors:
                         material_slot_name=slot.get_editor_property("material_slot_name"))
                     sch = True; n_slot += 1
             if sch:
+                if not ue.converter_built(pkg_of(sm), sm):      # a stock mesh is never saved in place: the component gets a copy
+                    np = matfix_copy(pkg_of(sm))
+                    if not np:
+                        m("FATAL: refusing to write stock asset %s (no copy possible)" % pkg_of(sm)); raise SystemExit(1)
+                    sm = unreal.load_asset(np); c.set_editor_property("static_mesh", sm); n_mesh += 1; dirty = True
                 sm.set_editor_property("static_materials", slots)
                 EAL.save_asset(pkg_of(sm))
         # component override materials
@@ -281,8 +292,10 @@ EAS = ue.actors()
 # idempotency: drop any proxy from a prior run before recomputing/ respawning
 for a in list(actors):
     try:
-        if a.get_actor_label().startswith("Recon_"):
-            EAS.destroy_actor(a)
+        # its own proxies are Recon_<mesh>; Recon_Vol_* are the reconstructed KillZ / pain / water volumes of reconstruct_volumes.py and stay (this line removed them
+        # in every map that went through this pass after its volume leg: FudgeFactory UTWaterVolume2, Foundry-WIP6 four pain volumes, ChocolateFactory, 2026-12-25)
+        if a.get_actor_label().startswith("Recon_") and not a.get_actor_label().startswith("Recon_Vol_"):
+            loss_ok.removed(a, 'relocate_maplocal', 'Recon_ proxy of an earlier run, rebuilt'); EAS.destroy_actor(a)
     except Exception:
         pass
 actors = EAS.get_all_level_actors()

@@ -1,0 +1,7 @@
+# map<TAB>expected verdict: real maps for the regression (run with --src / --batch of the work host)
+FR-Avast	FAIL
+FR-HighRoad-UC	FAIL
+FR-Morphine-Beta006	OK
+FR-Horus_WIP03	OK
+FR-MeltDown_wip2	OK
+FR-District-v5	OK

@@ -35,7 +35,46 @@ assert not keep and [s[0] for s in spawn] == ["spawner", "delivery"] and not rem
 t3 = bo.objectives([root(0, 0, 0), root(5, 5, 5), root(9, 9, 9), actor("S", SP, 0), actor("D1", DP, 1), actor("D2", DP, 2)])
 keep, spawn, remove = bo.plan(t3, [{"id": "d", "kind": "delivery", "loc": (5, 5, 5)}])
 assert len(keep) == 1 and len(spawn) == 2 and not remove
-assert bo.verdict(t3, {"spawner": 1, "delivery": 2}) == (True, "spawner=1 delivery=2 from=source")
+assert bo.verdict(t3, {"spawner": 1, "delivery": 2}) == (True, "spawner=1 delivery=2 from=source (as authored: the source itself has 1 spawner(s) and 2 delivery point(s))")
+assert bo.verdict(t, {"spawner": 1, "delivery": 1}) == (True, "spawner=1 delivery=1 from=source")
+# a restored objective the floor-snap leg lifted (12-21 uu observed) is still the source's: kept, never replaced
+keep, spawn, remove = bo.plan(t, [{"id": "r", "kind": "spawner", "loc": (-7.1, 7513.6, 266.0)}, {"id": "b", "kind": "delivery", "loc": (0, -1750, 321)}])
+assert [k[1] for k in keep] == ["r", "b"] and not spawn and not remove, (keep, spawn, remove)
+# ... but not one that is somewhere else in XY, or a floor away in Z
+keep, spawn, remove = bo.plan(t, [{"id": "r", "kind": "spawner", "loc": (-7.1, 7520.0, 250.0)}, {"id": "b", "kind": "delivery", "loc": (0, -1750, 600)}])
+assert not keep and len(spawn) == 2 and remove == ["r", "b"]
+# FR-City: two delivery actors at the author's XY (z 265 exact and a second one at z 277): the exact one stays, the other goes
+c = bo.objectives([root(10, 20, 30), root(100, 200, 265), actor("S", SP, 0), actor("UTBlitzDeliveryPoint_0", DP, 1)])
+keep, spawn, remove = bo.plan(c, [{"id": "s", "kind": "spawner", "loc": (10, 20, 30)}, {"id": "c1", "kind": "delivery", "loc": (100, 200, 277)},
+                                  {"id": "d0", "kind": "delivery", "loc": (100, 200, 265)}])
+assert [k[1] for k in keep] == ["s", "d0"] and not spawn and remove == ["c1"], (keep, spawn, remove)
 assert bo.verdict(t, {"spawner": 2, "delivery": 2})[0] is False
 assert bo.verdict({"spawner": [], "delivery": []}, {"spawner": 0, "delivery": 0})[0] is False
+# game type: the mapsrc gametype when given, else the name prefix
+assert bo.game_type("FR-Fort5") == "FR" and bo.game_type("CTF-Face2-UT99_metal-4") == "CTF" and bo.game_type("DM-Mik14b") == "OTHER"
+assert bo.game_type("Face2", "CTF") == "CTF" and bo.game_type("CTF-Odd", "FlagRun") == "FR" and bo.game_type("NoPrefix") == "OTHER"
+# CTF bases by class; a Blitz spawner the author NAMED UTRedFlagBase_4 is not a CTF base
+RB = "/Game/RestrictedAssets/Proto/UT3_Pickups/Flag/UTRedFlagBase.UTRedFlagBase_C"
+BB = "/Game/RestrictedAssets/Proto/UT3_Pickups/Flag/UTBlueFlagBase.UTBlueFlagBase_C"
+fb = bo.flag_bases([root(1, 2, 3), root(4, 5, 6), actor("RedBase", RB, 0), actor("Whatever", BB, 1)] + ex)
+assert [o["name"] for o in fb["red"]] == ["RedBase"] and fb["blue"][0]["loc"] == (4.0, 5.0, 6.0), fb
+assert bo.flag_bases(ex) == {"red": [], "blue": []}
+assert bo.ctf_verdict({"red": 1, "blue": 1}, {"red": 1, "blue": 1}, 2) == (True, "red=1 blue=1 on_nav=2/2")
+assert bo.ctf_verdict(None, {"red": 1, "blue": 1}, 2)[0] is True
+assert bo.ctf_verdict({"red": 1, "blue": 1}, {"red": 2, "blue": 1}, 3) == (False, "red=2 blue=1 on_nav=3/3 (want red=1 blue=1)")
+assert bo.ctf_verdict({"red": 1, "blue": 1}, {"red": 1, "blue": 1}, 1)[0] is False
+assert bo.ctf_verdict({"red": 1, "blue": 1}, {"red": 0, "blue": 0}, 0)[0] is False
 print("ok")
+
+# FR-U-Party: the spawner's root has no RelativeLocation and hangs on another actor's component (House_0): world transform from the chain
+def comp(name, props): return {"Type": "SceneComponent", "Name": name, "Outer": "x", "Properties": props}
+ex3 = [comp("HouseMesh", {"RelativeLocation": {"X": 1000, "Y": 2000, "Z": 300}, "RelativeRotation": {"Pitch": 0, "Yaw": 90, "Roll": 0}}),
+       comp("DummyRoot", {"AttachParent": {"ObjectName": "StaticMeshComponent'M:PersistentLevel.House_0.StaticMeshComponent0'", "ObjectPath": "/Game/M.0"}, "RelativeLocation": {"X": 100, "Y": 0, "Z": 10}}),
+       actor("UTRedFlagBase_1", SP, 1)]
+t3 = bo.objectives(ex3)
+assert len(t3["spawner"]) == 1, t3
+l = t3["spawner"][0]["loc"]; assert abs(l[0] - 1000) < 0.01 and abs(l[1] - 2100) < 0.01 and abs(l[2] - 310) < 0.01, l      # +100 along the parent's yaw 90 = +Y
+assert abs(t3["spawner"][0]["rot"][1] - 90) < 0.01
+ex4 = [comp("DummyRoot", {}), actor("UTRedFlagBase_1", SP, 0)]
+assert bo.objectives(ex4)["spawner"] == [], "no transform and no parent: still not usable"
+print("blitz_objectives: attached root ok")

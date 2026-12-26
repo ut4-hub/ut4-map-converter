@@ -1,0 +1,286 @@
+{
+  "name": "Tarp",
+  "target": "/Game/tidu/Cold/ShippingContainer/Tarp",
+  "type": "Material",
+  "textureRefs": [
+    "/Game/RestrictedAssets/Environments/Textures/Cloth/T_ML_Canvas_Grey01.T_ML_Canvas_Grey01",
+    "/Game/RestrictedAssets/Environments/Textures/Cloth/T_ML_Canvas_Grey01_N.T_ML_Canvas_Grey01_N",
+    "/Game/tidu/Cold/ShippingContainer/tarp_morphs.tarp_morphs",
+    "/Game/tidu/Cold/ShippingContainer/tarp_normals.tarp_normals"
+  ],
+  "properties": {
+    "Type": "Material",
+    "Name": "Tarp",
+    "Class": "UScriptClass'Material'",
+    "Properties": {
+      "BaseColor": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionMultiply_0",
+        "UseConstant": false,
+        "Constant": {
+          "B": 128,
+          "G": 128,
+          "R": 128,
+          "A": 255,
+          "Hex": "808080"
+        }
+      },
+      "Specular": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionConstant_4",
+        "UseConstant": false,
+        "Constant": 0.5
+      },
+      "Normal": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionMaterialFunctionCall_3",
+        "UseConstant": false,
+        "Constant": {
+          "X": 0.0,
+          "Y": 0.0,
+          "Z": 0.0
+        }
+      },
+      "WorldPositionOffset": {
+        "Expression": null,
+        "OutputIndex": 2,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionMaterialFunctionCall_0",
+        "UseConstant": false,
+        "Constant": {
+          "X": 0.0,
+          "Y": 0.0,
+          "Z": 0.0
+        }
+      },
+      "CustomizedUVs": {
+        "Expression": null,
+        "OutputIndex": 3,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionMaterialFunctionCall_0",
+        "UseConstant": false,
+        "Constant": {
+          "X": 0.0,
+          "Y": 0.0
+        }
+      },
+      "CustomizedUVs": {
+        "Expression": null,
+        "OutputIndex": 4,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionMaterialFunctionCall_0",
+        "UseConstant": false,
+        "Constant": {
+          "X": 0.0,
+          "Y": 0.0
+        }
+      },
+      "TwoSided": true,
+      "NumCustomizedUVs": 4,
+      "bTangentSpaceNormal": false,
+      "bUsedWithStaticLighting": true,
+      "EditorX": 336,
+      "EditorY": 16,
+      "Expressions": [
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'Tarp:MaterialExpressionMaterialFunctionCall_3'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Cold/ShippingContainer/Tarp.3"
+        },
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'Tarp:MaterialExpressionMaterialFunctionCall_0'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Cold/ShippingContainer/Tarp.1"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSample'Tarp:MaterialExpressionTextureSample_7'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Cold/ShippingContainer/Tarp.7"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'Tarp:MaterialExpressionMaterialFunctionCall_2'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Cold/ShippingContainer/Tarp.2"
+        },
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'Tarp:MaterialExpressionScalarParameter_1'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Cold/ShippingContainer/Tarp.4"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureObject'Tarp:MaterialExpressionTextureObject_3'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Cold/ShippingContainer/Tarp.5"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureObject'Tarp:MaterialExpressionTextureObject_4'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Cold/ShippingContainer/Tarp.6"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSample'Tarp:MaterialExpressionTextureSample_8'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Cold/ShippingContainer/Tarp.8"
+        },
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'Tarp:MaterialExpressionVectorParameter_0'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Cold/ShippingContainer/Tarp.9"
+        }
+      ],
+      "MaterialFunctionInfos": [
+        {
+          "StateId": "66F45EB5-4557E1DE-AA50C7B3-CAA415AC",
+          "Function": {
+            "ObjectName": "MaterialFunction'BlendAngleCorrectedNormals'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Utility/BlendAngleCorrectedNormals"
+          }
+        },
+        {
+          "StateId": "466A8983-4315577E-ADA86988-13BFCA54",
+          "Function": {
+            "ObjectName": "MaterialFunction'MS_VertexAnimationTools_MorphTargets'",
+            "ObjectPath": "Engine/Content/Functions/Engine_MaterialFunctions02/MAXScripts/MS_VertexAnimationTools_MorphTargets.11"
+          }
+        },
+        {
+          "StateId": "76471E4F-4C874714-EACA1EB7-04CDFC1E",
+          "Function": {
+            "ObjectName": "MaterialFunction'GradientMap_Multi'",
+            "ObjectPath": "Engine/Content/Functions/Engine_MaterialFunctions02/Gradients/GradientMap_Multi.2"
+          }
+        },
+        {
+          "StateId": "2C1DDB6E-406BC9FC-1D4141A1-7C82122A",
+          "Function": {
+            "ObjectName": "MaterialFunction'BreakOutFloat2Components'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat2Components"
+          }
+        },
+        {
+          "StateId": "5B938C50-440B6892-955AD79F-CD1A8337",
+          "Function": {
+            "ObjectName": "MaterialFunction'BreakOutFloat3Components'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat3Components"
+          }
+        },
+        {
+          "StateId": "7C506B1D-45AAC210-E43E889B-24F3D531",
+          "Function": {
+            "ObjectName": "MaterialFunction'TimeWithSpeedVariable'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Math/TimeWithSpeedVariable"
+          }
+        },
+        {
+          "StateId": "E6A85460-4E707DD6-EBF457B4-A3E80A43",
+          "Function": {
+            "ObjectName": "MaterialFunction'MakeFloat3'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Utility/MakeFloat3"
+          }
+        },
+        {
+          "StateId": "E47E7D6B-466F913C-C1497584-EDB1DBD6",
+          "Function": {
+            "ObjectName": "MaterialFunction'ComputeMipLevel'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Texturing/ComputeMipLevel"
+          }
+        },
+        {
+          "StateId": "A9CC16D5-4B375243-36F3CF86-3EF27E55",
+          "Function": {
+            "ObjectName": "MaterialFunction'TextureCropping'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Texturing/TextureCropping"
+          }
+        },
+        {
+          "StateId": "090EFC31-45B6B445-4A88D593-9A8EC8E7",
+          "Function": {
+            "ObjectName": "MaterialFunction'DebugScalarValues'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Utility/DebugScalarValues"
+          }
+        },
+        {
+          "StateId": "127A25CC-4BE0E6F9-0A2D99BF-43C74E15",
+          "Function": {
+            "ObjectName": "MaterialFunction'BreakOutFloat4Components'",
+            "ObjectPath": "Engine/Content/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat4Components.0"
+          }
+        },
+        {
+          "StateId": "0EAE1DD3-43328B18-AD61CCA6-6096BA80",
+          "Function": {
+            "ObjectName": "MaterialFunction'DebugFloat4Values'",
+            "ObjectPath": "Engine/Content/Functions/Engine_MaterialFunctions02/Utility/DebugFloat4Values.6"
+          }
+        },
+        {
+          "StateId": "12CC38F8-4E45A86E-017B46AB-A283BCF6",
+          "Function": {
+            "ObjectName": "MaterialFunction'DebugFloat3Values'",
+            "ObjectPath": "Engine/Content/Functions/Engine_MaterialFunctions02/Utility/DebugFloat3Values.6"
+          }
+        },
+        {
+          "StateId": "E1697860-46122532-CB0D6A84-C3D9C27F",
+          "Function": {
+            "ObjectName": "MaterialFunction'SafeNormalize'",
+            "ObjectPath": "Engine/Content/Functions/Engine_MaterialFunctions02/SafeNormalize.0"
+          }
+        },
+        {
+          "StateId": "63528A48-4C1D7F55-1798FF81-D07DF1A0",
+          "Function": {
+            "ObjectName": "MaterialFunction'PassThrough'",
+            "ObjectPath": "Engine/Content/Functions/Engine_MaterialFunctions02/PassThrough.0"
+          }
+        },
+        {
+          "StateId": "566C106C-41920D09-E71826B8-E5D59414",
+          "Function": {
+            "ObjectName": "MaterialFunction'UnpackNormalFromFloat'",
+            "ObjectPath": "Engine/Content/Functions/Engine_MaterialFunctions02/Normals/UnpackNormalFromFloat.8"
+          }
+        },
+        {
+          "StateId": "7C506B1D-45AAC210-E43E889B-24F3D531",
+          "Function": {
+            "ObjectName": "MaterialFunction'TimeWithSpeedVariable'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Math/TimeWithSpeedVariable"
+          }
+        }
+      ],
+      "bCanMaskedBeAssumedOpaque": true,
+      "StateId": "0EE332BE-48FF419B-1B1CDD9D-B13BD20D"
+    }
+  }
+}

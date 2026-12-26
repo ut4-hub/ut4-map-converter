@@ -1,5 +1,5 @@
 import json,collections
-d=json.load(open("/mnt/vms/work-mapport/FR-Horus_WIP03-actors.json"))
+d=json.load(open((__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/FR-Horus_WIP03-actors.json"))
 node_names=set(a["Name"] for a in d if a.get("Type")=="UTPathNode")
 pos={}
 for a in d:

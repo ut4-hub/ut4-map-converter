@@ -9,8 +9,10 @@ float tolerance, reference target id).
 """
 import sys, json, os, collections, re
 def load(p):
-    p = os.path.join(p, "mapsrc") if os.path.isdir(os.path.join(p, "mapsrc")) else p
-    return json.load(open(os.path.join(p, "map.json"), encoding="utf-8"))
+    import mapsrc
+    m, acts = mapsrc.level_actors(p)          # map.json + the bsp/nav buckets of the bundle (heavy actors live there)
+    m = dict(m); m["actors"] = acts
+    return m
 def flat(m):
     out = {}
     def walk(o, top):

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# mapport_mounts.sh [--check]     (picknode-02; installed as /mnt/nvme/ut4/mapport-w/mapport_mounts.sh)
-# The node2 build workers' view of the shared engine tree: a READ-ONLY bind mount of it plus five scratch
-# overlays (see mapport_host.env there and HANDOFF-5.9.md "Worker on node2").  None of them survives a reboot.
+# mapport_mounts.sh [--check]     (host-b; installed as /mnt/nvme/ut4/mapport-w/mapport_mounts.sh)
+# The host-b build workers' view of the shared engine tree: a READ-ONLY bind mount of it plus five scratch
+# overlays (see mapport_host.env there and HANDOFF-5.9.md "Worker on host-b").  None of them survives a reboot.
 # This (re)creates whatever is missing (sudo -n mount) and checks what the workers rely on; idempotent.
 # Exit 0 = all there; non-zero with a message = a worker must not build.  --check only looks, mounts nothing.
 # batch59_worker_remote.sh runs it at start and before every claim.

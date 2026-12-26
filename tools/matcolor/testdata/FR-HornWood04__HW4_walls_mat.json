@@ -1,0 +1,206 @@
+{
+  "name": "HW4_walls_mat",
+  "target": "/Game/tidu/Hornwood04/Materials/HW4_walls_mat",
+  "type": "Material",
+  "textureRefs": [
+    "/Game/RestrictedAssets/Environments/Chill/ProtoType/Textures/Brick/T_Brick_Strait01_M.T_Brick_Strait01_M",
+    "/Game/RestrictedAssets/Environments/Outside/Textures/Stone/T_Castle_Stone_01_A.T_Castle_Stone_01_A",
+    "/Game/RestrictedAssets/Environments/ShellResources/Textures/T_Metal_01_D_repurposed.T_Metal_01_D_repurposed"
+  ],
+  "properties": {
+    "Type": "Material",
+    "Name": "HW4_walls_mat",
+    "Class": "UScriptClass'Material'",
+    "Properties": {
+      "BaseColor": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionMultiply_12",
+        "UseConstant": false,
+        "Constant": {
+          "B": 128,
+          "G": 128,
+          "R": 128,
+          "A": 255,
+          "Hex": "808080"
+        }
+      },
+      "Specular": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionLinearInterpolate_5",
+        "UseConstant": false,
+        "Constant": 0.5
+      },
+      "Roughness": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionLinearInterpolate_4",
+        "UseConstant": false,
+        "Constant": 0.5
+      },
+      "MaterialAttributes": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionMakeMaterialAttributes_0"
+      },
+      "bUsedWithStaticLighting": true,
+      "EditorX": 672,
+      "EditorY": -16,
+      "Expressions": [
+        null,
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureSample'HW4_walls_mat:MaterialExpressionTextureSample_9'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Hornwood04/Materials/HW4_walls_mat.8"
+        },
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'HW4_walls_mat:MaterialExpressionVectorParameter_5'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Hornwood04/Materials/HW4_walls_mat.10"
+        },
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'HW4_walls_mat:MaterialExpressionVectorParameter_3'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Hornwood04/Materials/HW4_walls_mat.9"
+        },
+        null,
+        null,
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'HW4_walls_mat:MaterialExpressionMaterialFunctionCall_5'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Hornwood04/Materials/HW4_walls_mat.2"
+        },
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureObject'HW4_walls_mat:MaterialExpressionTextureObject_1'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Hornwood04/Materials/HW4_walls_mat.5"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'HW4_walls_mat:MaterialExpressionMaterialFunctionCall_3'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Hornwood04/Materials/HW4_walls_mat.1"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureObject'HW4_walls_mat:MaterialExpressionTextureObject_5'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Hornwood04/Materials/HW4_walls_mat.6"
+        },
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'HW4_walls_mat:MaterialExpressionScalarParameter_9'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Hornwood04/Materials/HW4_walls_mat.4"
+        },
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'HW4_walls_mat:MaterialExpressionMaterialFunctionCall_6'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Hornwood04/Materials/HW4_walls_mat.3"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureObject'HW4_walls_mat:MaterialExpressionTextureObject_9'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Hornwood04/Materials/HW4_walls_mat.7"
+        }
+      ],
+      "MaterialFunctionInfos": [
+        {
+          "StateId": "A51E0969-4B5D54D5-6D9D7CA2-31FADCD9",
+          "Function": {
+            "ObjectName": "MaterialFunction'WorldAlignedTexture'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedTexture"
+          }
+        },
+        {
+          "StateId": "B7C71B91-4E2BB667-772D6CBE-2AB55665",
+          "Function": {
+            "ObjectName": "MaterialFunction'LinearGradient'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Gradient/LinearGradient"
+          }
+        },
+        {
+          "StateId": "3FA44BF2-462D624C-FA222987-6FE1F968",
+          "Function": {
+            "ObjectName": "MaterialFunction'CheapContrast'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast"
+          }
+        },
+        {
+          "StateId": "A51E0969-4B5D54D5-6D9D7CA2-31FADCD9",
+          "Function": {
+            "ObjectName": "MaterialFunction'WorldAlignedTexture'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedTexture"
+          }
+        },
+        {
+          "StateId": "B7C71B91-4E2BB667-772D6CBE-2AB55665",
+          "Function": {
+            "ObjectName": "MaterialFunction'LinearGradient'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Gradient/LinearGradient"
+          }
+        },
+        {
+          "StateId": "3FA44BF2-462D624C-FA222987-6FE1F968",
+          "Function": {
+            "ObjectName": "MaterialFunction'CheapContrast'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast"
+          }
+        },
+        {
+          "StateId": "A51E0969-4B5D54D5-6D9D7CA2-31FADCD9",
+          "Function": {
+            "ObjectName": "MaterialFunction'WorldAlignedTexture'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedTexture"
+          }
+        },
+        {
+          "StateId": "B7C71B91-4E2BB667-772D6CBE-2AB55665",
+          "Function": {
+            "ObjectName": "MaterialFunction'LinearGradient'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Gradient/LinearGradient"
+          }
+        },
+        {
+          "StateId": "3FA44BF2-462D624C-FA222987-6FE1F968",
+          "Function": {
+            "ObjectName": "MaterialFunction'CheapContrast'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast"
+          }
+        }
+      ],
+      "bUseMaterialAttributes": true,
+      "StateId": "E6885A90-495B9546-848EAB95-F82BF7CF"
+    }
+  }
+}

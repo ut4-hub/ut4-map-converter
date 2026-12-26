@@ -42,7 +42,7 @@ Exit:    0 on PASS/PASS-WITH-GAPS, 4 on FAIL, so convert_map.sh can gate.
 """
 import json, os, re, sys, glob, collections
 
-W = os.environ.get("MAPPORT_WORKDIR", "/mnt/vms/work-mapport")
+W = os.environ.get("MAPPORT_WORKDIR", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import audit_census
 
@@ -52,6 +52,7 @@ class Audit:
         self.map, self.w = map_name, workdir
         self.checks = []          # (name, status, detail)  status: PASS/HEAL/FLAG/FAIL/DEFER
         self.heal_plan = []
+        self.unhealed = []        # every dependency still missing after recover/closure, with its reference count (written to the record)
 
     def add(self, name, status, detail=""):
         self.checks.append({"check": name, "status": status, "detail": detail})
@@ -220,7 +221,7 @@ def check_geometry(a, acc):
         os.environ.get("MAPPORT_CONTENT", "~/workspace/ut4editor/extracted/UnrealTournamentEditor/UnrealTournament/Content")))
     land_asset = (os.path.exists(os.path.join(
         content, "RecoveredMaps", "SM_%s_Landscape.uasset" % mb))
-        or os.path.exists(os.path.join(os.environ.get("MAPPORT_RECOVERED", "/mnt/vms/recovered"), a.map,
+        or os.path.exists(os.path.join(os.environ.get("MAPPORT_RECOVERED", (__import__("os").environ.get("MAPPORT_RECOVERED") or "/path/to/recovered")), a.map,
                                        "SM_%s_Landscape.uasset" % mb)))
     if orig_land and not (os.path.exists(lh) and os.path.getsize(lh) > 2):
         probs.append("original HAS a Landscape but no landheights extraction")
@@ -234,7 +235,7 @@ def check_geometry(a, acc):
                      "leg [11.7] to reconfirm")
     # BSP + BlockingVolume collision artifacts present iff original had them
     mb = a.map.replace("-", "_")
-    outdir = os.path.join(os.environ.get("MAPPORT_RECOVERED", "/mnt/vms/recovered"), a.map)
+    outdir = os.path.join(os.environ.get("MAPPORT_RECOVERED", (__import__("os").environ.get("MAPPORT_RECOVERED") or "/path/to/recovered")), a.map)
     # The audit runs BEFORE the export leg, so on a first conversion the export
     # dir is still empty: the content tree is the authoritative place to look.
     cdir = os.path.join(os.environ.get("MAPPORT_CONTENT_DIR", os.path.expanduser(os.environ.get(
@@ -311,6 +312,31 @@ def check_collision(a):
             a.add("collision", "FAIL", "structural qa_gate FAILED")
 
 
+def sky_unhealed(a, miss):
+    """unhealed deps that a sky actor's material (the material's textureRefs in the map's mapsrc) needs, or that are such a material -> ['<dep> (<material>)']"""
+    import bp_templates as bt
+    ex = json.load(open(a.p(a.map + "-actors.json"), encoding="utf-8"))
+    dumps = [d for d in (a.p(a.map + "-bpdump"), os.path.join(os.environ.get("MAPPORT_DATA", ""), "mapsrc-out", a.map, "bundle", "other")) if os.path.isdir(d)]
+    cd = bt.ClassDumps(dumps)
+    mats = bt.sky_material_packages(ex, cd)
+    missing = {x["package"].lower(): x["package"] for x in miss}
+    hits = []
+    for mp in sorted(mats):
+        if mp.lower() in missing:
+            hits.append("%s (sky material)" % missing[mp.lower()])
+        mj = None
+        for root in (os.path.join(os.environ.get("MAPPORT_DATA", ""), "mapsrc-out", a.map, "mapsrc", "materials"), a.p(a.map + "-materials")):
+            f = os.path.join(root, mp.rsplit("/", 1)[-1] + ".json")
+            if os.path.exists(f):
+                try: mj = json.load(open(f))
+                except Exception: mj = None
+                break
+        for r in (mj or {}).get("textureRefs") or []:
+            pk = str(r).split(".")[0]
+            if pk.lower() in missing:
+                hits.append("%s (texture of sky material %s)" % (missing[pk.lower()], mp.rsplit("/", 1)[-1]))
+    return hits
+
 def check_deps_pak(a):
     probs = []
     closure = a.lines(a.map + "-closure.txt")
@@ -320,6 +346,15 @@ def check_deps_pak(a):
     for suffix in ("-recovered-created.txt", "-collfix-created.txt",
                    "-material-modified.txt"):
         healed |= set(a.lines(a.map + suffix) or [])
+    # a map-own Blueprint class is a cooked class the editor cannot load: no recover/closure step can ship its package.  The
+    # bp-actors leg rebuilds it from the class dump; it counts as healed when the SAVED level holds every actor of it
+    # (audit_census.rebuilt_classes) and nothing of the class is short.  A short class stays unhealed.
+    try:
+        rebuilt, proof = audit_census.rebuilt_classes(a.map, a.w)
+    except Exception:
+        rebuilt, proof = set(), False
+    bp_pkgs = {c.split(".", 1)[0] for c in rebuilt}
+    healed |= bp_pkgs
     dp = a.p(a.map + "-deps.json")
     if os.path.exists(dp):
         try:
@@ -342,10 +377,26 @@ def check_deps_pak(a):
                     and not relocated(x["package"])]
             n_healed = len(rep.get("missing", [])) - len(miss)
             if miss:
+                # named in the record whatever else: every unhealed dependency with the number of references to it
+                a.unhealed = [{"package": x["package"], "refs": x.get("ref_count")} for x in miss]
+                try:
+                    hit = sky_unhealed(a, miss)
+                except Exception as ex:
+                    hit = []; a.add("deps_sky", "FLAG", "sky/material check could not run: %r" % ex)
+                if hit:
+                    # FAIL only when the sky gate holds maps (MAPPORT_SKY_GATE=hold); until then a flag in the record
+                    a.add("deps_sky", "FAIL" if os.environ.get("MAPPORT_SKY_GATE", "warn") == "hold" else "FLAG",
+                          "unhealed dependency of the SKY: %s (FR-8-Ball shipped a stand-in sky with the cube texture missing)" % "; ".join(hit[:4]))
                 probs.append("%d missing deps STILL unhealed after recover/closure "
                              "(%s...)" % (len(miss),
                                           ", ".join(x["package"] for x in miss[:5])))
-            elif n_healed:
+            n_bp = sum(1 for x in rep.get("missing", []) if x["package"] in bp_pkgs)
+            if n_bp:
+                a.add("deps_pak_bp", "HEAL", "%d Blueprint package(s) rebuilt by the bp-actors leg, %s: %s" % (
+                    n_bp, "every actor present in the saved level" if proof else "on the leg's own record (no level proof)",
+                    ", ".join(sorted(x["package"].rsplit("/", 1)[-1] for x in rep.get("missing", []) if x["package"] in bp_pkgs))[:300]))
+            n_healed -= n_bp
+            if n_healed > 0 and not miss:
                 a.add("deps_pak_recovered", "HEAL",
                       "%d originally-missing deps recovered/shipped by later legs" % n_healed)
         except Exception as ex:
@@ -408,7 +459,7 @@ def main():
                 else "PASS-WITH-GAPS"))
 
     report = {"map": a.map, "verdict": verdict, "counts": dict(n),
-              "checks": a.checks, "heal_plan_entries": len(a.heal_plan)}
+              "checks": a.checks, "heal_plan_entries": len(a.heal_plan), "unhealed_deps": a.unhealed}
     jp = os.path.join(a.w, a.map + "-selfaudit.json")
     json.dump(report, open(jp, "w"), indent=1)
     if a.heal_plan:

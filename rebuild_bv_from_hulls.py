@@ -18,13 +18,13 @@ env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_STATUS
 import unreal, os, json, math
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
-JSON_IN = os.environ.get("MAPPORT_JSON", "/mnt/vms/work-mapport/FR-Horus_WIP03-actors.json")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/rebuild_bv.txt")
+JSON_IN = os.environ.get("MAPPORT_JSON", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/FR-Horus_WIP03-actors.json")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/rebuild_bv.txt")
 open(SF, "w").close()
 def m(s):
     open(SF, "a").write(str(s) + "\n"); unreal.log("BVH: " + str(s))
@@ -75,52 +75,12 @@ def rot_pt(pitch, yaw, roll, x, y, z):
     v = q.rotate_vector(unreal.Vector(x, y, z))
     return v.x, v.y, v.z
 
+# Face extraction = hull_geom.hull_faces (incremental, checked), as faithful_restore.py.  The O(n^4) triple test that
+# lived here ran 15 h without an end on FR-Downtown-v02 (one 1238-vertex hull: 4e11 plane tests).
+import hull_geom
+HULL_STATS = {}
 def hull_faces(pts):
-    """Faces of the convex hull of pts (pts assumed to BE the hull's verts).
-    For each supporting plane (all points on one side), gather coplanar points
-    and wind them around the face centroid, normal outward."""
-    n = len(pts)
-    faces = []
-    seen = set()
-    EPS = 0.5
-    for i in range(n):
-        for j in range(i + 1, n):
-            for k in range(j + 1, n):
-                ax, ay, az = pts[i]
-                bx, by, bz = pts[j]
-                cx, cy, cz = pts[k]
-                ux, uy, uz = bx - ax, by - ay, bz - az
-                vx, vy, vz = cx - ax, cy - ay, cz - az
-                nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
-                ln = math.sqrt(nx * nx + ny * ny + nz * nz)
-                if ln < 1e-4:
-                    continue
-                nx, ny, nz = nx / ln, ny / ln, nz / ln
-                w = nx * ax + ny * ay + nz * az
-                ds = [nx * p[0] + ny * p[1] + nz * p[2] - w for p in pts]
-                if max(ds) > EPS and min(ds) < -EPS:
-                    continue   # not a supporting plane
-                if max(ds) > EPS:   # points on positive side -> flip outward
-                    nx, ny, nz, w = -nx, -ny, -nz, -w
-                key = (round(nx, 3), round(ny, 3), round(nz, 3), round(w, 1))
-                if key in seen:
-                    continue
-                seen.add(key)
-                onpl = [p for p in pts if abs(nx * p[0] + ny * p[1] + nz * p[2] - w) <= EPS]
-                if len(onpl) < 3:
-                    continue
-                gx = sum(p[0] for p in onpl) / len(onpl)
-                gy = sum(p[1] for p in onpl) / len(onpl)
-                gz = sum(p[2] for p in onpl) / len(onpl)
-                ux, uy, uz = onpl[0][0] - gx, onpl[0][1] - gy, onpl[0][2] - gz
-                ul = math.sqrt(ux * ux + uy * uy + uz * uz) or 1.0
-                ux, uy, uz = ux / ul, uy / ul, uz / ul
-                vx2, vy2, vz2 = ny * uz - nz * uy, nz * ux - nx * uz, nx * uy - ny * ux
-                def ang(p):
-                    dx, dy, dz = p[0] - gx, p[1] - gy, p[2] - gz
-                    return math.atan2(dx * vx2 + dy * vy2 + dz * vz2, dx * ux + dy * uy + dz * uz)
-                faces.append(sorted(onpl, key=ang))
-    return faces
+    return [poly for _nrm, poly in hull_geom.hull_faces(pts, stats=HULL_STATS)]
 
 polys = []
 vols = 0
@@ -140,6 +100,7 @@ for a in exports:
         continue
     ag = (bs.get("Properties") or {}).get("AggGeom") or {}
     used = False
+    elems = []
     for ce in (ag.get("ConvexElems") or []):
         vs = ce.get("VertexData") or []
         pts = []
@@ -153,6 +114,12 @@ for a in exports:
             pts.append((x, y, z))
         if not ok or len(pts) < 4:
             continue
+        elems.append(pts)
+    redundant = set(hull_geom.redundant_hulls(elems, stats=HULL_STATS))      # within 32 uu of a larger hull of the same volume (see hull_geom)
+    HULL_STATS["redundant_dropped"] = HULL_STATS.get("redundant_dropped", 0) + len(redundant)
+    for ei, pts in enumerate(elems):
+        if ei in redundant:
+            continue
         fs = hull_faces(pts)
         if fs:
             polys.extend(fs)
@@ -161,6 +128,9 @@ for a in exports:
     if used:
         vols += 1
 m("blocking volumes=%d hulls=%d faces=%d (from BAKED ConvexElems)" % (vols, hulls, len(polys)))
+m("hull extraction: %s" % HULL_STATS)
+if HULL_STATS.get("failed"):
+    m("BVHULL-CHECK FAIL %d blocking hull(s) gave no faces: their collision is missing" % HULL_STATS["failed"])
 m("bodysetup resolution: by-index=%d unique-name-fallback=%d unresolved=%d"
   % (_resolve_stats["index"], _resolve_stats["fallback"], _resolve_stats["miss"]))
 

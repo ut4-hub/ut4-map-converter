@@ -9,7 +9,7 @@ env: MAPPORT_T3D_IN, MAPPORT_OUTPKG, MAPPORT_STATUS
 """
 import unreal, os
 import sys as _sys, os as _os
-for _p in (_os.environ.get('MAPPORT_WORK', ''),):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''),):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 T3D = os.environ["MAPPORT_T3D_IN"]; PKG = os.environ["MAPPORT_OUTPKG"]

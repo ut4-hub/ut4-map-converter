@@ -14,9 +14,10 @@ env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_LM_MAXRES (default 1024)
 import unreal, os, math
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+import loss_ok
 PKG = os.environ["MAPPORT_OUTPKG"]
 SF = os.environ.get("MAPPORT_STATUS", "/tmp/rebake_prep.txt")
 MAXRES = int(os.environ.get("MAPPORT_LM_MAXRES", "1024"))
@@ -57,6 +58,47 @@ for a in actors:
         except Exception:
             pass
 if unclone: m("components pointed back from _N clones to their source mesh: %d" % unclone)
+
+# ---- lights whose power Lightmass cannot compute.  FPointLight::Power() of an inverse-squared light with attenuation
+# radius 0 is I / 0 * 0 = NaN.  One such light makes the whole light CDF NaN, every indirect photon gets a NaN colour,
+# FLinearColor::ToRGBE asserts ("narrowing conversion, In = -2147483519"), and the crashed UnrealLightmass never exits:
+# the editor waits for it for hours (FR-MeltDown family, six stock TeamDeco lights the mapper switched off with radius 0).
+# A light with radius 0 lights nothing, so bAffectsWorld=False ("same effect as deleting the light") changes no pixel.
+_dead, _bad = 0, []
+for a in actors:
+    for c in a.get_components_by_class(unreal.LightComponent):
+        vals = {}
+        for k in ("intensity", "indirect_lighting_intensity", "attenuation_radius"):
+            try: vals[k] = float(c.get_editor_property(k))
+            except Exception: pass          # directional lights have no radius
+        reason = [k for k, v in vals.items() if not math.isfinite(v)]
+        if vals.get("attenuation_radius", 1.0) <= 0.0: reason.append("radius<=0")
+        if not reason: continue
+        try:
+            if c.get_editor_property("affects_world"):
+                c.set_editor_property("affects_world", False)
+                _dead += 1
+            if c.get_editor_property("affects_world"): _bad.append(a.get_actor_label())
+        except Exception as ex:
+            _bad.append("%s %r" % (a.get_actor_label(), ex))
+        m("light disabled for the bake (%s): %s.%s" % (",".join(reason), a.get_actor_label(), c.get_name()))
+m("LIGHT-CHECK %s disabled=%d%s" % ("FAIL" if _bad else "OK", _dead, (" still enabled: " + ", ".join(_bad[:8])) if _bad else ""))
+# ---- the power the bake starts with, against the source dump (light_sum.py): a cap that was not undone shows here
+try:
+    import json, light_sum
+    _keys = set()
+    _src = light_sum.source_sums(json.load(open(os.environ["MAPPORT_JSON"], encoding="utf-8")), _keys)
+    _rows = []
+    for a in actors:
+        for c in a.get_components_by_class(unreal.LightComponent):
+            try:
+                if not c.get_editor_property("affects_world") or not c.is_visible(): continue
+                _rows.append((a.get_actor_label(), a.get_name(), c.get_name(), c.get_class().get_name(), float(c.get_editor_property("intensity"))))
+            except Exception: pass
+    _lvl = light_sum.level_sums(_rows, _keys)
+    m(light_sum.verdict(_src, _lvl))
+except Exception as ex:
+    m("LIGHT-SUM INFO not run: %r" % ex)
 seen, fixed, kept, hidden, nouv, zeron, ownpath = set(), 0, 0, 0, 0, 0, 0
 skipped_tree = 0
 REPLACED = {}   # old mesh path -> rebuilt mesh (see ue.clone_with_normals)
@@ -194,22 +236,9 @@ except Exception as ex:
 # ---- hard check: no visible converter-built mesh may go into the bake with zero-length normals
 # (it would bake black and still pass a "does it load" check: FR-AlphainSpain's terrain did).
 bad = []
-_seen2 = set()
-for a in ue.actors().get_all_level_actors():
-    for c in a.get_components_by_class(unreal.StaticMeshComponent):
-        mm = c.static_mesh
-        if not mm: continue
-        pp = mm.get_path_name()
-        if pp in _seen2: continue
-        _seen2.add(pp)
-        try:
-            if not (c.is_visible() and not c.get_editor_property("hidden_in_game")): continue
-            zf = ue.zero_normal_fraction(mm)
-            if zf > 0.25:
-                bad.append("%s(%.0f%%)" % (mm.get_name(), 100 * zf))
-                m("ZN-LEFT %s" % pp.split(".")[0])        # mesh_normals_inplace.py takes these (users a component repoint cannot reach)
-        except Exception as ex:
-            m("normal check error %s %r" % (pp, ex))
+for pp, zf in ue.visible_zero_normal_meshes(log=m):
+    bad.append("%s(%.0f%%)" % (pp.rsplit("/", 1)[-1], 100 * zf))
+    m("ZN-LEFT %s" % pp)        # mesh_normals_inplace.py takes these (users a component repoint cannot reach)
 m("PREP-CHECK %s zero_normal_meshes=%d %s" % ("FAIL" if bad else "OK", len(bad), " ".join(bad[:12])))
 
 # ---- exposure of a map that had NO PostProcessVolume.  The convert legs give every map a PPV ("PPV_Restored") and
@@ -227,8 +256,10 @@ try:
                 was = (st.auto_exposure_bias, st.auto_exposure_min_brightness, st.auto_exposure_max_brightness, st.override_auto_exposure_bias)
                 for k in ("override_auto_exposure_min_brightness", "override_auto_exposure_max_brightness", "override_auto_exposure_bias", "override_auto_exposure_method"):
                     st.set_editor_property(k, False)
+                # the stored values go neutral too (the project default: fixed exposure, bias 1.0), so that a later step that sets an override flag cannot bring the -1.5 back
+                st.set_editor_property("auto_exposure_bias", 1.0); st.set_editor_property("auto_exposure_min_brightness", 1.0); st.set_editor_property("auto_exposure_max_brightness", 1.0)
                 a.set_editor_property("settings", st)
-                m("exposure: source map has no PostProcessVolume -> cleared the converter's exposure pin on PPV_Restored (was bias,min,max,override=%s)" % (was,))
+                m("exposure: source map has no PostProcessVolume -> cleared the converter's exposure pin on PPV_Restored and set its stored values neutral (1.0/1.0/1.0; was bias,min,max,override=%s)" % (was,))
 except Exception as ex:
     m("exposure pin check skipped %r" % ex)
 
@@ -252,13 +283,13 @@ if os.environ.get("MAPPORT_LIV_REPLACE", "0") == "1":
             n = eas.spawn_actor_from_class(unreal.LightmassImportanceVolume, o, unreal.Rotator(0, 0, 0))
             n.set_actor_scale3d(unreal.Vector(e.x / 100.0, e.y / 100.0, e.z / 100.0)); n.set_actor_label(a.get_actor_label() + "_Box")
             m("LightmassImportanceVolume %s replaced by a spawned box center=%s half=%s" % (a.get_actor_label(), [round(o.x), round(o.y), round(o.z)], [round(e.x), round(e.y), round(e.z)]))
-            eas.destroy_actor(a); livs.remove(a); livs.append(n)
+            loss_ok.removed(a, 'rebake_prep', 'LightmassImportanceVolume replaced by a spawned box of the same extent'); eas.destroy_actor(a); livs.remove(a); livs.append(n)
         except Exception as ex:
             m("LIV replace failed %r" % ex)
 for a in livs:
     if _liv_extent(a) < 50.0:                 # an empty brush does not count (CTF-Castle baked with importance radius 0)
         m("LightmassImportanceVolume %s has no extent -> replaced by a fitted one" % a.get_actor_label())
-        eas.destroy_actor(a)
+        loss_ok.removed(a, 'rebake_prep', 'LightmassImportanceVolume without extent replaced by a fitted one'); eas.destroy_actor(a)
 livs = [a for a in livs if _liv_extent(a) >= 50.0] if livs else []
 has_liv = bool(livs)
 ok = ue.save_map(world, PKG)

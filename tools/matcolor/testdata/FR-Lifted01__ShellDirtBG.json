@@ -1,0 +1,175 @@
+{
+  "name": "ShellDirtBG",
+  "target": "/Game/tidu/Lifted/ShellDirtBG",
+  "type": "Material",
+  "textureRefs": [
+    "/Game/RestrictedAssets/Environments/Outside/Textures/T_TilingNoise06.T_TilingNoise06",
+    "/Game/RestrictedAssets/Environments/ShellResources/Textures/shell_cloud_mask.shell_cloud_mask",
+    "/Game/RestrictedAssets/Environments/ShellResources/Textures/shell_rock_mask.shell_rock_mask",
+    "/Game/tidu/Lifted/shell_cloud_mask.shell_cloud_mask"
+  ],
+  "properties": {
+    "Type": "Material",
+    "Name": "ShellDirtBG",
+    "Class": "UScriptClass'Material'",
+    "Properties": {
+      "PhysMaterial": {
+        "ObjectName": "PhysicalMaterial'PhysMat_Dirt'",
+        "ObjectPath": "/Game/RestrictedAssets/PhysicalMaterials/PhysMat_Dirt"
+      },
+      "BaseColor": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionLinearInterpolate_3",
+        "UseConstant": false,
+        "Constant": {
+          "B": 128,
+          "G": 128,
+          "R": 128,
+          "A": 255,
+          "Hex": "808080"
+        }
+      },
+      "Specular": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionConstant_1",
+        "UseConstant": false,
+        "Constant": 0.5
+      },
+      "Roughness": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionConstant_5",
+        "UseConstant": false,
+        "Constant": 0.5
+      },
+      "MaterialAttributes": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionMaterialFunctionCall_0"
+      },
+      "bUsedWithStaticLighting": true,
+      "bUsedWithSplineMeshes": true,
+      "EditorX": 1328,
+      "EditorY": 144,
+      "Expressions": [
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'ShellDirtBG:MaterialExpressionMaterialFunctionCall_0'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Lifted/ShellDirtBG.1"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'ShellDirtBG:MaterialExpressionVectorParameter_4'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Lifted/ShellDirtBG.7"
+        },
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'ShellDirtBG:MaterialExpressionVectorParameter_7'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Lifted/ShellDirtBG.10"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'ShellDirtBG:MaterialExpressionVectorParameter_8'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Lifted/ShellDirtBG.11"
+        },
+        null,
+        null,
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureSample'ShellDirtBG:MaterialExpressionTextureSample_0'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Lifted/ShellDirtBG.3"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSample'ShellDirtBG:MaterialExpressionTextureSample_1'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Lifted/ShellDirtBG.4"
+        },
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'ShellDirtBG:MaterialExpressionVectorParameter_5'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Lifted/ShellDirtBG.8"
+        },
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'ShellDirtBG:MaterialExpressionVectorParameter_6'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Lifted/ShellDirtBG.9"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSample'ShellDirtBG:MaterialExpressionTextureSample_2'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Lifted/ShellDirtBG.5"
+        },
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureSample'ShellDirtBG:MaterialExpressionTextureSample_3'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Lifted/ShellDirtBG.6"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'ShellDirtBG:MaterialExpressionMaterialFunctionCall_2'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Lifted/ShellDirtBG.2"
+        },
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "MaterialFunctionInfos": [
+        {
+          "StateId": "0E779B4B-4BCBA4CF-0E3B97A3-9F748701",
+          "Function": {
+            "ObjectName": "MaterialFunction'MatLayerBlend_Standard'",
+            "ObjectPath": "/Game/RestrictedAssets/Functions/MaterialLayerFunctions/MatLayerBlend_Standard"
+          }
+        },
+        {
+          "StateId": "3FA44BF2-462D624C-FA222987-6FE1F968",
+          "Function": {
+            "ObjectName": "MaterialFunction'CheapContrast'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast"
+          }
+        },
+        {
+          "StateId": "B7C71B91-4E2BB667-772D6CBE-2AB55665",
+          "Function": {
+            "ObjectName": "MaterialFunction'LinearGradient'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Gradient/LinearGradient"
+          }
+        }
+      ],
+      "bUseMaterialAttributes": true,
+      "StateId": "05805C50-4477783D-4A0B5588-4F865D68"
+    }
+  }
+}

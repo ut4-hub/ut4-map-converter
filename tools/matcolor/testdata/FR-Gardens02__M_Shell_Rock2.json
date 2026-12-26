@@ -1,0 +1,167 @@
+{
+  "name": "M_Shell_Rock2",
+  "target": "/Game/tidu/Gardens/M_Shell_Rock2",
+  "type": "Material",
+  "textureRefs": [
+    "/Game/RestrictedAssets/Environments/ShellResources/Textures/shell_cloud_mask.shell_cloud_mask",
+    "/Game/RestrictedAssets/Environments/ShellResources/Textures/shell_pebbles.shell_pebbles",
+    "/Game/RestrictedAssets/Environments/ShellResources/Textures/shell_rock_mask.shell_rock_mask"
+  ],
+  "properties": {
+    "Type": "Material",
+    "Name": "M_Shell_Rock2",
+    "Class": "UScriptClass'Material'",
+    "Properties": {
+      "PhysMaterial": {
+        "ObjectName": "PhysicalMaterial'PhysMat_Stone'",
+        "ObjectPath": "/Game/RestrictedAssets/PhysicalMaterials/PhysMat_Stone"
+      },
+      "MaterialAttributes": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionMaterialFunctionCall_7"
+      },
+      "bUsedWithSkeletalMesh": true,
+      "bUsedWithParticleSprites": true,
+      "bUsedWithMeshParticles": true,
+      "bUsedWithStaticLighting": true,
+      "bUsedWithSplineMeshes": true,
+      "EditorX": 96,
+      "EditorY": -96,
+      "Expressions": [
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'M_Shell_Rock2:MaterialExpressionMaterialFunctionCall_7'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Gardens/M_Shell_Rock2.2"
+        },
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'M_Shell_Rock2:MaterialExpressionMaterialFunctionCall_2'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Gardens/M_Shell_Rock2.1"
+        },
+        {
+          "ObjectName": "MaterialExpressionStaticSwitchParameter'M_Shell_Rock2:MaterialExpressionStaticSwitchParameter_0'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Gardens/M_Shell_Rock2.6"
+        },
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureSample'M_Shell_Rock2:MaterialExpressionTextureSample_1'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Gardens/M_Shell_Rock2.7"
+        },
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'M_Shell_Rock2:MaterialExpressionVectorParameter_2'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Gardens/M_Shell_Rock2.10"
+        },
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'M_Shell_Rock2:MaterialExpressionVectorParameter_3'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Gardens/M_Shell_Rock2.11"
+        },
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Shell_Rock2:MaterialExpressionScalarParameter_0'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Gardens/M_Shell_Rock2.3"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSample'M_Shell_Rock2:MaterialExpressionTextureSample_2'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Gardens/M_Shell_Rock2.8"
+        },
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'M_Shell_Rock2:MaterialExpressionVectorParameter_6'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Gardens/M_Shell_Rock2.12"
+        },
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'M_Shell_Rock2:MaterialExpressionVectorParameter_7'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Gardens/M_Shell_Rock2.13"
+        },
+        null,
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Shell_Rock2:MaterialExpressionScalarParameter_2'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Gardens/M_Shell_Rock2.4"
+        },
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Shell_Rock2:MaterialExpressionScalarParameter_3'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Gardens/M_Shell_Rock2.5"
+        },
+        null,
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureSample'M_Shell_Rock2:MaterialExpressionTextureSample_3'",
+          "ObjectPath": "UnrealTournament/Content/tidu/Gardens/M_Shell_Rock2.9"
+        },
+        null,
+        null,
+        null,
+        null
+      ],
+      "MaterialFunctionInfos": [
+        {
+          "StateId": "EF09C30F-4374C14D-350F35B4-FEF91ED4",
+          "Function": {
+            "ObjectName": "MaterialFunction'MF_LightmassReplace'",
+            "ObjectPath": "/Game/RestrictedAssets/Environments/Industrial/Materials/Functions/MF_LightmassReplace"
+          }
+        },
+        {
+          "StateId": "9AEC343B-4175B888-D2DDD588-DFE2871F",
+          "Function": {
+            "ObjectName": "MaterialFunction'MF_SeedGlow'",
+            "ObjectPath": "/Game/RestrictedAssets/Materials/MF_SeedGlow"
+          }
+        },
+        {
+          "StateId": "B7C71B91-4E2BB667-772D6CBE-2AB55665",
+          "Function": {
+            "ObjectName": "MaterialFunction'LinearGradient'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Gradient/LinearGradient"
+          }
+        },
+        {
+          "StateId": "3FA44BF2-462D624C-FA222987-6FE1F968",
+          "Function": {
+            "ObjectName": "MaterialFunction'CheapContrast'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast"
+          }
+        },
+        {
+          "StateId": "A51E0969-4B5D54D5-6D9D7CA2-31FADCD9",
+          "Function": {
+            "ObjectName": "MaterialFunction'WorldAlignedTexture'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedTexture"
+          }
+        }
+      ],
+      "MaterialParameterCollectionInfos": [
+        {
+          "StateId": "D6E68120-453BE8F9-382B3ABD-DA07F7B0",
+          "ParameterCollection": {
+            "ObjectName": "MaterialParameterCollection'MPC_Seed'",
+            "ObjectPath": "/Game/RestrictedAssets/Materials/MPC_Seed"
+          }
+        }
+      ],
+      "bUseMaterialAttributes": true,
+      "StateId": "F0406D85-408B4DC6-E2936694-28E1F6B9"
+    }
+  }
+}

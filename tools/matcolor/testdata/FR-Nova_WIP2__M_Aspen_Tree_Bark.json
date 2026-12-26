@@ -1,0 +1,58 @@
+{
+  "name": "M_Aspen_Tree_Bark",
+  "target": "/Game/SoulCity/Environment/Materials/Foliage/M_Aspen_Tree_Bark",
+  "type": "Material",
+  "textureRefs": [
+    "/Game/SoulCity/Environment/Textures/Foliage/T_Tree_Aspen_Bark_D.T_Tree_Aspen_Bark_D"
+  ],
+  "properties": {
+    "Type": "Material",
+    "Name": "M_Aspen_Tree_Bark",
+    "Class": "UScriptClass'Material'",
+    "Properties": {
+      "BaseColor": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 1,
+        "MaskR": 1,
+        "MaskG": 1,
+        "MaskB": 1,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionTextureSample_3",
+        "UseConstant": false,
+        "Constant": {
+          "B": 128,
+          "G": 128,
+          "R": 128,
+          "A": 255,
+          "Hex": "808080"
+        }
+      },
+      "Roughness": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionConstant_0",
+        "UseConstant": false,
+        "Constant": 0.5
+      },
+      "bUsedWithStaticLighting": true,
+      "Expressions": [
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureSample'M_Aspen_Tree_Bark:MaterialExpressionTextureSample_3'",
+          "ObjectPath": "UnrealTournament/Content/SoulCity/Environment/Materials/Foliage/M_Aspen_Tree_Bark.1"
+        },
+        null
+      ],
+      "StateId": "1188094B-424E9F96-414BA785-39F017B9"
+    }
+  }
+}

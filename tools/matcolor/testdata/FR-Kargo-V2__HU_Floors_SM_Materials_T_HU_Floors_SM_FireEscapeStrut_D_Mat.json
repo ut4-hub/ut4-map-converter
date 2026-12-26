@@ -1,0 +1,43 @@
+{
+  "name": "HU_Floors_SM_Materials_T_HU_Floors_SM_FireEscapeStrut_D_Mat",
+  "target": "/Game/RestrictedAssets/Maps/WIP/VCTF-Kargo-UT3/HU_Floors_SM_Materials_T_HU_Floors_SM_FireEscapeStrut_D_Mat",
+  "type": "Material",
+  "textureRefs": [
+    "/Game/RestrictedAssets/Maps/WIP/VCTF-Kargo-UT3/HU_Floors_SM_Materials_T_HU_Floors_SM_FireEscapeStrut_D.HU_Floors_SM_Materials_T_HU_Floors_SM_FireEscapeStrut_D"
+  ],
+  "properties": {
+    "Type": "Material",
+    "Name": "HU_Floors_SM_Materials_T_HU_Floors_SM_FireEscapeStrut_D_Mat",
+    "Class": "UScriptClass'Material'",
+    "Properties": {
+      "BaseColor": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 1,
+        "MaskR": 1,
+        "MaskG": 1,
+        "MaskB": 1,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionTextureSample_0",
+        "UseConstant": false,
+        "Constant": {
+          "B": 128,
+          "G": 128,
+          "R": 128,
+          "A": 255,
+          "Hex": "808080"
+        }
+      },
+      "bUsedWithStaticLighting": true,
+      "Expressions": [
+        {
+          "ObjectName": "MaterialExpressionTextureSample'HU_Floors_SM_Materials_T_HU_Floors_SM_FireEscapeStrut_D_Mat:MaterialExpressionTextureSample_0'",
+          "ObjectPath": "UnrealTournament/Content/RestrictedAssets/Maps/WIP/VCTF-Kargo-UT3/HU_Floors_SM_Materials_T_HU_Floors_SM_FireEscapeStrut_D_Mat.1"
+        }
+      ],
+      "bCanMaskedBeAssumedOpaque": true,
+      "StateId": "11C5D06E-473FD661-F774E3BA-7191A897"
+    }
+  }
+}

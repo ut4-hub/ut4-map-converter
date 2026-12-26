@@ -10,8 +10,8 @@
     <UseAppHost>false</UseAppHost>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="/mnt/vms/work-mapport/CUE4Parse/CUE4Parse/CUE4Parse.csproj" />
-      <ProjectReference Include="/mnt/vms/work-mapport/CUE4Parse/CUE4Parse-Conversion/CUE4Parse-Conversion.csproj" />
+    <ProjectReference Include="/path/to/data/work-mapport/CUE4Parse/CUE4Parse/CUE4Parse.csproj" />
+      <ProjectReference Include="/path/to/data/work-mapport/CUE4Parse/CUE4Parse-Conversion/CUE4Parse-Conversion.csproj" />
       <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="2.88.8" />
   </ItemGroup>
 </Project>

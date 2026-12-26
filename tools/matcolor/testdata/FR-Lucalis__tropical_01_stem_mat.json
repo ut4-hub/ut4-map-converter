@@ -1,0 +1,97 @@
+{
+  "name": "tropical_01_stem_mat",
+  "target": "/Game/RestrictedAssets/mmMeshes/oldCity/plants/tropical_01/tropical_01_stem_mat",
+  "type": "Material",
+  "textureRefs": [
+    "/Game/RestrictedAssets/mmMeshes/oldCity/plants/tropical_01/tropical_01_stem.tropical_01_stem",
+    "/Game/RestrictedAssets/mmMeshes/oldCity/plants/tropical_01/tropical_01_stem_normal.tropical_01_stem_normal",
+    "/Game/RestrictedAssets/mmMeshes/oldCity/plants/tropical_01/tropical_01_stem_roughness.tropical_01_stem_roughness"
+  ],
+  "properties": {
+    "Type": "Material",
+    "Name": "tropical_01_stem_mat",
+    "Class": "UScriptClass'Material'",
+    "Properties": {
+      "BaseColor": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 1,
+        "MaskR": 1,
+        "MaskG": 1,
+        "MaskB": 1,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionTextureSample_38",
+        "UseConstant": false,
+        "Constant": {
+          "B": 128,
+          "G": 128,
+          "R": 128,
+          "A": 255,
+          "Hex": "808080"
+        }
+      },
+      "Metallic": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionConstant_41",
+        "UseConstant": false,
+        "Constant": 0.0
+      },
+      "Roughness": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 1,
+        "MaskR": 1,
+        "MaskG": 1,
+        "MaskB": 1,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionTextureSample_39",
+        "UseConstant": false,
+        "Constant": 0.5
+      },
+      "Normal": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 1,
+        "MaskR": 1,
+        "MaskG": 1,
+        "MaskB": 1,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionTextureSample_40",
+        "UseConstant": false,
+        "Constant": {
+          "X": 0.0,
+          "Y": 0.0,
+          "Z": 0.0
+        }
+      },
+      "bUsedWithStaticLighting": true,
+      "Expressions": [
+        {
+          "ObjectName": "MaterialExpressionTextureSample'tropical_01_stem_mat:MaterialExpressionTextureSample_38'",
+          "ObjectPath": "UnrealTournament/Content/RestrictedAssets/mmMeshes/oldCity/plants/tropical_01/tropical_01_stem_mat.1"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureSample'tropical_01_stem_mat:MaterialExpressionTextureSample_39'",
+          "ObjectPath": "UnrealTournament/Content/RestrictedAssets/mmMeshes/oldCity/plants/tropical_01/tropical_01_stem_mat.2"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSample'tropical_01_stem_mat:MaterialExpressionTextureSample_40'",
+          "ObjectPath": "UnrealTournament/Content/RestrictedAssets/mmMeshes/oldCity/plants/tropical_01/tropical_01_stem_mat.3"
+        }
+      ],
+      "bCanMaskedBeAssumedOpaque": true,
+      "StateId": "C51321A5-414B5C3E-4D1098B3-48A736F5"
+    }
+  }
+}

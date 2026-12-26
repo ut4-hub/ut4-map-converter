@@ -14,17 +14,33 @@
 # Env: UT4_INSTALL (clone with scripts/publish-map-pak.sh), MAPSRC_REPO (ut4-map-sources clone),
 #      GH_TOKEN for oras (defaults to `gh auth token`, never written to disk).
 set -uo pipefail
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
+hostenv_need SSH_BATCH
 DRY=0; ONLY=""; SRCS=()
 while [ $# -gt 0 ]; do case "$1" in --dry-run) DRY=1; shift;; --only) ONLY=",$2,"; shift 2;; *) SRCS+=("$1"); shift;; esac; done
 [ ${#SRCS[@]} -gt 0 ] || { sed -n '2,14p' "$0"; exit 2; }
 : "${UT4_INSTALL:=$HOME/workspace/ut4-install}" "${MAPSRC_REPO:=$HOME/workspace/ut4-map-sources-publish}" "${STATE:=$HOME/.ut4-publish-59.json}"
-: "${STAGE:=${TMPDIR:-/tmp}/ut4-publish-stage}" "${ARCHIVE_HOST:=pick@192.168.69.3}" "${ARCHIVE_DIR:=/mnt/nvme/ut4/maps59}"
+: "${STAGE:=${TMPDIR:-/tmp}/ut4-publish-stage}" "${ARCHIVE_HOST:=$SSH_BATCH}" "${ARCHIVE_DIR:=/mnt/nvme/ut4/maps59}"
 HELPER="$UT4_INSTALL/scripts/publish-map-pak.sh"
 mkdir -p "$STAGE/records"; [ -f "$STATE" ] || echo '{}' > "$STATE"
 say() { echo "$(date +%T) $*"; }
 st_get() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2],""))' "$STATE" "$1"; }
 st_set() { [ $DRY = 1 ] && return 0; python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d[sys.argv[2]]=sys.argv[3]; json.dump(d,open(sys.argv[1],"w"),indent=1)' "$STATE" "$1" "$2"; }
 for src in "${SRCS[@]}"; do rsync -a --include="*.json" --exclude="*" "$src/" "$STAGE/records/$(echo "$src" | tr -c 'A-Za-z0-9\n' '_')/" 2>/dev/null || say "WARN: cannot read $src"; done
+# a hold file (batch59/claims/<Map>/hold beside the records) beats a ready record; fail closed when the list cannot be read
+HELD=""
+for src in "${SRCS[@]}"; do case "$src" in *:*/ready|*:*/ready/)
+  rp=${src#*:}; rp=${rp%/}; cl="${rp%/ready}/batch59/claims"
+  hl=$(ssh -n -o BatchMode=yes "${src%%:*}" "[ -d '$cl' ] || { echo LIST-OK; exit 0; }; cd '$cl' && { ls -d */hold 2>/dev/null | cut -d/ -f1; echo LIST-OK; }")
+  grep -qx LIST-OK <<<"$hl" || { say "FAIL: cannot read the hold files of $src; nothing published"; exit 1; }
+  HELD="$HELD"$'\n'"$hl";; esac; done
+# the bot verdicts and the written exceptions of the build host, read anew in every run (publish_gate.py); without them nothing is published
+GATE="$(dirname "$0")/publish_gate.py"; GD="$STAGE/gate"; rm -rf "$GD"; mkdir -p "$GD"
+[ -f "$GATE" ] || { say "FAIL: publish_gate.py is missing beside publish_ready.sh; nothing published"; exit 1; }
+for src in "${SRCS[@]}"; do case "$src" in *:*/ready|*:*/ready/)
+  rp=${src#*:}; rp=${rp%/}; ssh -n -o BatchMode=yes "${src%%:*}" "cat '${rp%/ready}/batch59/headless.tsv'" > "$GD/headless.tsv" || { say "FAIL: cannot read the bot verdicts of $src; nothing published"; exit 1; }
+  ssh -n -o BatchMode=yes "${src%%:*}" "cat '${rp%/ready}/batch59/auto/pull/remote_headless.tsv' 2>/dev/null || true" > "$GD/remote.tsv"      # verdicts of the helper test runners
+  ssh -n -o BatchMode=yes "${src%%:*}" "cat '${rp%/ready}/batch59/publish_exceptions.tsv' 2>/dev/null || true" > "$GD/exceptions.tsv";; esac; done
 if [ ! -d "$MAPSRC_REPO/.git" ] && [ $DRY = 0 ]; then
   GIT_LFS_SKIP_SMUDGE=1 git clone -q https://github.com/ut4-hub/ut4-map-sources.git "$MAPSRC_REPO"
 fi
@@ -49,16 +65,35 @@ r = json.load(open(sys.argv[1]))
 q = shlex.quote
 print("MAP=%s STATUS=%s HOSTN=%s MSRC=%s GT=%s" % (q(r["map"]), q(r["status"]), q(r.get("host") or ""), q(r.get("mapsrc") or ""), q("")))
 b = r.get("bundle") or {}
+print("SNAME=%s" % q(r.get("source_name") or r["map"]))
 print("BPATH=%s BSHA=%s BREF=%s" % (q(b.get("path") or ""), q(b.get("sha256") or ""), q(b.get("ref") or "")))
-print("PAKS=%s" % q(" ".join("%s|%s|%s|%s" % (k, v["path"], v["sha256"], v.get("base_sha256") or "none") for k, v in sorted((r.get("paks") or {}).items()) if v.get("pak") != "FAILED")))
+_pk = r.get("paks") or {}; _ll = (_pk.get("linux") or {}).get("level_sha256")
+# a Mac/Windows pak whose level checksum is not the Linux pak's was cooked from another level: never published (paks without the field: the record's own time rule applies)
+_bad = [k for k, v in _pk.items() if k != "linux" and _ll and v.get("level_sha256") and v["level_sha256"] != _ll]
+print("PAKS=%s" % q(" ".join("%s|%s|%s|%s" % (k, v["path"], v["sha256"], v.get("base_sha256") or "none") for k, v in sorted(_pk.items()) if v.get("pak") != "FAILED" and k not in _bad)))
+print("LVBAD=%s" % q(" ".join(_bad)))
+print("RLSHA=%s" % q(((_pk.get("linux") or {}).get("sha256")) or ""))
+print("REASON=%s" % q(str(r.get("reason") or "")[:200]))
+print("PAKFAIL=%s" % q(" ".join("paks.%s.%s" % (k, f) for k, v in sorted(_pk.items()) for f in ("cook", "pak") if v.get(f) == "FAILED")))
 PY
 )"
   [ -n "$ONLY" ] && case "$ONLY" in *",$MAP,"*) ;; *) continue;; esac
-  if [ "$STATUS" = pending ]; then n_pend=$((n_pend+1)); continue; fi      # held: recorded in status-59 as pending, never published
-  if [ "$STATUS" != ready ]; then n_fail=$((n_fail+1)); continue; fi
+  [ -z "$LVBAD" ] || { say "REFUSE $MAP $LVBAD: the pak was cooked from another level than the Linux pak (level checksums differ)"; n_hold=$((n_hold+1)); }
+  if [ "$STATUS" = pending ]; then say "SKIP $MAP: pending: ${REASON:-no reason in the record}"; n_pend=$((n_pend+1)); continue; fi      # held: recorded in status-59 as pending, never published
+  if [ "$STATUS" = ready ] && grep -Fqx -- "$MAP" <<<"$HELD"; then say "hold $MAP: hold file present"; n_hold=$((n_hold+1)); continue; fi
+  if [ "$STATUS" != ready ]; then say "SKIP $MAP: status $STATUS: ${REASON:-no reason in the record}"; n_fail=$((n_fail+1)); continue; fi
+  [ -z "$PAKFAIL" ] || say "SKIP $MAP: ready, but ${PAKFAIL} FAILED in the record (those paks are not published)"
+  [ -n "$PAKS" ] || say "SKIP $MAP: ready, but the record has no pak that can be published"
+  LSHA=$(for e in $PAKS; do case "$e" in linux\|*) r=${e#*|}; r=${r#*|}; echo "${r%%|*}";; esac; done)
+  gl=$(python3 "$GATE" "$MAP" "$LSHA" --verdicts "$GD/headless.tsv,$GD/remote.tsv" --exceptions "$GD/exceptions.tsv" 2>&1) || { say "REFUSE $MAP: ${gl:-the gate gave no answer}"; n_hold=$((n_hold+1)); continue; }
   # ---- paks: fetch -> verify sha -> GitHub (helper) -> master archive on $ARCHIVE_HOST -> SHA256SUMS
   for e in $PAKS; do
     plat=${e%%|*}; rest=${e#*|}; ppath=${rest%%|*}; rest=${rest#*|}; psha=${rest%%|*}; pbase=${rest#*|}; pn=$(basename "$ppath")
+    # Mac and Windows never go up alone: while the Linux pak of this record is not public (FAILED in the record, refused, held, upload failed), the others of the
+    # same level wait (2026-12-26 FudgeFactory: Linux skipped for a FAILED cook status, the Mac pak of the new level went up; two levels online)
+    if [ "$plat" = linux ]; then [ $DRY = 1 ] && DRYLIN="$MAP"
+    elif [ -n "$RLSHA" ] && [ "$(st_get "pak:$MAP:linux")" != "$RLSHA" ] && [ "${DRYLIN:-}" != "$MAP" ]; then
+      say "hold $MAP $plat: the Linux pak of this record (${RLSHA:0:12}) is not public; the other systems wait for it"; n_hold=$((n_hold+1)); continue; fi
     # a pak is only right for the client whose base pak it was packed against:
     # refuse anything not built against the CURRENT published base list for this OS
     want=$(base_sha "$plat")
@@ -74,6 +109,17 @@ PY
     mkdir -p "$STAGE/paks/$plat"; f="$STAGE/paks/$plat/$pn"
     case "$HOSTN" in local|"") cp "$ppath" "$f";; *) rsync -a "$HOSTN:$ppath" "$f";; esac || { say "FAIL fetch $MAP $plat"; continue; }
     [ "$(shasum -a 256 "$f" | cut -d' ' -f1)" = "$psha" ] || { say "FAIL sha $MAP $plat (record and file differ)"; continue; }
+    # a Mac/Windows pak is checked before any upload: readable, has the .umap and (when Linux has it) BuiltData, not under half the Linux size (pak_sanity.py; FR-Heist+ Windows went public with 1 entry)
+    if [ "$plat" != linux ]; then
+      LP=$(ls "$STAGE"/paks/linux/"$MAP"-*LinuxNoEditor.pak "$STAGE"/paks/linux/"$MAP"LinuxNoEditor.pak 2>/dev/null | head -n 1)
+      san=$(python3 "$(dirname "${BASH_SOURCE[0]:-$0}")/pak_sanity.py" "$f" --linux "${LP:--}" 2>&1) || { say "$san"; n_hold=$((n_hold+1)); rm -f "$f"; continue; }
+      # own imports against the pak plus the client's base list (pak_verify.sh, on the pak's own data): missing = refuse; an older level than the Linux pak = one line, no refusal
+      BL="$STAGE/basepak-$plat.txt"
+      if [ -s "$BL" ]; then
+        ver=$(bash "$(dirname "${BASH_SOURCE[0]:-$0}")/pak_verify.sh" "$f" "$plat" "$BL" "${LP:--}" 2>&1) || { say "$ver"; n_hold=$((n_hold+1)); rm -f "$f"; continue; }
+        say "$ver"
+      else say "hold $MAP $plat: no base list to check the pak against"; n_hold=$((n_hold+1)); rm -f "$f"; continue; fi
+    fi
     if [ $up_done = 0 ]; then
       if "$HELPER" "$plat" "$f"; then st_set "pak:$MAP:$plat" "$psha"; n_pak=$((n_pak+1)); say "pak  $MAP $plat published"; else say "FAIL publish $MAP $plat"; continue; fi
     fi
@@ -85,6 +131,8 @@ PY
   done
   # ---- bundle
   DIGEST=""
+  # an aliased map's source is already published under its source name (map_aliases.json): never a second time
+  if [ "$SNAME" != "$MAP" ]; then say "source $MAP: published as $SNAME, not published again"; BPATH=""; MSRC=""; fi
   if [ -n "$BPATH" ] && ! [[ "$BREF" =~ ^ghcr\.io/ut4-hub/mapsrc:[a-z0-9][a-z0-9._-]*-v[0-9]+$ ]]; then
     say "REFUSE bundle $MAP: ref '$BREF' is not a tag of the one mapsrc package (ghcr.io/ut4-hub/mapsrc:<tag>-vN)"; n_hold=$((n_hold+1)); BPATH=""; MSRC=""
   fi
@@ -132,8 +180,9 @@ done
 # Windows paks are cooked elsewhere from the hand-off folders: state = published (asset on the release) / cooked (win64/DONE on the share)
 : "${HANDOFF:=$HOME/mnt/ut4-ddc/handoff}"
 gh release view "${WIN_MAPS_REL:-maps-win-v2}" -R "${CLIENT_REPO:-ut4-hub/ut4-install}" --json assets -q '.assets[].name' > "$STAGE/win-assets.txt" 2>/dev/null || : > "$STAGE/win-assets.txt"
-python3 - "$STAGE/records" "$STATE" "${MAPSRC_REPO}/docs/data/status-59.json" "$DRY" "$HANDOFF" "$STAGE/win-assets.txt" <<'PY'
+python3 - "$STAGE/records" "$STATE" "${MAPSRC_REPO}/docs/data/status-59.json" "$DRY" "$HANDOFF" "$STAGE/win-assets.txt" "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" <<'PY'
 import json, sys, glob, os, time
+sys.path.insert(0, sys.argv[7]); import status_public    # the public file never carries host names, users, addresses or absolute paths (real names: hosts.local.env)
 recs, state, out, dry = sys.argv[1], json.load(open(sys.argv[2])), sys.argv[3], sys.argv[4] == "1"
 maps = {}
 for f in sorted(glob.glob(os.path.join(recs, "*", "*.json"))):
@@ -151,7 +200,9 @@ for f in sorted(glob.glob(os.path.join(recs, "*", "*.json"))):
     st = r["status"]
     maps[m] = {"status": {"ready": ("cooked" if plats else "converted"), "pending": "pending"}.get(st, "failed"), "reason": r.get("reason"),
                "engine": r.get("engine"), "origin": r.get("origin"), "platforms": plats, "checks": r.get("checks"),
-               "mapsrc_bundle": state.get("digest:" + m), "built_utc": r.get("built_utc")}
+               "mapsrc_bundle": state.get("digest:" + m), "built_utc": r.get("built_utc"),
+               "public_name": r.get("public_name") or m, "source_name": r.get("source_name") or m, "utcc_id": r.get("utcc_id"),
+               "author": r.get("author"), "level_author": r.get("level_author")}
 # every map whose mapsrc is already in the sources repo is "converted" (map code exists), whether or not a 5.9 build record does
 repo = os.path.dirname(os.path.dirname(os.path.dirname(out)))
 for mj in sorted(glob.glob(os.path.join(repo, "*", "*", "mapsrc", "map.json"))):
@@ -167,6 +218,10 @@ for m, e in maps.items():
     if any(n in win_assets for n in names): e["platforms"]["win"] = "published (not client-tested)"
     elif os.path.exists(os.path.join(handoff, m, "win64", "DONE")): e["platforms"]["win"] = "cooked"
     elif e["platforms"] and os.path.exists(os.path.join(handoff, m, "STAGED")): e["platforms"]["win"] = "staged"
+maps = status_public.sanitize(maps)
+_left = status_public.leaks(maps)
+if _left:
+    print("status-59: REFUSED, private details left after cleaning (%s); file not written" % "; ".join(_left[:5])); sys.exit(0)
 doc = {"generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "engine": "5.9",
        "counts": {s: sum(1 for v in maps.values() if v["status"] == s) for s in ("converted", "cooked", "pending", "failed")}, "maps": maps}
 print("status-59: %s" % doc["counts"])

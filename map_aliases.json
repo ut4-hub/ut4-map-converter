@@ -1,0 +1,19 @@
+{
+ "_doc": "public map name (pak, package, in-game) -> the name its source is ALREADY published under in ut4-mapsrc-*. The one place for this: ready_record.py writes public_name/source_name/utcc_id from it, publish_ready.sh never publishes the source of an aliased map again. superseded = older revisions of the same map, kept as source only.",
+ "aliases": {
+  "CTF-Bloxeh": {"source_name": "CTF-Bloxeh__utcc1780", "utcc_id": "1780", "superseded": ["CTF-Bloxeh__utcc1139"]},
+  "CTF-HillVille": {"source_name": "CTF-HillVille__utcc1076", "utcc_id": "1076", "superseded": ["CTF-HillVille__utcc1067"]},
+  "CTF-NovemberCE-Xaer0": {"source_name": "CTF-NovemberCE-Xaer0__utcc1268", "utcc_id": "1268", "superseded": ["CTF-NovemberCE-Xaer0__utcc1237"]},
+  "CTF-Utulek": {"source_name": "CTF-Utulek__utcc1108", "utcc_id": "1108", "superseded": []},
+  "DM-Deep-03g": {"source_name": "DM-Deep-03g__utcc1964", "utcc_id": "1964", "superseded": ["DM-Deep-03g__utcc805"]},
+  "DM-Devolve-Elite": {"source_name": "DM-Devolve-Elite__utcc1855", "utcc_id": "1855", "superseded": ["DM-Devolve-Elite__utcc1854"]},
+  "DM-FUUnreal": {"source_name": "DM-FUUnreal__utcc1477", "utcc_id": "1477", "superseded": ["DM-FUUnreal__utcc1476"]},
+  "DM-Grendelkeep": {"source_name": "DM-Grendelkeep__utcc1856", "utcc_id": "1856", "superseded": []},
+  "DM-Grendelkeep-utcc1465": {"source_name": "DM-Grendelkeep__utcc1465", "utcc_id": "1465", "superseded": []},
+  "DM-Intercept-Elite": {"source_name": "DM-Intercept-Elite__utcc1279", "utcc_id": "1279", "superseded": ["DM-Intercept-Elite__utcc287"]},
+  "DM-MorpheusPhoenix_UT4_vI": {"source_name": "DM-MorpheusPh_EF_BF_BDnix_UT4_vI", "utcc_id": "1349", "superseded": []},
+  "DM-Mythic": {"source_name": "DM-Mythic__utcc1579", "utcc_id": "1579", "superseded": []},
+  "DM-Mythic-utcc1578": {"source_name": "DM-Mythic__utcc1578", "utcc_id": "1578", "superseded": []},
+  "DM-Spiritmonger8": {"source_name": "DM-Spiritmonger8__utcc997", "utcc_id": "997", "superseded": ["DM-Spiritmonger8__utcc998"]}
+ }
+}

@@ -1,5 +1,5 @@
 import json,math
-d=json.load(open("/mnt/vms/work-mapport/FR-Horus_WIP03-actors.json"))
+d=json.load(open((__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/FR-Horus_WIP03-actors.json"))
 byname={}
 for a in d: byname.setdefault(a.get("Name",""),[]).append(a)
 def get_comp(bvname,typ):

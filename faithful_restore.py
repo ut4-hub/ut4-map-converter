@@ -39,9 +39,10 @@ try:
     import unreal
     import sys as _sys
     _f = globals().get("__file__") or ""
-    for _p in (os.environ.get("MAPPORT_WORK", ""), os.path.dirname(os.path.abspath(_f)) if _f else ""):
+    for _p in (os.environ.get("MAPPORT_SCRIPTS") or os.environ.get("MAPPORT_WORK", ""), os.path.dirname(os.path.abspath(_f)) if _f else ""):
         if _p and _p not in _sys.path: _sys.path.insert(0, _p)
     import ue_compat as ue
+    import loss_ok
 except ImportError:          # offline import for unit tests of the text writer
     unreal = None
 
@@ -178,8 +179,10 @@ def ue_text(v, asset_ok=None, depth=0):
 # polygons in their brushes).  MAPPORT_HULL_FACES=brute brings it back.
 import hull_geom
 import xform_chain
-# gated until the FR-Chill_V2 proof passes: the default is the old extraction (MAPPORT_HULL_FACES=fast turns the new one on)
-_HULL_BRUTE = os.environ.get("MAPPORT_HULL_FACES", "brute").lower() != "fast"
+import class_rot_default
+# default = the new extraction since the FR-Chill_V2 proof (04:49Z 12-25: 913 of 913 volumes live, pawn held on 4 of 4
+# sampled tops in the rebuilt pak, check PASS); MAPPORT_HULL_FACES=brute is the old one
+_HULL_BRUTE = os.environ.get("MAPPORT_HULL_FACES", "fast").lower() == "brute"
 HULL_STATS = {}
 
 def hull_faces(pts):
@@ -214,7 +217,12 @@ def brush_polys(hulls):
     """hulls: list of point lists (brush-local).  Returns T3D polygon text + count.
     Faces shared by two hulls (coplanar, opposite) are interior -> dropped."""
     allf = []
+    redundant = set(hull_geom.redundant_hulls(hulls, stats=HULL_STATS))
+    if redundant:
+        HULL_STATS["redundant_dropped"] = HULL_STATS.get("redundant_dropped", 0) + len(redundant)
     for hi, pts in enumerate(hulls):
+        if hi in redundant:
+            continue               # within 32 uu of a larger hull of the same volume: overlapping polygons grew the body (SteakIsland BlockingVolume_6)
         pts = dedupe_pts([tuple(float(c) for c in p) for p in pts])
         if len(pts) < 4:
             continue
@@ -372,9 +380,40 @@ class Cooked(object):
 def is_light_family(clsname):
     return any(h in clsname for h in LIGHT_ACTOR_HINT)
 
-def actor_t3d(ck, ai, live_comp_names, asset_ok, stats):
+SHELL_PREFIXES = ("COLLISION_BSP_", "COLLISION_Landscape", "COLLISION_WorldBSP")
+
+def is_shell_label(lab):
+    """The world shell the BSP and landscape legs spawn (COLLISION_BSP_n, COLLISION_Landscape): StaticMeshActors at the world origin that carry
+    the whole level's geometry.  They belong to no source actor, so the t3d restore must never take one for the twin of a source actor."""
+    return str(lab or "").startswith(SHELL_PREFIXES)
+
+def shell_attach_problems(rows):
+    """rows: (label, attach parent name or None, location (x,y,z), scale (x,y,z)).  A shell actor is a root actor at the origin, scale 1.
+    FR-LostMemories: 10 of the 15 COLLISION_BSP_n were attached to cloth, statue and tower actors (0.2x and 2x scaled, turned): the shell stood
+    in the wrong places and 9 player starts had no floor."""
+    bad = []
+    for lab, par, loc, sc in rows:
+        if not is_shell_label(lab): continue
+        if par or any(abs(c) > 0.5 for c in loc) or any(abs(c - 1.0) > 1e-3 for c in sc): bad.append(lab)
+    return bad
+
+LOCAL_LIGHT_COMPS = ("PointLightComponent", "SpotLightComponent", "RectLightComponent")
+
+def forced_light_props(c, lights):
+    """Property lines (prop -> text) that REPLACE the dumped ones on a local light component created by the t3d path while the
+    source lights are off (convert stage).  The lights leg runs BEFORE this restore, so a light that only arrives here (a point
+    light carried by a StaticMeshActor the import had not placed: FR-Platforms statics13, SM_Liandri_Flourescent_Lightbulb*) would
+    keep its dumped Static/Stationary mobility and fail the QA gate 'lights_all_movable'.  Same values lights_fix.py gives every
+    point light: movable, no shadows.  {} when the source lights are on (rebake path: baked as authored) or for any other class."""
+    leaf = (c.get("ClassPath") or c.get("Type") or "").rsplit(".", 1)[-1]
+    if lights or leaf not in LOCAL_LIGHT_COMPS:
+        return {}
+    return {"Mobility": "EComponentMobility::Movable", "CastShadows": "False"}
+
+def actor_t3d(ck, ai, live_comp_names, asset_ok, stats, lights=False):
     """T3D text for cooked actor export ai.  live_comp_names: component names
-    that exist on a freshly spawned instance of the class (None = unknown)."""
+    that exist on a freshly spawned instance of the class (None = unknown).
+    lights: the source lights are restored (rebake path); False = convert stage, local lights are made movable."""
     e = ck.ex[ai]
     name = e["Name"]
     cp = e["ClassPath"]
@@ -416,14 +455,19 @@ def actor_t3d(ck, ai, live_comp_names, asset_ok, stats):
                 pn = ref_parts(par)[1].rsplit(".", 1)[-1]
                 if live_comp_names is None or pn in live_comp_names:
                     lines.append("            AttachParent=%s" % pn)
+        forced = forced_light_props(c, lights)
         for k, v in props.items():
-            if k in COMP_SKIP_PROPS or is_level_ref(v) or is_delegate(v):
+            if k in COMP_SKIP_PROPS or is_level_ref(v) or is_delegate(v) or k in forced:
                 continue
             try:
                 lines.append("            %s=%s" % (k, ue_text(v, asset_ok)))
                 stats["t3d_props"] = stats.get("t3d_props", 0) + 1
             except Unwritable as ex:
                 stats["t3d_dropped"] = stats.get("t3d_dropped", 0) + 1
+        for k, v in forced.items():
+            lines.append("            %s=%s" % (k, v))
+            if k == "Mobility":
+                stats["lights_forced_movable"] = stats.get("lights_forced_movable", 0) + 1
         for k, v in legacy_defaults(c).items():
             lines.append("            %s=%s" % (k, ue_text(v, asset_ok)))
         if lines:
@@ -436,6 +480,12 @@ def actor_t3d(ck, ai, live_comp_names, asset_ok, stats):
             continue
         if isinstance(v, list) and v and all(is_level_ref(x) for x in v):
             continue
+        if k == "Settings" and isinstance(v, dict) and (e.get("Type") == "PostProcessVolume" or cp.endswith("PostProcessVolume")):
+            try:
+                import ppv_fidelity
+                v = ppv_fidelity.complete_settings(v)       # overridden but not stored = the 4.15 default, not the 5.9 one
+            except Exception:
+                pass
         try:
             L.append("         %s=%s" % (k, ue_text(v, asset_ok)))
             stats["t3d_props"] = stats.get("t3d_props", 0) + 1
@@ -477,11 +527,20 @@ def main():
              "Landscape", "LandscapeProxy", "LandscapeStreamingProxy", "LandscapeGizmoActiveActor",
              "DefaultPhysicsVolume", "GameplayDebuggerPlayerManager", "AtmosphericFog",
              "UTPathNode", "NavigationData", "GroupActor"}
-    # physics volumes: reconstruct_volumes + volume_contain own these (walkable
-    # pool logic); restoring the raw brush as well would double the volume.
-    PHYS = {"UTWaterVolume", "UTPainVolume", "KillZVolume", "PainCausingVolume", "PhysicsVolume", "UTKillZVolume"}
-    if os.environ.get("MAPPORT_FAITHFUL_PHYSVOLS", "0") != "1":
+    # physics volumes: reconstruct_volumes + volume_contain own UTWaterVolume / UTPainVolume / KillZVolume (walkable
+    # pool logic); restoring the raw brush as well would double the volume.  PainCausingVolume, plain PhysicsVolume
+    # and UTKillZVolume are built by no other leg (FR-Cheops: 2 PainCausingVolumes in the source, none in the
+    # client), so they are imported here like every other brush volume: the author's brush from the hull, all
+    # dumped properties (DamagePerSec, DamageType, bPainCausing, TerminalVelocity, FluidFriction, Priority ...);
+    # their collision body comes from the volume-body rebuild that follows this leg (rebuild_volumes.py).
+    # MAPPORT_FAITHFUL_PHYSVOLS: 1 = import all six here, none = import none of the six (the rule before this one).
+    PHYS = {"UTWaterVolume", "UTPainVolume", "KillZVolume"}
+    PHYS_UNOWNED = {"PainCausingVolume", "PhysicsVolume", "UTKillZVolume"}
+    _pv = os.environ.get("MAPPORT_FAITHFUL_PHYSVOLS", "0")
+    if _pv != "1":
         NEVER |= PHYS
+    if _pv == "none":
+        NEVER |= PHYS_UNOWNED
     NEVER |= USER_SKIP
 
     world = ue.load_map(PKG)
@@ -489,6 +548,16 @@ def main():
         m("FATAL: cannot load " + PKG); return
     eas = ue.actors()
     eal = ue.assets
+    # a volume that reconstruct_volumes.py already rebuilt as Recon_Vol_<name> (the volume leg ran before this import: FR-Megapheus-v01, FR-Cheops) is not imported a second time:
+    # the import would make 22 doubled PhysicsVolume / UTCustomPhysicsVolume of equal priority, and the imported brush of a ROTATED volume sits away from the author's place
+    RECON_DONE = set()
+    for _a in eas.get_all_level_actors():
+        try:
+            _l = _a.get_actor_label()
+            if _l.startswith("Recon_Vol_"): RECON_DONE.add(_l[len("Recon_Vol_"):])
+        except Exception:
+            pass
+    if RECON_DONE: m("volumes already rebuilt by the volume leg, not imported again: %d" % len(RECON_DONE))
 
     _exists = {}
     def asset_ok(p):
@@ -518,6 +587,8 @@ def main():
             except Exception:
                 continue
             by_label.setdefault(lab, []).append(a)
+            if is_shell_label(lab):
+                continue                  # never a twin of a source actor (match A: "same class at the same place" took them at the origin)
             by_cls.setdefault(a.get_class().get_name(), []).append(a)
         return acts, by_label, by_cls
 
@@ -601,7 +672,7 @@ def main():
     for ai in ck.actors:
         cn = ck.cls_name(ai)
         base = cn[:-2] if cn.endswith("_C") else cn
-        if cn in NEVER or base in NEVER:
+        if cn in NEVER or base in NEVER or str(ck.ex[ai].get("Name")) in RECON_DONE:
             skipped_cls[cn] = skipped_cls.get(cn, 0) + 1
             continue
         if (ck.ex[ai].get("ClassPath") or "").startswith("/UnrealTournament/Content/") or \
@@ -665,12 +736,13 @@ def main():
             unresolved[cp + " (unspawnable)"] = unresolved.get(cp + " (unspawnable)", 0) + 1
             continue
         try:
-            t = actor_t3d(ck, ai, comp_names[cp], asset_ok, stats)
+            t = actor_t3d(ck, ai, comp_names[cp], asset_ok, stats, LIGHTS)
         except Exception as ex:
             m("t3d fail %s %r" % (e["Name"], ex)); t = None
         if t:
             if ai in replace_of:
                 try:
+                    loss_ok.removed(replace_of[ai], 'faithful_restore', 'replaced by the cooked actor of the same name')
                     eas.destroy_actor(replace_of[ai])
                     stats["replaced"] = stats.get("replaced", 0) + 1
                 except Exception as ex:
@@ -687,7 +759,7 @@ def main():
         # takes the first "Name=" in the text - the first ACTOR's - as the map name, renames the map package to it
         # and skips 5 + len(name) characters after "Begin Map": with an actor name of 18 characters or more that
         # cuts into the first "Begin Actor" line and the first actor of the import is silently dropped
-        # (FR-CaveAssault: its sun DirectionalLight_0; 30 of 45 node3 maps and 13 of 21 node2 maps lost one actor).
+        # (FR-CaveAssault: its sun DirectionalLight_0; 30 of 45 host-a maps and 13 of 21 host-b maps lost one actor).
         # The name is a fixed one, not the package's own: the package is renamed for the length of the import as
         # it always was, and the save below renames it back (the save-as path every map was built through).
         t3d_text, moved = ue.fix_t3d_classes("Begin Map Name=MapportFaithfulT3D\n   Begin Level\n" + "\n".join(blocks) + "\n   End Level\nBegin Surface\nEnd Surface\nEnd Map\n")
@@ -899,6 +971,23 @@ def main():
         except Exception as ex:
             m("attach fail %s %r" % (e["Name"], ex))
     m("re-attached child actors=%d placed_by_source_world(parent not built)=%d" % (n_att, n_world))
+    # SHELL-CHECK: the world shell stays a root actor at the origin.  A map saved by an older run may already have it attached: put it back.
+    rows = []
+    for a in eas.get_all_level_actors():
+        try:
+            lab = a.get_actor_label()
+            if not is_shell_label(lab): continue
+            par = a.get_attach_parent_actor()
+            if par is not None:
+                a.detach_from_actor(unreal.DetachmentTransformRule(unreal.DetachmentRule.KEEP_WORLD, unreal.DetachmentRule.KEEP_WORLD, unreal.DetachmentRule.KEEP_WORLD, False))
+                a.set_actor_transform(unreal.Transform(unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0), unreal.Vector(1, 1, 1)), False, True)
+                m("SHELL-REPAIR %s was attached to %s: detached, back at the origin" % (lab, par.get_actor_label()))
+            t = a.get_actor_transform()
+            rows.append((lab, None, (t.translation.x, t.translation.y, t.translation.z), (t.scale3d.x, t.scale3d.y, t.scale3d.z)))
+        except Exception as ex:
+            m("shell check %r" % ex)
+    _bad = shell_attach_problems(rows)
+    m("SHELL-CHECK %s shell actors=%d moved/attached=%s" % ("FAIL" if _bad else "OK", len(rows), _bad))
 
     pst = {"set": 0, "same": 0, "skip": 0, "noattr": 0, "err": 0, "owned": 0}
     noattr, errs = {}, {}
@@ -1023,13 +1112,17 @@ def main():
                     continue
             apply(a, k, v, a, cn)
         # root transform (rotation/scale drift; location only when clearly this actor)
-        if root_ci is not None and a.get_class().get_name() == cn:
+        # Recon_Vol_*: a box volume rebuilt by reconstruct_volumes.py has its size in the actor scale; the author's scale (mostly 1, the size sits in his brush) would shrink it to
+        # the 200 cube of the default brush (FR-CWLv9d 2026-12-26: 18 of 25 pain zones, FR-RAILROADS and FR-Nova_WIP2 one each)
+        if root_ci is not None and a.get_class().get_name() == cn and not str(a.get_actor_label()).startswith("Recon_Vol_"):
             rp = ck.ex[root_ci].get("Properties") or {}
             if "AttachParent" not in rp or not is_level_ref(rp.get("AttachParent")) or \
                ref_parts(rp["AttachParent"])[1].split(":PersistentLevel.", 1)[-1].split(".")[0] == e["Name"]:
                 try:
                     L0 = rp.get("RelativeLocation") or {}
                     R0 = rp.get("RelativeRotation") or {}
+                    if not R0 and cn in class_rot_default.DEFAULT_ROT:       # not in the dump = the class default, not 0 (class_rot_default.py)
+                        _d = class_rot_default.DEFAULT_ROT[cn]; R0 = {"Pitch": _d[0], "Yaw": _d[1], "Roll": _d[2]}
                     S0 = rp.get("RelativeScale3D") or {}
                     loc = unreal.Vector(float(L0.get("X", 0)), float(L0.get("Y", 0)), float(L0.get("Z", 0)))
                     rot = unreal.Rotator(roll=float(R0.get("Roll", 0)), pitch=float(R0.get("Pitch", 0)), yaw=float(R0.get("Yaw", 0)))
@@ -1045,6 +1138,17 @@ def main():
                 except Exception as ex:
                     errs["xf." + cn] = str(ex)[:120]
         patched += 1
+    # Blueprint actors whose native parent is a StaticMeshActor (BP_Rotate_Mesh_C: 14 fans on FR-Flux_UT4) carry their mesh only on the instance; the mesh legs
+    # above skip StaticMesh (recover/CollFix/MatFix own it) and none of them looks at these actors: bind it here (bp_mesh_bind.py)
+    try:
+        import bp_mesh_bind
+        _by = {}
+        for _ai, _a in live_of.items():
+            _by[ck.ex[_ai]["Name"]] = _a
+        _bc = bp_mesh_bind.bind(exports, _by, asset_ok, m)
+        m("BP-MESH bound=%d already=%d asset_missing=%d failed=%d (Blueprint StaticMeshActors, wanted=%d)" % (_bc["set"], _bc["already"], _bc["asset_missing"], _bc["failed"], _bc["wanted"]))
+    except Exception as ex:
+        m("BP-MESH leg failed: %r" % ex)
     m("patched actors=%d props=%s" % (patched, pst))
     top = sorted(noattr.items(), key=lambda kv: -kv[1])[:25]
     m("not script-settable (top): %s" % top)
@@ -1073,6 +1177,7 @@ def main():
     def kill(a, why):
         try:
             lab = a.get_actor_label()
+            loss_ok.removed(a, 'faithful_restore', why)
             eas.destroy_actor(a)
             removed[why] = removed.get(why, 0) + 1
             return lab
@@ -1082,7 +1187,7 @@ def main():
     live_names = set(path_of(a) for a in live_of.values())
     # (a) the merged blocking-volume collision mesh STAYS (MAPPORT_FAITHFUL_KEEP_BVMESH=0 removes it as before).
     # The restored BlockingVolume actors do not hold a pawn in the cooked client: dropped onto the top face of a
-    # volume (node2 verify59/bv/bvdrop.sh) the pawn falls through in FR-Chill_V2 and FR-Ceres (mesh removed here)
+    # volume (host-b verify59/bv/bvdrop.sh) the pawn falls through in FR-Chill_V2 and FR-Ceres (mesh removed here)
     # and comes to rest on it in FR-Ashes01 (mesh kept, because one volume was missing).  The mesh is what blocks.
     n_bv_cooked = sum(1 for ai in ck.actors if ck.cls_name(ai) == "BlockingVolume" and ck.hulls_of(ai))
     n_bv_live = sum(1 for ai in ck.actors if ck.cls_name(ai) == "BlockingVolume" and ai in live_of
@@ -1160,7 +1265,7 @@ def main():
                 else: n_stand += 1
                 continue
             base = cn[:-2] if cn.endswith("_C") else cn
-            if cn in NEVER or base in NEVER or ck.ex[ai].get("Type") == "LevelScriptActor" or \
+            if cn in NEVER or base in NEVER or str(ck.ex[ai].get("Name")) in RECON_DONE or ck.ex[ai].get("Type") == "LevelScriptActor" or \
                (ck.ex[ai].get("ClassPath") or "").startswith("/UnrealTournament/Content/"):
                 n_rule += 1
                 continue

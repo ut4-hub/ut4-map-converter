@@ -9,13 +9,13 @@ Both spawned as StaticMeshActors (BlockAll). Saves an UNCOOKED /Game umap.
 import unreal, json, re, os, traceback, math
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 
 JSON_IN = os.environ["MAPPORT_JSON"]
 OUT_PKG = os.environ["MAPPORT_OUTPKG"]
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/import2_status.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/import2_status.txt")
 COLL_DIR = OUT_PKG.rsplit("/", 1)[0]           # /Game/RecoveredMaps
 MAP_BASE = OUT_PKG.rsplit("/", 1)[1].replace("-", "_")   # e.g. FR_Morbias (generic per-map)
 

@@ -1,0 +1,37 @@
+loaded /Game/RecoveredMaps/FR-Coastal actors=376
+lift column: XY(2100,7450)->(2100,7450) Z[-610,370]
+lift column: XY(800,2800)->(800,2800) Z[-160,520]
+basepak packages=11385
+CLIENT-AUTHENTIC-NOCOLL (allowed, matches original 4.15) /Game/RestrictedAssets/Sand/Meshes/Bell01            placements=1
+CLIENT-AUTHENTIC-NOCOLL (allowed, matches original 4.15) /Game/RestrictedAssets/Sand/Meshes/Ladder01          placements=1
+CLIENT-AUTHENTIC-NOCOLL (allowed, matches original 4.15) /Game/RestrictedAssets/Sand/Meshes/Largetower01      placements=1
+CLIENT-AUTHENTIC-NOCOLL (allowed, matches original 4.15) /Game/RestrictedAssets/Sand/Meshes/Pot03             placements=6
+CLIENT-AUTHENTIC-NOCOLL (allowed, matches original 4.15) /Game/RestrictedAssets/Sand/Meshes/Wood_pole01       placements=4
+CLIENT-AUTHENTIC-NOCOLL (allowed, matches original 4.15) /Game/RestrictedAssets/Sand/Meshes/Wooden_awning01   placements=1
+CLIENT-MODEL: passthrough meshes on StaticMeshActors=0 (authentic-nocoll allowed=6)
+STAIR-WALK actors=0
+STAIR-WALK failing=0 of 0
+GRID-BOUNDS-OUTLIER skipped SM_Tuba_Watermesh2 (SM_Tuba_Watermesh) center=(233,23,-550) extent=(83981,83987,0)
+GRID-BOUNDS-OUTLIER skipped SkySphere (SM_SkySphere) center=(48000,-10950,0) extent=(1638400,1638400,1638400)
+GRID step widened 150 -> 300 to cap cells at 250k
+GRID bounds x[-50913..43431] y[-37169..41813] z[-18712..16570] step=300
+GRID cells=83160 line_hits=7434 pass_through=0 hover=4
+HOVER-OFFENDER StaticMeshActor_88                                 cells=2
+HOVER-OFFENDER StaticMeshActor_18                                 cells=1
+HOVER-OFFENDER StaticMeshActor_26                                 cells=1
+GRID-HOVER (-10713,12031) see_z=2601 sweep_z=2652 by=StaticMeshActor_18
+GRID-HOVER (-5613,6931) see_z=-2123 sweep_z=-2022 by=StaticMeshActor_88
+GRID-HOVER (-4713,1531) see_z=-2588 sweep_z=-2518 by=StaticMeshActor_88
+GRID-HOVER (987,3331) see_z=2006 sweep_z=2070 by=StaticMeshActor_26
+NODE-SKIP (801,2799,415) - on a lift travel column (lift is the floor)
+ORIGINAL-WALKABLE oracle: nodes=149 no-floor=0
+REACHABILITY ignoring 10 door actors
+REACHABILITY edges (directed, walk-only, both ends located): 316
+REACHABILITY: edges=316 direct=295 astar=21 skipped=0 FAIL=0
+OFFENDER-LABEL StaticMeshActor_18 = Largetower01_170
+OFFENDER-LABEL StaticMeshActor_26 = S_Shell_Rock11
+OFFENDER-LABEL StaticMeshActor_88 = SM_Shell_Rock_F8
+GRID-HOVER classified: hard=0 authentic-invisible(WARN)=4
+QA-COLLISION: PASS client_passthrough_meshes=0 stairs_fail=0 grid_passthrough=0 grid_hover=0 nodes_nofloor=0/149 reach_fail=0/316 (allowed 0)
+done
+quitting

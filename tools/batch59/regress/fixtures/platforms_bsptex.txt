@@ -1,0 +1,7 @@
+BSP-NONE the map has no BSP (empty level model, 0 ModelComponents)
+materials used=0 dropped-below-z=0 polys=0
+STAIR-DECONFLICT slices=3 drop=False
+total tris=0 buckets=0
+facing: front=0 reversed=0 degenerate=0 twosided=False
+save_map ok=True
+done

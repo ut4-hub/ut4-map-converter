@@ -1,5 +1,5 @@
 import json,sys,math,collections
-d=json.load(open("/mnt/vms/work-mapport/FR-Horus_WIP03-actors.json"))
+d=json.load(open((__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/FR-Horus_WIP03-actors.json"))
 byname=collections.defaultdict(list)
 for a in d: byname[a.get("Name","")].append(a)
 def comps_of(actor_name):

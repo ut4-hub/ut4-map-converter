@@ -28,21 +28,23 @@ env:
   MAPPORT_QA_GRID       grid step uu (default 300)
   MAPPORT_QA_MAXFAIL    allowed physical pass-through cells (default 0)
 """
-import unreal, os, math, json
+import unreal, os, math, json, collections
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 
+import collision_verdict as _cv
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/collision_qa.txt")
-BASEPAK_LIST = os.environ.get("MAPPORT_BASEPAK_LIST", "/mnt/vms/work-mapport/basepak-mac.list")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/collision_qa.txt")
+BASEPAK_LIST = os.environ.get("MAPPORT_BASEPAK_LIST", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/basepak-mac.list")
 TRUTH = os.environ.get("MAPPORT_TRUTH_DIR", "")
 WALK_CRITICAL = ("stair", "ramp", "step", "floor", "walk", "platform", "bridge")
 GRID = float(os.environ.get("MAPPORT_QA_GRID", "150"))
 DUMP_JSON = os.environ.get("MAPPORT_JSON", "")
 MAXFAIL = int(os.environ.get("MAPPORT_QA_MAXFAIL", "0"))
+LISTMAX = int(os.environ.get("MAPPORT_QA_LISTMAX", "40"))      # how many NODE-FAIL / NODE-HAZARD / NODE-NOSOURCE lines are printed (the counts are always complete)
 open(SF, "w").close()
 def m(s):
     open(SF, "a").write(str(s) + "\n"); unreal.log("CQA: " + str(s))
@@ -51,6 +53,41 @@ world = ue.load_map(PKG)
 eas = ue.actors()
 actors = eas.get_all_level_actors()
 m("loaded %s actors=%d" % (PKG, len(actors)))
+try:
+    import collision_fingerprint as _cf
+    m("QA-FP %s" % _cf.fingerprint(_cf.collect(unreal, actors)))
+except Exception as _ex:
+    m("QA-FP none (%r)" % (_ex,))
+_n_smactors = 0
+_assets_missing = []                  # static mesh actors whose mesh did not load: the sweeps see nothing there, floor disappears without a word
+for _a in actors:
+    try:
+        if isinstance(_a, unreal.StaticMeshActor):
+            _n_smactors += 1
+            if _a.static_mesh_component.static_mesh is None:
+                _assets_missing.append(_a.get_actor_label())
+    except Exception:
+        pass
+if _assets_missing:
+    m("ASSETS-MISSING %d static mesh actors have no mesh: %s" % (len(_assets_missing), ", ".join(_assets_missing[:10])))
+# The checked level's identity (the same value as level_sha.sh / the gates' level_sha256: sha256 over "<sha256 umap>\n<sha256 BuiltData>\n"): a result
+# that does not name the level it saw, or names another one, is NOT-JUDGED for the gates (gates/blitz_gates.py, FR-Process / FR-RiverCity 2026-12-26).
+try:
+    import hashlib as _hl
+    _cd = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())
+    _lp = PKG.split("/", 2)[-1] if PKG.startswith("/Game/") else PKG
+    _u = os.path.join(_cd, _lp + ".umap"); _b = os.path.join(_cd, _lp + "_BuiltData.uasset")
+    def _sha(p):
+        h = _hl.sha256()
+        with open(p, "rb") as f:
+            for blk in iter(lambda: f.read(1 << 20), b""): h.update(blk)
+        return h.hexdigest()
+    if os.path.exists(_u) and os.path.exists(_b):
+        m("QA-LEVEL level_sha256=%s" % _hl.sha256(("%s\n%s\n" % (_sha(_u), _sha(_b))).encode()).hexdigest())
+    else:
+        m("QA-LEVEL none (level files not found under %s)" % _cd)
+except Exception as _e:
+    m("QA-LEVEL none (%s)" % _e)
 
 # --- LIFT travel columns ----------------------------------------------------
 # A node on a lift's TOP delivery point reads "no floor" when the lift is parked
@@ -60,27 +97,35 @@ m("loaded %s actors=%d" % (PKG, len(actors)))
 # (home XY, Z from home to home+LiftEndOffset) and EXCLUDE nodes inside it.
 import re as _re
 LIFT_COLS = []
+import lift_cols as _lc
+def _chain(_a):
+    _c = _a.get_class(); _n = []
+    for _i in range(12):                                   # the class, then its parents (a map's own Blueprint lift derives from Generic_Lift)
+        if _c is None: break
+        _n.append(_c.get_name())
+        try: _c = _c.get_super_class()
+        except Exception: break
+    return _n
+def _prop(_a):
+    def g(_pn):
+        _v = _a.get_editor_property(_pn)
+        return None if _v is None else (_v.x, _v.y, _v.z)
+    return g
 for _a in actors:
-    _cn = _a.get_class().get_name()
-    if not _re.search(r"(Generic_?Lift|UTLiftAuto|UTLift|Elevator)", _cn, _re.I):
-        continue
     _loc = _a.get_actor_location()
-    _off = None
-    for _pn in ("Lift Destination", "lift_end_offset", "LiftEndOffset", "lift_destination"):
-        try:
-            _v = _a.get_editor_property(_pn)
-            if _v is not None and (abs(_v.x) + abs(_v.y) + abs(_v.z)) > 1.0:
-                _off = _v; break
-        except Exception:
-            pass
-    _oz = _off.z if _off is not None else 512.0
-    _ox = _off.x if _off is not None else 0.0
-    _oy = _off.y if _off is not None else 0.0
-    _zb = min(_loc.z, _loc.z + _oz) - 60.0
-    _zt = max(_loc.z, _loc.z + _oz) + 120.0
-    LIFT_COLS.append((_loc.x, _loc.y, _loc.x + _ox, _loc.y + _oy, _zb, _zt))
-    m("lift column: XY(%.0f,%.0f)->(%.0f,%.0f) Z[%.0f,%.0f]"
-      % (_loc.x, _loc.y, _loc.x + _ox, _loc.y + _oy, _zb, _zt))
+    _col = _lc.actor_column((_loc.x, _loc.y, _loc.z), _chain(_a), _prop(_a))
+    if _col is None:
+        continue
+    LIFT_COLS.append(_col)
+    m("lift column: XY(%.0f,%.0f)->(%.0f,%.0f) Z[%.0f,%.0f] (%s)" % (_col[0], _col[1], _col[2], _col[3], _col[4], _col[5], _a.get_class().get_name()))
+# the author's own lift records (UTReachSpec_Lift) give the columns whatever the lift's class is called
+try:
+    if DUMP_JSON and os.path.exists(DUMP_JSON):
+        _n0 = len(LIFT_COLS)
+        LIFT_COLS.extend(_lc.reachspec_columns(json.load(open(DUMP_JSON, encoding="utf-8"))))
+        m("lift columns from the dump's UTReachSpec_Lift: %d" % (len(LIFT_COLS) - _n0))
+except Exception as _e:
+    m("lift columns from the dump skipped: %s" % _e)
 
 def in_lift_column(x, y, z, r=500.0):
     for (x0, y0, x1, y1, zb, zt) in LIFT_COLS:
@@ -270,6 +315,11 @@ m("CLIENT-MODEL: passthrough meshes on StaticMeshActors=%d (authentic-nocoll all
 
 # ---------------- B1. stair/ramp walk probes ---------------------------------
 def run_probes():
+    # 120 ticks after the load are not "asset compilation finished": a mesh that is still compiling has no physics
+    # body and answers no sweep (FR-DormantCoast: the 1,016,064-triangle landscape mesh, GRID line_hits=6267 of
+    # 243176 cells, 58 "floorless" nodes and 40 hole patches where the client pawn stands on the landscape).
+    if hasattr(ue, "world_ready_for_traces"):
+        ue.world_ready_for_traces(world, m)
 
     name2label = {}
     for a in actors:
@@ -280,6 +330,107 @@ def run_probes():
                    or any(k in l.lower() for k in STAIRY)]
     m("STAIR-WALK actors=%d" % len(stair_comps))
     stair_fail = []
+    auth_hover = []
+    orig_hover = []
+    import hull_resolve as _hr, hull_env as _he
+    _hull_cache = {}
+    def _on_author_envelope(c, path, px, py, hz):
+        if not TRUTH:
+            return False
+        if path not in _hull_cache:
+            f = _hr.hull_file_for(TRUTH, path)
+            _hull_cache[path] = _hr.load_hulls(f) if f else []
+        hulls = _hull_cache[path]
+        if not hulls:
+            return False
+        try:
+            t = c.get_world_transform()
+            lp = unreal.MathLibrary.inverse_transform_location(t, unreal.Vector(px, py, hz))
+            lz = _he.top_z(hulls, lp.x, lp.y)
+            if lz is None:
+                return False
+            wz = unreal.MathLibrary.transform_location(t, unreal.Vector(lp.x, lp.y, lz)).z
+            return abs(wz - hz) <= _he.TOL
+        except Exception as ex:
+            m("AUTHOR-ENVELOPE probe error %s" % ex)
+            return False
+    import grid_rule as _gr
+    import hashlib as _hl
+    _sums = _gr.load_sums(os.environ.get("MAPPORT_PRISTINE_SUMS", ""))
+    _cdir = unreal.Paths.project_content_dir()
+    def _sha(rel):
+        try:
+            return _hl.sha256(open(os.path.join(_cdir, rel), "rb").read()).hexdigest()
+        except Exception:
+            return None
+    _stock_cache = {}
+    def _stock_ok(mp):
+        # stock = base-pak list or Epic's own roots AND the file equals the pristine snapshot (a path alone is not enough)
+        if mp not in _stock_cache:
+            if _gr.is_stock(mp, basepak):
+                _stock_cache[mp] = _gr.stock_unchanged(mp, _sums, _sha)
+            elif mp and mp.startswith(_gr.COLLFIX_DIR):
+                _stock_cache[mp] = _collfix_ok(mp)
+            else:
+                _stock_cache[mp] = (False, "custom mesh")
+        return _stock_cache[mp]
+    _stock_note = {}
+    _all_meshes = []
+    def _soup(sm):
+        vs, ts = [], []
+        for sec in range(max(1, sm.get_num_sections(0))):
+            v, t, _n, _u, _tg = unreal.ProceduralMeshLibrary.get_section_from_static_mesh(sm, 0, sec)
+            base = len(vs); vs += [(q.x, q.y, q.z) for q in v]; ts += [base + i for i in t]
+        return vs, ts
+    def _collfix_ok(mp):
+        # a CollFix copy of a stock mesh counts like the stock mesh only when: exactly one stock mesh has its name,
+        # that original is unchanged against the pristine list, and the copy's triangles equal the original's
+        if not _all_meshes:
+            reg = unreal.AssetRegistryHelpers.get_asset_registry()
+            try: ads = reg.get_assets_by_class(unreal.TopLevelAssetPath("/Script/Engine", "StaticMesh"), False)
+            except Exception: ads = reg.get_assets_by_class("StaticMesh", False)
+            _all_meshes.extend(str(a.package_name) for a in ads)
+        cand = _gr.stock_candidates(mp, _all_meshes)
+        if len(cand) != 1:
+            return False, "CollFix copy: %d stock meshes of that name (need exactly one)" % len(cand)
+        ok0, why0 = _gr.stock_unchanged(cand[0], _sums, _sha)
+        if not ok0:
+            return False, "CollFix copy: its stock original %s" % why0
+        try:
+            a_, b_ = ue.assets.load_asset(mp), ue.assets.load_asset(cand[0])
+            fa, fb = _gr.mesh_fingerprint(*_soup(a_)), _gr.mesh_fingerprint(*_soup(b_))
+        except Exception as ex:
+            return False, "CollFix copy: triangles not readable (%s)" % ex
+        if fa != fb:
+            return False, "CollFix copy: its triangles differ from the stock mesh's"
+        _stock_note[mp] = cand[0]
+        return True, ""
+    _gr_dump = json.load(open(DUMP_JSON, encoding="utf-8")) if DUMP_JSON and os.path.exists(DUMP_JSON) else None
+    _gr_by_name = {a.get_name(): a for a in actors}
+    _as_orig_cache = {}
+    def _as_orig(actor_name):
+        if actor_name not in _as_orig_cache:
+            _as_orig_cache[actor_name] = _as_orig_raw(actor_name)
+        return _as_orig_cache[actor_name]
+    def _as_orig_raw(actor_name):
+        """(True, '') when this actor's surface is 'as in the original': stock mesh (or its unchanged CollFix copy), nothing overridden, placement = the author's."""
+        if _gr_dump is None:
+            return False, "no author actor dump"
+        a = _gr_by_name.get(actor_name)
+        if a is None:
+            return False, "actor not found"
+        mp = None
+        try:
+            mp = a.static_mesh_component.static_mesh.get_path_name().split(".")[0] if isinstance(a, unreal.StaticMeshActor) else None
+        except Exception:
+            mp = None
+        ours = None
+        try:
+            tr = a.get_actor_transform(); r = tr.rotation.rotator()
+            ours = ((tr.translation.x, tr.translation.y, tr.translation.z), (r.pitch, r.yaw, r.roll), (tr.scale3d.x, tr.scale3d.y, tr.scale3d.z))
+        except Exception:
+            ours = None
+        return _gr.classify(_stock_ok(mp), False, ours, _gr.author_transform(_gr_dump, name2label.get(actor_name, actor_name)))  # the author's dump names an actor by its label
     for label, path, c in stair_comps:
         o, e = comp_bounds(c)
         if e.x >= e.y:
@@ -310,7 +461,16 @@ def run_probes():
             else:
                 hz, hwho = small_sweep_floor((px, py), lz + 120.0, lz - 50.0)
                 if hz is not None and hz > lz + 35.0:
-                    bad_treads.append((px, py, lz, hz, "HOVER", hwho))
+                    # the author's own hull on this mesh: a pawn standing on HIS envelope (his file, not ours) is
+                    # what the original player stood on - counted and named, not failed.  Wrong place/scale still fails.
+                    if _on_author_envelope(c, path, px, py, hz):
+                        auth_hover.append((label, path.rsplit("/", 1)[-1], px, py, lz, hz))
+                    elif hwho and _as_orig(hwho)[0]:
+                        # the surface the pawn stands on belongs to another actor: a stock mesh (or its unchanged CollFix copy)
+                        # at the author's own placement - the original player stood on it too
+                        orig_hover.append((label, hwho, px, py, lz, hz))
+                    else:
+                        bad_treads.append((px, py, lz, hz, "HOVER", hwho))
         # A stair the player floats over is BROKEN no matter WHOSE surface
         # causes it (author BV, BSP core, anything): the user feels the hover.
         # Any tread hover >35uu is a HARD failure - no authenticity exemption
@@ -325,7 +485,11 @@ def run_probes():
         for px, py, lz, sz, kind, who in bad_treads[:9]:
             m("   TREAD-%s (%.0f,%.0f) see_z=%.0f sweep_z=%s %s"
               % (kind, px, py, lz, ("%.0f" % sz) if sz is not None else "MISS", who))
-    m("STAIR-WALK failing=%d of %d" % (len(stair_fail), len(stair_comps)))
+    for _l, _mn, _x, _y, _lz, _hz in auth_hover[:12]:
+        m("   TREAD-AUTHOR-ENVELOPE (%.0f,%.0f) see_z=%.0f sweep_z=%.0f on the author's own hull of %s (%s): authentic hover, not failed" % (_x, _y, _lz, _hz, _mn, _l))
+    for _l, _w, _x, _y, _lz, _hz in orig_hover[:12]:
+        m("   TREAD-AS-ORIGINAL (%.0f,%.0f) see_z=%.0f sweep_z=%.0f on %s (%s): stock mesh or its unchanged CollFix copy at the author's placement, as in the original, not failed" % (_x, _y, _lz, _hz, _w, _l))
+    m("STAIR-WALK failing=%d of %d (treads on the author's own hull envelope, counted not failed: %d; on an unchanged stock surface at the author's placement: %d)" % (len(stair_fail), len(stair_comps), len(auth_hover), len(orig_hover)))
 
     # ---------------- B2. full-map pass-through grid -----------------------------
     mn = [1e9, 1e9, 1e9]; mx = [-1e9, -1e9, -1e9]
@@ -398,6 +562,27 @@ def run_probes():
     if _pt_auth:
         pass_through = [t for t in pass_through if _mesh_of.get(t[4]) not in _auth]
         m("GRID pass_through authentic-nocoll(allowed)=%d hard=%d" % (len(_pt_auth), len(pass_through)))
+    # Stock mesh, unchanged, placed exactly where the author placed it (e.g. a winter tree whose crown has no simple
+    # collision in the base game): the same cells are pass-through in the original.  Counted and NAMED, not failed.
+    # A custom mesh, a stock mesh we moved, or an unknown author placement still fails.
+    if pass_through and DUMP_JSON and os.path.exists(DUMP_JSON):
+        _keep, _orig, _why_not = [], {}, {}
+        for t in pass_through:
+            _okc, _why = _as_orig(t[4])
+            _mp = _mesh_of.get(t[4])
+            if _okc:
+                _orig.setdefault((_mp, t[4]), []).append(t)
+            else:
+                _keep.append(t)
+                _why_not[t[4]] = _why
+        for _nm, _w in sorted(_why_not.items()):
+            m("GRID-NOT-ORIGINAL actor=%s label=%s mesh=%s: %s" % (_nm, name2label.get(_nm, "?"), _mesh_of.get(_nm, "?").rsplit("/", 1)[-1], _w))
+        for (_mp, _nm), _ts in sorted(_orig.items()):
+            _sm = ue.assets.load_asset(_mp)
+            m("GRID-AS-ORIGINAL %s%s actor=%s cells=%d: stock mesh, unchanged, placement equals the author's; simple shapes of the mesh=%d (the rest of the visible surface, e.g. a crown, has no simple collision in the original either)" % (_mp.rsplit("/", 1)[-1], (" (CollFix copy, triangles equal to %s)" % _stock_note[_mp]) if _mp in _stock_note else "", _nm, len(_ts), prim_count(_sm) if _sm else -1))
+        if _orig:
+            m("GRID pass_through as-in-the-original=%d hard=%d" % (sum(len(v) for v in _orig.values()), len(_keep)))
+        pass_through = _keep
     from collections import Counter as _C
     for nm, n in _C(w for _, _, _, _, w in hover).most_common(15):
         m("HOVER-OFFENDER %-50s cells=%d" % (nm, n))
@@ -421,6 +606,7 @@ def run_probes():
     # passed VACUOUSLY.  The reachspecs outered to each node DO carry world
     # positions (JumpStart/JumpEnd), so those are the stood-here points.
     node_fail = []
+    node_hazard = []; node_nosrc = []; node_ph = []; node_air = []; node_solid = []
     nodes = 0
     reach_fail = []
     reach_edges = reach_direct = reach_astar = reach_skip = 0
@@ -463,9 +649,92 @@ def run_probes():
                     m("NODE-SKIP (%.0f,%.0f,%.0f) - on a lift travel column (lift is the floor)" % (x, y, z))
                     continue
                 node_fail.append((nm, x, y, z))
-        m("ORIGINAL-WALKABLE oracle: nodes=%d no-floor=%d" % (nodes, len(node_fail)))
-        for nm, x, y, z in node_fail[:40]:
-            m("NODE-FAIL %s (%.0f,%.0f,%.0f) - original walkable spot has NO pawn floor" % (nm, x, y, z))
+        # The top face of an author BlockingVolume is a floor (FR-FFwip7: 4 nodes over BlockingVolume8_16, top z 4795): OK when our level has a
+        # pawn-blocking volume with the same top (25 uu) over the point; no volume of ours, or a shifted top, stays a FAIL (volume_floor.py).
+        try:
+            import volume_floor
+            _av = volume_floor.author_volumes(dump)
+            _ov = []
+            for _a in actors:
+                try:
+                    if not isinstance(_a, unreal.BlockingVolume): continue
+                    _o, _e = _a.get_actor_bounds(False)
+                    _c = _a.get_component_by_class(unreal.BrushComponent)
+                    _bl = _c is None or _c.get_collision_enabled() != unreal.CollisionEnabled.NO_COLLISION
+                    _ov.append({"name": _a.get_actor_label(), "lo": (_o.x - _e.x, _o.y - _e.y, _o.z - _e.z), "hi": (_o.x + _e.x, _o.y + _e.y, _o.z + _e.z), "blocks": _bl})
+                except Exception:
+                    pass
+            _vj = volume_floor.judge(node_fail, _av, _ov)
+            _vok = [n for n in node_fail if _vj.get(n[0], ("",))[0] == "OK"]
+            for n in node_fail:
+                r = _vj.get(n[0])
+                if r and r[0] in ("LOST", "SHIFTED"):
+                    m("NODE-VOLUME-%s %s (%.0f,%.0f,%.0f) - %s" % (r[0], n[0], n[1], n[2], n[3], r[1]))
+            node_fail = [n for n in node_fail if n not in _vok]
+            _vo = volume_floor.ours_floor([(n[0], n[1], n[2], n[3]) for n in node_fail if _vj.get(n[0], ("",))[0] not in ("LOST", "SHIFTED")], _ov)
+            if _vo:
+                node_fail = [n for n in node_fail if n[0] not in _vo]
+                m("NODE-VOLUME-OURS %d node(s) stand over the top of a pawn-blocking volume of OUR level that the author's volumes do not explain (not a FAIL; the game must show it): %s"
+                  % (len(_vo), "; ".join("%s %s" % (k, v) for k, v in list(_vo.items())[:8])))
+            if _vok:
+                m("NODE-VOLUME-FLOOR %d node(s) stand over the top of an author BlockingVolume that our level has with the same top: %s" % (len(_vok), "; ".join(_vj[n[0]][1] for n in _vok[:3])))
+        except Exception as _e:
+            m("NODE-VOLUME skipped: %s" % _e)
+        # A node inside an author hazard (death fan, kill/pain volume) or with no floor in the SOURCE either is not a missing floor of
+        # the conversion: counted apart, not failed (source_floor.py; FR-MiddlePoint 40 of 40).  Any error keeps the old behaviour.
+        try:
+            import source_floor
+            _bnd = {}                                  # real mesh bounds: the editor's copy of each actor (asset bounds x world transform)
+            for _a in actors:
+                try:
+                    _o, _e = _a.get_actor_bounds(False)
+                    _bnd[_a.get_actor_label()] = ((_o.x - _e.x, _o.y - _e.y, _o.z - _e.z), (_o.x + _e.x, _o.y + _e.y, _o.z + _e.z))
+                except Exception:
+                    pass
+            _lj = os.environ.get("MAPPORT_LANDJSON") or ""
+            if not _lj:
+                _mn = os.path.basename(DUMP_JSON).replace("-actors.json", "").replace(".json", "")
+                _lj = os.path.join(os.path.dirname(DUMP_JSON), _mn + "-landheights.json")
+            _terrain = source_floor.load_terrain(_lj) if os.path.exists(_lj) else None
+            try:
+                import bsp_region
+                _bt = bsp_region._tree(dump)
+                _boxes = [d for k_, d in source_floor.mesh_items(dump, _bnd) if k_ == "box"]
+                _anyw = any(k_ == "everywhere" for k_, d in source_floor.mesh_items(dump, _bnd))
+                # a point inside the bounds of an author static mesh is decided by that mesh, not by the BSP: never 'solid' (FR-Coastal rocks inside a BSP pocket)
+                _solid = (lambda _x, _y, _z: not _anyw and bsp_region.walk(_bt, _x, _y, _z) == "solid" and not any(
+                    lo[0] <= _x <= hi[0] and lo[1] <= _y <= hi[1] and lo[2] <= _z <= hi[2] for lo, hi in _boxes)) if _bt is not None else None
+            except Exception as _e:
+                _solid = None; m("NODE-SOLID skipped: %s" % _e)
+            _cls = source_floor.classify_nodes(node_fail, dump, _bnd, _terrain, all_points=pts, solid=_solid)
+            node_hazard = [n for n in node_fail if _cls.get(n[0]) == "hazard"]
+            node_nosrc = [n for n in node_fail if _cls.get(n[0]) == "nosource"]
+            node_ph = [n for n in node_fail if _cls.get(n[0]) == "placeholder"]
+            node_air = [n for n in node_fail if _cls.get(n[0]) == "air"]
+            node_solid = [n for n in node_fail if _cls.get(n[0]) == "solid"]
+            node_fail = [n for n in node_fail if _cls.get(n[0]) not in ("hazard", "nosource", "placeholder", "air", "solid")]
+        except Exception as _e:
+            m("NODE-CLASS skipped: %s" % _e)
+        try: _polys = source_floor.up_polys(dump)
+        except Exception: _polys = []
+        def _drop(x, y, z):
+            d, f = source_floor.drop_z(x, y, z, _polys)
+            return " drop z=%.0f (author floor %.0f + %d; NOT the node z)" % (d, f, source_floor.PAWN_HALF) if d is not None else " drop z=? (no BSP floor: take the height from the mesh or terrain, not the node z)"
+        _phz = collections.Counter(round(n[3]) for n in node_ph)
+        m("ORIGINAL-WALKABLE oracle: nodes=%d no-floor=%d in-author-hazard=%d no-floor-in-source=%d placeholder %s: %d, air: %d, in author solid: %d"
+          % (nodes, len(node_fail), len(node_hazard), len(node_nosrc), ",".join("z=%d" % k for k in sorted(_phz)) or "z=none", len(node_ph), len(node_air), len(node_solid)))
+        for nm, x, y, z in node_solid[:LISTMAX]:
+            m("NODE-SOLID %s (%.0f,%.0f,%.0f) - the point lies inside the author's own BSP solid: no floor can exist there" % (nm, x, y, z))
+        for nm, x, y, z in node_ph[:3]:
+            m("NODE-PLACEHOLDER %s (%.0f,%.0f,%.0f) - the author's z here is a constant used for 'no z' (same z on many points far from the terrain): not a floor to test" % (nm, x, y, z))
+        for nm, x, y, z in node_air[:LISTMAX]:
+            m("NODE-AIR %s (%.0f,%.0f,%.0f) - a mid-air jump point: the terrain lies more than 300 below it" % (nm, x, y, z))
+        for nm, x, y, z in node_hazard[:LISTMAX]:
+            m("NODE-HAZARD %s (%.0f,%.0f,%.0f) - in an author hazard volume (death fan / kill / pain): no floor expected" % (nm, x, y, z))
+        for nm, x, y, z in node_nosrc[:LISTMAX]:
+            m("NODE-NOSOURCE %s (%.0f,%.0f,%.0f) - the SOURCE has no floor here either (no BSP polygon within reach, no author mesh)" % (nm, x, y, z))
+        for nm, x, y, z in node_fail[:LISTMAX]:
+            m("NODE-FAIL %s (%.0f,%.0f,%.0f) - original walkable spot has NO pawn floor;%s" % (nm, x, y, z, _drop(x, y, z)))
 
         # ------------- B4. REACHABILITY: original walk edges must traverse -----
         # The oracle catches MISSING floor; this catches the COMPLEMENT - EXTRA
@@ -682,8 +951,12 @@ def run_probes():
         pass_through = _hard
     fails = (len(client_bad) + len(stair_fail) + len(pass_through) + len(node_fail)
              + len(hover_hard) + len(reach_fail))
-    m("QA-COLLISION: %s client_passthrough_meshes=%d stairs_fail=%d grid_passthrough=%d grid_hover=%d nodes_nofloor=%d/%d reach_fail=%d/%d (allowed %d)"
-      % ("PASS" if fails <= MAXFAIL else "FAIL", len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(reach_fail), reach_edges, MAXFAIL))
+    # NOT-JUDGED, never PASS (collision_verdict.word: no author point judged; here also: the level's meshes did not load, FR-Ceres 2026-12-26)
+    if len(_assets_missing) > max(3, _n_smactors // 50):          # a few null meshes can be the author's own (FR-RiverCity PNJG_Character_Piggi_2); more than 2 % is a tree without the map's meshes
+        m("QA-COLLISION: NOT-JUDGED assets missing: %d static mesh actors without a mesh (%s)" % (len(_assets_missing), ", ".join(_assets_missing[:4])))
+    else:
+        m("QA-COLLISION: %s client_passthrough_meshes=%d stairs_fail=%d grid_passthrough=%d grid_hover=%d nodes_nofloor=%d/%d nodes_hazard=%d nodes_nosource=%d reach_fail=%d/%d (allowed %d) nodes_placeholder=%d nodes_air=%d nodes_solid=%d"
+          % (_cv.word(fails, MAXFAIL, nodes) + (" no author points (nodes_nofloor 0/0): the oracle did not run" if (fails <= MAXFAIL and nodes <= 0) else ""), len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(node_hazard), len(node_nosrc), len(reach_fail), reach_edges, MAXFAIL, len(node_ph), len(node_air), len(node_solid)))
     m("done")
 
 

@@ -40,13 +40,14 @@ env: MAPPORT_OUTPKG=/Game/RecoveredMaps/<Map>  MAPPORT_JSON=<actors dump json, o
 import unreal, os, json, re
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+import class_rot_default
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 JSON_IN = os.environ.get("MAPPORT_JSON", "")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/lights_fix_status.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/lights_fix_status.txt")
 open(SF, "w").close()
 def m(s):
     with open(SF, "a") as f:
@@ -80,6 +81,15 @@ dump_sky = None     # first SkyLightComponent Properties block (authored cubemap
 dump_ppv = None     # first unbound PostProcessVolume Properties block
 if JSON_IN and os.path.exists(JSON_IN):
     exports = json.load(open(JSON_IN, encoding="utf-8"))
+    # actors of a Blueprint class (map-local or stock) own their light components: the component's RelativeLocation is
+    # relative to the actor's root and (for a class template) mostly not even in the instance, so a stand-alone SpotLight
+    # actor spawned from it sat near the world origin (FR-Poundhouse01: 12 WindyLightBP lamps at (633, 0, -121)).
+    # restore_bp_actors.py adds those lights at the source world transform; only actors of a native light class count here.
+    import bp_templates as _bt
+    _actor_class = _bt.level_actor_classes(exports)
+    def _native_light_actor(key):
+        return not _bt.blueprint_owned(_actor_class, key)
+    bp_owned = 0
     for c in exports:
         t = c.get("Type", "")
         outer = c.get("Outer")
@@ -90,6 +100,9 @@ if JSON_IN and os.path.exists(JSON_IN):
         if t.startswith("PointLightComponent"):
             dump_props[key] = p
         elif t.startswith("SpotLightComponent"):
+            if not _native_light_actor(key):
+                bp_owned += 1
+                continue
             dump_spots[key] = p
         elif t.startswith("SkyLightComponent"):
             if dump_sky is None:
@@ -99,6 +112,7 @@ if JSON_IN and os.path.exists(JSON_IN):
                 dump_ppv = c["Properties"]
     m("dump light-prop entries=%d spotlights=%d skylight=%s ppv=%s"
       % (len(dump_props), len(dump_spots), dump_sky is not None, dump_ppv is not None))
+    m("spot lights owned by Blueprint actors (left to restore_bp_actors): %d" % bp_owned)
 
 # v2 escape hatch: force the old exponent-falloff-for-everything behavior
 CLASSIC = os.environ.get("MAPPORT_LIGHT_CLASSIC", "") == "1"
@@ -142,6 +156,17 @@ def sset(obj, prop, val):
         m("  set %s failed on %s: %r" % (prop, obj.get_name(), ex))
         return False
 
+def sset_radius(c, p):
+    # An authored radius of 0 is a light the mapper switched off (it lights nothing in 4.15).  `or DEF_ATTEN` lit it with
+    # the default radius, and radius 0 itself is NaN power in Lightmass (see rebake_prep.py): disable it instead.
+    r = p.get("AttenuationRadius")
+    r = DEF_ATTEN if r is None else float(r)
+    if r > 0.0:
+        sset(c, "attenuation_radius", r)
+    else:
+        sset(c, "affects_world", False)
+        m("  light with authored radius %s disabled: %s" % (r, c.get_path_name().rsplit(":", 1)[-1]))
+
 fixed = 0
 for a in actors:
     if a.get_class().get_name().endswith("_C"):
@@ -179,7 +204,7 @@ for a in actors:
         sset(c, "use_inverse_squared_falloff", invsq)
         sset(c, "light_falloff_exponent", float(src.get("LightFalloffExponent") or FALLOFF_EXP))
         sset(c, "intensity", intensity)
-        sset(c, "attenuation_radius", float(src.get("AttenuationRadius") or DEF_ATTEN))
+        sset_radius(c, src)
         apply_light_fidelity(c, src)
     fixed += 1
 m("point lights fixed=%d" % fixed)
@@ -193,12 +218,11 @@ for name, p in sorted(dump_spots.items()):
         m("spot %s already present" % label)
         continue
     loc = p.get("RelativeLocation") or {}
-    rot = p.get("RelativeRotation") or {}
+    _rp, _ry, _rr = class_rot_default.expected("SpotLight", p.get("RelativeRotation"))      # not in the dump = the class default (-90), not 0
     s = eas.spawn_actor_from_class(
         unreal.SpotLight,
         unreal.Vector(float(loc.get("X", 0)), float(loc.get("Y", 0)), float(loc.get("Z", 0))),
-        unreal.Rotator(roll=float(rot.get("Roll", 0)), pitch=float(rot.get("Pitch", 0)),
-                       yaw=float(rot.get("Yaw", 0))))
+        unreal.Rotator(roll=_rr, pitch=_rp, yaw=_ry))
     s.set_actor_label(label)
     c = s.get_editor_property("spot_light_component")
     sset(c, "mobility", MOV)
@@ -211,7 +235,7 @@ for name, p in sorted(dump_spots.items()):
          False if CLASSIC else bool(p.get("bUseInverseSquaredFalloff", True)))
     sset(c, "light_falloff_exponent", float(p.get("LightFalloffExponent", 8.0)))
     sset(c, "intensity", float(p.get("Intensity", DEF_INTENSITY)))
-    sset(c, "attenuation_radius", float(p.get("AttenuationRadius", DEF_ATTEN)))
+    sset_radius(c, p)
     sset(c, "inner_cone_angle", float(p.get("InnerConeAngle", 0.0)))
     sset(c, "outer_cone_angle", float(p.get("OuterConeAngle", 44.0)))
     apply_light_fidelity(c, p)
@@ -335,6 +359,7 @@ for a in list(actors):
 ppv = eas.spawn_actor_from_class(unreal.PostProcessVolume, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
 ppv.set_actor_label("PPV_Restored")
 sset(ppv, "unbound", True)
+sset(ppv, "priority", -1000.0)   # the converter's base volume: any authored volume (restore_ppv.py) outranks it
 st = ppv.get_editor_property("settings")
 dset = (dump_ppv or {}).get("Settings", {}) if dump_ppv else {}
 def ppv_set(prop, val, flag=None):

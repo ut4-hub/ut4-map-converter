@@ -8,11 +8,12 @@ ticking editor. Saves whatever nav infrastructure ends up present.
 import unreal, os, time, math
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+import loss_ok
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/navmesh_status.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/navmesh_status.txt")
 open(SF, "w").close()
 def m(s):
     with open(SF, "a") as f:
@@ -20,6 +21,9 @@ def m(s):
     unreal.log("NAVMESH: " + str(s))
 
 world = ue.load_map(PKG)
+import collision_ready as _cr
+if not _cr.gate(unreal, ue, m):
+    unreal.SystemLibrary.quit_editor(); raise SystemExit("NAV-FAIL collision not ready")
 eas = ue.actors()
 actors = eas.get_all_level_actors()
 
@@ -129,7 +133,7 @@ def _inside(p, box):
 
 GAME = ("PlayerStart", "Pickup", "WeaponBase", "PowerupBase", "ArmorBase", "Health_", "JumpPad", "_Lift", "FlagBase",
         "FlagSpawner", "DeliveryPoint", "RallyPoint", "WeaponLocker", "SupplyChest")
-game_pts, start_pts = [], []
+game_pts, start_pts, key_pts = [], [], []
 for a in actors:
     try:
         cn = a.get_class().get_name()
@@ -137,6 +141,8 @@ for a in actors:
             l = a.get_actor_location(); game_pts.append((l.x, l.y, l.z))
             if "PlayerStart" in cn:
                 start_pts.append((l.x, l.y, l.z))
+            if any(k in cn for k in ("PlayerStart", "FlagBase", "FlagSpawner", "DeliveryPoint", "RallyPoint")):
+                key_pts.append((a.get_actor_label(), (l.x, l.y, l.z)))
     except Exception:
         pass
 
@@ -170,6 +176,15 @@ else:
         m("source NavMeshBoundsVolumes=%d player starts inside=%d/%d" % (len(boxes), ins, len(start_pts)))
         if ins == 0:
             boxes = []                           # wrong place: do not trust them
+    if boxes and src == "source":
+        # the author's volume can end above the floor of an objective (Thatcher_003: bounds bottom -850, delivery floor -940): reach below it, and say so
+        try:
+            import nav_bounds_guard as _nbg
+            boxes, _found = _nbg.extend_boxes(boxes, key_pts)
+            for _l, _p, _o, _n in _found:
+                m("NAV-BOUNDS-FINDING %s at z %.0f is below the source volume (bottom %.0f): volume now reaches z %.0f" % (_l, _p[2], _o, _n))
+        except Exception as _ex:
+            m("NAV-BOUNDS-FINDING not judged: %r" % (_ex,))
     if not boxes and len(game_pts) >= 4:
         PAD = (float(os.environ.get("MAPPORT_NAV_PAD_XY", "2500")),) * 2 + (float(os.environ.get("MAPPORT_NAV_PAD_Z", "1500")),)
         lo = [max(mins[i] - 200.0, min(p[i] for p in game_pts) - PAD[i]) for i in range(3)]
@@ -182,6 +197,7 @@ else:
         src = "arena (no source volume, no game actors)"
     for a in ours:
         lab = a.get_actor_label()
+        loss_ok.removed(a, 'build_navmesh', 'our earlier NavMeshBoundsVolume rebuilt')
         eas.destroy_actor(a)
         m("removed our earlier NavMeshBoundsVolume %s" % lab)
     for i, (name, c, rot, half) in enumerate(boxes):

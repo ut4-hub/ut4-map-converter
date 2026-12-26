@@ -106,6 +106,8 @@ def copy_for(src_pkg, src_sm=None, log=None):
             bs = cl.get_editor_property("body_setup")
         bs.set_editor_property("collision_trace_flag", CAS)
         dirty = True; stats["flag_set"] += 1
+    if ue.set_cas_readable(cl):
+        dirty = True
     if dirty:
         EAL.save_asset(dst, False)          # duplicate_asset alone does not write the file
         if ue._disk_file(dst) is None:

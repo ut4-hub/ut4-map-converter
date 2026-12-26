@@ -30,9 +30,13 @@ env: MAPPORT_RECOVER_DIR   recovered-assets/<Map> dir (has manifest.json)
 import unreal, os, json, math
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+try:
+    import matcolor                       # colour source of a rebuilt author material (pure python, tools/matcolor)
+except Exception as _mcex:
+    matcolor = None
 
 def _finite3(p):
     try:
@@ -42,8 +46,8 @@ def _finite3(p):
         return False
 
 RDIR = os.environ.get("MAPPORT_RECOVER_DIR",
-                      "/mnt/vms/work-mapport/recovered-assets/FR-Horus_WIP03")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/import_recovered_status.txt")
+                      (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/recovered-assets/FR-Horus_WIP03")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/import_recovered_status.txt")
 CREATED_OUT = os.environ.get("MAPPORT_RECOVER_CREATED", "")
 DEFAULT_MESH_MAT = os.environ.get(
     "MAPPORT_DEFAULT_MESH_MAT",
@@ -159,10 +163,11 @@ def build_mesh(j):
         if cand and cand.startswith("/Game/"):
             # cooker refuses /Game/Maps/** packages: relocate those under RecoveredMaps
             if cand.startswith("/Game/Maps/"):
-                reloc = "/Game/RecoveredMaps/MatFix/" + cand.rsplit("/", 1)[-1]
-                if not exists(reloc) and exists(cand):
+                reloc, have = ue.reloc_target(cand)
+                if not have and exists(cand):
                     ue.assets.make_directory("/Game/RecoveredMaps/MatFix")
                     if ue.assets.duplicate_asset(cand, reloc):
+                        ue.reloc_mark(reloc, cand)
                         ue.assets.save_asset(reloc)
                         created.append(reloc)
                         m("  relocated uncookable %s -> %s" % (cand, reloc))
@@ -291,12 +296,17 @@ MASTERS = {"pbr": PBR_PARENT,
            "translucent": "/Game/RecoveredMaps/M_RecoveredTranslucent",
            "additive": "/Game/RecoveredMaps/M_RecoveredAdditive",
            "unlit": "/Game/RecoveredMaps/M_RecoveredUnlit",
+           "unlit_cube": "/Game/RecoveredMaps/M_RecoveredUnlitCube",
            "unlit_translucent": "/Game/RecoveredMaps/M_RecoveredUnlitTranslucent"}
 MAT_TYPED = os.environ.get("MAPPORT_MAT_TYPED", "1") == "1"
 
 def master_kind(props):
     bm = str((props or {}).get("BlendMode", "")).split("::")[-1]
     unlit = "Unlit" in str((props or {}).get("ShadingModel", ""))
+    # an unlit opaque sky whose emissive is a cube texture sample (FR-8-Ball billiard_hall_1k_Mat): a cube master, not a 2D one
+    if unlit and bm in ("", "BLEND_Opaque") and any("ParameterCube" in str((e or {}).get("ObjectName", "")) or "TextureSampleCube" in str((e or {}).get("ObjectName", ""))
+                                                    for e in ((props or {}).get("Expressions") or [])):
+        return "unlit_cube"
     if bm == "BLEND_Masked": return "masked"
     if bm == "BLEND_Additive": return "additive"
     if bm in ("BLEND_Translucent", "BLEND_Modulate", "BLEND_AlphaComposite"): return "unlit_translucent" if unlit else "translucent"
@@ -314,6 +324,22 @@ def ensure_master(kind):
     mel = unreal.MaterialEditingLibrary; MP = unreal.MaterialProperty
     mat = at.create_asset(name, d, unreal.Material, unreal.MaterialFactoryNew())
     master_usage(mat)
+    if kind == "unlit_cube":
+        # Emissive = Cube(sample, coordinates = the engine's default, the reflection vector as in the 4.15 original) * EmissiveScale
+        mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+        mat.set_editor_property("two_sided", True)
+        cube = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameterCube, -800, -250)
+        cube.set_editor_property("parameter_name", "Cube")
+        sc = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -800, 20)
+        sc.set_editor_property("parameter_name", "EmissiveScale"); sc.set_editor_property("default_value", 1.0)
+        mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -450, -120)
+        mel.connect_material_expressions(cube, "RGB", mul, "A"); mel.connect_material_expressions(sc, "", mul, "B")
+        mel.connect_material_property(mul, "", MP.MP_EMISSIVE_COLOR)
+        try: mel.recompile_material(mat)
+        except Exception as ex: m("  recompile skipped for %s: %s" % (name, str(ex)[:80]))
+        ue.assets.save_asset(path)
+        m("built %s parent %s" % (kind, path))
+        return mat
     base = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -800, -250)
     base.set_editor_property("parameter_name", "BaseColor")
     wt = unreal.load_asset("/Engine/EngineResources/WhiteSquareTexture")
@@ -368,6 +394,20 @@ def make_typed(target, j, kind):
     """-> True when a typed stand-in was made"""
     props = (j.get("properties") or {}).get("Properties") or {}
     d, name = split(target); mel = unreal.MaterialEditingLibrary
+    if kind == "unlit_cube":
+        cube_p = next((str(r).split(".")[0] for r in (j.get("textureRefs") or []) if exists(str(r).split(".")[0])
+                       and isinstance(unreal.load_asset(str(r).split(".")[0]), unreal.TextureCube)), None)
+        if cube_p is None:
+            m("mat %s: cube texture not in the tree (refs %s) -> stand-in" % (target, [str(r).split(".")[0] for r in (j.get("textureRefs") or [])])); return False
+        parent = ensure_master(kind)
+        mic = at.create_asset(name, d, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        if mic is None or parent is None:
+            m("mat create FAILED %s" % target); return False
+        mel.set_material_instance_parent(mic, parent)
+        mel.set_material_instance_texture_parameter_value(mic, "Cube", unreal.load_asset(cube_p))
+        ue.assets.save_asset(target); created.append(target)
+        m("mat TYPED %s kind=unlit_cube texture=%s" % (target, cube_p))
+        return True
     tex_p = typed_texture(j.get("textureRefs"), target)
     parent = ensure_master(kind)
     mic = at.create_asset(name, d, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
@@ -395,6 +435,97 @@ def make_typed(target, j, kind):
     created.append(target)
     m("mat TYPED %s kind=%s texture=%s two_sided=%s" % (target, kind, tex_p, bool(props.get("TwoSided"))))
     return True
+
+
+# ---- colour source of a rebuilt author material (matcolor.py) ---------------------------------------------------------
+MAT_COLOR = os.environ.get("MAPPORT_MAT_COLOR", "1") == "1" and matcolor is not None    # 0: the old texture choice everywhere
+FLAT_TAG = "MapportFlatColor"        # metadata tag on a stand-in whose colour is a flat Tint (value = why)
+_RUN_T0 = __import__("time").time()
+colour_gaps = []                     # rebuilt opaque Materials that end without any colour source (the MATERIAL-COLOR-CHECK line)
+_TC_NAMES = {"TC_NORMALMAP": "TC_Normalmap", "TC_MASKS": "TC_Masks", "TC_GRAYSCALE": "TC_Grayscale", "TC_ALPHA": "TC_Alpha", "TC_HDR": "TC_HDR",
+             "TC_DISTANCEFIELDFONT": "TC_DistanceFieldFont", "TC_VECTORDISPLACEMENTMAP": "TC_VectorDisplacementmap", "TC_DISPLACEMENTMAP": "TC_Displacementmap"}
+
+def tc_name(pkg):
+    """compression setting of a texture: the recovered texture's own meta first, else the asset in the tree; None when unknown"""
+    try:
+        meta = os.path.join(RDIR, "textures", pkg.rsplit("/", 1)[-1] + ".png.meta.json")
+        if os.path.exists(meta):
+            return json.load(open(meta)).get("compression")
+        if exists(pkg):
+            tex = unreal.load_asset(pkg)
+            if tex is not None:
+                v = str(tex.get_editor_property("compression_settings")).split(".")[-1].upper()
+                return _TC_NAMES.get(v)
+    except Exception:
+        pass
+    return None
+
+def color_decision(j):
+    """matcolor.decide for an opaque lit author Material -> dict, or None when the rule is off / failed (old choice stands)"""
+    if not MAT_COLOR: return None
+    try:
+        refs = [str(r).split(".")[0] for r in j.get("textureRefs") or []]
+        return matcolor.decide(j, {p: tc_name(p) for p in refs})
+    except Exception as ex:
+        m("  matcolor failed %s: %r (old texture choice kept)" % (j.get("name"), ex))
+        return None
+
+def make_flat(target, d, why):
+    """opaque stand-in with no base texture: Tint = the chosen mid-tone, an explicit Roughness, the material's normal map"""
+    dd, name = split(target); mel = unreal.MaterialEditingLibrary
+    parent = ensure_pbr_parent()
+    mic = at.create_asset(name, dd, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    if mic is None or parent is None:
+        m("mat create FAILED %s" % target); return False
+    mel.set_material_instance_parent(mic, parent)
+    t = d["tint"]
+    mel.set_material_instance_vector_parameter_value(mic, "Tint", unreal.LinearColor(t[0], t[1], t[2], 1.0))
+    mel.set_material_instance_scalar_parameter_value(mic, "Roughness", float(d.get("rough") or 0.85))
+    if d.get("normal") and exists(d["normal"]):
+        nt = unreal.load_asset(d["normal"])
+        if nt: mel.set_material_instance_texture_parameter_value(mic, "Normal", nt)
+    try:
+        EAL.set_metadata_tag(mic, FLAT_TAG, why[:120])
+    except Exception as ex:
+        m("  tag: %s" % str(ex)[:60])
+    ue.assets.save_asset(target)
+    created.append(target)
+    m("mat TINT %s tint=(%.3f, %.3f, %.3f) roughness=%.2f normal=%s [%s]" % (target, t[0], t[1], t[2], float(d.get("rough") or 0.85), d.get("normal"), why))
+    return True
+
+def make_twin(target, d):
+    """instance of the stock twin (an author copy of a stock material): its graph and parameter defaults"""
+    twin = d["twin"]
+    if not in_tree(twin):
+        m("mat TWIN-FALLBACK %s twin %s is not in the tree" % (target, twin)); return False
+    pa = unreal.load_asset(twin)
+    if pa is None or not isinstance(pa, unreal.MaterialInterface):
+        m("mat TWIN-FALLBACK %s twin %s does not load as a material" % (target, twin)); return False
+    dd, name = split(target); mel = unreal.MaterialEditingLibrary
+    mic = at.create_asset(name, dd, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    if mic is None:
+        m("mat create FAILED %s" % target); return False
+    mel.set_material_instance_parent(mic, pa)
+    try:
+        mel.update_material_instance(mic)
+        EAL.set_metadata_tag(mic, REAL_TAG, twin)
+    except Exception as ex:
+        m("  tag/update: %s" % str(ex)[:60])
+    ue.assets.save_asset(target)
+    created.append(target)
+    m("mat TWIN %s parent=%s [%s]" % (target, twin, d.get("why")))
+    return True
+
+def flat_in_chain(q):
+    hops = 0
+    while q is not None and hops < 16:
+        try:
+            if EAL.get_metadata_tag(q, FLAT_TAG): return True
+            q = q.get_editor_property("parent") if isinstance(q, unreal.MaterialInstance) else None
+        except Exception:
+            return False
+        hops += 1
+    return False
 
 def classify_textures(refs):
     base = norm = fallback = None
@@ -426,6 +557,18 @@ def in_tree(pkg):
     """kept name; the registry-miss handling (/Game/maps beside /Game/Maps) now lives in ue.asset_exists, which exists() calls"""
     return exists(pkg)
 
+try:
+    import case_fold as _cf
+    _CONTENT = str(unreal.Paths.project_content_dir()).rstrip("/")
+except Exception:
+    _cf = None; _CONTENT = ""
+
+def fold(pkg):
+    """the folder spellings that already exist in this Content tree (Maps/P4V, not a second Maps/p4v: the cook's file layer ignores case and one would hide the other)"""
+    if not _cf or not _CONTENT or not pkg: return pkg
+    try: return _cf.fold(_CONTENT, pkg)
+    except Exception: return pkg
+
 def game_path(op):
     """dump object path -> package path ('UnrealTournament/Content/A/B.0' and '/Game/A/B.B' -> '/Game/A/B')"""
     op = str(op or "").strip()
@@ -433,8 +576,8 @@ def game_path(op):
     d, _, n = op.rpartition("/")
     op = (d + "/" if d else "") + n.split(".")[0]
     for pre, to in (("UnrealTournament/Content/", "/Game/"), ("/UnrealTournament/Content/", "/Game/"), ("Engine/Content/", "/Engine/")):
-        if op.startswith(pre): return to + op[len(pre):]
-    return op
+        if op.startswith(pre): return fold(to + op[len(pre):])
+    return fold(op)
 
 def is_standin_instance(a):
     """a MaterialInstanceConstant on the sandstone default, on one of our generic masters, or without a parent"""
@@ -521,6 +664,7 @@ def make_instance(target, j):
         m("mat create FAILED %s" % target); return False
     mel.set_material_instance_parent(mic, pa)
     notes = []
+    role_flat = ""
     s_ok = s_all = v_ok = v_all = t_ok = t_all = 0
     for e in P.get("ScalarParameterValues") or []:
         n = _pname(e); s_all += 1
@@ -529,8 +673,18 @@ def make_instance(target, j):
             mel.set_material_instance_scalar_parameter_value(mic, n, float(e.get("ParameterValue") or 0.0)); s_ok += 1
         except Exception as ex:
             notes.append("scalar %s: %s" % (n, str(ex)[:60]))
+    flat = MAT_COLOR and on_standin and flat_in_chain(pa)          # the parent is a flat-colour stand-in of ours
+    flat_done = False
     for e in P.get("VectorParameterValues") or []:
         n = _pname(e); v_all += 1; c = e.get("ParameterValue") or {}
+        if flat and not flat_done and isinstance(c, dict) and matcolor.is_color_param(n) and (vn is None or "tint" in vn):
+            # the author's own colour for this instance: the stand-in's Tint (its colour came from nothing but a guess)
+            try:
+                mel.set_material_instance_vector_parameter_value(mic, "Tint", unreal.LinearColor(float(c.get("R", 0)), float(c.get("G", 0)), float(c.get("B", 0)), 1.0))
+                v_ok += 1; flat_done = True; role_flat = " Tint=%s" % n
+                continue
+            except Exception as ex:
+                notes.append("vector %s -> Tint: %s" % (n, str(ex)[:60]))
         if not n or not isinstance(c, dict) or (vn is not None and n.lower() not in vn): continue
         try:
             mel.set_material_instance_vector_parameter_value(mic, n, unreal.LinearColor(float(c.get("R", 0)), float(c.get("G", 0)), float(c.get("B", 0)), float(c.get("A", 1))))
@@ -552,7 +706,7 @@ def make_instance(target, j):
         except Exception as ex:
             notes.append("texture %s: %s" % (n, str(ex)[:60]))
     unmapped = (s_all - s_ok) + (v_all - v_ok) + (t_all - t_ok)
-    role = ""
+    role = role_flat
     if on_standin and tn:
         # the stand-in masters expose BaseColor (and Normal on the PBR one): an instance that overrides textures shows its
         # own colour texture there, chosen as for any stand-in; nothing else is guessed
@@ -633,9 +787,42 @@ def make_material(target, json_file=None):
     finally:
         _mat_stack.pop()
 
+def decision_mismatch(target, json_file):
+    """the colour rule's decision (TWIN / REBASE) against the asset already in the tree: True when it is one of OUR stand-ins that the rule would build
+    differently (FR-Gardens01..03 M_Shell_Rock2: the 2026-12-24 stand-in took the mask shell_pebbles as colour and every later build kept it, 'mat exists (kept)')"""
+    if not MAT_COLOR or not json_file or not os.path.exists(json_file): return None
+    try:
+        j = json.load(open(json_file))
+        if j.get("type") != "Material" or master_kind((j.get("properties") or {}).get("Properties")) != "pbr": return None
+        d = color_decision(j)
+        plain = bool(d) and d["action"] == "TINT" and str(d.get("why") or "").startswith("plain constant colour")
+        if not d or (d["action"] not in ("TWIN", "REBASE") and not plain): return None
+        a = unreal.load_asset(target)
+        if not isinstance(a, unreal.MaterialInstanceConstant) or real_tag(a) or not is_standin_instance(a): return None
+        if plain:       # FR-Process WallSimpleGray: our 12-25 instance sits on the textured sandstone default; a flat-colour rebuild has the flat tag
+            try:
+                if EAL.get_metadata_tag(a, FLAT_TAG): return None
+            except Exception: pass
+            par = a.get_editor_property("parent"); pp = par.get_path_name().split(".")[0] if par else ""
+            return "rule TINT (%s), asset is an instance on %s" % (d["why"], pp.rsplit("/", 1)[-1]) if pp == DEFAULT_MESH_MAT else None
+        if d["action"] == "TWIN": return "rule TWIN %s, asset is a stand-in instance" % d["twin"]
+        base = d.get("base")
+        for tv in a.get_editor_property("texture_parameter_values") or []:
+            if str(tv.parameter_info.name) == "BaseColor":
+                tex = tv.parameter_value.get_path_name().split(".")[0] if tv.parameter_value else ""
+                if base and tex != base: return "rule REBASE base %s, asset has %s" % (base, tex)
+        return None
+    except Exception as ex:
+        m("  decision check failed %s: %r (asset kept)" % (target, ex)); return None
+
 def _make_material(target, json_file=None):
     if exists(target) or (MAT_UPGRADE and in_tree(target)):
-        if not (MAT_UPGRADE and json_file and is_our_substitute(target)):
+        upg = bool(MAT_UPGRADE and json_file and is_our_substitute(target))
+        if not upg:
+            why = decision_mismatch(target, json_file)
+            if why:
+                upg = True; m("mat decision-rebuild %s: %s" % (target, why))
+        if not upg:
             m("mat exists (kept) %s" % target); return
         ue.assets.delete_asset(target)
         m("mat upgrade: rebuilding %s" % target)
@@ -669,6 +856,17 @@ def _make_material(target, json_file=None):
             except Exception as ex:
                 m("mat TYPED failed %s: %r -> opaque stand-in" % (target, ex))
                 if exists(target): ue.assets.delete_asset(target)
+    cdec = color_decision(j) if (j and j.get("type") == "Material" and master_kind((j.get("properties") or {}).get("Properties")) == "pbr") else None
+    if cdec and cdec["action"] != "KEEP":
+        a = cdec["action"]
+        if a == "REBASE":
+            m("mat COLOR-REBASE %s base %s -> %s [%s]" % (target, base_t, cdec["base"], cdec["why"]))
+            base_t, norm_t = cdec["base"], cdec["normal"]
+        elif a == "TWIN" and make_twin(target, cdec):
+            return
+        elif a in ("TINT", "TWIN") and cdec.get("tint"):
+            if make_flat(target, cdec, cdec["why"]): return
+            if exists(target): ue.assets.delete_asset(target)
     d, name = split(target)
     mel = unreal.MaterialEditingLibrary
     mic = at.create_asset(name, d, unreal.MaterialInstanceConstant,
@@ -688,6 +886,7 @@ def _make_material(target, json_file=None):
         ue.assets.save_asset(target)
         created.append(target)
         m("mat PBR %s base=%s normal=%s" % (target, base_t, norm_t))
+        if not base_tex: colour_gaps.append(target)
         return
     parent = unreal.load_asset(DEFAULT_MESH_MAT)
     if parent:
@@ -703,6 +902,15 @@ def _make_material(target, json_file=None):
     ue.assets.save_asset(target)
     created.append(target)
     m("mat SUBSTITUTE %s (parent=%s) [no recoverable textures]" % (target, DEFAULT_MESH_MAT))
+    colour_gaps.append(target)
+
+# ---- cube textures (the dumper's cubemaps/): before any material, a sky material needs its cube in the tree ----------------
+try:
+    if os.path.isdir(os.path.join(RDIR, "cubemaps")) and os.environ.get("MAPPORT_CUBEMAPS", "1") == "1":
+        import import_cubemaps as _ic
+        _n, _w = _ic.import_all(os.path.join(RDIR, "cubemaps"), m, os.path.dirname(SF) or "/tmp")
+except Exception as _ex:
+    m("CUBEMAP-CHECK FAIL cube import raised %r" % (_ex,))
 
 # ---- drive from manifest ----------------------------------------------------
 manifest = json.load(open(os.path.join(RDIR, "manifest.json")))
@@ -723,11 +931,12 @@ for e in manifest:
 m("real-parent instances=%s (static switch setter in this editor: %s)" % (MAT_REALPARENT, hasattr(unreal.MaterialEditingLibrary, "set_material_instance_static_switch_parameter_value")))
 for e in manifest:
     kind = e.get("kind")
-    path = e.get("path")
+    path = fold(e.get("path"))
     if kind == "missing":
         m("NOT-IN-PAK (unrecoverable) %s" % path); miss_n += 1; continue
     if kind == "mesh":
         j = json.load(open(os.path.join(RDIR, e["file"])))
+        j["target"] = fold(j["target"])
         if j["target"] in seen: continue
         seen.add(j["target"])
         build_mesh(j); mesh_n += 1; note_present(j["target"])
@@ -741,6 +950,25 @@ for e in manifest:
 
 m("processed meshes=%d textures=%d materials=%d not-in-pak=%d created=%d present=%d"
   % (mesh_n, tex_n, mat_n, miss_n, len(created), len(present)))
+# report only: opaque stand-ins that ended on the sandstone default or on a normal map alone (nothing says what colour they were)
+m("MATERIAL-COLOR-CHECK %s %d materials without a colour source%s" % (
+    "FAIL" if colour_gaps else "OK", len(colour_gaps), (": " + ", ".join(g.rsplit("/", 1)[-1] for g in colour_gaps[:12]) + (" ..." if len(colour_gaps) > 12 else "")) if colour_gaps else ""))
+# every asset this run made must be a file on disk: FR-TheObservatory's recover leg ran on a content tree whose MyContent folder was read-only, 'save_asset'
+# did not raise, the log said INSTANCE-ON-STANDIN, and the next step found no 'Black' (92 % of the BSP polys lost their material)
+_unsaved = []
+try:
+    _croot = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())
+    for _t in created:
+        _f = os.path.join(_croot, _t[len("/Game/"):] + ".uasset")
+        try:
+            import case_fold; _f = case_fold.asset_file(_croot, _t)
+        except ImportError: pass
+        # a rebuilt asset whose old file stays because the write failed (FR-TheObservatory Black) has a file but an old time
+        if _t.startswith("/Game/") and not (os.path.exists(_f) and os.path.getmtime(_f) >= _RUN_T0 - 5): _unsaved.append(_t)
+except Exception as _ex:
+    m("RECOVER-SAVE-CHECK skipped: %r" % (_ex,))
+m("RECOVER-SAVE-CHECK %s %d of %d new assets are not on disk%s" % (
+    ("FAIL ALL-LOST" if created and len(_unsaved) == len(created) else "FAIL") if _unsaved else "OK", len(_unsaved), len(created), (": " + ", ".join(g.rsplit("/", 1)[-1] for g in _unsaved[:12]) + (" ..." if len(_unsaved) > 12 else "")) if _unsaved else ""))
 if CREATED_OUT:
     with open(CREATED_OUT, "w") as f:
         f.write("\n".join(present) + ("\n" if present else ""))

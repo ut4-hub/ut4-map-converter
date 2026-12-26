@@ -10,7 +10,7 @@ Reworked 2026-08-05 for the 124-map batch (coordinator decisions):
 STRUCTURAL hard-fail checks ("is this a real, playable reconstruction?"):
   1. package loads and is_cooked == False (uncooked, cookable)
   2. >= 1 PlayerStart / UTTeamPlayerStart
-  3. >= 1 StaticMeshActor labelled COLLISION_ (world shell)
+  3. >= 1 StaticMeshActor labelled COLLISION_ (world shell); a map without any BSP (BSP-NONE in <Map>_bsptex.txt) needs >= 1 StaticMeshActor instead
   4. >= 1 light component AND all light components mobility == MOVABLE
   5. UTRecastNavMesh actor present AND umap >= MAPPORT_NAV_MIN_BYTES
   6. Blitz/FR maps only: UTBlitzFlagSpawner team 0 AND UTBlitzDeliveryPoint team 1
@@ -27,12 +27,12 @@ env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_DEPSREPORT, MAPPORT_NAV_MIN_BYTES
 import unreal, os, json
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/qa_gate_status.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/qa_gate_status.txt")
 DEPS = os.environ.get("MAPPORT_DEPSREPORT", "")
 NAV_MIN = int(os.environ.get("MAPPORT_NAV_MIN_BYTES", "1000000"))
 UMAP_FILE = os.environ.get("MAPPORT_UMAP_FILE", "")
@@ -75,8 +75,12 @@ check("playerstarts", len(starts) >= 1, "count=%d" % len(starts))
 # 3. collision actors (structural)
 coll = [a for a in actors if a.get_class().get_name() == "StaticMeshActor"
         and a.get_actor_label().startswith("COLLISION_")]
-check("collision_actors", len(coll) >= 1,
-      "labels=%s" % [a.get_actor_label() for a in coll])
+# a map without any BSP (FR-Platforms, FR-Serenity_UT4: empty level model, 0 ModelComponents) has no COLLISION_BSP shell by design
+import qa_rules
+NO_BSP = qa_rules.read_no_bsp(os.path.dirname(SF), MAP_NAME)
+n_sm = sum(1 for a in actors if a.get_class().get_name() == "StaticMeshActor")
+check("collision_actors", qa_rules.collision_actors_ok([a.get_actor_label() for a in coll], n_sm, NO_BSP),
+      "labels=%s%s" % ([a.get_actor_label() for a in coll], " no_bsp=%s static_mesh_actors=%d" % (NO_BSP, n_sm) if NO_BSP else ""))
 
 # 4. lights present + all movable (structural)
 light_comps = []
@@ -205,7 +209,7 @@ try:
             manifest["loading_camera"] = [lc.x, lc.y, lc.z]
     except Exception:
         pass
-    mp = os.path.join(os.environ.get("MAPPORT_WORKDIR", "/mnt/vms/work-mapport"),
+    mp = os.path.join(os.environ.get("MAPPORT_WORKDIR", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport")),
                       "%s-recon-manifest.json" % MAP_NAME)
     with open(mp, "w") as f:
         json.dump(manifest, f)
@@ -217,3 +221,4 @@ m("QA-GATE: %s (%d structural failures, fidelity_unresolved=%d)"
   % ("PASS" if not failures else "FAIL", len(failures), len(unresolved)))
 for f in failures:
     m("  FAILURE: " + f)
+m("done")      # the done marker run_editor.sh looks for (notrun_finish): a gate that FAILED still ran to its end, whatever its verdict

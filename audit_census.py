@@ -36,7 +36,7 @@ hard_flags / soft_flags.
 """
 import json, os, re, sys, collections
 
-W = os.environ.get("MAPPORT_WORKDIR", "/mnt/vms/work-mapport")
+W = os.environ.get("MAPPORT_WORKDIR", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport"))
 
 
 def read_lines(path):
@@ -72,6 +72,24 @@ def dump_actors(dump):
     return acts
 
 
+def matinee_only_cameras(a, by_name):
+    """True when every actor the Matinee's groups drive is a CameraActor (a camera move: looks only).  A Matinee with a group that drives anything else (door, mover, light), or with an
+    actor that cannot be resolved, is not."""
+    try:
+        infos = (a.get("Properties") or {}).get("GroupActorInfos") or []
+        n = 0
+        for g in infos:
+            for r in g.get("Actors") or []:
+                nm = str((r or {}).get("ObjectName", "")).rsplit(".", 1)[-1].rstrip("'")
+                t = by_name.get(nm)
+                if t is None or t != "CameraActor":
+                    return False
+                n += 1
+        return n > 0
+    except Exception:
+        return False
+
+
 def base_name(n):
     n = re.sub(r"_\d+$", "", n)
     n = re.sub(r"\d+$", "", n)
@@ -88,6 +106,63 @@ _GAP_KIND_PREFIXES = ("Sound", "Particle", "Distribution", "ReverbEffect",
 
 def _is_gap_kind(cls):
     return str(cls).startswith(_GAP_KIND_PREFIXES)
+
+
+def bp_logic(class_path, map_name, workdir):
+    """what a map-local Blueprint class does that a plain rebuilt actor does not: names from the author's class dump
+    ('' when no dump is found or the class has no graph)"""
+    pkg = class_path.split(".", 1)[0]
+    if not pkg.startswith("/Game/"):
+        return ""
+    fn = "Game_" + pkg[len("/Game/"):].replace("/", "_") + ".json"
+    dirs = [os.path.join(workdir, "%s-bpdump" % map_name),
+            os.path.join(os.environ.get("MAPPORT_DATA", ""), "mapsrc-out", map_name, "bundle", "other")]
+    for d in dirs:
+        f = os.path.join(d, fn)
+        if os.path.exists(f):
+            try:
+                ex = json.load(open(f, encoding="utf-8"))
+            except Exception:
+                return ""
+            names = {str(e.get("Name", "")) for e in ex if isinstance(e, dict)}
+            types = {str(e.get("Type", "")) for e in ex if isinstance(e, dict)}
+            what = []
+            if "TimelineTemplate" in types: what.append("timeline movement")
+            if any(n.startswith("BndEvt__") and "Overlap" in n for n in names): what.append("overlap trigger")
+            if any(n.startswith("BndEvt__") and "Hit" in n for n in names): what.append("hit event")
+            if "ReceiveTick" in names: what.append("tick")
+            if "ReceiveBeginPlay" in names: what.append("begin-play script")
+            if any(n.startswith("OnRep_") for n in names): what.append("replicated state")
+            if "ActivatingBP" in names: what.append("rally activation")
+            return ", ".join(what)
+    return ""
+
+
+def rebuilt_classes(map_name, workdir):
+    """Blueprint classes of the map that the bp-actors leg rebuilt COMPLETELY and that the saved level still holds: as
+    many actors in <Map>-levellabels.json as the author placed (the leg's record only supplies which class an actor was
+    built from).  A short class (mesh or light missing, a planned actor not built) is not in the set.  Without the level
+    proof the record alone is used.  -> (set of class paths, level_proof: bool)"""
+    try:
+        rec = json.load(open(os.path.join(workdir, "%s-bpactors.json" % map_name)))
+    except Exception:
+        return set(), False
+    labels = None
+    try:
+        labels = set(json.load(open(os.path.join(workdir, "%s-levellabels.json" % map_name))).get("labels") or [])
+    except Exception:
+        pass
+    out = set()
+    for cp, st in (rec.get("classes") or {}).items():
+        if st.get("built", 0) < st.get("n", 1) or st.get("got", 0) < st.get("exp", 0) or st.get("lgot", 0) < st.get("lexp", 0) \
+                or st.get("off", 0) > 5.0 or st.get("assets_missing"):
+            continue
+        names = [n for n, b in (rec.get("built") or {}).items() if b.get("class") == cp]
+        if labels is not None:
+            names = [n for n in names if n in labels]
+        if len(names) >= st.get("n", 1):
+            out.add(cp)
+    return out, labels is not None
 
 
 def parse_gameplay_status(path):
@@ -123,6 +198,15 @@ def build_accounting(map_name, workdir=W, content_dir=None, registry_path=None,
     substituted = reg.get("substituted", {})
     editor_only = set(reg.get("editor_only", []))
     known_gap = reg.get("known_gap", {})
+    try:                    # classes bp_ignore.py names (evidence in its docstring): authoring helpers / cosmetic-only graphs
+        import bp_ignore
+        for _c, (_kind, _why) in bp_ignore.IGNORED.items():
+            if _kind == "authoring":
+                editor_only.add(_c)
+            else:
+                known_gap.setdefault(_c, {"severity": "low", "note": _why})
+    except ImportError:
+        pass
 
     hard_flags, soft_flags = [], []
 
@@ -178,18 +262,44 @@ def build_accounting(map_name, workdir=W, content_dir=None, registry_path=None,
         bpbuilt = json.load(open(os.path.join(workdir, "%s-bpactors.json" % map_name))).get("built", {})
     except Exception:
         bpbuilt = {}
+    # The saved level is the proof (floor_check.py writes <Map>-levellabels.json from the map as it will be cooked): the
+    # leg's record only maps an author actor to the Blueprint class it was built from.  A later step that loses an actor
+    # (a destroy, a dedupe, a re-import) leaves the record true and the level short: such an actor stays counted as lost.
+    level_labels = None
+    try:
+        level_labels = set(json.load(open(os.path.join(workdir, "%s-levellabels.json" % map_name))).get("labels") or [])
+    except Exception:
+        soft_flags.append("level-labels-absent (floor_check did not write <Map>-levellabels.json: rebuilt Blueprint "
+                          "actors are accepted on the bp-actors leg's own record, not on the saved level)")
     def bp_ok(name, cls):
         b = bpbuilt.get(name)
         if not b or not str(b.get("class", "")).endswith("." + cls):
+            return None
+        if level_labels is not None and name not in level_labels:
             return None
         if b.get("mesh_built", 0) < b.get("mesh_expected", 0):
             return None
         if b.get("kind") == "actor" and not b.get("mesh_expected", 0):
             return None
         return b
+    # volumes the volume reconstruction built (UTCustomPhysicsVolume ...): credited only when the SAVED level holds them at the author's place with the author's properties
+    # (volume_credit.py, <Map>-volumes.json from volume_record.py); a missing / moved / different one is a hard finding that names the volume.  No record = no credit.
+    vol_credited = {}
+    try:
+        import volume_credit as _vc
+        _vr = json.load(open(os.path.join(workdir, "%s-volumes.json" % map_name)))
+        vol_credited, _vprob = _vc.credit(dump, _vr)
+        for _t in _vprob:
+            hard_flags.append("VOLUME-CREDIT " + _t)
+    except (OSError, ValueError, ImportError):
+        pass
+    type_by_name = {x.get("Name"): x.get("Type") for x in actors}
     for a in actors:
         cls, name = a.get("Type", "?"), a.get("Name", "?")
-        if bp_ok(name, cls) and cls not in handled and name not in faithful:
+        if cls == "MatineeActor" and matinee_only_cameras(a, type_by_name):
+            d = {"disposition": "known-gap", "severity": "looks", "note": "Matinee drives only CameraActors (camera move lost; no gameplay effect)"}
+            gap_hits.setdefault(cls, "looks")
+        elif bp_ok(name, cls) and cls not in handled and name not in faithful:
             b = bp_ok(name, cls)
             d = {"disposition": "substituted", "leg": "restore_bp_actors",
                  "note": "built as %s (%s, %d mesh components%s)" % (
@@ -198,6 +308,8 @@ def build_accounting(map_name, workdir=W, content_dir=None, registry_path=None,
         elif name in faithful and cls not in handled:
             d = {"disposition": "handled", "leg": "faithful_restore",
                  "note": "restored as %s (%s)" % (faithful[name].get("class"), faithful[name].get("mode"))}
+        elif name in vol_credited:
+            d = {"disposition": "handled", "leg": "reconstruct_volumes", "note": "in the saved level at the author's place with the author's properties (volume_credit)"}
         elif cls in handled:
             d = {"disposition": "handled", "leg": handled[cls]}
         elif cls in substituted:
@@ -232,6 +344,20 @@ def build_accounting(map_name, workdir=W, content_dir=None, registry_path=None,
         d["class"] = cls
         dispositions[name] = d
 
+    # BUILT-WITHOUT-LOGIC: a class rebuilt as a plain actor whose author version has a graph (timeline, trigger,
+    # tick, replicated state).  The actor stands (meshes, lights) but its script does not run.  Never a hard finding:
+    # one soft line per class for the reviewer's sentence.
+    nologic = collections.Counter()
+    for name, d in dispositions.items():
+        b = bpbuilt.get(name)
+        if d.get("leg") == "restore_bp_actors" and b and (b.get("kind") == "actor" or str(b.get("as", "")).endswith("/Script/Engine.Actor")):
+            nologic[b.get("class", "")] += 1
+    without_logic = {}
+    for cp, n in sorted(nologic.items()):
+        what = bp_logic(cp, map_name, workdir)
+        if what:
+            without_logic[cp] = {"n": n, "what": what}
+            soft_flags.append("BUILT-WITHOUT-LOGIC %s x%d: %s" % (cp.rsplit(".", 1)[-1], n, what))
     for cls, n in unhandled_classes.items():
         hard_flags.append("UNHANDLED actor class %s x%d - no pipeline leg claims it "
                           "(this is how landscapes/glass/gameplay-BPs were lost before)" % (cls, n))
@@ -410,6 +536,7 @@ def build_accounting(map_name, workdir=W, content_dir=None, registry_path=None,
             "detail": base_detail,
         },
         "graph_nodes": len(graph),
+        "built_without_logic": without_logic,
         "hard_flags": hard_flags,
         "soft_flags": soft_flags,
     }

@@ -1,6 +1,6 @@
 {
-  "actors_json": "/mnt/vms/work-mapport/FR-RAILROADS-actors.json",
-  "basepak_list": "/mnt/vms/work-mapport/basepak-mac.list",
+  "actors_json": "/path/to/data/work-mapport/FR-RAILROADS-actors.json",
+  "basepak_list": "/path/to/data/work-mapport/basepak-mac.list",
   "external_refs_total": 67,
   "present": 34,
   "self_refs_excluded": [],

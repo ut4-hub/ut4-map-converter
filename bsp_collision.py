@@ -11,7 +11,7 @@ build_bsp_collision_mesh(model_json, out_pkg) -> (StaticMesh, ntris)
 import unreal
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 
@@ -73,12 +73,12 @@ def world_bsp_polys(model_json):
 
 if __name__ == "__main__":
     import json, os
-    SF = "/mnt/vms/work-mapport/bsp_collision.txt"; open(SF, "w").close()
+    SF = (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/bsp_collision.txt"; open(SF, "w").close()
     def m(s):
         with open(SF, "a") as f: f.write(str(s) + "\n")
         unreal.log("BSPCOL: " + str(s))
     try:
-        d = json.load(open(os.environ.get("MAPPORT_JSON", "/mnt/vms/work-mapport/FR-Morbias-actors.json")))
+        d = json.load(open(os.environ.get("MAPPORT_JSON", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/FR-Morbias-actors.json")))
         world = None
         for e in d:
             if e.get("Type") == "Model" and e.get("Outer") == "PersistentLevel" and (e.get("VertexBuffer") or {}).get("Vertices"):

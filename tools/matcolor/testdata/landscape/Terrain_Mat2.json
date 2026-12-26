@@ -1,0 +1,163 @@
+{
+  "name": "Terrain_Mat2",
+  "target": "/Game/madandy/Materials/Terrain_Mat2",
+  "type": "Material",
+  "textureRefs": [
+    "/Game/madandy/Textures/MA_Ground_Cracks.MA_Ground_Cracks",
+    "/Game/madandy/Textures/MA_Ground_Cracks_nrm.MA_Ground_Cracks_nrm",
+    "/Game/madandy/Textures/MA_Ground_Grass_01.MA_Ground_Grass_01",
+    "/Game/madandy/Textures/MA_Ground_Grass_01_nrm.MA_Ground_Grass_01_nrm",
+    "/Game/madandy/Textures/MA_Ground_Rocky_01.MA_Ground_Rocky_01",
+    "/Game/madandy/Textures/MA_Ground_Rocky_01_nrm.MA_Ground_Rocky_01_nrm",
+    "/Game/madandy/Textures/MA_Ground_Rocky_01_RGH.MA_Ground_Rocky_01_RGH",
+    "/Game/madandy/Textures/MA_Ground_Stones_01.MA_Ground_Stones_01",
+    "/Game/madandy/Textures/MA_Ground_Stones_01_nrm.MA_Ground_Stones_01_nrm"
+  ],
+  "properties": {
+    "Type": "Material",
+    "Name": "Terrain_Mat2",
+    "Class": "UScriptClass'Material'",
+    "Properties": {
+      "BaseColor": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionMultiply_0",
+        "UseConstant": false,
+        "Constant": {
+          "B": 128,
+          "G": 128,
+          "R": 128,
+          "A": 255,
+          "Hex": "808080"
+        }
+      },
+      "Metallic": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionScalarParameter_0",
+        "UseConstant": false,
+        "Constant": 0.0
+      },
+      "Roughness": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionMultiply_8",
+        "UseConstant": false,
+        "Constant": 0.5
+      },
+      "Normal": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionLandscapeLayerBlend_5",
+        "UseConstant": false,
+        "Constant": {
+          "X": 0.0,
+          "Y": 0.0,
+          "Z": 0.0
+        }
+      },
+      "bUsedWithStaticLighting": true,
+      "EditorX": 800,
+      "EditorY": -112,
+      "Expressions": [
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'Terrain_Mat2:MaterialExpressionScalarParameter_0'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/Terrain_Mat2.7"
+        },
+        {
+          "ObjectName": "MaterialExpressionLandscapeLayerBlend'Terrain_Mat2:MaterialExpressionLandscapeLayerBlend_5'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/Terrain_Mat2.2"
+        },
+        {
+          "ObjectName": "MaterialExpressionLandscapeLayerBlend'Terrain_Mat2:MaterialExpressionLandscapeLayerBlend_4'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/Terrain_Mat2.1"
+        },
+        {
+          "ObjectName": "MaterialExpressionLandscapeLayerCoords'Terrain_Mat2:MaterialExpressionLandscapeLayerCoords_4'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/Terrain_Mat2.6"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSample'Terrain_Mat2:MaterialExpressionTextureSample_1'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/Terrain_Mat2.10"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSample'Terrain_Mat2:MaterialExpressionTextureSample_3'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/Terrain_Mat2.13"
+        },
+        {
+          "ObjectName": "MaterialExpressionLandscapeLayerCoords'Terrain_Mat2:MaterialExpressionLandscapeLayerCoords_1'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/Terrain_Mat2.3"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSample'Terrain_Mat2:MaterialExpressionTextureSample_10'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/Terrain_Mat2.11"
+        },
+        {
+          "ObjectName": "MaterialExpressionLandscapeLayerCoords'Terrain_Mat2:MaterialExpressionLandscapeLayerCoords_2'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/Terrain_Mat2.4"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSample'Terrain_Mat2:MaterialExpressionTextureSample_0'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/Terrain_Mat2.9"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSample'Terrain_Mat2:MaterialExpressionTextureSample_6'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/Terrain_Mat2.16"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSample'Terrain_Mat2:MaterialExpressionTextureSample_7'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/Terrain_Mat2.17"
+        },
+        {
+          "ObjectName": "MaterialExpressionLandscapeLayerCoords'Terrain_Mat2:MaterialExpressionLandscapeLayerCoords_3'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/Terrain_Mat2.5"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSample'Terrain_Mat2:MaterialExpressionTextureSample_2'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/Terrain_Mat2.12"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSample'Terrain_Mat2:MaterialExpressionTextureSample_4'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/Terrain_Mat2.14"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'Terrain_Mat2:MaterialExpressionScalarParameter_5'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/Terrain_Mat2.8"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureSample'Terrain_Mat2:MaterialExpressionTextureSample_5'",
+          "ObjectPath": "UnrealTournament/Content/madandy/Materials/Terrain_Mat2.15"
+        }
+      ],
+      "bCanMaskedBeAssumedOpaque": true,
+      "StateId": "0524A608-4F39A9E4-5CE7A6A2-0EB7D56A"
+    }
+  }
+}

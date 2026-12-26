@@ -14,13 +14,16 @@
 # Called as a leg by convert_map.sh; can also be run standalone on any already-
 # converted map.  Never aborts the batch: emits a verdict, exit code is advisory.
 set -uo pipefail
-W=${MAPPORT_WORKDIR:-/mnt/vms/work-mapport}
+W=${MAPPORT_WORKDIR:-${MAPPORT_WORK:?set MAPPORT_WORKDIR (or source mapport_env.sh)}}
 GATES_DIR=${MAPPORT_GATES_DIR:-$W/gates}
 MAP="${1:?usage: blitz_gates.sh <MapName>}"
 export MAPPORT_OUTPKG="/Game/RecoveredMaps/$MAP"
 export MAPPORT_JSON="${MAPPORT_JSON:-$W/$MAP-actors.json}"
 export MAPPORT_WORKDIR="$W"
 
+if [ "${MAPPORT_GATES_SKIP_EDITOR:-0}" = 1 ]; then
+echo "=== [BG1] in-editor static gates: SKIPPED, the result file $MAP-blitz_gates_static.json is newer than the level"
+else
 echo "=== [BG1] in-editor static gates (G1/G2/G3/G6/G7) -- ticking editor, read-only"
 MAPPORT_GATES_OUT="$W/$MAP-blitz_gates_static.json" \
 MAPPORT_MAINLOOP=1 \
@@ -28,7 +31,8 @@ MAPPORT_STATUS="$W/${MAP}_blitzgates.txt" \
   bash "$W/run_editor_mainloop.sh" "$GATES_DIR/blitz_gates_editor.py" \
        "$W/${MAP}_blitzgates.log" "$W/${MAP}_blitzgates.txt"
 grep -q "^done" "$W/${MAP}_blitzgates.txt" 2>/dev/null \
-  || echo "  WARN: static-gate editor run produced no done marker (gates -> COULD-NOT-VERIFY)"
+  || echo "  NOT-RUN: static-gate editor run produced no done marker (gates -> COULD-NOT-VERIFY); the step is recorded as not run and the build ends as TROUBLE"
+fi
 
 echo "=== [BG2] behavioural bot flag-carry (G10) -- soft, best-effort"
 # Deferred to COULD-NOT-VERIFY unless MAPPORT_G10_SERVER points at a cooked-build
@@ -38,4 +42,4 @@ MAPPORT_GATES_OUT="$W/$MAP-blitz_gate10.json" \
 
 echo "=== [BG3] aggregate -> $MAP-blitz_gates.json + verdict"
 python3 "$GATES_DIR/blitz_gates.py" "$MAP" --workdir "$W" \
-        --recovered "${MAPPORT_RECOVERED:-/mnt/vms/recovered}/$MAP" || true
+        --recovered "${MAPPORT_RECOVERED:?set MAPPORT_RECOVERED (or source mapport_env.sh)}/$MAP" || true

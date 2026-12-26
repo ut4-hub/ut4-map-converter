@@ -1,0 +1,34 @@
+{
+  "name": "M_Shell_Rock2_SM",
+  "target": "/Game/tidu/Gardens/M_Shell_Rock2_SM",
+  "type": "MaterialInstanceConstant",
+  "textureRefs": [],
+  "properties": {
+    "Type": "MaterialInstanceConstant",
+    "Name": "M_Shell_Rock2_SM",
+    "Class": "UScriptClass'MaterialInstanceConstant'",
+    "Properties": {
+      "Parent": {
+        "ObjectName": "Material'M_Shell_Rock2'",
+        "ObjectPath": "UnrealTournament/Content/tidu/Gardens/M_Shell_Rock2.0"
+      },
+      "ScalarParameterValues": [
+        {
+          "ParameterName": "Scale",
+          "ParameterValue": 1.0,
+          "ExpressionGUID": "BB1EEC07-46D13E9E-A026699A-6D9A9EB7"
+        },
+        {
+          "ParameterName": "ScaleUV",
+          "ParameterValue": 2.400472,
+          "ExpressionGUID": "95FDE52C-4B3DE5D3-F7B45283-90CE29FD"
+        },
+        {
+          "ParameterName": "RefractionDepthBias",
+          "ParameterValue": 0.0,
+          "ExpressionGUID": "00000000-00000000-00000000-00000000"
+        }
+      ]
+    }
+  }
+}

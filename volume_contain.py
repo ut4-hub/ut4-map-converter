@@ -18,12 +18,12 @@ env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_CONTAIN_APPLY, MAPPORT_VOLUME_CONTA
 import unreal, os
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/volume_contain.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/volume_contain.txt")
 APPLY = os.environ.get("MAPPORT_CONTAIN_APPLY", "1") == "1"
 PAD = float(os.environ.get("MAPPORT_VOLUME_CONTAIN_PAD", "60"))
 open(SF, "w").close()
@@ -68,10 +68,11 @@ def work():
     # trace sanity: a known-any hit must exist somewhere in the level or the
     # audit is vacuous -- probe straight down over every volume centre
     changed = 0
-    sane = False
+    sane = False; nvol = 0
     for a in eas.get_all_level_actors():
         if a.get_class().get_name() != "UTBoxWaterVolume":
             continue
+        nvol += 1
         lbl = a.get_actor_label()
         poc = a.get_editor_property("physics_on_contact")
         be = a.get_editor_property("box_extent")
@@ -165,6 +166,9 @@ def work():
                     and abs(pz - o2.z) <= e2.z + 5):
                 cands.append(a2.get_actor_label())
         m("OFFPT (%.0f,%.0f,z=%.0f) inside-bounds-of: %s" % (px, py, pz, cands[:8]))
+    if nvol == 0:
+        m("NA this map has no pool volume"); m("done")
+        return
     if not sane:
         m("WARN trace sanity FAILED (no hits even through volume columns) -- audit VOID, nothing applied")
         return

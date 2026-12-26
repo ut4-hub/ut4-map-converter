@@ -1,0 +1,59 @@
+[
+  {
+    "Type": "BlueprintGeneratedClass",
+    "Name": "SharkDMG_C",
+    "Class": "UScriptClass'BlueprintGeneratedClass'",
+    "SuperStruct": {
+      "ObjectName": "Class'UTDmgType_Crushed'",
+      "ObjectPath": "/Script/UnrealTournament"
+    },
+    "ClassFlags": "CLASS_Optional | CLASS_Const | CLASS_CompiledFromBlueprint",
+    "ClassWithin": {
+      "ObjectName": "Class'Object'",
+      "ObjectPath": "/Script/CoreUObject"
+    },
+    "ClassConfigName": "Engine",
+    "bCooked": true,
+    "ClassDefaultObject": {
+      "ObjectName": "SharkDMG_C'Default__SharkDMG_C'",
+      "ObjectPath": "UnrealTournament/Content/RestrictedAssets/Maps/P4V/Y2020A-Y2-DP-Production/UnrealTournament/Team3/Hulst_Jordi/BPs/SharkDMG.1"
+    }
+  },
+  {
+    "Type": "SharkDMG_C",
+    "Name": "Default__SharkDMG_C",
+    "Class": "BlueprintGeneratedClass'UnrealTournament/Content/RestrictedAssets/Maps/P4V/Y2020A-Y2-DP-Production/UnrealTournament/Team3/Hulst_Jordi/BPs/SharkDMG.SharkDMG_C'",
+    "Properties": {
+      "ConsoleDeathMessage": {
+        "Namespace": "[66CD13F94E38F8DAD35E25B75671DB0C]",
+        "Key": "3743B35A46BD7010AB36E09AB5F5CBE4",
+        "SourceString": "{Player1Name} caused {Player2Name} to be fed to a shark.",
+        "LocalizedString": "{Player1Name} caused {Player2Name} to be fed to a shark."
+      },
+      "MaleSuicideMessage": {
+        "Namespace": "[66CD13F94E38F8DAD35E25B75671DB0C]",
+        "Key": "F50530AE41F63E8C435302983C8B4F9E",
+        "SourceString": "{Player2Name} was eaten by a shark",
+        "LocalizedString": "{Player2Name} was eaten by a shark"
+      },
+      "FemaleSuicideMessage": {
+        "Namespace": "[66CD13F94E38F8DAD35E25B75671DB0C]",
+        "Key": "93D6142544D3624125E4E6A1B5F6C675",
+        "SourceString": "{Player2Name} was eaten by a shark",
+        "LocalizedString": "{Player2Name} was eaten by a shark"
+      },
+      "SelfVictimMessage": {
+        "Namespace": "[66CD13F94E38F8DAD35E25B75671DB0C]",
+        "Key": "A5F94B164C5553461987988C236FBA01",
+        "SourceString": "Thank you for supporting the local ecosystem!",
+        "LocalizedString": "Thank you for supporting the local ecosystem!"
+      },
+      "AssociatedWeaponName": {
+        "Namespace": "[66CD13F94E38F8DAD35E25B75671DB0C]",
+        "Key": "C322218642930D45CBF5A992D48F966E",
+        "SourceString": "Shark",
+        "LocalizedString": "Shark"
+      }
+    }
+  }
+]

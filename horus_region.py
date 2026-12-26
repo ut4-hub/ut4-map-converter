@@ -1,5 +1,5 @@
 import json,math,sys
-d=json.load(open("/mnt/vms/work-mapport/FR-Horus_WIP03-actors.json"))
+d=json.load(open((__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/FR-Horus_WIP03-actors.json"))
 CX,CY=2400,-10200
 def near(p,r=2500):
     return p and abs(p["X"]-CX)<r and abs(p["Y"]-CY)<r

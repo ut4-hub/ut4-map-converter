@@ -29,7 +29,7 @@ env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_MATFIX_USAGE_DRY=1 (report only, no
 import unreal, os
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 
@@ -58,6 +58,8 @@ except Exception as ex:
     m("asset registry scan failed %r" % ex)
 
 _copy = {}          # source package -> copy object
+_sampler_done = set(); sampler_fixed = []
+_samp_bad = {}      # stock base material path -> its wrong sampler nodes (cached)
 created = []
 dirty_assets = set()
 def copy_of(src_obj):
@@ -79,6 +81,13 @@ def copy_of(src_obj):
         EAL.set_metadata_tag(dup, TAG, src)
         created.append(dst); dirty_assets.add(dst); _copy[src] = dup
     c = _copy[src]
+    if isinstance(c, unreal.Material) and not DRY and src not in _sampler_done:
+        _sampler_done.add(src)
+        try:
+            nfix = ue.fix_sampler_types(c, m)
+            if nfix: dirty_assets.add(pkg_of(c)); sampler_fixed.append((pkg_of(c), nfix))
+        except Exception as ex:
+            m("sampler repair of %s failed %r" % (pkg_of(c), ex))
     if isinstance(c, unreal.MaterialInstanceConstant):
         par = src_obj.get_editor_property("parent")
         if par is None: raise RuntimeError("%s has no parent" % src)
@@ -98,7 +107,7 @@ def special(base):
 # Which meshes may be edited in place?  Only this map's own: packages its import created (the created lists the
 # convert writes), its BSP / landscape meshes, its MatFix folder, and the "_N" clone of such a mesh; never a mesh with
 # an import source file (an original of the editor tree).  "Not in the base pak list" is NOT the test: the list lacks
-# many tree meshes, and three of them had their slots repointed in place on node2 (SM_FlamingTorch, SM_VentGenerator,
+# many tree meshes, and three of them had their slots repointed in place on host-b (SM_FlamingTorch, SM_VentGenerator,
 # linkprimary).  A shared tree stays as it is; everything else gets a component override, which lives in the map.
 _own = set()
 for _suf in ("-recovered-created.txt", "-collfix-created.txt"):
@@ -133,7 +142,6 @@ for a in actors:
             try: lit = lit or c.get_editor_property("lightmap_type") == unreal.LightmapType.FORCE_SURFACE
             except Exception: pass
             spl = isinstance(c, unreal.SplineMeshComponent)
-            if not (lit or inst or spl): continue
             for i in range(c.get_num_materials()):
                 mi = c.get_material(i)
                 if mi is None: continue
@@ -149,9 +157,11 @@ for a in actors:
                             dirty_assets.add(bp); reflagged.add(bp); m("copy %s: usage %s added" % (bp, "+".join(need)))
                     continue
                 if special(base): continue
-                if not need: continue
+                if bp not in _samp_bad: _samp_bad[bp] = ue.sampler_mismatches(base) if isinstance(base, unreal.Material) else []
+                bads = _samp_bad[bp]
+                if not need and not bads: continue
                 rec = per.setdefault(bp, [set(), 0, "", a.get_actor_label(), 0])
-                rec[0].update(need); rec[1] += 1
+                rec[0].update(need + (['SamplerType'] if bads else [])); rec[1] += 1
                 if not isinstance(mi, (unreal.Material, unreal.MaterialInstanceConstant)):
                     skipped += 1; m("NOT REPOINTED %s.%s slot %d: %s is a %s" % (a.get_actor_label(), c.get_name(), i, pkg_of(mi), mi.get_class().get_name())); continue
                 # A component made by a Blueprint construction script (AddComponent node) is rebuilt on every load: an
@@ -185,7 +195,7 @@ for a in actors:
 
 # Dry run: census of EVERY user of a flagless stock material, whatever its mobility or origin (which users does the walk miss?)
 if DRY:
-    cen = {}
+    cen = {}; rt = {}
     for c in unreal.ObjectIterator(unreal.StaticMeshComponent):
         try:
             if c.get_path_name().split(".")[0] != world.get_path_name().split(".")[0] or not c.static_mesh: continue
@@ -198,12 +208,19 @@ if DRY:
                 base = base_of(mi) if mi is not None else None
                 if base is None or pkg_of(base).startswith(OURS) or special(base): continue
                 lack = [k for k in FLAGS if not base.get_editor_property(FLAGS[k])]
+                # users the walk above cannot reach (owner not in the actor list: a Blueprint component, a runtime-spawned look-alike) whose material lacks a flag this component type needs: in game the engine logs "missing usage flag ... Default Material will be used"
+                spl_ = isinstance(c, unreal.SplineMeshComponent); inst_ = isinstance(c, unreal.InstancedStaticMeshComponent)
+                rneed = [k_ for k_, on in (("StaticLighting", True), ("InstancedStaticMeshes", inst_), ("SplineMeshes", spl_)) if on and k_ in lack]
+                if rneed and ow not in actors:
+                    rt.setdefault(pkg_of(base), [0, set()]); rt[pkg_of(base)][0] += 1; rt[pkg_of(base)][1].update(rneed)
                 if "StaticLighting" not in lack: continue
                 k = (ow.get_class().get_name() if ow else "NO-OWNER", c.get_class().get_name(), str(c.mobility), cm, "override" if i < nov else "slot", pkg_of(c.static_mesh), pkg_of(base), "in-actor-list" if ow in actors else "NOT-in-actor-list")
                 cen[k] = cen.get(k, 0) + 1
         except Exception as ex:
             m("census error %r" % ex)
     for k in sorted(cen): m("CENSUS %d x %s" % (cen[k], " | ".join(k)))
+    for bp_ in sorted(rt): m("MATFIX-USAGE-RUNTIME users=%d material=%s lacks=%s (components outside the actor list: not fixed by this walk)" % (rt[bp_][0], bp_, "+".join(sorted(rt[bp_][1]))))
+    if not rt: m("MATFIX-USAGE-RUNTIME users=0")
 
 # BSP: read-only.  A ModelComponent's elements name their materials; there is no setter in Python.
 bsp = {}
@@ -232,7 +249,9 @@ for bp in sorted(per):
     m("MATFIX-USAGE-MAT %s lacks %s: %d component slots (e.g. %s) -> %s" % (bp, "+".join(sorted(need)), n, ex, (cp or ("dry run" if DRY else "NOT COPIED")) + (" (%d NOT FIXED)" % nf if nf else "")))
 for bp in sorted(bsp):
     m("MATFIX-USAGE-BSP %s lacks StaticLighting on %d BSP model component elements: not repointable from Python, the surface draws the default material in game" % (bp, bsp[bp]))
+for _p, _n in sampler_fixed:
+    m("MATFIX-SAMPLER %s: %d texture node(s) got the sampler type of their texture (the 5.x compiler refuses a wrong one)" % (_p, _n))
 m("MATFIX-USAGE copied=%d repointed=%d mesh_slots=%d already=%d bsp_unfixed=%d%s%s%s%s%s" % (
     len(created), repointed, mesh_slots, already, len(bsp), " reflagged=%d" % len(reflagged) if reflagged else "", " unfixed=%d" % unfixed if unfixed else "", " skipped=%d" % skipped if skipped else "",
-    " DRY found=%d" % sum(r[1] for r in per.values()) if DRY else "", "" if ok else " SAVE-FAILED"))
+    " DRY found=%d" % sum(r[1] for r in per.values()) if DRY else "", "" if ok else " SAVE-FAILED") + " sampler_fixed=%d" % len(sampler_fixed))
 m("done")

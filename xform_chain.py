@@ -73,10 +73,26 @@ def ref_index(ref, n):
     i = int(m.group(1))
     return i if 0 <= i < n else None
 
+# A Landscape actor's root component has the class default scale 128,128,256 (ALandscapeProxy's constructor), not 1,1,1:
+# a cooked root without RelativeScale3D means that default (FR-City).  Anything attached to such a root is scaled by it.
+LANDSCAPE_DEFAULT_SCALE = (128.0, 128.0, 256.0)
+def is_landscape_root(exports, ci):
+    e = exports[ci]
+    oi = e.get("OuterIdx")
+    if e.get("Type") != "SceneComponent" or not isinstance(oi, int) or not (0 <= oi < len(exports)):
+        return False
+    o = exports[oi]
+    if o.get("Type") not in ("Landscape", "LandscapeProxy", "LandscapeStreamingProxy"):
+        return False
+    r = ref_index((o.get("Properties") or {}).get("RootComponent"), len(exports))
+    return r == ci if r is not None else e.get("Name") == "RootComponent0"
+
 def world_xf(exports, ci, props_of=None, _depth=0):
     """(translation, quat, scale) of component export ci in world space"""
     props = props_of(ci) if props_of else (exports[ci].get("Properties") or {})
     rel = rel_of(props)
+    if not isinstance((props or {}).get("RelativeScale3D"), dict) and is_landscape_root(exports, ci):
+        rel = (rel[0], rel[1], LANDSCAPE_DEFAULT_SCALE)
     pi = ref_index((props or {}).get("AttachParent"), len(exports))
     if pi is None or pi == ci or _depth > 64:
         return rel
@@ -112,4 +128,13 @@ if __name__ == "__main__":
     w = mul(((100.0, 0.0, 0.0), quat_of((0, 0, 0)), (1.0, 1.0, 1.0)), ((1000.0, 2000.0, 3000.0), quat_of((0, 90, 0)), (2.0, 2.0, 2.0)))
     assert max(abs(a - b) for a, b in zip(w[0], (1000.0, 2200.0, 3000.0))) < 1e-6, w
     assert abs(rot_of(w[1])[1] - 90.0) < 1e-6
+    # a component at (10,0,1) under a Landscape root at (-31311,-31760,0) that has no RelativeScale3D -> x -31311 + 10*128
+    ex = [{"Type": "Landscape", "Name": "Landscape_0", "Properties": {"RootComponent": {"ObjectPath": "x.1"}}},
+          {"Type": "SceneComponent", "Name": "RootComponent0", "OuterIdx": 0, "Properties": {"RelativeLocation": {"X": -31311.0, "Y": -31760.0, "Z": 0.0}}},
+          {"Type": "StaticMeshComponent", "Name": "c", "OuterIdx": 3, "Properties": {"RelativeLocation": {"X": 10.0, "Y": 0.0, "Z": 1.0}, "AttachParent": {"ObjectPath": "x.1"}}},
+          {"Type": "StaticMeshActor", "Name": "a", "Properties": {}}]
+    t, r, sc = world_of(ex, 2)
+    assert max(abs(a - b) for a, b in zip(t, (-31311.0 + 1280.0, -31760.0, 256.0))) < 1e-6 and sc == (128.0, 128.0, 256.0), (t, sc)
+    ex[1]["Properties"]["RelativeScale3D"] = {"X": 100.0, "Y": 100.0, "Z": 100.0}
+    assert world_of(ex, 2)[0][0] == -31311.0 + 1000.0
     print("xform_chain self-test ok")

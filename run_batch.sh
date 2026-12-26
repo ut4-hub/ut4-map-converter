@@ -6,7 +6,7 @@
 # collision_localize, real collision_qa oracle+reach+hover gate, dumper name
 # fallback, skybox grid guard).
 #
-# RESUMABILITY: keyed on a FRESH marker /mnt/vms/recovered/<Map>/DONE_FIXED that
+# RESUMABILITY: keyed on a FRESH marker /path/to/data/recovered/<Map>/DONE_FIXED that
 # ONLY this fixed run writes (the buggy run's old PASS markers are ignored/cleared,
 # so no map is skipped as "already done" from the buggy pass). A map is DONE_FIXED
 # only when it passes BOTH the structural QA gate AND the QA-COLLISION gate. The 4
@@ -17,14 +17,14 @@
 # FLAGGED (recorded in the results table) but NOT marked done and NOT shipped;
 # the batch CONTINUES to the next map.
 #
-# MEMORY: nixtop has ~7GB available (a Windows VM pins ~23GB of 30GB). The editor
+# MEMORY: host-d has ~7GB available (a Windows VM pins ~23GB of 30GB). The editor
 # / nav-build runs strictly ONE AT A TIME (sequential loop, single foreground
 # editor, stable docker container names torn down between maps). A low editor
 # texture-streaming pool is requested via MAPPORT_EDITOR_ARGS. Large maps' nav
 # builds may still OOM at ~7GB free -> those FAIL and are recorded; the batch
 # keeps going.
 #
-# Produces uncooked umaps under /mnt/vms/recovered/<Map>/ + the QA verdict table
+# Produces uncooked umaps under /path/to/data/recovered/<Map>/ + the QA verdict table
 # ONLY. NO Mac cook, NO ghcr/OCI push this pass.
 set -uo pipefail
 . "$(dirname "$(readlink -f "$0")")/mapport_env.sh"

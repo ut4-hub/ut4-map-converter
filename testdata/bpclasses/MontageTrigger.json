@@ -1,0 +1,383 @@
+[
+  {
+    "Type": "ObjectProperty",
+    "Name": "DefaultSceneRoot",
+    "Outer": "MontageTrigger_C",
+    "Class": "UScriptClass'ObjectProperty'",
+    "PropertyFlags": "BlueprintVisible | NonTransactional | HasGetValueTypeHash",
+    "PropertyClass": {
+      "ObjectName": "Class'SceneComponent'",
+      "ObjectPath": "/Script/Engine"
+    }
+  },
+  {
+    "Type": "ObjectProperty",
+    "Name": "Box",
+    "Outer": "MontageTrigger_C",
+    "Class": "UScriptClass'ObjectProperty'",
+    "Next": {
+      "ObjectName": "ObjectProperty'MontageTrigger_C:DefaultSceneRoot'",
+      "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.0"
+    },
+    "PropertyFlags": "BlueprintVisible | NonTransactional | HasGetValueTypeHash",
+    "PropertyClass": {
+      "ObjectName": "Class'BoxComponent'",
+      "ObjectPath": "/Script/Engine"
+    }
+  },
+  {
+    "Type": "FloatProperty",
+    "Name": "CallFunc_Montage_Play_ReturnValue",
+    "Outer": "ExecuteUbergraph_MontageTrigger",
+    "Class": "UScriptClass'FloatProperty'",
+    "PropertyFlags": "HasGetValueTypeHash"
+  },
+  {
+    "Type": "BoolProperty",
+    "Name": "CallFunc_IsValid_ReturnValue",
+    "Outer": "ExecuteUbergraph_MontageTrigger",
+    "Class": "UScriptClass'BoolProperty'",
+    "Next": {
+      "ObjectName": "FloatProperty'MontageTrigger_C:ExecuteUbergraph_MontageTrigger.CallFunc_Montage_Play_ReturnValue'",
+      "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.2"
+    },
+    "BoolSize": 1,
+    "bIsNativeBool": true
+  },
+  {
+    "Type": "ObjectProperty",
+    "Name": "CallFunc_GetAnimInstance_ReturnValue",
+    "Outer": "ExecuteUbergraph_MontageTrigger",
+    "Class": "UScriptClass'ObjectProperty'",
+    "Next": {
+      "ObjectName": "BoolProperty'MontageTrigger_C:ExecuteUbergraph_MontageTrigger.CallFunc_IsValid_ReturnValue'",
+      "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.3"
+    },
+    "PropertyFlags": "HasGetValueTypeHash",
+    "PropertyClass": {
+      "ObjectName": "Class'AnimInstance'",
+      "ObjectPath": "/Script/Engine"
+    }
+  },
+  {
+    "Type": "ObjectProperty",
+    "Name": "CallFunc_SpawnSoundAttached_ReturnValue",
+    "Outer": "ExecuteUbergraph_MontageTrigger",
+    "Class": "UScriptClass'ObjectProperty'",
+    "Next": {
+      "ObjectName": "ObjectProperty'MontageTrigger_C:ExecuteUbergraph_MontageTrigger.CallFunc_GetAnimInstance_ReturnValue'",
+      "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.4"
+    },
+    "PropertyFlags": "HasGetValueTypeHash",
+    "PropertyClass": {
+      "ObjectName": "Class'AudioComponent'",
+      "ObjectPath": "/Script/Engine"
+    }
+  },
+  {
+    "Type": "BoolProperty",
+    "Name": "K2Node_DynamicCast_bSuccess",
+    "Outer": "ExecuteUbergraph_MontageTrigger",
+    "Class": "UScriptClass'BoolProperty'",
+    "Next": {
+      "ObjectName": "ObjectProperty'MontageTrigger_C:ExecuteUbergraph_MontageTrigger.CallFunc_SpawnSoundAttached_ReturnValue'",
+      "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.5"
+    },
+    "BoolSize": 1,
+    "bIsNativeBool": true
+  },
+  {
+    "Type": "ObjectProperty",
+    "Name": "K2Node_DynamicCast_AsUTCharacter",
+    "Outer": "ExecuteUbergraph_MontageTrigger",
+    "Class": "UScriptClass'ObjectProperty'",
+    "Next": {
+      "ObjectName": "BoolProperty'MontageTrigger_C:ExecuteUbergraph_MontageTrigger.K2Node_DynamicCast_bSuccess'",
+      "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.6"
+    },
+    "PropertyFlags": "HasGetValueTypeHash",
+    "PropertyClass": {
+      "ObjectName": "Class'UTCharacter'",
+      "ObjectPath": "/Script/UnrealTournament"
+    }
+  },
+  {
+    "Type": "ObjectProperty",
+    "Name": "K2Node_Event_OtherActor",
+    "Outer": "ExecuteUbergraph_MontageTrigger",
+    "Class": "UScriptClass'ObjectProperty'",
+    "Next": {
+      "ObjectName": "ObjectProperty'MontageTrigger_C:ExecuteUbergraph_MontageTrigger.K2Node_DynamicCast_AsUTCharacter'",
+      "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.7"
+    },
+    "PropertyFlags": "HasGetValueTypeHash",
+    "PropertyClass": {
+      "ObjectName": "Class'Actor'",
+      "ObjectPath": "/Script/Engine"
+    }
+  },
+  {
+    "Type": "IntProperty",
+    "Name": "EntryPoint",
+    "Outer": "ExecuteUbergraph_MontageTrigger",
+    "Class": "UScriptClass'IntProperty'",
+    "Next": {
+      "ObjectName": "ObjectProperty'MontageTrigger_C:ExecuteUbergraph_MontageTrigger.K2Node_Event_OtherActor'",
+      "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.8"
+    },
+    "PropertyFlags": "Parm | HasGetValueTypeHash"
+  },
+  {
+    "Type": "Function",
+    "Name": "ExecuteUbergraph_MontageTrigger",
+    "Outer": "MontageTrigger_C",
+    "Class": "UScriptClass'Function'",
+    "Next": {
+      "ObjectName": "ObjectProperty'MontageTrigger_C:Box'",
+      "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.1"
+    },
+    "Children": [
+      {
+        "ObjectName": "IntProperty'MontageTrigger_C:ExecuteUbergraph_MontageTrigger.EntryPoint'",
+        "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.9"
+      }
+    ],
+    "FunctionFlags": "FUNC_None"
+  },
+  {
+    "Type": "ObjectProperty",
+    "Name": "OtherActor",
+    "Outer": "ReceiveActorBeginOverlap",
+    "Class": "UScriptClass'ObjectProperty'",
+    "PropertyFlags": "Parm | HasGetValueTypeHash",
+    "PropertyClass": {
+      "ObjectName": "Class'Actor'",
+      "ObjectPath": "/Script/Engine"
+    }
+  },
+  {
+    "Type": "Function",
+    "Name": "ReceiveActorBeginOverlap",
+    "Outer": "MontageTrigger_C",
+    "Class": "UScriptClass'Function'",
+    "Next": {
+      "ObjectName": "Function'MontageTrigger_C:ExecuteUbergraph_MontageTrigger'",
+      "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.10"
+    },
+    "SuperStruct": {
+      "ObjectName": "Function'Actor:ReceiveActorBeginOverlap'",
+      "ObjectPath": "/Script/Engine"
+    },
+    "Children": [
+      {
+        "ObjectName": "ObjectProperty'MontageTrigger_C:ReceiveActorBeginOverlap.OtherActor'",
+        "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.11"
+      }
+    ],
+    "FunctionFlags": "FUNC_Event | FUNC_Public | FUNC_BlueprintEvent"
+  },
+  {
+    "Type": "Function",
+    "Name": "UserConstructionScript",
+    "Outer": "MontageTrigger_C",
+    "Class": "UScriptClass'Function'",
+    "Next": {
+      "ObjectName": "Function'MontageTrigger_C:ReceiveActorBeginOverlap'",
+      "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.12"
+    },
+    "SuperStruct": {
+      "ObjectName": "Function'Actor:UserConstructionScript'",
+      "ObjectPath": "/Script/Engine"
+    },
+    "FunctionFlags": "FUNC_Event | FUNC_Public | FUNC_BlueprintCallable | FUNC_BlueprintEvent"
+  },
+  {
+    "Type": "StructProperty",
+    "Name": "UberGraphFrame",
+    "Outer": "MontageTrigger_C",
+    "Class": "UScriptClass'StructProperty'",
+    "Next": {
+      "ObjectName": "Function'MontageTrigger_C:UserConstructionScript'",
+      "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.13"
+    },
+    "PropertyFlags": "Transient | DuplicateTransient",
+    "Struct": {
+      "ObjectName": "ScriptStruct'PointerToUberGraphFrame'",
+      "ObjectPath": "/Script/Engine"
+    }
+  },
+  {
+    "Type": "BlueprintGeneratedClass",
+    "Name": "MontageTrigger_C",
+    "Class": "UScriptClass'BlueprintGeneratedClass'",
+    "Properties": {
+      "SimpleConstructionScript": {
+        "ObjectName": "SimpleConstructionScript'MontageTrigger_C:SimpleConstructionScript_0'",
+        "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.21"
+      },
+      "UberGraphFramePointerProperty": {
+        "ObjectName": "StructProperty'MontageTrigger_C:UberGraphFrame'",
+        "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.14"
+      },
+      "UberGraphFunction": {
+        "ObjectName": "Function'MontageTrigger_C:ExecuteUbergraph_MontageTrigger'",
+        "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.10"
+      }
+    },
+    "SuperStruct": {
+      "ObjectName": "Class'Actor'",
+      "ObjectPath": "/Script/Engine"
+    },
+    "Children": [
+      {
+        "ObjectName": "StructProperty'MontageTrigger_C:UberGraphFrame'",
+        "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.14"
+      }
+    ],
+    "FuncMap": {
+      "ExecuteUbergraph_MontageTrigger": {
+        "ObjectName": "Function'MontageTrigger_C:ExecuteUbergraph_MontageTrigger'",
+        "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.10"
+      },
+      "ReceiveActorBeginOverlap": {
+        "ObjectName": "Function'MontageTrigger_C:ReceiveActorBeginOverlap'",
+        "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.12"
+      },
+      "UserConstructionScript": {
+        "ObjectName": "Function'MontageTrigger_C:UserConstructionScript'",
+        "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.13"
+      }
+    },
+    "ClassFlags": "CLASS_Optional | CLASS_CompiledFromBlueprint | CLASS_HasInstancedReference",
+    "ClassWithin": {
+      "ObjectName": "Class'Object'",
+      "ObjectPath": "/Script/CoreUObject"
+    },
+    "ClassConfigName": "Engine",
+    "bCooked": true,
+    "ClassDefaultObject": {
+      "ObjectName": "MontageTrigger_C'Default__MontageTrigger_C'",
+      "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.16"
+    }
+  },
+  {
+    "Type": "MontageTrigger_C",
+    "Name": "Default__MontageTrigger_C",
+    "Class": "BlueprintGeneratedClass'UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.MontageTrigger_C'",
+    "Properties": {
+      "UberGraphFrame": {}
+    }
+  },
+  {
+    "Type": "BoxComponent",
+    "Name": "Box_GEN_VARIABLE",
+    "Outer": "MontageTrigger_C",
+    "Class": "UScriptClass'BoxComponent'",
+    "Properties": {
+      "BoxExtent": {
+        "X": 20000.0,
+        "Y": 30000.0,
+        "Z": 1000.0
+      },
+      "BodyInstance": {
+        "CollisionProfileName": "OverlapOnlyPawn",
+        "CollisionResponses": {
+          "ResponseArray": [
+            {
+              "Channel": "Pawn",
+              "Response": "ECR_Overlap"
+            },
+            {
+              "Channel": "Camera",
+              "Response": "ECR_Ignore"
+            },
+            {
+              "Channel": "Vehicle",
+              "Response": "ECR_Overlap"
+            },
+            {
+              "Channel": "TransDisk",
+              "Response": "ECR_Overlap"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "Type": "SceneComponent",
+    "Name": "DefaultSceneRoot_GEN_VARIABLE",
+    "Outer": "MontageTrigger_C",
+    "Class": "UScriptClass'SceneComponent'"
+  },
+  {
+    "Type": "SCS_Node",
+    "Name": "SCS_Node_0",
+    "Outer": "SimpleConstructionScript_0",
+    "Class": "UScriptClass'SCS_Node'",
+    "Properties": {
+      "ComponentClass": {
+        "ObjectName": "Class'SceneComponent'",
+        "ObjectPath": "/Script/Engine"
+      },
+      "ComponentTemplate": {
+        "ObjectName": "SceneComponent'MontageTrigger_C:DefaultSceneRoot_GEN_VARIABLE'",
+        "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.18"
+      },
+      "ChildNodes": [
+        {
+          "ObjectName": "SCS_Node'MontageTrigger_C:SimpleConstructionScript_0.SCS_Node_1'",
+          "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.20"
+        }
+      ],
+      "VariableGuid": "E9C963B5-42FB293A-E407F1B5-80BD8658",
+      "InternalVariableName": "DefaultSceneRoot"
+    }
+  },
+  {
+    "Type": "SCS_Node",
+    "Name": "SCS_Node_1",
+    "Outer": "SimpleConstructionScript_0",
+    "Class": "UScriptClass'SCS_Node'",
+    "Properties": {
+      "ComponentClass": {
+        "ObjectName": "Class'BoxComponent'",
+        "ObjectPath": "/Script/Engine"
+      },
+      "ComponentTemplate": {
+        "ObjectName": "BoxComponent'MontageTrigger_C:Box_GEN_VARIABLE'",
+        "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.17"
+      },
+      "VariableGuid": "69A76E95-49681095-237B66B4-00645D52",
+      "InternalVariableName": "Box"
+    }
+  },
+  {
+    "Type": "SimpleConstructionScript",
+    "Name": "SimpleConstructionScript_0",
+    "Outer": "MontageTrigger_C",
+    "Class": "UScriptClass'SimpleConstructionScript'",
+    "Properties": {
+      "RootNodes": [
+        {
+          "ObjectName": "SCS_Node'MontageTrigger_C:SimpleConstructionScript_0.SCS_Node_0'",
+          "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.19"
+        }
+      ],
+      "AllNodes": [
+        {
+          "ObjectName": "SCS_Node'MontageTrigger_C:SimpleConstructionScript_0.SCS_Node_0'",
+          "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.19"
+        },
+        {
+          "ObjectName": "SCS_Node'MontageTrigger_C:SimpleConstructionScript_0.SCS_Node_1'",
+          "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.20"
+        }
+      ],
+      "DefaultSceneRootNode": {
+        "ObjectName": "SCS_Node'MontageTrigger_C:SimpleConstructionScript_0.SCS_Node_0'",
+        "ObjectPath": "UnrealTournament/Content/tidu/fr_rocketeer/MontageTrigger.19"
+      }
+    }
+  }
+]

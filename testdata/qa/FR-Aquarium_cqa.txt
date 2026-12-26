@@ -1,0 +1,97 @@
+loaded /Game/RecoveredMaps/FR-Aquarium actors=1395
+lift column: XY(16351,-3542)->(16351,-3542) Z[-919,-539]
+lift column: XY(17844,-14065)->(17844,-14065) Z[-2429,-2049]
+lift column: XY(16938,-508)->(16938,-508) Z[-919,-539]
+basepak packages=11385
+CLIENT-MODEL: passthrough meshes on StaticMeshActors=0 (authentic-nocoll allowed=0)
+STAIR-WALK actors=39
+STAIR OK   CurvedStaircase02              CurvedStaircase02          z[-1673..-292] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_01_105                    Ramp_01                    z[-994..-866] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_02_145                    Ramp_02                    z[-1624..-1356] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_10                        Ramp_01                    z[-994..-866] line_hits=9 treads_bad=0/9
+STAIR FAIL Ramp_11                        Ramp_01                    z[-982..-854] line_hits=9 treads_bad=1/9
+   TREAD-HOVER (17246,-757) see_z=-944 sweep_z=-896 StaticMeshActor_413
+STAIR OK   Ramp_12                        Ramp_01                    z[-994..-866] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_13                        Ramp_01                    z[-994..-866] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_14                        Ramp_01                    z[-994..-866] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_15                        Ramp_01                    z[-994..-866] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_16                        Ramp_02                    z[-1624..-1356] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_17                        Ramp_01                    z[-1374..-1246] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_178                       Ramp_01                    z[-749..-345] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_18                        Ramp_01                    z[-1374..-1246] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_19                        Ramp_02                    z[-1244..-997] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_20                        Ramp_02                    z[-1244..-997] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_204                       Ramp_01                    z[-386..-287] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_21                        Ramp_02                    z[-1681..-1369] line_hits=9 treads_bad=0/9
+STAIR FAIL Ramp_23                        Ramp_01                    z[-1364..-1236] line_hits=9 treads_bad=1/9
+   TREAD-HOVER (17357,-11097) see_z=-1102 sweep_z=-1001 StaticMeshActor_388
+STAIR OK   Ramp_25                        Ramp_01                    z[-2395..-2267] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_26                        Ramp_02                    z[-1253..-1007] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_28                        Ramp_01                    z[-749..-345] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_29                        Ramp_01                    z[-2404..-2276] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_30                        Ramp_01                    z[-749..-345] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_31                        Ramp_01                    z[-2324..-2196] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_34                        Ramp_01                    z[-2395..-2267] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_35                        Ramp_01                    z[-2395..-2267] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_350                       Ramp_01                    z[-1789..-1661] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_4                         Ramp_02                    z[-833..-565] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_575                       Ramp_01                    z[-2395..-2267] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_578                       Ramp_01                    z[-2395..-2267] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_6                         Ramp_01                    z[-443..-315] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_7                         Ramp_01                    z[-443..-315] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_8                         Ramp_01                    z[-948..-819] line_hits=9 treads_bad=0/9
+STAIR OK   Ramp_80                        Ramp_02                    z[-833..-565] line_hits=9 treads_bad=0/9
+STAIR FAIL Ramp_9                         Ramp_01                    z[-948..-819] line_hits=9 treads_bad=1/9
+   TREAD-HOVER (19536,1077) see_z=-852 sweep_z=-791 StaticMeshActor_336
+STAIR OK   Ramp_95                        Ramp_01                    z[-563..-435] line_hits=8 treads_bad=0/9
+STAIR OK   Ramp_97                        Ramp_01                    z[-563..-435] line_hits=9 treads_bad=0/9
+STAIR OK   SM_Stairs_01_25                SM_Stairs_01_500           z[-1243..-937] line_hits=9 treads_bad=0/9
+STAIR OK   SM_Stairs_01_501               SM_Stairs_01_500           z[-1243..-937] line_hits=9 treads_bad=0/9
+STAIR-WALK failing=3 of 39
+GRID-BOUNDS-OUTLIER skipped SM_Skydome_75 (SM_Skydome) center=(0,0,0) extent=(2511474,2597578,2597578)
+GRID-BOUNDS-OUTLIER skipped BP_Sky_Sphere_C_2 (SM_SkySphere) center=(-1,0,280) extent=(1638400,1638400,1638400)
+GRID bounds x[14779..25316] y[-24484..7088] z[-3198..10771] step=150
+GRID cells=14981 line_hits=7278 pass_through=0 hover=14
+HOVER-OFFENDER StaticMeshActor_184                                cells=3
+HOVER-OFFENDER StaticMeshActor_300                                cells=2
+HOVER-OFFENDER StaticMeshActor_308                                cells=2
+HOVER-OFFENDER StaticMeshActor_290                                cells=1
+HOVER-OFFENDER StaticMeshActor_710                                cells=1
+HOVER-OFFENDER StaticMeshActor_346                                cells=1
+HOVER-OFFENDER StaticMeshActor_205                                cells=1
+HOVER-OFFENDER StaticMeshActor_302                                cells=1
+HOVER-OFFENDER StaticMeshActor_400                                cells=1
+HOVER-OFFENDER StaticMeshActor_122                                cells=1
+GRID-HOVER (15829,-1534) see_z=1661 sweep_z=1739 by=StaticMeshActor_300
+GRID-HOVER (15829,1616) see_z=2264 sweep_z=2347 by=StaticMeshActor_290
+GRID-HOVER (15979,-7384) see_z=193 sweep_z=255 by=StaticMeshActor_710
+GRID-HOVER (15979,-1534) see_z=1657 sweep_z=1740 by=StaticMeshActor_300
+GRID-HOVER (16429,-18184) see_z=-337 sweep_z=-269 by=StaticMeshActor_184
+GRID-HOVER (17029,-17284) see_z=-337 sweep_z=-271 by=StaticMeshActor_184
+GRID-HOVER (17179,4166) see_z=1145 sweep_z=1190 by=StaticMeshActor_308
+GRID-HOVER (17479,3866) see_z=1140 sweep_z=1232 by=StaticMeshActor_308
+GRID-HOVER (17779,-19834) see_z=-269 sweep_z=-218 by=StaticMeshActor_346
+GRID-HOVER (20029,2816) see_z=955 sweep_z=1023 by=StaticMeshActor_205
+GRID-HOVER (20179,-17284) see_z=-337 sweep_z=-272 by=StaticMeshActor_184
+GRID-HOVER (20929,5816) see_z=955 sweep_z=1019 by=StaticMeshActor_302
+GRID-HOVER (21079,-11284) see_z=667 sweep_z=718 by=StaticMeshActor_400
+GRID-HOVER (21529,-3184) see_z=431 sweep_z=508 by=StaticMeshActor_122
+ORIGINAL-WALKABLE oracle: nodes=256 no-floor=1
+NODE-FAIL UTPathNode_212.JumpEnd (19912,1307,-116) - original walkable spot has NO pawn floor
+REACHABILITY ignoring 56 door actors
+REACHABILITY edges (directed, walk-only, both ends located): 474
+REACHABILITY: edges=474 direct=448 astar=26 skipped=0 FAIL=0
+OFFENDER-LABEL StaticMeshActor_122 = Cube21
+OFFENDER-LABEL StaticMeshActor_184 = Cylinder6
+OFFENDER-LABEL StaticMeshActor_205 = DouglasFir_Hero2
+OFFENDER-LABEL StaticMeshActor_290 = House_35
+OFFENDER-LABEL StaticMeshActor_300 = House_391
+OFFENDER-LABEL StaticMeshActor_302 = house_4
+OFFENDER-LABEL StaticMeshActor_308 = House_427
+OFFENDER-LABEL StaticMeshActor_346 = Pillar_20
+OFFENDER-LABEL StaticMeshActor_400 = PlatformConnector_22
+OFFENDER-LABEL StaticMeshActor_710 = Sphere8
+GRID-HOVER classified: hard=0 authentic-invisible(WARN)=14
+QA-COLLISION: FAIL client_passthrough_meshes=0 stairs_fail=3 grid_passthrough=0 grid_hover=0 nodes_nofloor=1/256 reach_fail=0/474 (allowed 0)
+done
+quitting

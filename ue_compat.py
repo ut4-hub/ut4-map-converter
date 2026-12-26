@@ -174,6 +174,92 @@ def asset_exists(path):
         pass
     return False
 
+def compile_material(mat, log=None):
+    """MaterialEditingLibrary.recompile_material for legs that may run without a renderer (-nullrhi).  The engine passes the graph edits on to
+    the material BEFORE it refuses ("this editor has no renderer"), so only the shader compile is missing and the bake and the cook do that.
+    Exactly this refusal is accepted; every other error is raised.  Uncaught it ended the liquid/glass leg and the visible-mesh check of every map that needed a new material."""
+    try:
+        unreal.MaterialEditingLibrary.recompile_material(mat)
+    except RuntimeError as ex:
+        if "no renderer" not in str(ex):
+            raise
+        if log: log("  shader compile of %s left to the bake/cook (no renderer in this editor)" % mat.get_name())
+
+def expected_sampler_type(tex):
+    """The sampler type the engine wants on a TextureSample of this texture (UMaterialExpressionTextureBase::GetSamplerTypeForTexture), or None
+    when the texture class / compression is one this does not judge.  UE 4.15 let a wrong sampler type through; 5.x refuses to compile the
+    material ("Sampler type is Normal, should be Color for <tex>"): the cooked client then draws the default material."""
+    if tex is None: return None
+    try:
+        comp = str(tex.get_editor_property("compression_settings")).rsplit(".", 1)[-1].split(":")[0].strip("<> ")
+        srgb = bool(tex.get_editor_property("srgb"))
+    except Exception:
+        return None
+    T = unreal.MaterialSamplerType
+    if comp == "TC_NORMALMAP": return T.SAMPLERTYPE_NORMAL
+    if comp == "TC_GRAYSCALE": return T.SAMPLERTYPE_GRAYSCALE if srgb else T.SAMPLERTYPE_LINEAR_GRAYSCALE
+    if comp in ("TC_ALPHA", "TC_DISTANCE_FIELD_FONT"): return T.SAMPLERTYPE_ALPHA
+    if comp == "TC_MASKS": return T.SAMPLERTYPE_MASKS
+    if comp in ("TC_DEFAULT", "TC_HDR", "TC_HDR_COMPRESSED", "TC_BC7", "TC_LOW_QUALITY", "TC_EDITOR_ICON"):
+        return T.SAMPLERTYPE_COLOR if srgb else T.SAMPLERTYPE_LINEAR_COLOR
+    return None
+
+def sampler_mismatches(material):
+    """[(expression, texture path, wrong type, wanted type)] of the Material's own TextureSample / TextureSampleParameter nodes (not those inside
+    called material functions).  A node that takes its texture from an input (texture is None) is skipped."""
+    out = []
+    try: exprs = unreal.MaterialEditingLibrary.get_material_expressions(material)
+    except Exception: return out
+    for e in exprs:
+        try:
+            if "Texture" not in e.get_class().get_name(): continue
+            tex = e.get_editor_property("texture"); cur = e.get_editor_property("sampler_type")
+        except Exception:
+            continue
+        want = expected_sampler_type(tex)
+        if want is not None and cur != want:
+            out.append((e, tex.get_path_name(), cur, want))
+    return out
+
+def fix_sampler_types(material, log=None):
+    """Set the sampler type of every mismatching node of the material to what its texture needs; -> number changed.  Only for a COPY (a stock
+    material is shipped by the base pak and is never edited in place).  The caller saves the asset."""
+    n = 0
+    for e, tp, cur, want in sampler_mismatches(material):
+        e.set_editor_property("sampler_type", want); n += 1
+        if log: log("  sampler type of %s.%s %s -> %s for %s" % (material.get_name(), e.get_name(), str(cur).rsplit(".", 1)[-1], str(want).rsplit(".", 1)[-1], tp))
+    return n
+
+RELOC_TAG = "MatFixSrc"
+
+def reloc_target(src, folder="/Game/RecoveredMaps/MatFix"):
+    """-> (package for the shippable copy of src, does a copy of THIS src exist there already).  The folder is shared by all maps and the copies
+    keep the short name, so two sources with one short name (a texture and a material 'graf01' of one map; 'Streetlamp' of two maps) got one
+    copy: the second user was bound to the first one's asset, or the leg died on the wrong type.  A copy carries its source in a tag; another source gets its own name."""
+    src = str(src).split(".")[0]; leaf = src.rsplit("/", 1)[-1]
+    want = "%s/%s" % (folder, leaf); alt = reloc_alt_name(src, folder)
+    for dst in (want, alt):
+        if not asset_exists(dst):
+            continue
+        a = unreal.load_asset(dst); s = unreal.load_asset(src)
+        tag = str(assets.get_metadata_tag(a, RELOC_TAG) or "") if a is not None else ""
+        if tag.lower() == src.lower():
+            return dst, True
+        if not tag and dst == want and a is not None and (s is None or a.get_class() == s.get_class()):
+            return dst, True                      # a copy from before the tag: same name and same class
+        if dst == alt:
+            return dst, True
+    return (alt if asset_exists(want) else want), False
+
+def reloc_alt_name(src, folder="/Game/RecoveredMaps/MatFix"):
+    import hashlib
+    src = str(src).split(".")[0]
+    return "%s/%s_%s" % (folder, src.rsplit("/", 1)[-1], hashlib.sha1(src.lower().encode()).hexdigest()[:8])
+
+def reloc_mark(dst, src):
+    try: assets.set_metadata_tag(unreal.load_asset(dst), RELOC_TAG, str(src).split(".")[0])
+    except Exception: pass
+
 def load_map(pkg):
     return unreal.EditorLoadingAndSavingUtils.load_map(pkg)
 
@@ -254,12 +340,46 @@ def stock_packages():
             pass
     return _stock_pkgs
 
+def visible_zero_normal_meshes(actors=None, log=None):
+    """[(package path, zero-normal share)] of every VISIBLE static mesh in use (components of the loaded level's actors) whose share of zero-length normals is above
+    25 %.  The one test of rebake_prep.py (PREP-CHECK / ZN-LEFT) and of zn_precheck.py (the early WRONG-HOST check of a host with read-only content)."""
+    out = []; seen = set()
+    for a in (actors if actors is not None else globals()["actors"]().get_all_level_actors()):
+        for c in a.get_components_by_class(unreal.StaticMeshComponent):
+            mm = c.static_mesh
+            if not mm: continue
+            pp = mm.get_path_name()
+            if pp in seen: continue
+            seen.add(pp)
+            try:
+                if not (c.is_visible() and not c.get_editor_property("hidden_in_game")): continue
+                zf = zero_normal_fraction(mm)
+                if zf > 0.25: out.append((pp.split(".")[0], zf))
+            except Exception as ex:
+                if log: log("normal check error %s %r" % (pp, ex))
+    return out
+
+def asset_unwritable(pkg):
+    """"" when the asset's file can be rewritten here, else the reason (a read-only mount accepts no write at all, not even a temporary file next to it)."""
+    import tempfile
+    _root = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())
+    f = os.path.join(_root, str(pkg).split(".")[0][len("/Game/"):] + ".uasset")
+    try:
+        import case_fold; f = case_fold.asset_file(_root, str(pkg).split(".")[0])
+    except ImportError: pass
+    if not os.path.isfile(f): return "its file is not on disk"
+    try:
+        with tempfile.TemporaryFile(dir=os.path.dirname(f)): pass
+        with open(f, "r+b"): pass
+    except OSError as ex: return "read-only content here (%s)" % (ex.strerror or ex)
+    return ""
+
 def converter_built(pkg, asset=None):
     """May a leg write this asset in place?  True only for an asset the converter built:
       * under /Game/RecoveredMaps/, or
       * not a stock package (stock_packages()) and without an import source file.  Every imported original of the
         tree names its source (asset_import_data, an .FBX path); a mesh the pipeline built from a description has
-        none (probe: node3 takeover/usage/own_probe.txt).  Six stock meshes without import data exist
+        none (probe: host-a takeover/usage/own_probe.txt).  Six stock meshes without import data exist
         (SM_LiftBasic, SM_TeamDeco_BoostPad, crown, ...): the stock list covers those.
     pkg is the package path (/Game/X/Y; an object path is accepted).  Anything unreadable counts as NOT ours."""
     pkg = str(pkg).split(".")[0]
@@ -310,6 +430,27 @@ def _unshared_copy(sm, folder, name):
         u.build_from_static_mesh_descriptions([g2])
     return u
 
+def mesh_cas_unreadable(sm):
+    """True for a mesh whose collision is the render triangles only (complex-as-simple, no simple shape) and that lacks
+    allow_cpu_access.  Such a mesh gives Recast no walkable surface (SteakIsland, same level and path step: unchanged 2 of 13
+    starts on the nav mesh, double_sided_geometry alone 2 of 13, allow_cpu_access alone 13 of 13) and is suspected of
+    letting pawns through in the cooked client (BrokenStreet Tentacle2_N: not tested).  Anything unreadable counts as fine."""
+    try:
+        bs = sm.get_editor_property("body_setup")
+        if bs is None or "COMPLEX_AS_SIMPLE" not in str(bs.get_editor_property("collision_trace_flag")).upper(): return False
+        ag = bs.get_editor_property("agg_geom")
+        if sum(len(ag.get_editor_property(k)) for k in ("convex_elems", "box_elems", "sphere_elems", "sphyl_elems")): return False
+        return not sm.get_editor_property("allow_cpu_access")
+    except Exception:
+        return False
+
+def set_cas_readable(sm):
+    """Set allow_cpu_access on a complex-only mesh (see mesh_cas_unreadable); True if changed.  The caller saves the asset.
+    The flag touches no UVs or lightmap data."""
+    if not mesh_cas_unreadable(sm): return False
+    sm.set_editor_property("allow_cpu_access", True)
+    return True
+
 def clone_with_normals(sm, suffix="_N"):
     """A mesh built with build_from_static_mesh_descriptions has ZERO-LENGTH
     vertex normals (no script API sets them, and no rebuild of that asset
@@ -354,6 +495,7 @@ def clone_with_normals(sm, suffix="_N"):
             b1.set_editor_property(k, b0.get_editor_property(k))
     except Exception:
         pass
+    set_cas_readable(f)         # complex-only clone: nav mesh and cooked pawn collision need both flags
     return f
 
 def author_lightmap_uvs(sm, res, pad=2):
@@ -411,6 +553,55 @@ def editor_world():
     except Exception:
         pass
     return unreal.EditorLevelLibrary.get_editor_world()
+
+# ---- physics scene in a commandlet -------------------------------------------
+# A `-run=pythonscript` commandlet never ticks, so the asset compilation a map load starts is never finished on the game
+# thread and the level's StaticMeshComponents have NO physics body: line traces, sweeps and overlap queries return
+# nothing for them (FR-BrokenStreet: 0 of 400 StaticMeshActors answered a trace through their own bounds; a second
+# load_map changed nothing; after the flush below 396 of 400).  Call this after EVERY load_map and before the first
+# query of a leg that runs under run_editor.sh.  Returns (answering, tested): tested = up to `sample` StaticMeshActors
+# with collision enabled, answering = how many a complex line trace through their bounds hits.  It changes no asset.
+def world_ready_for_traces(world, log=None, sample=400):
+    def census():
+        n = hit = 0
+        for a in actors().get_all_level_actors():
+            if a.get_class().get_name() != "StaticMeshActor": continue
+            try:
+                o, e = a.get_actor_bounds(True)
+            except Exception:
+                continue
+            if e.x < 1.0 and e.y < 1.0: continue
+            n += 1
+            if unreal.SystemLibrary.line_trace_single(world, unreal.Vector(o.x, o.y, o.z + e.z + 50.0), unreal.Vector(o.x, o.y, o.z - e.z - 50.0),
+                                                      unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, True, [], unreal.DrawDebugTrace.NONE, False):
+                hit += 1
+            if n >= sample: break
+        return hit, n
+    def vol_census():
+        # brush bodies (volumes): how many are found by an overlap query at their own bounds centre
+        n = hit = 0
+        ot = [unreal.ObjectTypeQuery.OBJECT_TYPE_QUERY1, unreal.ObjectTypeQuery.OBJECT_TYPE_QUERY2]
+        for a in actors().get_all_level_actors():
+            if not isinstance(a, unreal.Volume): continue
+            try:
+                o, e = a.get_actor_bounds(False)
+                got = unreal.SystemLibrary.sphere_overlap_actors(world, o, 1.0, ot, unreal.Volume, []) or []
+            except Exception:
+                continue
+            n += 1
+            if a in got: hit += 1
+        return hit, n
+    v0 = vol_census()
+    h0, n0 = census()
+    err = ""
+    try:
+        unreal.AutomationLibrary.finish_loading_before_screenshot()   # flushes async loading and FAssetCompilingManager
+    except Exception as ex:
+        err = " (flush failed: %r)" % (ex,)
+    h1, n1 = census(); v1 = vol_census()
+    if log:
+        log("collision scene: %d of %d colliding StaticMeshActors answer a trace through their bounds after load, %d of %d after the compile flush%s; volumes found by an overlap at their centre %d of %d -> %d of %d" % (h0, n0, h1, n1, err, v0[0], v0[1], v1[0], v1[1]))
+    return h1, n1
 
 # ---- class paths ------------------------------------------------------------
 # Native classes move between modules across engine releases (5.9 moved the

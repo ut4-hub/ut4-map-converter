@@ -26,16 +26,25 @@ The list MAPPORT_COLLISION_MODIFIED names what was written or is used: the copie
 and the converter-built meshes edited in place.
 Status: FORCE-COLLISION copies=N reused=M inplace_converter_built=K not_fixed=U
 
+MAPPORT_FCOLL_COPY_ONLY=1 (the rebake step, rebake.sh before bake prep): ONLY the
+copy + repoint of stock meshes that have neither simple collision nor the flag, on
+an already converted map.  No profile is set, no liquid surface is touched, no
+asset is edited in place, the list is extended instead of rewritten, the map is
+saved only when a component was repointed, and the ray check is skipped.  It is
+what moves a map that was converted in in-place mode onto copies once the tree
+file is pristine again (the cook would otherwise ship the mesh without the flag);
+on a map converted in copy mode it finds nothing.
+
 Then VERIFY: cast a downward ray under every nav PathNode + PlayerStart (the
 positions a player actually walks) and report any that have no floor within
 reach = a real fall-through.  Goal: ZERO misses.
 
 env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_COLLISION_MODIFIED (out list)
 """
-import unreal, os, math
+import unreal, os, math, re
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 import collfix
@@ -58,9 +67,10 @@ if _inpl is None or _inpl == "":
     INPLACE = os.path.exists(os.path.join(os.environ.get("MAPPORT_WORK", ""), "FCOLL_INPLACE")) if os.environ.get("MAPPORT_WORK") else False
 else:
     INPLACE = _inpl == "1"
+COPY_ONLY = os.environ.get("MAPPORT_FCOLL_COPY_ONLY", "0") == "1"
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/force_collision.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/force_collision.txt")
 MODOUT = os.environ.get("MAPPORT_COLLISION_MODIFIED", "")
 open(SF, "w").close()
 def m(s):
@@ -100,10 +110,10 @@ def has_simple_collision(bs):
 # So detect liquid surfaces by mesh/material name and make them PASSABLE (query-
 # only overlap: still hit-testable for splash FX, but the movement sweep goes
 # through) instead of blocking.  Keyword-driven so it generalises across maps.
-LIQUID_KW = [w.strip().lower() for w in os.environ.get(
-    "MAPPORT_LIQUID_KEYWORDS",
-    "chocolate,water,waterfall,lava,slime,goo,ooze,acid,liquid,fluid,mud,sewage,"
-    "swamp,magma,tar,oil,pool,puddle,coolant,plasma_pool").split(",") if w.strip()]
+import liquid_match
+# word-based match (liquid_match.py): tarp / star / altar / Alcantara / coil / spoils no longer count as tar / oil (2026-12-26,
+# FR-MoonPatrol Sphere2 made passable by the material name Tarp); MAPPORT_LIQUID_KEYWORDS still overrides the list
+LIQUID_KW = liquid_match.keywords(os.environ.get("MAPPORT_LIQUID_KEYWORDS"))
 
 # CRITICAL false-positive guard: a liquid keyword frequently appears in the MAP
 # NAME itself (FR-ChocolateFactory -> "chocolate"), and every reconstructed
@@ -120,7 +130,11 @@ STRUCTURAL_KW = ("_bsp_", "blockingvol", "_collision", "_landscape", "_terrain",
                  "_nav", "_hull")
 
 def _strip_mapname(s):
-    return s.replace(_MAP_SAFE, "").replace(_MAP_SHORT, "")
+    # case-insensitive, the case is kept: liquid_match splits camelCase
+    for x in (_MAP_SAFE, _MAP_SHORT):
+        if x:
+            s = re.sub(re.escape(x), "", s, flags=re.IGNORECASE)
+    return s
 
 def _names_for(c, sm):
     """Every name that identifies a component's surface: mesh asset + all slot
@@ -154,10 +168,9 @@ def is_liquid_surface(c, sm):
     if any(s in mname for s in STRUCTURAL_KW):
         return None
     for n in _names_for(c, sm):
-        ln = _strip_mapname(n.lower())
-        for kw in LIQUID_KW:
-            if kw in ln:
-                return kw
+        kw = liquid_match.match(_strip_mapname(n), LIQUID_KW)
+        if kw:
+            return kw
     return None
 
 modified = set()      # converter-built meshes edited in place
@@ -176,6 +189,8 @@ for a in actors:
         comps += 1
         # liquid surface: make it PASSABLE (wade-in), never force it solid
         lkw = is_liquid_surface(c, sm)
+        if lkw and COPY_ONLY:
+            continue                     # the convert made it passable; never a copy
         if lkw:
             try:
                 # query-only + overlap: the sweep passes through so the pawn
@@ -209,10 +224,11 @@ for a in actors:
             continue
         # component must block the pawn/world-static channels (same API note as
         # the liquid branch: use the callable setters, profile first)
-        try:
+        if not COPY_ONLY:
+          try:
             c.set_collision_profile_name("BlockAll")
             c.set_collision_enabled(unreal.CollisionEnabled.QUERY_AND_PHYSICS)
-        except Exception as ex:
+          except Exception as ex:
             m("  WARN block-set failed on %s: %r" % (sm.get_name(), ex))
         bs = sm.get_editor_property("body_setup")
         if bs is not None and has_simple_collision(bs):
@@ -228,6 +244,8 @@ for a in actors:
         path = sm.get_path_name().split(".")[0]
         if path not in owned:
             owned[path] = True if INPLACE else _converter_built(path, sm)
+        if COPY_ONLY and (owned[path] or INPLACE):
+            continue                     # the rebake step writes no asset in place
         if owned[path]:
             # ours (or the emergency switch): the flag goes on the asset itself
             if bs is None:
@@ -236,6 +254,7 @@ for a in actors:
             if bs is None:
                 continue
             bs.set_editor_property("collision_trace_flag", CAS)
+            ue.set_cas_readable(sm)
             if path not in modified:
                 modified.add(path)
                 ue.assets.save_asset(path)
@@ -262,50 +281,66 @@ for a in actors:
 m("static-mesh comps=%d  switched-to-CAS=%d  kept-authored-simple(stairs/ramps)=%d  liquid-passable=%d"
   % (comps, len(modified) + len(copied), kept_simple, liquids))
 m("FORCE-COLLISION copies=%d reused=%d inplace_converter_built=%d not_fixed=%d repointed_components=%d mode=%s"
-  % (copies_made, copies_reused, len(modified), not_fixed, repointed, "INPLACE(emergency: tree meshes are edited)" if INPLACE else "copy"))
+  % (copies_made, copies_reused, len(modified), not_fixed, repointed,
+     ("copy-only(INPLACE switch set: nothing done)" if INPLACE else "copy-only") if COPY_ONLY else
+     ("INPLACE(emergency: tree meshes are edited)" if INPLACE else "copy")))
 written = set(modified) | set(copied.values()) | used_copies
-ue.save_map(world, PKG)
+if COPY_ONLY:
+    if repointed:
+        ue.save_map(world, PKG)
+    if MODOUT and copied:
+        try: _old = {l.strip() for l in open(MODOUT) if l.strip()}
+        except Exception: _old = set()
+        open(MODOUT, "w").write("\n".join(sorted(_old | set(copied.values()))) + "\n")
+        m("extended modified-mesh list (+%d) -> %s" % (len(set(copied.values()) - _old), MODOUT))
+    m("saved=%s" % bool(repointed))
+    m("done")
+else:
+    ue.save_map(world, PKG)
 
-if MODOUT:
-    open(MODOUT, "w").write("\n".join(sorted(written)) + ("\n" if written else ""))
-    m("wrote modified-mesh list (%d) -> %s" % (len(written), MODOUT))
+    if MODOUT:
+        open(MODOUT, "w").write("\n".join(sorted(written)) + ("\n" if written else ""))
+        m("wrote modified-mesh list (%d) -> %s" % (len(written), MODOUT))
 
-# ---- 2. downward-raycast verification under every walkable node --------------
-# reload so saved collision is live
-world = ue.load_map(PKG)
-actors = ue.actors().get_all_level_actors()
+    # ---- 2. downward-raycast verification under every walkable node --------------
+    # reload so saved collision is live
+    world = ue.load_map(PKG)
+    actors = ue.actors().get_all_level_actors()
 
-def loc_of(a):
-    try:
-        l = a.get_actor_location(); return (l.x, l.y, l.z)
-    except Exception:
-        return None
+    def loc_of(a):
+        try:
+            l = a.get_actor_location(); return (l.x, l.y, l.z)
+        except Exception:
+            return None
 
-walk_pts = []
-for a in actors:
-    cn = a.get_class().get_name()
-    if "PathNode" in cn or "PlayerStart" in cn or cn == "UTDefensePoint":
-        p = loc_of(a)
-        if p:
-            walk_pts.append((cn, p))
-m("walkable sample points (PathNodes/PlayerStarts)=%d" % len(walk_pts))
+    walk_pts = []
+    for a in actors:
+        cn = a.get_class().get_name()
+        if "PathNode" in cn or "PlayerStart" in cn or cn == "UTDefensePoint":
+            p = loc_of(a)
+            if p:
+                walk_pts.append((cn, p))
+    m("walkable sample points (PathNodes/PlayerStarts)=%d" % len(walk_pts))
 
-TQ = unreal.TraceTypeQuery.TRACE_TYPE_QUERY1  # Visibility channel (BlockAll blocks it)
-DROP = 250.0     # how far below a node we expect the floor (nodes sit ~ on floor)
-UP = 120.0
-misses = []
-hits = 0
-for cn, (x, y, z) in walk_pts:
-    start = unreal.Vector(x, y, z + UP)
-    end = unreal.Vector(x, y, z - DROP)
-    hit = unreal.SystemLibrary.line_trace_single(
-        world, start, end, TQ, False, [], unreal.DrawDebugTrace.NONE, True)
-    if hit:
-        hits += 1
-    else:
-        misses.append((cn, x, y, z))
-m("RAYCAST floor coverage: hits=%d misses=%d of %d" % (hits, len(misses), len(walk_pts)))
-for cn, x, y, z in misses[:40]:
-    m("  MISS %s (%.0f, %.0f, %.0f) -> NO FLOOR within %.0f below" % (cn, x, y, z, DROP))
-m("COVERAGE=%.1f%%" % (100.0 * hits / max(1, len(walk_pts))))
-m("done")
+    TQ = unreal.TraceTypeQuery.TRACE_TYPE_QUERY1  # Visibility channel (BlockAll blocks it)
+    DROP = 250.0     # how far below a node we expect the floor (nodes sit ~ on floor)
+    UP = 120.0
+    misses = []
+    hits = 0
+    for cn, (x, y, z) in walk_pts:
+        start = unreal.Vector(x, y, z + UP)
+        end = unreal.Vector(x, y, z - DROP)
+        hit = unreal.SystemLibrary.line_trace_single(
+            world, start, end, TQ, False, [], unreal.DrawDebugTrace.NONE, True)
+        if hit:
+            hits += 1
+        else:
+            misses.append((cn, x, y, z))
+    m("RAYCAST floor coverage: hits=%d misses=%d of %d" % (hits, len(misses), len(walk_pts)))
+    for cn, x, y, z in misses[:40]:
+        # INFO only: a convert-time line trace before the landscape leg, 250 uu deep (FR-ChurchAttackA3's floor is 260
+        # under its starts; FR-BrokenStreet's five lines were a kill volume, not a missing floor).  The verdict on the
+        # floor is FLOOR-CHECK (floor_check.py) on the final saved map.
+        m("  INFO %s (%.0f, %.0f, %.0f): no line-trace hit within %.0f below at convert time (not a verdict; see FLOOR-CHECK)" % (cn, x, y, z, DROP))
+    m("COVERAGE=%.1f%%" % (100.0 * hits / max(1, len(walk_pts))))
+    m("done")

@@ -1,87 +1,102 @@
-"""auto_killz.py -- world KillZ of a converted map (convert leg 11.95).  The decision is killz_rule.py (pure Python):
-the source's own KillZ when the dump has one; else lowest walkable reference - margin, lowered further to stay below
-the bottom of every liquid / pain / physics volume (dump hulls + the volumes live in the map).
+"""auto_killz.py -- world KillZ of a converted map (convert leg 11.95).  The decision is killz_rule.decide_final (pure Python):
+  1. the author's own KillZ (actors dump, else mapsrc/map.json): exactly that (source=author);
+  2. no author value: TODAY'S value is kept (source=kept) when no known walkable floor, path node, start, pickup or water lies at or below it and KILLZ-REACH
+     finds nothing below it.  Today's value = the KillZ stored in the level when this step starts (MAPPORT_KILLZ_STORED=1: a repair / rebuild of an existing
+     level, read before anything overwrites it); a first build has none: the old rule's value (lowest walkable reference - margin, below every liquid /
+     pain volume bottom - margin) is taken instead and tested the same way;
+  3. otherwise the engine default (source=engine-default), never a recomputed other number.  A second run gives the same result.
+Neither source of the author's value readable = this step FAILS (no guess).  The line "KILLZ-SET <value> source=... reason=..." says which and why.
 
-env: MAPPORT_OUTPKG, MAPPORT_STATUS, MAPPORT_JSON (actor dump; without it only live evidence is used),
-     MAPPORT_KILLZ_MARGIN (below the lowest walkable reference, default 200; convert_map.sh passes 120),
-     MAPPORT_KILLZ_LIQUID_MARGIN (below the lowest liquid volume bottom, default = the margin),
-     MAPPORT_KILLZ_DRYRUN=1 (compute and report only: KillZ is not set, the map is not saved),
-     MAPPORT_KILLZ_IGNORE_SOURCE=1 (do not take the source's KillZ; the computed value is used)
+env: MAPPORT_OUTPKG, MAPPORT_STATUS,
+     MAPPORT_JSON          actor dump <Map>-actors.json (first source of the author's value),
+     MAPPORT_KILLZ_MAPSRC  the map's mapsrc directory (map.json = second source; default <MAPPORT_DATA>/mapsrc-out/<Map>/mapsrc),
+     MAPPORT_KILLZ_STORED=1 (repair / rebuild of a level that already went through this step: the KillZ in the level is today's value; set by reconvert_map.sh)
+     MAPPORT_KILLZ_DRYRUN=1 (compute and report only: KillZ is not set, the map is not saved)
 """
 import unreal, os, math, json
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 import killz_rule
 SF=os.environ.get("MAPPORT_STATUS","/tmp/auto_killz.txt")
 MAP=os.environ.get("MAPPORT_OUTPKG","/Game/RecoveredMaps/FR-Horus_WIP03")
-MARGIN=float(os.environ.get("MAPPORT_KILLZ_MARGIN","200"))
-LIQ_MARGIN=float(os.environ.get("MAPPORT_KILLZ_LIQUID_MARGIN","") or MARGIN)
 DRY=os.environ.get("MAPPORT_KILLZ_DRYRUN","0")=="1"
-IGNORE_SRC=os.environ.get("MAPPORT_KILLZ_IGNORE_SOURCE","0")=="1"
 JSON_IN=os.environ.get("MAPPORT_JSON","")
+MAPNAME=MAP.rsplit("/",1)[-1]
+MAPSRC=os.environ.get("MAPPORT_KILLZ_MAPSRC","") or (os.path.join(os.environ["MAPPORT_DATA"],"mapsrc-out",MAPNAME,"mapsrc") if os.environ.get("MAPPORT_DATA") else "")
 open(SF,"w").close()
 def m(s):
     with open(SF,"a") as f: f.write(str(s)+"\n"); f.flush()
     unreal.log("KILLZ: "+str(s))
+def fail(why):
+    m("KILLZ-RULE FAIL "+why); m("FATAL: "+why); raise SystemExit(1)
+
+# the author's value: actor dump first, then map.json; both missing / unreadable = FAIL
+exports=None; mj=None
+if JSON_IN and os.path.exists(JSON_IN):
+    try: exports=json.load(open(JSON_IN, encoding="utf-8"))
+    except Exception as ex: m("WARN actor dump unreadable (%r)" % ex)
+if MAPSRC and os.path.exists(os.path.join(MAPSRC,"map.json")):
+    try: mj=json.load(open(os.path.join(MAPSRC,"map.json"), encoding="utf-8"))
+    except Exception as ex: m("WARN map.json unreadable (%r)" % ex)
+try:
+    author, asrc, notes = killz_rule.author_killz(exports, mj)
+except killz_rule.KillZUnreadable as ex:
+    fail("%s (MAPPORT_JSON=%r, mapsrc=%r)" % (ex, JSON_IN, MAPSRC))
+for n in notes: m("NOTE "+n)
+m("author KillZ: %s (from %s)" % ("none: the rule decides" if author is None else "%.1f" % author, asrc))
+# evidence: path nodes, the author's kill volumes, BSP floors, liquid / pain volume bottoms (dump hulls + live volumes below)
+nodes=[]; boxes=[]; floors=[]; vols=[]
+if exports is not None:
+    try:
+        nodes=killz_rule.path_node_floors(exports); boxes=killz_rule.kill_boxes(exports); floors=killz_rule.bsp_floors(exports)
+        vols=killz_rule.dump_volumes(exports)
+    except Exception as ex: m("WARN dump evidence unreadable (%r)" % ex)
+    del exports
 world=ue.load_map(MAP)
 acts=ue.actors().get_all_level_actors()
-# lowest walkable reference: PlayerStarts + pickups + weapon bases sit ON floor
-WALK=("PlayerStart","Pickup","Weapon","Ammo","Health","Armor","Powerup","FlagBase","FlagSpawner")
-zs=[]
-for a in acts:
-    n=a.get_class().get_name()
-    if any(k.lower() in n.lower() for k in WALK):
-        z=a.get_actor_location().z
-        if math.isfinite(z): zs.append(z)
-floor_min=min(zs) if zs else None
-
-# source evidence from the actor dump: the map's own KillZ + the cooked hulls of its liquid / pain / physics volumes
-src_killz=None; vols=[]
-if JSON_IN and os.path.exists(JSON_IN):
-    try:
-        exports=json.load(open(JSON_IN, encoding="utf-8"))
-        src_killz, authored = killz_rule.source_killz(exports)
-        vols=killz_rule.dump_volumes(exports)
-        m("source KillZ: %s" % ("%.1f (in the dump)" % src_killz if authored else "not in the dump (engine default)"))
-        del exports
-    except Exception as ex:
-        m("WARN dump unreadable (%r): live evidence only" % ex)
-else:
-    m("WARN no actor dump (MAPPORT_JSON=%r): live evidence only, source KillZ unknown" % JSON_IN)
-if IGNORE_SRC and src_killz is not None:
-    m("MAPPORT_KILLZ_IGNORE_SOURCE=1: source KillZ %.1f not used" % src_killz); src_killz=None
-# live evidence: the same volume classes as they stand in the converted map (reconstructed boxes, restored brushes)
-PV=getattr(unreal,"PhysicsVolume",None)
-for a in acts:
-    try:
-        cn=a.get_class().get_name()
-        if not ((PV is not None and isinstance(a,PV)) or "Volume" in cn) or not killz_rule.is_liquid_type(cn):
-            continue
-        o,e=a.get_actor_bounds(False)
-        if e.z>0 and math.isfinite(o.z) and math.isfinite(e.z):
-            vols.append({"type":cn,"name":"live:"+a.get_actor_label(),"liquid":True,"zmin":o.z-e.z,"zmax":o.z+e.z})
-    except Exception as ex:
-        m("WARN live volume %r" % ex)
-liq=[v for v in vols if v.get("liquid") and v.get("zmin") is not None]
-for v in sorted(liq, key=lambda v: v["zmin"])[:6]:
-    m("liquid/pain volume %s %s z %.1f..%.1f" % (v["type"], v["name"], v["zmin"], v["zmax"]))
-m("liquid/pain volumes with a box=%d (dump + live)" % len(liq))
-
-new_killz, reason, notes = killz_rule.decide(floor_min, MARGIN, src_killz, vols, LIQ_MARGIN)
-for n in notes: m("NOTE "+n)
-if new_killz is None:
-    m("FATAL: no walkable-reference actors, no liquid volumes and no source KillZ"); raise SystemExit(1)
+WALK=("PlayerStart","Pickup","Weapon","Ammo","Health","Armor","Powerup","FlagBase","FlagSpawner","DeliveryPoint","SupplyChest","JumpPad","Rally")
+zs=[a.get_actor_location().z for a in acts if any(k.lower() in a.get_class().get_name().lower() for k in WALK)]
+zs=[z for z in zs if math.isfinite(z)]
+actor_min=min(zs) if zs else None
 ws=world.get_world_settings()
 old=ws.get_editor_property("kill_z")
-m("walkable refs=%d lowest_floor_z=%s  KillZ: %.1f -> %.1f (margin %.0f)"%(len(zs),"%.1f"%floor_min if floor_min is not None else "none",old,new_killz,MARGIN))
-m("rule=%s  old rule (floor - margin) would give %s" % (reason, "%.1f"%killz_rule.decide_old(floor_min,MARGIN) if floor_min is not None else "FATAL"))
+PV=getattr(unreal,"PhysicsVolume",None)
+for a_ in acts:
+    try:
+        cn=a_.get_class().get_name()
+        if ((PV is not None and isinstance(a_,PV)) or "Volume" in cn) and killz_rule.is_liquid_type(cn):
+            o,e=a_.get_actor_bounds(False)
+            if e.z>0 and math.isfinite(o.z) and math.isfinite(e.z): vols.append({"type":cn,"name":"live:"+a_.get_actor_label(),"liquid":True,"zmin":o.z-e.z,"zmax":o.z+e.z})
+    except Exception as ex: m("WARN live volume %r" % ex)
+liq=[v["zmin"] for v in vols if v.get("liquid") and v.get("zmin") is not None]
+floor_ref,low_kind=killz_rule.walkable_min(actor_min,nodes,floors)
+m("lowest walkable: start/pickup=%s path node=%s bsp floors=%d -> %s (%s); lowest liquid bottom %s" % (actor_min, nodes[0] if nodes else None, len(floors), floor_ref, low_kind, min(liq) if liq else None))
+known=killz_rule.known_floor_list(zs, nodes, floors)
+def reach(kz):
+    """KILLZ-REACH on the map data (landscape, meshes, BSP, volumes, actors): hits below kz, None when it cannot tell."""
+    if not MAPSRC or not os.path.isdir(os.path.join(MAPSRC,"..","bundle")): return None
+    try:
+        import killz_reach
+        r=killz_reach.check(os.path.dirname(os.path.abspath(MAPSRC)), kz)
+    except Exception as ex:
+        m("WARN reach check failed (%r)" % ex); return None
+    if r.get("verdict")=="FAIL" and not r.get("hits"): return None
+    return ["%s@(%.0f,%.0f,%.0f)" % h[:4] for h in r.get("hits") or []]
+stored = old if os.environ.get("MAPPORT_KILLZ_STORED","0")=="1" else None   # today's value: read above, before anything below overwrites it
+if stored is not None: m("stored KillZ of the level (today's value): %.1f" % stored)
+new_killz, source, reason, dnotes = killz_rule.decide_final(author, stored, floor_ref, vols, margin=float(os.environ.get("MAPPORT_KILLZ_MARGIN","120")),
+    liquid_margin=float(os.environ.get("MAPPORT_KILLZ_LIQUID_MARGIN","") or os.environ.get("MAPPORT_KILLZ_MARGIN","120")), known_floors=known, reach=reach)
+for n in dnotes: m("NOTE "+n)
+m("KillZ: %.1f -> %.1f  source=%s  reason: %s" % (old,new_killz,source,reason))
+m("KILLZ-SET %.1f source=%s reason=%s" % (new_killz, source, reason))
 if DRY:
     m("DRYRUN: KillZ not set, map not saved")
 else:
     ws.set_editor_property("kill_z", new_killz)
     ok=ue.save_map(world, MAP)
     m("map saved ok=%s"%ok)
+m(killz_rule.check(new_killz, author is not None, nodes, actor_min, boxes))
 m("done")

@@ -20,14 +20,14 @@ env: MAPPORT_OUTPKG, MAPPORT_JSON, MAPPORT_STATUS, MAPPORT_BASEPAK_LIST
 import unreal, os, json, re
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 JSON_IN = os.environ["MAPPORT_JSON"]
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/import_gameplay_status.txt")
-BASEPAK = os.environ.get("MAPPORT_BASEPAK_LIST", "/mnt/vms/work-mapport/basepak-mac.list")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/import_gameplay_status.txt")
+BASEPAK = os.environ.get("MAPPORT_BASEPAK_LIST", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/basepak-mac.list")
 open(SF, "w").close()
 def m(s):
     with open(SF, "a") as f:
@@ -139,8 +139,26 @@ eas = ue.actors()
 existing = {a.get_actor_label() for a in eas.get_all_level_actors()}
 
 spawned, skipped = {}, {}
+LIGHT_OVR = {}     # light overrides applied from the dump, by property
+import bp_light_values as blv
+_LIGHT_BY_OUTER = blv.index(exports)
+adopted = []      # actors created although their construction script raised (see SPAWN-ADOPT)
+# MAPPORT_GAMEPLAY_ONLY="Generic_Lift,..." = REPAIR of an already built map: only source actors whose class name contains
+# one of the names are handled, and an actor of the class that an earlier run left at the source position without the
+# RESTORED_ label (the unconfigured orphan of a construction-script error) is adopted and configured instead of a second
+# one being spawned on top of it.  The level summary is left alone.  Unset = the normal leg.
+ONLY = [x for x in os.environ.get("MAPPORT_GAMEPLAY_ONLY", "").split(",") if x.strip()]
+def _orphan_at(cls, loc):
+    for x in eas.get_all_level_actors():
+        if x.get_class() == cls and not x.get_actor_label().startswith("RESTORED_"):
+            l = x.get_actor_location()
+            if abs(l.x - loc.x) + abs(l.y - loc.y) + abs(l.z - loc.z) <= 1.5:
+                return x
+    return None
 for e in exports:
     if e.get("Type") != "UObject" or e.get("Outer") != "PersistentLevel":
+        continue
+    if ONLY and not any(o in (e.get("ClassPath") or "").rsplit(".", 1)[-1] for o in ONLY):
         continue
     name = e.get("Name", "")
     label = "RESTORED_" + name
@@ -187,12 +205,30 @@ for e in exports:
     rp = (root or {}).get("Properties", {}) or {}
     loc = vec(rp.get("RelativeLocation"))
     rot = rotator(rp.get("RelativeRotation"))
+    _before = set(x.get_path_name() for x in eas.get_all_level_actors())
+    _old = _orphan_at(cls, loc) if ONLY else None
     try:
-        a = eas.spawn_actor_from_class(cls, loc, rot)
+        if _old is not None:
+            a = _old; adopted.append(a)
+            m("SPAWN-ADOPT %s (%s): actor %s [%s] of an earlier run found at the source position; kept and configured" % (name, b, a.get_name(), a.get_actor_label()))
+        else:
+            a = eas.spawn_actor_from_class(cls, loc, rot)
     except Exception as ex:
-        m("SPAWN-FAIL %s (%s): %r" % (name, b, ex))
-        skipped[b] = skipped.get(b, 0) + 1
-        continue
+        # A Blueprint whose construction script reads a not-yet-set instance property raises here although the actor
+        # WAS created (Generic_Lift: "Accessed None trying to read property Mesh" in GetStops).  Before, such an actor
+        # stayed in the map unlabelled and with none of the author's properties (CTF-Face2-UT99_metal-4: 7 lifts at
+        # the source transform with the Blueprint's default travel) and was counted as skipped.  It is adopted: labelled,
+        # given the instance properties below, and its construction script is run again with them set.
+        a = None
+        for x in eas.get_all_level_actors():
+            if x.get_path_name() not in _before and x.get_class() == cls:
+                a = x; break
+        if a is None:
+            m("SPAWN-FAIL %s (%s): %r  [not final: faithful_restore tries it again, the result is in <map>-accounting.json]" % (name, b, ex))
+            skipped[b] = skipped.get(b, 0) + 1
+            continue
+        m("SPAWN-ADOPT %s (%s): construction script raised (%s); actor %s kept and configured" % (name, b, str(ex)[:120], a.get_name()))
+        adopted.append(a)
     if a is None:
         m("SPAWN-NONE %s (%s)" % (name, b))
         skipped[b] = skipped.get(b, 0) + 1
@@ -257,15 +293,34 @@ for e in exports:
                     break
         if ok:
             applied.append(k)
+    # The author's per-instance values of the Blueprint's OWN light components (a WallTorch with Intensity 9000 and
+    # AttenuationRadius 3000 on its "PointLight") are exports of their own in the dump; the pass above skips component
+    # refs, so the spawned torch kept the class default (5500 / 375) and no room got the torch light (FR-Serenity_UT4: all 22).
+    try:
+        for _n, _k in blv.apply(a, _LIGHT_BY_OUTER.get(name, []), m, eas).items():
+            LIGHT_OVR[_n] = LIGHT_OVR.get(_n, 0) + _k
+    except Exception as ex_l:
+        m("LIGHT-OVERRIDE %s failed %r" % (name, ex_l))
     spawned[b] = spawned.get(b, 0) + 1
     if applied:
         m("spawned %s (%s) props=%s" % (name, b, applied))
+    if adopted and adopted[-1] is a:
+        try:
+            a.rerun_construction_scripts()
+            m("  construction script of %s re-run with the instance properties: ok" % label)
+        except AttributeError:
+            # no such call in this editor's Python: every set_editor_property above already re-ran the construction script
+            m("  construction script of %s: no rerun call in this editor; it ran with each property set" % label)
+        except Exception as ex2:
+            m("  ADOPT-CHECK FAIL %s (%s): construction script still raises with the instance properties set: %s" % (label, b, str(ex2)[:160]))
 
+if adopted: m("ADOPTED after a construction-script error: %d" % len(adopted))
 m("SPAWNED by class: %s" % json.dumps(spawned))
+m("LIGHT-OVERRIDES applied from the dump: %s" % json.dumps(LIGHT_OVR))
 m("SKIPPED (no class): %s" % json.dumps(skipped))
 
 # --- UTLevelSummary: restore title/author/optimal players (bot auto-fill) ---
-summary_dump = next((e for e in exports if e.get("Type") == "UTLevelSummary"), None)
+summary_dump = None if ONLY else next((e for e in exports if e.get("Type") == "UTLevelSummary"), None)
 if summary_dump:
     sp = summary_dump.get("Properties", {}) or {}
     obj = unreal.load_object(None, PKG + ".LevelSummary")
@@ -298,7 +353,7 @@ if summary_dump:
         ss_pkg = ss_pkg.replace("UnrealTournament/Content/", "/Game/") if ss_pkg.startswith("UnrealTournament/") else ss_pkg
         if ss_pkg.startswith("/Game/"):
             tex = unreal.load_asset(ss_pkg)
-            if tex and ss_pkg.lower().startswith("/game/maps/"):   # any spelling: community paks use /Game/maps/ too
+            if tex and "/maps/" in ss_pkg.lower():   # any spelling and any depth: /Game/maps/ and /Game/RestrictedAssets/Maps/P4V/.../Thumbnail_-_FR_Hill (FR-Hill, FR-Hydrodam: the cook calls it missing)
                 # the cooker refuses /Game/Maps/** packages (LegacyIterativeCook
                 # 'Unable to find package') - relocate the screenshot into the
                 # map-pak namespace which provably cooks
@@ -323,7 +378,7 @@ if summary_dump:
             except Exception:
                 pass
         m("LevelSummary restored: title=%r optimal_team=%s" % (sp.get("Title"), sp.get("OptimalTeamPlayerCount")))
-else:
+elif not ONLY:
     m("no UTLevelSummary in dump")
 
 ok = ue.save_map(world, PKG)

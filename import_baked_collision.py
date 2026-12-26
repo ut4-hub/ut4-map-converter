@@ -27,14 +27,15 @@ env: MAPPORT_OUTPKG, MAPPORT_JSON (actor dump), MAPPORT_TRUTH_DIR (dumppkg
 import unreal, os, json, math
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
-for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
+for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+import hull_resolve as hr
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Horus_WIP03")
-JSON_IN = os.environ.get("MAPPORT_JSON", "/mnt/vms/work-mapport/FR-Horus_WIP03-actors.json")
+JSON_IN = os.environ.get("MAPPORT_JSON", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/FR-Horus_WIP03-actors.json")
 TRUTH = os.environ.get("MAPPORT_TRUTH_DIR", "")
-SF = os.environ.get("MAPPORT_STATUS", "/mnt/vms/work-mapport/baked_collision.txt")
+SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/baked_collision.txt")
 open(SF, "w").close()
 def m(s):
     open(SF, "a").write(str(s) + "\n"); unreal.log("BAKC: " + str(s))
@@ -135,7 +136,9 @@ m("baked BlockingVolume hulls extracted=%d skipped=%d (blocking actors=%d)"
   % (len(hulls), skipped, len(blocking)))
 
 sm = ue.assets.load_asset(BV_MESH)
-if sm is None:
+if os.environ.get("MAPPORT_LEGB_ONLY") == "1":
+    m("A skipped (MAPPORT_LEGB_ONLY=1: proof run of leg B alone)")
+elif sm is None:
     m("WARN no BlockingVols mesh %s - skipping part A" % BV_MESH)
 else:
     bs = sm.get_editor_property("body_setup")
@@ -157,7 +160,26 @@ else:
       % (BV_MESH, len(elems)))
 
 # ---- B. authored mesh hulls from the source pak -----------------------------
-applied = 0
+applied = 0; already = 0; n_files = 0; unresolved = []
+SM_INDEX = {}
+if TRUTH and os.path.isdir(TRUTH):
+    _smp = []; _nall = 0
+    try:
+        _reg = unreal.AssetRegistryHelpers.get_asset_registry()
+        try:
+            _ads = _reg.get_assets_by_class(unreal.TopLevelAssetPath("/Script/Engine", "StaticMesh"), False)
+        except Exception:
+            _ads = _reg.get_assets_by_class("StaticMesh", False)
+        for _ad in _ads:
+            _pn = str(_ad.package_name)
+            if _pn.startswith("/Game/"):
+                _smp.append(_pn)
+        _nall = len(_ads)
+    except Exception as ex:
+        m("B: asset registry failed %r" % ex)
+    _paths = _smp
+    SM_INDEX = hr.build_index(_smp)
+    m("B: %d assets listed, %d StaticMesh keys" % (len(_paths), len(SM_INDEX)))
 if TRUTH and os.path.isdir(TRUTH):
     for f in sorted(os.listdir(TRUTH)):
         if not f.endswith(".json"):
@@ -183,46 +205,54 @@ if TRUTH and os.path.isdir(TRUTH):
                         conv.append(verts)
         if not conv:
             continue
-        # dumppkg filenames are the /Game-relative path with '/' -> '_', which
-        # is ambiguous to reverse (asset names contain underscores). Try the
-        # known layout splits until one resolves to a StaticMesh in the tree.
+        # the file name is the package path with '/' -> '_' (ambiguous to reverse): exact match against the
+        # StaticMesh assets of the tree (hull_resolve); more than one candidate = unresolved, never a guess
         rel = f[:-5]
-        trials = []
-        trials.append("/Game/" + rel.replace("_", "/"))
-        if "_Meshes_" in rel:
-            pre, post = rel.split("_Meshes_", 1)
-            trials.append("/Game/" + pre.replace("_", "/") + "/Meshes/" + post)
-        if rel.startswith("Substance_"):
-            trials.append("/Game/Substance/" + rel[len("Substance_"):].replace("_", "/"))
-            trials.append("/Game/Substance/" + rel[len("Substance_"):])
-        if rel.startswith("CustomContent_Meshes_"):
-            trials.append("/Game/CustomContent/Meshes/" + rel[len("CustomContent_Meshes_"):])
-        if rel.startswith("RestrictedAssets_Sand_Meshes_"):
-            trials.append("/Game/RestrictedAssets/Sand/Meshes/" + rel[len("RestrictedAssets_Sand_Meshes_"):])
-        tgt = None
-        for t in trials:
-            if ue.asset_exists(t):
-                a = ue.assets.load_asset(t)
-                if isinstance(a, unreal.StaticMesh):
-                    tgt = t
-                    break
-        if not tgt:
+        n_files += 1
+        def _dims(path):
+            try:
+                _b = ue.assets.load_asset(path).get_bounds()
+                return (_b.box_extent.x * 2, _b.box_extent.y * 2, _b.box_extent.z * 2)
+            except Exception:
+                return None
+        targets, problems = hr.resolve_targets(rel, SM_INDEX, conv, _dims)
+        for pr_ in problems:
+            m("B-PROBLEM %s (%s)" % (f, pr_))
+        if not targets:
+            unresolved.append((f, "; ".join(problems) or "none"))
+            m("B-UNRESOLVED %s (%s)" % (f, "; ".join(problems) or "none"))
             continue
-        smx = ue.assets.load_asset(tgt)
-        bsx = smx.get_editor_property("body_setup")
-        if bsx is None:
-            smx.set_editor_property("body_setup", unreal.BodySetup())
+        for tgt, why in targets:
+            if why == "ok_N":
+                m("B-NAME %s -> %s (the converter's _N twin, bounds fit the hull file)" % (f, tgt))
+            smx = ue.assets.load_asset(tgt)
             bsx = smx.get_editor_property("body_setup")
-        agg = unreal.KAggregateGeom()
-        elems = [make_convex(v) for v in conv]
-        elems = [e2 for e2 in elems if e2]
-        if not elems:
-            continue
-        agg.set_editor_property("convex_elems", elems)
-        bsx.set_editor_property("agg_geom", agg)
-        bsx.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_DEFAULT)
-        ue.assets.save_asset(tgt)
-        applied += 1
-        m("B: %s <- %d authored hulls (flag=UseDefault, source-pak truth)" % (tgt, len(elems)))
-m("authored-hull meshes applied=%d" % applied)
+            try:
+                have = len(bsx.get_editor_property("agg_geom").get_editor_property("convex_elems")) if bsx is not None else 0
+            except Exception:
+                have = 0
+            if have:
+                # hulls from another leg (or an earlier run): never put them on twice
+                m("B-SKIP %s already has %d hulls" % (tgt, have)); already += 1
+                continue
+            if bsx is None:
+                smx.set_editor_property("body_setup", unreal.BodySetup())
+                bsx = smx.get_editor_property("body_setup")
+            agg = unreal.KAggregateGeom()
+            elems = [make_convex(v) for v in conv]
+            elems = [e2 for e2 in elems if e2]
+            if not elems:
+                continue
+            agg.set_editor_property("convex_elems", elems)
+            bsx.set_editor_property("agg_geom", agg)
+            _fn = hr.trace_flag_name(flag)
+            if _fn is None:
+                m("B-FLAG %s: author flag %r not understood, flag left as it is" % (tgt, flag))
+            else:
+                bsx.set_editor_property("collision_trace_flag", getattr(unreal.CollisionTraceFlag, _fn))
+            ue.assets.save_asset(tgt)
+            applied += 1
+            m("B: %s <- %d authored hulls (flag=%s from the author's %r, source-pak truth)" % (tgt, len(elems), _fn, flag))
+m("authored-hull meshes applied=%d already-had-hulls=%d" % (applied, already))
+m("B-UNRESOLVED %d of %d hull files (warning; not a FAIL yet)" % (len(unresolved), n_files))
 m("done")

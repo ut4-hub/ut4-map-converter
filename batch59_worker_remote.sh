@@ -26,6 +26,7 @@ export MAPPORT_WORKER_ID="${1:?worker id}"; BH="${2:?batch host user@ip}"; BD="$
 . "$HERE/mapport_env.sh"
 ROOT=$MAPPORT_DATA/mapsrc-out; W=$MAPPORT_WORK
 B=$W/batch59; mkdir -p "$B/logs" "$ROOT"            # local: list copy, build logs, bake lock
+. "$HERE/map_name_ok.sh"                              # the one name rule, checked before the claim
 . "$HERE/batch59_remote_lib.sh"                       # RB, rsh, rwrite, rcopy, remote_push, remote_pending
 export MAPPORT_BAKE_LOCK="$B/bake.lock" MAPPORT_NAV_SOFT=1 MAPPORT_COLLISION_SOFT=1 MAPPORT_AUDIT_SOFT=1 MAPPORT_VISMESH_SOFT=1
 PRE="${MAPPORT_PREFLIGHT:-$MAPPORT_DATA/mapport_mounts.sh}"
@@ -33,16 +34,24 @@ stopped() { [ -f "$MAPPORT_DATA/BATCH_STOP" ] || [ -f "$MAPPORT_DATA/BATCH_STOP.
 # preflight: 0 = host ready; 1 = a stop file appeared while waiting for it
 preflight() { [ -x "$PRE" ] || return 0; local n=0; until "$PRE"; do n=$((n+1)); echo "PREFLIGHT FAILED $(date -u +%FT%TZ) ($PRE, attempt $n): claiming nothing, retry in 120 s"; stopped && return 1; sleep 120; done; return 0; }
 preflight || { echo "BATCH_STOP seen while the preflight failed"; exit 1; }
-rsh "cat $RB/list.txt" > "$B/list.txt.new" && [ -s "$B/list.txt.new" ] || { echo "FATAL: cannot fetch $BH:$RB/list.txt"; exit 1; }
-mv "$B/list.txt.new" "$B/list.txt"
+# MAPPORT_LIST_REMOTE=<path on the batch host>: work another ordered list (a mass-pass list, a one-map list) instead of
+# batch59/list.txt; its local copy gets the worker's label so the main list copy of this host's other workers stays
+RL="${MAPPORT_LIST_REMOTE:-$RB/list.txt}"; LL="$B/list.txt"; [ -n "${MAPPORT_LIST_REMOTE:-}" ] && LL="$B/list.$LBL.txt"
+rsh "cat $RL" > "$LL.new" && [ -s "$LL.new" ] || { echo "FATAL: cannot fetch $BH:$RL"; exit 1; }
+mv "$LL.new" "$LL"
 while read -r M <&3; do
   [ -n "$M" ] || continue
   stopped && { echo "BATCH_STOP seen"; break; }
   grep -qxF -- "$M" "$MAPPORT_DATA/batch59_skip.txt" 2>/dev/null && continue
   preflight || { echo "BATCH_STOP seen while the preflight failed"; break; }
+  nm=$(map_name_ok "$M" 2>&1) || { echo "ERROR $M: $nm"; rsh "printf '%s\\t%s\\t%s\\t%s\\n' '$(date -u +%FT%TZ)' '$LBL' '$M' '$(printf '%s' "$nm" | tr -d "'" | cut -c1-160)' >> $RB/badname.tsv"; continue; }
+  # MAPPORT_MAX_BUNDLE_MB=<n> (default: unset = no limit): a host with a small memory cap does not claim a map whose
+  # mapsrc bundle on the batch host is larger than n MiB (or has no bundle: size unknown); the map stays in the queue
+  SZ=""; [ -n "${MAPPORT_MAX_BUNDLE_MB:-}" ] && SZ="s=\$(stat -c %s $BD/mapsrc-out/'$M'/'$M'.mapsrc-bundle.tar.gz 2>/dev/null) || { echo NOBUNDLE; exit; }; [ \$s -le $((MAPPORT_MAX_BUNDLE_MB * 1048576)) ] || { echo TOOBIG \$((s / 1048576)) MiB; exit; }; "
   # one round trip: stop file, source present, atomic claim (mkdir fails = someone else has it, or it is done)
-  r=$(rsh "[ -f $BD/BATCH_STOP ] && { echo STOP; exit; }; [ -d $BD/mapsrc-out/'$M'/mapsrc ] || { echo NOSRC; exit; }; mkdir $RB/claims/'$M' 2>/dev/null && echo '$LBL $(date -u +%FT%TZ) built on $(hostname) in $MAPPORT_DATA' > $RB/claims/'$M'/owner && echo CLAIMED || echo TAKEN") || { echo "batch host unreachable - stopping before $M"; break; }
-  case "$r" in STOP) echo "BATCH_STOP seen on $BH"; break;; NOSRC) echo "skip $M: no mapsrc under $BH:$BD/mapsrc-out"; continue;; CLAIMED) ;; *) continue;; esac
+  r=$(rsh "[ -f $BD/BATCH_STOP ] && { echo STOP; exit; }; [ -d $BD/mapsrc-out/'$M'/mapsrc ] || { echo NOSRC; exit; }; ${SZ}mkdir $RB/claims/'$M' 2>/dev/null && echo '$LBL $(date -u +%FT%TZ) built on $(hostname) in $MAPPORT_DATA' > $RB/claims/'$M'/owner && echo CLAIMED || echo TAKEN") || { echo "batch host unreachable - stopping before $M"; break; }
+  case "$r" in STOP) echo "BATCH_STOP seen on $BH"; break;; NOSRC) echo "ERROR $M: listed in $RL but no mapsrc under $BH:$BD/mapsrc-out"
+    rsh "cut -f3 $RB/nosrc.tsv 2>/dev/null | grep -qxF -- '$M' || printf '%s\\t%s\\t%s\\t%s\\n' '$(date -u +%FT%TZ)' '$LBL' '$M' '$RL' >> $RB/nosrc.tsv"; continue;; TOOBIG*|NOBUNDLE) echo "skip $M: bundle $r, limit ${MAPPORT_MAX_BUNDLE_MB:-} MiB (MAPPORT_MAX_BUNDLE_MB) - not claimed"; continue;; CLAIMED) ;; *) continue;; esac
   # the batch host's mapsrc is the source (it is edited there); without a fresh copy the claim is given back
   rcopy -a --delete "$BH:$BD/mapsrc-out/$M/" "$ROOT/$M/" && [ -d "$ROOT/$M/mapsrc" ] || { echo "skip $M: cannot copy its mapsrc - claim released"; rsh "rm -rf $RB/claims/'$M'"; continue; }
   # viewpoints.py merges hand-added viewpoints from the existing file: the batch host's copy is the one people edit
@@ -70,5 +79,5 @@ while read -r M <&3; do
     rwrite "$RB/claims/$M/fatal" "$fatal"
     rsh "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py '$M' --mapsrc $BD/mapsrc-out/'$M' --host $BH --fail '$(printf '%s' "$why $fatal" | tr -d "'")' >/dev/null"
   fi
-done 3< "$B/list.txt"
+done 3< "$LL"
 echo "worker $MAPPORT_WORKER_ID ($LBL) finished $(date -u +%FT%TZ)"

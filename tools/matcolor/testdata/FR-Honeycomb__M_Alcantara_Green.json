@@ -1,0 +1,596 @@
+{
+  "name": "M_Alcantara_Green",
+  "target": "/Game/0PLME/M_Alcantara_Green",
+  "type": "Material",
+  "textureRefs": [
+    "/Game/RestrictedAssets/Environments/AutomotiveMaterials/Textures/Alcantara/T_Alcantara_BC.T_Alcantara_BC",
+    "/Game/RestrictedAssets/Environments/AutomotiveMaterials/Textures/Alcantara/T_Alcantara_Cloth_N.T_Alcantara_Cloth_N",
+    "/Game/RestrictedAssets/Environments/AutomotiveMaterials/Textures/Alcantara/T_Alcantara_R.T_Alcantara_R",
+    "/Game/RestrictedAssets/Environments/AutomotiveMaterials/Textures/Alcantara/T_Alcantara_Scatter_N.T_Alcantara_Scatter_N",
+    "/Game/RestrictedAssets/Environments/AutomotiveMaterials/Textures/Alcantara/T_AlcantaraDetail_N.T_AlcantaraDetail_N"
+  ],
+  "properties": {
+    "Type": "Material",
+    "Name": "M_Alcantara_Green",
+    "Class": "UScriptClass'Material'",
+    "Properties": {
+      "BaseColor": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionMaterialFunctionCall_71",
+        "UseConstant": false,
+        "Constant": {
+          "B": 128,
+          "G": 128,
+          "R": 128,
+          "A": 255,
+          "Hex": "808080"
+        }
+      },
+      "Specular": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionFresnel_2",
+        "UseConstant": false,
+        "Constant": 0.5
+      },
+      "Roughness": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionAdd_0",
+        "UseConstant": false,
+        "Constant": 0.5
+      },
+      "Normal": {
+        "Expression": null,
+        "OutputIndex": 0,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "MaterialExpressionNormalize_3",
+        "UseConstant": false,
+        "Constant": {
+          "X": 0.0,
+          "Y": 0.0,
+          "Z": 0.0
+        }
+      },
+      "OpacityMask": {
+        "Expression": null,
+        "OutputIndex": 1,
+        "InputName": "",
+        "Mask": 0,
+        "MaskR": 0,
+        "MaskG": 0,
+        "MaskB": 0,
+        "MaskA": 0,
+        "ExpressionName": "None",
+        "UseConstant": false,
+        "Constant": 1.0
+      },
+      "bTangentSpaceNormal": false,
+      "bUsedWithSkeletalMesh": true,
+      "bUsedWithStaticLighting": true,
+      "EditorX": 928,
+      "EditorY": 704,
+      "Expressions": [
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'M_Alcantara_Green:MaterialExpressionMaterialFunctionCall_71'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.6"
+        },
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'M_Alcantara_Green:MaterialExpressionVectorParameter_1'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.42"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Alcantara_Green:MaterialExpressionScalarParameter_0'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.8"
+        },
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Alcantara_Green:MaterialExpressionScalarParameter_1'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.9"
+        },
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Alcantara_Green:MaterialExpressionScalarParameter_2'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.15"
+        },
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Alcantara_Green:MaterialExpressionScalarParameter_4'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.19"
+        },
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Alcantara_Green:MaterialExpressionScalarParameter_6'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.20"
+        },
+        {
+          "ObjectName": "MaterialExpressionVectorParameter'M_Alcantara_Green:MaterialExpressionVectorParameter_2'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.43"
+        },
+        null,
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionStaticBoolParameter'M_Alcantara_Green:MaterialExpressionStaticBoolParameter_31'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.28"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Alcantara_Green:MaterialExpressionScalarParameter_33'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.17"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionStaticBoolParameter'M_Alcantara_Green:MaterialExpressionStaticBoolParameter_30'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.27"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureObjectParameter'M_Alcantara_Green:MaterialExpressionTextureObjectParameter_21'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.36"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSampleParameter2D'M_Alcantara_Green:MaterialExpressionTextureSampleParameter2D_15'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.39"
+        },
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'M_Alcantara_Green:MaterialExpressionMaterialFunctionCall_38'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.5"
+        },
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'M_Alcantara_Green:MaterialExpressionMaterialFunctionCall_26'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.3"
+        },
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'M_Alcantara_Green:MaterialExpressionMaterialFunctionCall_25'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.2"
+        },
+        null,
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionStaticBoolParameter'M_Alcantara_Green:MaterialExpressionStaticBoolParameter_23'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.26"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Alcantara_Green:MaterialExpressionScalarParameter_24'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.16"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionStaticBoolParameter'M_Alcantara_Green:MaterialExpressionStaticBoolParameter_22'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.25"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureObjectParameter'M_Alcantara_Green:MaterialExpressionTextureObjectParameter_11'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.33"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSampleParameter2D'M_Alcantara_Green:MaterialExpressionTextureSampleParameter2D_11'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.38"
+        },
+        null,
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionStaticBoolParameter'M_Alcantara_Green:MaterialExpressionStaticBoolParameter_1'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.22"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Alcantara_Green:MaterialExpressionScalarParameter_10'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.10"
+        },
+        {
+          "ObjectName": "MaterialExpressionStaticBoolParameter'M_Alcantara_Green:MaterialExpressionStaticBoolParameter_17'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.23"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureObjectParameter'M_Alcantara_Green:MaterialExpressionTextureObjectParameter_18'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.35"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSampleParameter2D'M_Alcantara_Green:MaterialExpressionTextureSampleParameter2D_21'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.40"
+        },
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'M_Alcantara_Green:MaterialExpressionMaterialFunctionCall_79'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.7"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'M_Alcantara_Green:MaterialExpressionMaterialFunctionCall_2'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.1"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Alcantara_Green:MaterialExpressionScalarParameter_104'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.11"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSampleParameter2D'M_Alcantara_Green:MaterialExpressionTextureSampleParameter2D_7'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.41"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureObjectParameter'M_Alcantara_Green:MaterialExpressionTextureObjectParameter_13'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.34"
+        },
+        {
+          "ObjectName": "MaterialExpressionStaticBoolParameter'M_Alcantara_Green:MaterialExpressionStaticBoolParameter_4'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.30"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Alcantara_Green:MaterialExpressionScalarParameter_36'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.18"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionStaticBoolParameter'M_Alcantara_Green:MaterialExpressionStaticBoolParameter_34'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.29"
+        },
+        null,
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionMaterialFunctionCall'M_Alcantara_Green:MaterialExpressionMaterialFunctionCall_3'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.4"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionStaticBoolParameter'M_Alcantara_Green:MaterialExpressionStaticBoolParameter_2'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.24"
+        },
+        null,
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionTextureObjectParameter'M_Alcantara_Green:MaterialExpressionTextureObjectParameter_0'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.32"
+        },
+        {
+          "ObjectName": "MaterialExpressionTextureSampleParameter2D'M_Alcantara_Green:MaterialExpressionTextureSampleParameter2D_0'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.37"
+        },
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionStaticBoolParameter'M_Alcantara_Green:MaterialExpressionStaticBoolParameter_5'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.31"
+        },
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Alcantara_Green:MaterialExpressionScalarParameter_11'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.13"
+        },
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Alcantara_Green:MaterialExpressionScalarParameter_14'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.14"
+        },
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Alcantara_Green:MaterialExpressionScalarParameter_97'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.21"
+        },
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        {
+          "ObjectName": "MaterialExpressionScalarParameter'M_Alcantara_Green:MaterialExpressionScalarParameter_105'",
+          "ObjectPath": "UnrealTournament/Content/0PLME/M_Alcantara_Green.12"
+        },
+        null
+      ],
+      "MaterialFunctionInfos": [
+        {
+          "StateId": "CAA34A9F-4DF141F6-D75401AA-74CE51A5",
+          "Function": {
+            "ObjectName": "MaterialFunction'Blend_Overlay'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions03/Blends/Blend_Overlay"
+          }
+        },
+        {
+          "StateId": "A51E0969-4B5D54D5-6D9D7CA2-31FADCD9",
+          "Function": {
+            "ObjectName": "MaterialFunction'WorldAlignedTexture'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedTexture"
+          }
+        },
+        {
+          "StateId": "B7C71B91-4E2BB667-772D6CBE-2AB55665",
+          "Function": {
+            "ObjectName": "MaterialFunction'LinearGradient'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Gradient/LinearGradient"
+          }
+        },
+        {
+          "StateId": "3FA44BF2-462D624C-FA222987-6FE1F968",
+          "Function": {
+            "ObjectName": "MaterialFunction'CheapContrast'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast"
+          }
+        },
+        {
+          "StateId": "A51E0969-4B5D54D5-6D9D7CA2-31FADCD9",
+          "Function": {
+            "ObjectName": "MaterialFunction'WorldAlignedTexture'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedTexture"
+          }
+        },
+        {
+          "StateId": "B7C71B91-4E2BB667-772D6CBE-2AB55665",
+          "Function": {
+            "ObjectName": "MaterialFunction'LinearGradient'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Gradient/LinearGradient"
+          }
+        },
+        {
+          "StateId": "3FA44BF2-462D624C-FA222987-6FE1F968",
+          "Function": {
+            "ObjectName": "MaterialFunction'CheapContrast'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast"
+          }
+        },
+        {
+          "StateId": "5B938C50-440B6892-955AD79F-CD1A8337",
+          "Function": {
+            "ObjectName": "MaterialFunction'BreakOutFloat3Components'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat3Components"
+          }
+        },
+        {
+          "StateId": "1F6C91CF-49B7C4B2-062A7C8C-D6360537",
+          "Function": {
+            "ObjectName": "MaterialFunction'WorldAlignedTextures_Complex'",
+            "ObjectPath": "Engine/Content/Functions/Engine_MaterialFunctions02/Texturing/WorldAlignedTextures_Complex.11"
+          }
+        },
+        {
+          "StateId": "B7C71B91-4E2BB667-772D6CBE-2AB55665",
+          "Function": {
+            "ObjectName": "MaterialFunction'LinearGradient'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Gradient/LinearGradient"
+          }
+        },
+        {
+          "StateId": "3FA44BF2-462D624C-FA222987-6FE1F968",
+          "Function": {
+            "ObjectName": "MaterialFunction'CheapContrast'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast"
+          }
+        },
+        {
+          "StateId": "5B938C50-440B6892-955AD79F-CD1A8337",
+          "Function": {
+            "ObjectName": "MaterialFunction'BreakOutFloat3Components'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat3Components"
+          }
+        },
+        {
+          "StateId": "C330DE33-4A86FAB2-7255B1AC-3A6AC1B4",
+          "Function": {
+            "ObjectName": "MaterialFunction'Transform3x3Matrix'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Math/Transform3x3Matrix"
+          }
+        },
+        {
+          "StateId": "24C4DE77-4897BB7D-851060AA-7625A218",
+          "Function": {
+            "ObjectName": "MaterialFunction'CreateThirdOrthogonalVector'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Math/CreateThirdOrthogonalVector"
+          }
+        },
+        {
+          "StateId": "E6A85460-4E707DD6-EBF457B4-A3E80A43",
+          "Function": {
+            "ObjectName": "MaterialFunction'MakeFloat3'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Utility/MakeFloat3"
+          }
+        },
+        {
+          "StateId": "2C1DDB6E-406BC9FC-1D4141A1-7C82122A",
+          "Function": {
+            "ObjectName": "MaterialFunction'BreakOutFloat2Components'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat2Components"
+          }
+        },
+        {
+          "StateId": "999693FF-4D598340-42C0AC8E-2757143F",
+          "Function": {
+            "ObjectName": "MaterialFunction'WorldAlignedNormals_HighQuality'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/WorldAlignedNormals_HighQuality"
+          }
+        },
+        {
+          "StateId": "8433232C-42517FA8-71C049B1-220C05D4",
+          "Function": {
+            "ObjectName": "MaterialFunction'HeightLerpWithTwoHeightMaps'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Texturing/HeightLerpWithTwoHeightMaps"
+          }
+        },
+        {
+          "StateId": "1F6C91CF-49B7C4B2-062A7C8C-D6360537",
+          "Function": {
+            "ObjectName": "MaterialFunction'WorldAlignedTextures_Complex'",
+            "ObjectPath": "Engine/Content/Functions/Engine_MaterialFunctions02/Texturing/WorldAlignedTextures_Complex.11"
+          }
+        },
+        {
+          "StateId": "B7C71B91-4E2BB667-772D6CBE-2AB55665",
+          "Function": {
+            "ObjectName": "MaterialFunction'LinearGradient'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Gradient/LinearGradient"
+          }
+        },
+        {
+          "StateId": "3FA44BF2-462D624C-FA222987-6FE1F968",
+          "Function": {
+            "ObjectName": "MaterialFunction'CheapContrast'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast"
+          }
+        },
+        {
+          "StateId": "5B938C50-440B6892-955AD79F-CD1A8337",
+          "Function": {
+            "ObjectName": "MaterialFunction'BreakOutFloat3Components'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat3Components"
+          }
+        },
+        {
+          "StateId": "C330DE33-4A86FAB2-7255B1AC-3A6AC1B4",
+          "Function": {
+            "ObjectName": "MaterialFunction'Transform3x3Matrix'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Math/Transform3x3Matrix"
+          }
+        },
+        {
+          "StateId": "24C4DE77-4897BB7D-851060AA-7625A218",
+          "Function": {
+            "ObjectName": "MaterialFunction'CreateThirdOrthogonalVector'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Math/CreateThirdOrthogonalVector"
+          }
+        },
+        {
+          "StateId": "E6A85460-4E707DD6-EBF457B4-A3E80A43",
+          "Function": {
+            "ObjectName": "MaterialFunction'MakeFloat3'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Utility/MakeFloat3"
+          }
+        },
+        {
+          "StateId": "2C1DDB6E-406BC9FC-1D4141A1-7C82122A",
+          "Function": {
+            "ObjectName": "MaterialFunction'BreakOutFloat2Components'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat2Components"
+          }
+        },
+        {
+          "StateId": "999693FF-4D598340-42C0AC8E-2757143F",
+          "Function": {
+            "ObjectName": "MaterialFunction'WorldAlignedNormals_HighQuality'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/WorldAlignedNormals_HighQuality"
+          }
+        },
+        {
+          "StateId": "8433232C-42517FA8-71C049B1-220C05D4",
+          "Function": {
+            "ObjectName": "MaterialFunction'HeightLerpWithTwoHeightMaps'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Texturing/HeightLerpWithTwoHeightMaps"
+          }
+        },
+        {
+          "StateId": "1F6C91CF-49B7C4B2-062A7C8C-D6360537",
+          "Function": {
+            "ObjectName": "MaterialFunction'WorldAlignedTextures_Complex'",
+            "ObjectPath": "Engine/Content/Functions/Engine_MaterialFunctions02/Texturing/WorldAlignedTextures_Complex.11"
+          }
+        },
+        {
+          "StateId": "B7C71B91-4E2BB667-772D6CBE-2AB55665",
+          "Function": {
+            "ObjectName": "MaterialFunction'LinearGradient'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/Gradient/LinearGradient"
+          }
+        },
+        {
+          "StateId": "3FA44BF2-462D624C-FA222987-6FE1F968",
+          "Function": {
+            "ObjectName": "MaterialFunction'CheapContrast'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast"
+          }
+        },
+        {
+          "StateId": "5B938C50-440B6892-955AD79F-CD1A8337",
+          "Function": {
+            "ObjectName": "MaterialFunction'BreakOutFloat3Components'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat3Components"
+          }
+        },
+        {
+          "StateId": "C330DE33-4A86FAB2-7255B1AC-3A6AC1B4",
+          "Function": {
+            "ObjectName": "MaterialFunction'Transform3x3Matrix'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Math/Transform3x3Matrix"
+          }
+        },
+        {
+          "StateId": "24C4DE77-4897BB7D-851060AA-7625A218",
+          "Function": {
+            "ObjectName": "MaterialFunction'CreateThirdOrthogonalVector'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Math/CreateThirdOrthogonalVector"
+          }
+        },
+        {
+          "StateId": "E6A85460-4E707DD6-EBF457B4-A3E80A43",
+          "Function": {
+            "ObjectName": "MaterialFunction'MakeFloat3'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Utility/MakeFloat3"
+          }
+        },
+        {
+          "StateId": "2C1DDB6E-406BC9FC-1D4141A1-7C82122A",
+          "Function": {
+            "ObjectName": "MaterialFunction'BreakOutFloat2Components'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat2Components"
+          }
+        },
+        {
+          "StateId": "999693FF-4D598340-42C0AC8E-2757143F",
+          "Function": {
+            "ObjectName": "MaterialFunction'WorldAlignedNormals_HighQuality'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/WorldAlignedNormals_HighQuality"
+          }
+        },
+        {
+          "StateId": "8433232C-42517FA8-71C049B1-220C05D4",
+          "Function": {
+            "ObjectName": "MaterialFunction'HeightLerpWithTwoHeightMaps'",
+            "ObjectPath": "/Engine/Functions/Engine_MaterialFunctions02/Texturing/HeightLerpWithTwoHeightMaps"
+          }
+        }
+      ],
+      "bCanMaskedBeAssumedOpaque": true,
+      "StateId": "07B04ADB-4A5465AD-44D92485-FCBADD61"
+    }
+  }
+}

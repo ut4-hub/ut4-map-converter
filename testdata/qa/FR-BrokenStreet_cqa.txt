@@ -1,0 +1,128 @@
+loaded /Game/RecoveredMaps/FR-BrokenStreet actors=1009
+lift column: XY(-3280,13665)->(-3280,13665) Z[-160,400]
+lift column: XY(-1630,12665)->(-1630,12665) Z[90,1280]
+basepak packages=11385
+CLIENT-MODEL: passthrough meshes on StaticMeshActors=0 (authentic-nocoll allowed=0)
+STAIR-WALK actors=7
+STAIR OK   Ramp_250Wide4                  Ramp_250Wide               z[-100..400] line_hits=9 treads_bad=0/9
+STAIR FAIL SM_Stairs_02_11                SM_Stairs_02_250           z[-605..20] line_hits=9 treads_bad=5/9
+   TREAD-HOVER (3001,471) see_z=-290 sweep_z=-227 StaticMeshActor_94
+   TREAD-HOVER (3095,471) see_z=-290 sweep_z=-227 StaticMeshActor_94
+   TREAD-HOVER (3188,471) see_z=-290 sweep_z=-227 StaticMeshActor_94
+   TREAD-HOVER (3282,471) see_z=-290 sweep_z=-227 StaticMeshActor_94
+   TREAD-HOVER (3375,471) see_z=-290 sweep_z=-227 StaticMeshActor_94
+STAIR FAIL SM_Stairs_02_251               SM_Stairs_02_250           z[-605..20] line_hits=9 treads_bad=4/9
+   TREAD-HOVER (1495,471) see_z=-290 sweep_z=-227 StaticMeshActor_95
+   TREAD-HOVER (1588,471) see_z=-290 sweep_z=-227 StaticMeshActor_95
+   TREAD-HOVER (1682,471) see_z=-290 sweep_z=-227 StaticMeshActor_95
+   TREAD-HOVER (1775,471) see_z=-290 sweep_z=-227 StaticMeshActor_95
+STAIR FAIL SM_Stairs_02_252               SM_Stairs_02_250           z[15..515] line_hits=9 treads_bad=2/9
+   TREAD-HOVER (2407,900) see_z=215 sweep_z=261 StaticMeshActor_96
+   TREAD-HOVER (2465,900) see_z=165 sweep_z=203 StaticMeshActor_96
+STAIR FAIL SM_Stairs_02_254               SM_Stairs_02_250           z[-222..528] line_hits=9 treads_bad=4/9
+   TREAD-HOVER (3245,6684) see_z=-72 sweep_z=-28 StaticMeshActor_97
+   TREAD-HOVER (3245,6778) see_z=3 sweep_z=58 StaticMeshActor_97
+   TREAD-HOVER (3245,6871) see_z=78 sweep_z=145 StaticMeshActor_97
+   TREAD-HOVER (3245,7245) see_z=453 sweep_z=490 StaticMeshActor_97
+STAIR FAIL SM_Stairs_02_255               SM_Stairs_02_250           z[-222..528] line_hits=9 treads_bad=4/9
+   TREAD-HOVER (755,6684) see_z=-72 sweep_z=-28 StaticMeshActor_98
+   TREAD-HOVER (755,6778) see_z=3 sweep_z=58 StaticMeshActor_98
+   TREAD-HOVER (755,6871) see_z=78 sweep_z=145 StaticMeshActor_98
+   TREAD-HOVER (755,7245) see_z=453 sweep_z=490 StaticMeshActor_98
+STAIR FAIL SM_Stairs_02_256               SM_Stairs_02_250           z[-137..238] line_hits=9 treads_bad=5/9
+   TREAD-HOVER (-2016,7751) see_z=52 sweep_z=91 StaticMeshActor_99
+   TREAD-HOVER (-2016,7803) see_z=52 sweep_z=91 StaticMeshActor_99
+   TREAD-HOVER (-2016,7855) see_z=52 sweep_z=91 StaticMeshActor_99
+   TREAD-HOVER (-2016,7906) see_z=52 sweep_z=91 StaticMeshActor_99
+   TREAD-HOVER (-2016,7958) see_z=52 sweep_z=91 StaticMeshActor_99
+STAIR-WALK failing=6 of 7
+GRID-BOUNDS-OUTLIER skipped SkySphere (SM_SkySphere) center=(0,3010,0) extent=(1638400,1638400,1638400)
+GRID bounds x[-23143..43857] y[-28068..55732] z[-2355..5045] step=150
+GRID cells=249873 line_hits=249873 pass_through=7 hover=38
+HOVER-OFFENDER StaticMeshActor_98                                 cells=9
+HOVER-OFFENDER StaticMeshActor_97                                 cells=9
+HOVER-OFFENDER StaticMeshActor_68                                 cells=2
+HOVER-OFFENDER StaticMeshActor_69                                 cells=2
+HOVER-OFFENDER StaticMeshActor_71                                 cells=2
+HOVER-OFFENDER StaticMeshActor_73                                 cells=2
+HOVER-OFFENDER StaticMeshActor_74                                 cells=2
+HOVER-OFFENDER StaticMeshActor_167                                cells=1
+HOVER-OFFENDER StaticMeshActor_172                                cells=1
+HOVER-OFFENDER StaticMeshActor_37                                 cells=1
+HOVER-OFFENDER StaticMeshActor_168                                cells=1
+HOVER-OFFENDER StaticMeshActor_70                                 cells=1
+HOVER-OFFENDER StaticMeshActor_72                                 cells=1
+HOVER-OFFENDER StaticMeshActor_75                                 cells=1
+HOVER-OFFENDER StaticMeshActor_734                                cells=1
+GRID-HOVER (-7993,13182) see_z=-298 sweep_z=-252 by=StaticMeshActor_167
+GRID-HOVER (-6943,16182) see_z=-131 sweep_z=-56 by=StaticMeshActor_172
+GRID-HOVER (-4993,13782) see_z=-100 sweep_z=-18 by=StaticMeshActor_37
+GRID-HOVER (-3343,16182) see_z=966 sweep_z=1035 by=StaticMeshActor_168
+GRID-HOVER (-2443,10032) see_z=612 sweep_z=662 by=StaticMeshActor_68
+GRID-HOVER (-2293,10032) see_z=612 sweep_z=663 by=StaticMeshActor_68
+GRID-HOVER (-2143,10032) see_z=612 sweep_z=663 by=StaticMeshActor_69
+GRID-HOVER (-1993,10032) see_z=612 sweep_z=663 by=StaticMeshActor_69
+GRID-HOVER (-1843,10032) see_z=612 sweep_z=663 by=StaticMeshActor_70
+GRID-HOVER (-1693,10032) see_z=612 sweep_z=662 by=StaticMeshActor_71
+GRID-HOVER (-1543,10032) see_z=612 sweep_z=663 by=StaticMeshActor_71
+GRID-HOVER (-1393,10032) see_z=612 sweep_z=663 by=StaticMeshActor_72
+GRID-HOVER (-1243,10032) see_z=612 sweep_z=662 by=StaticMeshActor_73
+GRID-HOVER (-1093,10032) see_z=612 sweep_z=663 by=StaticMeshActor_73
+GRID-HOVER (-943,10032) see_z=612 sweep_z=663 by=StaticMeshActor_74
+GRID-HOVER (-793,10032) see_z=612 sweep_z=663 by=StaticMeshActor_74
+GRID-HOVER (-643,10032) see_z=612 sweep_z=663 by=StaticMeshActor_75
+GRID-HOVER (557,6882) see_z=80 sweep_z=154 by=StaticMeshActor_98
+GRID-HOVER (557,7032) see_z=228 sweep_z=293 by=StaticMeshActor_98
+GRID-HOVER (557,7182) see_z=378 sweep_z=431 by=StaticMeshActor_98
+GRID-HOVER (707,6882) see_z=80 sweep_z=154 by=StaticMeshActor_98
+GRID-HOVER (707,7032) see_z=228 sweep_z=293 by=StaticMeshActor_98
+GRID-HOVER (707,7182) see_z=378 sweep_z=431 by=StaticMeshActor_98
+GRID-HOVER (857,6882) see_z=80 sweep_z=154 by=StaticMeshActor_98
+GRID-HOVER (857,7032) see_z=228 sweep_z=293 by=StaticMeshActor_98
+GRID-HOVER (857,7182) see_z=378 sweep_z=431 by=StaticMeshActor_98
+GRID-HOVER (2507,2382) see_z=-101 sweep_z=-11 by=StaticMeshActor_734
+GRID-HOVER (3107,6882) see_z=80 sweep_z=154 by=StaticMeshActor_97
+GRID-HOVER (3107,7032) see_z=228 sweep_z=293 by=StaticMeshActor_97
+GRID-HOVER (3107,7182) see_z=378 sweep_z=431 by=StaticMeshActor_97
+GRID-HOVER (3257,6882) see_z=80 sweep_z=154 by=StaticMeshActor_97
+GRID-HOVER (3257,7032) see_z=228 sweep_z=293 by=StaticMeshActor_97
+GRID-HOVER (3257,7182) see_z=378 sweep_z=431 by=StaticMeshActor_97
+GRID-HOVER (3407,-1368) see_z=449 sweep_z=524 by=StaticMeshActor_201
+GRID-HOVER (3407,6882) see_z=80 sweep_z=154 by=StaticMeshActor_97
+GRID-HOVER (3407,7032) see_z=228 sweep_z=293 by=StaticMeshActor_97
+GRID-HOVER (3407,7182) see_z=378 sweep_z=431 by=StaticMeshActor_97
+GRID-HOVER (3707,8532) see_z=3032 sweep_z=3140 by=StaticMeshActor_169
+GRID-OFFENDER StaticMeshActor_38                       cells=7
+GRID-FAIL (3407,5982) see_z=691 sweep_z=-101 actor=StaticMeshActor_38
+GRID-FAIL (3407,6282) see_z=874 sweep_z=-101 actor=StaticMeshActor_38
+GRID-FAIL (3407,6432) see_z=650 sweep_z=-101 actor=StaticMeshActor_38
+GRID-FAIL (3557,5982) see_z=807 sweep_z=-101 actor=StaticMeshActor_38
+GRID-FAIL (3557,6432) see_z=621 sweep_z=-101 actor=StaticMeshActor_38
+GRID-FAIL (3707,6132) see_z=911 sweep_z=-101 actor=StaticMeshActor_38
+GRID-FAIL (3707,6282) see_z=847 sweep_z=-101 actor=StaticMeshActor_38
+ORIGINAL-WALKABLE oracle: nodes=178 no-floor=0
+REACHABILITY ignoring 18 door actors
+REACHABILITY edges (directed, walk-only, both ends located): 452
+REACHABILITY: edges=452 direct=430 astar=22 skipped=0 FAIL=0
+OFFENDER-LABEL StaticMeshActor_167 = Tentacle3
+OFFENDER-LABEL StaticMeshActor_168 = Tentacle4
+OFFENDER-LABEL StaticMeshActor_169 = Tentacle5
+OFFENDER-LABEL StaticMeshActor_172 = Tentacle8
+OFFENDER-LABEL StaticMeshActor_201 = Wall_550
+OFFENDER-LABEL StaticMeshActor_37 = Ramp_250Wide4
+OFFENDER-LABEL StaticMeshActor_68 = SM_Railing_02_270
+OFFENDER-LABEL StaticMeshActor_69 = SM_Railing_02_271
+OFFENDER-LABEL StaticMeshActor_70 = SM_Railing_02_272
+OFFENDER-LABEL StaticMeshActor_71 = SM_Railing_02_273
+OFFENDER-LABEL StaticMeshActor_72 = SM_Railing_02_274
+OFFENDER-LABEL StaticMeshActor_73 = SM_Railing_02_275
+OFFENDER-LABEL StaticMeshActor_734 = COLLISION_BSP_3
+OFFENDER-LABEL StaticMeshActor_74 = SM_Railing_02_276
+OFFENDER-LABEL StaticMeshActor_75 = SM_Railing_02_277
+OFFENDER-LABEL StaticMeshActor_97 = SM_Stairs_02_254
+OFFENDER-LABEL StaticMeshActor_98 = SM_Stairs_02_255
+GRID-HOVER classified: hard=0 authentic-invisible(WARN)=38
+GRID pass_through near original walk space=4, set-dressing (never walked)=3
+QA-COLLISION: FAIL client_passthrough_meshes=0 stairs_fail=6 grid_passthrough=4 grid_hover=0 nodes_nofloor=0/178 reach_fail=0/452 (allowed 0)
+done
+quitting

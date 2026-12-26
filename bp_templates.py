@@ -38,6 +38,11 @@ def class_path_of_ref(ref):
         return None
     return "%s.%s" % (game_path(ref.get("ObjectPath") or ""), ref_name(ref))
 
+def ucs_node(comp_name):
+    """'NODE_AddSplineMeshComponent-1_0' -> 'NODE_AddSplineMeshComponent-1' (the script node that made the component), else None"""
+    m = re.match(r"^(NODE_Add[A-Za-z]+Component-\d+)(?:_\d+)?$", comp_name or "")
+    return m.group(1) if m else None
+
 class ClassDump(object):
     def __init__(self, exports):
         self.ex = exports
@@ -73,6 +78,11 @@ class ClassDump(object):
                     cv = (nodes[ci].get("Properties") or {}).get("InternalVariableName")
                     if cv in self.scs and P.get("InternalVariableName"):
                         self.scs[cv][1] = P["InternalVariableName"]
+        self.ucs = {}          # construction-script node template name (NODE_AddSplineMeshComponent-1) -> props: a script's AddComponent node makes one
+        for e in exports:      # component per loop pass, named <node>_<pass> in the level; the class keeps the node's defaults (mesh, collision)
+            if e.get("Outer") == self.name and isinstance(e.get("Properties"), dict) and str(e.get("Name") or "").startswith("NODE_Add") \
+                    and (e.get("Type") or "").endswith("Component"):
+                self.ucs[e["Name"]] = e["Properties"]
         self.native = {}       # CDO subobject name -> props (native components the Blueprint's defaults edit)
         for e in exports:
             if e.get("Outer") == "Default__" + self.name and isinstance(e.get("Properties"), dict):
@@ -90,6 +100,31 @@ class ClassDump(object):
                         self.ich[str(var)] = exports[ti].get("Properties") or {}
         self.timelines = bool((self.cls.get("Properties") or {}).get("Timelines"))
         self.cdo_props = dict((self.cdo or {}).get("Properties") or {})
+
+
+OBJECTIVE_NATIVE = re.compile(r"/Script/[A-Za-z]+\.UT(?:Blitz)?(?:CTF)?(?:DeliveryPoint|FlagSpawner|FlagBase|Flag[A-Za-z]*Base|Base)$|/Script/[A-Za-z]+\.UT\w*(?:DeliveryPoint|FlagSpawner|FlagBase)$")
+
+
+def is_objective_native(path):
+    """native class of a Blitz / CTF objective (delivery point, flag spawner, flag base): a map-local child of it is never built as that class blindly"""
+    return bool(path) and bool(OBJECTIVE_NATIVE.match(path))
+
+
+def objective_icon_why(cd):
+    """'' when the Blueprint child keeps the objective working, else why it is only an icon: its capsule is switched to no collision AND overlap events are off
+    (a delivery point or flag base is touched through that capsule, so it can never register a touch)"""
+    caps = [p for n, p in (cd.native or {}).items() if "Capsule" in n] + [p for n, p in cd.scs.items() if False]
+    for pr in caps:
+        prof = ((pr.get("BodyInstance") or {}).get("CollisionProfileName") or "")
+        if prof == "NoCollision" and pr.get("bGenerateOverlapEvents") is False:
+            return "capsule collision NoCollision and overlap events off"
+    for n, v in cd.scs.items():
+        pr = v[0]
+        if "Capsule" in (v[2] or ""):
+            if ((pr.get("BodyInstance") or {}).get("CollisionProfileName") or "") == "NoCollision" and pr.get("bGenerateOverlapEvents") is False:
+                return "capsule collision NoCollision and overlap events off"
+    return ""
+
 
 class ClassDumps(object):
     def __init__(self, dirs):
@@ -122,19 +157,48 @@ class ClassDumps(object):
             cd = self.get(cd.super)
         return out
 
+    def declared(self, class_path, comp_name):
+        """a dumped class of the chain declares the component (SCS node or native CDO subobject)"""
+        for cp in self.chain(class_path):
+            cd = self.get(cp)
+            if cd is not None and (comp_name in cd.scs or comp_name in cd.native):
+                return True
+        return False
+
+    def overridden(self, class_path, comp_name):
+        """a dumped class of the chain carries an InheritableComponentHandler record for the component"""
+        return any(self.get(cp) is not None and comp_name in self.get(cp).ich for cp in self.chain(class_path))
+
     def template(self, class_path, comp_name):
-        """(props, scs parent name, known) of a component: base class first, overrides on top"""
+        """(props, scs parent name, known) of a component: base class first, overrides on top.  A component the construction script made
+        (NODE_AddSplineMeshComponent-1_0, pass 0 of node -1) takes the node's template (NODE_AddSplineMeshComponent-1) as its class default."""
         props, parent, known = {}, None, False
+        node = ucs_node(comp_name)
         for cp in reversed(self.chain(class_path)):
             cd = self.get(cp)
             if cd is None:
                 continue
+            if node and node in cd.ucs:
+                props.update(cd.ucs[node]); known = True
             for src in (cd.native.get(comp_name), (cd.scs.get(comp_name) or [None])[0], cd.ich.get(comp_name)):
                 if src is not None:
                     props.update(src); known = True
             if comp_name in cd.scs and cd.scs[comp_name][1]:
                 parent = cd.scs[comp_name][1]
         return props, parent, known
+
+def level_actor_classes(exports):
+    """actor name -> ClassPath of every level actor of a dump"""
+    out = {}
+    for a in exports:
+        if a.get("ClassPath") and a.get("Name") and a.get("Outer") in ("PersistentLevel", None):
+            out.setdefault(a["Name"], str(a["ClassPath"]))
+    return out
+
+def blueprint_owned(actor_classes, actor_name):
+    """True when the actor is not of a native class (a Blueprint, stock or map-local): its components' relative
+    transforms are relative to ITS root and its class template, so a light made from one needs the attach chain"""
+    return not actor_classes.get(actor_name, "/Script/").startswith("/Script/")
 
 MESH_KEYS = ("StaticMesh", "SkeletalMesh")
 
@@ -192,7 +256,11 @@ def plan_actors(exports, cd, wanted):
                 "name": c.get("Name"), "index": ci, "class": c.get("ClassPath") or ("/Script/Engine." + (c.get("Type") or "")),
                 "parent": parent, "props": p, "template_known": known,
                 "method": str((c.get("Properties") or {}).get("CreationMethod", "Native")).split("::")[-1],
-                "mesh": mesh, "world": {"loc": loc, "rot": rot, "scale": sc}})
+                "mesh": mesh, "world": {"loc": loc, "rot": rot, "scale": sc},
+                # declared by an ancestor that is NOT in the dumps (a stock Blueprint or a native class): its own relative
+                # transform / properties are in no dump, so "world" is the attach parent's origin plus the instance's numbers
+                # only.  The stock class supplies the component (a stock twin's Light, a pad mesh override ...)
+                "stock_inherited": not cd.declared(cp, c.get("Name"))})
         out.append(rec)
     return out
 
@@ -205,7 +273,7 @@ ACTOR_SKIP = {"RootComponent", "Brush", "BrushComponent", "SavedSelections", "bI
               "Tags_DEPRECATED", "LevelBuildDataId", "NavData", "UberGraphFrame", "bActorSeamlessTraveled"}
 COMP_SKIP = {"AttachParent", "AttachSocketName", "AttachChildren", "bNetAddressable", "CreationMethod", "UCSModifiedProperties",
              "UCSSerializationIndex", "VisibilityId", "StreamingTextureData", "LightGuid", "MapBuildDataId", "BodySetup",
-             "CachedMaxDrawDistance", "StateId", "LODData", "IrrelevantLights", "bHasCachedStaticLighting", "OwnerActor",
+             "CachedMaxDrawDistance", "CachedMeshBodySetupGuid", "StateId", "LODData", "IrrelevantLights", "bHasCachedStaticLighting", "OwnerActor",
              "PrimaryComponentTick", "AssetUserData", "SavedMaterials", "EmitterMaterials", "bWasActive",
              "PerInstanceSMData", "SortedInstances", "InstanceReorderTable", "ClusterTreePtr", "BuiltInstanceBounds",
              "UnbuiltInstanceBounds", "UnbuiltInstanceBoundsList", "InstancingRandomSeed"}
@@ -214,6 +282,152 @@ COMP_SKIP = {"AttachParent", "AttachSocketName", "AttachChildren", "bNetAddressa
 NO_ADD = ("LightComponent", "TimelineComponent", "MovementComponent", "ArrowComponent", "BillboardComponent",
           "RadialForceComponent", "ChildActorComponent")
 NO_PROPS = ("LightComponent", "TimelineComponent")
+# point and spot lights of a Blueprint are added to the stand-in (the lights leg cannot: it knows a light only by its
+# actor's name and takes the component's RELATIVE location for a world one; lights_fix.py skips such actors)
+LIGHT_ADD = ("PointLightComponent", "SpotLightComponent")
+LIGHT_KEYS = ("Intensity", "LightColor", "AttenuationRadius", "SourceRadius", "SourceLength", "InnerConeAngle", "OuterConeAngle",
+              "bUseInverseSquaredFalloff", "LightFalloffExponent", "bUseTemperature", "Temperature", "MaxDrawDistance",
+              "MaxDistanceFadeRange", "RelativeLocation", "RelativeRotation", "RelativeScale3D")
+LIGHT_FORCE = ("CastShadows=False", "Mobility=EComponentMobility::Movable", "IntensityUnits=ELightUnits::Unitless")
+# the sky of a map is a Blueprint actor in some maps (CTF-Face2: Rotating_Skybox, a star sphere, planes with unlit materials,
+# a RotatingMovementComponent).  Its components are render-only decor of enormous size: they are added Movable (no lightmap, no
+# Lightmass scene bounds stretched to 650000 uu, nothing for the bake to fail on) and its RotatingMovementComponent is added
+# with the author's rotation (the one movement component this leg adds; the others are driven by the lost graph).
+SKY_STRONG = {"sky", "skybox", "skydome", "skysphere", "nebula", "starfield", "starsphere", "galaxy", "cosmos"}
+SKY_WEAK = {"star", "stars", "space"}                  # 'Star1' / 'SpaceShip': a sky only together with a backdrop-sized mesh
+SKY_SHAPE = {"sphere", "dome", "hemisphere", "semisphere", "cube", "cubemap"}   # a backdrop-sized mesh of one of these shapes is a sky dome
+SKY_NOTSKY = {"impact", "shock", "ship", "spaceship", "marine", "suit", "port", "station", "pickup", "scraper", "scrapers", "line", "lines", "light", "lights", "diver", "diving", "zone", "info"}
+SKY_WORDS = SKY_STRONG | SKY_WEAK
+SKY_BIG = 20000.0                       # a mesh component this large (scale, uu) is a sky or a backdrop, not a prop
+SKY_MOVE_ADD = ("RotatingMovementComponent",)
+SKY_MOVE_KEYS = ("RotationRate", "PivotTranslation", "bRotationInLocalSpace")
+SKY_COMP_FORCE = ("Mobility=EComponentMobility::Movable",)
+SKY_MESH_FORCE = ("bAffectDynamicIndirectLighting=False", "bAffectDistanceFieldLighting=False")
+
+SKY_NOT = ("SkyLight", "SkyAtmosphere", "AtmosphericFog", "ExponentialHeightFog", "PostProcessVolume", "SkyLightComponent")
+
+def sky_tokens(name):
+    """lower-case words of a CamelCase / snake_case / digit-separated name: 'Rotating_Skybox_Face2' -> rotating skybox face 2"""
+    n = (name or "").rsplit("/", 1)[-1].split(".")[0]          # the asset's own name: not the folders it lies in (Environments/Space/...)
+    n = re.sub(r"([a-z])([A-Z])", r"\1_\2", n)
+    n = re.sub(r"([A-Za-z])(\d)", r"\1_\2", n)
+    return [t for t in re.split(r"[^A-Za-z0-9]+", n.lower()) if t]
+
+def sky_judge(names, big=False):
+    """The one rule for 'this actor is part of a sky' (restore_bp_actors guard, the sweep, the stock-map run): a strong sky word in any of the
+    names (actor, class, component, mesh, material), or a weak word (star, space) / a sphere-dome shape word with a backdrop-sized mesh
+    (`big`); never when a word says it is an effect or an object (impact, ship, pickup ...).  Sheets and planes that are merely big are not a sky."""
+    toks = [t for n in names for t in sky_tokens(n)]
+    if any(t in SKY_NOTSKY for t in toks):
+        return False
+    if any(t in SKY_STRONG for t in toks):
+        return True
+    return bool(big and any(t in SKY_WEAK or t in SKY_SHAPE for t in toks))
+
+def sky_named(*names):
+    return sky_judge(names)
+
+def _mat_leaves(p):
+    return [(asset_of(m) or "") for m in (p.get("OverrideMaterials") or []) if isinstance(m, dict) and asset_of(m)]
+
+def is_sky_plan(a):
+    """a planned Blueprint actor that makes (part of) the sky: its class, a component's name, mesh or material says so,
+    or one of its mesh components is far bigger than a prop"""
+    names = [a.get("class") or "", a.get("name") or ""]
+    big = False
+    for c in a["comps"]:
+        names.append(c["name"])
+        if c.get("mesh"): names.append(c["mesh"])
+        names += _mat_leaves(c.get("props") or {})
+        if "MeshComponent" in c["class"] and max(abs(x) for x in (c["world"]["scale"] or (1, 1, 1))) >= SKY_BIG:
+            big = True
+    return sky_judge(names, big)
+
+def sky_count(sk, comps, has_mover):
+    """(n, m, ok) of a sky source `sk` (sky_sources) against what the level has: comps = [(mesh asset name, movable)] of the live
+    actor's static mesh components (None for an actor that is not in the level).  A mesh counts when the source has one of that
+    name left; a Blueprint's mesh must be Movable; the source's RotatingMovementComponent counts once."""
+    want = list(sk["meshes"])
+    m = len(want) + (1 if sk.get("movers") else 0)
+    if comps is None:
+        return 0, max(m, 1), False
+    n = 0
+    for nm, movable in comps:
+        if nm in want and (movable or not sk["bp"]):
+            want.remove(nm); n += 1
+    if sk.get("movers") and has_mover:
+        n += 1
+    if not m:
+        return 1, 1, True
+    return n, m, n >= m
+
+def sky_material_packages(exports, cd):
+    """package paths of every material a sky actor's mesh components name (override materials of its components), Blueprint or not"""
+    names = set(x["actor"] for x in sky_sources(exports, cd))
+    lvl = next((i for i, e in enumerate(exports) if e.get("Type") == "Level" and e.get("Name") == "PersistentLevel"), None)
+    out = set()
+    for ai, e in enumerate(exports):
+        if e.get("OuterIdx") != lvl or e.get("Name") not in names:
+            continue
+        for ci, c in enumerate(exports):
+            if c.get("OuterIdx") == ai:
+                for mref in ((c.get("Properties") or {}).get("OverrideMaterials") or []):
+                    pth = asset_of(mref)
+                    if pth: out.add(pth.split(".")[0])
+    for a in plan_actors(exports, cd, lambda cp: cd.get(cp) is not None):
+        if a["name"] in names:
+            for c in a["comps"]:
+                for mref in (c.get("props") or {}).get("OverrideMaterials") or []:
+                    pth = asset_of(mref)
+                    if pth: out.add(pth.split(".")[0])
+    return out
+
+def _mat_pkgs(refs):
+    out = []
+    for mref in refs or []:
+        pth = asset_of(mref)
+        if pth: out.append(pth.split(".")[0])
+    return out
+
+def sky_sources(exports, cd):
+    """Every actor of the SOURCE level that is part of its sky, Blueprint or not.  [{actor, class, bp, meshes: [mesh leaf per component]}].
+    A Blueprint actor is judged by is_sky_plan (components from the class dump), any other actor by its name, its class name,
+    its meshes' names or a huge mesh scale."""
+    out, done = [], set()
+    for a in plan_actors(exports, cd, lambda cp: cd.get(cp) is not None):
+        if is_sky_plan(a):
+            out.append({"actor": a["name"], "class": a["class"], "bp": True,
+                        "meshes": sorted(c["mesh"].rsplit("/", 1)[-1].split(".")[0] for c in a["comps"] if c.get("mesh") and c["method"] != "UserConstructionScript"),
+                        "movers": sum(1 for c in a["comps"] if leaf(c["class"]) in SKY_MOVE_ADD),
+                        "mats": sorted(set(p for c in a["comps"] for p in _mat_pkgs((c.get("props") or {}).get("OverrideMaterials"))))})
+            done.add(a["name"])
+    lvl = next((i for i, e in enumerate(exports) if e.get("Type") == "Level" and e.get("Name") == "PersistentLevel"), None)
+    kids = {}
+    for i, e in enumerate(exports):
+        kids.setdefault(e.get("OuterIdx", -1), []).append(i)
+    for ai in kids.get(lvl, []):
+        e = exports[ai]
+        cp = e.get("ClassPath") or ""
+        if not cp or e.get("Name") in done or not isinstance(e.get("Properties"), dict) or "Volume" in leaf(cp) or leaf(cp) in SKY_NOT:
+            continue
+        ms, big, mats = [], False, set()
+        for ci in kids.get(ai, []):
+            c = exports[ci]
+            if not (c.get("ClassPath") or c.get("Type") or "").endswith("StaticMeshComponent"):
+                continue
+            pr = c.get("Properties") or {}
+            mp = asset_of(pr.get("StaticMesh"))
+            if mp: ms.append(mp.rsplit("/", 1)[-1].split(".")[0])
+            mats.update(_mat_pkgs(pr.get("OverrideMaterials")))
+            sc = pr.get("RelativeScale3D") or {}
+            if isinstance(sc, dict) and max([abs(float(sc.get(k, 1) or 1)) for k in ("X", "Y", "Z")] or [1]) >= SKY_BIG:
+                big = True
+        if sky_judge([e.get("Name"), cp] + ms, big and bool(ms)) and (ms or not cp.startswith("/Script/")):    # a native actor needs a mesh (a Note is a marker)
+            out.append({"actor": e["Name"], "class": cp, "bp": False, "meshes": sorted(ms), "movers": 0, "mats": sorted(mats)})
+    return out
+
+def issubclass_scene(cl):
+    return cl.endswith(("SceneComponent", "MeshComponent", "StaticMeshComponent", "ArrowComponent", "BillboardComponent"))
 
 class Unwritable(Exception):
     pass
@@ -287,6 +501,27 @@ def safe_name(n):
 def leaf(class_path):
     return (class_path or "").rsplit(".", 1)[-1]
 
+def script_less(subst_class):
+    """True when nothing runs the Blueprint's construction script for an actor built as `subst_class`: a plain Actor or a native class.  A stock
+    Blueprint (/Game/...) twin or ancestor runs its own script on spawn and makes its own components, so the components the map-local script
+    made are not added again."""
+    return not str(subst_class or "").startswith("/Game/")
+
+def ucs_wanted(c):
+    """a component the map-local class's construction script made, of a kind the writer adds (geometry, text, particles, audio, decals)"""
+    cl = leaf(c["class"])
+    return c["method"] == "UserConstructionScript" and cl not in LIGHT_ADD and not any(h in cl for h in NO_ADD) and not any(h in cl for h in NO_PROPS)
+
+def ucs_expected(a, subst_class):
+    """names of the script-made components an actor built as `subst_class` must carry (none for a stock twin: its script makes them)"""
+    return [c["name"] for c in a["comps"] if script_less(subst_class) and ucs_wanted(c)]
+
+def ucs_missing(a, built_as, live_names):
+    """script-made components (see ucs_expected) that the built actor does not carry: BP-ACTOR-CHECK counts them, so a class whose instances
+    have geometry made by the script can never be 'ok' with 0 of it"""
+    have = set(live_names)
+    return [n for n in ucs_expected(a, built_as) if safe_name(n) not in have]
+
 def actor_t3d(a, subst_class, live_names, live_root, asset_ok=None, with_actor_props=True, stats=None):
     """T3D text for planned actor `a` as an actor of class `subst_class` (a class path that loads).
     live_names: component names a fresh actor of that class has; live_root: its root component's name (None
@@ -302,9 +537,13 @@ def actor_t3d(a, subst_class, live_names, live_root, asset_ok=None, with_actor_p
         return rename.get(n, n if n in live_names else safe_name(n))
     decl, blocks, expected, added = [], [], [], []
     comp_by_name = dict((c["name"], c) for c in a["comps"])
+    sky = is_sky_plan(a)
+    no_script = script_less(subst_class)
     def payload(c):
         cl = leaf(c["class"])
-        return c["method"] != "UserConstructionScript" and not any(h in cl for h in NO_ADD)
+        if c["method"] == "UserConstructionScript":
+            return no_script and ucs_wanted(c)           # nobody runs the class's script: the components it made are added from the instance data
+        return cl in LIGHT_ADD or (sky and cl in SKY_MOVE_ADD) or not any(h in cl for h in NO_ADD)
     # the source root and every attach ancestor of a component that is added are added too, whatever their class
     # (FR-City WallClock_C: the root is an ArrowComponent; without it the three hands sat at the world origin)
     needed = set()
@@ -316,14 +555,12 @@ def actor_t3d(a, subst_class, live_names, live_root, asset_ok=None, with_actor_p
             while par is not None and par in comp_by_name and hops < 64:
                 needed.add(par); par = comp_by_name[par].get("parent"); hops += 1
     def addable(c):
-        if c["method"] == "UserConstructionScript":
-            return False
-        return payload(c) or c["name"] in needed
+        return payload(c) or (c["method"] != "UserConstructionScript" and c["name"] in needed) or (c["method"] == "UserConstructionScript" and no_script and c["name"] in needed)
     for c in a["comps"]:
         cl = leaf(c["class"])
         name = out_name(c["name"])
         exists = name in live_names
-        if c["method"] == "UserConstructionScript":
+        if c["method"] == "UserConstructionScript" and not (no_script and (ucs_wanted(c) or c["name"] in needed)):
             continue                                   # the construction script of the class in use makes its own
         if not exists and not addable(c):
             stats["comp_not_added:" + cl] = stats.get("comp_not_added:" + cl, 0) + 1
@@ -340,7 +577,27 @@ def actor_t3d(a, subst_class, live_names, live_root, asset_ok=None, with_actor_p
                 lines.append("            AttachParent=%s" % out_name(par))
             elif c["name"] != a.get("root") and live_root:
                 lines.append("            AttachParent=%s" % live_root)
-        if not any(h in cl for h in NO_PROPS):
+        if cl in LIGHT_ADD and not exists:
+            for k in LIGHT_KEYS:
+                if k in c["props"]:
+                    try: lines.append("            %s=%s" % (k, ue_text(c["props"][k], asset_ok)))
+                    except Unwritable: pass
+            lines += ["            " + f for f in LIGHT_FORCE]
+            stats["light_added"] = stats.get("light_added", 0) + 1
+        elif cl in LIGHT_ADD:
+            # a light the stand-in class already has (a stock twin's DynamicLight): its brightness belongs to the lost graph,
+            # but where the source put it does not
+            for k in ("RelativeLocation", "RelativeRotation", "RelativeScale3D"):
+                if k in c["props"]:
+                    try: lines.append("            %s=%s" % (k, ue_text(c["props"][k], asset_ok)))
+                    except Unwritable: pass
+        elif sky and cl in SKY_MOVE_ADD:
+            for k in SKY_MOVE_KEYS:
+                if k in c["props"]:
+                    try: lines.append("            %s=%s" % (k, ue_text(c["props"][k], asset_ok)))
+                    except Unwritable: pass
+            stats["sky_move_added"] = stats.get("sky_move_added", 0) + 1
+        elif not any(h in cl for h in NO_PROPS):
             for k, v in c["props"].items():
                 if k in COMP_SKIP or _is_delegate(v):
                     continue
@@ -352,6 +609,15 @@ def actor_t3d(a, subst_class, live_names, live_root, asset_ok=None, with_actor_p
                     stats["dropped:" + k] = stats.get("dropped:" + k, 0) + 1
                     if k in MESH_KEYS:
                         stats.setdefault("mesh_missing", []).append("%s.%s %s" % (a["name"], c["name"], c.get("mesh")))
+                    if str(ex).startswith("missing asset"):
+                        # every property whose asset is not in the tree, per actor (the visible ones are what the leg reports)
+                        a.setdefault("dropped", []).append((c["name"], cl, k, str(ex)[len("missing asset "):]))
+        if sky and not exists and cl not in SKY_MOVE_ADD and issubclass_scene(cl):
+            lines = [l for l in lines if not l.lstrip().startswith(("Mobility=", "bAffectDynamicIndirectLighting=", "bAffectDistanceFieldLighting="))]
+            lines += ["            " + f for f in SKY_COMP_FORCE]
+            if "MeshComponent" in cl:
+                lines += ["            " + f for f in SKY_MESH_FORCE]
+            stats["sky_comp_movable"] = stats.get("sky_comp_movable", 0) + 1
         if c.get("mesh") and any(l.lstrip().startswith(("StaticMesh=", "SkeletalMesh=")) for l in lines):
             expected.append(name)
         if lines:

@@ -1,0 +1,142 @@
+[
+ {
+  "Type": "UObject",
+  "Name": "BP_WallTorch78",
+  "Outer": "PersistentLevel",
+  "ClassPath": "/Game/RestrictedAssets/Environments/Outside/FX/Fire/Effects/BP_WallTorch.BP_WallTorch_C",
+  "Properties": {}
+ },
+ {
+  "Type": "UObject",
+  "Name": "BP_TeamDeco4",
+  "Outer": "PersistentLevel",
+  "ClassPath": "/Game/RestrictedAssets/Environments/TeamDecos/Blueprints/BP_TeamDeco.BP_TeamDeco_C",
+  "Properties": {}
+ },
+ {
+  "Type": "UObject",
+  "Name": "BP_TeamDeco_LightDetail3",
+  "Outer": "PersistentLevel",
+  "ClassPath": "/Game/RestrictedAssets/Environments/TeamDecos/Blueprints/BP_TeamDeco_LightDetail.BP_TeamDeco_LightDetail_C",
+  "Properties": {}
+ },
+ {
+  "Type": "PointLightComponent",
+  "Name": "LightComponent0",
+  "Outer": "PointLight22",
+  "Properties": {
+   "Intensity": 6.0
+  }
+ },
+ {
+  "Type": "PointLightComponent",
+  "Name": "Light",
+  "Outer": "BP_TeamDeco4",
+  "Class": "UScriptClass'PointLightComponent'",
+  "Properties": {
+   "AttenuationRadius": 1600.0,
+   "CreationMethod": "EComponentCreationMethod::SimpleConstructionScript",
+   "Intensity": 60000.0,
+   "LightColor": {
+    "A": 255,
+    "B": 60,
+    "G": 60,
+    "Hex": "F53C3C",
+    "R": 245
+   },
+   "LightGuid": "9D16F31B-43C2A9FE-35FE99BB-0314B85D",
+   "UCSModifiedProperties": [
+    {
+     "MemberGuid": "00000000-00000000-00000000-00000000",
+     "MemberName": "AttenuationRadius",
+     "MemberParent": {
+      "ObjectName": "Class'PointLightComponent'",
+      "ObjectPath": "/Script/Engine"
+     }
+    },
+    {
+     "MemberGuid": "00000000-00000000-00000000-00000000",
+     "MemberName": "LightColor",
+     "MemberParent": {
+      "ObjectName": "Class'LightComponentBase'",
+      "ObjectPath": "/Script/Engine"
+     }
+    }
+   ],
+   "bNetAddressable": true
+  },
+  "ClassPath": "/Script/Engine.PointLightComponent",
+  "ArchetypePath": null,
+  "Flags": 0
+ },
+ {
+  "Type": "PointLightComponent",
+  "Name": "Light",
+  "Outer": "BP_TeamDeco_LightDetail3",
+  "Class": "UScriptClass'PointLightComponent'",
+  "Properties": {
+   "AttenuationRadius": 75.0,
+   "CreationMethod": "EComponentCreationMethod::SimpleConstructionScript",
+   "Intensity": 30000.0,
+   "LightColor": {
+    "A": 255,
+    "B": 60,
+    "G": 60,
+    "Hex": "F53C3C",
+    "R": 245
+   },
+   "LightGuid": "195BA413-49239A5C-254382A2-D4D98682",
+   "RelativeLocation": {
+    "X": 41.54203,
+    "Y": 6.6e-05,
+    "Z": 0.005536
+   },
+   "UCSModifiedProperties": [
+    {
+     "MemberGuid": "00000000-00000000-00000000-00000000",
+     "MemberName": "AttenuationRadius",
+     "MemberParent": {
+      "ObjectName": "Class'PointLightComponent'",
+      "ObjectPath": "/Script/Engine"
+     }
+    },
+    {
+     "MemberGuid": "00000000-00000000-00000000-00000000",
+     "MemberName": "LightColor",
+     "MemberParent": {
+      "ObjectName": "Class'LightComponentBase'",
+      "ObjectPath": "/Script/Engine"
+     }
+    }
+   ],
+   "bNetAddressable": true
+  },
+  "ClassPath": "/Script/Engine.PointLightComponent",
+  "ArchetypePath": null,
+  "Flags": 0
+ },
+ {
+  "Type": "PointLightComponent",
+  "Name": "PointLight",
+  "Outer": "BP_WallTorch78",
+  "Class": "UScriptClass'PointLightComponent'",
+  "Properties": {
+   "AttenuationRadius": 3000.0,
+   "CreationMethod": "EComponentCreationMethod::SimpleConstructionScript",
+   "Intensity": 9000.0,
+   "LightColor": {
+    "A": 255,
+    "B": 140,
+    "G": 198,
+    "Hex": "FFC68C",
+    "R": 255
+   },
+   "LightGuid": "84B57313-4AD02B3A-230A3796-7831351B",
+   "Temperature": 2500.0,
+   "bNetAddressable": true
+  },
+  "ClassPath": "/Script/Engine.PointLightComponent",
+  "ArchetypePath": null,
+  "Flags": 0
+ }
+]

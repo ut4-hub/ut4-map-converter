@@ -50,7 +50,7 @@ def out(mp, w, status, detail, **ev):
 
 def main():
     mp = sys.argv[1]
-    w = os.environ.get("MAPPORT_WORKDIR", "/mnt/vms/work-mapport")
+    w = os.environ.get("MAPPORT_WORKDIR", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport"))
     server = os.environ.get("MAPPORT_G10_SERVER", "")
     if not server or not os.path.exists(server):
         out(mp, w, "COULD-NOT-VERIFY",
