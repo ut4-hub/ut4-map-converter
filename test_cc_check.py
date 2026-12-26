@@ -1,0 +1,37 @@
+"""test_cc_check.py - synthetic test of the cooked collision reader and the verdict rules (no game data needed).
+Body layout as cooked by UE 5.9: N, N x 3 float32, flag (0/1 = 16/32 bit indices), T, T x 3 indices, bounds (6 float32).
+Nav layout: N, N x 3 float64, M, M x int32 indices.  The numbers of the LavaGiant BSP_4 mesh (499 body triangles; nav empty stub of 124 bytes in the
+bad cook against 499 nav triangles in the good one) are used as the shape of the cases."""
+import struct, sys, os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cooked_coll as cc, cc_check
+
+def body(verts, tris, wide=False):
+    b = bytearray(b"\0" * 113) + struct.pack("<i", len(verts)) + b"".join(struct.pack("<3f", *v) for v in verts)
+    b += struct.pack("<ii", 1 if wide else 0, len(tris)) + b"".join(struct.pack("<3I" if wide else "<3H", *t) for t in tris)
+    bb = (min(v[0] for v in verts), min(v[1] for v in verts), min(v[2] for v in verts), max(v[0] for v in verts), max(v[1] for v in verts), max(v[2] for v in verts))
+    return bytes(b + struct.pack("<6f", *bb) + b"\0" * 64)
+
+def nav(tris, verts):
+    soup = [verts[i] for t in tris for i in t]
+    return b"\0" * 40 + struct.pack("<i", len(soup)) + b"".join(struct.pack("<3d", *v) for v in soup) + struct.pack("<i", len(soup)) + b"".join(struct.pack("<i", i) for i in range(len(soup)))
+
+V = [(0, 0, 0), (100, 0, 0), (100, 100, 0), (0, 100, 0), (0, 0, 50)]; T = [(0, 1, 2), (0, 2, 3), (0, 1, 4)]
+for wide in (False, True):
+    m = cc.find_trimesh(body(V, T, wide)); assert len(m) == 1 and m[0]["n"] == 5 and m[0]["t"] == 3, wide
+bad = bytearray(body(V, T)); bad[-80] ^= 0xff          # bounds no longer match the vertices: not accepted, never 'same'
+assert cc.find_trimesh(bytes(bad)) == []
+n = cc.find_nav(nav(T, V)); assert len(n) == 1 and n[0]["t"] == 3
+assert cc.find_nav(b"\0" * 124) == []
+
+def summ(body_tris, render, nav_tris, status="ok"):
+    s = dict(status=status, meshes=[dict(t=body_tris, n=1, bounds=(0,) * 6, v=(), ix=())] if body_tris else [], nav_len=500 if nav_tris else 124, nav_tris=nav_tris, render_tris=render, render=None)
+    return s
+# body == render: ok; nav 0 with body > 0: EMPTY; nav < body: REDUCED; no render count: not judged; empty body with render: NOCOLL
+assert cc_check.judge(summ(499, 499, 499), "x")[:2] == ("ok", "ok")
+assert cc_check.judge(summ(499, 499, 0), "x")[:2] == ("ok", "EMPTY")
+assert cc_check.judge(summ(499, 499, 200), "x")[:2] == ("ok", "REDUCED")
+assert cc_check.judge(summ(499, None, 499), "x")[0] == "notjudged"
+assert cc_check.judge(dict(status="empty", meshes=[], nav_len=124, nav_tris=0, render_tris=282), "x")[0] == "NOCOLL"
+assert cc_check.judge(dict(status="unreadable", meshes=[]), "x")[0] == "notjudged"
+print("ok")

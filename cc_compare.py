@@ -43,7 +43,7 @@ class Src:
     def summary(self, key):
         a, e = self.files[key]
         if self.pak is None: return cc.summary(a) if os.path.exists(e) else dict(status="unreadable", why="no .uexp", meshes=[])
-        tmp = tempfile.mkdtemp(prefix="cccmp.", dir=os.environ.get("CCC_TMP", "/mnt/nvme/ut4/mapport/work-mapport/batch59/cook_cache_check"))
+        tmp = tempfile.mkdtemp(prefix="cccmp.", dir=os.environ.get("CCC_TMP"))
         try:
             ua = os.path.join(tmp, "x.uasset"); open(ua, "wb").write(self.pak.read(a)); open(ua[:-7] + ".uexp", "wb").write(self.pak.read(e))
             return cc.summary(ua)
@@ -55,7 +55,7 @@ class Src:
             a, e = self.files[key]; import cooked_pkg
             if self.pak is None: d = cooked_pkg.read(a)
             else:
-                tmp = tempfile.mkdtemp(prefix="cccmp.", dir=os.environ.get("CCC_TMP", "/mnt/nvme/ut4/mapport/work-mapport/batch59/cook_cache_check"))
+                tmp = tempfile.mkdtemp(prefix="cccmp.", dir=os.environ.get("CCC_TMP"))
                 try:
                     ua = os.path.join(tmp, "x.uasset"); open(ua, "wb").write(self.pak.read(a)); d = cooked_pkg.read(ua)
                 finally: shutil.rmtree(tmp, ignore_errors=True)
