@@ -931,6 +931,14 @@ def cube_dds_faces():
                 assert struct.unpack("<I", d[84:88])[0] == 113, "legacy A16B16G16R16F"
             assert d[off:] == raw, "face data unchanged"
             for i in range(6): assert d[off + i * 128] == i + 1, "face %d in place" % i
+        # the Nova skies: PF_DXT1 2048x2048x6 = 6 x 2097152 bytes of blocks
+        meta = {"name": "t", "format": "PF_DXT1", "sizeX": 2048, "faceSizeY": 2048, "slices": 6, "rawBytes": 6 * 2097152}
+        raw = b"".join(bytes([i + 1]) * 2097152 for i in range(6)); open(T + "/t.raw", "wb").write(raw)
+        for variant in ("dx10", "legacy"):
+            cube_dds.write_dds(T + "/t.raw", meta, T + "/t.dds", variant)
+            d = open(T + "/t.dds", "rb").read(); off = 128 + (20 if variant == "dx10" else 0)
+            assert d[off:] == raw and (variant == "dx10" or d[84:88] == b"DXT1"), variant
+            assert struct.unpack("<I", d[20:24])[0] == 2097152 and struct.unpack("<I", d[8:12])[0] & 0x80000, "linear size of a face"
     finally: shutil.rmtree(T)
 
 def cube_master_kind():
@@ -1167,7 +1175,17 @@ def no_zen_wait():
         assert want in o and "Zen" not in o, o
 
 
-CASES = [("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def skycube_legs_guard():
+    """REPAIR_SKYCUBE stops with a clear line when the cube legs are not installed"""
+    t = read("tools/batch59/reconvert_map.sh")
+    i = t.index("REPAIR_SKYCUBE:-0}\" = 1 ]; then")
+    blk = t[i:i + 2500]
+    for f in ("import_cubemaps.py", "cube_dds.py", "repair_sky_material.py", "unlit_cube"):
+        assert f in blk, f
+    assert blk.index("unlit_cube") < blk.index("mat_upgrade2.sh"), "guard must come before the material step"
+
+
+CASES = [("skycube_legs_guard", skycube_legs_guard), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
