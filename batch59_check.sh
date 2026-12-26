@@ -60,7 +60,8 @@ mkdir -p $CL && cd $Q 2>/dev/null || exit 0
 exec 8>$CL/.lock; flock 8; now=\$(date +%s)
 # maps without a public version first, then the rest, each oldest first (release list of auto/unpublished.py; without the list plain age)
 P=$BD/work-mapport/batch59/auto/release/linux.tsv; pub=" \$(sed -n 's/-Recovered-LinuxNoEditor[.]pak.*//p' "\$P" 2>/dev/null | tr '\n' ' ')"
-{ ls -tr | while IFS= read -r m; do case "\$pub" in *" \$m "*) ;; *) echo "\$m";; esac; done; ls -tr | while IFS= read -r m; do case "\$pub" in *" \$m "*) echo "\$m";; esac; done; } | while IFS= read -r m; do
+# the maps named in p3first.list come first in the list's order, then the rest as before; the CTF maps (name CTF-*) only after every other entry (Blitz first, 2026-12-26)
+{ { grep -v '^#' $BD/work-mapport/batch59/auto/p3first.list 2>/dev/null | while IFS= read -r m; do [ -f "\$m" ] && echo "\$m"; done; ls -tr | while IFS= read -r m; do case "\$pub" in *" \$m "*) ;; *) echo "\$m";; esac; done; ls -tr | while IFS= read -r m; do case "\$pub" in *" \$m "*) echo "\$m";; esac; done; } | awk '!s[\$0]++' > $CL/.order.\$\$; grep -v '^CTF-' $CL/.order.\$\$; grep '^CTF-' $CL/.order.\$\$; rm -f $CL/.order.\$\$; } | while IFS= read -r m; do
   c=$CL/\$m; [ -f "\$m" ] || continue
   # a map with a build queue row (queued, running or blocked: a rebuild or repair is coming, the pak is about to change) gets no look here, unless a reviewer named it in p3first.list
   if grep -v '^#' $BD/work-mapport/batch59/auto/build.queue 2>/dev/null | awk -F'\t' -v m="\$m" '\$3==m{f=1} END{exit !f}' && ! grep -qxF -- "\$m" $BD/work-mapport/batch59/auto/p3first.list 2>/dev/null; then continue; fi

@@ -1200,7 +1200,11 @@ def look_queue_order():
         with open(T + "/work-mapport/batch59/auto/build.queue", "w") as h: h.write("#prio\ttype\tmap\n2\tfull\tFR-Public\n2\tfull\tFR-New\n")
         with open(T + "/work-mapport/batch59/auto/p3first.list", "w") as h: h.write("FR-New\n")
         held = [subprocess.run(["bash", "-c", head + "LABEL=h%d;" % i + fn + '\nbash -c "$(qclaim 1)"'], capture_output=True, text=True).stdout.split("\t")[0] for i in range(4)]
-        return got == ["FR-Heist+", "FR-New", "FR-Public", "FR-Heist", ""] and plain == "FR-Public" and held == ["FR-Heist+", "FR-New", "FR-Heist", ""], "order %s, without the list %s, with build rows %s" % (got, plain, held)
+        shutil.rmtree(T + "/cl"); os.remove(T + "/work-mapport/batch59/auto/build.queue"); os.remove(T + "/work-mapport/batch59/auto/p3first.list")      # CTF maps only after every other entry
+        open(q + "/CTF-Old", "w").close(); os.utime(q + "/CTF-Old", (500, 500))
+        ctf = [subprocess.run(["bash", "-c", head + "LABEL=c%d;" % i + fn + '\nbash -c "$(qclaim 1)"'], capture_output=True, text=True).stdout.split("\t")[0] for i in range(6)]
+        assert ctf == ["FR-Public", "FR-Heist", "FR-Heist+", "FR-New", "CTF-Old", ""], ctf
+        return got == ["FR-Heist+", "FR-New", "FR-Public", "FR-Heist", ""] and plain == "FR-Public" and held == ["FR-New", "FR-Heist", "FR-Heist+", ""], "order %s, without the list %s, with build rows %s" % (got, plain, held)
     finally: shutil.rmtree(T)
 
 
