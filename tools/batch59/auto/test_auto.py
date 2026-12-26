@@ -581,17 +581,17 @@ def own_step_cap_counts_in_the_claim():
 
 @case
 def claim_types_filter_takes_repairs_of_any_home():
-    # a lent host (no content tree of its own) works a "--types repair" lane: only repairs, whatever their home host; without --types a repair stays on its home host
-    S = S_(); Q(S, "add", "3", "full", "FR-Full", "host-a", "14", "t"); Q(S, "add", "5", "repair", "FR-Rep-A", "host-b", "10", "t"); Q(S, "add", "4", "repair", "FR-Rep-B", "host-a", "10", "t")
-    assert Q(S, "claim", "l0", "host-c", "50", "--types", "repair")[1].startswith("FR-Rep-B")                 # the repair of the best priority, no matter whose home it is
-    assert Q(S, "claim", "l1", "host-c", "50", "--types", "repair")[1].startswith("FR-Rep-A")
-    assert Q(S, "claim", "l2", "host-c", "50", "--types", "repair")[0] == 1                                    # the full build stays: this lane never takes it
+    # (2026-12-26: only for a push lane and a row with REPAIR_ALLOW=push; see repair_is_claimed_only_by_its_home_host...) a lent host (no content tree of its own) works a "--types repair" lane: only repairs, whatever their home host; without --types a repair stays on its home host
+    S = S_(); Q(S, "add", "3", "full", "FR-Full", "host-a", "14", "t"); Q(S, "add", "5", "repair", "FR-Rep-A", "host-b", "10", "t", "--env", "REPAIR_ALLOW=push"); Q(S, "add", "4", "repair", "FR-Rep-B", "host-a", "10", "t", "--env", "REPAIR_ALLOW=push")
+    assert Q(S, "claim", "l0", "host-c", "50", "--types", "repair", "--push")[1].startswith("FR-Rep-B")                 # the repair of the best priority, no matter whose home it is
+    assert Q(S, "claim", "l1", "host-c", "50", "--types", "repair", "--push")[1].startswith("FR-Rep-A")
+    assert Q(S, "claim", "l2", "host-c", "50", "--types", "repair", "--push")[0] == 1                                    # the full build stays: this lane never takes it
     assert [r["state"] for r in rows(S) if r["map"] == "FR-Full"] == ["queued"]
     S = S_(); Q(S, "add", "5", "repair", "FR-Rep-A", "host-b", "10", "t"); assert Q(S, "claim", "l0", "host-c", "50")[0] == 1                       # no --types: not its home, not taken
     assert Q(S, "claim", "l0", "host-b", "50")[1].startswith("FR-Rep-A")                                                                         # ... its home takes it
     S = S_(); Q(S, "add", "3", "full", "FR-Full", "host-a", "14", "t"); assert Q(S, "claim", "l0", "host-c", "50", "--types", "bogus")[0] == 2
     S = S_(); Q(S, "add", "5", "repair", "FR-Rep-A", "host-b", "10", "t"); Q(S, "not-on", "FR-Rep-A", "host-c", "needs a bake")
-    assert Q(S, "claim", "l0", "host-c", "50", "--types", "repair")[0] == 1                                    # a not-on note still holds
+    assert Q(S, "claim", "l0", "host-c", "50", "--types", "repair", "--push")[0] == 1                                    # a not-on note still holds
 
 @case
 def repair_without_home_and_no_lane_warning():
@@ -1392,6 +1392,23 @@ def catalog_columns_add_up_to_the_catalog():
     md = open(os.path.join(S, "LEFTOUT.md")).read()
     assert "| DM-Gone | Deathmatch | no download |" in md and "| AS-E | Assault | game mode content missing (/Game/Assault/UTASGameMode) |" in md and "| DM-F | Deathmatch | blocked: note |" in md, md
     assert "| Assault | /Game/Assault/UTASGameMode | 1 |" in md, md
+
+@case
+def repair_is_claimed_only_by_its_home_host_unless_a_push_lane_and_the_row_allows():
+    """2026-12-26: a repair with home X is claimed only by lanes of host X.  A push lane (claim --push, --types repair) takes another home's repair only when the row's env carries REPAIR_ALLOW=push;
+    full and first builds are not bound to a host; a repair row of the lane's own host is taken as before"""
+    import tempfile
+    S = tempfile.mkdtemp()
+    assert Q(S, "add", "1", "repair", "FR-Home-A", "host-a", "10", "t", "--env", "REPAIR_ONLY=nav")[0] == 0
+    assert Q(S, "add", "2", "repair", "FR-Allow", "host-a", "10", "t", "--env", "REPAIR_ONLY=nav;REPAIR_ALLOW=push")[0] == 0
+    assert Q(S, "add", "3", "full", "FR-Any", "host-a", "10", "t")[0] == 0
+    mem = ["60", "--ram", "60", "--step", "7", "--bake", "12"]
+    rc, o = Q(S, "claim", "l1", "host-b", *mem); assert rc == 0 and o.startswith("FR-Any"), o                       # a full build of another home: as before
+    assert Q(S, "claim", "l2", "host-b", *mem)[0] == 1                                                               # both repairs belong to host-a
+    assert Q(S, "claim", "l3", "host-b", *mem, "--types", "repair")[0] == 1                                          # types alone no longer opens another home
+    rc, o = Q(S, "claim", "l4", "host-b", *mem, "--types", "repair", "--push"); assert rc == 0 and o.startswith("FR-Allow"), o   # push lane + REPAIR_ALLOW=push
+    assert Q(S, "claim", "l5", "host-b", *mem, "--types", "repair", "--push")[0] == 1                                # FR-Home-A has no REPAIR_ALLOW=push
+    rc, o = Q(S, "claim", "l6", "host-a", *mem); assert rc == 0 and o.startswith("FR-Home-A"), o                     # its own host takes it
 
 def main():
     bad = 0
