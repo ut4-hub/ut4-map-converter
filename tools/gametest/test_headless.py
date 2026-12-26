@@ -87,7 +87,7 @@ class DaemonRules(unittest.TestCase):
     def setUp(self):
         import tempfile, headless_daemon
         self.D = headless_daemon; self.tmp = tempfile.mkdtemp()
-        a = type("A", (), dict(home=self.tmp, image="x", jobs=1, secs=600, cpus=1, mem="3g", fps=30, wall=900, min_mem_gb=6,
+        a = type("A", (), dict(home=self.tmp, image="x", jobs=1, secs=600, cpus=1, mem="3g", fps=30, screen_fps=20, spot_pct=0, wall=900, min_mem_gb=6,
                                floor_gb=20, keep_margin_gb=8, poll=1, once=True))()
         self.d = headless_daemon.Daemon(a)
 
@@ -110,6 +110,34 @@ class DaemonRules(unittest.TestCase):
         self.queue(e("FR-A", "a", "1"), e("FR-A", "b", "2"), e("FR-A", "c", "0", all=True))
         todo = self.d.todo("img")
         self.assertEqual(sorted(t[2]["sha256"][0] for t in todo), ["b", "c"])      # a was superseded, c is a published one
+
+    def _screen(self, verdicts, spot=0, sha="f" * 64, **ek):
+        """play the screening with a fake test_pak: verdicts = {fps: verdict}; returns (row, list of fps played)"""
+        import headless
+        played = []
+        def fake(pak, m, g, secs, out, cpus, mem, shares, runs, wall, fps, tag, image, stop_early=True):
+            played.append(fps); return dict(verdict=verdicts[fps], fps=fps, reason="")
+        old = headless.test_pak; headless.test_pak = fake; self.d.a.spot_pct = spot
+        try: row = self.d.screened("/x.pak", dict(map="FR-A", sha256=sha, **ek))
+        finally: headless.test_pak = old
+        return row, played
+
+    def test_screening_at_the_lower_rate(self):
+        row, played = self._screen({20: "PASS", 30: "NO-CAPTURE"})
+        self.assertEqual((row["verdict"], row["fps"], played), ("PASS", 20, [20]))            # PASS stays a 20 fps verdict
+        row, played = self._screen({20: "STUCK", 30: "NO-CAPTURE"})
+        self.assertEqual((row["verdict"], row["fps"], played), ("NO-CAPTURE", 30, [20, 30]))   # only the normal-rate verdict counts
+        self.assertEqual(row["screen"], "20:STUCK")
+        row, played = self._screen({20: "PASS", 30: "PASS"}, full=True)
+        self.assertEqual(played, [30])                                                       # a release match is played at the normal rate only
+
+    def test_spot_check_of_pass_maps(self):
+        row, played = self._screen({20: "PASS", 30: "PASS"}, spot=100)
+        self.assertEqual((row["verdict"], played), ("PASS", [20, 30]))
+        self.assertFalse(os.path.exists(self.d.p("routing", "spot_disagree.tsv")))
+        row, played = self._screen({20: "PASS", 30: "WEAK"}, spot=100)
+        self.assertEqual((row["verdict"], row["fps"], row["spot_disagree"]), ("WEAK", 30, 1))
+        self.assertIn("PASS@20", open(self.d.p("routing", "spot_disagree.tsv")).read())
 
     def test_claim_is_exclusive_and_stale_claims_expire(self):
         ent = dict(map="FR-A", sha256="a" * 64, pak="/x")

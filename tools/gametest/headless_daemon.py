@@ -171,7 +171,7 @@ class Daemon:
         res = dict(map=e["map"], sha256=e["sha256"], converter=e.get("converter", ""), sample_v=H.SAMPLE_VERSION, judge_v=H.JUDGE_VERSION,
                    image_id=img_id, verdict=row["verdict"], reason=row.get("reason", ""), runs=row.get("run_verdicts", ""),
                    **{k: row.get(k) for k in ("kills", "deaths", "pickups", "captures", "rounds", "env_deaths", "env_share", "killz", "stuck",
-                                              "door", "cells", "nodes", "lost_share", "speed", "secs", "pass_runs", "mem_mb")},
+                                              "door", "cells", "nodes", "lost_share", "speed", "secs", "pass_runs", "mem_mb", "fps", "screen", "spot_disagree")},
                    **{"class": cls, "route": route}, time=now(), log=row.get("log", ""),
                    evidence=dict(stuck=row.get("stuck"), falls_z=row.get("falls_z"), door=row.get("door"), lost_at=row.get("lost_at"),
                                  nav=[row.get("nav_team"), row.get("nav_jump"), row.get("nav_lift")], doors=row.get("doors_n")))
@@ -189,6 +189,37 @@ class Daemon:
             self.done_times.append(time.time()); self.last = "%s %s" % (e["map"], row["verdict"])
 
     # --- one pak -------------------------------------------------------------------------------------------
+    def spot_selected(self, e):
+        """a fixed share of the PASS maps (by pak hash, so a rerun picks the same ones) is also played at the full frame rate"""
+        return self.a.spot_pct > 0 and int(e["sha256"][:6], 16) % 100 < self.a.spot_pct
+
+    def screened(self, pak, e):
+        """20 fps screening with the early stop; whatever is not PASS gets the full 4 runs at the normal rate and ONLY that verdict counts.
+        A PASS map picked by the spot check is played at the normal rate too; if that one is not PASS the disagreement is written to
+        routing/spot_disagree.tsv and the normal-rate row is the verdict."""
+        a = self.a
+        def play(fps, tag):
+            out = self.p("res", "screen") if tag else self.p("res"); os.makedirs(out, exist_ok=True)      # screening logs do not overwrite the normal ones
+            r = H.test_pak(pak, e["map"], H.game_of(e["map"]), a.secs, out, a.cpus, a.mem, 128, 4, a.wall, fps, tag, self.image)
+            r["log"] = os.path.join(out, "%s-%s-1.log" % (e["map"], e["sha256"][:12]))
+            return r
+        if not a.screen_fps or a.screen_fps == a.fps or e.get("full"):
+            return play(a.fps, "")
+        r = play(a.screen_fps, "_s")
+        if r["verdict"] == "PASS":
+            if not self.spot_selected(e):
+                r["screen"] = "%d:PASS" % a.screen_fps; return r
+            full = play(a.fps, "")
+            full["screen"] = "%d:PASS spot" % a.screen_fps
+            if full["verdict"] != "PASS":
+                full["spot_disagree"] = 1
+                append_line(self.p("routing", "spot_disagree.tsv"), "%s\t%s\t%s@%d\t%s@%d\t%s" % (
+                    e["map"], e["sha256"], r["verdict"], a.screen_fps, full["verdict"], a.fps, now()))
+                return full
+            r["screen"] = "%d:PASS spot ok" % a.screen_fps; return r
+        full = play(a.fps, "")
+        full["screen"] = "%d:%s" % (a.screen_fps, r["verdict"]); return full
+
     def run_pak(self, e, img_id):
         pak = e["pak"]
         if not os.path.exists(pak):
@@ -197,9 +228,7 @@ class Daemon:
             try:
                 if H.sha256(pak) != e["sha256"]:
                     raise RuntimeError("sha256 mismatch (copy incomplete or replaced)")
-                row = H.test_pak(pak, e["map"], H.game_of(e["map"]), self.a.secs, self.p("res"), self.a.cpus, self.a.mem, 128,
-                                 4, self.a.wall, self.a.fps, "", self.image)
-                row["log"] = self.p("res", "%s-%s-1.log" % (e["map"], e["sha256"][:12]))
+                row = self.screened(pak, e)
                 infra = row["verdict"] == "FAIL" and row.get("game_s", 1) == 0 and row["runs"] == 1 and not row.get("reason", "").startswith("match never")
                 if (row["verdict"] == "CRASH" or infra) and attempt == 1:
                     continue                                  # one retry for a crash or an infrastructure problem
@@ -283,6 +312,8 @@ def main():
     ap.add_argument("--home", required=True); ap.add_argument("--jobs", type=int, default=9)
     ap.add_argument("--image", default=H.IMAGE); ap.add_argument("--secs", type=int, default=600)
     ap.add_argument("--cpus", type=float, default=1); ap.add_argument("--mem", default="3g"); ap.add_argument("--fps", type=int, default=30)
+    ap.add_argument("--screen-fps", type=int, default=20, help="first pass at this rate with the early stop; 0 = off (everything at --fps)")
+    ap.add_argument("--spot-pct", type=int, default=5, help="percent of the screened PASS maps that are also played at --fps")
     ap.add_argument("--wall", type=int, default=900); ap.add_argument("--min-mem-gb", type=float, default=6)
     ap.add_argument("--floor-gb", type=float, default=20); ap.add_argument("--keep-margin-gb", type=float, default=8)
     ap.add_argument("--poll", type=float, default=10); ap.add_argument("--once", action="store_true")

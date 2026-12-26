@@ -279,7 +279,7 @@ def test_pak(pak, mapname, game, secs, outdir, cpus=1, mem="3g", shares=128, run
         r["speed"] = round(r["game_s"] / wall, 1) if wall else 0
         if r.get("end_crash"): r["reason"] = (r["reason"] + " [" + r["end_crash"] + "]").strip()
         if rc == 124 and r["verdict"] != "CRASH": r["reason"] = (r["reason"] + " [wall timeout]").strip()
-        detail.append(dict(verdict=r["verdict"], bots=v["bots"], captures=r.get("captures", 0), pickups=r.get("pickups", 0), kills=r.get("kills", 0),
+        detail.append(dict(verdict=r["verdict"], bots=v["bots"], fps=fps, captures=r.get("captures", 0), pickups=r.get("pickups", 0), kills=r.get("kills", 0),
                            deaths=r.get("deaths", 0), stuck_bots=len({x for x in str(r.get("stuck", "")).split(";")[1:]}) if r.get("stuck") else 0))
         seq.append("%s(%db)" % (r["verdict"], v["bots"])); peak = max(peak, mb); npass += r["verdict"] == "PASS"
         res = r if res is None or RANK[r["verdict"]] > RANK[res["verdict"]] else res
@@ -363,7 +363,7 @@ def sweep(a):
             else:
                 sha = sha256(path)
                 if (m, sha) in done: return
-            r = test_pak(path, m, game_of(m), a.secs, a.out, a.cpus, a.mem, a.shares, a.runs, a.wall, a.fps, "", a.image, not a.no_early_stop)
+            r = test_pak(path, m, game_of(m), a.secs, a.out, a.cpus, a.mem, a.shares, a.runs, a.wall, a.fps, a.tag, a.image, not a.no_early_stop)
         except Exception as e:                           # a broken download is a tool fault, not a map verdict
             r = dict(map=m, sha256=sha or "", game=game_of(m), secs=a.secs, runs=0, start="TOOL-ERROR", verdict="ERROR",
                      reason=str(e)[:100], kills=0, deaths=0, pickups=0, captures=0, rounds=0, lost_share=0, speed=0,
@@ -387,7 +387,7 @@ def main():
         s = sp.add_parser(n)
         s.add_argument("--secs", type=int, default=600); s.add_argument("--cpus", type=float, default=1); s.add_argument("--fps", type=int, default=30)
         s.add_argument("--mem", default="4g"); s.add_argument("--shares", type=int, default=128)
-        s.add_argument("--runs", type=int, default=4); s.add_argument("--no-early-stop", action="store_true"); s.add_argument("--image", default=IMAGE); s.add_argument("--wall", type=int, default=900)
+        s.add_argument("--runs", type=int, default=4); s.add_argument("--no-early-stop", action="store_true"); s.add_argument("--tag", default="", help="suffix of the container names (two sweeps at once)"); s.add_argument("--image", default=IMAGE); s.add_argument("--wall", type=int, default=900)
         s.add_argument("--out", default="res")
     r = sp.choices["run"]; r.add_argument("--pak", required=True); r.add_argument("--map"); r.add_argument("--game")
     w = sp.choices["sweep"]
@@ -414,7 +414,7 @@ def main():
         return sweep(a)
     os.makedirs(a.out, exist_ok=True)
     m = a.map or mapname_of(a.pak); g = a.game or game_of(m)
-    res = test_pak(a.pak, m, g, a.secs, a.out, a.cpus, a.mem, a.shares, a.runs, a.wall, a.fps, "", a.image, not a.no_early_stop)
+    res = test_pak(a.pak, m, g, a.secs, a.out, a.cpus, a.mem, a.shares, a.runs, a.wall, a.fps, a.tag, a.image, not a.no_early_stop)
     print("\t".join(COLS)); print(row(res))
     sys.exit(0 if res["verdict"] == "PASS" else 4 if res["verdict"] == "NOTJUDGED" else 3)
 
