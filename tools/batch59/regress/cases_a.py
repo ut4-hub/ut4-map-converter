@@ -582,6 +582,8 @@ def volume_hull_sliver_steakisland():
     assert hg.redundant_hulls([a, box(200, 0, 0, 300, 100, 100)]) == [], "two separate boxes are both kept"
     assert hg.redundant_hulls([a, box(10, 10, 10, 90, 90, 90)]) == [1], "a box inside another is redundant"
     assert hg.redundant_hulls([a, box(0, 0, 100, 100, 100, 160)]) == [], "a piece 60 uu above the first is not within 32 uu"
+    assert hg.redundant_hulls([a, box(0, 0, 100, 100, 100, 120)]) == [], "a 20 uu ledge on top is a step players stand on: it stays"
+    assert hg.redundant_hulls([a, box(10, 10, 90, 90, 90, 106)]) == [1], "a flat piece 6 uu proud is within the 8 uu walking tolerance: dropped"
     src = read("faithful_restore.py")
     assert "hull_geom.redundant_hulls(hulls" in src, "faithful_restore.brush_polys drops redundant hulls"
     assert "hull_geom.redundant_hulls(elems" in read("rebuild_bv_from_hulls.py"), "rebuild_bv_from_hulls drops them too"

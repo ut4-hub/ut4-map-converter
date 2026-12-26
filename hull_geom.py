@@ -217,6 +217,8 @@ def hull_faces(pts, eps=EPS, stats=None):
 
 
 REDUNDANT_TOL = 32.0   # uu
+WALKABLE_NZ = 0.7      # a face with this much upward normal can be stood on
+WALK_PROUD = 8.0       # uu: an upward face higher than this above the larger hull is a ledge, it stays
 
 
 def _bbox_volume(pts):
@@ -235,9 +237,14 @@ def redundant_hulls(hulls, tol=None, stats=None):
     kept, planes, drop = [], {}, []
     for i in order:
         pts = pts_of[i]
-        if any(all(max(n[0] * p[0] + n[1] * p[1] + n[2] * p[2] - w for n, w in planes[j]) <= tol for p in pts) for j in kept):
-            drop.append(i)
-            continue
+        out = lambda j, p: max(n[0] * p[0] + n[1] * p[1] + n[2] * p[2] - w for n, w in planes[j])
+        host = [j for j in kept if all(out(j, p) <= tol for p in pts)]
+        if host:
+            # a ledge or step must stay: a walkable (upward) face of the candidate may not stand more than WALK_PROUD above the host hull
+            up = [p for n, poly in hull_faces(pts, stats=stats) if n[2] >= WALKABLE_NZ for p in poly]
+            if any(all(out(j, p) <= WALK_PROUD for p in up) for j in host):
+                drop.append(i)
+                continue
         fs = hull_faces(pts, stats=stats)
         if not fs:
             kept.append(i); planes[i] = [((0.0, 0.0, 1.0), 1e30)]      # no faces: cannot absorb anything
