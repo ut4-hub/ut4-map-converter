@@ -40,6 +40,6 @@ if [ "$K" = drop ]; then
 else
   python3 -I "$(tool gvdigest.py)" "$L" > "digest_$R.txt"
   { echo "== $(date -u +%FT%TZ) $M $R pak=$(md5sum < "$PAK" | cut -c1-12)"; python3 -I "$(tool walk_judge.py)" "$1" "digest_$R.txt"
-    python3 -I "$(tool volume_client.py)" "$L"; grep -a "UTWorldSettings.*KillZ" "$L" | grep -v CsvExec | head -1; } > "walk_$R.res"; cat "walk_$R.res"
+    python3 -I "$(tool volume_client.py)" "$L"; grep -a "KillZ = " "$L" | tail -1 | grep -o "KillZ = .*"; } > "walk_$R.res"; cat "walk_$R.res"
 fi
 exit 0
