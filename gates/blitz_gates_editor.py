@@ -48,6 +48,7 @@ for _p in (_os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspat
 import ue_compat as ue
 import blitz_objectives as bo
 import mapsrc_truth as mst
+import gate_helpers as gh
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
 # Flag Run gates (G1/G2/G3) apply to Flag Run maps only; a CTF map gets C1/C2 instead (MAPPORT_GAMETYPE, else name prefix)
@@ -429,9 +430,9 @@ def run_g7(world, actors, pain_vols, prop, cls, lbl):
             world, unreal.Vector(cx, cy, top + 2000.0),
             unreal.Vector(cx, cy, cz - hz - 2000.0),
             TQ, False, [], unreal.DrawDebugTrace.NONE, True)
-        if probe:
-            sane = True
         off, total, samples = walkable_coverage(world, cx, cy, top, hx, hy)
+        if gh.physics_seen(probe, off):
+            sane = True
         frac = off / total
         rec = {"label": lb, "class": cn, "kind": kind, "pain_on": pain_on,
                "pain_causing": bool(pain_causing) if pain_causing is not None else None,
