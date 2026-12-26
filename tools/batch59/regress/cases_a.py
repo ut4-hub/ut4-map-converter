@@ -2162,7 +2162,7 @@ def p3_no_point_list_costs_no_try_and_empty_floor_check_is_done():
     sc = open(os.path.join(ROOT, "tools/batch59/auto/p3cmds_all.sh")).read()
     assert "rc_ walk 77" in sc and "rc_ drop 77" in sc and "nothing to walk" in sc
     bq = open(os.path.join(ROOT, "tools/batch59/auto/bq.py")).read()
-    assert 'args[3] == "77"' in bq and 'note="cool: no point list yet"' in bq
+    assert 'args[3] == "77"' in bq and 'state="blocked", runner=""' in bq and "blocked: no point list" in bq        # rc 77 blocks the row (no retry, no claim) until a floor check table exists
     lane = open(os.path.join(ROOT, "tools/batch59/auto/p3lane.sh")).read()
     assert '"$rc" != 77' in lane
 

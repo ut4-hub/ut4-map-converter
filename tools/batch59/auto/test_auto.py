@@ -1262,6 +1262,9 @@ def testq_compare_queues_every_pak_without_a_verdict():
     assert Q(S, "testq-hash")[1].startswith("3 pak(s) hashed")
     rc, o = Q(S, "testq-compare"); assert rc == 0 and "WOULD-ADD FR-C" in o and "FR-A" not in o and "FR-B" not in o and "1 pak(s) would be added" in o, o
     assert "FR-C" not in open(os.path.join(S, "test.queue")).read()                                                                      # dry run writes nothing
+    bq.save(S, bq.load(S) + [bq.new_row("2.5", "repair", "FR-C", "host-a", "10", "gate: x", "REPAIR_ONLY=nav")])                          # a repair waits for FR-C: no line yet
+    rc, o = Q(S, "testq-compare", "--apply"); assert rc == 0 and "SKIP FR-C" in o and "ADD FR-C" not in o and "FR-C" not in open(os.path.join(S, "test.queue")).read(), o
+    bq.save(S, [r for r in bq.load(S) if r["map"] != "FR-C"])
     rc, o = Q(S, "testq-compare", "--apply"); assert rc == 0 and "ADD FR-C" in o, o
     assert A.current_paks(S)["FR-C"]["sha256"] == paks["FR-C"][1]
     rc, o = Q(S, "testq-compare", "--apply"); assert "0 pak(s) added" in o, o                                                           # twice: nothing new
@@ -1269,6 +1272,33 @@ def testq_compare_queues_every_pak_without_a_verdict():
     assert "UNHASHED FR-C" in Q(S, "testq-compare")[1]; Q(S, "testq-hash")
     rc, o = Q(S, "testq-compare", "--apply"); assert "ADD FR-C" in o and A.current_paks(S)["FR-C"]["sha256"] == bq.sha256(paks["FR-C"][0]), o
     os.environ.pop("AUTO_READY_DIR", None)
+
+
+@case
+def p3_rc77_no_point_list_blocks_the_row_without_retry():
+    S = S_(); d = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = tempfile.mkdtemp()
+    A.append_line(os.path.join(S, "test.queue"), ["FR-P", os.path.join(d, "FR-P.pak"), "%064x" % 1, "c0", "2026-12-25T10:00:00Z"])
+    A.write_tsv(os.path.join(S, "phase3.list"), [["FR-P", "%064x" % 1, "pass", "t"]])
+    Q(S, "p3-first", "FR-P")
+    assert Q(S, "p3-claim", "host-b-p1", "drop")[1].split("\t")[:2] == ["FR-P", "drop"]
+    assert Q(S, "p3-done", "host-b-p1", "FR-P", "drop", "77", "no point list")[0] == 0
+    st = lambda k: [r for r in bq.A.table(os.path.join(S, "p3prep.tsv"), bq.P3_COLS, 5) if r["map"] == "FR-P" and r["kind"] == k][0]
+    assert st("drop")["state"] == "blocked" and "no point list" in st("drop")["note"], st("drop")
+    assert Q(S, "p3-claim", "host-b-p1", "drop")[0] != 0 or "FR-P" not in Q(S, "p3-claim", "host-b-p1", "drop")[1]     # not claimed again
+    assert "P3-BLOCKED-NO-POINT-LIST FR-P drop" in open(os.path.join(S, "events.log")).read()
+    fd = tempfile.mkdtemp(); os.environ["AUTO_FLOORDIR"] = fd
+    Q(S, "p3-claim", "host-b-p1", "drop"); assert st("drop")["state"] == "blocked"                                                     # no table: stays blocked
+    open(os.path.join(fd, "FR-P_floorcheck.tsv"), "w").write("kind\tlabel\n")
+    os.utime(os.path.join(fd, "FR-P_floorcheck.tsv"), (time.time() + 5, time.time() + 5))
+    assert Q(S, "p3-claim", "host-b-p1", "drop")[1].split("\t")[:2] == ["FR-P", "drop"], "a table appeared: the row is queued by itself and claimed"
+    assert st("drop")["state"] == "running"; Q(S, "p3-done", "host-b-p1", "FR-P", "drop", "0", "ok")
+    os.environ.pop("AUTO_FLOORDIR", None)
+    rr = bq.p3_load(S)
+    for r in rr:
+        if r["kind"] == "drop": r.update(state="blocked", note="blocked: no point list x", beat="1")
+    bq.p3_save(S, rr)
+    assert Q(S, "p3-requeue", "--state", "blocked", "--note-contains", "no point list", "--maps", "FR-P")[1].startswith("1 rows")
+    assert st("drop")["state"] == "queued"
 
 
 @case

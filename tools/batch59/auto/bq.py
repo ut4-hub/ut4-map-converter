@@ -954,6 +954,7 @@ def c_testq_compare(S, args, out):
     known = tests_known(S)
     queued = {(r["map"], r["sha256"]) for r in A.table(os.path.join(S, "test.queue"), A.TEST_COLS, 5)}
     cache = _testq_cache(S)
+    busy = {r["map"] for r in load(S) if r["type"] == "repair" or r["state"] in ("queued", "running")}       # a map with a repair (or any build row) waiting or running in build.queue is not tested yet: its pak is about to change
     add, seen, unh = [], set(), 0
     for m, p in _ready_paks(S):
         if not os.path.isfile(p) or (m, p) in seen:
@@ -966,6 +967,8 @@ def c_testq_compare(S, args, out):
         sha = c[2]
         if (m, sha) in known or (m, sha) in queued:
             continue
+        if m in busy:
+            out("SKIP %s %s: a build or repair row is waiting or running" % (m, sha[:12])); continue
         add.append((m, p, sha, A.utc(mt)))
     for m, p, sha, bu in add:
         out("%s %s %s %s" % ("ADD" if apply_ else "WOULD-ADD", m, sha[:12], p))
@@ -1166,6 +1169,15 @@ def p3_fill(S, rows):
                 r.update(state="done", runner="found", beat=str(int(time.time())), note="look found: %s at %s" % (fl[r["map"]][1], fl[r["map"]][0]))
     except Exception:                                                                # no local host file or no results files: the rows stay queued
         pass
+    fdir = os.environ.get("AUTO_FLOORDIR", os.path.normpath(os.path.join(S, "..", "..")))
+    for r in rows:                                                                   # a row blocked for "no point list" is queued again by itself when a floor check table for the map appears (newer than the block)
+        if r["state"] == "blocked" and r["note"].startswith("blocked: no point list"):
+            try:
+                ft = os.path.join(fdir, r["map"] + "_floorcheck.tsv")
+                if os.path.getsize(ft) > 0 and os.path.getmtime(ft) >= num(r["beat"], 1e12):
+                    r.update(state="queued", runner="", tries="0", beat="", note="requeued: a floor check table exists now")
+            except OSError:
+                pass
     now = int(time.time())
     for r in rows:                                                                   # skipped for a reason (no picture yet, the worker has the map, no spec ...): looked at again after P3_SKIP_RETRY_S
         if r["state"] == "skipped" and now - int(num(r["beat"], 0)) >= P3_SKIP_RETRY_S:
@@ -1270,8 +1282,8 @@ def c_p3_done(S, args, out):
                 r.update(state="queued", runner="", tries="0", note=("not-on:%s %s" % (args[0].rsplit("-", 1)[0], " ".join(args[4:])))[:200])
             elif args[3] == "74":                                                     # done, with a finding (a walk with falls, dead pawns or steps not judged): the row is finished, the note says so
                 r.update(state="done", runner=r["runner"], note=("FINDING: " + " ".join(args[4:]))[:200]); ok = False
-            elif args[3] == "77":                                                     # no point list yet (no floor check output for the map): stays queued, no try, not claimed again for P3_COOL_S
-                r.update(state="queued", runner="", tries=str(max(0, int(num(r["tries"], 1)) - 1)), beat=str(int(time.time())), note="cool: no point list yet")
+            elif args[3] == "77":                                                     # no point list yet (no floor check output for the map): the row is BLOCKED (no retry, no claim) until a floor check table exists
+                r.update(state="blocked", runner="", tries=str(max(0, int(num(r["tries"], 1)) - 1)), beat=str(int(time.time())), note="blocked: no point list (no floor check table) until it exists; p3-requeue --state blocked --note-contains 'no point list' --maps MAP")   # no retry, no claim: it does not use up lane claims
             elif args[3] == "79":                                                     # later (a slot or client limit): back in the queue, the try is not counted
                 note = (" ".join(args[4:]) or "later")[:200]
                 if note.startswith("fast failure"):                                   # failed without a client start (a command list too long, a missing input): not claimed again for P3_COOL_S, by any host
@@ -1281,7 +1293,7 @@ def c_p3_done(S, args, out):
             else:
                 r.update(state="done" if ok else ("queued" if int(num(r["tries"], 0)) < 2 else "failed"), runner=r["runner"] if ok else "", note=(" ".join(args[4:]) or "ok")[:200])
             p3_save(S, rows)
-            lab = {"74": "FINDING", "0": "DONE", "78": "HANDED-TO-LOOP" if r["kind"] == "look" or "requested" in r["note"] else "SKIPPED", "79": "LATER", "77": "LATER", "76": "REPEAT-ELSEWHERE"}.get(args[3], "FAIL")          # 78 'look requested' is no failure: the picture loop takes it
+            lab = {"74": "FINDING", "0": "DONE", "78": "HANDED-TO-LOOP" if r["kind"] == "look" or "requested" in r["note"] else "SKIPPED", "79": "LATER", "77": "BLOCKED-NO-POINT-LIST", "76": "REPEAT-ELSEWHERE"}.get(args[3], "FAIL")          # 78 'look requested' is no failure: the picture loop takes it
             event(S, "P3-%s %s %s by %s" % (lab, r["map"], r["kind"], args[0]))
             return 0
     return 1
