@@ -12,6 +12,8 @@ SCRIPT="$1"
 LOG="${2:-$MAPPORT_WORK/run_editor_mainloop.log}"
 export MAPPORT_STATUS="${3:-${MAPPORT_STATUS:-$MAPPORT_WORK/mainloop_status.txt}}"
 MAPPORT_DOCKER_NAME="${MAPPORT_DOCKER_NAME:-ut4-mapport-loop}"
+# a map with a big landscape needs more than the lane cap for the nav build (the caller sets MAPPORT_NAV_MEM from the landscape leg's triangle counts)
+[ -n "${MAPPORT_NAV_MEM:-}" ] && MAPPORT_MEM="$MAPPORT_NAV_MEM"
 launch() {
   mapport_wait_mem || true
   timeout "${MAPPORT_MAINLOOP_TIMEOUT:-1800}" bash -c "$(declare -f mapport_docker); mapport_docker \"\$@\"" _ \
@@ -31,8 +33,23 @@ killed_lowmem() {
 launch; rc=$?
 if killed_lowmem $rc; then
   echo "KILLED-LOWMEM rc=$rc (no quit marker in $MAPPORT_STATUS) - retrying once: $SCRIPT" >&2
-  cp "$LOG" "$LOG.killed" 2>/dev/null; launch; rc=$?
-  killed_lowmem $rc && echo "KILLED-LOWMEM again rc=$rc: $SCRIPT" >&2
+  cp "$LOG" "$LOG.killed" 2>/dev/null
+  # an out-of-memory kill is never "infra, try again with the same cap" (FR-U-Party / Decimatus-Beta005W: the nav build killed at 8 GB five times): the second try
+  # gets at least twice the killed cap, or the lane's big cap when that is higher, never more than the host has free (6 GB stay); same rule as run_editor.sh
+  _gb() { local v="${1%[gG]}"; case "$v" in ''|*[!0-9]*) echo 0;; *) echo "$v";; esac; }
+  _was=$(_gb "$MAPPORT_MEM"); _big=$(_gb "${FINISH_BAKE_MEM:-${MAPPORT_BAKE_MEM:-}}"); _next=$(( _was * 2 ))
+  [ $_next -lt 16 ] && _next=16
+  [ $_big -gt $_next ] && _next=$_big
+  [ $_next -le $_was ] && _next=$(( _was + 8 ))
+  _av=$(( $(awk '/^MemAvailable/{print $2}' "${MAPPORT_MEMINFO:-/proc/meminfo}" 2>/dev/null || echo 0) / 1048576 - 6 ))
+  [ $_av -gt 0 ] && [ $_next -gt $_av ] && _next=$(( _av > _was ? _av : _was ))
+  MAPPORT_MEM="${_next}g"; echo "  second try with $MAPPORT_MEM (was ${_was}g killed: a bigger cap, not infra)" >&2
+  launch; rc=$?
+  if killed_lowmem $rc; then
+    echo "KILLED-LOWMEM again rc=$rc: $SCRIPT" >&2
+    # said as what it is: the step was cut off by the memory cap, nothing is known about the result (never "the map has no path nodes")
+    echo "NOT-CHECKED memory: $(basename "$SCRIPT") killed at ${_was}g and again at ${_next}g" >> "$MAPPORT_STATUS"
+  fi
 fi
 # the container runs under the per-worker name (mapport_docker appends -w<id>); without the suffix a timed-out editor that
 # hangs in its exit stayed up for hours at 200% CPU (FR-CanyonWIP4's nav leg, twice)

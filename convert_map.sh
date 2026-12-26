@@ -637,7 +637,7 @@ fi
 echo "=== [13/16] navmesh (bounds + ticking-editor build)"
 ml_ran G4 navbounds || MAPPORT_STATUS=$W/${MAP}_navbounds.txt bash $SC/run_editor.sh $SC/build_navmesh.py $W/${MAP}_navbounds.log
 grep -q "^done" $W/${MAP}_navbounds.txt || step_dead "navigation bounds leg produced no done marker"
-bash $SC/run_editor_mainloop.sh $SC/nav_editor_build.py $W/${MAP}_naved.log $W/${MAP}_naved.txt
+MAPPORT_NAV_MEM="${MAPPORT_NAV_MEM:-$(navmem_from_landscape "$W/${MAP}_land.txt")}" bash $SC/run_editor_mainloop.sh $SC/nav_editor_build.py $W/${MAP}_naved.log $W/${MAP}_naved.txt
 if grep -q "done - quitting" $W/${MAP}_naved.txt; then
   echo "nav_complete" > $W/${MAP}_navstatus.txt
 else
@@ -650,6 +650,7 @@ else
   # timeout / coarser tiles completes the navmesh.  Hard mode (default) FATALs.
   if [ "${MAPPORT_NAV_SOFT:-0}" = "1" ] || [ -f "$W/NAV_SOFT" ]; then
     echo "WARN: nav build did not complete for $MAP (soft mode -> nav_incomplete, exporting anyway)"
+    grep -a "^NOT-CHECKED memory" $W/${MAP}_naved.txt 2>/dev/null | tail -1 | sed 's/^/  NAV NOT CHECKED: /'      # cut off by the memory cap: not "no path nodes"
     echo "nav_incomplete" > $W/${MAP}_navstatus.txt
   else
     echo "FATAL: editor nav build failed"; echo "nav_incomplete" > $W/${MAP}_navstatus.txt; exit 13
