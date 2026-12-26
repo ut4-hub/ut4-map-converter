@@ -297,7 +297,8 @@ class Daemon:
             return
         if npass >= 2: best["verdict"] = H.good_verdict(self.game(e))
         elif npass == 1: best.update(verdict="WEAK", reason="capture and kills in 1 of %d runs" % len(seq))
-        best.update(map=e["map"], sha256=e["sha256"], game=self.game(e), secs=r.get("secs", 600), runs=len(seq), time=now(), mem_mb=r.get("mem_mb", 0),
+        best.update(map=e["map"], sha256=e["sha256"], game=self.game(e), secs=r.get("secs", 600), runs=len(seq), time=r.get("time") or now(),      # the time of the TEST, not of the new judgement: the gate takes the later test
+                    mem_mb=r.get("mem_mb", 0),
                     fps=fps, screen=r.get("screen", ""), run_verdicts=",".join(seq), pass_runs="%d/%d" % (npass, len(seq)), speed=r.get("speed", 0), log=r.get("log", ""))
         self.finish(e, best, r.get("image_id", img_id))
 
