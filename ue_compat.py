@@ -426,6 +426,27 @@ def _unshared_copy(sm, folder, name):
         u.build_from_static_mesh_descriptions([g2])
     return u
 
+def mesh_cas_unreadable(sm):
+    """True for a mesh whose collision is the render triangles only (complex-as-simple, no simple shape) and that lacks
+    allow_cpu_access.  Such a mesh gives Recast no walkable surface (SteakIsland, same level and path step: unchanged 2 of 13
+    starts on the nav mesh, double_sided_geometry alone 2 of 13, allow_cpu_access alone 13 of 13) and is suspected of
+    letting pawns through in the cooked client (BrokenStreet Tentacle2_N: not tested).  Anything unreadable counts as fine."""
+    try:
+        bs = sm.get_editor_property("body_setup")
+        if bs is None or "COMPLEX_AS_SIMPLE" not in str(bs.get_editor_property("collision_trace_flag")).upper(): return False
+        ag = bs.get_editor_property("agg_geom")
+        if sum(len(ag.get_editor_property(k)) for k in ("convex_elems", "box_elems", "sphere_elems", "sphyl_elems")): return False
+        return not sm.get_editor_property("allow_cpu_access")
+    except Exception:
+        return False
+
+def set_cas_readable(sm):
+    """Set allow_cpu_access on a complex-only mesh (see mesh_cas_unreadable); True if changed.  The caller saves the asset.
+    The flag touches no UVs or lightmap data."""
+    if not mesh_cas_unreadable(sm): return False
+    sm.set_editor_property("allow_cpu_access", True)
+    return True
+
 def clone_with_normals(sm, suffix="_N"):
     """A mesh built with build_from_static_mesh_descriptions has ZERO-LENGTH
     vertex normals (no script API sets them, and no rebuild of that asset
@@ -470,6 +491,7 @@ def clone_with_normals(sm, suffix="_N"):
             b1.set_editor_property(k, b0.get_editor_property(k))
     except Exception:
         pass
+    set_cas_readable(f)         # complex-only clone: nav mesh and cooked pawn collision need both flags
     return f
 
 def author_lightmap_uvs(sm, res, pad=2):

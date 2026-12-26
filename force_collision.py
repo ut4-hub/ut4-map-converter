@@ -254,6 +254,7 @@ for a in actors:
             if bs is None:
                 continue
             bs.set_editor_property("collision_trace_flag", CAS)
+            ue.set_cas_readable(sm)
             if path not in modified:
                 modified.add(path)
                 ue.assets.save_asset(path)

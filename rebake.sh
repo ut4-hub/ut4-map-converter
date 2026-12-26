@@ -507,6 +507,12 @@ fi
 # (claims/<Map>/acceptnav accepts a deliberately bot-less one).  MAPPORT_NAV_PROBE=0 switches the probe off.
 nav_build() {
   say "=== [4/7] NAV: ticking-editor nav build ($1)"
+  # complex-only meshes need allow_cpu_access or Recast sees no floor on them (SteakIsland 2 -> 13 of 13 starts on the nav mesh);
+  # the meshes are separate assets: the level and its built lighting are not touched
+  if [ -f "$SC/cas_flags.py" ]; then
+    rm -f "$W/${MAP}_casflags.txt"; MAPPORT_CASFLAGS=fix MAPPORT_STATUS=$W/${MAP}_casflags.txt ed "$SC/cas_flags.py" "$W/${MAP}_casflags.log"
+    say "  $(grep -a '^CAS-FLAGS-CHECK' "$W/${MAP}_casflags.txt" 2>/dev/null | tail -1 || true)"
+  fi
   # UT adds its jump links one path node per editor tick: no background throttle (2-3 ticks/s) and no automatic second build (see nav_editor_build.py)
   MAPPORT_EDITOR_ARGS="${MAPPORT_EDITOR_ARGS:-} -ini:EditorSettings:[/Script/UnrealEd.EditorPerformanceSettings]:bThrottleCPUWhenNotForeground=False -ini:EditorPerProjectUserSettings:[/Script/UnrealEd.LevelEditorMiscSettings]:bNavigationAutoUpdate=False" \
   MAPPORT_NAV_MEM="${MAPPORT_NAV_MEM:-$(navmem_from_landscape "$W/${MAP}_land.txt")}" MAPPORT_MAINLOOP_TIMEOUT="${MAPPORT_NAV_TIMEOUT:-3600}" MAPPORT_DOCKER_NAME=ut4-rebake-loop bash "$SC/run_editor_mainloop.sh" "$SC/nav_editor_build.py" "$W/${MAP}_naved.log" "$W/${MAP}_naved.txt" >/dev/null
