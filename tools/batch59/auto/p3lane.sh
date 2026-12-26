@@ -68,7 +68,7 @@ while :; do
   T0=$(date +%s)
   P3_BASE="$BASE" P3_HERE="$HERE" P3_MAP="$MAP" P3_PAK="$PAK" P3_SHA="$SHA" P3_OUT="$OUT" P3_KINDS_CLAIMED="$KINDS" P3_HOST="$HOSTN" P3_EVIDENCE="$EVID" bash -c "$CMD" > "$OUT/run.log" 2>&1; rc=$?
   kill "$BEAT" 2>/dev/null; wait "$BEAT" 2>/dev/null
-  FAST=0; [ $(( $(date +%s) - T0 )) -lt "${P3_FAST_S:-30}" ] && [ "$rc" != 0 ] && [ "$rc" != 78 ] && [ "$rc" != 79 ] && [ "$rc" != 76 ] && FAST=1; case "$rc" in 2|126|127) FAST=1;; esac   # a client job cannot fail for a real reason in under 30 s
+  FAST=0; [ $(( $(date +%s) - T0 )) -lt "${P3_FAST_S:-30}" ] && [ "$rc" != 0 ] && [ "$rc" != 78 ] && [ "$rc" != 79 ] && [ "$rc" != 76 ] && [ "$rc" != 77 ] && FAST=1; case "$rc" in 2|126|127) FAST=1;; esac   # a client job cannot fail for a real reason in under 30 s
   for k in ${KINDS//,/ }; do
     KO="$BASEOUT/$k"; krc=$rc; [ "$MULTI" = 1 ] && { cp "$OUT/run.log" "$KO/run.log" 2>/dev/null; krc=$(cat "$OUT/$k.rc" 2>/dev/null || echo "$rc"); }
     printf 'host=%s\nkind=%s\nrc=%s\nutc=%s\nsha256=%s\nevidence=%s\n' "$HOSTN" "$k" "$krc" "$(date -u +%FT%TZ)" "$SHA" "$EVID" > "$KO/RESULT.txt"
