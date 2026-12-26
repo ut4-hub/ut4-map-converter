@@ -191,6 +191,27 @@ def is_color_param(name):
     return re.sub(r"[\s_]+", "", str(name).lower()) in COLOR_PARAM_NAMES
 
 # --- the decision -------------------------------------------------------------------------------------------------------
+def _input_expr(props, key):
+    return str(((props.get(key) or {}).get("ExpressionName")) or "None")
+
+def plain_constant(j, props, refs):
+    """FR-Process WallSimpleGray / FloorSimpleGray: an opaque lit Material whose BaseColor is a plain Constant3Vector, Roughness a plain Constant, no texture,
+    no emissive / opacity / world-offset source and no metallic: -> {tint, rough, hex}, else None (the material stays as it was and is reported).
+    The colour is the Constant of the dump (bytes, sRGB like the UseConstant case); the expression node itself is not in the dump."""
+    if refs or j.get("type") != "Material": return None
+    if not _input_expr(props, "BaseColor").startswith(("MaterialExpressionConstant3Vector", "MaterialExpressionConstant4Vector")): return None
+    for k in ("EmissiveColor", "Opacity", "OpacityMask", "WorldPositionOffset", "Refraction", "SubsurfaceColor", "AmbientOcclusion", "Normal"):
+        if k in props and _input_expr(props, k) not in ("None", ""): return None
+    if _input_expr(props, "Metallic") not in ("None", "") and float((props.get("Metallic") or {}).get("Constant") or 0.0) > 0.0: return None
+    c = (props.get("BaseColor") or {}).get("Constant")
+    if not isinstance(c, dict): return None
+    rough = 0.85
+    r = props.get("Roughness") or {}
+    if str(r.get("ExpressionName") or "").startswith("MaterialExpressionConstant_") and isinstance(r.get("Constant"), (int, float)):
+        rough = float(r["Constant"])
+    tint = tuple(round((c.get(k, 128) / 255.0) ** 2.2, 4) for k in ("R", "G", "B"))
+    return {"tint": tint, "rough": rough, "hex": c.get("Hex") or ""}
+
 def decide(j, tcs=None, stock=None):
     """j: a recovered Material JSON (mapsrc/materials/<Name>.json).  -> dict(action, base, normal, twin, tint, rough, why)
     action: KEEP    the old choice stands (textured with a colour texture, or opaque with nothing to say)
@@ -214,6 +235,10 @@ def decide(j, tcs=None, stock=None):
     wrong_pick = bool(old_base)
     has_color_params = ex.get("VectorParameter", 0) > 0
     uc = (props.get("BaseColor") or {}).get("UseConstant")
+    flat = plain_constant(j, props, refs)
+    if flat is not None:                                    # FR-Process WallSimpleGray: a plain Constant3Vector colour, no texture, no other source
+        out.update(action="TINT", tint=flat["tint"], rough=flat["rough"], why="plain constant colour %s, roughness %.2f (colour value is the dump's, expression not resolved)" % (flat["hex"], flat["rough"]))
+        return out
     if not (wrong_pick or has_color_params or uc):
         out["action"] = "KEEP"; out["base"] = None; out["why"] = ""      # nothing says it is coloured: as before
         return out
