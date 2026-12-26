@@ -964,6 +964,34 @@ def p3_hold_with_open_cause_is_not_claimed():
 
 
 @case
+def p3_add_forces_rows_for_a_released_map():
+    """a released map gets no phase 3 rows from p3_fill; p3-add makes them for its current pak (note 'forced: ...'), p3_fill keeps them, a second call adds nothing, a new pak drops them"""
+    S = S_(); d = tempfile.mkdtemp(); pub = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = pub
+    A.append_line(os.path.join(S, "test.queue"), ["FR-Rel", os.path.join(d, "FR-Rel.pak"), "%064x" % 5, "c0", "2026-12-25T10:00:00Z"])
+    A.write_tsv(os.path.join(S, "phase3.list"), [["FR-Rel", "%064x" % 5, "pass", "t"]])
+    Q(S, "add", "3", "full", "FR-Rel", "host-a", "14", "t")                                    # in build.queue: p3_fill makes no rows for it (the same for a released map)
+    assert Q(S, "p3-claim", "host-b-p1", "walk")[0] == 1
+    assert Q(S, "p3-add", "walk", "FR-Rel", "--note", "no floor table before")[1].startswith("1 rows")
+    assert Q(S, "p3-add", "walk", "FR-Rel")[1].startswith("0 rows")
+    rows = bq.p3_fill(S, bq.p3_load(S)); w = [r for r in rows if r["map"] == "FR-Rel" and r["kind"] == "walk"]
+    assert len(w) == 1 and w[0]["note"].startswith("forced: no floor table"), rows
+    assert Q(S, "p3-claim", "host-b-p1", "walk")[1].split("\t")[:2] == ["FR-Rel", "walk"]
+
+
+@case
+def p3_first_list_map_gets_rows_though_the_build_queue_holds_it():
+    """FR-HighRoad-UC 2026-12-26: on p3first.list, a build row (gate FAIL) and not on phase3.list: no phase 3 row for its current pak.  Now every map of p3first.list with a current pak gets rows; one without a pak is logged"""
+    S = S_(); d = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = tempfile.mkdtemp()
+    A.append_line(os.path.join(S, "test.queue"), ["FR-Hr", os.path.join(d, "FR-Hr.pak"), "%064x" % 9, "c0", "2026-12-25T10:00:00Z"])
+    A.write_tsv(os.path.join(S, "phase3.list"), [])
+    Q(S, "add", "3", "full", "FR-Hr", "host-a", "14", "t")
+    assert Q(S, "p3-claim", "host-b-p1", "drop")[0] == 1, "without the list: no row"
+    Q(S, "p3-first", "FR-Hr", "FR-NoPak")
+    assert Q(S, "p3-claim", "host-b-p1", "drop")[1].split("\t")[:2] == ["FR-Hr", "drop"]
+    assert "P3-FIRST-NOROW FR-NoPak" in open(os.path.join(S, "events.log")).read()
+
+
+@case
 def p3_first_add_and_requeue_any():
     S = S_(); d = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = tempfile.mkdtemp()
     for i, m in enumerate(("FR-P", "FR-Q")):
