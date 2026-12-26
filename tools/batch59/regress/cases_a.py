@@ -2037,6 +2037,9 @@ def volume_doubles_are_removed():
     t = read("reconstruct_volumes.py")
     assert "VOLUME-DEDUPE" in t and t.index("VOLUME-DEDUPE") < t.index("ok = ue.save_map(world, PKG)"), "the dedupe must run before the save"
     assert '"FAIL" if _bad' in t, "a count that differs from the author's is a FAIL"
+    assert "VOLUME-DEDUPE-CHECK FAIL not run" in t, "a leg that did not run must not look fine"
+    import re as _re
+    assert _re.search(r"[A-Z0-9-]+-CHECK FAIL", "VOLUME-DEDUPE-CHECK FAIL x"), "the form buildwarn_lines.sh holds a map on"
 
 
 def nav_proxy_plan():
