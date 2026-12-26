@@ -966,6 +966,8 @@ def c_p3_done(S, args, out):
                 r.update(state="skipped", runner="", beat=str(int(time.time())), note=(" ".join(args[4:]) or "skipped")[:200])
             elif args[3] == "76":                                                     # a finding on a host whose results are provisional: another host runs the job again
                 r.update(state="queued", runner="", tries="0", note=("not-on:%s %s" % (args[0].rsplit("-", 1)[0], " ".join(args[4:])))[:200])
+            elif args[3] == "77":                                                     # no point list yet (no floor check output for the map): stays queued, no try, not claimed again for P3_COOL_S
+                r.update(state="queued", runner="", tries=str(max(0, int(num(r["tries"], 1)) - 1)), beat=str(int(time.time())), note="cool: no point list yet")
             elif args[3] == "79":                                                     # later (a slot or client limit): back in the queue, the try is not counted
                 note = (" ".join(args[4:]) or "later")[:200]
                 if note.startswith("fast failure"):                                   # failed without a client start (a command list too long, a missing input): not claimed again for P3_COOL_S, by any host
