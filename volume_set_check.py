@@ -10,6 +10,7 @@ for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK',
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 import volume_box_check as V
+import volume_phys_plan as PP
 SF = os.environ.get("MAPPORT_STATUS", "/tmp/volume_set_check.txt"); open(SF, "w").close()
 def m(s):
     with open(SF, "a") as f: f.write(str(s) + "\n"); f.flush()
@@ -47,6 +48,28 @@ try:
             except Exception: wv = None
             bad += V.water_flag_problems(lab, cn, wv, ae.get("Type"), (ae.get("Properties") or {}).get("bWaterVolume"))
         except Exception as ex2: bad.append("%s: damage / bPainCausing not read (%r)" % (lab, ex2))       # an unread volume is no pass
+    # the physics side: priority, gravity scaling and terminal velocity of every physics volume equal the author's (default where the dump lacks the key)
+    _dflt = {}
+    for a in ue.actors().get_all_level_actors():
+        try: lab = a.get_actor_label(); cn = a.get_class().get_name()
+        except Exception: continue
+        if cn not in PP.CLASSES: continue
+        nm = lab[len("Recon_Vol_"):] if lab.startswith("Recon_Vol_") else lab[len("RESTORED_"):] if lab.startswith("RESTORED_") else lab
+        ae = auth.get(nm)
+        if not ae: continue
+        if cn not in _dflt:
+            _dflt[cn] = {}
+            try:
+                cdo = unreal.get_default_object(a.get_class())
+                for k, py in PP.KEYS:
+                    try: _dflt[cn][k] = cdo.get_editor_property(py)
+                    except Exception: pass
+            except Exception: pass
+        got = {}
+        for k, py in PP.KEYS:
+            try: got[k] = a.get_editor_property(py)
+            except Exception: pass
+        bad += PP.problems(lab, cn, ae.get("Properties"), got, _dflt[cn])
     # the size side: our volume covers the author's zone (a volume that exists but is a default cube covers 3 percent of Nova_WIP2's cylinder)
     try:
         import volume_parts as _VP
