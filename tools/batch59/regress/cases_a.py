@@ -413,13 +413,19 @@ def walk_judge_cut_run():
     d = tempfile.mkdtemp(); sp, dg = os.path.join(d, "s.json"), os.path.join(d, "d.txt")
     E = [{"t": "warm", "p": [0, 0, 200], "l": "a"}, {"t": "drop", "p": [0, 0, 200], "l": "a"}, {"t": "drop", "p": [900, 0, 200], "l": "b"}]
     json.dump(E, open(sp, "w"))
-    def tp(f, x, z): return "== frame %d teleport BugItGo\n" % f + "".join("   f%d  pose=(%d 0 %d) health=DefaultCharacter_C_21=100 move=MOVE_Walking\n" % (f + k, x, z) for k in (4, 70, 170))
+    def tp(f, x, z): return "== frame %d teleport BugItGo %d 0 200 0 0 0 -> %d 0 200 0 0 0\n" % (f, x, x) + "".join("   f%d  pose=(%d 0 %d) health=DefaultCharacter_C_21=100 move=MOVE_Walking\n" % (f + k, x, z) for k in (4, 70, 170))
     def run(t):
         open(dg, "w").write(t)
         return subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools/batch59/walk_judge.py"), sp, dg], capture_output=True, text=True).stdout
     assert "WALK-CHECK OK died=0 of 2" in run(tp(1800, 0, 180) + tp(2000, 0, 180) + tp(2200, 900, 180))
     assert "WALK-CHECK INCONCLUSIVE died=0 of 2 not_run=1" in run(tp(1800, 0, 180) + tp(2000, 0, 180))
     assert "WALK-CHECK FAIL died=1 of 2" in run(tp(1800, 0, 180) + tp(2000, 0, -400) + tp(2200, 900, 180))
+    # FR-CWLv9d wk-0513: the teleport line of the 2nd drop is missing from the log: its step has no verdict and must NOT read the next step's pawn (that gave 'died' for pawns alive at their own start)
+    r = run(tp(1800, 0, 180) + tp(2200, 900, 180))
+    assert "NORUN drop  b" not in r and "teleport line is not in the log" in r and "died=0" in r and "INCONCLUSIVE" in r, r
+    E.append({"t": "drop", "p": [1800, 0, 200], "l": "c"}); json.dump(E, open(sp, "w"))
+    r = run(tp(1800, 0, 180) + tp(2000, 0, 180) + tp(2400, 1800, 180))
+    assert "alive drop  c" in r and "teleport line is not in the log" in r and "died=0" in r, r
 def nav_links_diesel():
     """FR-Diesel's two paks of 2026-12-25 (cooked counts) + maps without doors; a name-table read of a saved map; the build loop is wired."""
     import nav_links_check as N, tempfile
