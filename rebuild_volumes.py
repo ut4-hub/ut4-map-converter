@@ -33,6 +33,7 @@ for _p in (os.path.dirname(os.path.abspath(_f)) if _f else '', os.environ.get('M
 import ue_compat as ue
 import bv_tops
 import volume_props as vp
+import volume_priority as vpri
 
 PKG = os.environ["MAPPORT_OUTPKG"]
 SF = os.environ["MAPPORT_STATUS"]
@@ -188,6 +189,33 @@ if _ent:
     for s_ in _still[:20]: m("  VOLUME-PROP-DIFF " + s_)
     for s_ in _un[:10]: m("  VOLUME-PROP-UNREADABLE " + s_)
     for s_ in sorted(set(vp.NOCLASS))[:10]: m("  VOLUME-PROP-vp.NOCLASS %s (only in the author's pak: the class default stays, damage unchanged)" % s_)
+
+# ---- priority of a team volume over an author kill slab (volume_priority.py) ----------------------------------------------------
+# Two overlapping physics volumes of EQUAL priority: the pawn is in the first one of the overlap result, so a start inside both a kill slab
+# and a UTGameVolume lives or dies by an undefined order (FR-BrokenStreet: 19 of 19 bot deaths).  The game volume gets kill priority + 1.
+try:
+    _pl = vpri.plan(_dump) if "_dump" in globals() else []
+    _by = {}
+    for a in ue.actors().get_all_level_actors():
+        if isinstance(a, unreal.Volume):
+            try: _by[a.get_actor_label()] = a
+            except Exception: pass
+    _done = 0
+    for c in _pl:
+        m(vpri.line(c))
+        a = _by.get(c["volume"])
+        if a is None: continue
+        try:
+            if MODE != "probe" and int(a.get_editor_property("priority")) != c["new"]:
+                a.set_editor_property("priority", c["new"]); changed = True
+            if int(a.get_editor_property("priority")) == c["new"] or MODE == "probe": _done += 1
+        except Exception as ex:
+            m("  VOLUME-PRIORITY set failed for %s: %r" % (c["volume"], ex))
+    if _pl and MODE != "probe":
+        saved = ue.save_map(world, PKG); m("save_map after the priority set ok=%s" % saved)
+    m("VOLUME-PRIORITY-CHECK %s planned=%d set=%d" % ("OK" if _done == len(_pl) else "FAIL", len(_pl), _done))
+except Exception as ex:
+    m("VOLUME-PRIORITY-CHECK INFO not run: %r" % ex)
 
 # ---- body EXTENT: a body must not reach outside the bounds of its authored hulls (bv_tops.extent_probes) --------------------------
 # FR-SteakIsland BlockingVolume_6 got a body that reached 20000 uu (overlapping polygons of a dome and a sliver in one brush): a flat top

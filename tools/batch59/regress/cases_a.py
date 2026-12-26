@@ -1325,7 +1325,40 @@ def bp_static_mesh_bind():
         shutil.rmtree(T)
 
 
-CASES = [("trigger_doors_proof", trigger_doors_proof), ("bp_static_mesh_bind", bp_static_mesh_bind), ("look_loop_never_sets_ready", look_loop_never_sets_ready), ("publish_gate_reads_the_verdict", publish_gate_reads_the_verdict), ("skycube_legs_guard", skycube_legs_guard), ("failed_repair_puts_the_level_back", failed_repair_puts_the_level_back), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def volume_priority_brokenstreet():
+    """FR-BrokenStreet: the red spawn room (5 starts, z -430) lies inside the author's KillZVolume_1 slab AND inside UTGameVolume11 ("Attacker Base", team safe),
+    both priority 0.  A pawn is in one physics volume: a volume replaces the current one only with a STRICTLY higher priority (USceneComponent::UpdatePhysicsVolume),
+    so at equal priority the first overlap result wins and the kill volume kills on entry: 19 of 19 bot deaths.  Rule: the game volume gets kill priority + 1,
+    only where a start lies in both; nothing else changes (the slab still kills outside the game volume).  Fixture: the real dump entries (volumes, components,
+    body setups, 10 starts) of FR-BrokenStreet."""
+    import copy, volume_priority as vpri
+    ex = fx("pri_brokenstreet.json.gz")
+    pl = vpri.plan(ex)
+    assert [c["volume"] for c in pl] == ["UTGameVolume11"], pl
+    c = pl[0]
+    assert c["kill"] == "KillZVolume_1" and c["old"] == 0 and c["new"] == 1, c
+    assert c["starts"] == ["UTTeamPlayerStart12", "UTTeamPlayerStart4", "UTTeamPlayerStart6", "UTTeamPlayerStart7", "UTTeamPlayerStart9"], c["starts"]
+    assert vpri.line(c).startswith("VOLUME-PRIORITY UTGameVolume11: priority 0 -> 1 ")
+    # a game volume already above the slab, or one no start lies in (Defender Base, Alley), or starts outside the slab: nothing to change
+    e2 = copy.deepcopy(ex)
+    for e in e2:
+        if e["Name"] == "UTGameVolume11": e["Properties"]["Priority"] = 1
+    assert vpri.plan(e2) == [], vpri.plan(e2)
+    e3 = [e for e in copy.deepcopy(ex) if e["Name"] != "KillZVolume_1"]
+    assert vpri.plan(e3) == [], "no kill volume, no change"
+    # the slab keeps killing outside the game volume: a start in the slab but outside UTGameVolume11 does not raise it
+    e4 = copy.deepcopy(ex)
+    for e in e4:
+        if e.get("Type") == "CapsuleComponent" and e["Outer"] in ("UTTeamPlayerStart12", "UTTeamPlayerStart4", "UTTeamPlayerStart6", "UTTeamPlayerStart7", "UTTeamPlayerStart9"):
+            e["Properties"]["RelativeLocation"]["Y"] = -9000.0
+    assert vpri.plan(e4) == [], vpri.plan(e4)
+    rv = read("rebuild_volumes.py"); fc = read("floor_check.py")
+    assert "vpri.plan(" in rv and "VOLUME-PRIORITY-CHECK" in rv and "VOLUME-PRIORITY" in read("rebake.sh")
+    # FLOOR-CHECK: the Pawn profile sees the team volume (the object-type list did not), and a tie at a start is a FALL
+    assert "def pawn_overlaps" in fc and "ObjectTypeQuery.ECC_GAME_VOLUME" in fc and 'kind != "START"' in fc, "the object-type list must reach the game-volume channel"
+
+
+CASES = [("volume_priority_brokenstreet", volume_priority_brokenstreet), ("trigger_doors_proof", trigger_doors_proof), ("bp_static_mesh_bind", bp_static_mesh_bind), ("look_loop_never_sets_ready", look_loop_never_sets_ready), ("publish_gate_reads_the_verdict", publish_gate_reads_the_verdict), ("skycube_legs_guard", skycube_legs_guard), ("failed_repair_puts_the_level_back", failed_repair_puts_the_level_back), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
