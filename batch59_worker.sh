@@ -41,7 +41,7 @@ while read -r M; do
     python3 "$HERE/ready_record.py" "$M" --mapsrc "$ROOT/$M" --host "${MAPPORT_RECORD_HOST:-$(id -un)@$(hostname -I | awk '{print $1}')}" --hold "built; awaiting the client check" >/dev/null
     # a failed hand-off (share away, disk full) was ignored: the Windows/Mac cooks and every repair then have no level.  Three tries, then a finding that holds the map
     HOK=0; for _t in 1 2 3; do bash "$HERE/stage_handoff.sh" "$M" "$HAND" > "$B/logs/$M.handoff.log" 2>&1 && { HOK=1; break; }; sleep "${HANDOFF_RETRY_S:-30}"; done
-    HW=""; [ $HOK = 1 ] || HW="HANDOFF-CHECK FAIL the level was not handed off: $(tail -1 "$B/logs/$M.handoff.log" | cut -c1-160)"
+    HW=""; [ $HOK = 1 ] || HW="HANDOFF-CHECK FAIL the level was not handed off: $(tail -1 "$B/logs/$M.handoff.log" | cut -c1-160)"; [ $HOK = 1 ] || printf '%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "w${MAPPORT_WORKER_ID:-?}" "$M" "HAND-OFF FAILED after 3 tries: $(tail -1 "$B/logs/$M.handoff.log" | cut -c1-160)" >> "$B/host_alerts.tsv"
     # build-time findings the client check cannot see (e.g. meshes with zero normals): the checker turns them into "pending"
     # (every finding of the last rebake run, one shared pattern: buildwarn_lines.sh; a helper that cannot run holds the map)
     { bash "$SC/buildwarn_lines.sh" "$ST" || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; [ -z "$HW" ] || echo "$HW"; } > "$B/claims/$M/buildwarn"

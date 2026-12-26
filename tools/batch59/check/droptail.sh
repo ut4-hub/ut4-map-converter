@@ -40,6 +40,12 @@ for l in L:
     f=int(m.group(1)); b=max([t for t in tp if t<=f] or [None], key=lambda t: -1 if t is None else t)
     if b is not None and any(abs(f-b-k)<=5 for k in (30,120)): print(l[:80])' "$D"; }
     [ "$n" -ge 21 ] || { echo "INCOMPLETE: $n of 21 samples logged (the client ended before the drops were done)"; exit 3; }
+    # a sample row lost to a cut log line (a BugIt event line cut by another thread): every one of the four teleports must have its five rows (+4 +30 +70 +120 +170 frames), else repeat
+    miss=$(python3 -I -c 'import re,sys
+L=open(sys.argv[1]).read().split("\n"); tp=[int(m.group(1)) for m in (re.match(r"== frame (\d+) teleport low[123] ",l) for l in L) if m]
+fr=[int(m.group(1)) for m in (re.match(r"\s+f(\d+)\s",l) for l in L) if m]
+print(sum(1 for b in tp for k in (4,30,70,120,170) if not any(abs(f-b-k)<=5 for f in fr)) + (4-len(tp)))' "$D")
+    [ "$miss" = 0 ] || { echo "INCOMPLETE: $miss sample row(s) missing in the log (a log line was cut): repeat the run"; exit 3; }
     # a sample whose pose line was cut out of the log has no position: the run is repeated, it is not a pass
     ! grep -q "pose=(?)" "$D" || { echo "INCOMPLETE: a pose line is missing from the log (no position for a sample): repeat the run"; exit 3; };;
   *) sed -n '2,10p' "$0"; exit 2;;

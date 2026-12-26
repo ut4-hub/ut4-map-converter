@@ -30,10 +30,15 @@ echo "BUILD START $M $(rl_now) worker id $RL_WORKER_ID mem $MAPPORT_MEM cpus $MA
 #             leg whose container may get the host render node; state/watch.log points the guard at its log
 #   rest      rebake.sh, steps nav,closure,cook,pak with MAPPORT_REBAKE_GPU=none (skipped when the bake failed)
 #   finish    build_from_mapsrc.sh --steps none: only its viewpoints step
+#   RL_ONLY=repair: none of these; reconvert_map.sh in repair mode (RECONVERT_LENT=1) on the level the push job staged from the hand-off.  Never a bake.
 # rebake.sh truncates its status file per call: the bake phase's copy is <Map>_rebake.status.bake.
 cat > "$RL_STATE/driver.sh" <<'DRV'
 set -uo pipefail
 echo $$ > "$RL_STATE/build.pgid"; BF="${MAPPORT_CLONE_RUN:-$RL_BASE/ut4-map-converter}/build_from_mapsrc.sh"; SRC="$RL_BASE/mapsrc-out/$M"; rc=0
+if [ "${RL_ONLY:-all}" = repair ]; then      # a repair of a lent host (NO bake, never): the batch's own reconvert_map.sh in repair mode; the push job staged the level and delivers the results
+  RECONVERT_MODE=repair RECONVERT_LENT=1 MAPPORT_DATA="$RL_BASE" MAPPORT_REBAKE_NAV=1 nice -n "${RL_NICE:-10}" bash "${MAPPORT_SCRIPTS:-$W}/reconvert_map.sh" "$M" || rc=$?
+  exit $rc
+fi
 if [ "${RL_ONLY:-all}" != rebake ]; then
   rm -f "$W/${M}_rebake.status" "$W/${M}_rebake.status.bake"
   nice -n "${RL_NICE:-10}" bash "$BF" "$SRC" --engine "$MAPPORT_UE" --platform Linux --steps restore,import || rc=$?
@@ -54,7 +59,7 @@ export RL_BASE RL_STATE M W RL_ONLY RL_BAKE_STEPS RL_REBAKE_GPU RL_NICE
 setsid bash "$RL_STATE/driver.sh" >> "$B/logs/$M.log" 2>&1 &
 wait $!; rc=$?; rm -f "$RL_STATE/build.pgid" "$RL_STATE/watch.log"
 ST="$W/${M}_rebake.status"; g() { grep -aoE "$1" "$ST" 2>/dev/null | tail -1 | awk '{print $NF}'; }
-lit=$(g 'LIGHTING (OK|FAILED)'); cook=$(g 'COOK Linux (OK|FAILED)'); pak=$(g 'PAK Linux (OK|FAILED)')
+lit=$(g 'LIGHTING (KEPT )?(OK|FAILED)'); cook=$(g 'COOK Linux (OK|FAILED)'); pak=$(g 'PAK Linux (OK|FAILED)')
 P="$MAPPORT_RECOVERED/$M/paks/$M-Recovered-LinuxNoEditor.pak"; mb=""; [ -s "$P" ] && mb=$(( $(stat -c %s "$P") / 1048576 ))
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$M" "rl$RL_WORKER_ID" "$rc" "${lit:--}" "${cook:--}" "${pak:--}" "$mb" "$(( $(date +%s)-t0 ))" "$(rl_now)" | tee -a "$RL_BASE/results.tsv"
 bash "$HERE/rootless_leg_times.sh" "$W" "$M" "$t0" > "$RL_STATE/$M.legs.tsv" 2>/dev/null || true

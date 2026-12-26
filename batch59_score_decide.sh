@@ -9,11 +9,12 @@
 #                               while another client ran on the GPU (overlaps=N, N > 0: slow frames cost captures).
 # score_again / score_final / score_alert / score_short / score_decide: see the comments at the functions below.
 # SCORECHECK_HOLD=0 (default) = report-only: the verdict is a note, never a hold; SCORECHECK_HOLD=1 = holding.
-# score_judged <pak sha256> <verdict>   exit 0 when the client need not play the match: the headless server has judged exactly this pak PASS or DOOR (batch59/auto/phase3.list:
-#                               pass|door).  The client's match is report-only and held the one client slot for about 9 min per map.  One pak in ten (by its checksum, so it
+# score_judged <pak sha256> <verdict> [<waiting>]   exit 0 when the client need not play the match: the headless server has judged exactly this pak PASS, WEAK or DOOR (batch59/auto/phase3.list:
+#                               pass|weak|door), or has none yet but this exact checksum is in the test queue / was pushed to the test runner (<waiting> = 1: its judged match comes, and the
+#                               release gate demands it).  Unknown (no verdict, not waiting) and fail verdicts: the client plays.  The client's match is report-only and held the one client slot for about 9 min per map.  One pak in ten (by its checksum, so it
 #                               is the same one on every host and every repeat) is played all the same: only crashes and errors of its log count there, which no server sees.
 score_judged() {
-  case "$2" in pass|door) ;; *) return 1;; esac
+  case "$2" in pass|weak|door) ;; "") [ "${3:-0}" = 1 ] || return 1;; *) return 1;; esac
   [[ "$1" =~ ^[0-9a-f]{64}$ ]] || return 1
   [ $(( 16#${1:0:6} % 10 )) -ne 0 ]
 }

@@ -37,20 +37,48 @@ case "${3:-run}" in
   stop)  touch "$STOPF"; echo "$ID ends after its job"; exit 0;;
 esac
 echo $$ > "$PIDF"; trap 'rm -f "$PIDF"' EXIT
+[ -n "${P3_ALL:-}" ] || P3_ALL="$(hostenv_var "$HOSTN" P3ALL)"; export P3_ALL      # H_<id>_P3ALL=1 in the local host file: this host claims all kinds of a map at once
+# the lane runs the scripts it started with: when an installer swaps p3lane.sh / p3.conf / p3cmds*.sh under a running lane (2026-12-26 06:40Z: the old lane code with the new p3.conf failed the whole queue
+# in two minutes), it ends after its job and watch.sh starts it again with the new files
+sig() { cat "$0" "$P3C" "$HERE"/p3cmds*.sh 2>/dev/null | md5sum | cut -c1-12; }; SIG0=$(sig); FASTF=0
 EVID=release; [ "${HOSTN}" = "$ID_BATCH" ] && EVID=looks-only; EVID="${P3_EVIDENCE:-$EVID}"
+# self-test before the first claim (p3cmds_all.sh P3_SELFTEST=1): a missing tool, client or graphics device must not burn jobs
+K0=$(kinds); C0=$(cmdfor "${K0%%,*}"); INFRAF=0
+case "$C0" in *p3cmds_all.sh*) st=$(P3_SELFTEST=1 P3_BASE="$BASE" P3_HERE="$HERE" P3_HOST="$HOSTN" bash -c "$C0" 2>&1 | tail -1); [ "${PIPESTATUS[0]}" = 0 ] || true
+    case "$st" in SELFTEST\ ok*) say "$st";; *) say "self-test failed, the lane does not start: $st"; bq alert "p3lane-$ID" "$ID does not start: $st" >/dev/null 2>&1; exit 0;; esac; bq alert-clear "p3lane-$ID" >/dev/null 2>&1;; esac
 while :; do
   [ -f "$STOPF" ] && { say "stop file: ending"; break; }
   [ -e "$BASE/GUARD_TRIPPED" ] && { say "guard tripped: ending"; break; }
+  [ "$(sig)" = "$SIG0" ] || { say "p3lane.sh / p3.conf / p3cmds*.sh were replaced: ending, watch.sh starts the lane again with the new files"; break; }
   K=$(kinds); [ -n "$K" ] || { say "no command in $P3C for this host's kinds: ending"; break; }
-  line=$(bq p3-claim "$ID" "$K") || { say "no job: ending"; break; }
-  IFS=$'\t' read -r MAP KIND PAK SHA <<< "$line"
-  OUT="$BASE/work-mapport/batch59/p3prep/$MAP-${SHA:0:12}/$KIND"; rm -rf "$OUT"; mkdir -p "$OUT"
+  # the queue's priority list (named maps first) for this host's client lock queue (client_queue.sh reads <lock>.first), refreshed at every claim; a failed copy keeps the old list
+  { if [ "$BQ" = local ]; then cat "$S/p3first.list"; else ssh -o BatchMode=yes -o ConnectTimeout=20 "$BQ" "cat $(printf '%q' "$S")/p3first.list"; fi > "${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}.first.new" && mv -f "${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}.first.new" "${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}.first"; } 2>/dev/null || true
+  line=$(bq p3-claim "$ID" "$K" ${P3_ALL:+--all-kinds}) || { say "no job: ending"; break; }
+  IFS=$'\t' read -r MAP KINDS PAK SHA <<< "$line"
+  # several kinds of one map claimed at once (P3_ALL=1, p3-claim --all-kinds): ONE command ("all" in p3.conf) does them in one client start and writes <P3_OUT>/<kind>.rc per kind
+  # (a kind without a .rc file gets the command's own rc); each kind has its own result directory, beat and p3-done
+  KIND="${KINDS%%,*}"; MULTI=0; case "$KINDS" in *,*) MULTI=1; KIND=all;; esac
+  BASEOUT="$BASE/work-mapport/batch59/p3prep/$MAP-${SHA:0:12}"; OUT="$BASEOUT/$KIND"; rm -rf "$OUT"; mkdir -p "$OUT"
+  [ "$MULTI" = 1 ] && for k in ${KINDS//,/ }; do rm -rf "$BASEOUT/$k"; mkdir -p "$BASEOUT/$k"; done
   CMD=$(cmdfor "$KIND")
-  say "JOB $MAP $KIND sha ${SHA:0:12} evidence=$EVID"
-  ( while sleep 60; do bq p3-beat "$ID" "$MAP" "$KIND" >/dev/null 2>&1 || break; done ) >/dev/null 2>&1 & BEAT=$!
-  P3_BASE="$BASE" P3_HERE="$HERE" P3_MAP="$MAP" P3_PAK="$PAK" P3_SHA="$SHA" P3_OUT="$OUT" P3_HOST="$HOSTN" P3_EVIDENCE="$EVID" bash -c "$CMD" > "$OUT/run.log" 2>&1; rc=$?
+  if [ -z "$CMD" ]; then   # no combined command on this host: the kinds go back (not a try), and the lane ends
+    for k in ${KINDS//,/ }; do bq p3-done "$ID" "$MAP" "$k" 79 "no all command: later" >/dev/null 2>&1; done; say "no 'all' command in $P3C: ending"; break; fi
+  say "JOB $MAP $KINDS sha ${SHA:0:12} evidence=$EVID"
+  ( while sleep 60; do for k in ${KINDS//,/ }; do bq p3-beat "$ID" "$MAP" "$k" >/dev/null 2>&1 || exit 0; done; done ) >/dev/null 2>&1 & BEAT=$!
+  T0=$(date +%s)
+  P3_BASE="$BASE" P3_HERE="$HERE" P3_MAP="$MAP" P3_PAK="$PAK" P3_SHA="$SHA" P3_OUT="$OUT" P3_KINDS_CLAIMED="$KINDS" P3_HOST="$HOSTN" P3_EVIDENCE="$EVID" bash -c "$CMD" > "$OUT/run.log" 2>&1; rc=$?
   kill "$BEAT" 2>/dev/null; wait "$BEAT" 2>/dev/null
-  printf 'host=%s\nkind=%s\nrc=%s\nutc=%s\nsha256=%s\nevidence=%s\n' "$HOSTN" "$KIND" "$rc" "$(date -u +%FT%TZ)" "$SHA" "$EVID" > "$OUT/RESULT.txt"
-  [ "$EVID" = looks-only ] && echo "looks only: this host's run is for the reviewer's eye, not release evidence" >> "$OUT/RESULT.txt"
-  bq p3-done "$ID" "$MAP" "$KIND" "$rc" "$(tail -1 "$OUT/run.log" | cut -c1-150)" >/dev/null 2>&1; say "END $MAP $KIND rc=$rc"; [ "$rc" = 79 ] && sleep "${P3_LATER_S:-120}"
+  FAST=0; [ $(( $(date +%s) - T0 )) -lt "${P3_FAST_S:-30}" ] && [ "$rc" != 0 ] && [ "$rc" != 78 ] && [ "$rc" != 79 ] && [ "$rc" != 76 ] && FAST=1; case "$rc" in 2|126|127) FAST=1;; esac   # a client job cannot fail for a real reason in under 30 s
+  for k in ${KINDS//,/ }; do
+    KO="$BASEOUT/$k"; krc=$rc; [ "$MULTI" = 1 ] && { cp "$OUT/run.log" "$KO/run.log" 2>/dev/null; krc=$(cat "$OUT/$k.rc" 2>/dev/null || echo "$rc"); }
+    printf 'host=%s\nkind=%s\nrc=%s\nutc=%s\nsha256=%s\nevidence=%s\n' "$HOSTN" "$k" "$krc" "$(date -u +%FT%TZ)" "$SHA" "$EVID" > "$KO/RESULT.txt"
+    [ "$EVID" = looks-only ] && echo "looks only: this host's run is for the reviewer's eye, not release evidence" >> "$KO/RESULT.txt"
+    NOTE="$(tail -1 "$OUT/run.log" | cut -c1-150)"; [ "$FAST" = 1 ] && [ "$krc" != 0 ] && [ "$krc" != 78 ] && { krc=79; NOTE="fast failure (rc=$rc in under ${P3_FAST_S:-30} s, try not counted): $NOTE"; }
+    bq p3-done "$ID" "$MAP" "$k" "$krc" "$NOTE" >/dev/null 2>&1; say "END $MAP $k rc=$krc"; [ "$krc" = 79 ] && [ "$FAST" = 0 ] && sleep "${P3_LATER_S:-120}"
+  done
+  INFRA=0; case "$rc" in 2|126|127) INFRA=1;; esac
+  if [ "$INFRA" = 1 ]; then INFRAF=$((INFRAF+1)); else INFRAF=0; fi
+  if [ "$INFRAF" -ge 2 ]; then say "2 jobs in a row ended with a missing tool (rc=$rc): the lane stops, the jobs went back without a try"; bq alert "p3lane-$ID" "$ID stopped: 2 jobs in a row ended rc=$rc ($(tail -1 "$OUT/run.log" | cut -c1-100)); jobs went back, no try counted" >/dev/null 2>&1; bq event "P3-LANE-STOP $ID: 2 jobs in a row rc=$rc (tool missing)" >/dev/null 2>&1; touch "$STOPF"; break; fi
+  if [ "$FAST" = 1 ]; then FASTF=$((FASTF+1)); else FASTF=0; fi
+  if [ "$FASTF" -ge 3 ]; then say "3 jobs in a row failed in under ${P3_FAST_S:-30} s: the lane stops, the jobs went back without a try"; bq event "P3-LANE-STOP $ID: 3 jobs in a row failed in under ${P3_FAST_S:-30} s (last $MAP rc=$rc); jobs back in the queue, no try counted" >/dev/null 2>&1; bq alert "p3lane-$ID" "$ID STOPPED: 3 jobs in a row failed in under ${P3_FAST_S:-30} s (last $MAP rc=$rc: $(tail -1 "$OUT/run.log" | cut -c1-100)); jobs went back with a cool-down; rm the p1.stop file to start it again" >/dev/null 2>&1; touch "$STOPF"; break; fi
 done

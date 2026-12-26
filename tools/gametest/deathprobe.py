@@ -7,7 +7,7 @@ import argparse, os, re, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import headless as H, analysis
 
-DENSE = ["UTGameState MatchState", "UTBot Pawn", "CapsuleComponent RelativeLocation", "UTPlayerState Kills", "UTPlayerState Deaths"]
+DENSE = ["UTCarriedObject HoldingPawn", "CapsuleComponent RelativeLocation"]       # the command line is limited (headless.MAX_CMDLINE): two commands per sample, about 160 samples per run
 
 
 def exec_cmds(secs, fps, start_frame, every, header):
@@ -24,10 +24,11 @@ def exec_cmds(secs, fps, start_frame, every, header):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("pak"); ap.add_argument("map"); ap.add_argument("--image", required=True)
     ap.add_argument("--bots", type=int, default=8); ap.add_argument("--secs", type=int, default=600); ap.add_argument("--fps", type=int, default=30)
-    ap.add_argument("--start-frame", type=int, default=60); ap.add_argument("--every", type=int, default=45, help="frames between samples (45 = 1.5 game seconds)")
+    ap.add_argument("--start-frame", type=int, default=60); ap.add_argument("--every", type=int, default=0, help="frames between samples (default: as dense as the command line allows)")
     ap.add_argument("--header", default=""); ap.add_argument("--out", required=True); ap.add_argument("--mem", default="3g"); ap.add_argument("--name", default="")
     a = ap.parse_args(); H.need_image(a.image); os.makedirs(a.out, exist_ok=True)
     url = H.umap_url(a.pak) or "/Game/RecoveredMaps/" + a.map
+    if not a.every: a.every = max(30, (a.secs * a.fps - 450) // 160)
     args = H.server_args(url, "FlagRun", a.secs, a.bots, a.fps, a.start_frame)
     args = [("-csvExecCmds=" + exec_cmds(a.secs, a.fps, a.start_frame, a.every, [h for h in a.header.split(";") if h.strip()])) if x.startswith("-csvExecCmds=") else x for x in args]
     log = os.path.join(a.out, a.map + ".log"); name = a.name or "ut4hl-dp-" + re.sub(r"[^A-Za-z0-9_.-]", "_", a.map)

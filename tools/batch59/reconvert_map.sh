@@ -18,9 +18,12 @@
 # FINISH_ROOT (local mapsrc root, default <base>/mapsrc-out), FINISH_MAPSRC (remote only: the map's mapsrc dir ON THE
 # BATCH HOST, default <FINISH_BD>/mapsrc-out/<Map>).  Any MAPPORT_* variable set by the caller reaches the legs.
 # REPAIR_ONLY=nav (with RECONVERT_MODE=repair): only the path graph is built again, then closure, cook, pak (about 10 minutes).
+# REPAIR_SKYMAT=1 (off by default): only the skymat step (repair_sky_material.py: the material override the source sets on a sky mesh, where the saved level
+# lost it and the material is in the tree: FR-Emberstorm SM_Skydome_5 / M_SkyMaster_Inst); no cube import.  REPAIR_SKYCUBE=1 includes it.
 # REPAIR_SKYCUBE=1 (off by default): import the map's cube textures + rebuild the cube sky materials (see below).
 # REPAIR_ONLY=slots (with RECONVERT_MODE=repair): only the landscape meshes get their material slots (import_landscape.py MAPPORT_LAND_SLOTS_ONLY=1), then closure, cook, pak; level, lights and nav stay.
 # REPAIR_ONLY=doors (with RECONVERT_MODE=repair): trigger doors with proof stand open, Blueprint StaticMeshActors get their mesh (open_trigger_doors.py, fix_bp_static_meshes.py), then closure, cook, pak; lighting stays.
+# REPAIR_ONLY=ppv (with RECONVERT_MODE=repair): the PostProcessVolumes are restored from the source (restore_ppv.py), then closure, cook, pak; no bake (post-process is not lighting).
 # REPAIR_BPACTORS=1 / REPAIR_BPLIGHTS=1 (with RECONVERT_MODE=repair, both off by default): see rebake.sh steps bpactors, bplights.
 # RECONVERT_MODE=repair: NO convert and NO bake.  The existing converted and lit level (this host's Content tree) gets its
 # kill height (auto_killz.py), loses old HolePatch boxes (then the floor QA runs again) and gets volume bodies (rebake.sh step "volumes"), then nav, checks, closure, cook, pak and the
@@ -29,7 +32,8 @@
 # Log: $MAPPORT_WORK/batch59/logs/<Map>.log (the build), <Map>.reconvert.log (this script); a remote host copies both
 # to the batch host's batch59/logs/.
 _HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
-hostenv_need SSH_BATCH
+LENT=${RECONVERT_LENT:-0}      # 1 = a lent host (the laptop): no batch host reachable from here, the push job stages the level and delivers the results (repair mode only)
+if [ "$LENT" = 1 ]; then SSH_BATCH=lent; else hostenv_need SSH_BATCH; fi
 D0=$PWD; D=${MAPPORT_DATA:-$PWD}; [ -f "$D/mapport_host.env" ] || D=/mnt/nvme/ut4/mapport
 BH=${FINISH_BH:-$SSH_BATCH}; BD=${FINISH_BD:-/mnt/nvme/ut4/mapport}
 REMOTE=1; [ "$D" = "$BD" ] && REMOTE=0
@@ -65,7 +69,7 @@ export MAPPORT_WORKER_ID=${FINISH_ID:-$DEFID}
 export MAPPORT_BAKE_LOCK=$B/bake.lock MAPPORT_NAV_SOFT=1 MAPPORT_COLLISION_SOFT=1 MAPPORT_AUDIT_SOFT=1 MAPPORT_VISMESH_SOFT=1
 say() { echo "$(date -u +%FT%TZ) $*" >> $L; }
 VP=$MAPPORT_RECOVERED/$M/viewpoints.json; VPB=$B/logs/$M.viewpoints.before-reconvert.json
-if [ $REMOTE = 1 ]; then
+if [ $REMOTE = 1 ] && [ $LENT = 0 ]; then
   . "$CL/batch59_remote_lib.sh"           # RB, rsh, rwrite, rcopy, remote_push, remote_pending
   MS=${FINISH_MAPSRC:-$BD/mapsrc-out/$M}; HERE_LINE="built on $(hostname) in $MAPPORT_DATA"
   [ ! -x ./mapport_mounts.sh ] || ./mapport_mounts.sh >> $L 2>&1 || { say "FAILED $M: mount preflight failed"; exit 3; }
@@ -85,7 +89,7 @@ BK=${FINISH_BACKUP:-$MAPPORT_WORK/reconvert-backup}/$M/$(date -u +%Y%m%dT%H%M%SZ
 for f in $P $ST $MAPPORT_CONTENT/RecoveredMaps/$M.umap $MAPPORT_CONTENT/RecoveredMaps/${M}_BuiltData.uasset $MAPPORT_WORK/ready/$M.json; do
   [ -e "$f" ] || continue; cp -p "$f" $BK/ || { say "FAILED $M: backup of $f failed (nothing replaced)"; exit 5; }
 done
-if [ $REMOTE = 1 ] && rsh "[ -f $BD/work-mapport/ready/'$M'.json ]"; then rcopy -t "$BH:$BD/work-mapport/ready/$M.json" $BK/ || { say "FAILED $M: backup of the record from $BH failed (nothing replaced)"; exit 5; }; fi
+if [ $REMOTE = 1 ] && [ $LENT = 0 ] && rsh "[ -f $BD/work-mapport/ready/'$M'.json ]"; then rcopy -t "$BH:$BD/work-mapport/ready/$M.json" $BK/ || { say "FAILED $M: backup of the record from $BH failed (nothing replaced)"; exit 5; }; fi
 say "backup in $BK: $(ls $BK | tr '\n' ' ')"
 [ "${RECONVERT_MODE:-full}" = finish ] || rm -f $ST          # a convert that fails must not be judged by the previous build's status (rebake.sh only truncates it when it starts)
 # true when the newest finished run in the reconvert log that touched the level failed (a refusal, rc 25, touched nothing)
@@ -154,6 +158,21 @@ repair() {          # RECONVERT_MODE=repair, see the head
         k=$(printf '%s' "$l" | grep -aoE "[A-Z0-9-]+-CHECK" | head -1); [ -n "$k" ] && grep -aq "$k" "$ST" && continue; printf '%s\n' "$l"; done; } > "$w/${M}_doorcarry.txt"; cat "$w/${M}_doorcarry.txt" >> "$ST"
     return 0
   fi
+  # REPAIR_ONLY=ppv: the PostProcessVolumes are made equal to the source (restore_ppv.py auto: check, respawn what differs, save, reload, check again), then closure, cook, pak.
+  # No bake: exposure and colour grade are post-process, not lighting; the built lighting payload must be the same (builtdata_same.py).  PPV-CHECK OK is required.
+  if [ "${REPAIR_ONLY:-}" = ppv ]; then
+    [ -s "$w/$M-actors.json" ] || { echo "REPAIR FAILED: no dump for $M on this host"; return 31; }
+    : > "$w/${M}_ppv.txt"
+    MAPPORT_PPV_MODE=auto MAPPORT_JSON="$w/$M-actors.json" MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_STATUS="$w/${M}_ppv.txt" bash "$SC/run_editor.sh" "$SC/restore_ppv.py" "$w/${M}_ppv.log" > /dev/null
+    grep -a "PPV-CHECK" "$w/${M}_ppv.txt" | tail -2
+    grep -aq "^\(after \|before \)\?PPV-CHECK OK" <(grep -a "PPV-CHECK" "$w/${M}_ppv.txt" | tail -1) || { echo "REPAIR FAILED: the volumes still differ from the source"; return 31; }
+    MAPPORT_ALLOW_NOBAKE=1 MAPPORT_REBAKE_STEPS=closure,cook,pak bash "$SC/rebake.sh" "$M" Linux || return 23
+    h1=$(python3 "$SC/builtdata_same.py" "$BK/${M}_BuiltData.uasset" "$bd") || { echo "REPAIR FAILED: the built lighting changed: $h1"; return 24; }
+    { echo "=== post-process volume repair only"; echo "  LIGHTING KEPT OK"; echo "  $h1"; grep -a "PPV-CHECK\|PPV-EXPOSURE" "$w/${M}_ppv.txt" | tail -4 | sed 's/^/  /'
+      [ ! -s "$BK/${M}_rebake.status" ] || grep -aE "^ *[A-Z0-9-]+-CHECK |^ *(PREP|BAKE|LIGHT|ACTOR|T3D-IMPORT|OVERRIDE)[A-Z-]* FAIL" "$BK/${M}_rebake.status" | grep -v "stale built data\|PPV-" | while IFS= read -r l; do
+        k=$(printf '%s' "$l" | grep -aoE "[A-Z0-9-]+-CHECK" | head -1); [ -n "$k" ] && grep -aq "$k" "$ST" && continue; printf '%s\n' "$l"; done; } > "$w/${M}_ppvcarry.txt"; cat "$w/${M}_ppvcarry.txt" >> "$ST"
+    return 0
+  fi
   rm -f "$w/${M}_killz.txt"
   local pn="$w/${M}_patchnf.txt" hr="$w/${M}_holepatch_rm.txt" cq="$w/${M}_cqa.txt"
   local W=$w
@@ -204,7 +223,7 @@ repair() {          # RECONVERT_MODE=repair, see the head
   # REPAIR_BPACTORS=1: also the actors of map-local Blueprint classes the convert did not build (restore_bp_actors.py LIT, mesh components
   # Movable, no bake needed) and REPAIR_BPLIGHTS=1: wrong RESTORED_ spots of Blueprint actors deleted + their lights added.  Off by default;
   # both leave the _BuiltData as it is (builtdata_same.py below stays the judge) and make the nav step rebuild.
-  local steps=volumes; [ "${REPAIR_BPACTORS:-0}" = 1 ] && steps=$steps,bpactors; [ "${REPAIR_BPLIGHTS:-0}" = 1 ] && steps=$steps,bplights; [ "${REPAIR_SKYCUBE:-0}" = 1 ] && steps=$steps,skymat
+  local steps=volumes; [ "${REPAIR_BPACTORS:-0}" = 1 ] && steps=$steps,bpactors; [ "${REPAIR_BPLIGHTS:-0}" = 1 ] && steps=$steps,bplights; { [ "${REPAIR_SKYCUBE:-0}" = 1 ] || [ "${REPAIR_SKYMAT:-0}" = 1 ]; } && steps=$steps,skymat
   MAPPORT_ALLOW_NOBAKE=1 MAPPORT_REBAKE_STEPS=$steps,nav,closure,cook,pak bash "$SC/rebake.sh" "$M" Linux || return 23
   h1=$(python3 "$SC/builtdata_same.py" "$BK/${M}_BuiltData.uasset" "$bd") || { echo "REPAIR FAILED: the built lighting changed: $h1"; return 24; }
   rm -f "$w/${M}_needsbake"
@@ -238,6 +257,12 @@ ok=0; case "${RECONVERT_MODE:-full}" in repair|finish) [ $rc = 0 ] || lit=FAILED
 if [ $ok = 1 ] && [ "${FINISH_KEEP_VIEWPOINTS:-1}" = 1 ] && [ -s $VPB ] && ! cmp -s $VP $VPB; then
   cp -p $VP $B/logs/$M.viewpoints.regenerated.json; cp -p $VPB $VP.tmp && mv $VP.tmp $VP; say "viewpoints.json differed from the previous build's: previous one put back"
 fi
+# a lent host ends here: the result is judged, the push job (the Mac) copies pak, status and logs to the batch host and hands the level off there
+if [ $LENT = 1 ]; then
+  [ "${RECONVERT_MODE:-full}" = repair ] || { say "RECONVERT-LENT refused: only RECONVERT_MODE=repair runs on a lent host"; exit 2; }
+  if [ $ok = 1 ]; then say "RECONVERT-LENT OK $M rc=$rc secs=$(( $(date +%s)-t0 ))"; exit 0; fi
+  say "RECONVERT-LENT FAILED $M convert_rc=$rc lighting=${lit:--} cook=${cook:--} pak=${pak:--}"; exit 1
+fi
 if [ $REMOTE = 1 ]; then
   # outputs, logs and statuses to the batch host, where ready_record.py and the check loop read them.  Its
   # viewpoints.json stays as it is when the previous one is kept (or the build failed): people add viewpoints there.
@@ -254,8 +279,8 @@ if [ $ok = 1 ]; then
     # built here although another host's owner line stood: the checker and the repairs must look here now (no "built on" = the batch host)
     if grep -q "built on" "$B/claims/$M/owner" 2>/dev/null; then echo "w$MAPPORT_WORKER_ID $(date -u +%FT%TZ)" > "$B/claims/$M/owner"; say "owner line rewritten: built on the batch host"; fi
     python3 "$CL/ready_record.py" $M --mapsrc $ROOT/$M --host $BH --hold "built; awaiting the client check" >/dev/null
-    HOK=0; for _t in 1 2 3; do bash "$CL/stage_handoff.sh" $M /mnt/ut4-ddc/handoff > $B/logs/$M.handoff.log 2>&1 && { HOK=1; break; }; sleep "${HANDOFF_RETRY_S:-30}"; done
-    HW=""; [ $HOK = 1 ] || { HW="HANDOFF-CHECK FAIL the level was not handed off: $(tail -1 $B/logs/$M.handoff.log | cut -c1-160)"; say "$HW"; }
+    HOK=0; for _t in 1 2 3; do bash "$CL/stage_handoff.sh" $M "${MAPPORT_HANDOFF:-/mnt/ut4-ddc/handoff}" > $B/logs/$M.handoff.log 2>&1 && { HOK=1; break; }; sleep "${HANDOFF_RETRY_S:-30}"; done
+    HW=""; [ $HOK = 1 ] || { HW="HANDOFF-CHECK FAIL the level was not handed off: $(tail -1 $B/logs/$M.handoff.log | cut -c1-160)"; say "$HW"; printf '%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "w$MAPPORT_WORKER_ID" "$M" "HAND-OFF FAILED after 3 tries: $(tail -1 $B/logs/$M.handoff.log | cut -c1-160)" >> $B/host_alerts.tsv; }
     mkdir -p $B/claims/$M; { bash $SC/buildwarn_lines.sh $ST || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; [ -z "$HW" ] || echo "$HW"; } > $B/claims/$M/buildwarn
     [ "${FINISH_NOQ:-0}" = 1 ] || : > $B/checkq/$M
   fi

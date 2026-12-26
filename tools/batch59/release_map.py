@@ -4,7 +4,7 @@
 One place for "client check + drop passed -> hold off, record ready".  It refuses unless, for the pak that is on disk NOW:
   - the newest check row (either loop) is PASS or WARN, missing=0, and was written after the pak;
   - dropq.log has a run of this very pak with VOLUME-CLIENT OK and every pawn alive and in place at the three lowest author nodes;
-  - a bot match of this very pak exists (headless.tsv or the client's botmatch file); no usable navigation always blocks, any other
+  - a bot match of this very pak exists (headless.tsv, the rows pulled from the other hosts, or the client's botmatch file); no usable navigation always blocks, any other
     failure needs --bots "<why it is no map fault>" (2026-12-25: Theatre was released over FAIL, Diesel without any match);
   - build findings (buildwarn, a WARN verdict) were looked at: --looked says what was found.
 A stair_ok.tsv line bound to an older pak is renewed when the level kept its geometry (repair: the status file says so).
@@ -19,11 +19,19 @@ def rd(p):
     try: return open(p, encoding="utf-8", errors="replace").read()
     except OSError: return ""
 if ((rec.get("paks") or {}).get("linux") or {}).get("sha256") != sha: bad.append("the record is about another pak")
+# version_gate.tsv: "<from, utc>\t<why>\t<Map,Map freed>": nothing built after that moment goes out while the converter version is unproven
+for g in (l.split("\t") for l in rd(B + "/version_gate.tsv").splitlines() if l.strip() and l[0] != "#"):
+    if time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(os.path.getmtime(P))) >= g[0] and M not in (g[2].split(",") if len(g) > 2 else []): bad.append("version gate: " + (g[1] if len(g) > 1 else "converter version not proven"))
+N3 = set(rd(D + "/batch59check-n3/results.tsv").splitlines()); l_n3 = lambda r: "\t".join(r) in N3
 rows = [l.split("\t") for l in rd(D + "/batch59check-n3/results.tsv").splitlines() if l.startswith(M + "\t")]
 if a.rows: rows += [l.split("\t") for l in sys.stdin.read().splitlines() if l.startswith(M + "\t")]          # the other loop's rows
+# the other loop's results.tsv, as the batch host keeps a copy of it (p3stats.cache, pushed by that host's watch.sh): a look done there is seen without the caller piping the rows in
+for cf in glob.glob(B + "/auto/p3stats.cache/*.tsv"): rows += [l.split("\t") for l in rd(cf).splitlines() if l.startswith(M + "\t") and l not in N3]
 rows = [r for r in rows if len(r) > 8]; rows.sort(key=lambda r: r[8]); pt = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(os.path.getmtime(P)))
 r = rows[-1] if rows else None
+if r: note.append("client check of %s on %s, pictures %s" % (r[8], r[11] if len(r) > 11 else "?", "batch59check%s/%s/view/" % ("-n3" if l_n3(r) else "", M)))
 if not r or r[8] < pt: bad.append("no client check since the pak (%s)" % pt)
+elif r[1] in ("PASS", "WARN") and r[3] not in ("0", "-") and any(x[:3] == [M, sha, r[3]] for x in (l.split("\t") for l in rd(B + "/missing_ok.tsv").splitlines()) if len(x) > 3 and x[3].strip()): note.append("missing=%s accepted for this pak (missing_ok.tsv)" % r[3])
 elif r[1] not in ("PASS", "WARN") or r[3] not in ("0", "-"): bad.append("client check: %s missing=%s" % (r[1], r[3]))
 bw = re.sub(r"HOLD: [^;]*(;|$)", "", rd("%s/claims/%s/buildwarn" % (B, M)).replace("\n", "; ")).strip("; ")
 # the checker adds findings of its own (unhandled actor classes, default materials, darkness): they stand in the record's reason
@@ -33,22 +41,33 @@ if ((r and r[1] == "WARN") or bw) and not a.looked: bad.append("needs a look: %s
 blk = [b for b in re.split(r"(?m)^(?=== )", rd(D + "/verify59-n3/floor3/dropq.log")) if (" %s " % M) in b.split("\n")[0] and "pak=" + md5[:12] in b.split("\n")[0]]
 if not blk: bad.append("no drop run of this pak")
 else:
-    b = blk[-1]; run = b.split("\n")[0].split()[3]; d = [l for l in b.split("\n") if "pose=" in l]
-    pts = re.split(r"(?m)^-- ", b)[1:]; dead = [p.split("\n")[0] for p in pts if p.startswith("low") and ("NO-UTCharacter" in p or re.search(r"=-\d", p) or "MOVE_None" in p)]
-    if "VOLUME-CLIENT OK" not in b: bad.append("volumes: " + (re.findall(r"VOLUME-CLIENT.*", b) or ["no line"])[0])
-    if (dead or len(d) < 6) and not a.drop_ok: bad.append("drop %s: died or vanished at %s (%d samples)" % (run, dead, len(d)))
-    note.append("drop %s, %s" % (run, (re.findall(r"KillZ = \S+", b) or ["KillZ ?"])[0]))
+    # ALL blocks of this checksum together (City 01987dde6448: the point runs came in parts - extra-nodes17-parta/b/c - and the newest block alone held a third of them): a low point with
+    # samples in ANY block counts, a real death in ANY block still blocks, the volume line must be OK in one block and FAIL in none
+    b = blk[-1]; run = ",".join(x.split("\n")[0].split()[3] for x in blk); d = []; dead = []; lows = set()
+    for x in blk:
+        pts = re.split(r"(?m)^-- ", x)[1:]; d += [l for l in x.split("\n") if "pose=" in l]
+        dead += ["%s (%s)" % (p.split("\n")[0], x.split("\n")[0].split()[3]) for p in pts if p.startswith("low") and ("NO-UTCharacter" in p or re.search(r"=-\d", p) or "MOVE_None" in p)]
+        lows |= {p.split("\n")[0].strip() for p in pts if p.startswith("low") and "pose=" in p}
+    vl = [re.findall(r"VOLUME-CLIENT.*", x) or ["no line"] for x in blk]
+    if any(v[0].startswith("VOLUME-CLIENT FAIL") for v in vl) or not any(v[0].startswith("VOLUME-CLIENT OK") for v in vl): bad.append("volumes: " + next((v[0] for v in vl if v[0].startswith("VOLUME-CLIENT FAIL")), vl[-1][0]))
+    if (dead or len(d) < 6 or not {"low1", "low2", "low3"} <= lows) and not a.drop_ok: bad.append("drop %s: died or vanished at %s (%d samples, low points with samples %s)" % (run, dead, len(d), sorted(lows)))
+    note.append("drop %s%s, %s" % (run, " (host %s, provisional)" % re.search(r"host=(\S+)", b)[1] if "host=" in b.split("\n")[0] else "", (re.findall(r"KillZ = \S+", b) or ["KillZ ?"])[0]))
 # walks at places where the published pak killed players (volrisk/specs), repeated on THIS pak by dropq.sh
 if os.path.exists(D + "/verify59-n3/volrisk/specs/%s.json" % M):
     w = [b for b in re.split(r"(?m)^(?=== )", rd(D + "/verify59-n3/floor3/walkq.log")) if (" %s " % M) in b.split("\n")[0] and "pak=" + md5[:12] in b.split("\n")[0]]
     if not w: bad.append("no repeat of the walks (volrisk/specs) with this pak")
     else:
         note.append("walks " + w[-1].split("\n")[0].split()[3])
-        if "WALK-CHECK OK" not in w[-1] and not a.walk_ok: bad.append("walks: " + "; ".join(l for l in w[-1].split("\n") if l.startswith(("DIED", "FELL", "WALK-CHECK"))))
+        if "WALK-CHECK OK" not in w[-1] and not a.walk_ok: bad.append("walks: " + "; ".join(l for l in w[-1].split("\n") if l.startswith(("DIED", "FELL", "NOTJ", "WALK-CHECK"))))
 # the bot match of THIS pak
-bm = [(l.split("\t")[13], l.split("\t")[14]) for l in rd(B + "/headless.tsv").splitlines() if l.startswith("%s\t%s\t" % (M, sha)) and l.count("\t") > 13]
-bm += [(("FAIL" if "FAIL" in l else "NOTJUDGED" if "NOTJUDGED" in l else "PASS"), l.split("\t")[-1]) for l in rd("%s/botmatch/%s" % (B, M)).splitlines() if "\t%s\t" % sha in l]
-bm = [x for x in bm if x[0] not in ("NOTJUDGED", "CRASH")]          # a server crash or a cut-short match says nothing about the bots
+rows_b = sorted((l.split("\t") for f in ("/headless.tsv", "/auto/pull/remote_headless.tsv") for l in rd(B + f).splitlines() if l.startswith("%s\t%s\t" % (M, sha)) and l.count("\t") > 14), key=lambda x: x[15])
+bm = [(x[13], x[14]) for x in rows_b if x[13] not in ("NOTJUDGED", "CRASH")]          # a server crash or a cut-short match says nothing about the bots
+split_b = sorted({x for x, y in bm})
+bm = bm[-1:]          # the newest judged row of exactly this pak counts, whichever host played it; rows that disagree release nothing
+if not bm:
+    bm = [(("FAIL" if "FAIL" in l else "NOTJUDGED" if "NOTJUDGED" in l else "PASS"), l.split("\t")[-1]) for l in rd("%s/botmatch/%s" % (B, M)).splitlines() if "\t%s\t" % sha in l]
+    bm = [x for x in bm if x[0] not in ("NOTJUDGED", "CRASH")]
+if len(split_b) > 1: bad.append("bot matches of this pak disagree: " + ", ".join(split_b))
 if not bm: bad.append("no judged bot match of this pak")
 elif any("no route" in y or "route=no" in y or "nobody moves" in y for x, y in bm): bad.append("bots have no usable navigation: " + bm[-1][1][:160])
 elif not any(x == "PASS" for x, y in bm) and not a.bots: bad.append("bot match %s: %s" % (bm[-1][0], bm[-1][1][:160]))

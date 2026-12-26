@@ -68,6 +68,25 @@ for d in MAT_DIRS:
     except Exception as ex:
         m("list_assets %s failed %r" % (d, ex))
 
+# 3. the stock editor tree (MAPPORT_STOCK_MATERIAL_LIST, else the list ue_compat.stock_packages() reads): stock materials that the shipped base-pak listing
+# lacks (Blank_concrete3, M_StoneFloor_MASTER, M_ConcreteSlab_MASTER: the authors pak does not hold them either, the maps external list names them) fell to the
+# sandstone fallback for 4700 polys of FR-Ozone.  A name that only the stock tree knows is kept apart (STOCK_ONLY) and must load as a material before it is bound.
+STOCK_ONLY = set()
+try:
+    _sl = os.environ.get("MAPPORT_STOCK_MATERIAL_LIST")
+    if _sl:
+        with open(_sl, encoding="utf-8", errors="replace") as _fh:
+            _stock = {l.strip() for l in _fh if l.startswith("/Game/")}
+    else:
+        _stock = ue.stock_packages()
+    for _p in sorted(_stock):
+        _lst = name_index.setdefault(_p.rsplit("/", 1)[1], [])
+        if _p not in _lst:
+            _lst.append(_p); STOCK_ONLY.add(_p)
+    m("stock index: %d packages, %d added to the name index" % (len(_stock), len(STOCK_ONLY)))
+except Exception as ex:
+    m("stock index failed %r" % (ex,))
+
 _resolved = {}
 def resolve(mat_ref):
     name = None
@@ -81,8 +100,11 @@ def resolve(mat_ref):
         cand = list(name_index.get(name) or []) if name else []
         own = str((mat_ref or {}).get("ObjectPath") or "").split(".")[0] if isinstance(mat_ref, dict) else ""
         own = own.replace("UnrealTournament/Content/", "/Game/", 1) if own.startswith("UnrealTournament/Content/") else own.replace("Engine/Content/", "/Engine/", 1) if own.startswith("Engine/Content/") else own
+        # a map-local material the import step made at the dump's own path (FR-Hill M_Tut_Environemnt_Detail_BS: not in the base list, so it fell back to the
+        # sandstone wall for 3100 polys): the own path is a candidate when it loads as a material
+        if own and own not in cand and own.startswith("/") and isinstance(unreal.load_asset(own), unreal.MaterialInterface): cand.append(own)
         cand.sort(key=lambda c: c != own)
-        good = [c for c in cand if len(cand) == 1 or isinstance(unreal.load_asset(c), unreal.MaterialInterface)]
+        good = [c for c in cand if (len(cand) == 1 and c not in STOCK_ONLY) or isinstance(unreal.load_asset(c), unreal.MaterialInterface)]
         if len(cand) > 1 and cand[0] not in good: m("material %s: %s is no material, using %s" % (name, cand[0], good[0] if good else FALLBACK))
         _resolved[name] = good[0] if good else None
     return name or "None", _resolved[name] or FALLBACK
@@ -111,6 +133,8 @@ if MIN_Z is None:
     _bmz = min((v["Position"]["Z"] for v in verts), default=0.0)
     MIN_Z = _bmz - 100.0
 surfs = wm["Surfs"]
+NAMED_POLYS = 0   # polys whose surface names an author material (denominator of BSP-MATERIAL-CHECK)
+FELL_BACK = {}    # source material name -> polys that ended on the sandstone fallback because the name did not resolve
 by_mat = {}     # material path -> list of polys [(pos, uv), ...]
 PLANE_N = {}    # id(poly) -> the node plane normal = the vertex normal every corner of the face gets
 FACING = {}     # id(poly) -> Newell normal . plane normal (>0: stored order is counter-clockwise seen from the front)
@@ -145,13 +169,27 @@ for nd in wm["Nodes"]:
         if max(p[0][2] for p in poly) < MIN_Z:
             dropped += 1
         else:
-            _, mpath = resolve(surfs[nd["iSurf"]].get("Material") if 0 <= nd["iSurf"] < len(surfs) else None)
+            _nm, mpath = resolve(surfs[nd["iSurf"]].get("Material") if 0 <= nd["iSurf"] < len(surfs) else None)
+            if _nm not in ("None", "WorldGridMaterial"): NAMED_POLYS += 1      # the surface names an author material (the author's own grid and surfaces without a material do not count)
+            if mpath == FALLBACK and _nm not in ("None", FALLBACK.rsplit("/", 1)[1]): FELL_BACK[_nm] = FELL_BACK.get(_nm, 0) + 1
             by_mat.setdefault(mpath, []).append(poly)
     off += n
 m("materials used=%d dropped-below-z=%d polys=%d" %
   (len(by_mat), dropped, sum(len(v) for v in by_mat.values())))
 for mp, pl in sorted(by_mat.items(), key=lambda kv: -len(kv[1])):
     m("  %4d  %s" % (len(pl), mp))
+# BSP-MATERIAL-CHECK: a source material the surface names that did not resolve = the surface shows the fallback, not its material (FR-Hill 7430 polys, FR-Grim 35929:
+# a stock material of the base list resolves, a map-local one only through the dump's own path).  FAIL when more than MAPPORT_BSP_MATERIAL_FAIL_SHARE (default 0.02)
+# of the polys that name an author material ended on the fallback: 21 public maps shipped walls of one sandstone texture and passed every check (the look
+# check only knows grid, black and grey).  Runs in convert_map.sh leg [8/16], which every game type goes through (CTF, DM too).  qa_findings.py reads the line.
+_fb = sorted(FELL_BACK.items(), key=lambda kv: -kv[1])
+_nfb = sum(FELL_BACK.values())
+try: _lim = float(os.environ.get("MAPPORT_BSP_MATERIAL_FAIL_SHARE", "0.02"))
+except ValueError: _lim = 0.02
+_share = (_nfb / float(NAMED_POLYS)) if NAMED_POLYS else 0.0
+m("BSP-MATERIAL-CHECK %s %d of %d polys that name an author material (%.1f%%, limit %.1f%%) fell back to %s%s" % (
+  "FAIL" if _share > _lim else ("WARN" if _fb else "OK"), _nfb, NAMED_POLYS, 100.0 * _share, 100.0 * _lim, FALLBACK.rsplit("/", 1)[1],
+  (": " + " ".join("%s=%d" % kv for kv in _fb[:6])) if _fb else ""))
 
 # --- rebuild as ONE MESH PER MATERIAL + per-actor override materials ---
 # (post-build material-slot arrays do NOT survive the cook -> invisible shell;

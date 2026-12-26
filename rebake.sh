@@ -133,13 +133,17 @@ if [ -f "$SC/qa_findings.py" ]; then
   [ -n "$QF" ] && { say "=== convert QA findings (qa_findings.py)"; printf '%s\n' "$QF" | sed 's/^/  /' | tee -a "$ST"; }
 fi
 
+# a step that ends without its done marker died half way: what it repairs is missing.  Before the bake it ends the run (no hour of light for half a map);
+# checks after the bake hold the map instead (LEG-CHECK FAIL, buildwarn_lines.sh).  MAPPORT_DEAD_STEP_OK=1 only reports.
+leg_done() { grep -aq '^done' "$W/${MAP}_$1.txt" 2>/dev/null && return 0; say "  LEG-CHECK FAIL $2 did not finish (see ${MAP}_$1.log)"; [ "${MAPPORT_DEAD_STEP_OK:-0}" = 1 ] || { say "FATAL: DEAD-STEP $2"; exit 28; }; }
+
+# The author's fixed exposure belongs to the author's light.  A run without a light bake keeps the built light, so it must keep the exposure too (check
+# only): FR-Sprint's repair wrote the author's exposure over a bake with damped lamps and the map went nearly black (luma 172 -> 16).
+PPV_MODE="${MAPPORT_PPV_MODE:-auto}"; has bake || PPV_MODE=check
 # ---- group R1: what the steps below would launch one by one, in their order, as one editor start.  The conditions are the ones the steps
 # test; the shell's own status lines and FATAL checks below run as before.  A dump without "ClassPath" is left to the old path (FATAL 3).
 if ml_on R1 && { has lights || has prep || has volumes; } && { ! has lights || grep -q '"ClassPath"' "$MAPPORT_JSON" 2>/dev/null; }; then
   ml_open R1 $W/${MAP}_R1.plan
-# a step that ends without its done marker died half way: what it repairs is missing.  Before the bake it ends the run (no hour of light for half a map);
-# checks after the bake hold the map instead (LEG-CHECK FAIL, buildwarn_lines.sh).  MAPPORT_DEAD_STEP_OK=1 only reports.
-leg_done() { grep -aq '^done' "$W/${MAP}_$1.txt" 2>/dev/null && return 0; say "  LEG-CHECK FAIL $2 did not finish (see ${MAP}_$1.log)"; [ "${MAPPORT_DEAD_STEP_OK:-0}" = 1 ] || { say "FATAL: DEAD-STEP $2"; exit 28; }; }
   if has lights; then
     MAPPORT_FAITHFUL_LIGHTS=1 MAPPORT_STATUS=$W/${MAP}_faithful_lights.txt MAPPORT_FAITHFUL_T3D=$W/${MAP}-faithful-lights.t3d \
       ml_add faith $SC/faithful_restore.py $W/${MAP}_faithful_lights.log "@stop=$W/${MAP}_faithful_lights.txt::^done"
@@ -155,6 +159,18 @@ leg_done() { grep -aq '^done' "$W/${MAP}_$1.txt" 2>/dev/null && return 0; say " 
   if { has volumes || has lights; } && [ -f "$SC/rebuild_volumes.py" ]; then
     rm -f "$W/${MAP}_rebuildvols.txt"
     MAPPORT_STATUS=$W/${MAP}_rebuildvols.txt ml_add vols $SC/rebuild_volumes.py $W/${MAP}_rebuildvols.log
+  fi
+  if { has volumes || has lights; } && [ -f "$SC/restore_ppv.py" ]; then
+    rm -f "$W/${MAP}_ppv.txt"
+    MAPPORT_PPV_MODE=$PPV_MODE MAPPORT_STATUS=$W/${MAP}_ppv.txt ml_add ppv $SC/restore_ppv.py $W/${MAP}_ppv.log
+  fi
+  if { has volumes || has lights; } && [ -f "$SC/restore_bp_light_values.py" ]; then
+    rm -f "$W/${MAP}_bplv.txt"
+    MAPPORT_STATUS=$W/${MAP}_bplv.txt ml_add bplv $SC/restore_bp_light_values.py $W/${MAP}_bplv.log
+  fi
+  if { has volumes || has lights; } && [ -f "$SC/light_values_check.py" ]; then
+    rm -f "$W/${MAP}_lvc.txt"
+    MAPPORT_STATUS=$W/${MAP}_lvc.txt ml_add lvc $SC/light_values_check.py $W/${MAP}_lvc.log
   fi
   # the kill height is the author's (auto_killz.py, rule=source) in EVERY rebuild: a level converted by an older rule keeps its own value through a re-cook (Emberstorm -711 for -1000)
   if [ -f "$SC/auto_killz.py" ] && [ -s "$MAPPORT_JSON" ] && [ "${MAPPORT_KILLZ_REBAKE:-1}" = 1 ]; then
@@ -231,6 +247,28 @@ if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
   VE="$(grep -a '^VOLUME-EXTENT-CHECK' "$W/${MAP}_rebuildvols.txt" 2>/dev/null | tail -1 | cut -c1-400)"
   [ -n "$VE" ] && say "  $VE"                      # a body that reaches outside its authored hull bounds (bv_tops.extent_probes); FAIL holds the map
   grep -a '^VOLUME-PRIORITY' "$W/${MAP}_rebuildvols.txt" 2>/dev/null | cut -c1-300 | while IFS= read -r L_; do say "  $L_"; done      # a team volume raised over an author kill slab (volume_priority.py): one line per change, for the release note
+  # every PostProcessVolume of the source is in the level with its brush, priority, blend and every overridden setting (ppv_fidelity.py); a level
+  # that differs is repaired by respawning the source volumes, then checked again.  FAIL holds the map (buildwarn).
+  if [ -f "$SC/restore_ppv.py" ]; then
+    ml_ran R1 ppv || { rm -f "$W/${MAP}_ppv.txt"; MAPPORT_PPV_MODE=$PPV_MODE MAPPORT_STATUS=$W/${MAP}_ppv.txt ed "$SC/restore_ppv.py" "$W/${MAP}_ppv.log"; }
+    PPVL="$(grep -aE '^((before|after) )?PPV-CHECK ' "$W/${MAP}_ppv.txt" 2>/dev/null | tail -1 | sed -E 's/^(before|after) //' | cut -c1-400)"      # the leg writes "before PPV-CHECK ..." / "after PPV-CHECK ..."
+    [ "$PPV_MODE" != check ] || PPVL=$(printf '%s' "$PPVL" | sed 's/^PPV-CHECK FAIL/PPV-KEPT (no light bake: exposure left as it was) differs from the source:/')      # PPV-KEEP-FILTER
+    say "  ${PPVL:-PPV-CHECK FAIL the leg did not finish (see $W/${MAP}_ppv.log)}"
+    grep -a '^PPV-SETTINGS-NO-COUNTERPART' "$W/${MAP}_ppv.txt" 2>/dev/null | tail -1 | cut -c1-300 | sed 's/^/  /' | tee -a "$ST"
+  fi
+  # the author's per-instance light values of stock Blueprint actors (BP_WallTorch intensity / radius, bp_light_values.py): written, the script run again,
+  # what the construction script puts back carried by a stand-alone light.  FAIL = a lamp of the source differs in the level (buildwarn).
+  if [ -f "$SC/restore_bp_light_values.py" ]; then
+    ml_ran R1 bplv || { rm -f "$W/${MAP}_bplv.txt"; MAPPORT_STATUS=$W/${MAP}_bplv.txt ed "$SC/restore_bp_light_values.py" "$W/${MAP}_bplv.log"; }
+    BPLV="$(grep -a '^BP-LIGHT-VALUES-CHECK' "$W/${MAP}_bplv.txt" 2>/dev/null | tail -1 | cut -c1-400)"
+    say "  ${BPLV:-BP-LIGHT-VALUES-CHECK FAIL the leg did not finish (see $W/${MAP}_bplv.log)}"
+  fi
+  # every author PointLight / SpotLight against the level: intensity, radius, colour, and Movable where the source is not (= unbaked)
+  if [ -f "$SC/light_values_check.py" ]; then
+    ml_ran R1 lvc || { rm -f "$W/${MAP}_lvc.txt"; MAPPORT_STATUS=$W/${MAP}_lvc.txt ed "$SC/light_values_check.py" "$W/${MAP}_lvc.log"; }
+    LVC="$(grep -a '^LIGHT-VALUES-CHECK' "$W/${MAP}_lvc.txt" 2>/dev/null | tail -1 | cut -c1-400)"
+    say "  ${LVC:-LIGHT-VALUES-CHECK FAIL the leg did not finish (see $W/${MAP}_lvc.log)}"
+  fi
 fi
 
 if [ -f "$SC/auto_killz.py" ] && [ -s "$MAPPORT_JSON" ] && [ "${MAPPORT_KILLZ_REBAKE:-1}" = 1 ] && { has volumes || has lights || has prep || [ "${FAITHFUL_RAN:-0}" = 1 ]; }; then
@@ -297,7 +335,20 @@ if has prep; then
     say "  $(grep '^MESH-UV' $W/${MAP}_meshuv.txt 2>/dev/null | tail -1)"
   fi
   ml_ran R1 prep || MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ed "$SC/rebake_prep.py" "$W/${MAP}_rebakeprep.log"
-  grep -q "^done" "$W/${MAP}_rebakeprep.txt" || { say "FATAL: rebake_prep failed"; exit 5; }
+  # prep rebuilds the zero-normal meshes; a landscape (SM_*_Landscape_*) has millions of corners and its unshared copy needs about 3 GB per mesh on top of the editor: at the 8 GB step cap the editor is
+  # killed (rc=137 both tries) and the build ended rc=5 after two hours, again and again (FR-U-Party x3, FR-Mars).  Once more with the big cap (MAPPORT_PREP_MEM, else MAPPORT_BAKE_MEM, else 16g), one container
+  # of that size at a time; the status files of the killed try are kept.  A prep that still has no `done` ends with its own code 33, not 5.
+  if ! grep -q "^done" "$W/${MAP}_rebakeprep.txt" 2>/dev/null; then
+    PREP_MEM="${MAPPORT_PREP_MEM:-${MAPPORT_BAKE_MEM:-16g}}"
+    if [ "$PREP_MEM" != "$MAPPORT_MEM" ]; then
+      say "  bake prep did not finish at $MAPPORT_MEM (killed by the memory cap?): again with $PREP_MEM (one at a time on this host)"
+      cp "$W/${MAP}_rebakeprep.log" "$W/${MAP}_rebakeprep.killed.log" 2>/dev/null || true
+      bake_lock
+      MAPPORT_MEM="$PREP_MEM" MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ed "$SC/rebake_prep.py" "$W/${MAP}_rebakeprep.log"
+      bake_unlock
+    fi
+  fi
+  grep -q "^done" "$W/${MAP}_rebakeprep.txt" || { say "FATAL: rebake_prep did not finish at ${PREP_MEM:-$MAPPORT_MEM} either (see ${MAP}_rebakeprep.log: $(tail -c 200 "$W/${MAP}_rebakeprep.log" 2>/dev/null | tr '\n' ' ' | cut -c1-160)); not a transient host fault, the same call fails the same way"; exit 33; }
   grep "^LIGHT-CHECK" "$W/${MAP}_rebakeprep.txt" | tail -1 | cut -c1-240 | sed 's/^/  /' | tee -a "$ST"
   grep "^LIGHT-SUM" "$W/${MAP}_rebakeprep.txt" | tail -1 | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"     # the light power at bake start against the source (light_sum.py)
   say "  $(grep -E 'lightmap UVs|LightmassImportanceVolume' $W/${MAP}_rebakeprep.txt | tr '\n' ' ')"
@@ -566,7 +617,9 @@ for PLAT in ${PLATFORMS//,/ }; do
       bake_unlock
     fi
     CU=$(find "$COOKDIR" -name "$MAP.umap" | head -1)
-    say "  $(python3 "$SC/cook_missing.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" 2>&1 | tail -1)"
+    say "  $(python3 "$SC/cook_missing.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" "$MAP" 2>&1 | tail -1)"
+    # colour rule decided TWIN / REBASE but the cooked asset is still the old mask-as-colour stand-in (FR-Gardens01 rocks): warn only, a repair (mat_upgrade2.sh) rebuilds them
+    if [ -f "$SC/mat_stale.py" ] && [ -n "$CU" ]; then say "  $(python3 "$SC/mat_stale.py" "$W/recovered-assets/$MAP/materials" "${CU%%/Content/*}/Content" 2>&1 | tail -1 | cut -c1-400)"; fi
     if [ -f "$SC/cook_material_check.py" ]; then python3 "$SC/cook_material_check.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" "$PKG" 2>&1 | head -14 | sed 's/^/  /' | tee -a "$ST"; fi    # materials without a shader map: grey in the client
     if [ -n "$CU" ] && [ $rc -ne 137 ] && [ $rc -ne 143 ] && grep -aq "LogCook: Display: Done\!\|Cook by the book total time\|LogCook: Display: Finishing up" "$W/${MAP}_cook_$PLAT.log"; then
       say "  COOK $PLAT OK rc=$rc secs=$(( $(date +%s)-t0 )) cooked=$(du -sh "$COOKDIR" | cut -f1) builtdata=$(ls "$(dirname "$CU")/${MAP}_BuiltData".* 2>/dev/null | wc -l) files"
@@ -635,6 +688,11 @@ PY
       > "$W/${MAP}_pak_$PLAT.log" 2>&1
     if [ -s "$PAK" ] && grep -q "/$MAP.umap\"" "$RSP"; then
       say "  PAK $PLAT OK $(du -h "$PAK" | cut -f1) entries=$(wc -l < "$RSP") md5=$(md5sum "$PAK" | cut -d' ' -f1) -> $PAK"
+      # the level this pak was cooked from (level_sha.sh): beside the pak and in the status; stage_handoff.sh, ready_record.py and the Mac/Windows cooks compare against it
+      if [ -f "$SC/level_sha.sh" ]; then
+        . "$SC/level_sha.sh"; LV=$(level_sha256 "$MAPPORT_CONTENT/RecoveredMaps/$MAP.umap" "$MAPPORT_CONTENT/RecoveredMaps/${MAP}_BuiltData.uasset") \
+          && { printf '%s\n' "$LV" > "$PAK.level_sha256"; say "  LEVEL-SHA256 $LV"; } || say "  LEVEL-SHA256 none (umap or BuiltData missing)"
+      fi
     else
       say "  PAK $PLAT FAILED (no pak, or the map umap is not in the pak list) -- see $W/${MAP}_pak_$PLAT.log"; rm -f "$PAK"; rc_all=13
     fi

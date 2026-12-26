@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# p3cmds_all.sh [kind]   the "all" command of a phase 3 slot that claimed several kinds of ONE map at once (p3lane.sh with P3_ALL=1, bq.py p3-claim --all-kinds; env P3_KINDS_CLAIMED = "look,drop,walk" or a subset).
+# ONE client start does the drop and the walk (p3run.sh all: one cold start, one map load, one lock turn instead of two), the look is taken from the check loop's pictures as p3cmds.sh does.
+# Result per kind: <P3_OUT>/<kind>.rc (0 done, 78 skipped, 79 later, other failed; p3lane.sh passes each to bq.py p3-done) and the result files appended to host-a's dropq.log / walkq.log as before.
+# Needs: P3_MAP P3_PAK P3_SHA P3_OUT P3_HOST P3_BASE P3_KINDS_CLAIMED; env as p3cmds_rl.sh (N3 N3DIR P3R_CLIENT P3R_MEM; CHECKTOOLS = dir with p3run.sh, ut4view.sh ...).  P3_GUARD=1 runs the client through client_guard.sh
+# (a host with a bake lock: the rootless build host); without it the client lock of ut4view.sh orders the run (first come, first served).
+# A kind that cannot be run (no drop point list, no walk spec, pak is not the one that passed) is skipped on its own; the other kind still runs.  When only one of drop / walk can run, p3run.sh runs that one.
+set -u
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to $0" >&2; exit 2; }
+hostenv_need SSH_BATCH
+# P3_SELFTEST=1 (p3lane.sh runs it before the first claim): the tools, the client and the graphics device are there; rc 2 and one clear line when not
+if [ -n "${P3_SELFTEST:-}" ]; then
+  HID="${P3_HOST:-}"; CK="${CHECKTOOLS:-$(hostenv_var "$HID" CHECKTOOLS)}"; CK="${CK:-$_HD/../check}"; CL="${P3R_CLIENT:-$(hostenv_var "$HID" CLIENT)}"
+  for f in p3run.sh ut4view.sh droptail.sh walktail.sh client_queue.sh p3_mkwalk.py gvdigest.py walk_judge.py volume_client.py; do [ -f "$CK/$f" ] || { echo "SELFTEST: $f is missing in $CK (H_${HID}_CHECKTOOLS)"; exit 2; }; done
+  [ -e "${CL:-/nonexistent}/UnrealTournament/Binaries/Linux/UnrealTournament" ] || { echo "SELFTEST: no client in '${CL:-}' (H_${HID}_CLIENT)"; exit 2; }
+  docker info >/dev/null 2>&1 || { echo "SELFTEST: docker does not answer"; exit 2; }
+  ls /dev/dri/renderD* >/dev/null 2>&1 || { echo "SELFTEST: no graphics render device in /dev/dri"; exit 2; }
+  echo "SELFTEST ok: tools in $CK, client in $CL"; exit 0
+fi
+[ -n "${P3_MAP:-}" ] && [ -e "${P3_DIR:-/mnt/nvme/ut4/verify59/p3}/claims/${P3_MAP:-}" ] && { echo "skipped: the phase 3 worker has ${P3_MAP} (claims/${P3_MAP})"; exit 78; }
+M="${P3_MAP:?}"; SHA="${P3_SHA:?}"; B="${P3_BASE:?P3_BASE}"; KS="${P3_KINDS_CLAIMED:-${1:?kind(s) or P3_KINDS_CLAIMED}}"; OUTD="${P3_OUT:?}"; N3="${N3:-$SSH_BATCH}"; D="${N3DIR:-/mnt/nvme/ut4/mapport}"
+W="$B/p3slot"; mkdir -p "$W/paks" "$W/out/vp"
+# per-host settings of the local file (hosts.local.env: H_<id>_CHECKTOOLS = dir with p3run.sh ut4view.sh droptail.sh walktail.sh ..., H_<id>_CLIENT = client dir, H_<id>_P3MEM = container cap)
+HID="${P3_HOST:-}"; CK="${CHECKTOOLS:-$(hostenv_var "$HID" CHECKTOOLS)}"; CK="${CK:-$_HD/../check}"; [ -f "$CK/p3run.sh" ] || { echo "no p3run.sh in $CK (set H_${HID}_CHECKTOOLS)"; exit 2; }
+P3R_CLIENT="${P3R_CLIENT:-$(hostenv_var "$HID" CLIENT)}"; P3R_MEM="${P3R_MEM:-$(hostenv_var "$HID" P3MEM)}"
+n3() { ssh -o BatchMode=yes -o ConnectTimeout=20 "$N3" "$@"; }
+rc_() { echo "$2" > "$OUTD/$1.rc"; }
+has() { case ",$KS," in *",$1,"*) return 0;; esac; return 1; }
+for k in ${KS//,/ }; do rc_ "$k" 0; done
+# one kind claimed (p3lane.sh without --all-kinds): the command's exit code is that kind's code (p3lane.sh reads $?, not the .rc files)
+trap 'case "$KS" in *,*) ;; *) exit "$(cat "$OUTD/$KS.rc" 2>/dev/null || echo 1)";; esac' EXIT
+GEN="${P3SPEC:-$_HD/p3spec.py}"; gen() { [ -f "$GEN" ] || { echo "no generator $GEN"; return 1; }; n3 "P3S_BASE=$D python3 - $1 $M --write" < "$GEN"; }
+[ -e "$B/GUARD_TRIPPED" ] && { echo "later: the health guard of this host has tripped"; for k in ${KS//,/ }; do rc_ "$k" 79; done; exit 79; }
+cur=$(n3 "sha256sum $D/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak 2>/dev/null | cut -d' ' -f1")
+PAKOK=1; [ "$cur" = "$SHA" ] || { PAKOK=0; echo "skipped: recovered/$M/paks is not the pak that passed (${cur:0:12} vs ${SHA:0:12})"; }
+PAKMD5=$(n3 "md5sum $D/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak 2>/dev/null | cut -c1-12")
+# look: present for this pak, else ask the check loop for it (as p3cmds.sh)
+if has look; then
+  CK3="${CHECKDIR:-$D/batch59check}"; c="$CK3/$M/view/v1/$M/contact.png"; pm=$(n3 "stat -c %Y $D/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak 2>/dev/null"); cm=$(stat -c %Y "$c" 2>/dev/null || echo 0)
+  if [ -f "$c" ] && [ "${pm:-0}" -le "$cm" ]; then ln -sfn "$CK3/$M/view/v1/$M" "$OUTD/look" 2>/dev/null; echo "look: pictures present"; else n3 "touch $D/work-mapport/batch59/checkq/$M"; echo "look: requested (checkq/$M touched)"; rc_ look 78; fi
+fi
+DARGS=(); WARGS=(); DO_D=0; DO_W=0
+if has drop; then
+  if [ "$PAKOK" = 0 ]; then rc_ drop 78
+  elif n3 "grep -q ' $M .* pak=$PAKMD5' $D/verify59-n3/floor3/dropq.log"; then echo "drop: the check run already made the result"; rc_ drop 0
+  else l=$(n3 "grep -m1 '^$M|' $D/verify59-n3/floor3/dropq.list")
+    if [ -z "$l" ]; then g=$(gen drop 2>&1 | cut -c1-300); l=$(n3 "grep -m1 '^$M|' $D/verify59-n3/floor3/dropq.list"); fi
+    if [ -n "$l" ]; then IFS='|' read -r _ _ a b c <<< "$l"; DARGS=("$a" "$b" "$c"); DO_D=1; else echo "drop: skipped, no dropq.list line for $M"; rc_ drop 78; fi
+  fi
+fi
+if has walk; then
+  if [ "$PAKOK" = 0 ]; then rc_ walk 78
+  else n3 "test -f $D/verify59-n3/volrisk/specs/$M.json" || { g=$(gen walk 2>&1 | cut -c1-300); }
+    if n3 "test -f $D/verify59-n3/volrisk/specs/$M.json"; then scp -q -o BatchMode=yes "$N3:$D/verify59-n3/volrisk/specs/$M.json" "$W/$M.spec.json" && { WARGS=("$W/$M.spec.json"); DO_W=1; } || rc_ walk 1
+    else echo "walk: skipped, no volrisk spec for $M"; rc_ walk 78; fi
+  fi
+fi
+[ "$DO_D$DO_W" = 00 ] && { echo "nothing to run in one client start (look: $( [ -f "$OUTD/look.rc" ] && cat "$OUTD/look.rc" || echo -))"; exit 0; }
+[ "$DO_D$DO_W" = 11 ] && K=all; [ "$DO_D$DO_W" = 10 ] && K=drop; [ "$DO_D$DO_W" = 01 ] && K=walk
+R="al-$(echo "$M" | cut -d- -f2- | tr -cd 'A-Za-z0-9' | cut -c1-14)-$(date -u +%H%M)"
+PAK="$W/paks/$M-Recovered-LinuxNoEditor.pak"
+ionice -c3 nice -n 19 rsync -a --bwlimit="${P3_BWLIMIT:-30m}" "$N3:$D/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak" "$PAK" || { for k in drop walk; do has $k && rc_ $k 1; done; exit 1; }
+scp -q -o BatchMode=yes "$N3:$D/recovered/$M/viewpoints.json" "$W/out/vp/$M.json" || { for k in drop walk; do has $k && rc_ $k 1; done; exit 1; }
+export P3R_CLIENT="${P3R_CLIENT:-$B/checker-client/Linux}" P3R_OUT="$W/out" P3R_TOOLS="$CK" P3R_MEM="${P3R_MEM:-${CLIENT_CAP:-6g}}" CROUCH=1
+case "$K" in all) CARGS=("${DARGS[@]}" "${WARGS[@]}");; drop) CARGS=("${DARGS[@]}");; walk) CARGS=("${WARGS[@]}");; esac
+if [ "${P3_GUARD:-0}" = 1 ]; then
+  MAPPORT_BAKE_LOCK="${MAPPORT_BAKE_LOCK:-$B/work-mapport/batch59/bake.lock}" MAPPORT_HOST_ENV="$B/mapport_host.env" MAPPORT_ENV_SH="${MAPPORT_ENV_SH:-$B/ut4-map-converter/mapport_env.sh}" CLIENT_CAP="${CLIENT_CAP:-6g}" \
+    bash "$CK/client_guard.sh" "$R" -- bash "$CK/p3run.sh" "$K" "$R" "$M" "$PAK" "${CARGS[@]}" > "$OUTD/run_client.log" 2>&1; rc=$?
+else bash "$CK/p3run.sh" "$K" "$R" "$M" "$PAK" "${CARGS[@]}" > "$OUTD/run_client.log" 2>&1; rc=$?; fi
+later() { for k in drop walk; do { [ "$k" = drop ] && [ $DO_D = 1 ] || [ "$k" = walk ] && [ $DO_W = 1 ]; } && rc_ $k "$1"; done; }
+[ "$rc" = 79 ] && { echo "later: client run stopped or not started: $(tail -1 "$OUTD/run_client.log" | cut -c1-100)"; later 79; exit 79; }
+[ "$rc" = 0 ] || { echo "client run failed rc=$rc: $(tail -1 "$OUTD/run_client.log" | cut -c1-100)"; later "$rc"; exit "$rc"; }
+grep -q "oom=true" "$W/out/view_$R.log" 2>/dev/null && { echo "later: the client was killed by its memory cap (oom=true): no verdict"; later 79; exit 79; }
+for k in drop walk; do
+  { [ "$k" = drop ] && [ $DO_D = 1 ]; } || { [ "$k" = walk ] && [ $DO_W = 1 ]; } || continue
+  RES="$W/out/${k}_$R.res"; LOGF=dropq.log; [ "$k" = walk ] && LOGF=walkq.log
+  if [ ! -s "$RES" ]; then echo "$k: no result file"; rc_ $k 1; continue; fi
+  if grep -q "^INCOMPLETE" "$RES"; then echo "$k: later: $(grep '^INCOMPLETE' "$RES" | head -1 | cut -c1-120)"; rc_ $k 79; continue; fi
+  sed -i "1s/\$/ host=$P3_HOST one-start/" "$RES"; cp "$RES" "$OUTD/"
+  n3 "cat >> $D/verify59-n3/floor3/$LOGF" < "$RES" || { rc_ $k 1; continue; }
+  echo "$k: $(tail -1 "$RES" | cut -c1-100)"
+done
+exit 0

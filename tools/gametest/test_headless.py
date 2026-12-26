@@ -89,6 +89,54 @@ class Types(unittest.TestCase):
                          ["Assault", "BunnyTrack", "BombingRun", "Clutch", "KnockOut", "Domination", "TeamDeathmatch", "CTF"])
         self.assertEqual(headless.game_of("Hitscan Simulator"), "Misc"); self.assertEqual(headless.game_of("FR-Fort"), "FlagRun")
 
+    def test_score_steps_and_the_unearned_start_score(self):
+        import score_steps
+        def sample(n, scores, caps, obj, state="InProgress"):
+            L = ["[2026.12.26-04.00.00:000][%d]%d) UTTeamInfo /G.M:UTTeamInfo_%d.Score = %d" % (n, i, i, v) for i, v in enumerate(scores)]
+            L.append("[2026.12.26-04.00.00:001][%d]0) UTPlayerState /G.M:UTPlayerState_1.FlagCaptures = %d" % (n, caps))
+            L.append("[2026.12.26-04.00.00:002][%d]0) UTCarriedObject /G.M:F_1.ObjectState = %s" % (n, obj))
+            L.append("[2026.12.26-04.00.00:003][%d]0) UTGameState /G.M:G_1.MatchState = %s" % (n, state))
+            return L
+        L = sample(1, [0, 3], 0, "Home") + sample(2, [0, 4], 0, "Held") + sample(3, [3, 4], 1, "Held") + sample(4, [3, 4], 1, "Home")
+        self.assertEqual(score_steps.start_score(L), 3)
+        st = score_steps.steps(L)
+        self.assertEqual([(x["delta"], x["kind"]) for x in st], [(1, "timeout"), (3, "delivery")])
+        self.assertEqual(score_steps.steps(sample(1, [0, 3], 0, "Home") + sample(2, [3, 3], 0, "Home"))[0]["kind"], "round won without capture")
+
+    def test_route_proof_judges_deliveries_and_a_stopped_carrier(self):
+        import routeproof
+        def sample(n, scores, caps, obj, hold=None, pos=None):
+            L = ["[2026.12.26-04.00.00:000][%d]%d) UTTeamInfo /G.M:UTTeamInfo_%d.Score = %d" % (n, i, i, v) for i, v in enumerate(scores)]
+            L.append("[2026.12.26-04.00.00:001][%d]0) UTPlayerState /G.M:UTPlayerState_1.FlagCaptures = %d" % (n, caps))
+            L.append("[2026.12.26-04.00.00:002][%d]0) UTCarriedObject /G.M:F_1.ObjectState = %s" % (n, obj))
+            if hold:
+                L.append("[2026.12.26-04.00.00:003][%d]0) UTCarriedObject /G.M:G.M:PersistentLevel.F_1.HoldingPawn = /X.DefaultCharacter_C'/G.M:PersistentLevel.DefaultCharacter_C_%s'" % (n, hold))
+                L.append("[2026.12.26-04.00.00:004][%d]5) CapsuleComponent /G.M:PersistentLevel.DefaultCharacter_C_%s.CollisionCylinder.RelativeLocation = (X=%d.0,Y=2.0,Z=3.0)" % (n, hold, pos))
+            return L
+        ok = sample(1, [0, 0], 0, "Held", "11", 100) + sample(2, [3, 0], 1, "Home")
+        self.assertEqual(routeproof.judge(ok)["verdict"], "ROUTE-OK")
+        stop = sample(1, [0, 0], 0, "Held", "11", 100) + sample(2, [0, 0], 0, "Held", "11", 110) + sample(3, [0, 0], 0, "Held", "11", 105)
+        r = routeproof.judge(stop); self.assertEqual(r["verdict"], "ROUTE-STOP"); self.assertTrue(r["stopped"])
+        move = sample(1, [0, 0], 0, "Held", "11", 100) + sample(2, [0, 0], 0, "Held", "11", 5000)
+        self.assertEqual(routeproof.judge(move)["verdict"], "ROUTE-NO-DELIVERY")
+        self.assertEqual(routeproof.judge(sample(1, [0, 0], 0, "Home") + sample(2, [0, 0], 0, "Home"))["verdict"], "NO-CARRY")
+
+    def test_author_path_finds_the_route_with_the_smallest_jump(self):
+        import author_path
+        def node(i, paths, pois, specs=()):
+            return {"id": "UTPathNode_%d" % i, "props": {"Paths": paths, "POIs": [{"$ref": q} for q in pois]}, "sub": list(specs)}
+        spec = lambda i, rz, js: {"id": "Spec_%d" % i, "class": "/Script/UnrealTournament.UTReachSpec_HighJump", "props": {"RequiredJumpZ": rz, "JumpStart": js}}
+        P = lambda e, sp=None: dict(End={"$ref": "UTPathNode_%d" % e}, **({"Spec": {"$ref": "Spec_%d" % sp}} if sp is not None else {}))
+        nav = {"objects": [{"class": "UTRecastNavMesh", "sub": [
+            node(0, [], ["UTBlitzDeliveryPoint_1"]),
+            node(1, [P(2), P(0, 7)], ["UTBlitzFlagSpawner_1"], [spec(7, 950.0, {"X": 5.0, "Y": 6.0, "Z": 7.0})]),
+            node(2, [P(0, 8)], [], [spec(8, 1200.0, {"X": 1.0, "Y": 1.0, "Z": 1.0})])]}]}
+        g = author_path.A.graph(nav)
+        r = author_path.route(g, "UTBlitzFlagSpawner", "UTBlitzDeliveryPoint")
+        self.assertTrue(r["reachable"]); self.assertEqual(int(r["bottleneck"]), 950)
+        self.assertEqual([(a, b) for a, b, _ in r["hops"]], [("UTPathNode_1", "UTPathNode_0")])
+        self.assertTrue(r["hops"][0][2].startswith("HighJump/950"))
+
     def test_there_is_no_default_image(self):          # the helper ran the released image when gametest/IMAGE was not read: sound crashes counted as map faults
         self.assertEqual(headless.IMAGE, "")
         with self.assertRaises(SystemExit): headless.need_image("")

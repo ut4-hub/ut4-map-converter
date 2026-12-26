@@ -16,6 +16,8 @@ DDC="${MAPPORT_DDC:-$HOME/mnt/ut4-ddc}"; OUT="$S/paks"; ST="$S/${MAP}_mac.status
 say() { echo "$*" | tee -a "$ST"; }
 : > "$ST"
 [ -f "$HAND/Content/RecoveredMaps/$MAP.umap" ] || { say "FATAL: no $HAND/Content/RecoveredMaps/$MAP.umap"; exit 2; }
+# the hand-off must be the level of the Linux pak (handoff_fresh.sh: level checksums, else times); the caller passes LINUX_LEVEL_SHA / LINUX_PAK_EPOCH (batch59_mac.sh reads them from the build host)
+fv=$(bash "$HERE/handoff_fresh.sh" "$HAND" "${LINUX_LEVEL_SHA:--}" "${LINUX_PAK_EPOCH:--}") || { say "FATAL: $fv"; exit 4; }; say "$fv"
 [ -n "$BASELIST" ] && [ -s "$BASELIST" ] || { say "FATAL: need the Mac client's base pak file list (4th arg or MAPPORT_BASEPAK_LIST)"; exit 2; }
 pgrep -f "UnrealTournamentEditor.*-run=Cook" >/dev/null && { say "FATAL: a cook is already running on this Mac; wait"; exit 3; }
 free_gb=$(df -g "$S" 2>/dev/null | tail -1 | awk '{print $4}'); [ "${free_gb:-0}" -ge 12 ] || { say "FATAL: only ${free_gb:-?} GB free on $S"; exit 3; }
@@ -26,10 +28,27 @@ cp "$P/UnrealTournament.uproject" "$PROJ/"
 for d in Config Binaries Plugins Source Build; do [ -e "$P/$d" ] && ln -s "$P/$d" "$PROJ/$d"; done
 for e in "$P"/Content/*; do b=$(basename "$e"); [ "$b" = RecoveredMaps ] || ln -s "$e" "$PROJ/Content/$b" 2>/dev/null || true; done
 # every top-level folder of the hand-off Content/ becomes a private real dir (RecoveredMaps, 58, ...)
-for hd in "$HAND"/Content/*/; do b=$(basename "$hd"); rm -f "$PROJ/Content/$b"; mkdir -p "$PROJ/Content/$b"; cp -R "$hd." "$PROJ/Content/$b/"; done
+for hd in "$HAND"/Content/*/; do b=$(basename "$hd"); rm -f "$PROJ/Content/$b"; mkdir -p "$PROJ/Content/$b"; cp -R "$hd." "$PROJ/Content/$b/" || { say "FATAL: copy of $hd failed (share gone?): no cook"; exit 5; }; done
+# the finished copy must be the hand-off: every file of SHA256SUMS (paths relative to the hand-off; Content/<top>/... = $PROJ/Content/<top>/...) present with the same checksum, else no cook
+# (2026-12-26: a cook ran on a copy without BuiltData while the share was down: a pak without lighting or collision)
+[ -s "$HAND/SHA256SUMS" ] || { say "FATAL: no SHA256SUMS in the hand-off: cannot check the copy"; exit 5; }
+bad=$(cd "$HAND" && grep -E '^[0-9a-f]{64}  Content/' SHA256SUMS | while read -r h f; do g="$PROJ/$f"; [ -f "$g" ] && [ "$(shasum -a 256 "$g" | cut -c1-64)" = "$h" ] || echo "$f"; done | head -n 5)
+[ -z "$bad" ] || { say "FATAL: the copy differs from the hand-off (missing or other checksum), no cook: $(echo $bad | cut -c1-300)"; exit 5; }
+nsum=$(grep -cE '^[0-9a-f]{64}  Content/' "$HAND/SHA256SUMS")
+# a SHA256SUMS that names no Content file, or not the level itself, or not a BuiltData file that is there, checks nothing: no cook (an empty list would pass the loop above)
+[ "$nsum" -gt 0 ] || { say "FATAL: SHA256SUMS of the hand-off names no Content/ file (0 files checked): no cook"; exit 5; }
+# (names are compared as text, not as patterns: FR-Heist+ has a plus sign)
+insums() { awk -v p="$1" 'length($1)==64 && substr($0,67)==p {f=1} END{exit f?0:1}' "$HAND/SHA256SUMS"; }
+insums "Content/RecoveredMaps/$MAP.umap" || { say "FATAL: the level Content/RecoveredMaps/$MAP.umap is not in SHA256SUMS: no cook"; exit 5; }
+for bd in "$HAND"/Content/*/"${MAP}"_BuiltData.*; do [ -e "$bd" ] || continue; r="${bd#$HAND/}"
+  insums "$r" || { say "FATAL: $r is in the hand-off but not in SHA256SUMS: no cook"; exit 5; }; done
+say "copy checked against SHA256SUMS: $nsum files equal"
 COOK="$S/cooked/$MAP/Mac"; rm -rf "$S/cooked/$MAP"; mkdir -p "$COOK" "$OUT"
 t0=$(date +%s)
-"$P/Binaries/Mac/UnrealTournamentEditor" "$PROJ/UnrealTournament.uproject" -run=Cook -Map="/Game/RecoveredMaps/$MAP" -TargetPlatform=Mac \
+# the cook splits -Map= at "+": such a name (FR-Heist+) goes in through a list file, as in rebake.sh
+COOK_MAP_ARG="-Map=/Game/RecoveredMaps/$MAP"
+case "$MAP" in *+*) echo "/Game/RecoveredMaps/$MAP" > "$S/${MAP}_cookmap.lst"; COOK_MAP_ARG="-PackageListFile=$S/${MAP}_cookmap.lst";; esac
+"$P/Binaries/Mac/UnrealTournamentEditor" "$PROJ/UnrealTournament.uproject" -run=Cook "$COOK_MAP_ARG" -TargetPlatform=Mac \
   -unversioned -noiostore -OutputDir="$COOK" -IgnoreCookErrors -unattended -stdout -NoLogTimes -nocrashreports \
   "-ini:Engine:[CookSettings]:CookProcessCount=1" "-DDC=(ProjectPak,EnginePak,ZenLocal,ZenShared,Shared,Cloud)" -SharedDataCachePath="$DDC" \
   > "$S/${MAP}_cook_mac.log" 2>&1
@@ -52,5 +71,6 @@ PAK="$OUT/$STEM-MacNoEditor.pak"; rm -f "$PAK"
 n=$(grep -c . "$RSP")
 if [ -s "$PAK" ] && [ "$n" -ge 3 ]; then say "PAK Mac OK $(du -h "$PAK" | cut -f1) entries=$n sha256=$(shasum -a 256 "$PAK" | cut -d' ' -f1) base=$(basename "$BASELIST") -> $PAK"
 printf "%s\n" "$(shasum -a 256 "$BASELIST" | cut -d" " -f1)" > "$PAK.base_sha256"
+[ -s "$HAND/LEVEL_SHA256" ] && head -n 1 "$HAND/LEVEL_SHA256" > "$PAK.level_sha256"        # the level this pak was cooked from (level_sha.sh); the record and the publisher compare it with the Linux pak's
 else say "PAK Mac FAILED (see $S/${MAP}_pak_mac.log)"; exit 12; fi
 [ "${MAC_KEEP_COOKED:-0}" = 1 ] || rm -rf "$S/cooked/$MAP"      # the cooked tree is ~5 GB; the image has little room
