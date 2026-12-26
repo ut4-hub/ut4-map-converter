@@ -157,7 +157,7 @@ leg_done() { grep -aq '^done' "$W/${MAP}_$1.txt" 2>/dev/null && return 0; say " 
     MAPPORT_STATUS=$W/${MAP}_rebuildvols.txt ml_add vols $SC/rebuild_volumes.py $W/${MAP}_rebuildvols.log
   fi
   # the kill height is the author's (auto_killz.py, rule=source) in EVERY rebuild: a level converted by an older rule keeps its own value through a re-cook (Emberstorm -711 for -1000)
-  if [ -f "$SC/auto_killz.py" ] && [ "${MAPPORT_KILLZ_REBAKE:-1}" = 1 ]; then
+  if [ -f "$SC/auto_killz.py" ] && [ -s "$MAPPORT_JSON" ] && [ "${MAPPORT_KILLZ_REBAKE:-1}" = 1 ]; then
     rm -f "$W/${MAP}_killz.txt"
     MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS=$W/${MAP}_killz.txt ml_add killz $SC/auto_killz.py $W/${MAP}_killz.log
   fi
@@ -233,7 +233,7 @@ if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
   grep -a '^VOLUME-PRIORITY' "$W/${MAP}_rebuildvols.txt" 2>/dev/null | cut -c1-300 | while IFS= read -r L_; do say "  $L_"; done      # a team volume raised over an author kill slab (volume_priority.py): one line per change, for the release note
 fi
 
-if [ -f "$SC/auto_killz.py" ] && [ "${MAPPORT_KILLZ_REBAKE:-1}" = 1 ] && { has volumes || has lights || has prep || [ "${FAITHFUL_RAN:-0}" = 1 ]; }; then
+if [ -f "$SC/auto_killz.py" ] && [ -s "$MAPPORT_JSON" ] && [ "${MAPPORT_KILLZ_REBAKE:-1}" = 1 ] && { has volumes || has lights || has prep || [ "${FAITHFUL_RAN:-0}" = 1 ]; }; then
   say "=== [1b2/7] kill height = the author's (auto_killz.py, rule=source)"
   ml_ran R1 killz || { rm -f "$W/${MAP}_killz.txt"; MAPPORT_KILLZ_MARGIN=120 MAPPORT_STATUS=$W/${MAP}_killz.txt ed "$SC/auto_killz.py" "$W/${MAP}_killz.log"; }
   KC="$(grep -a '^KILLZ-CHECK' "$W/${MAP}_killz.txt" 2>/dev/null | tail -1 | cut -c1-300)"

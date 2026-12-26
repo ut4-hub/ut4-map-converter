@@ -1099,7 +1099,7 @@ def killz_pak_matches_author_emberstorm():
     assert K.pak_gate(False, K.source_killz([])[0], -711.0) is None and K.pak_gate(True, -1000.0, None) is None, "no source value / not measured: no verdict"
     rr = read("ready_record.py"); rb = read("rebake.sh")
     assert "def killz_pak_gate" in rr and "killz_rule.pak_gate(" in rr and "killz_gate() or killz_pak_gate()" in rr, "ready_record must hold a pak whose kill height differs"
-    assert "ml_add killz $SC/auto_killz.py" in rb and "[1b2/7] kill height" in rb, "every rebuild re-runs the author's kill height"
+    assert "ml_add killz $SC/auto_killz.py" in rb and "[1b2/7] kill height" in rb and rb.count('[ -s "$MAPPORT_JSON" ] && [ "${MAPPORT_KILLZ_REBAKE:-1}" = 1 ]') == 2, "no dump = no leg (auto_killz.py without one computes its own value); every rebuild re-runs the author's kill height"
 
 
 def volume_priority_brokenstreet():
