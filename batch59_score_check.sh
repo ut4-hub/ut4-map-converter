@@ -31,7 +31,7 @@ SECS=${SCORE_SECS:-240}; BOTS=${SCORE_BOTS:-6}; IMG=${SCORE_IMAGE:-ut4-mapport-e
 case "$M" in FR-*) TYPE=FR; GAME=FlagRun;; CTF-*) TYPE=CTF; GAME=CTF;; *) TYPE=DM; GAME=DM;; esac
 TYPE=${SCORE_TYPE:-$TYPE}; GAME=${SCORE_GAME:-$GAME}
 [ "$PAK" = - ] && PAK=""; URL=${SCORE_URL:-$([ -n "$PAK" ] && echo "/Game/RecoveredMaps/$M" || echo "$M")}
-R="score-$M-$(date -u +%m%dT%H%M%S)"; MD="$OUT/$R"; mkdir -p "$MD/saved" "$MD/esaved" "$MD/home" "$MD/paks"
+R="score-$M-$(date -u +%m%dT%H%M%S)"; R="${R//[^A-Za-z0-9_.-]/_}"; MD="$OUT/$R"; mkdir -p "$MD/saved" "$MD/esaved" "$MD/home" "$MD/paks"
 for f in "$C"/UnrealTournament/Content/Paks/*; do ln "$f" "$MD/paks/" 2>/dev/null || cp "$f" "$MD/paks/"; done
 [ -n "$PAK" ] && { [ -s "$PAK" ] || { echo "SCORE-CHECK NA pak $PAK not found"; exit 4; }; ln "$PAK" "$MD/paks/" 2>/dev/null || cp "$PAK" "$MD/paks/"; }
 chmod -R a+rwX "$MD"

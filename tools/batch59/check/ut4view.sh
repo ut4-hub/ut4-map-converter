@@ -73,6 +73,7 @@ MNT+=(-v "$MD/paks:/client/UnrealTournament/Content/Paks:ro")
 ARGS=("${UT4VIEW_MAPURL:-$MAP}?Game=${MODE}?BotFill=0?ForceNoBots=1?ForceRespawn=1" -windowed -ResX=1280 -ResY=720 -nosound -unattended -NOSPLASH -log
       -nocrashreports -NoCrashReportClient -RenderOffscreen -benchmark -fps=$FPS -benchmarkseconds=$((FRAMES/FPS+2))
       -csvCaptureFrames=$FRAMES "-csvExecCmds=$CMDS" -ExecCmds="r.HighResScreenshotDelay 8")
+CN="ut4view-$RUN-$MAP"; CN="${CN//[^A-Za-z0-9_.-]/_}"      # docker takes no "+" in a container name (FR-Heist+: rc=125, no run at all)
 echo "[ut4view] $MAP mode=$MODE viewpoints=$NVP res=$RES frames=$FRAMES"
 # one client at a time on a host: the "wait until no client runs" gates let several waiters start in the same moment
 # (2026-12-25: four at once on host-a, one died in the GPU driver).  The lock is held until this script ends; a caller
@@ -80,11 +81,11 @@ echo "[ut4view] $MAP mode=$MODE viewpoints=$NVP res=$RES frames=$FRAMES"
 if [ "${UT4VIEW_GATE:-1}" = 1 ]; then exec 9>>"${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}"; L="${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}"
   # a killed waiter must not let the run start without the lock (two looks on host-b, 2026-12-25): it waits again, and says every 10 minutes who holds it
   until flock -w "${CLIENT_LOCK_SAY_S:-600}" 9; do echo "[ut4view] client lock still held by: $(cat "$L.owner" 2>/dev/null || echo unknown)" >&2; sleep 1; done
-  echo "$$ ut4view-$RUN-$MAP $(date -u +%FT%TZ)" > "$L.owner" 2>/dev/null; fi
+  echo "$$ $CN $(date -u +%FT%TZ)" > "$L.owner" 2>/dev/null; fi
 START=$(date +%s)
-docker rm -f "ut4view-$RUN-$MAP" >/dev/null 2>&1
+docker rm -f "$CN" >/dev/null 2>&1
 ENVA=(); for kv in ${UT4VIEW_ENV:-}; do ENVA+=(-e "$kv"); done
-timeout -k 15 "$WALL" docker run --network none ${UT4VIEW_DOCKER_ARGS:-} ${ENVA[@]+"${ENVA[@]}"} --name "ut4view-$RUN-$MAP" \
+timeout -k 15 "$WALL" docker run --network none ${UT4VIEW_DOCKER_ARGS:-} ${ENVA[@]+"${ENVA[@]}"} --name "$CN" \
   --device /dev/dri --group-add "$(getent group render | cut -d: -f3)" --group-add "$(getent group video | cut -d: -f3)" \
   -u "$(id -u):$(id -g)" -e HOME=/home/ut -v "$MD/home:/home/ut" "${MNT[@]}" \
   -v "$MD/esaved:/client/Engine/Saved" -v "$MD/saved:/client/UnrealTournament/Saved" -w /client \
@@ -92,8 +93,8 @@ timeout -k 15 "$WALL" docker run --network none ${UT4VIEW_DOCKER_ARGS:-} ${ENVA[
 RC=$?
 # killed by the container's memory cap?  (docker's OOMKilled, read before the container is removed: the checker must not
 # take such a run for a verdict on the map)
-OOM=$(docker inspect -f '{{.State.OOMKilled}}' "ut4view-$RUN-$MAP" 2>/dev/null); OOM=${OOM:-unknown}
-docker rm -f "ut4view-$RUN-$MAP" >/dev/null 2>&1
+OOM=$(docker inspect -f '{{.State.OOMKilled}}' "$CN" 2>/dev/null); OOM=${OOM:-unknown}
+docker rm -f "$CN" >/dev/null 2>&1
 echo "[ut4view] client rc=$RC oom=$OOM wall=$(( $(date +%s)-START ))s"
 python3 -I "$HERE/view_report.py" --map "$MAP" --dir "$MD" --viewpoints "$VPS" ${PREVIEW:+--preview "$PREVIEW"} --rc "$RC" --res "$RES"
 RC2=$?
