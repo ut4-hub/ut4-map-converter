@@ -109,6 +109,26 @@ def line_has_no_path_or_host():
     assert l.startswith("AUTHOR-ROUTE YES map=") and "legs=" in l and "limit=730" in l, l
 
 @case
+def attached_root_without_location_uses_the_world_position():
+    """U-Party: the flag spawner's DummyRoot is attached to a scaled, rotated house mesh and has no RelativeLocation of its own; the delivery point sits on an attached root with an offset.  Both must resolve to world positions (not NA)."""
+    house = {"id": "House_0", "class": "/Script/Engine.StaticMeshActor", "props": {"RootComponent": {"$ref": "House_0.C"}},
+             "sub": [{"id": "House_0.C", "props": {"RelativeLocation": {"X": 0.0, "Y": 27682.25, "Z": -20.0}, "RelativeRotation": {"Pitch": 0.0, "Yaw": -90.0, "Roll": 0.0}, "RelativeScale3D": {"X": 6.0, "Y": 6.0, "Z": 3.0}}}]}
+    def act(i, c, loc):
+        pr = {"AttachParent": {"$ref": "House_0.C"}, "RelativeRotation": {"Pitch": 0.0, "Roll": 0.0, "Yaw": 0.0}, "RelativeScale3D": {"X": 0.5, "Y": 0.5, "Z": 0.5}}
+        if loc: pr["RelativeLocation"] = dict(zip("XYZ", loc))
+        return {"id": i, "class": c, "props": {"RootComponent": {"$ref": i + ".R"}}, "sub": [{"id": i + ".R", "props": pr}]}
+    mk = {"actors": [house, act("UTRedFlagBase_1", "/Game/X/UTBlitzFlagSpawner.UTBlitzFlagSpawner_C", None),
+                     act("UTBlueFlagBase_1", "/Game/X/UTBlitzDeliveryPoint.UTBlitzDeliveryPoint_C", (100.0, 0.0, 0.0))]}
+    mode, ob, _ = A.objectives(mk)
+    f, d = ob["flag"][1], ob["deliv"][1]
+    assert f is not None and d is not None, ob
+    assert all(abs(a - b) < 0.01 for a, b in zip(f, (0.0, 27682.25, -20.0))), f
+    # +100 local X, parent scale 6, parent yaw -90: world X axis maps to -Y -> (0, 27682.25 - 600, -20)
+    assert all(abs(a - b) < 0.01 for a, b in zip(d, (0.0, 27682.25 - 600.0, -20.0))), d
+    r = A.evaluate(nav({"A": dict(pois=["UTRedFlagBase_1"], paths=[("B", "walk", 0)]), "B": dict(pois=["UTBlueFlagBase_1"])}), mk)
+    assert r["verdict"].startswith("YES"), r
+
+@case
 def real_maps():
     root = os.environ.get("AUTHOR_ROUTE_SRC")
     if not root:

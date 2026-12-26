@@ -85,11 +85,59 @@ def reach(g, start, limit=None):
     return seen
 
 
-def _loc(a):
+def _rot_axes(r):
+    """FRotator (degrees) -> the three axis vectors (UE convention)."""
+    p, y, ro = (math.radians((r or {}).get(k, 0.0) or 0.0) for k in ("Pitch", "Yaw", "Roll"))
+    sp, cp, sy, cy, sr, cr = math.sin(p), math.cos(p), math.sin(y), math.cos(y), math.sin(ro), math.cos(ro)
+    return ((cp * cy, cp * sy, sp),
+            (sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp),
+            (-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp))
+
+
+def _comp_index(acts):
+    ix = {}
+    for a in acts:
+        for s in a.get("sub", []) or []:
+            if s.get("id"):
+                ix[s["id"]] = s
+    return ix
+
+
+def _world(c, ix, depth=0):
+    """component -> (location, axes, scale) in world space, following AttachParent across actors; None when the chain is broken"""
+    pr = c.get("props") or {}
+    l = pr.get("RelativeLocation") or {}
+    loc = (l.get("X", 0.0), l.get("Y", 0.0), l.get("Z", 0.0))
+    sc = pr.get("RelativeScale3D") or {}
+    scl = (sc.get("X", 1.0), sc.get("Y", 1.0), sc.get("Z", 1.0))
+    ax = _rot_axes(pr.get("RelativeRotation"))
+    par = (pr.get("AttachParent") or {}).get("$ref")
+    if not par:
+        return loc, ax, scl
+    pc = ix.get(par)
+    if pc is None or depth > 32:
+        return None
+    pw = _world(pc, ix, depth + 1)
+    if pw is None:
+        return None
+    ploc, pax, pscl = pw
+    v = [loc[i] * pscl[i] for i in range(3)]
+    wl = tuple(ploc[k] + v[0] * pax[0][k] + v[1] * pax[1][k] + v[2] * pax[2][k] for k in range(3))
+    wax = tuple(tuple(sum(ax[j][i] * pax[i][k] for i in range(3)) for k in range(3)) for j in range(3))
+    return wl, wax, tuple(scl[i] * pscl[i] for i in range(3))
+
+
+def _loc(a, ix=None):
+    """actor -> world position of its root component.  A root attached to another actor's component (or with no location of its own) is resolved through the attach chain in the source itself (map.json), which carries every relative transform; None when it cannot be."""
     rc = (a.get("props", {}).get("RootComponent") or {}).get("$ref")
     for s in a.get("sub", []):
         if s.get("id") == rc:
-            l = (s.get("props") or {}).get("RelativeLocation")
+            pr = s.get("props") or {}
+            l = pr.get("RelativeLocation")
+            if ix is not None and (pr.get("AttachParent") or l is None):
+                w = _world(s, ix)
+                if w is not None and (pr.get("AttachParent") or any(k in pr for k in ("RelativeRotation", "RelativeScale3D"))):
+                    return tuple(w[0])
             if isinstance(l, dict):
                 return (l.get("X", 0.0), l.get("Y", 0.0), l.get("Z", 0.0))
     return None
@@ -98,20 +146,21 @@ def _loc(a):
 def objectives(mp):
     """map.json -> (mode, {role: (actor id, position)}, [start positions]).  roles: flagA/flagB (ctf) or flag/deliv (blitz)."""
     acts = mp.get("actors", [])
+    ix = _comp_index(acts)
     blitz = [a for a in acts if str(a.get("class", "")).endswith(("UTBlitzFlagSpawner_C", "UTBlitzFlagSpawner", "UTBlitzDeliveryPoint_C", "UTBlitzDeliveryPoint"))]   # FR-MiddlePoint: the class has no _C
     out = {}; mode = "ctf"
     if blitz:
         mode = "blitz"
         for a in blitz:
-            out["flag" if "FlagSpawner" in a["class"] else "deliv"] = (a["id"], _loc(a))
+            out["flag" if "FlagSpawner" in a["class"] else "deliv"] = (a["id"], _loc(a, ix))
     else:
         for a in acts:
             c = str(a.get("class", "")); i = a.get("id", "")
             if "FlagBase" in c or "FlagBase" in i:
                 role = "flagA" if ("Red" in c or "Red" in i) else ("flagB" if ("Blue" in c or "Blue" in i) else None)
                 if role:
-                    out[role] = (i, _loc(a))
-    starts = [_loc(a) for a in acts if "PlayerStart" in str(a.get("class", "")) and _loc(a)]
+                    out[role] = (i, _loc(a, ix))
+    starts = [_loc(a, ix) for a in acts if "PlayerStart" in str(a.get("class", "")) and _loc(a, ix)]
     return mode, out, starts
 
 
