@@ -2853,7 +2853,7 @@ def bsp_fallback_grey_and_save_check():
     assert "def ensure_fallback()" in r and "# --- parse model ---\nensure_fallback()" in r
     assert "return a is None and len(cand) == 1 and c not in STOCK_ONLY" in r
     i = read("import_recovered.py"); assert "RECOVER-SAVE-CHECK" in i and "_RUN_T0 - 5" in i
-    c = read("convert_map.sh"); assert 'grep -aq "^RECOVER-SAVE-CHECK FAIL"' in c and "step_dead" in c[c.index("RECOVER-SAVE-CHECK FAIL"):c.index("RECOVER-SAVE-CHECK FAIL") + 300] and "BSP-NAME-COLLISION" in r
+    c = read("convert_map.sh"); assert 'grep -aq "^RECOVER-SAVE-CHECK FAIL"' in c and "step_dead" in c[c.index("RECOVER-SAVE-CHECK FAIL"):c.index("RECOVER-SAVE-CHECK FAIL") + 300] and "BSP-NAME-COLLISION" in r and "STANDIN-SHARE bsp-fallback" in r and "_pct >= 76.0" in r
 
 
 def every_client_starter_goes_through_the_memory_gate():
