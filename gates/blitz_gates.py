@@ -236,6 +236,27 @@ def verdict_of(gates):
     return "PASS", "all hard gates PASS"
 
 
+def level_checksums(mp, rec):
+    """level_sha256 of the level files the gates judged (same value as level_sha.sh: sha256 over the two lines <sha256 umap> <sha256 BuiltData>), and pak_sha256 when the
+    Linux pak is already there.  The release tool compares both with the pak; a missing field refuses the release.  The level is the one in the editor content tree
+    (MAPPORT_CONTENT/RecoveredMaps), which is what the gate step loads and what rebake.sh cooks and checksums."""
+    import hashlib
+    out = {}
+    def sha(p):
+        h = hashlib.sha256()
+        with open(p, "rb") as f:
+            for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
+        return h.hexdigest()
+    root = os.environ.get("MAPPORT_CONTENT")
+    for d in ([os.path.join(root, "RecoveredMaps")] if root else []) + [rec]:
+        u, b = os.path.join(d, mp + ".umap"), os.path.join(d, mp + "_BuiltData.uasset")
+        if os.path.exists(u) and os.path.exists(b) and os.path.getsize(u) and os.path.getsize(b):
+            out["level_sha256"] = hashlib.sha256(("%s\n%s\n" % (sha(u), sha(b))).encode()).hexdigest(); break
+    pk = os.path.join(rec, "paks", "%s-Recovered-LinuxNoEditor.pak" % mp)
+    if os.path.exists(pk): out["pak_sha256"] = sha(pk)
+    return out
+
+
 def build(mp, w, rec):
     gates = {}
     gates.update(gates_static(w, mp))
@@ -251,10 +272,10 @@ def build(mp, w, rec):
     verdict, why = verdict_of(gates)
     summary = " ".join("%s:%s" % (g, gates[g]["status"].replace("COULD-NOT-VERIFY", "CNV"))
                        for g in ORDER + ["C1", "C2"] if g in gates)
-    return {"schema": "blitz-gates/1", "map": mp,
+    return dict(level_checksums(mp, rec), **{"schema": "blitz-gates/1", "map": mp,
             "generated": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "verdict": verdict, "verdict_reason": why,
-            "gate_summary": summary, "gates": gates}
+            "gate_summary": summary, "gates": gates})
 
 
 def per_map(args):
