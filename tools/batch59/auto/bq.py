@@ -965,8 +965,8 @@ def c_p3_claim(S, args, out):
         if key and key not in seen:
             event(S, "P3-HOLD-SKIP %s: %s" % (m, t[:160])); seen.add(key); open(seen_p, "a").write(key + "\n")
     cand = sorted((r for r in rows if r["state"] == "queued" and r["kind"] in kinds and r["map"] in cur and not held.get(r["map"]) and "not-on:%s " % host not in r["note"] + " " and not cool(r)),
-                  key=lambda r: (looks and "not-on:" not in r["note"], looks and "not-on:" not in r["note"] and r["kind"] != "look",
-                                 first.get(r["map"], 9999), r["prio"], r["kind"] == "walk", order.get(r["map"], 9999), P3_KINDS.index(r["kind"])))
+                  key=lambda r: (looks and "not-on:" not in r["note"], first.get(r["map"], 9999),            # repeats of another host's finding, then the maps of p3first.list in ITS order (all their kinds), only then the look-before-drop-before-walk preference
+                                 looks and "not-on:" not in r["note"] and r["kind"] != "look", r["prio"], r["kind"] == "walk", order.get(r["map"], 9999), P3_KINDS.index(r["kind"])))
     if not cand:
         p3_save(S, rows)
         return 1
@@ -1015,7 +1015,8 @@ def c_p3_done(S, args, out):
             else:
                 r.update(state="done" if ok else ("queued" if int(num(r["tries"], 0)) < 2 else "failed"), runner=r["runner"] if ok else "", note=(" ".join(args[4:]) or "ok")[:200])
             p3_save(S, rows)
-            event(S, "P3-%s %s %s by %s" % ("FINDING" if args[3] == "74" else "DONE" if ok else "FAIL", r["map"], r["kind"], args[0]))
+            lab = {"74": "FINDING", "0": "DONE", "78": "HANDED-TO-LOOP" if "requested" in r["note"] else "SKIPPED", "79": "LATER", "77": "LATER", "76": "REPEAT-ELSEWHERE"}.get(args[3], "FAIL")          # 78 'look requested' is no failure: the picture loop takes it
+            event(S, "P3-%s %s %s by %s" % (lab, r["map"], r["kind"], args[0]))
             return 0
     return 1
 

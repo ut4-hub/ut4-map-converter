@@ -966,6 +966,26 @@ def p3_hold_with_open_cause_is_not_claimed():
 
 
 @case
+def p3_first_list_order_beats_the_look_preference():
+    """FR-HighRoad-UC and FR-Honeycomb 2026-12-26: on p3first.list with their looks done, they were passed over for hours by every map whose look was still queued (looks before drops).  Now the maps of p3first.list come first in their order, all kinds; and an ended 'look requested' (rc 78) is logged as handed to the picture loop, not as a failure"""
+    S = S_(); d = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = tempfile.mkdtemp()
+    ms = ("FR-Other", "FR-Listed")
+    for i, m in enumerate(ms):
+        A.append_line(os.path.join(S, "test.queue"), [m, os.path.join(d, m + ".pak"), "%064x" % i, "c0", "2026-12-25T10:00:0%dZ" % i])
+    A.write_tsv(os.path.join(S, "phase3.list"), [[m, "%064x" % i, "pass", "t"] for i, m in enumerate(ms)])
+    Q(S, "p3-first", "FR-Listed")
+    rs = bq.p3_fill(S, bq.p3_load(S))
+    for r in rs:
+        if r["map"] == "FR-Listed" and r["kind"] == "look": r["state"] = "done"
+    bq.p3_save(S, rs)
+    rc, o = Q(S, "p3-claim", "host-b-p1", "look,drop,walk"); assert o.split("\t")[:2] == ["FR-Listed", "drop"], o          # not FR-Other's look
+    rc, o = Q(S, "p3-claim", "host-b-p2", "look,drop,walk"); assert o.split("\t")[:2] == ["FR-Listed", "walk"], o
+    rc, o = Q(S, "p3-claim", "host-b-p3", "look,drop,walk"); assert o.split("\t")[:2] == ["FR-Other", "look"], o
+    assert Q(S, "p3-done", "host-b-p3", "FR-Other", "look", "78", "look: requested (checkq/FR-Other touched)")[0] == 0
+    ev = open(os.path.join(S, "events.log")).read(); assert "P3-HANDED-TO-LOOP FR-Other look" in ev and "P3-FAIL FR-Other" not in ev, ev
+
+
+@case
 def p3_first_add_and_requeue_any():
     S = S_(); d = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = tempfile.mkdtemp()
     for i, m in enumerate(("FR-P", "FR-Q")):
