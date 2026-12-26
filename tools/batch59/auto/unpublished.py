@@ -104,6 +104,16 @@ def write(S, now=None, handoff=None):
         why = {r[0]: r[2] for r in A.read_tsv(os.path.join(S, "cookfail.tsv"), 4, False) if r[1] == o}     # cook failures written by the Mac/Windows legs
         for m in d:
             if m in why: L.append("- public on Linux but not on %s: %s because: %s" % (o, m, why[m]))
+    # ready records the publisher skips because a pak of the record is FAILED (publish_ready.sh names them in its log; 2026-12-26 FudgeFactory was ready for an hour and never uploaded)
+    try:
+        import glob as _g
+        for f in sorted(_g.glob(os.path.join(W, "ready", "*.json"))):
+            try: r = json.load(open(f))
+            except Exception: continue
+            fl = ["paks.%s.%s" % (k, c) for k, v in sorted((r.get("paks") or {}).items()) for c in ("cook", "pak") if v.get(c) == "FAILED"]
+            if r.get("status") == "ready" and fl: L.append("- ready but not published (the publisher skips it): %s because: %s FAILED in the record" % (r.get("map") or os.path.basename(f)[:-5], ", ".join(fl)))
+    except Exception:
+        pass
     L += ["", "| map | last test of this pak | missing until release | next |", "|---|---|---|---|"] + ["| %s | %s | %s | %s |" % (m, v, x.replace("|", "/"), w) for _, m, v, x, w in rows]
     A.write_text(os.path.join(S, "UNPUBLISHED.md"), "\n".join(L) + "\n")
 

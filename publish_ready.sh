@@ -72,13 +72,17 @@ _pk = r.get("paks") or {}; _ll = (_pk.get("linux") or {}).get("level_sha256")
 _bad = [k for k, v in _pk.items() if k != "linux" and _ll and v.get("level_sha256") and v["level_sha256"] != _ll]
 print("PAKS=%s" % q(" ".join("%s|%s|%s|%s" % (k, v["path"], v["sha256"], v.get("base_sha256") or "none") for k, v in sorted(_pk.items()) if v.get("pak") != "FAILED" and k not in _bad)))
 print("LVBAD=%s" % q(" ".join(_bad)))
+print("REASON=%s" % q(str(r.get("reason") or "")[:200]))
+print("PAKFAIL=%s" % q(" ".join("paks.%s.%s" % (k, f) for k, v in sorted(_pk.items()) for f in ("cook", "pak") if v.get(f) == "FAILED")))
 PY
 )"
   [ -n "$ONLY" ] && case "$ONLY" in *",$MAP,"*) ;; *) continue;; esac
   [ -z "$LVBAD" ] || { say "REFUSE $MAP $LVBAD: the pak was cooked from another level than the Linux pak (level checksums differ)"; n_hold=$((n_hold+1)); }
-  if [ "$STATUS" = pending ]; then n_pend=$((n_pend+1)); continue; fi      # held: recorded in status-59 as pending, never published
+  if [ "$STATUS" = pending ]; then say "SKIP $MAP: pending: ${REASON:-no reason in the record}"; n_pend=$((n_pend+1)); continue; fi      # held: recorded in status-59 as pending, never published
   if [ "$STATUS" = ready ] && grep -Fqx -- "$MAP" <<<"$HELD"; then say "hold $MAP: hold file present"; n_hold=$((n_hold+1)); continue; fi
-  if [ "$STATUS" != ready ]; then n_fail=$((n_fail+1)); continue; fi
+  if [ "$STATUS" != ready ]; then say "SKIP $MAP: status $STATUS: ${REASON:-no reason in the record}"; n_fail=$((n_fail+1)); continue; fi
+  [ -z "$PAKFAIL" ] || say "SKIP $MAP: ready, but ${PAKFAIL} FAILED in the record (those paks are not published)"
+  [ -n "$PAKS" ] || say "SKIP $MAP: ready, but the record has no pak that can be published"
   LSHA=$(for e in $PAKS; do case "$e" in linux\|*) r=${e#*|}; r=${r#*|}; echo "${r%%|*}";; esac; done)
   gl=$(python3 "$GATE" "$MAP" "$LSHA" --verdicts "$GD/headless.tsv,$GD/remote.tsv" --exceptions "$GD/exceptions.tsv" 2>&1) || { say "REFUSE $MAP: ${gl:-the gate gave no answer}"; n_hold=$((n_hold+1)); continue; }
   # ---- paks: fetch -> verify sha -> GitHub (helper) -> master archive on $ARCHIVE_HOST -> SHA256SUMS

@@ -302,6 +302,8 @@ ok=0; case "${RECONVERT_MODE:-full}" in repair|finish|resume) [ $rc = 0 ] || lit
 # a build step that did not run is never DONE: a line left in the job's notrun file (refused, not started, no done marker; not on the allowlist) ends the build as failed, also with rc 0
 NRP="${MAPPORT_NOTRUN_PY:-$SC/notrun.py}"; [ -f "$NRP" ] || NRP="$SC/notrun.py"
 if [ -f "$NRP" ]; then NRL=$(python3 "$NRP" check 2>/dev/null) || { ok=0; say "$NRL"; }; else say "NOTRUN-TOOL notrun.py not found: the step records were not checked"; fi
+# the pak keeps the status of the run that made it (<pak>.status): a later aborted run overwrites <Map>_rebake.status, the record must not read that (ready_record.py)
+[ $ok = 1 ] && { grep -aE '^ *(LIGHTING|COOK Linux|PAK Linux)' "$ST" > "$P.status.tmp" 2>/dev/null && mv -f "$P.status.tmp" "$P.status" || rm -f "$P.status.tmp"; }
 [ $REMOTE = 1 ] || printf '%s\n' "$line" >> $B/results.tsv
 if [ $ok = 1 ] && [ "${FINISH_KEEP_VIEWPOINTS:-1}" = 1 ] && [ -s $VPB ] && ! cmp -s $VP $VPB; then
   cp -p $VP $B/logs/$M.viewpoints.regenerated.json; cp -p $VPB $VP.tmp && mv $VP.tmp $VP; say "viewpoints.json differed from the previous build's: previous one put back"

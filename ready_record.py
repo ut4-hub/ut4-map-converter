@@ -79,7 +79,7 @@ for p in sorted(glob.glob(os.path.join(D, "paks", "*.pak"))):
     pl = level_of(p)
     old = (pl != _lin_lv) if (pl and _lin_lv) else (_lin_t is not None and os.path.getmtime(p) < _lin_t)
     if old:
-        for q in (p, p + ".base_sha256", p + ".level_sha256"):
+        for q in (p, p + ".base_sha256", p + ".level_sha256", p + ".status"):
             if os.path.exists(q): os.replace(q, q + ".stale")
         stale.append(os.path.basename(p))
 if stale: print("stale paks set aside (not the level of the Linux pak, or older than it): %s" % ", ".join(stale))
@@ -91,6 +91,24 @@ for p in sorted(glob.glob(os.path.join(D, "paks", "*.pak"))) + a.pak:
     rec["paks"][plat] = {"path": p, "sha256": sha(p), "size": os.path.getsize(p), "level_sha256": level_of(p) or None, "cook": grab(r"COOK %s (OK|FAILED)" % mm.group(1), st), "pak": ok or ("OK" if (p in a.pak or os.path.exists(p + ".base_sha256")) else None),
                          # which client base-pak file list the pak was packed against (a pak is only right for that client)
                          "base_sha256": (open(p + ".base_sha256").read().strip() if os.path.exists(p + ".base_sha256") else None) or (a.base_sha if p in a.pak else None) or grab(r"PAK %s base=\S+ files=\d+ base_sha256=([0-9a-f]{64})" % mm.group(1), st)}
+# cook and pak status of a pak come from the run that MADE this checksum, not from the newest status file (2026-12-26 FudgeFactory: a repair killed later wrote COOK FAILED into
+# <Map>_rebake.status; the record of the complete pak 97a59a2f... said cook=FAILED and the map was never uploaded).  Sources, best first: the pak's own sidecar <pak>.status
+# (written by the build that made it), the previous record of the SAME checksum when it says OK; the newest status file only for a pak nobody has recorded.
+def _own_status(p, plat):
+    try: t = open(p + ".status").read()
+    except OSError: return None, None
+    return grab_text(r"COOK %s (OK|FAILED)" % plat, t), grab_text(r"PAK %s (OK|FAILED)" % plat, t)
+def grab_text(rx, t):
+    m = re.findall(rx, t); return m[-1] if m else None
+try: _prev0 = json.load(open(os.path.join(W, "ready", "%s%s.json" % (M, a.suffix))))
+except Exception: _prev0 = {}
+for _plat, _e in rec["paks"].items():
+    _mm = {"linux": "Linux", "win": "Windows", "mac": "Mac"}[_plat]
+    _c, _k = _own_status(_e["path"], _mm)
+    _pp = ((_prev0.get("paks") or {}).get(_plat) or {})
+    if _c is None and _pp.get("sha256") == _e["sha256"] and _pp.get("cook") == "OK" and _pp.get("pak") == "OK": _c, _k = "OK", "OK"
+    if _c: _e["cook"] = _c
+    if _k: _e["pak"] = _k
 vp = os.path.join(D, "viewpoints.json")
 if os.path.exists(vp): rec["viewpoints"] = vp
 # a call without --mapsrc / --checked (--release, --hold by hand) keeps what the record knew: the source bundle, and the client
@@ -282,6 +300,10 @@ def handoff_gate():
 if rec["status"] == "ready" and rec["paks"]:
     _ht = handoff_gate()
     if _ht: rec["status"] = "pending"; rec["reason"] = _ht
+# a FAILED in the pak block is never ready, not by --from-checker, not by --release; the reason names the field (2026-12-26 FudgeFactory: ready for an hour, never uploaded)
+_failed = ["paks.%s.%s" % (_pl, _f) for _pl, _e in sorted(rec["paks"].items()) for _f in ("cook", "pak") if _e.get(_f) == "FAILED"]
+if rec["status"] == "ready" and _failed:
+    rec["status"] = "pending"; rec["reason"] = "FAILED: " + ", ".join(_failed) + " is FAILED in this record"
 if _alias_err and rec["status"] == "ready": rec["status"] = "pending"; rec["reason"] = "ALIAS: " + _alias_err
 os.makedirs(os.path.join(W, "ready"), exist_ok=True)
 out = os.path.join(W, "ready", M + a.suffix + ".json"); json.dump(rec, open(out, "w"), indent=1)

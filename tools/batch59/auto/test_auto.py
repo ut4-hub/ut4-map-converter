@@ -844,6 +844,10 @@ def unpublished_counts_the_release_not_the_archive():
     put(os.path.join(S, "release", "mac.tsv"), "FR-Other-Recovered-MacNoEditor.pak\tbb\tt\n")
     U.write(S, handoff=d); o = open(os.path.join(S, "UNPUBLISHED.md")).read()
     assert "public on Linux but not on mac: FR-Heist because: FATAL: only 6 GB free" in o, o
+    os.makedirs(os.path.join(B, "..", "ready"), exist_ok=True)                                              # a ready record the publisher skips (cook FAILED) is named with its field
+    put(os.path.join(B, "..", "ready", "FR-Skipped.json"), json.dumps({"map": "FR-Skipped", "status": "ready", "paks": {"linux": {"cook": "FAILED", "pak": "OK"}}}))
+    U.write(S, handoff=d); o = open(os.path.join(S, "UNPUBLISHED.md")).read()
+    assert "FR-Skipped because: paks.linux.cook FAILED in the record" in o, o
 
 
 @case
