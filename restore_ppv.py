@@ -19,6 +19,7 @@ for _p in (os.path.dirname(os.path.abspath(_f)) if _f else '', os.environ.get('M
            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(_f)))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.append(_p)
 import ue_compat as ue
+import loss_ok
 import ppv_fidelity as pf
 
 PKG = os.environ["MAPPORT_OUTPKG"]
@@ -161,6 +162,7 @@ def spawn(s):
 def repair():
     for a in list(ppvs()):
         if a.get_actor_label() != BASE:
+            loss_ok.removed(a, 'restore_ppv', 'PostProcessVolume respawned from the source')
             eas.destroy_actor(a)
     for s in src: spawn(s)
     try: unreal.SystemLibrary.execute_console_command(world, "REBUILDVOLUMES")

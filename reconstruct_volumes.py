@@ -21,6 +21,7 @@ _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+import loss_ok
 import volume_parts as VP
 
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-ChocolateFactory")
@@ -142,7 +143,7 @@ _dropped = 0
 for a in list(eas.get_all_level_actors()):
     try:
         if a.get_actor_label().startswith("Recon_Vol_"):
-            eas.destroy_actor(a); _dropped += 1
+            loss_ok.removed(a, 'reconstruct_volumes', 'Recon_Vol_ volume of an earlier run, rebuilt'); eas.destroy_actor(a); _dropped += 1
     except Exception:
         pass
 m("VOLREC-DROPPED %d earlier Recon_Vol_* actor(s) removed before the respawn" % _dropped)
@@ -299,6 +300,12 @@ for e in exports:
     bb = world_bbox(e)
     if bb is None:
         m("SKIP %s %s: no recoverable brush hull" % (t, n)); continue
+    if t == "PainCausingVolume":        # not a box (Nova_WIP2's cylinder): a brush of the author's parts like the other pain volumes, not the box around them
+        try:
+            _wp = world_parts(e)
+            if _wp is not None and not VP.is_box(_wp[2]): _parts[n] = _wp; exact_items.append((e, "pcv", float((e.get("Properties") or {}).get("DamagePerSec", 1.0)))); continue
+        except Exception as _ex:
+            m("parts of %s not read: %r" % (n, _ex))
     extra_vols.append((e, bb[0], bb[1], bb[2]))
 
 # --- VOLUME-CLASSES: what this leg rebuilds and what it leaves to the T3D import (rebuild_volumes.py gives those their bodies), counted, never silent ---
@@ -457,9 +464,38 @@ for (e, center, size, rot) in extra_vols:
     if t == "PainCausingVolume":
         try: vol.set_editor_property("pain_causing", True)
         except Exception: pass
+    set_author_water_flag(vol, e)       # Canyon_MMT PainCausingVolume_3: the author's bWaterVolume True, the engine class default False
     made["other"] += 1
     m("built missing %s '%s' center=(%.0f,%.0f,%.0f) box %.0f x %.0f x %.0f yaw %.1f dmg=%s (oriented box of the author's hull; properties from the dump by the volume-body leg)" % (
         t, e.get("Name"), center.x, center.y, center.z, size[0], size[1], size[2], (rot or (0, 0, 0))[1], P_.get("DamagePerSec")))
+
+# --- doubled volumes: the author's data decides how many copies stay (volume_dedupe.py); afterwards the count per class must equal the author's ---
+try:
+    import volume_dedupe as _vd
+    _author = []
+    for _e in exports:
+        if _e.get("Type") in OTHER_CLASSES and str(_e.get("Name")) != "DefaultPhysicsVolume":
+            _bb = world_bbox(_e)
+            _author.append((str(_e.get("Name")), _e.get("Type"), (_bb[0].x, _bb[0].y, _bb[0].z) if _bb else None, tuple(v / 2.0 for v in _bb[1]) if _bb else None))
+    _items = []; _byk = {}
+    for _a in eas.get_all_level_actors():
+        try:
+            _c = _a.get_class().get_name()
+            if _c not in OTHER_CLASSES or _a.get_actor_label() == "DefaultPhysicsVolume": continue
+            _o, _x = _a.get_actor_bounds(False)
+            _items.append((len(_items), _a.get_actor_label(), _c, (_o.x, _o.y, _o.z), (_x.x, _x.y, _x.z))); _byk[len(_items) - 1] = _a
+        except Exception:
+            pass
+    _gone = _vd.surplus(_items, _author)
+    for _k in _gone:
+        m("VOLUME-DEDUPE removed %s (the author's name is represented by another actor, or the box exceeds the author's count)" % _items[_k][1])
+        loss_ok.removed(_byk[_k], 'reconstruct_volumes', 'VOLUME-DEDUPE: author name represented by another actor or above the author count'); eas.destroy_actor(_byk[_k])
+    _left = [it for it in _items if it[0] not in set(_gone)]
+    _bad = ["%s %d in the level, %d in the author's data" % (k, v[0], v[1]) for k, v in sorted(_vd.counts(_left, _author).items()) if v[0] != v[1]]
+    # "<NAME>-CHECK FAIL" is the form buildwarn_lines.sh holds a map on (and a later OK clears)
+    m("VOLUME-DEDUPE-CHECK %s volumes_checked=%d removed=%d%s" % ("FAIL" if _bad else "OK", len(_items), len(_gone), (": " + "; ".join(_bad)) if _bad else ""))
+except Exception as _ex:
+    m("VOLUME-DEDUPE-CHECK FAIL not run: %r" % (_ex,))
 
 # --- VOLUME-BOX-CHECK: each built box against the source brush (centre, oriented extent, rotation); volume_box_check.py ---
 try:
@@ -477,7 +513,7 @@ except Exception as _ex:
 # --- volumes whose shape is not a box: a brush of the author's exact parts (volume_parts.py), checked against the author's parts ---
 def import_exact():
     global world, eas
-    CP = {"water": "/Script/UnrealTournament.UTPainVolume", "pain": "/Script/UnrealTournament.UTPainVolume", "kill": "/Script/Engine.KillZVolume"}
+    CP = {"water": "/Script/UnrealTournament.UTPainVolume", "pain": "/Script/UnrealTournament.UTPainVolume", "kill": "/Script/Engine.KillZVolume", "pcv": "/Script/Engine.PainCausingVolume"}
     blocks, meta = [], {}
     for (e, kind, dmg) in exact_items:
         nm = str(e.get("Name")); loc, rot, parts = _parts[nm]
@@ -503,13 +539,16 @@ def import_exact():
             try: a.set_editor_property("damage_per_sec", float(dmg))
             except Exception: pass
             set_author_water_flag(a, e)
+        if kind == "pcv":
+            try: a.set_editor_property("pain_causing", True)
+            except Exception: pass
         if kind == "water":
             for _pn, _pv in (("pain_causing", False), ("entry_pain", False), ("damage_per_sec", 0.0)):
                 try: a.set_editor_property(_pn, _pv)
                 except Exception as _ex: m("  WARN %s not set on the water stand-in '%s' (%r)" % (_pn, nm, _ex))
             made["standin_no_pain"] = made.get("standin_no_pain", 0) + 1
         made["exact_parts"] = made.get("exact_parts", 0) + 1
-        m("built %s '%s' from %d exact convex part(s) (brush of the author's parts, not a box)" % ({"water": "water stand-in", "pain": "UTPainVolume", "kill": "KillZVolume"}[kind], nm, len(_parts[nm][2])))
+        m("built %s '%s' from %d exact convex part(s) (brush of the author's parts, not a box)" % ({"water": "water stand-in", "pain": "UTPainVolume", "kill": "KillZVolume", "pcv": "PainCausingVolume"}[kind], nm, len(_parts[nm][2])))
     unreal.SystemLibrary.execute_console_command(world, "MAP REBUILD")          # BSP nodes from the polygons, then the body (REBUILDVOLUMES leaves a node-less brush empty)
     # VOLUME-PARTS-CHECK: points of the author's world (path nodes, part centres, the corners of the bounding box) are inside our body exactly when they are inside the author's parts
     try:

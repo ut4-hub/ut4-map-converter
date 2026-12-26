@@ -45,7 +45,10 @@ except Exception as ex:
 # file helpers (pure Python).  Until 2026-12-26 the original was deleted before its replacement existed: FR-U-Party lost 8 meshes (SpeedTree, GSC) that way in a
 # content tree it could not write; in a shared tree every later map with these meshes would have lost them too.
 def asset_file(p):
-    return os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()), p[len("/Game/"):] + ".uasset")
+    _root = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())
+    try:
+        import case_fold; return case_fold.asset_file(_root, p)         # the folder spelling that exists in the tree (Maps/p4v vs Maps/P4V)
+    except ImportError: return os.path.join(_root, p[len("/Game/"):] + ".uasset")
 def keep_original(f):
     """(reason not to touch it | "", {file: bytes}): the asset's files, read before anything is deleted"""
     import tempfile

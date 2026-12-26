@@ -109,8 +109,24 @@ for _plat, _e in rec["paks"].items():
     if _c is None and _pp.get("sha256") == _e["sha256"] and _pp.get("cook") == "OK" and _pp.get("pak") == "OK": _c, _k = "OK", "OK"
     if _c: _e["cook"] = _c
     if _k: _e["pak"] = _k
+    # a record without the client base list of this pak (2026-12-26 FudgeFactory: the sidecar was gone after a killed repair, the status file back; the publisher refuses a pak without it):
+    # taken from the previous record of the SAME checksum, else from the pak's own <pak>.status, and only when that status names this very pak (its md5=...); a value that is there is never replaced
+    if not _e.get("base_sha256"):
+        if _pp.get("sha256") == _e["sha256"] and _pp.get("base_sha256"): _e["base_sha256"] = _pp["base_sha256"]
+        else:
+            try:
+                _t = open(_e["path"] + ".status", errors="replace").read(); _md5 = hashlib.md5(open(_e["path"], "rb").read()).hexdigest()
+                _bl = re.findall(r"PAK %s base=\S+ files=\d+ base_sha256=([0-9a-f]{64})" % _mm, _t); _mm5 = re.findall(r"PAK %s OK .*md5=([0-9a-f]{32})" % _mm, _t)
+                if _bl and _mm5 and _mm5[-1] == _md5: _e["base_sha256"] = _bl[-1]
+            except OSError: pass
 vp = os.path.join(D, "viewpoints.json")
 if os.path.exists(vp): rec["viewpoints"] = vp
+# the stand-in share of the BSP as a note (never a hold): the release tool prints it and wants the sentence in the release text from 5 percent
+try:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import qa_findings as _qf
+    _ss = _qf.standin_share(W, M)
+    if _ss: rec["standin_share"] = _ss
+except Exception: pass
 # a call without --mapsrc / --checked (--release, --hold by hand) keeps what the record knew: the source bundle, and the client
 # check of every pak whose bytes are still the checked ones (2026-12-25: five released maps lost their bundle and the mark)
 try: _prev = json.load(open(os.path.join(W, "ready", "%s%s.json" % (M, a.suffix))))
@@ -147,6 +163,15 @@ for _p, _v in rec["paks"].items():
     _v["client_checked"] = _p in _chk or bool(_q.get("client_checked") and _q.get("sha256") == _v["sha256"])
 if a.fail:
     rec["status"] = "failed"; rec["reason"] = a.fail; rec["paks"] = {}
+elif a.hold and a.checked and _prev.get("status") == "ready" and "released:" in (_prev.get("reason") or "") \
+        and (_prev.get("paks") or {}).get("linux", {}).get("sha256") == (rec["paks"].get("linux") or {}).get("sha256") \
+        and (_prev.get("paks") or {}).get("linux", {}).get("level_sha256") == (rec["paks"].get("linux") or {}).get("level_sha256"):
+    # 2026-12-26 FR-Fortress-V5: a check run that began before the reviewer's release wrote its "look passed, waits for ..." hold afterwards and the released record was pending again.  A hold
+    # from a check run (--checked given) never takes back a release of exactly this Linux pak and level; an explicit hold file (claims/<Map>/hold) and a hold by hand (no --checked) still do.
+    rec["reason"] = _prev.get("reason")
+    for _k in ("notes", "accepted_dark"):
+        if _prev.get(_k) and not rec.get(_k): rec[_k] = _prev[_k]
+    print("HOLD-KEPT-OFF: the record is released for this Linux pak and level; the check run's hold is not applied: %s" % a.hold[:120])
 elif a.hold:
     rec["status"] = "pending"; rec["reason"] = a.hold
 elif a.pak and not rec["paks"]:

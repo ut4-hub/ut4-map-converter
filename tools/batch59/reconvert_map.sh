@@ -24,6 +24,7 @@
 # REPAIR_ONLY=materials (with RECONVERT_MODE=repair): stand-in material instances are rebuilt from the author's JSON (repair_standin_materials.py), then closure, cook, pak; level and lighting stay.
 # REPAIR_ONLY=slots (with RECONVERT_MODE=repair): only the landscape meshes get their material slots (import_landscape.py MAPPORT_LAND_SLOTS_ONLY=1), then closure, cook, pak; level, lights and nav stay.
 # REPAIR_ONLY=doors (with RECONVERT_MODE=repair): trigger doors with proof stand open, Blueprint StaticMeshActors get their mesh (open_trigger_doors.py, fix_bp_static_meshes.py), then closure, cook, pak; lighting stays.
+# REPAIR_ONLY=unlockdoors (with RECONVERT_MODE=repair): the doors listed for the map in door_unlock.tsv start the round unlocked (door_unlock.py), then closure, cook, pak; no bake.
 # REPAIR_ONLY=ppv (with RECONVERT_MODE=repair): the PostProcessVolumes are restored from the source (restore_ppv.py), then closure, cook, pak; no bake (post-process is not lighting).
 # REPAIR_BPACTORS=1 / REPAIR_BPLIGHTS=1 (with RECONVERT_MODE=repair, both off by default): see rebake.sh steps bpactors, bplights.
 # RECONVERT_MODE=repair: NO convert and NO bake.  The existing converted and lit level (this host's Content tree) gets its
@@ -69,6 +70,7 @@ M=${1:?map}; . "$CL/map_name_ok.sh"; map_name_ok "$M" || exit 2      # the one n
 ROOT=${FINISH_ROOT:-$PWD/mapsrc-out}; B=$MAPPORT_WORK/batch59; L=$B/logs/$M.reconvert.log
 type notrun_init >/dev/null 2>&1 || notrun_init() { [ -n "${MAPPORT_NOTRUN_FILE:-}" ] && return 0; MAPPORT_NOTRUN_FILE="$1"; : > "$1"; export MAPPORT_NOTRUN_FILE; }      # (an older clone mapport_env.sh has none)
 notrun_init "$B/logs/$M.notrun"      # steps that did not run (notrun.py): the lane hands its own file down
+if type ddc_private_begin >/dev/null 2>&1; then ddc_private_begin "$M"; trap ddc_private_end EXIT; fi      # UT4_DDC_COLLISION=private (default): the job's own collision-bucket folders, removed at the job's end
 DEFID=4; [ $REMOTE = 1 ] && DEFID=25
 export MAPPORT_WORKER_ID=${FINISH_ID:-$DEFID}
 export MAPPORT_BAKE_LOCK=$B/bake.lock MAPPORT_NAV_SOFT=1 MAPPORT_COLLISION_SOFT=1 MAPPORT_AUDIT_SOFT=1 MAPPORT_VISMESH_SOFT=1
@@ -91,7 +93,7 @@ t0=$(date +%s); ST=$MAPPORT_WORK/${M}_rebake.status; P=$MAPPORT_RECOVERED/$M/pak
 # backup of what the build replaces, before anything is replaced: Linux pak, rebake status, built map + its BuiltData,
 # the record (a remote host fetches it from the batch host).  A file that does not exist is skipped; a copy that fails stops the run.
 BK=${FINISH_BACKUP:-$MAPPORT_WORK/reconvert-backup}/$M/$(date -u +%Y%m%dT%H%M%SZ); mkdir -p $BK || { say "FAILED $M: cannot create the backup dir $BK (nothing replaced)"; exit 5; }
-for f in $P $ST $MAPPORT_CONTENT/RecoveredMaps/$M.umap $MAPPORT_CONTENT/RecoveredMaps/${M}_BuiltData.uasset $MAPPORT_WORK/ready/$M.json; do
+for f in $P $P.status $P.level_sha256 $P.base_sha256 $ST $MAPPORT_CONTENT/RecoveredMaps/$M.umap $MAPPORT_CONTENT/RecoveredMaps/${M}_BuiltData.uasset $MAPPORT_WORK/ready/$M.json; do
   [ -e "$f" ] || continue; cp -p "$f" $BK/ || { say "FAILED $M: backup of $f failed (nothing replaced)"; exit 5; }; chmod u+w "$BK/$(basename "$f")" 2>/dev/null || :      # the backup is what a restore copies back: never r--r--r--
 done
 if [ $REMOTE = 1 ] && [ $LENT = 0 ] && rsh "[ -f $BD/work-mapport/ready/'$M'.json ]"; then rcopy -t "$BH:$BD/work-mapport/ready/$M.json" $BK/ || { say "FAILED $M: backup of the record from $BH failed (nothing replaced)"; exit 5; }; fi
@@ -194,6 +196,19 @@ repair() {          # RECONVERT_MODE=repair, see the head
         k=$(printf '%s' "$l" | grep -aoE "[A-Z0-9-]+-CHECK" | head -1); [ -n "$k" ] && grep -aq "$k" "$ST" && continue; printf '%s\n' "$l"; done; } > "$w/${M}_doorcarry.txt"; cat "$w/${M}_doorcarry.txt" >> "$ST"
     return 0
   fi
+  # REPAIR_ONLY=unlockdoors: the doors listed for this map in door_unlock.tsv start the round unlocked (door_unlock.py: set, save, reload, read again; DOORUNLOCK-CHECK OK required),
+  # then closure, cook, pak.  No bake: a door flag is no lighting.  Only the maps in the list are touched.
+  if [ "${REPAIR_ONLY:-}" = unlockdoors ]; then
+    : > "$w/${M}_doorunlock.txt"
+    MAPPORT_OUTPKG="/Game/RecoveredMaps/$M" MAPPORT_MAPNAME="$M" MAPPORT_DOORLIST="$SC/door_unlock.tsv" MAPPORT_STATUS="$w/${M}_doorunlock.txt" \
+      bash "$SC/run_editor.sh" "$SC/door_unlock.py" "$w/${M}_doorunlock.log" > /dev/null
+    grep -a "^DOORUNLOCK" "$w/${M}_doorunlock.txt"
+    grep -aq "^DOORUNLOCK-CHECK OK" "$w/${M}_doorunlock.txt" || { echo "REPAIR FAILED: the door unlock leg"; return 33; }
+    MAPPORT_ALLOW_NOBAKE=1 MAPPORT_REBAKE_STEPS=closure,cook,pak bash "$SC/rebake.sh" "$M" Linux || return 23
+    h1=$(python3 "$SC/builtdata_same.py" "$BK/${M}_BuiltData.uasset" "$bd") || { echo "REPAIR FAILED: the built lighting changed: $h1"; return 24; }
+    { echo "=== door unlock repair only"; echo "  LIGHTING KEPT OK"; echo "  $h1"; grep -a "^DOORUNLOCK" "$w/${M}_doorunlock.txt"; } > "$w/${M}_doorunlockcarry.txt"; cat "$w/${M}_doorunlockcarry.txt" >> "$ST"
+    return 0
+  fi
   # REPAIR_ONLY=ppv: the PostProcessVolumes are made equal to the source (restore_ppv.py auto: check, respawn what differs, save, reload, check again), then closure, cook, pak.
   # No bake: exposure and colour grade are post-process, not lighting; the built lighting payload must be the same (builtdata_same.py).  PPV-CHECK OK is required.
   if [ "${REPAIR_ONLY:-}" = ppv ]; then
@@ -285,7 +300,13 @@ restore_after_failed_repair() {   # $1 = rc of the repair (or of a resume: 26 = 
     [ -s "$BK/$f" ] || continue; cmp -s "$BK/$f" "$d/$f" && continue
     cp "$BK/$f" "$d/$f.tmp" && chmod u+w "$d/$f.tmp" && { touch -r "$BK/$f" "$d/$f.tmp" 2>/dev/null || :; } && mv -f "$d/$f.tmp" "$d/$f" && back="$back $f"
   done
-  [ -z "$back" ] || echo "REPAIR FAILED (rc=$1): level files put back from this run's backup ($BK):$back" | tee -a $B/logs/$M.log
+  # the last good pak and its side files (.status, .level_sha256, .base_sha256) go back with the level they belong to: the pak step deletes the old pak before the new one exists and a killed
+  # repair left a map without them (FR-FudgeFactory 2026-12-26: the publisher refused it, its .status was gone).  Only what is missing or differs from the backup is copied.
+  for f in "$(basename $P)" "$(basename $P).status" "$(basename $P).level_sha256" "$(basename $P).base_sha256"; do
+    [ -s "$BK/$f" ] || continue; cmp -s "$BK/$f" "$(dirname $P)/$f" && continue
+    cp "$BK/$f" "$(dirname $P)/$f.tmp" && chmod u+w "$(dirname $P)/$f.tmp" && { touch -r "$BK/$f" "$(dirname $P)/$f.tmp" 2>/dev/null || :; } && mv -f "$(dirname $P)/$f.tmp" "$(dirname $P)/$f" && back="$back $f"
+  done
+  [ -z "$back" ] || echo "REPAIR FAILED (rc=$1): level files and pak files put back from this run's backup ($BK):$back" | tee -a $B/logs/$M.log
 }
 # RECONVERT_MODE=resume (RESUME=cook): the finished level a failed full build saved (resume_level.sh) is put back and ONLY closure, cook and pak are built.  Refused (rc 26, nothing
 # touched) when the converter's level-changing scripts or the source are not the ones that built it.  A failure puts this run's own backup of the level back.
@@ -311,6 +332,8 @@ ok=0; case "${RECONVERT_MODE:-full}" in repair|finish|resume) [ $rc = 0 ] || lit
 # a build step that did not run is never DONE: a line left in the job's notrun file (refused, not started, no done marker; not on the allowlist) ends the build as failed, also with rc 0
 NRP="${MAPPORT_NOTRUN_PY:-$SC/notrun.py}"; [ -f "$NRP" ] || NRP="$SC/notrun.py"
 if [ -f "$NRP" ]; then NRL=$(python3 "$NRP" check 2>/dev/null) || { ok=0; say "$NRL"; }; else say "NOTRUN-TOOL notrun.py not found: the step records were not checked"; fi
+# collision records: a log that says the cache graph had no usable store, or a step that ran the shared way in a private job, is TROUBLE
+if type ddc_collision_check >/dev/null 2>&1; then DCL=$(ddc_collision_check "$B/logs/$M.log" "$MAPPORT_WORK/${M}"_*.log 2>/dev/null) || { ok=0; say "$DCL"; }; fi
 # the pak keeps the status of the run that made it (<pak>.status): a later aborted run overwrites <Map>_rebake.status, the record must not read that (ready_record.py)
 [ $ok = 1 ] && { grep -aE '^ *(LIGHTING|COOK Linux|PAK Linux)' "$ST" > "$P.status.tmp" 2>/dev/null && mv -f "$P.status.tmp" "$P.status" || rm -f "$P.status.tmp"; }
 # a run that FAILED leaves the map's own files as they were (see the snapshot above): exactly the exclusive ones whose content changed go back, one line per file, also when the convert said rc 0 and a later check failed

@@ -221,3 +221,4 @@ m("QA-GATE: %s (%d structural failures, fidelity_unresolved=%d)"
   % ("PASS" if not failures else "FAIL", len(failures), len(unresolved)))
 for f in failures:
     m("  FAILURE: " + f)
+m("done")      # the done marker run_editor.sh looks for (notrun_finish): a gate that FAILED still ran to its end, whatever its verdict

@@ -21,6 +21,7 @@ _f = globals().get("__file__") or ""
 for _p in reversed((os.environ.get("MAPPORT_LEGS_DIR", ""), os.path.dirname(os.path.abspath(_f)) if _f else "", os.environ.get("MAPPORT_SCRIPTS") or os.environ.get("MAPPORT_WORK", ""))):
     if _p and _p not in sys.path: sys.path.insert(0, _p)
 import ue_compat as ue
+import loss_ok
 import bp_templates as bt
 import bp_ignore
 import bp_light_create as blc
@@ -62,7 +63,7 @@ def main():
         # only a SpotLight actor of that name is the lights leg's stand-in
         if lab.startswith("RESTORED_") and isinstance(a, unreal.SpotLight) and bt.blueprint_owned(ac, lab[len("RESTORED_"):]) and ac.get(lab[len("RESTORED_"):]) is not None:
             if not CHECK:
-                try: eas.destroy_actor(a); deleted += 1; changed = True
+                try: loss_ok.removed(a, 'repair_bp_lights', 'RESTORED_ stand-in spot of a Blueprint-owned actor'); eas.destroy_actor(a); deleted += 1; changed = True
                 except Exception as ex: m("delete %s failed %r" % (lab, ex))
             else:
                 deleted += 1

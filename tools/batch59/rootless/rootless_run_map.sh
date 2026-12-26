@@ -20,6 +20,7 @@ if [ "${RL_NO_GUARD:-0}" != 1 ]; then
 fi
 [ -d "$RL_BASE/mapsrc-out/$M/mapsrc" ] || { echo "FATAL: no $RL_BASE/mapsrc-out/$M/mapsrc"; exit 2; }
 cd "$RL_BASE" && . "./$RL_HOSTENV" && . ut4-map-converter/mapport_env.sh
+if type ddc_private_begin >/dev/null 2>&1; then ddc_private_begin "rl"; trap ddc_private_end EXIT; fi      # private collision folders of this job
 W=$MAPPORT_WORK; B=$W/batch59; mkdir -p "$B/logs"
 export MAPPORT_BAKE_LOCK="${MAPPORT_BAKE_LOCK:-$B/bake.lock}" MAPPORT_NAV_SOFT=1 MAPPORT_COLLISION_SOFT=1 MAPPORT_AUDIT_SOFT=1 MAPPORT_VISMESH_SOFT=1   # as batch59_worker_remote.sh
 t0=$(date +%s)

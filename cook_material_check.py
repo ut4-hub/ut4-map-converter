@@ -29,7 +29,9 @@ def refs(p):
     if p in _c: return _c[p]
     r = set()
     for e in (".uasset", ".umap"):
-        f = os.path.join(C, p[len("/Game/"):] + e)
+        try:
+            import case_fold; f = case_fold.asset_file(C, p, e)
+        except ImportError: f = os.path.join(C, p[len("/Game/"):] + e)
         if os.path.exists(f):
             b = open(f, "rb").read(400000)
             r = {x.decode().split(".")[0].split(":")[0] for x in re.findall(rb"/Game/[\x21-\x7e]+", b)}; r.discard(p); break

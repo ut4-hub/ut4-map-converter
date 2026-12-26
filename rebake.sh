@@ -66,6 +66,7 @@ BUILT="$MAPPORT_CONTENT/RecoveredMaps/${MAP}_BuiltData.uasset"
 COOKROOT="$W/cooked-rebake/$MAP"
 ST="$W/${MAP}_rebake.status"
 export MAPPORT_OUTPKG="$PKG" MAPPORT_JSON="$W/$MAP-actors.json"
+export MAPPORT_LOSS_OK="$W/$MAP-loss-ok.txt"; : > "$MAPPORT_LOSS_OK"      # what the steps of THIS job remove on purpose (loss_ok.py); nothing carries over
 [ -f "$UMAP" ] || { echo "FATAL: $UMAP not found (run convert_map.sh $MAP first)"; exit 2; }
 mkdir -p "$OUT"; : > "$ST"
 say() { echo "$*" | tee -a "$ST"; }
@@ -192,6 +193,10 @@ if ml_on R1 && { has lights || has prep || has volumes; } && { ! has lights || g
     rm -f "$W/${MAP}_lvc.txt"
     MAPPORT_STATUS=$W/${MAP}_lvc.txt ml_add lvc $SC/light_values_check.py $W/${MAP}_lvc.log
   fi
+  if { has volumes || has lights; } && [ -f "$SC/light_rotation_check.py" ]; then
+    rm -f "$W/${MAP}_lrc.txt"
+    MAPPORT_STATUS=$W/${MAP}_lrc.txt ml_add lrc $SC/light_rotation_check.py $W/${MAP}_lrc.log
+  fi
   # the kill height is the author's (auto_killz.py, rule=source) in EVERY rebuild: a level converted by an older rule keeps its own value through a re-cook (Emberstorm -711 for -1000)
   # The collision check of the convert (<Map>_cqa.txt) runs BEFORE the volume bodies of a repair: a node whose floor is a BlockingVolume
 # (FR-Cheops n362, FR-D-Day-v3 n528/n529) failed there and the repair kept that stale verdict.  A check older than this run's volume bodies
@@ -275,8 +280,9 @@ if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
   if has volumes && [ -f "$SC/reconstruct_volumes.py" ] && [ "${MAPPORT_VOLREC:-1}" = 1 ]; then
     ml_ran R1 volrec || { rm -f "$W/${MAP}_volrec.txt"; MAPPORT_STATUS=$W/${MAP}_volrec.txt ed "$SC/reconstruct_volumes.py" "$W/${MAP}_volrec.log"; }
     leg_done volrec "volume reconstruction (reconstruct_volumes.py)"
-    grep -aE '^(VOLUME-BOX-CHECK|VOLUME-CLASSES|VOLUME-PARTS-CHECK|PARTS-|ROTATED )' "$W/${MAP}_volrec.txt" 2>/dev/null | cut -c1-500 | while IFS= read -r L_; do say "  $L_"; done      # FAIL holds the map (buildwarn_lines.sh)
+    grep -aE '^(VOLUME-BOX-CHECK|VOLUME-DEDUPE-CHECK|VOLUME-CLASSES|VOLUME-PARTS-CHECK|PARTS-|ROTATED )' "$W/${MAP}_volrec.txt" 2>/dev/null | cut -c1-500 | while IFS= read -r L_; do say "  $L_"; done      # FAIL holds the map (buildwarn_lines.sh)
     grep -aq '^VOLUME-BOX-CHECK' "$W/${MAP}_volrec.txt" 2>/dev/null || say "  VOLUME-BOX-CHECK FAIL the leg wrote no verdict (see ${MAP}_volrec.log)"
+    grep -aq '^VOLUME-DEDUPE-CHECK' "$W/${MAP}_volrec.txt" 2>/dev/null || say "  VOLUME-DEDUPE-CHECK FAIL the leg wrote no verdict (see ${MAP}_volrec.log)"
   fi
   ml_ran R1 vols || rm -f "$W/${MAP}_rebuildvols.txt"
   [ -f "$SC/rebuild_volumes.py" ] && { ml_ran R1 vols || MAPPORT_STATUS=$W/${MAP}_rebuildvols.txt ed "$SC/rebuild_volumes.py" "$W/${MAP}_rebuildvols.log"; }
@@ -308,6 +314,18 @@ if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
     ml_ran R1 lvc || { rm -f "$W/${MAP}_lvc.txt"; MAPPORT_STATUS=$W/${MAP}_lvc.txt ed "$SC/light_values_check.py" "$W/${MAP}_lvc.log"; }
     LVC="$(grep -a '^LIGHT-VALUES-CHECK' "$W/${MAP}_lvc.txt" 2>/dev/null | tail -1 | cut -c1-400)"
     say "  ${LVC:-LIGHT-VALUES-CHECK FAIL the leg did not finish (see $W/${MAP}_lvc.log)}"
+    lvc_guard "$LVC"      # FAIL or no line = TROUBLE "step not run: light_values_check" (mapport_env.sh)
+  else
+    lvc_guard ""
+  fi
+  # the direction of every author DirectionalLight / SpotLight (a rotation missing in the dump is the class default: class_rot_default.py).  FAIL or no line = TROUBLE.
+  if [ -f "$SC/light_rotation_check.py" ]; then
+    ml_ran R1 lrc || { rm -f "$W/${MAP}_lrc.txt"; MAPPORT_STATUS=$W/${MAP}_lrc.txt ed "$SC/light_rotation_check.py" "$W/${MAP}_lrc.log"; }
+    LRC="$(grep -a '^LIGHT-ROTATION-CHECK' "$W/${MAP}_lrc.txt" 2>/dev/null | tail -1 | cut -c1-400)"
+    say "  ${LRC:-LIGHT-ROTATION-CHECK FAIL the leg did not finish (see $W/${MAP}_lrc.log)}"
+    # a repair without a bake leaves the lights (and the lightmap that belongs to them) alone: there a wrong rotation is a known item for the next bake, not a failed step
+    if ! has lights && [ "${FAITHFUL_RAN:-0}" != 1 ] && case "$LRC" in "LIGHT-ROTATION-CHECK FAIL"*) true;; *) false;; esac; then say "  LIGHT-ROTATION INFO known, waits for the next light bake"; notrun_clear light_rotation_check
+    else case "$LRC" in "LIGHT-ROTATION-CHECK OK"*) notrun_clear light_rotation_check;; *) notrun_add light_rotation_check "${LRC:-no LIGHT-ROTATION-CHECK line: the check did not run or did not finish}";; esac; fi
   fi
 fi
 
@@ -579,6 +597,9 @@ nav_build() {
   esac
   # NAV-FAIL = the graph was not finished, so nothing was saved
   NAVF=$(grep -a "^NAV-FAIL" "$W/${MAP}_naved.txt" | tail -1); [ -z "$NAVF" ] || say "  $NAVF"
+  # the collision of the level was not ready (private collision buckets, collision_ready.py): nothing was built; the job is TROUBLE (a nav graph of a floor without geometry is wrong without an error)
+  case "$NAVF" in *"collision not ready"*) type notrun_add >/dev/null 2>&1 && notrun_add nav "NAV-FAIL collision not ready: bodies without geometry after the wait"; say "  TROUBLE nav: $NAVF";; esac
+  grep -a "^COLLISION-READY" "$W/${MAP}_naved.txt" 2>/dev/null | tail -1 | sed 's/^/  /' | while IFS= read -r _l; do say "$_l"; done
   # the nav editor was killed by the memory cap twice: nothing is known about the graph.  Said so, and not built a third and fourth time at the same cap
   NAVMEM=$(grep -a "^NOT-CHECKED memory" "$W/${MAP}_naved.txt" 2>/dev/null | tail -1)
   if [ -n "$NAVMEM" ]; then
@@ -807,18 +828,27 @@ PY
     done
     printf '%s\r\n' "$NETVER" > "$W/$STEM-version.txt"
     echo "\"$W/$STEM-version.txt\" \"../../../UnrealTournament/$STEM-version.txt\"" >> "$RSP"
-    rm -f "$PAK" "$OUT/$MAP-Recovered-${PLAT}NoEditor.pak" "$OUT/$MAP-${PLAT}NoEditor.pak"   # UnrealPak refuses to overwrite; never leave the other stem behind
-    MAPPORT_NOTRUN_STEP=pak mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" ./Engine/Binaries/Linux/UnrealPak "$PAK" -create="$RSP" -compress -mountpoint=../../../ \
+    # the new pak is written under another name and replaces $PAK only after the collision guard (collision_guard_swap.sh); a kill before that leaves the old pak in place
+    NEWPAK="$OUT/$STEM-${PLAT}NoEditor.new.pak"
+    rm -f "$NEWPAK"; for _o in "$OUT/$MAP-Recovered-${PLAT}NoEditor.pak" "$OUT/$MAP-${PLAT}NoEditor.pak"; do [ "$_o" = "$PAK" ] || rm -f "$_o"; done   # never leave the other stem behind
+    MAPPORT_NOTRUN_STEP=pak mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" ./Engine/Binaries/Linux/UnrealPak "$NEWPAK" -create="$RSP" -compress -mountpoint=../../../ \
       > "$W/${MAP}_pak_$PLAT.log" 2>&1
-    if [ -s "$PAK" ] && grep -q "/$MAP.umap\"" "$RSP"; then
-      say "  PAK $PLAT OK $(du -h "$PAK" | cut -f1) entries=$(wc -l < "$RSP") md5=$(md5sum "$PAK" | cut -d' ' -f1) -> $PAK"
-      # the level this pak was cooked from (level_sha.sh): beside the pak and in the status; stage_handoff.sh, ready_record.py and the Mac/Windows cooks compare against it
-      if [ -f "$SC/level_sha.sh" ]; then
-        . "$SC/level_sha.sh"; LV=$(level_sha256 "$MAPPORT_CONTENT/RecoveredMaps/$MAP.umap" "$MAPPORT_CONTENT/RecoveredMaps/${MAP}_BuiltData.uasset") \
-          && { printf '%s\n' "$LV" > "$PAK.level_sha256"; say "  LEVEL-SHA256 $LV"; } || say "  LEVEL-SHA256 none (umap or BuiltData missing)"
+    if [ -s "$NEWPAK" ] && grep -q "/$MAP.umap\"" "$RSP"; then
+      say "  PAK $PLAT OK $(du -h "$NEWPAK" | cut -f1) entries=$(wc -l < "$RSP") md5=$(md5sum "$NEWPAK" | cut -d' ' -f1) -> $PAK (after the collision guard)"
+      # collision guard (cc_check --guard through collision_guard_swap.sh): player collision must be what was written, no mesh with an empty or reduced nav part.
+      # PASS and NOT-JUDGED put the new pak under the final name (NOT-JUDGED also writes <pak>.collision-not-judged: the build is finished, the release is held and release_map.py refuses it);
+      # FAIL and a check that did not run keep the old pak and leave the new one aside (rc 14 / 16).  Side files below belong to the pak under the final name, so only a pass writes them.
+      MAPPORT_LOSS_REPORT_ONLY=$(has bake && echo 1 || echo 0) bash "$SC/collision_guard_swap.sh" "$MAP" "$PLAT" "$NEWPAK" "$PAK" "$W/${MAP}_collguard_$PLAT.txt" | tee -a "$ST"; grc=${PIPESTATUS[0]}
+      if [ $grc -eq 1 ]; then rc_all=14; elif [ $grc -ne 0 ] && [ $grc -ne 3 ]; then rc_all=16; fi
+      if [ $grc -eq 0 ] || [ $grc -eq 3 ]; then
+        # the level this pak was cooked from (level_sha.sh): beside the pak and in the status; stage_handoff.sh, ready_record.py and the Mac/Windows cooks compare against it
+        if [ -f "$SC/level_sha.sh" ]; then
+          . "$SC/level_sha.sh"; LV=$(level_sha256 "$MAPPORT_CONTENT/RecoveredMaps/$MAP.umap" "$MAPPORT_CONTENT/RecoveredMaps/${MAP}_BuiltData.uasset") \
+            && { printf '%s\n' "$LV" > "$PAK.level_sha256"; say "  LEVEL-SHA256 $LV"; } || say "  LEVEL-SHA256 none (umap or BuiltData missing)"
+        fi
       fi
     else
-      say "  PAK $PLAT FAILED (no pak, or the map umap is not in the pak list) -- see $W/${MAP}_pak_$PLAT.log"; rm -f "$PAK"; rc_all=13
+      say "  PAK $PLAT FAILED (no pak, or the map umap is not in the pak list) -- see $W/${MAP}_pak_$PLAT.log"; rm -f "$NEWPAK"; rc_all=13
     fi
   fi
 done
@@ -826,5 +856,12 @@ rmdir "$COOKROOT" 2>/dev/null || true
 cp "$UMAP" "$MAPPORT_RECOVERED/$MAP/$MAP.umap" 2>/dev/null
 [ -f "$BUILT" ] && cp "$BUILT" "$MAPPORT_RECOVERED/$MAP/" 2>/dev/null
 cp "$ST" "$MAPPORT_RECOVERED/$MAP/rebake-status.txt" 2>/dev/null
+# LAST STEP: the Blitz gates on the finished level and pak (gates/gates_final.sh).  A gate FAIL does not fail this build (the pak stays held in release_map.py);
+# a gate step that did not run is a step not run (notrun.py: TROUBLE "step not run: blitz-gates").  MAPPORT_FINAL_GATES=0 = off.
+if has pak && [ $rc_all -eq 0 ] && [ "${MAPPORT_FINAL_GATES:-1}" = 1 ] && [ -f "$SC/gates/gates_final.sh" ]; then
+  say "=== [8/8] Blitz gates on the finished level and pak"
+  MAPPORT_WORKDIR="$W" MAPPORT_RECOVERED="$MAPPORT_RECOVERED" bash "$SC/gates/gates_final.sh" "$MAP" 2>&1 | tail -n 40 | tee -a "$ST"; grc=${PIPESTATUS[0]}
+  if [ "$grc" = 0 ]; then notrun_clear blitz-gates; else notrun_add blitz-gates "the gate step did not run (rc $grc), see ${MAP}_blitzgates.log"; fi
+fi
 say "REBAKE $([ $rc_all -eq 0 ] && echo OK || echo "INCOMPLETE rc=$rc_all"): $MAP"
 exit $rc_all

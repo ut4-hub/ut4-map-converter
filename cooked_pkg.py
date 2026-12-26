@@ -34,6 +34,7 @@ def read(path):
         i, k = struct.unpack_from("<II", b, at); return names[i] + ("_%d" % (k - 1) if k else "")
     isz = (eo - io) // ic                                             # 40 = with the package name
     imp = [fn(io + isz * i + 20) for i in range(ic)]
+    imp_cls = [fn(io + isz * i + 8) for i in range(ic)]                # the class name of every import (StaticMesh, Material, Class ...)
     for size in range(60, 132, 4):                                    # entry size: every ObjectName valid, SerialOffsets ascending
         try: ends = [struct.unpack_from("<qq", b, eo + size * i + 28) for i in range(min(ec, 200))]
         except struct.error: continue
@@ -43,7 +44,7 @@ def read(path):
     for i in range(ec):
         c, _, _, outer = struct.unpack_from("<iiii", b, eo + size * i); s, so = struct.unpack_from("<qq", b, eo + size * i + 28)
         out.append({"class": imp[-c - 1] if c < 0 else ("Class" if c == 0 else fn(eo + size * (c - 1) + 16)), "name": fn(eo + size * i + 16), "outer": outer, "size": s, "offset": so})
-    return {"name": name, "names": names, "imports": imp, "exports": out, "header": len(b)}
+    return {"name": name, "names": names, "imports": imp, "import_classes": imp_cls, "exports": out, "header": len(b)}
 
 
 if __name__ == "__main__":

@@ -16,6 +16,9 @@ def m(s):
     unreal.log("NAVED: " + str(s))
 state = {"ticks": 0, "idle": 0, "saved": False}
 world = ue.load_map(PKG)
+import collision_ready as _cr
+if not _cr.gate(unreal, ue, m):
+    unreal.SystemLibrary.quit_editor(); raise SystemExit("NAV-FAIL collision not ready")
 eas = ue.actors()
 for a in eas.get_all_level_actors():
     if "RecastNavMesh" in a.get_class().get_name():

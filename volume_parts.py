@@ -135,3 +135,68 @@ def _fwd_rot(pt, rot):
 def _rot_fwd(pt, rot, loc):
     d = _fwd_rot(pt, rot)
     return d[0] + loc[0], d[1] + loc[1], d[2] + loc[2]
+
+
+# ---- G7: a hazard that overlaps walkable floor is "as in the original" when it lies inside the author's own volume of the same name ----
+def author_volume(ex, name):
+    """the author's volume `name` out of an actors dump -> {"parts", "loc", "rot", "props"} (brush scale applied) or None (no entry / no hull)"""
+    def ref(r):
+        try: return ex[int(((r or {}).get("ObjectPath") or "").rsplit(".", 1)[1].rstrip("'"))]
+        except Exception: return None
+    for e in ex:
+        if e.get("Name") != name: continue
+        P = e.get("Properties") or {}
+        bc = (ref(P.get("BrushComponent")) or {}).get("Properties") or {}
+        bs = (ref(bc.get("BrushBodySetup")) or {}).get("Properties") or {}
+        S = bc.get("RelativeScale3D") or {}
+        parts = [[tuple(float(v.get(k, 0.0)) * S.get(k, 1.0) for k in "XYZ") for v in (ce.get("VertexData") or [])] for ce in ((bs.get("AggGeom") or {}).get("ConvexElems") or [])]
+        parts = [p for p in parts if len(p) >= 4]
+        if not parts: return None
+        L = bc.get("RelativeLocation") or {}; R = bc.get("RelativeRotation") or {}
+        return {"parts": parts, "loc": [L.get(k, 0.0) for k in "XYZ"], "rot": [R.get("Pitch", 0.0), R.get("Yaw", 0.0), R.get("Roll", 0.0)],
+                "props": {k: v for k, v in P.items() if k in ("DamagePerSec", "bEntryPain", "bPainCausing", "PainInterval") and not isinstance(v, (dict, list))}}
+    return None
+
+def hazard_as_original(author, bounds, inside_ours, dps=None, entry_pain=None, n=1200, need=0.99, tol=3.0, min_inside=60):
+    """G7 rule.  A pain / kill volume may overlap walkable floor when the author's volume of the same name has that floor too, i.e. ours lies inside the author's
+    shape (share of ours inside the author's hull >= `need`, tolerance `tol` uu, `n` samples in our bounds) AND hurts as the author's does (damage per second, entry pain).
+    author = author_volume() or None; bounds = (origin, extent) of ours; inside_ours(point) -> bool (is the point inside OUR volume).
+    A box around a chamfered hull has a share below `need`; no author entry (None) can not be shown -> never ok.  Returns (ok, why)."""
+    import random
+    if not author: return False, "no author volume of that name in the dump (cannot show it is as in the original)"
+    pr = author.get("props") or {}
+    if dps is not None and "DamagePerSec" in pr and abs(float(pr["DamagePerSec"]) - float(dps)) > 1e-3:
+        return False, "damage per second %g, the author's %g" % (dps, pr["DamagePerSec"])
+    if entry_pain is not None and "bEntryPain" in pr and bool(pr["bEntryPain"]) != bool(entry_pain):
+        return False, "entry pain %s, the author's %s" % (bool(entry_pain), bool(pr["bEntryPain"]))
+    pl = planes_of(author["parts"])
+    if not pl: return False, "the author's volume has no usable hull"
+    o, x = bounds; rnd = random.Random(7); got = both = 0
+    for _ in range(n):
+        p = (o[0] + (rnd.random() * 2 - 1) * x[0], o[1] + (rnd.random() * 2 - 1) * x[1], o[2] + (rnd.random() * 2 - 1) * x[2])
+        if inside_ours(p):
+            got += 1
+            if in_parts(pl, tuple(author["loc"]), tuple(author["rot"]), p, tol=tol): both += 1
+    if got < min_inside: return False, "only %d of %d samples fall inside our volume (cannot judge its shape)" % (got, n)
+    sh = both / float(got)
+    return (sh >= need), "%.1f percent of our volume lies inside the author's hull (need %.0f)" % (100 * sh, 100 * need)
+
+
+def coverage_of_author(author, inside_ours, n=300, seed=11, tol=0.0):
+    """VOLUME-SET-CHECK size side (Nova_WIP2: a 200 uu cube stood for the author's 800 x 800 x 400 cylinder, 3 percent of its zone): of `n` random points of the
+    author's own hull (rejection-sampled in its world bounding box) the share that lies inside OUR volume.  inside_ours(point) -> bool.
+    Returns (share, number of author points found); (None, 0) without a hull or when no point is found."""
+    import random
+    if not author: return None, 0
+    pl = planes_of(author["parts"])
+    if not pl: return None, 0
+    loc = tuple(author["loc"]); rot = tuple(author["rot"])
+    wv = [_rot_fwd(v, rot, loc) for h in author["parts"] for v in h]
+    lo = [min(c[i] for c in wv) for i in range(3)]; hi = [max(c[i] for c in wv) for i in range(3)]
+    rnd = random.Random(seed); got = ins = 0
+    for _ in range(n * 40):
+        p = tuple(lo[i] + rnd.random() * (hi[i] - lo[i]) for i in range(3))
+        if not in_parts(pl, loc, rot, p, tol=tol): continue
+        got += 1; ins += 1 if inside_ours(p) else 0
+        if got >= n: break
+    return (ins / float(got), got) if got else (None, 0)

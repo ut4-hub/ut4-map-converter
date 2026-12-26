@@ -80,6 +80,9 @@ def gates_from_cqa(w, mp):
         d = cnv("no %s_cqa.txt (collision_qa leg [15.5] did not run/produce a verdict)" % mp)
         return dict(d), dict(d)
     txt = open(p, encoding="utf-8", errors="replace").read()
+    if re.search(r"QA-COLLISION:\s*NOT-JUDGED", txt):       # the check had no author points: it judged nothing (collision_verdict.py)
+        d = cnv("%s_cqa.txt: the collision check judged no node (no author points: no dump / truth dir for this map)" % mp, "not-judged")
+        return dict(d), dict(d)
     mv = re.search(r"QA-COLLISION:\s*(PASS|FAIL)(.*)", txt)
     if not mv:
         d = cnv("%s_cqa.txt present but no QA-COLLISION verdict line" % mp)
@@ -106,9 +109,34 @@ def gates_from_cqa(w, mp):
 
 # ---------------------------------------------------------------- G8 (completeness)
 def gate_completeness(w, rec, mp):
+    """G8 as before, and every actor that stands without its function (accounting.json built_without_logic) in the detail text: the reviewer writes the sentence from it"""
+    r = _gate_completeness(w, rec, mp)
+    try:
+        acc = next((json.load(open(x)) for x in (os.path.join(rec, "%s-accounting.json" % mp), os.path.join(w, "%s-accounting.json" % mp)) if os.path.exists(x)), {})
+        nl = ["%s x%d: %s" % (cp.rsplit(".", 1)[-1][:-2] if cp.endswith("_C") else cp.rsplit(".", 1)[-1], v.get("n", 1), v.get("what", ""))
+              for cp, v in sorted((acc.get("built_without_logic") or {}).items())]
+    except Exception:
+        nl = []
+    if nl and isinstance(r, dict):
+        r["detail"] = (r.get("detail") or "") + " | BUILT-WITHOUT-LOGIC (stands, does nothing): " + "; ".join(nl)
+        r.setdefault("evidence", {})["built_without_logic"] = nl
+    return r
+
+
+def _gate_completeness(w, rec, mp):
     cj = os.path.join(w, "%s-completeness.json" % mp)
     acc = [x for x in (os.path.join(rec, "%s-accounting.json" % mp), os.path.join(w, "%s-accounting.json" % mp)) if os.path.exists(x)]
     newest = max([os.path.getmtime(x) for x in acc] or [0])
+    # the census (accounting.json) is written by the self-audit; legs that ran after it (Blueprint actors, faithful restore) change what it must count.  Older than one of their records = built again
+    # (offline, no editor).  FR-CastleTest03 2026-12-26: "BP_TrebuchetSpawn_C unhandled" although the leg built both, its record being 4 minutes newer than the census.
+    legs = [os.path.join(w, "%s-%s.json" % (mp, n)) for n in ("bpactors", "faithful")]
+    if acc and any(os.path.exists(x) and os.path.getmtime(x) > newest for x in legs) and os.environ.get("MAPPORT_GATES_NO_AUDIT_REFRESH") != "1":
+        try:
+            subprocess.run([sys.executable, _find("self_audit.py"), mp, "--workdir", w], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
+        acc = [x for x in (os.path.join(rec, "%s-accounting.json" % mp), os.path.join(w, "%s-accounting.json" % mp)) if os.path.exists(x)]
+        newest = max([os.path.getmtime(x) for x in acc] or [0])
     # a census older than this build's accounting belongs to an earlier build (FR-Farage 2026-12-26: "SkySphere unhandled" out of a two days old file): built again, never reused
     if acc and (not os.path.exists(cj) or os.path.getmtime(cj) < newest):
         try:
@@ -168,14 +196,27 @@ def gate_cook(w, mp):
         for cand in ("%s_cook.log" % mp, "%s-cook.log" % mp):
             if os.path.exists(os.path.join(w, cand)):
                 log = os.path.join(w, cand); break
+        if not log:
+            # rebake.sh writes <Map>_cook_<Platform>.log (and keeps a killed first try as <Map>_cook_<Platform>.killed.log, which is no cook): the Linux log first, else the newest other
+            cands = [c for c in glob.glob(os.path.join(w, "%s_cook_*.log" % glob.escape(mp))) if not c.endswith(".killed.log")]
+            cands.sort(key=lambda c: (not c.endswith("_Linux.log"), -os.path.getmtime(c)))
+            if cands: log = cands[0]
     if not log or not os.path.exists(log):
         return cnv("no cook log (map is uncooked; cook-integrity is verified at the "
                    "cook stage)", reason="deferred-to-cook")
     txt = open(log, encoding="utf-8", errors="replace").read()
     # real shader/material compile failures on the target shader platform
-    shader_err = re.findall(r"Failed to compile( Material)?.*(SF_METAL|PCD3D_SM5|SM5)", txt)
+    # the base game's own materials (RestrictedAssets, Engine) fail to compile in EVERY cook (24 lines in each of the five finished Linux cooks, 2026-12-26: Vulkan SM5/SM6 of
+    # M_RobotMetal_TEMP, M_Invis_Skin_Monster ...): that is no fault of this map and must not hold it.  Only a line about an asset outside the stock trees counts.
+    STOCK = ("/RestrictedAssets/", "/Content/Engine/", "/Engine/")
+    def own(line):
+        m = re.search(r"\[AssetLog\]\s*([^:\n]+?\.uasset)", line)
+        return not (m and any(x in m.group(1) for x in STOCK))
+    lines = txt.splitlines()
+    shader_err = [l for l in lines if re.search(r"Failed to compile( Material)?.*(SF_METAL|PCD3D_SM5|SM5)", l) and own(l)]
+    stock_n = len([l for l in lines if re.search(r"Failed to compile( Material)?.*(SF_METAL|PCD3D_SM5|SM5)", l) and not own(l)])
     generic = re.findall(r"LogShaderCompilers:\s*(Error|Warning: .*failed)", txt)
-    mat_err = re.findall(r"LogMaterial:\s*Error", txt)
+    mat_err = [l for l in lines if re.search(r"LogMaterial:\s*Error", l) and own(l)]
     n = len(shader_err) + len(mat_err)
     if n:
         return {"status": "FAIL",
@@ -186,7 +227,7 @@ def gate_cook(w, mp):
                              "sample": (shader_err[:3] + mat_err[:3])}}
     return {"status": "PASS",
             "detail": "cook log clean: 0 shader/material compile errors",
-            "evidence": {"log": log, "generic_shader_warnings": len(generic)}}
+            "evidence": {"log": log, "generic_shader_warnings": len(generic), "stock_asset_compile_failures_ignored": stock_n}}
 
 
 # ---------------------------------------------------------------- G10 (bot match)
@@ -236,6 +277,27 @@ def verdict_of(gates):
     return "PASS", "all hard gates PASS"
 
 
+def level_checksums(mp, rec):
+    """level_sha256 of the level files the gates judged (same value as level_sha.sh: sha256 over the two lines <sha256 umap> <sha256 BuiltData>), and pak_sha256 when the
+    Linux pak is already there.  The release tool compares both with the pak; a missing field refuses the release.  The level is the one in the editor content tree
+    (MAPPORT_CONTENT/RecoveredMaps), which is what the gate step loads and what rebake.sh cooks and checksums."""
+    import hashlib
+    out = {}
+    def sha(p):
+        h = hashlib.sha256()
+        with open(p, "rb") as f:
+            for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
+        return h.hexdigest()
+    root = os.environ.get("MAPPORT_CONTENT")
+    for d in ([os.path.join(root, "RecoveredMaps")] if root else []) + [rec]:
+        u, b = os.path.join(d, mp + ".umap"), os.path.join(d, mp + "_BuiltData.uasset")
+        if os.path.exists(u) and os.path.exists(b) and os.path.getsize(u) and os.path.getsize(b):
+            out["level_sha256"] = hashlib.sha256(("%s\n%s\n" % (sha(u), sha(b))).encode()).hexdigest(); break
+    pk = os.path.join(rec, "paks", "%s-Recovered-LinuxNoEditor.pak" % mp)
+    if os.path.exists(pk): out["pak_sha256"] = sha(pk)
+    return out
+
+
 def build(mp, w, rec):
     gates = {}
     gates.update(gates_static(w, mp))
@@ -251,10 +313,10 @@ def build(mp, w, rec):
     verdict, why = verdict_of(gates)
     summary = " ".join("%s:%s" % (g, gates[g]["status"].replace("COULD-NOT-VERIFY", "CNV"))
                        for g in ORDER + ["C1", "C2"] if g in gates)
-    return {"schema": "blitz-gates/1", "map": mp,
+    return dict(level_checksums(mp, rec), **{"schema": "blitz-gates/1", "map": mp,
             "generated": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "verdict": verdict, "verdict_reason": why,
-            "gate_summary": summary, "gates": gates}
+            "gate_summary": summary, "gates": gates})
 
 
 def per_map(args):

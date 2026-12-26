@@ -42,6 +42,7 @@ try:
     for _p in (os.environ.get("MAPPORT_SCRIPTS") or os.environ.get("MAPPORT_WORK", ""), os.path.dirname(os.path.abspath(_f)) if _f else ""):
         if _p and _p not in _sys.path: _sys.path.insert(0, _p)
     import ue_compat as ue
+    import loss_ok
 except ImportError:          # offline import for unit tests of the text writer
     unreal = None
 
@@ -178,6 +179,7 @@ def ue_text(v, asset_ok=None, depth=0):
 # polygons in their brushes).  MAPPORT_HULL_FACES=brute brings it back.
 import hull_geom
 import xform_chain
+import class_rot_default
 # default = the new extraction since the FR-Chill_V2 proof (04:49Z 12-25: 913 of 913 volumes live, pawn held on 4 of 4
 # sampled tops in the rebuilt pak, check PASS); MAPPORT_HULL_FACES=brute is the old one
 _HULL_BRUTE = os.environ.get("MAPPORT_HULL_FACES", "fast").lower() == "brute"
@@ -740,6 +742,7 @@ def main():
         if t:
             if ai in replace_of:
                 try:
+                    loss_ok.removed(replace_of[ai], 'faithful_restore', 'replaced by the cooked actor of the same name')
                     eas.destroy_actor(replace_of[ai])
                     stats["replaced"] = stats.get("replaced", 0) + 1
                 except Exception as ex:
@@ -1116,6 +1119,8 @@ def main():
                 try:
                     L0 = rp.get("RelativeLocation") or {}
                     R0 = rp.get("RelativeRotation") or {}
+                    if not R0 and cn in class_rot_default.DEFAULT_ROT:       # not in the dump = the class default, not 0 (class_rot_default.py)
+                        _d = class_rot_default.DEFAULT_ROT[cn]; R0 = {"Pitch": _d[0], "Yaw": _d[1], "Roll": _d[2]}
                     S0 = rp.get("RelativeScale3D") or {}
                     loc = unreal.Vector(float(L0.get("X", 0)), float(L0.get("Y", 0)), float(L0.get("Z", 0)))
                     rot = unreal.Rotator(roll=float(R0.get("Roll", 0)), pitch=float(R0.get("Pitch", 0)), yaw=float(R0.get("Yaw", 0)))
@@ -1170,6 +1175,7 @@ def main():
     def kill(a, why):
         try:
             lab = a.get_actor_label()
+            loss_ok.removed(a, 'faithful_restore', why)
             eas.destroy_actor(a)
             removed[why] = removed.get(why, 0) + 1
             return lab

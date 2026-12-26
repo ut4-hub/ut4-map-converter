@@ -23,6 +23,31 @@ echo stale > "$W/leg_drift.py"; o=$(chk); rc=$?; ok "real check: a stale leg_dri
 echo ld > "$W/leg_drift.py"; rm "$W/auto/autolib.py"; o=$(chk); rc=$?; ok "real check: a missing required tool counts (rc $rc)" '[ "$rc" = 1 ] && echo "$o" | grep -q autolib.py'
 echo al > "$W/auto/autolib.py"; echo x > "$W/a.py"; o=$(chk); rc=$?; ok "real check: a changed top-level file is drift (rc $rc)" '[ "$rc" = 1 ] && echo "$o" | grep -q "a.py"'
 : > "$T/sums"; o=$(chk); rc=$?; ok "real check: empty sums are not checkable (rc $rc)" '[ "$rc" = 2 ]'
+# the cleanup guard: nothing of a map is deleted while a package of it is not on the batch host with the same checksum (2026-12-26 FR-Heist+: SS_FR_Heist+ existed only on the laptop)
+. "$HERE/auto/fp_scratch_guard.sh"
+G="$T/g"; mkdir -p "$G/lap/Content/RecoveredMaps/MatFix" "$G/hand/Content/RecoveredMaps/MatFix" "$G/rec" "$G/tree/RecoveredMaps"
+for r in M.umap M_BuiltData.uasset MatFix/m1.uasset; do echo "data-$r" > "$G/lap/Content/RecoveredMaps/$r"; done
+cp -R "$G/lap/Content/RecoveredMaps/." "$G/hand/Content/RecoveredMaps/"
+lst() { (cd "$G/lap/Content/RecoveredMaps" && find . -type f -print0 | xargs -0 sha256sum 2>/dev/null || (find . -type f -print0 | xargs -0 shasum -a 256)); }
+gm() { lst | guard_missing "$G/hand/Content/RecoveredMaps" "$G/rec" "$G/tree/RecoveredMaps"; }
+ok "guard: every file of the laptop is on the batch host with the same checksum: nothing missing" '[ -z "$(gm)" ]'
+echo "screenshot" > "$G/lap/Content/RecoveredMaps/SS_M.uasset"
+ok "guard: a package that exists only on the laptop is named (the scratch would be kept)" '[ "$(gm)" = "SS_M.uasset" ]'
+cp "$G/lap/Content/RecoveredMaps/SS_M.uasset" "$G/rec/SS_M.uasset"
+ok "guard: the same file in the map's recovered folder counts" '[ -z "$(gm)" ]'
+echo other > "$G/rec/SS_M.uasset"
+ok "guard: a file of that name with ANOTHER checksum does not count" '[ "$(gm)" = "SS_M.uasset" ]'
+rm "$G/rec/SS_M.uasset"; cp "$G/lap/Content/RecoveredMaps/SS_M.uasset" "$G/tree/RecoveredMaps/"
+ok "guard: the batch host's content tree counts too" '[ -z "$(gm)" ]'
+echo master > "$G/lap/Content/RecoveredMaps/M_RecoveredPBR.uasset"; mkdir -p "$G/lap/Content/RecoveredMaps/CollFix"; echo cf > "$G/lap/Content/RecoveredMaps/CollFix/SM_X.uasset"
+ok "guard: a shared master is missing on the batch host: named" '[ "$(gm | sort | tr "\n" " ")" = "CollFix/SM_X.uasset M_RecoveredPBR.uasset " ]'
+echo older > "$G/tree/RecoveredMaps/M_RecoveredPBR.uasset"; mkdir -p "$G/tree/RecoveredMaps/CollFix"; echo cf0 > "$G/tree/RecoveredMaps/CollFix/SM_X.uasset"
+ok "guard: a shared master whose name is in the batch host's tree counts although its bytes differ" '[ -z "$(gm)" ]'
+ok "the job runs the guard before it deletes the map scratch, keeps it and marks it" 'a=$(grep -n "guard_missing\|GUARD_LOOP" "$f" | head -1 | cut -d: -f1); b=$(grep -n "^fp \"cd .\$WB. && rm -rf mapsrc-out/.\$M." "$f" | head -1 | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ] && grep -q "KEPT-\$M" "$f"'
+ok "the job ships the work files (actor dump) to the batch host before the scratch is deleted, without overwriting, and keeps the scratch when the dump is not there" 'a=$(grep -n "keep-old-files" "$f" | head -1 | cut -d: -f1); b=$(grep -n "^fp \"cd .\$WB. && rm -rf mapsrc-out/.\$M." "$f" | head -1 | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ] && grep -q "actor dump of .*not on the batch host" "$f"'
+M='FR-Heist+'; q=$(printf %s "$M" | sed 's/[][+.*^$?(){}|\\]/\\&/g'); mkdir -p "$T/wf"; : > "$T/wf/FR-Heist+-actors.json"; : > "$T/wf/FR-Heists-x.txt"
+ok "work-file list: a map name with a regex character (FR-Heist+) matches its own files only" '[ "$(cd "$T/wf" && ls | grep -E "^${q}[-_]")" = "FR-Heist+-actors.json" ]'
+ok "a kept scratch stops the next preflight from wiping it" 'a=$(grep -n "state/KEPT-" "$f" | head -1 | cut -d: -f1); b=$(grep -n "^if \[ -z \"\$have_rc\" \]" "$f" | head -1 | cut -d: -f1); [ -n "$a" ] && [ "$a" -lt "$b" ]'
 S="$HERE/auto/fp_sync.sh"
 ok "fp_sync installs the tools/batch59 scripts a lent job runs (leg_drift.py, reconvert_map.sh ...) and auto/autolib.py" 'grep -q "^LAPTOP_TOOLS=.*leg_drift.py" "$S" && grep -q "reconvert_map.sh" "$S" && grep -q "auto/autolib.py" "$S"'
 ok "the import check knows the auto/ folder of the set" 'grep -q "\"auto\"" "$HERE/auto/fp_import_check.py"'

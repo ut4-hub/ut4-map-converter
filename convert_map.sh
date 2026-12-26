@@ -68,6 +68,7 @@ set -euo pipefail
 # Host paths / editor image / memory cap: mapport_env.sh (all env-overridable,
 # so the pipeline ports to another build host without editing any script).
 . "$(dirname "$(readlink -f "$0")")/mapport_env.sh"
+type ddc_private_begin >/dev/null 2>&1 && ddc_private_begin "convert"      # private collision folders of this job (a caller's job folder is used when there is one)
 cd "$MAPPORT_WORK"
 # MAPPORT_MULTI_LEGS=1 or "G1,G2,G3,G4": groups of legs run as ONE editor start (multi_legs.py); default off.  A leg a group ran is not
 # launched again below (ml_ran G <leg> ||); the greps after each leg stay where they were.  Groups: G1 import..gameplay(+blitz),
@@ -105,7 +106,7 @@ wp=$(mapport_write_probe) || { echo "$wp"; echo "FATAL: WRONG-HOST a folder this
 [ -f "$SC/leg_drift.py" ] && { python3 "$SC/leg_drift.py" --work "$W" --legs "$SC" --clone "${MAPPORT_CLONE_RUN:-$MAPPORT_DATA/ut4-map-converter}" --map "$MAP" 2>&1 | tail -1 || true; }
 
 echo "=== [1/16] dump $PAK"
-PAKDIR=$(mktemp -d "$W/pakdir.XXXX"); trap 'rm -rf "$PAKDIR"' EXIT
+PAKDIR=$(mktemp -d "$W/pakdir.XXXX"); trap 'rm -rf "$PAKDIR"; type ddc_private_end >/dev/null 2>&1 && ddc_private_end' EXIT
 [ -n "$PAK" ] && cp "$PAK" "$PAKDIR/"
 if [ "$FROM_MAPSRC" = "1" ]; then
   [ -s "$MAPPORT_JSON" ] || { echo "FATAL: $MAPPORT_JSON missing (mapsrc.py restore first)"; exit 2; }
@@ -650,6 +651,15 @@ if [ -s "$W/$MAP-lvlevents.json" ] && [ "${MAPPORT_TRIGGER_DOORS:-1}" = 1 ]; the
   MAPPORT_LVLEVENTS="$W/$MAP-lvlevents.json" MAPPORT_STATUS=$W/${MAP}_doors.txt bash $SC/run_editor.sh $SC/open_trigger_doors.py $W/${MAP}_doors.log
   grep -a "^DOORS-" $W/${MAP}_doors.txt | cut -c1-300
   grep -q "^done" $W/${MAP}_doors.txt || step_dead "open_trigger_doors leg produced no done marker"
+fi
+
+# Doors that start the round unlocked by decision (door_unlock.tsv, per map: FR-Morbias attackers' doors: with DefenderLockTime 0 only the flag pickup unlocks them and the bots never take the flag
+# from inside).  After the door restore, before the nav build and every save after it.  The leg sets, saves, reloads and reads the value again: DOORUNLOCK-CHECK FAIL (or no verdict) stops the build.
+if [ -f "$SC/door_unlock.tsv" ] && grep -aq "^$MAP	" "$SC/door_unlock.tsv"; then
+  echo "=== [12.11] doors that start unlocked (door_unlock.tsv)"
+  MAPPORT_MAPNAME="$MAP" MAPPORT_DOORLIST="$SC/door_unlock.tsv" MAPPORT_STATUS=$W/${MAP}_doorunlock.txt bash $SC/run_editor.sh $SC/door_unlock.py $W/${MAP}_doorunlock.log
+  grep -a "^DOORUNLOCK" $W/${MAP}_doorunlock.txt | cut -c1-300
+  grep -aq "^DOORUNLOCK-CHECK OK" $W/${MAP}_doorunlock.txt || step_dead "DOORUNLOCK-CHECK did not pass: the doors listed in door_unlock.tsv are not unlocked in the level"
 fi
 
 echo "=== [13/16] navmesh (bounds + ticking-editor build)"
