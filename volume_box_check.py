@@ -41,15 +41,23 @@ def inside(center, size, rot, pt):
     return abs(x2) <= size[0] / 2 and abs(y3) <= size[1] / 2 and abs(z3) <= size[2] / 2
 
 SWIM_DAMAGE = ("UTWaterVolume", "UTPainVolume", "KillZVolume", "UTBoxWaterVolume")
+IMPORTED = ("PainCausingVolume", "PhysicsVolume", "UTCustomPhysicsVolume", "UTKillZVolume")   # made by the T3D import, or by reconstruct_volumes.py when the level lacks them
 
-def set_problems(expected, skipped, actual):
+def set_problems(expected, skipped, actual, expected_other=()):
     """VOLUME-SET-CHECK: expected = names of the dump's KillZ / pain / water volumes, skipped = names the volume leg left out on purpose (water a pain box covers),
     actual = [(label, class)] of every volume of those classes in the level.  Every expected one exists once as Recon_Vol_<name>; nothing else of these classes stands there
-    (an old, too big box left beside the new one would still make swimmers swim: LostMemories)."""
+    (an old, too big box left beside the new one would still make swimmers swim: LostMemories).  expected_other = names of the dump's PainCausingVolume / PhysicsVolume /
+    UTCustomPhysicsVolume / UTKillZVolume: each exists once as <name>, RESTORED_<name> or Recon_Vol_<name>, and no other volume of these classes stands there."""
     want = {"Recon_Vol_" + n for n in expected if n not in skipped}
-    seen = {}
+    seen = {}; other = {}
     for lab, cls in actual:
         if cls in SWIM_DAMAGE: seen[lab] = seen.get(lab, 0) + 1
+        elif cls in IMPORTED and lab != "DefaultPhysicsVolume":
+            k = lab[len("RESTORED_"):] if lab.startswith("RESTORED_") else lab[len("Recon_Vol_"):] if lab.startswith("Recon_Vol_") else lab
+            other[k] = other.get(k, 0) + 1
     out = ["missing %s" % n for n in sorted(want) if n not in seen]
     out += ["extra %s (%s)" % (l, "twice" if seen[l] > 1 and l in want else "not in the author's data") for l in sorted(seen) if l not in want or seen[l] > 1]
+    wo = set(expected_other)
+    out += ["missing %s" % n for n in sorted(wo) if n not in other]
+    out += ["extra %s (%s)" % (l, "twice" if other[l] > 1 and l in wo else "not in the author's data") for l in sorted(other) if l not in wo or other[l] > 1]
     return out

@@ -18,6 +18,7 @@ PKG = os.environ.get("MAPPORT_OUTPKG", "")
 try:
     ex = json.load(open(os.environ["MAPPORT_JSON"]))
     expected = [str(e.get("Name")) for e in ex if e.get("Type") in ("UTWaterVolume", "UTPainVolume", "KillZVolume")]
+    other = [str(e.get("Name")) for e in ex if e.get("Type") in V.IMPORTED and str(e.get("Name")) != "DefaultPhysicsVolume"]
     skipped = set(); note = ""
     vs = os.environ.get("MAPPORT_VOLREC_STATUS", "")
     if not (vs and os.path.exists(vs)):
@@ -30,8 +31,8 @@ try:
     for a in ue.actors().get_all_level_actors():
         try: actual.append((a.get_actor_label(), a.get_class().get_name()))
         except Exception: pass
-    bad = V.set_problems(expected, skipped, actual)
-    m("VOLUME-SET-CHECK %s expected=%d skipped=%d in_level=%d%s" % ("FAIL" if bad else "OK", len(expected), len(skipped), sum(1 for _l, c in actual if c in V.SWIM_DAMAGE), (": " + "; ".join(bad[:10])) if bad else "") + note)
+    bad = V.set_problems(expected, skipped, actual, other)
+    m("VOLUME-SET-CHECK %s expected=%d+%d skipped=%d in_level=%d%s" % ("FAIL" if bad else "OK", len(expected), len(other), len(skipped), sum(1 for _l, c in actual if c in V.SWIM_DAMAGE or c in V.IMPORTED), (": " + "; ".join(bad[:10])) if bad else "") + note)
 except Exception as ex_:
     m("VOLUME-SET-CHECK FAIL the check raised %r" % (ex_,))
 m("done")
