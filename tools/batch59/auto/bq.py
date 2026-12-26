@@ -154,6 +154,9 @@ def c_add(S, args, out):
         if not home:
             out("REFUSED: a repair needs its home host (the one that built the handed-off level); none is known for %s" % m)
             return 2
+    if typ == "repair" and home in {r[0] for r in A.read_tsv(os.path.join(S, "no_repair_hosts"), 1, warn=False)}:      # hosts whose lane only pushes jobs away and has no editor assets: a repair ended there after 0 s with rc 64 (2026-12-26)
+        out("REFUSED: %s's home %s cannot run repairs; queue a full build" % (m, home))
+        return 2
     rows.append(new_row(prio, typ, m, home, mingb, reason, env, blocked))
     save(S, rows)
     out("added %s %s prio %s%s" % (m, typ, prio, " (blocked: %s)" % blocked if blocked else ""))

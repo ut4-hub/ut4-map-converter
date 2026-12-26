@@ -503,6 +503,9 @@ def repair_without_home_and_no_lane_warning():
     S = S_(); assert Q(S, "add", "1", "repair", "FR-X", "any", "10", "t")[0] == 2 and not rows(S)               # no home known: refused
     open(os.path.join(S, "homes.tsv"), "w").write("FR-X\thost-b\n")
     assert Q(S, "add", "1", "repair", "FR-X", "any", "10", "t")[0] == 0 and rows(S)[0]["home"] == "host-b"       # known: filled in
+    open(os.path.join(S, "no_repair_hosts"), "w").write("host-b\n")
+    assert Q(S, "add", "1", "repair", "FR-X", "host-b", "10", "t")[0] in (2, 3) and Q(S, "rm", "FR-X")[0] == 0 and Q(S, "add", "1", "repair", "FR-X", "any", "10", "t")[0] == 2 and not rows(S)      # that host runs no repairs
+    os.remove(os.path.join(S, "no_repair_hosts")); assert Q(S, "add", "1", "repair", "FR-X", "any", "10", "t")[0] == 0
     ev = lambda: open(os.path.join(S, "events.log")).read().count("NO-LANE FR-X") if os.path.exists(os.path.join(S, "events.log")) else 0
     now = int(time.time())
     bq.warn_no_lane(S, now); assert ev() == 0                                                                  # just added
