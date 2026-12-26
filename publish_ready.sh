@@ -140,6 +140,11 @@ PY
      && grep -qs '"published": true' "$MAPSRC_REPO"/*/"$MAP"/mapsrc/bundle.json 2>/dev/null; then
     say "bundle $MAP already published for these bytes (per the sources repo)"; [ $DRY = 1 ] || st_set "bundle:$MAP" "$BSHA"
   fi
+  # a tag that the published list already has with another digest/content is never pushed over (2026-12-26: new content gets a new tag, ready_record.py / mapsrc.py next_ref)
+  if [ -n "$BPATH" ] && [ "$(st_get "bundle:$MAP")" != "$BSHA" ] && [ -f "$MAPSRC_REPO/docs/data/mapsrc-published.tsv" ] \
+     && awk -F'\t' -v r="$BREF" -v s="$BSHA" '$2==r && $4!=s {f=1} END{exit !f}' "$MAPSRC_REPO/docs/data/mapsrc-published.tsv"; then
+    say "REFUSE bundle $MAP: tag $BREF is already published with other content (docs/data/mapsrc-published.tsv); it needs a new tag (-vN above), never an overwrite"; n_hold=$((n_hold+1)); BPATH=""; MSRC=""
+  fi
   if [ -n "$BPATH" ] && [ "$(st_get "bundle:$MAP")" != "$BSHA" ]; then
     if [ $DRY = 1 ]; then say "DRY bundle $MAP -> $BREF"; else
       mkdir -p "$STAGE/bundles"; rsync -a "$HOSTN:$BPATH" "$STAGE/bundles/" && f="$STAGE/bundles/$(basename "$BPATH")" && \
