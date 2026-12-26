@@ -1210,13 +1210,16 @@ def publish_gate_reads_the_verdict():
     d = tempfile.mkdtemp(); w = d + "/work-mapport"; sha = lambda c: c * 64
     for x in ("/ready", "/batch59/claims"): os.makedirs(w + x)
     def rec(m, s): json.dump({"map": m, "status": "ready", "host": "local", "paks": {"linux": {"path": "/x/%s-LinuxNoEditor.pak" % m, "sha256": s, "base_sha256": "b"}}}, open(w + "/ready/%s.json" % m, "w"))
-    H = "map\tsha256\tgame\tverdict\treason"; rows = []
+    H = "map\tsha256\tgame\tverdict\treason\ttime"; rows = []
     for m, s, v, r in (("FR-A", "a", "PASS", ""), ("FR-B", "b", "NO-CAPTURE", "route=no"), ("FR-C", "c", "NO-CAPTURE", "route=yes"), ("FR-D", "d", "WEAK", ""), ("FR-E", "e", "STUCK", ""), ("FR-F", "1", "PASS", ""),
                        ("FR-G", "2", "PASS", ""), ("FR-G", "2", "FAIL", "x"), ("FR-H", "3", "NO-CAPTURE", "route=no")):
-        rows.append("%s\t%s\tFlagRun\t%s\t%s" % (m, sha(s), v, r)); rec(m, sha(s))
+        rows.append("%s\t%s\tFlagRun\t%s\t%s\t2026-12-26T01:00:0%dZ" % (m, sha(s), v, r, len(rows))); rec(m, sha(s))
     rec("FR-F", sha("9"))                      # the PASS belongs to another pak
     open(w + "/batch59/headless.tsv", "w").write(H + "\n" + "\n".join(rows) + "\n")
     open(w + "/batch59/publish_exceptions.tsv", "w").write("FR-B\t%s\t\t\t\nFR-C\t%s\tpick\t2026-12-26\tok\nFR-H\t%s\tpick\t2026-12-26\tthe flag route was walked in the client from base to base\n" % (sha("b"), sha("c"), sha("3")))
+    os.makedirs(w + "/batch59/auto/pull"); rec("FR-I", sha("4")); rec("FR-A", sha("a"))      # FR-I: tested by a helper runner only; FR-J: failed there later than its PASS
+    rec("FR-J", sha("5")); open(w + "/batch59/headless.tsv", "a").write("FR-J\t%s\tFlagRun\tPASS\t\t2026-12-26T01:00:00Z\n" % sha("5"))
+    open(w + "/batch59/auto/pull/remote_headless.tsv", "w").write("FR-I\t%s\tFlagRun\tPASS\t\t2026-12-26T01:00:00Z\nFR-J\t%s\tFlagRun\tCRASH\t\t2026-12-26T02:00:00Z\n" % (sha("4"), sha("5")))
     os.makedirs(w + "/batch59/scoreq"); open(w + "/batch59/scoreq/FR-B", "w").close()      # an empty flag file means nothing
     os.makedirs(d + "/bin")
     for n, t in (("ssh", 'while [ "$1" != "${1#-}" ]; do case "$1" in -o) shift 2;; *) shift;; esac; done; shift; exec bash -c "$*"'), ("rsync", 'a=("$@"); s="${a[$#-2]}"; t="${a[$#-1]}"; mkdir -p "$t"; cp "${s#*:}"*.json "$t"'),
@@ -1229,7 +1232,7 @@ def publish_gate_reads_the_verdict():
     env = dict(os.environ, PATH=d + "/bin:" + os.environ["PATH"], SSH_BATCH="u@h", UT4_INSTALL=d + "/ui", MAPSRC_REPO=d + "/ms", STATE=d + "/state.json", STAGE=d + "/stage")
     run = lambda: subprocess.run(["bash", os.path.join(ROOT, "publish_ready.sh"), "--dry-run", "u@h:" + w + "/ready"], env=env, capture_output=True, text=True)
     o = run(); up = sorted(re.findall(r"DRY pak +(\S+)", o.stdout)); no = sorted(set(re.findall(r"REFUSE (\S+):", o.stdout)))
-    assert up == ["FR-A", "FR-D", "FR-H"] and no == ["FR-B", "FR-C", "FR-E", "FR-F", "FR-G"], (up, no, o.stdout[-1500:], o.stderr[-800:])
+    assert up == ["FR-A", "FR-D", "FR-H", "FR-I"] and no == ["FR-B", "FR-C", "FR-E", "FR-F", "FR-G", "FR-J"], (up, no, o.stdout[-1500:], o.stderr[-800:])
     os.remove(w + "/batch59/headless.tsv"); o = run(); assert o.returncode != 0 and "DRY pak" not in o.stdout, "no verdict list: nothing goes out\n" + o.stdout
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""publish_gate.py MAP LINUX_SHA256 --verdicts headless.tsv [--exceptions publish_exceptions.tsv]: may this map be published?
+"""publish_gate.py MAP LINUX_SHA256 --verdicts headless.tsv[,remote_headless.tsv] [--exceptions publish_exceptions.tsv]: may this map be published?
 publish_ready.sh asks this itself for every ready record: a ready record or an empty flag file says nothing about the bots (FR-LavaGiant went public on
 2026-12-26 with "no route" in 4 of 4 runs because a look loop set the record ready).  The Linux pak is the tested one, the other systems follow it.
   OK      the last headless verdict of exactly this checksum is PASS, WEAK or DOOR
@@ -19,8 +19,10 @@ def verdict(rows, m, sha):
     """(verdict, reason) of the last row of this map and checksum; columns by the header line"""
     if not rows or "sha256" not in rows[0] or "verdict" not in rows[0]:
         raise ValueError("no header line")
-    h = rows[0]; i, v, r = h.index("sha256"), h.index("verdict"), h.index("reason")
+    h = rows[0]; i, v, r = h.index("sha256"), h.index("verdict"), h.index("reason"); t = h.index("time") if "time" in h else None
     hit = [x for x in rows[1:] if len(x) > max(i, v, r) and x[0] == m and x[i] == sha]
+    if t is not None:                                  # two test runners write two tables: the later test counts, not the later line
+        hit.sort(key=lambda x: x[t] if len(x) > t else "")
     return (hit[-1][v], hit[-1][r]) if hit else None
 
 
@@ -36,7 +38,13 @@ def decide(m, sha, verdicts, exceptions=None):
         except OSError:
             pass
     try:
-        got = verdict(table(verdicts), m, sha)
+        rows = []
+        for n, f in enumerate(verdicts.split(",")):        # the first list is a must; a helper runner's list (same columns, no header line) may not exist yet
+            try:
+                rows += table(f)
+            except FileNotFoundError:
+                if n == 0: raise
+        got = verdict(rows, m, sha)
     except (OSError, ValueError) as e:
         return False, "the verdict list cannot be read (%s)" % e
     said = "%s%s" % (got[0], " (%s)" % got[1][:80] if got[1] else "") if got else "no bot verdict for this checksum"

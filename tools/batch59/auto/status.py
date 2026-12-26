@@ -180,7 +180,7 @@ def public_check(S):
     for l in open(f):
         c = l.rstrip("\n").split("\t"); m = re.sub(r"(-Recovered)?-LinuxNoEditor\.pak$", "", c[0])
         if len(c) < 2 or not m.startswith("FR-"): continue
-        good, why = G.decide(m, c[1], v, os.path.join(S, "..", "publish_exceptions.tsv"))
+        good, why = G.decide(m, c[1], v + "," + os.path.join(S, "pull", "remote_headless.tsv"), os.path.join(S, "..", "publish_exceptions.tsv"))
         if good: ok += 1
         else: bad.append("public without a passing bot verdict: %s %s: %s" % (m, c[1][:12], why[:110]))
     return ["## Public paks against their bot verdict", "", "- FR paks passing or with a written exception: %d; others: %d%s" % (ok, len(bad), " (see the alerts)" if bad else ""), ""], bad
