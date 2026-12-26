@@ -743,6 +743,19 @@ def claims_carried_both_ways():
         os.environ.pop("HL_LOCAL", None)
 
 @case
+def p3_first_and_walks_last():
+    S = S_(); d = tempfile.mkdtemp(); pub = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = pub
+    ms = ("FR-Ash", "FR-Eight", "FR-Oak")
+    for i, m in enumerate(ms):
+        p = os.path.join(d, m + ".pak"); open(p, "wb").write(m.encode()); A.append_line(os.path.join(S, "test.queue"), [m, p, "%064x" % i, "c0", "2026-12-25T10:00:0%dZ" % i])
+    A.write_tsv(os.path.join(S, "phase3.list"), [[m, "%064x" % i, "pass", "t"] for i, m in enumerate(ms)])
+    c = lambda: tuple(Q(S, "p3-claim", "host-b-p1", "drop,walk")[1].split("\t")[:2])
+    assert Q(S, "p3-first", "FR-Oak")[1].strip() == "FR-Oak"
+    assert [c() for _ in range(6)] == [("FR-Oak", "drop"), ("FR-Oak", "walk"), ("FR-Ash", "drop"), ("FR-Eight", "drop"), ("FR-Ash", "walk"), ("FR-Eight", "walk")]
+    assert "empty" in Q(S, "p3-first", "none")[1] and "empty" in Q(S, "p3-first")[1]
+
+
+@case
 def p3_skipped_is_its_own_state_and_comes_back():
     import time as _t
     S = S_(); d = tempfile.mkdtemp(); pub = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = pub
