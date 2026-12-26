@@ -113,5 +113,10 @@ mc = re.search(r"bw=\$\(printf '%s' \"\$bw\" \| awk '[^\n]*?'\)\s+# BW-ITEM-CUT"
 ok(bool(mc) and "cut -c1-300)" not in re.search(r"\n\s*bw=\$\(bh \"cat[^\n]*", src).group(0), "batch59_check.sh reads buildwarn without a cut and has the per-finding display cut (BW-ITEM-CUT)")
 fl2 = "FLOORNODE-CHECK FAIL 18 of 263 author path nodes have no pawn floor: " + "n9(1,2,3) " * 40 + "; HOLEPATCH-CHECK FAIL 40 invisible x; NAV-CHECK FAIL on_nav=0/15"
 ok(accept(fl2) == "NAV-CHECK FAIL on_nav=0/15", "the acceptance filter removes whole long floor findings and keeps the NAV finding behind them")
+open(os.path.join(T, "FR-LavaGiant_bsptex.txt"), "w").write("materials used=8 dropped-below-z=0 polys=7302\nSTAIR-DECONFLICT slices=39 drop=True\ntotal tris=13514 buckets=8\nBSP-CHECK FAIL polys=7302 skipped_nan=0 skipped_stair=1204\n")
+ok(qf.findings(T, "FR-LavaGiant") == ["BSP-CHECK FAIL polys=7302 skipped_nan=0 skipped_stair=1204"], "LavaGiant: a BSP poly left out of the shell is a finding")
+open(os.path.join(T, "FR-Ok_bsptex.txt"), "w").write("BSP-CHECK OK polys=10 skipped_nan=0 skipped_stair=0\n")
+ok(qf.findings(T, "FR-Ok") == [], "BSP-CHECK OK: no finding")
+ok('BSP-CHECK' in open(os.path.join(HERE, "rebuild_bsp_textured.py")).read() and 'SKIPPED["stair"] > 0' in open(os.path.join(HERE, "rebuild_bsp_textured.py")).read(), "rebuild_bsp_textured.py writes BSP-CHECK and fails on any stair-dropped poly")
 shutil.rmtree(T)
 print("%d failed" % len(fails)); sys.exit(1 if fails else 0)
