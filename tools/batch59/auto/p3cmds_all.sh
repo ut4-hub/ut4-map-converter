@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # p3cmds_all.sh [kind]   the "all" command of a phase 3 slot that claimed several kinds of ONE map at once (p3lane.sh with P3_ALL=1, bq.py p3-claim --all-kinds; env P3_KINDS_CLAIMED = "look,drop,walk" or a subset).
 # ONE client start does the drop and the walk (p3run.sh all: one cold start, one map load, one lock turn instead of two), the look is taken from the check loop's pictures as p3cmds.sh does.
-# Result per kind: <P3_OUT>/<kind>.rc (0 done, 78 skipped, 79 later, other failed; p3lane.sh passes each to bq.py p3-done) and the result files appended to host-a's dropq.log / walkq.log as before.
+# Result per kind: <P3_OUT>/<kind>.rc (0 done, 77 no point list yet = queued again with a cool-down and no try, 78 skipped, 79 later, other failed; p3lane.sh passes each to bq.py p3-done) and the result files appended to host-a's dropq.log / walkq.log as before.
 # Needs: P3_MAP P3_PAK P3_SHA P3_OUT P3_HOST P3_BASE P3_KINDS_CLAIMED; env as p3cmds_rl.sh (N3 N3DIR P3R_CLIENT P3R_MEM; CHECKTOOLS = dir with p3run.sh, ut4view.sh ...).  P3_GUARD=1 runs the client through client_guard.sh
 # (a host with a bake lock: the rootless build host); without it the client lock of ut4view.sh orders the run (first come, first served).
 # A kind that cannot be run (no drop point list, no walk spec, pak is not the one that passed) is skipped on its own; the other kind still runs.  When only one of drop / walk can run, p3run.sh runs that one.
@@ -17,7 +17,14 @@ if [ -n "${P3_SELFTEST:-}" ]; then
   ls /dev/dri/renderD* >/dev/null 2>&1 || { echo "SELFTEST: no graphics render device in /dev/dri"; exit 2; }
   echo "SELFTEST ok: tools in $CK, client in $CL"; exit 0
 fi
-[ -n "${P3_MAP:-}" ] && [ -e "${P3_DIR:-/mnt/nvme/ut4/verify59/p3}/claims/${P3_MAP:-}" ] && { echo "skipped: the phase 3 worker has ${P3_MAP} (claims/${P3_MAP})"; exit 78; }
+# the old phase 3 worker (verify59/p3) writes claims/<Map> while it works on a map: this lane stays away from it.  A claim whose worker is GONE is ignored: older than P3_CLAIM_STALE_S (default 2 h) and no process
+# on this host has the claims directory's tree and the map in its command line.  A claim written by hand for a hold (the word "hold" or "hand" in the file) never goes stale.
+if [ -n "${P3_MAP:-}" ] && [ -e "${P3_DIR:-/mnt/nvme/ut4/verify59/p3}/claims/${P3_MAP:-}" ]; then
+  _cl="${P3_DIR:-/mnt/nvme/ut4/verify59/p3}/claims/$P3_MAP"; _age=$(( $(date +%s) - $(stat -c %Y "$_cl" 2>/dev/null || stat -f %m "$_cl" 2>/dev/null || echo 0) ))
+  if [ "$_age" -gt "${P3_CLAIM_STALE_S:-7200}" ] && ! grep -qiE "hold|hand" "$_cl" 2>/dev/null && ! ps -eo args | grep -F -- "$P3_MAP" | grep -v grep | grep -qF -- "${P3_DIR:-/mnt/nvme/ut4/verify59/p3}"; then
+    echo "claim of $P3_MAP ignored: ${_age}s old and no worker process has it"
+  else echo "skipped: the phase 3 worker has ${P3_MAP} (claims/${P3_MAP})"; exit 78; fi
+fi
 M="${P3_MAP:?}"; SHA="${P3_SHA:?}"; B="${P3_BASE:?P3_BASE}"; KS="${P3_KINDS_CLAIMED:-${1:?kind(s) or P3_KINDS_CLAIMED}}"; OUTD="${P3_OUT:?}"; N3="${N3:-$SSH_BATCH}"; D="${N3DIR:-/mnt/nvme/ut4/mapport}"
 W="$B/p3slot"; mkdir -p "$W/paks" "$W/out/vp"
 # per-host settings of the local file (hosts.local.env: H_<id>_CHECKTOOLS = dir with p3run.sh ut4view.sh droptail.sh walktail.sh ..., H_<id>_CLIENT = client dir, H_<id>_P3MEM = container cap)
@@ -44,14 +51,17 @@ if has drop; then
   if [ "$PAKOK" = 0 ]; then rc_ drop 78
   elif n3 "grep -q ' $M .* pak=$PAKMD5' $D/verify59-n3/floor3/dropq.log"; then echo "drop: the check run already made the result"; rc_ drop 0
   else l=$(n3 "grep -m1 '^$M|' $D/verify59-n3/floor3/dropq.list")
-    if [ -z "$l" ]; then g=$(gen drop 2>&1 | cut -c1-300); l=$(n3 "grep -m1 '^$M|' $D/verify59-n3/floor3/dropq.list"); fi
-    if [ -n "$l" ]; then IFS='|' read -r _ _ a b c <<< "$l"; DARGS=("$a" "$b" "$c"); DO_D=1; else echo "drop: skipped, no dropq.list line for $M"; rc_ drop 78; fi
+    if [ -z "$l" ]; then g=$(gen drop 2>&1 | cut -c1-300); case "$g" in *"no floor check samples"*|*"tsv absent"*) NOPT=drop;; esac; l=$(n3 "grep -m1 '^$M|' $D/verify59-n3/floor3/dropq.list"); fi
+    if [ -n "$l" ]; then IFS='|' read -r _ _ a b c <<< "$l"; DARGS=("$a" "$b" "$c"); DO_D=1; elif [ "${NOPT:-}" = drop ]; then echo "drop: no point list yet for $M (no path nodes, no floor check output): back in the queue, no try"; rc_ drop 77
+    else echo "drop: skipped, no dropq.list line for $M"; rc_ drop 78; fi
   fi
 fi
 if has walk; then
   if [ "$PAKOK" = 0 ]; then rc_ walk 78
   else n3 "test -f $D/verify59-n3/volrisk/specs/$M.json" || { g=$(gen walk 2>&1 | cut -c1-300); }
     if n3 "test -f $D/verify59-n3/volrisk/specs/$M.json"; then scp -q -o BatchMode=yes "$N3:$D/verify59-n3/volrisk/specs/$M.json" "$W/$M.spec.json" && { WARGS=("$W/$M.spec.json"); DO_W=1; } || rc_ walk 1
+    elif case "$g" in *"nothing to test"*"tsv present"*) true;; *) false;; esac; then echo "walk: nothing to walk: the floor check exists and has no findings ($g)"; rc_ walk 0
+    elif case "${g:-}" in *"no floor check samples"*|*"tsv absent"*) true;; *) false;; esac; then echo "walk: no point list yet for $M (no floor check output): back in the queue, no try"; rc_ walk 77
     else echo "walk: skipped, no volrisk spec for $M"; rc_ walk 78; fi
   fi
 fi

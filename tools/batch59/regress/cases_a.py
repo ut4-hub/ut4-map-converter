@@ -1,7 +1,7 @@
 """cases_a.py - level A regression cases that need fixtures cut from real dumps (pure Python, no Unreal, no host).
 Each case is a function that raises AssertionError on failure; run_regress.py runs them (CASES) next to the existing test scripts.
 Fixtures: fixtures/ (cut read-only from the hosts' dumps, 2026-12-25).  Add a case here for every fault class a map taught us."""
-import hashlib
+import hashlib, time
 import gzip, json, os, re, subprocess, sys, tempfile, shutil
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, ROOT)
@@ -1998,7 +1998,149 @@ def handoff_helpers_found_from_the_clone():
         finally: shutil.rmtree(T)
 
 
-CASES = [("material_standin_check", material_standin_check), ("handoff_helpers_found_from_the_clone", handoff_helpers_found_from_the_clone), ("landscape_blocks_unloaded_and_oom_retry", landscape_blocks_unloaded_and_oom_retry), ("case_fold_twins", case_fold_twins), ("prep_cap_from_landscape_block", prep_cap_from_landscape_block), ("landscape_back_vertices", landscape_back_vertices), ("repair_without_bake_keeps_exposure", repair_without_bake_keeps_exposure), ("release_drop_gate_reads_all_blocks_of_a_checksum", release_drop_gate_reads_all_blocks_of_a_checksum), ("p3_long_walk_spec_is_split_not_cut", p3_long_walk_spec_is_split_not_cut), ("leg_done_defined_outside_r1", leg_done_defined_outside_r1), ("release_reads_remote_matches_and_version_gate", release_reads_remote_matches_and_version_gate), ("ppv_check_line_is_found", ppv_check_line_is_found), ("every_script_parses", every_script_parses), ("automatic_hold_lifts_by_itself", automatic_hold_lifts_by_itself), ("mac_cook_plus_sign", mac_cook_plus_sign), ("bsp_material_stock_tree", bsp_material_stock_tree), ("mkwalk_diagonal_has_no_comma_command", mkwalk_diagonal_has_no_comma_command), ("gvdigest_pose_from_bugloc", gvdigest_pose_from_bugloc), ("bsp_material_fail_share", bsp_material_fail_share), ("liquid_keywords_are_words", liquid_keywords_are_words), ("repair_ppv_short", repair_ppv_short), ("bsp_material_own_path_and_screenshot", bsp_material_own_path_and_screenshot), ("material_step_rebuilds_on_decision_mismatch", material_step_rebuilds_on_decision_mismatch), ("mat_decision_stale_gardens", mat_decision_stale_gardens), ("team_safe_start_not_judged", team_safe_start_not_judged), ("killz_pak_matches_author_emberstorm", killz_pak_matches_author_emberstorm), ("skymat_repair_flag", skymat_repair_flag), ("ppv_serenity_volumes", ppv_serenity_volumes), ("matfix_usage_runtime_line", matfix_usage_runtime_line), ("volume_priority_brokenstreet", volume_priority_brokenstreet), ("trigger_doors_proof", trigger_doors_proof), ("bp_static_mesh_bind", bp_static_mesh_bind), ("look_loop_never_sets_ready", look_loop_never_sets_ready), ("publish_gate_reads_the_verdict", publish_gate_reads_the_verdict), ("skycube_legs_guard", skycube_legs_guard), ("failed_repair_puts_the_level_back", failed_repair_puts_the_level_back), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("prep_killed_retries_with_big_cap", prep_killed_retries_with_big_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def handoff_selftest_whole_path():
+    """handoff_selftest.sh (run by install_legs.sh after every install): a complete hand-off from an installed layout passes; with the helper gone it fails (red proof)"""
+    import subprocess, tempfile, shutil, glob
+    if shutil.which("sha256sum") is None or subprocess.run(["readlink", "-f", "/"], capture_output=True).returncode: return
+    T = os.path.realpath(tempfile.mkdtemp()); R = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    try:
+        os.makedirs(T + "/work-mapport"); os.makedirs(T + "/clone")
+        js = next(p for p in (R + "/job_scripts.sh", R + "/tools/batch59/job_scripts.sh") if os.path.isfile(p)); shutil.copy(js, T + "/work-mapport/job_scripts.sh")
+        for n in ("level_sha.sh", "handoff_fresh.sh", "mapport_env.sh", "ready_record.py"): shutil.copy(R + "/" + n, T + "/work-mapport/" + n)
+        for n in ("stage_handoff.sh", "mapport_env.sh", "ready_record.py"): shutil.copy(R + "/" + n, T + "/clone/" + n)
+        cmd = ["bash", R + "/tools/batch59/handoff_selftest.sh", T + "/work-mapport", T + "/clone"]
+        r = subprocess.run(cmd, capture_output=True, text=True); assert r.returncode == 0 and r.stdout.count("HANDOFF-SELFTEST OK") == 2, r
+        assert not glob.glob(T + "/work-mapport/.handofftest*"), "scratch left behind"
+        p = T + "/clone/stage_handoff.sh"; s = open(p).read(); assert "work-mapport" in s
+        open(p, "w").write(s.replace('"$_sd/../work" "$_sd/../work-mapport" "${MAPPORT_SCRIPTS:-/nonexistent}"', ""))
+        r = subprocess.run(cmd, capture_output=True, text=True); assert r.returncode == 1 and "HANDOFF-SELFTEST FAIL" in r.stdout, r
+    finally: shutil.rmtree(T)
+    assert "handoff_selftest.sh" in read("tools/batch59/install_legs.sh")
+
+
+def nav_killed_gets_double_cap_and_is_not_no_nodes():
+    """FR-U-Party / Decimatus-Beta005W: the nav editor was killed at 8 GB five times with the same cap and the map was reported as 'no path nodes'"""
+    import subprocess, tempfile, shutil
+    d = tempfile.mkdtemp(); shutil.copy(os.path.join(ROOT, "run_editor_mainloop.sh"), d + "/run_editor_mainloop.sh")
+    open(d + "/mapport_env.sh", "w").write('mapport_wait_mem(){ :; }\nmapport_docker(){ echo "$MAPPORT_MEM" >> %s/n; return 137; }\n' % d)
+    open(d + "/timeout", "w").write("#!/bin/bash\nshift\nexec \"$@\"\n"); os.chmod(d + "/timeout", 0o755)
+    env = dict(os.environ, PATH=d + ":" + os.environ["PATH"], MAPPORT_MEM="8g", MAPPORT_WORK=d, MAPPORT_MEMINFO=d + "/meminfo", MAPPORT_MAINLOOP_TIMEOUT="5")
+    open(d + "/meminfo", "w").write("MemAvailable: %d kB\n" % (40 * 1048576))
+    st = d + "/st.txt"
+    o = subprocess.run(["bash", d + "/run_editor_mainloop.sh", "x.py", d + "/l.log", st], capture_output=True, text=True, env=env).stderr
+    assert open(d + "/n").read().split() == ["8g", "16g"], o
+    assert "NOT-CHECKED memory" in open(st).read(), open(st).read()
+    # the first try with MAPPORT_NAV_MEM is clamped by MemAvailable minus 6 GB, never below the lane's cap
+    for avail, want in ((40, "18g"), (20, "14g"), (8, "8g")):
+        open(d + "/meminfo", "w").write("MemAvailable: %d kB\n" % (avail * 1048576)); os.remove(d + "/n")
+        subprocess.run(["bash", d + "/run_editor_mainloop.sh", "x.py", d + "/l.log", d + "/st2.txt"], capture_output=True, text=True, env=dict(env, MAPPORT_NAV_MEM="18g"))
+        assert open(d + "/n").read().split()[0] == want, (avail, open(d + "/n").read())
+    open(d + "/meminfo", "w").write("MemAvailable: %d kB\n" % (40 * 1048576))
+    # the first try's cap comes from the landscape leg's block sizes
+    e = read("mapport_env.sh"); i = e.index("navmem_from_landscape() {"); fn = e[i:e.index("\n}\n", i) + 3]
+    for txt, want in (("mesh a tris=1587600\n", "18g"), ("mesh a tris=900000\nmesh b tris=900000\nmesh c tris=900000\nmesh d tris=900000\n", "18g"), ("mesh a tris=300000\n", "")):
+        f = d + "/land.txt"; open(f, "w").write(txt)
+        out = subprocess.run(["bash", "-c", fn + '\nnavmem_from_landscape "$1"', "_", f], capture_output=True, text=True).stdout.strip()
+        assert out == want, (txt, out)
+    r = read("rebake.sh"); assert "NAV NOT CHECKED" in r and "nav links NA not checked: memory" in r
+def buildwarn_keeps_findings_before_a_repair_block():
+    """FR-Station 2026-12-26: OBJECTIVE-CHECK FAIL (a second flag spawner 12 uu above the author's) on line 12 of the status, REBAKE OK on line 25, then the
+    "=== repair without a bake" block.  buildwarn_lines.sh kept only what follows the last REBAKE line, so nothing held the pak and it went public with two flags.
+    The repair block belongs to the same build: the FAIL stays.  A later OK of the same check name clears an earlier FAIL (the repair fixed it)."""
+    d = tempfile.mkdtemp()
+    try:
+        def run(txt):
+            f = os.path.join(d, "FR-X_rebake.status"); open(f, "w").write(txt)
+            return subprocess.run(["bash", os.path.join(ROOT, "buildwarn_lines.sh"), f], capture_output=True, text=True).stdout.strip()
+        head = "  LEG-DRIFT OK\n  OBJECTIVE-CHECK FAIL map has 1 objective actor(s) at no source position and lacks 0 of the source's\n  FLOOR-CHECK FAIL fall=3\n" + "  x\n" * 9 + "  PAK Linux OK\nREBAKE OK: FR-X\n"
+        rep = "=== repair without a bake (kill height, volume bodies)\n  LIGHTING KEPT OK\n  BUILTDATA SAME payload=1 header=0\nKILLZ-CHECK OK killz=-1000.0\n"
+        out = run(head + rep)
+        assert "OBJECTIVE-CHECK FAIL" in out and "FLOOR-CHECK FAIL" in out, out
+        out = run(head + rep + "  FLOOR-CHECK OK points=1\n")
+        assert "OBJECTIVE-CHECK FAIL" in out and "FLOOR-CHECK" not in out, "a later OK of the same check clears only its own FAIL: " + out
+        out = run(head + "=== rebake of the next build\n  OBJECTIVE-CHECK OK spawner=1 delivery=1\nREBAKE OK: FR-X\n")
+        assert "OBJECTIVE-CHECK" not in out, "a new rebake after the REBAKE line starts a new run: " + out
+    finally: shutil.rmtree(d)
+
+
+def objective_duplicate_is_removed_author_pairs_stay():
+    """FR-Station (second spawner 12 uu above the author's) and FR-NecrisLohBeta (second delivery point 22 uu above) went public with two of them.  The leg's plan
+    keeps ONE live actor per source objective (XY within 1.5, Z within 64 = what floor snap may have lifted) and removes the rest; an author who placed two
+    delivery points at one XY (FR-Thatcher_003: z -950 and -940) keeps both."""
+    import blitz_objectives as bo
+    S = {"name": "UTBlitzFlagSpawner_66", "loc": (-14780.0, -11300.0, 690.0)}
+    keep, spawn, rem = bo.plan({"spawner": [S], "delivery": []}, [{"id": "a", "kind": "spawner", "loc": (-14780.0, -11300.0, 690.0)}, {"id": "b", "kind": "spawner", "loc": (-14780.0, -11300.0, 702.0)}])
+    assert [i for _, i in keep] == ["a"] and rem == ["b"] and not spawn, (keep, spawn, rem)
+    D = {"name": "UTBlitzDeliveryPoint", "loc": (-3500.0, 22510.0, 90.0)}
+    keep, spawn, rem = bo.plan({"spawner": [], "delivery": [D]}, [{"id": "x", "kind": "delivery", "loc": (-3500.0, 22510.0, 112.0)}, {"id": "y", "kind": "delivery", "loc": (-3500.0, 22510.0, 90.0)}])
+    assert [i for _, i in keep] == ["y"] and rem == ["x"] and not spawn, (keep, spawn, rem)
+    T1 = {"name": "UTBlitzDeliveryPoint", "loc": (2300.0, -25400.0, -950.0)}; T2 = {"name": "UTBlitzDeliveryPoint2", "loc": (2300.0, -25400.0, -940.0)}
+    keep, spawn, rem = bo.plan({"spawner": [], "delivery": [T1, T2]}, [{"id": "p", "kind": "delivery", "loc": (2300.0, -25400.0, -950.0)}, {"id": "q", "kind": "delivery", "loc": (2300.0, -25400.0, -940.0)}])
+    assert sorted(i for _, i in keep) == ["p", "q"] and not rem and not spawn, "the author's two delivery points stay: %r" % ((keep, spawn, rem),)
+    assert bo.verdict({"spawner": [S], "delivery": [D]}, {"spawner": 2, "delivery": 1})[0] is False, "two spawners against the author's one is a FAIL"
+    assert bo.verdict({"spawner": [S], "delivery": [T1, T2]}, {"spawner": 1, "delivery": 2})[0] is True
+    rb = read("tools/batch59/reconvert_map.sh")
+    assert "fix_blitz_bases.py" in rb and "REPAIR_OBJECTIVES" in rb, "a repair without a bake runs the objective leg (removal) before the rebake"
+
+
+def volume_rotation_megapheus():
+    """FR-Megapheus-v01: five KillZVolumes (thin slabs 51600 x 3450 x 54500 uu at yaw +-45) were rebuilt as their world AABB, a 38926 x 38926 box over the
+    whole arena (every pawn dead, FLOOR-CHECK FALL 1115 of 1638, 0 jump links; with the oriented boxes 6074 HighJump specs, as 6180 with no recon volumes).
+    The oriented box must come out of world_bbox, the build must hold a VOLUME-BOX-CHECK, and the check must tell the inflated box from the real one."""
+    import volume_box_check as V
+    size, rot, c = (51599.0, 3450.0, 54499.0), (0.0, -45.0, 0.0), (-1826.0, -2372.0, -3800.0)
+    eh = V.expected_half(size, rot)
+    assert abs(eh[0] - 19463) < 3 and abs(eh[2] - 27250) < 2, eh
+    assert not V.problems("k", c, size, rot, c, eh, rot), "the built oriented box matches"
+    bad = V.problems("k", c, size, rot, c, eh, (0.0, 0.0, 0.0))                      # same AABB, no rotation = the old inflated box
+    assert bad and "yaw" in bad[0], bad
+    assert V.problems("k", c, size, rot, c, (25800.0, 1725.0, 27250.0), rot), "an unrotated half extent is told apart"
+    assert not V.problems("k", (0, 0, 0), (100, 200, 300), None, (0, 0, 0), (50, 100, 150), (0, 0, 0)), "no rotation: plain box"
+    # FR-LostMemories UTWaterVolume_1: the author's box 4599 x 14600 x 1374, yaw -40, centre (1719,-248); the world AABB was 12908 x 14141.  Two swim points of the
+    # old box lie outside the real one, the control point inside.
+    lc, ls, lr = (1719.0, -248.0, 0.0), (4599.0, 14600.0, 1374.0), (0.0, -40.0, 0.0)
+    lh = V.expected_half(ls, lr)
+    assert abs(2 * lh[0] - 12908) < 1 and abs(2 * lh[1] - 14141) < 1, "the old AABB the build made: %s" % (lh,)
+    assert not V.inside(lc, ls, lr, (2904, -2670, 0)) and not V.inside(lc, ls, lr, (3798, -1850, 0)), "outside the real box"
+    assert V.inside(lc, ls, lr, (-1710, -3614, 0)), "the control point is inside"
+    assert all(abs(a - b) <= 1 for a, b in zip(ls, (4599, 14600, 1374)))
+    rb = read("rebake.sh"); assert "ml_add volrec" in rb and "VOLUME-BOX-CHECK" in rb and rb.index("ml_add volrec") < rb.index("ml_add vols "), "volrec leg before the volume bodies, in the volumes group"
+    assert "VOLUME-CLASSES" in read("reconstruct_volumes.py") and "AttachParent" in read("reconstruct_volumes.py"), "classes and parented volumes are named in the log"
+    rv = read("reconstruct_volumes.py")
+    assert "VOLUME-BOX-CHECK" in rv and "volume_box_check" in rv and "set_actor_rotation" in rv and "def rotated" in rv
+
+
+def p3_claim_of_a_gone_worker_is_ignored():
+    """the old phase 3 worker's claims/<Map> kept maps out of the lane for hours after the worker was gone (8-Ball-v02, Flux_UT4, Cheops): a claim with no worker process behind it and older than the limit is ignored; a young one, one with a live worker, and a claim written by hand for a hold stay"""
+    T = tempfile.mkdtemp(); sc = os.path.join(ROOT, "tools/batch59/auto/p3cmds_all.sh")
+    try:
+        os.makedirs(T + "/claims"); os.makedirs(T + "/out")
+        open(T + "/hosts.local.env", "w").write("ID_BATCH=x\nSSH_BATCH=nobody@127.0.0.1\n")
+        def run(m, content, age):
+            f = T + "/claims/" + m; open(f, "w").write(content); t = time.time() - age; os.utime(f, (t, t))
+            env = dict(os.environ, P3_DIR=T, P3_MAP=m, P3_SHA="a" * 64, P3_BASE=T, P3_OUT=T + "/out", P3_PAK="/none", P3_KINDS_CLAIMED="look", P3_HOST="x", N3DIR=T, MAPPORT_LOCAL=T)
+            r = subprocess.run(["bash", sc, "look"], env=env, capture_output=True, text=True, timeout=60); return r.returncode, r.stdout + r.stderr
+        rc, o = run("FR-Old", "2026-12-25T23:44:03Z\n", 10 * 3600); assert "ignored" in o and "the phase 3 worker has" not in o, (rc, o)
+        rc, o = run("FR-Young", "2026-12-25T23:44:03Z\n", 60); assert rc == 78 and "the phase 3 worker has" in o, (rc, o)
+        rc, o = run("FR-Hand", "held by hand for the looks of the reviewer\n", 10 * 3600); assert rc == 78, (rc, o)
+        sl = subprocess.Popen(["bash", "-c", "exec -a 'p3drop.sh %s/paks/FR-Live.pak FR-Live' sleep 30" % T])
+        try:
+            rc, o = run("FR-Live", "2026-12-25T23:44:03Z\n", 10 * 3600); assert rc == 78, (rc, o)
+        finally: sl.kill()
+    finally: shutil.rmtree(T)
+
+
+def p3_no_point_list_costs_no_try_and_empty_floor_check_is_done():
+    """CTF maps have no floor check output: the one-start command list answers rc 77 (queued again, no try) for a missing point list, and rc 0 'nothing to walk' when the floor check exists and has no findings; bq p3-done 77 keeps the row queued with the try given back"""
+    sc = open(os.path.join(ROOT, "tools/batch59/auto/p3cmds_all.sh")).read()
+    assert "rc_ walk 77" in sc and "rc_ drop 77" in sc and "nothing to walk" in sc
+    bq = open(os.path.join(ROOT, "tools/batch59/auto/bq.py")).read()
+    assert 'args[3] == "77"' in bq and 'note="cool: no point list yet"' in bq
+    lane = open(os.path.join(ROOT, "tools/batch59/auto/p3lane.sh")).read()
+    assert '"$rc" != 77' in lane
+
+
+CASES = [("material_standin_check", material_standin_check), ("p3_claim_of_a_gone_worker_is_ignored", p3_claim_of_a_gone_worker_is_ignored), ("p3_no_point_list_costs_no_try_and_empty_floor_check_is_done", p3_no_point_list_costs_no_try_and_empty_floor_check_is_done), ("volume_rotation_megapheus", volume_rotation_megapheus), ("buildwarn_keeps_findings_before_a_repair_block", buildwarn_keeps_findings_before_a_repair_block), ("objective_duplicate_is_removed_author_pairs_stay", objective_duplicate_is_removed_author_pairs_stay), ("nav_killed_gets_double_cap_and_is_not_no_nodes", nav_killed_gets_double_cap_and_is_not_no_nodes), ("handoff_selftest_whole_path", handoff_selftest_whole_path), ("handoff_helpers_found_from_the_clone", handoff_helpers_found_from_the_clone), ("landscape_blocks_unloaded_and_oom_retry", landscape_blocks_unloaded_and_oom_retry), ("case_fold_twins", case_fold_twins), ("prep_cap_from_landscape_block", prep_cap_from_landscape_block), ("landscape_back_vertices", landscape_back_vertices), ("repair_without_bake_keeps_exposure", repair_without_bake_keeps_exposure), ("release_drop_gate_reads_all_blocks_of_a_checksum", release_drop_gate_reads_all_blocks_of_a_checksum), ("p3_long_walk_spec_is_split_not_cut", p3_long_walk_spec_is_split_not_cut), ("leg_done_defined_outside_r1", leg_done_defined_outside_r1), ("release_reads_remote_matches_and_version_gate", release_reads_remote_matches_and_version_gate), ("ppv_check_line_is_found", ppv_check_line_is_found), ("every_script_parses", every_script_parses), ("automatic_hold_lifts_by_itself", automatic_hold_lifts_by_itself), ("mac_cook_plus_sign", mac_cook_plus_sign), ("bsp_material_stock_tree", bsp_material_stock_tree), ("mkwalk_diagonal_has_no_comma_command", mkwalk_diagonal_has_no_comma_command), ("gvdigest_pose_from_bugloc", gvdigest_pose_from_bugloc), ("bsp_material_fail_share", bsp_material_fail_share), ("liquid_keywords_are_words", liquid_keywords_are_words), ("repair_ppv_short", repair_ppv_short), ("bsp_material_own_path_and_screenshot", bsp_material_own_path_and_screenshot), ("material_step_rebuilds_on_decision_mismatch", material_step_rebuilds_on_decision_mismatch), ("mat_decision_stale_gardens", mat_decision_stale_gardens), ("team_safe_start_not_judged", team_safe_start_not_judged), ("killz_pak_matches_author_emberstorm", killz_pak_matches_author_emberstorm), ("skymat_repair_flag", skymat_repair_flag), ("ppv_serenity_volumes", ppv_serenity_volumes), ("matfix_usage_runtime_line", matfix_usage_runtime_line), ("volume_priority_brokenstreet", volume_priority_brokenstreet), ("trigger_doors_proof", trigger_doors_proof), ("bp_static_mesh_bind", bp_static_mesh_bind), ("look_loop_never_sets_ready", look_loop_never_sets_ready), ("publish_gate_reads_the_verdict", publish_gate_reads_the_verdict), ("skycube_legs_guard", skycube_legs_guard), ("failed_repair_puts_the_level_back", failed_repair_puts_the_level_back), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("prep_killed_retries_with_big_cap", prep_killed_retries_with_big_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
