@@ -75,6 +75,23 @@ def hung_bake_goes_to_another_host():
     assert Q(S, "claim", "l1", "ha", "20")[0] == 1 and Q(S, "claim", "l2", "hb", "20")[1].startswith("FR-V\t")
 
 @case
+def oom_kill_goes_back_without_a_try():
+    """a job killed for memory (rc 137, or a log that says 'Killed' / oom-kill) after it ran for a while goes back in the queue with its try returned and an OOM event, three
+    times; the fourth time it takes the normal infrastructure route (FR-FudgeFactory 2026-12-26 10:44:43Z went to trouble as build-fail)"""
+    S = S_(); Q(S, "add", "2", "full", "FR-O", "ha", "14", "t")
+    lg = os.path.join(S, "o.log"); put(lg, "BAKE step\nKilled\n")
+    for k, code in enumerate(("137", "1", "137")):
+        assert Q(S, "claim", "l1", "ha", "20")[0] == 0
+        rc, o = Q(S, "done", "FR-O", code, "--lane", "l1", "--pak", "/none", "--commit", "c", "--log", lg, "--secs", "900")
+        assert rc == 0 and "killed for memory" in o, o
+        r = rows(S)[0]; assert r["state"] == "queued" and r["tries"] == "0" and ("oom=%d" % (k + 1)) in r["note"], r
+    ev = open(os.path.join(S, "events.log")).read(); assert ev.count("OOM FR-O") == 3, ev
+    tp = os.path.join(S, "trouble.tsv"); assert not os.path.exists(tp) or "FR-O" not in open(tp).read()
+    assert Q(S, "claim", "l1", "ha", "20")[0] == 0
+    rc, o = Q(S, "done", "FR-O", "137", "--lane", "l1", "--pak", "/none", "--commit", "c", "--log", lg, "--secs", "900")
+    assert "killed for memory" not in o, o                           # the free passes are used up: the infrastructure retry takes over
+
+@case
 def a_refusing_host_leaves_the_queue_unchanged():
     """two lanes of one host that refuses every job at once (rc 3 and rc 253, 1 s after the claim), ten rows: afterwards all ten are queued with tries 0 and their old note and priority,
     nothing in trouble, exactly one LANE-SICK event per lane and pause, the lane stops after 3 pauses with an alert (a refusing host once put nine public full builds in TROUBLE within 25 s)"""

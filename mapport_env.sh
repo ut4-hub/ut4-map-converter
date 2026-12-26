@@ -124,7 +124,13 @@ mapport_wait_budget() {
 mapport_docker() {
   local name="$1${MAPPORT_WORKER_ID:+-w$MAPPORT_WORKER_ID}"; shift      # several workers on one host must not share (and kill) each other's containers
   docker rm -f "$name" >/dev/null 2>&1
-  mapport_wait_budget "$MAPPORT_MEM"
+  # the memory gate (mem_gate.py): the sum of the expected peaks of all our containers that run or are about to start, plus this one, must stay within RAM minus 8 GB, and the
+  # decision and the reservation are made under one lock per host.  MEMGATE_JOB (set by the lane) lets the steps of one job take over the job's reservation.
+  # MAPPORT_MEMGATE=0 = the old static budget only.
+  local _mg="" _mgrc=0 _mgpy; _mgpy="${MAPPORT_MEMGATE_PY:-$(dirname "${BASH_SOURCE[0]}")/mem_gate.py}"
+  if [ "${MAPPORT_MEMGATE:-1}" != 0 ] && [ -f "$_mgpy" ] && command -v python3 >/dev/null 2>&1; then
+    _mg=$(python3 "$_mgpy" reserve --mb "$(mapport_mb "$MAPPORT_MEM")" --step "${MAPPORT_STEP:-${name%-w*}}" --size "${MAPPORT_SIZE:-}" --name "$name" ${MEMGATE_JOB:+--job "$MEMGATE_JOB"} --pid $$) || return $?
+  else mapport_wait_budget "$MAPPORT_MEM"; fi
   # MAPPORT_START_GAP_S=N (default unset = off): no two container starts of this host within N seconds (an editor start is a CPU/heat burst on a small machine).
   # One stamp file + one lock per host (MAPPORT_START_LOCK, default /tmp/ut4-start.lock); the lock is held only while the gap is waited out, NOT while the container runs.
   if [ "${MAPPORT_START_GAP_S:-0}" -gt 0 ] 2>/dev/null && command -v flock >/dev/null 2>&1; then
@@ -146,7 +152,9 @@ mapport_docker() {
     -v "$MAPPORT_UEHOME:/uehome" -w /ue -u "$(id -u):$(id -g)" -e HOME=/uehome \
     --env-file <(env | grep "^MAPPORT_" || true) \
     ${MAPPORT_DOCKER_ARGS:-} ${MAPPORT_DOCKER_EXTRA:-} \
-    "$MAPPORT_EDITOR_IMAGE" "$@"
+    "$MAPPORT_EDITOR_IMAGE" "$@" || _mgrc=$?
+  [ -z "$_mg" ] || python3 "$_mgpy" release "$_mg" >/dev/null 2>&1
+  return $_mgrc
 }
 
 navmem_from_landscape() { # <land.txt>: 18g when the landscape has a block of 1 M triangles or more, or 3 M in all (FR-U-Party 5.6 M, FR-Mars 16 M, Decimatus: killed at 8 GB)

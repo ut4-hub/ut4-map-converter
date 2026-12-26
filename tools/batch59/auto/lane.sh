@@ -117,8 +117,12 @@ while :; do
     ( for kv in $(printf '%s' "$ENVS" | tr ';' ' '); do [ "$kv" = - ] || export "$kv"; done
       "$(extra PUSH_JOB)" "$MAP" "$TYPE" "$WID" ) >> "$JOUT" 2>&1; JRC=$?
   else
+    # the memory gate (mem_gate.py) works per container start (mapport_docker), NOT per job: the job holds nothing between its steps, so a second lane can use the memory while this
+    # one imports or cooks; MEMGATE_JOB only labels the steps of this job in the gate's events.  A step that has to wait (WAIT event naming the holder) is no failure and uses no try.
+    MGJ=""; MGPY="$BASE/ut4-map-converter/mem_gate.py"; [ -f "$MGPY" ] && [ "${MAPPORT_MEMGATE:-1}" != 0 ] && MGJ=1
     ( cd "$BASE" || exit 2
       export FINISH_ID="$WID" MAPPORT_REBAKE_NAV=1
+      [ -z "$MGJ" ] || export MEMGATE_JOB="$LANE-$MAP"
       # grouped editor starts (multi_legs.sh): on while <base>/work-mapport/batch59/MULTI_LEGS exists (its text = the groups, normally 1).  Read before every job;
       # switch back = remove the file.  A job's own setting wins.
       ML=$(head -n 1 work-mapport/batch59/MULTI_LEGS 2>/dev/null); [ -n "$ML" ] && export MAPPORT_MULTI_LEGS="$ML"
