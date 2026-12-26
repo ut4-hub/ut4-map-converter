@@ -71,7 +71,7 @@ shipped=1
 if [ -n "${RL_SHIP_TO:-}" ]; then
   shipped=0
   rsync -a -e 'ssh -o BatchMode=yes -o ConnectTimeout=20' "$MAPPORT_RECOVERED/$M" "$B/logs/$M.log" "$RL_STATE/$M.legs.tsv" "$RL_SHIP_TO/$M/" \
-   && rsync -rt -e 'ssh -o BatchMode=yes -o ConnectTimeout=20' --include="${M}_*.txt" --include="${M}_*.log" --include="${M}_rebake.status" --include="${M}-selfaudit.txt" --include="${M}-closure.txt" --exclude='*' "$W/" "$RL_SHIP_TO/$M/legs/" \
+   && rsync -rt -e 'ssh -o BatchMode=yes -o ConnectTimeout=20' --include="${M}_*.txt" --include="${M}_*.log" --include="${M}_*.tsv" --include="${M}_rebake.status" --include="${M}-selfaudit.txt" --include="${M}-closure.txt" --exclude='*' "$W/" "$RL_SHIP_TO/$M/legs/" \
    && shipped=1 || echo "SHIP FAILED: $M stays local"
 fi
 if [ "${KEEP_LOCAL:-1}" = 0 ] && [ $shipped = 1 ]; then

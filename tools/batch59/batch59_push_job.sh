@@ -96,7 +96,7 @@ mkdir -p "$MAPPORT_RECOVERED/$M"
 hcopy -t "$BH:$BD/recovered/$M/viewpoints.json" "$B/logs/$M.viewpoints.regenerated.json" 2>/dev/null || true
 [ $HAVEVP = 1 ] && [ "$KEEP" = 1 ] && V=(--exclude=/viewpoints.json)
 if hsh "[ -d $BD/recovered/'$M' ]"; then hcopy -a "${V[@]}" "$BH:$BD/recovered/$M/" "$MAPPORT_RECOVERED/$M/" || up=1; fi
-hcopy -rtO "${X[@]}" --include="${M}_*.txt" --include="${M}_*.log" --include="${M}_rebake.status" --include="${M}-selfaudit.txt" --include="${M}-closure.txt" --exclude='*' "$BH:$BD/work-mapport/" "$W/" || up=1
+hcopy -rtO "${X[@]}" --include="${M}_*.txt" --include="${M}_*.log" --include="${M}_*.tsv" --include="${M}_rebake.status" --include="${M}-selfaudit.txt" --include="${M}-closure.txt" --exclude='*' "$BH:$BD/work-mapport/" "$W/" || up=1
 hcopy -t "$BH:$BD/work-mapport/batch59/logs/$M.log" "$B/logs/" || up=1
 [ $up = 0 ] || { alert "transfer back from $BH failed ($RETRIES tries); built rc=$rc, claim kept, nothing recorded; outputs stay on the host"; exit 254; }
 g() { grep -aoE "$1" "$ST" 2>/dev/null | tail -1 | awk '{print $NF}'; }

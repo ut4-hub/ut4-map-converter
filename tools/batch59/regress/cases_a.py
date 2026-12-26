@@ -766,8 +766,14 @@ def p3spec_walk_nothing_to_test():
     """FR-Station: no finding, no node without floor, no plug: no spec (a spec of a warm step alone tests nothing), and the reason is the last line"""
     p3spec, P, T = _p3tree(("FR-Station",))
     try:
+        # no floor check table here: unknown, never "nothing to test" (FR-Mall 2026-12-26)
         spec, notes = p3spec.walk_spec("FR-Station", P)
-        assert spec is None and "nothing to test" in notes[-1], (spec, notes)
+        assert spec is None and "nothing to test" not in notes[-1] and "tsv absent" in notes[-1], (spec, notes)
+        cols = "kind label x y z_pawn_centre verdict drop floor_z hit_actor hit_class hit_mesh hit_collision line_complex_z line_simple_z note".split()
+        with open(os.path.join(P["work"], "FR-Station_floorcheck.tsv"), "w") as f:
+            f.write("\t".join(cols) + "\n" + "\t".join(["NAV", "nav1", "0", "0", "112", "OK", "0", "0", "Floor", "StaticMeshActor", "", "", "0", "0", ""]) + "\n")
+        spec, notes = p3spec.walk_spec("FR-Station", P)
+        assert spec is None and "nothing to test" in notes[-1] and "tsv present" in notes[-1], (spec, notes)
         env = dict(os.environ, P3S_BASE=T, P3S_WORK=P["work"], P3S_SRC=P["src"], P3S_DROPLIST=P["droplist"], P3S_SPECS=P["specs"])
         r = subprocess.run([sys.executable, os.path.join(ROOT, "tools/batch59/auto/p3spec.py"), "walk", "FR-Station", "--write"], env=env, capture_output=True, text=True)
         assert r.returncode == 78 and "nothing to test" in r.stdout.splitlines()[-1] and not os.path.exists(P["specs"] + "/FR-Station.json"), (r.returncode, r.stdout)

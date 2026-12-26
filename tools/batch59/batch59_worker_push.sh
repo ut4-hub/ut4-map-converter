@@ -44,7 +44,7 @@ pull_map() {
   [ -f "$B/list.txt" ] && while read -r O; do case "$O" in "$M"[-_]*) X+=(--exclude="$O[-_.]*");; esac; done < "$B/list.txt"
   mkdir -p "$MAPPORT_RECOVERED/$M"
   hsh "[ -d $BD/recovered/'$M' ]" && { hcopy -a "$BH:$BD/recovered/$M/" "$MAPPORT_RECOVERED/$M/" || up=1; }
-  hcopy -rtO "${X[@]}" --include="${M}_*.txt" --include="${M}_*.log" --include="${M}_rebake.status" --include="${M}-selfaudit.txt" --include="${M}-closure.txt" --exclude='*' "$BH:$BD/work-mapport/" "$W/" || up=1
+  hcopy -rtO "${X[@]}" --include="${M}_*.txt" --include="${M}_*.log" --include="${M}_*.tsv" --include="${M}_rebake.status" --include="${M}-selfaudit.txt" --include="${M}-closure.txt" --exclude='*' "$BH:$BD/work-mapport/" "$W/" || up=1
   hcopy -t "$BH:$BD/work-mapport/batch59/logs/$M.log" "$B/logs/" || up=1
   [ $up = 0 ] || { alert "$M" "transfer back from $BH failed after $RETRIES tries; built rc=$rc, claim kept, nothing recorded"; echo "built" > "$B/claims/$M/pushstate"; return 1; }
   ST="$W/${M}_rebake.status"; g() { grep -aoE "$1" "$ST" 2>/dev/null | tail -1 | awk '{print $NF}'; }

@@ -474,6 +474,9 @@ def walk_spec(M, P):
         trial = tag_teams(spec + [s], vols)
         if cmd_len(trial) <= CMD_LIMIT:
             spec = trial
+    if len(spec) == 1 and not tsv:
+        # without the table nothing is known about the floors: never "nothing to test" (FR-Mall 2026-12-26 was released on that line, its table held 6 findings)
+        return None, ["no point list yet: the floor check table %s_floorcheck.tsv is missing here, fetch it from the building host (tsv absent)" % M]
     if len(spec) == 1:
         return None, ["nothing to test: %d floor check findings, %d NODE-FAIL nodes, %d floor-check BlockingVolume floors, %d rails (tsv %s)" % (len(fnd), len(nf), len(plugs), len(walks), "present" if tsv else "absent")]
     notes.append("%d findings, %d NODE-FAIL, %d plugs, %d rails -> %d steps, %d command characters" % (len(fnd), len(nf), len(plugs), len(walks), len(spec) - 1, cmd_len(spec)))
