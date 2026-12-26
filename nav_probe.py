@@ -41,7 +41,7 @@ try:
     ns = unreal.NavigationSystemV1.get_navigation_system(world)
 except Exception as ex:
     m("get_navigation_system %r" % (ex,))
-on = 0; err = None; miss = []; st_on = []; ot_on = []
+on = 0; err = None; miss = []; st_on = []; ot_on = []; off_all = []
 ext = unreal.Vector(150.0, 150.0, 250.0)
 for n, lbl, loc in pts:
     try:
@@ -51,7 +51,9 @@ for n, lbl, loc in pts:
         err = repr(ex); hit = False
     (st_on if "PlayerStart" in n else ot_on).append(bool(hit))
     if hit: on += 1
-    elif len(miss) < 6: miss.append("%s(%.0f,%.0f,%.0f)" % (lbl, loc.x, loc.y, loc.z))
+    else:
+        off_all.append("%s|%.0f|%.0f|%.0f" % (lbl, loc.x, loc.y, loc.z))
+        if len(miss) < 6: miss.append("%s(%.0f,%.0f,%.0f)" % (lbl, loc.x, loc.y, loc.z))
 if err: m("projection error: %s" % err)
 
 def _proj(loc, e):
@@ -98,6 +100,7 @@ try:
 except ImportError:      # nav_verdict.py not installed next to this script: the old rule
     kind, extra = ("NA" if (err or not pts) else ("OK" if on >= MIN * len(pts) else "FAIL")), ""
 if extra and kind == "OK": m("NAV-WARN " + extra)
+if off_all: m("NAV-OFF " + ";".join(off_all))        # every start / objective off the mesh, for nav_proxy.py (rebake.sh)
 if kind == "NA":
     m("NAV-CHECK NA " + info)
 elif kind == "OK":

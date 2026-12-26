@@ -560,6 +560,14 @@ if [ -n "$NAV_WHY" ]; then nav_build "$NAV_WHY"; elif has nav; then say "=== [4/
 if { has closure || has cook; } && [ "${MAPPORT_NAV_PROBE:-1}" = 1 ]; then
   nav_probe
   case "$NAVP" in "NAV-CHECK FAIL"*) if [ $NAV_BUILT = 0 ]; then say "  $NAVP"; nav_build "the saved map has no usable nav tiles"; nav_probe; fi;; esac
+  # starts / bases off the mesh on a complex-only floor: ONE more build with thin proxy slabs under them (nav_proxy.py), removed before the save
+  NAVOFF=$(grep -a '^NAV-OFF ' "$W/${MAP}_navprobe.txt" 2>/dev/null | tail -1 | cut -c9-)
+  if [ -n "$NAVOFF" ] && [ "${MAPPORT_NAV_PROXY:-1}" = 1 ] && [ -f "$SC/nav_proxy.py" ]; then
+    say "  $NAVP"; say "  points off the mesh: trying nav proxies (nav_proxy.py) in one more build"
+    MAPPORT_NAV_PROXY_POINTS="$NAVOFF" nav_build "nav proxies under the starts off the mesh"
+    grep -a '^NAV-PROXY' "$W/${MAP}_naved.txt" 2>/dev/null | while IFS= read -r l; do say "  $l"; done
+    nav_probe; say "  after the proxies: $NAVP"
+  fi
   say "  $NAVP"
   NAVW=$(grep -a '^NAV-WARN' "$W/${MAP}_navprobe.txt" 2>/dev/null | tail -1); [ -z "$NAVW" ] || say "  $NAVW"          # some (not all) player starts off the mesh: a warning, never a hold
 fi

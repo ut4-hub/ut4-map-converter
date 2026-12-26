@@ -56,6 +56,14 @@ if _v.startswith("NAV-BOUNDS-CHECK FAIL"):
     unreal.SystemLibrary.quit_editor()
 _BLOCKED = _v.startswith("NAV-BOUNDS-CHECK FAIL")
 
+_PROXIES = []
+if not _BLOCKED and os.environ.get("MAPPORT_NAV_PROXY_POINTS"):
+    # nav_proxy.py: thin slabs under the starts that sit on a complex-only mesh the nav build ignores; removed before the save
+    try:
+        import nav_proxy
+        _PROXIES = nav_proxy.spawn(world, os.environ["MAPPORT_NAV_PROXY_POINTS"], m)
+    except Exception as _ex:
+        m("NAV-PROXY not made: %r" % (_ex,))
 if not _BLOCKED:
     unreal.SystemLibrary.execute_console_command(world, "RebuildNavigation")
     m("RebuildNavigation issued t=%.0fs" % (time.time() - T0))
@@ -107,6 +115,9 @@ def on_tick(dt):
             if os.environ.get("MAPPORT_NAV_NOSAVE") == "1":            # diagnosis: count, collect garbage, count again; nothing is saved
                 unreal.SystemLibrary.collect_garbage(); state["gc"] = state["ticks"]
                 return
+            if _PROXIES:
+                import nav_proxy
+                nav_proxy.remove(_PROXIES, m)
             ok = ue.save_map(w, PKG)
             m("save_map ok=%s at tick=%d t=%.0fs" % (ok, state["ticks"], time.time() - T0))
             # report nav actors
