@@ -48,6 +48,12 @@ def fold(content, pkg):
         out.append(use); d = os.path.join(d, use)
     return "/Game/" + "/".join(out)
 
+def asset_file(content, pkg, ext=".uasset"):
+    """the file of a package path as it lies in the tree: the folder spellings that exist (the dump says Maps/p4v, the tree has Maps/P4V: FR-Villa 2026-12-26, four materials 'no asset'
+    although the fix step had written them)"""
+    return os.path.join(content, fold(content, pkg)[len("/Game/"):] + ext) if str(pkg).startswith("/Game/") else os.path.join(content, str(pkg).lstrip("/") + ext)
+
+
 def twins(content, pkgs=None):
     found = []
     if pkgs is None:

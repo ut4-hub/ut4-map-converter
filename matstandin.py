@@ -97,7 +97,11 @@ def verdict(j, data, parent_data=None, parent_generic=False):
     return "incomplete", ["parent is not %s" % par.rsplit("/", 1)[-1]] + ["parameter %s=%s not in the asset" % (n, vals.get(n)) for n in miss[:6]]
 
 def asset_file(content_root, target):
-    return os.path.join(content_root, target[len("/Game/"):] + ".uasset")
+    try:
+        import case_fold          # the folder spellings that exist in the tree (the dump says Maps/p4v, the tree has Maps/P4V)
+        return case_fold.asset_file(content_root, target)
+    except ImportError:
+        return os.path.join(content_root, target[len("/Game/"):] + ".uasset")
 
 SANDSTONE = "/Game/StarterContent/Materials/M_Rock_Sandstone"
 

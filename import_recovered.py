@@ -960,6 +960,9 @@ try:
     _croot = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())
     for _t in created:
         _f = os.path.join(_croot, _t[len("/Game/"):] + ".uasset")
+        try:
+            import case_fold; _f = case_fold.asset_file(_croot, _t)
+        except ImportError: pass
         # a rebuilt asset whose old file stays because the write failed (FR-TheObservatory Black) has a file but an old time
         if _t.startswith("/Game/") and not (os.path.exists(_f) and os.path.getmtime(_f) >= _RUN_T0 - 5): _unsaved.append(_t)
 except Exception as _ex:

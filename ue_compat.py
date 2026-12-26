@@ -362,7 +362,11 @@ def visible_zero_normal_meshes(actors=None, log=None):
 def asset_unwritable(pkg):
     """"" when the asset's file can be rewritten here, else the reason (a read-only mount accepts no write at all, not even a temporary file next to it)."""
     import tempfile
-    f = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()), str(pkg).split(".")[0][len("/Game/"):] + ".uasset")
+    _root = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())
+    f = os.path.join(_root, str(pkg).split(".")[0][len("/Game/"):] + ".uasset")
+    try:
+        import case_fold; f = case_fold.asset_file(_root, str(pkg).split(".")[0])
+    except ImportError: pass
     if not os.path.isfile(f): return "its file is not on disk"
     try:
         with tempfile.TemporaryFile(dir=os.path.dirname(f)): pass
