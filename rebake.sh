@@ -277,6 +277,8 @@ if has prep; then
   if grep -q '^ZN-LEFT ' "$W/${MAP}_rebakeprep.txt" && [ -f "$SC/mesh_normals_inplace.py" ] && [ "${MAPPORT_ZN_INPLACE:-1}" = 1 ]; then
     ml_ran R1 zninplace || MAPPORT_ZN_LEFT=$W/${MAP}_rebakeprep.txt MAPPORT_STATUS=$W/${MAP}_zninplace.txt ed "$SC/mesh_normals_inplace.py" "$W/${MAP}_zninplace.log"
     grep -a '^ZN-INPLACE' "$W/${MAP}_zninplace.txt" 2>/dev/null | head -20 | cut -c1-300 | sed 's/^/  /' | tee -a "$ST"
+    # a host whose content tree is read-only (a lent machine) cannot repair these meshes: the queue gives the map to another host (bq.py, "not-on")
+    if grep -aq '^ZN-INPLACE skipped .*read-only content here' "$W/${MAP}_zninplace.txt" 2>/dev/null; then say "FATAL: WRONG-HOST read-only content here: meshes without normals cannot be replaced"; exit 29; fi
     P2="$(grep -a '^PREP-CHECK' "$W/${MAP}_zninplace.txt" 2>/dev/null | tail -1)"
     if [ -n "$P2" ]; then PC="$P2"; else leg_done zninplace "zero-normal repair"; say "  ZN-INPLACE leg did not finish (see $W/${MAP}_zninplace.log); prep's check stands"; fi
   fi
@@ -544,7 +546,7 @@ for line in open(sys.argv[1]):
     if not os.path.exists(d): shutil.copy2(m.group(1), d); n += 1
 print(n)
 PY
-      [ -f "$SC/nav_links_check.py" ] && say "  $(python3 "$SC/nav_links_check.py" "$CU" --cooked | tail -1)"      # what the game loads; FAIL holds the map
+      [ -f "$SC/nav_links_check.py" ] && say "  $(python3 "$SC/nav_links_check.py" "$CU" --cooked "--log=$W/${MAP}_naved.txt" | tail -1)"      # what the game loads; FAIL holds the map
       say "  kept cooked closure: $(find "$KEEP" -type f | wc -l) files $(du -sh "$KEEP" | cut -f1) -> $KEEP"
       [ "${MAPPORT_KEEP_COOKED:-0}" = "1" ] || rm -rf "$COOKDIR"
     else

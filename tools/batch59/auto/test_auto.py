@@ -141,6 +141,15 @@ def done_new_pak_retry_trouble():
     Q(S, "done", "FR-D", "0", "--lane", "l1", "--pak", os.path.join(d, "nonexistent.pak")); assert "FR-D" in [x["map"] for x in bq.trouble_rows(S)]   # "success" without a pak is a failure
 
 @case
+def claim_by_memory_really_free():
+    S = S_()
+    for m in ("FR-A", "FR-B", "FR-C", "FR-D", "FR-E", "FR-F"): Q(S, "add", "3", "full", m, "host-a", "14", "t")
+    cl = lambda n, free: Q(S, "claim", "l%d" % n, "host-a", str(free), "--ram", "62", "--step", "10", "--bake", "16", "--reserve", "6")[0]
+    assert [cl(n, 50) for n in range(4)] == [0, 0, 0, 0]                       # 4 x 10 + 16 = 56 = RAM - reserve
+    assert cl(4, 31) == 4 and cl(4, 32) == 0                                   # beyond the caps: only with 10 + 16 + 6 GB really free
+    assert cl(5, 50) == 0 and Q(S, "add", "3", "full", "FR-G", "host-a", "14", "t") and cl(6, 60) == 4      # 6 x 10 + 16 = 76 of 83.7; a seventh is over the limit
+
+@case
 def release_stale_rules():
     S = S_()
     for m in ("FR-Dead", "FR-Live", "FR-Idle", "FR-Hung", "FR-Fresh"): Q(S, "add", "3", "full", m, "host-a", "1", "t")
@@ -152,6 +161,11 @@ def release_stale_rules():
     Q(S, "heartbeat", "l2", "host-a", "1", "-", "-", "0", "0")                                                      # the lane works on nothing, no container: released
     Q(S, "heartbeat", "l3", "host-a", "1", "FR-Hung", "x", str(now - 8000), "0")                                    # log 2 h+ old, no container: released
     Q(S, "heartbeat", "l4", "host-a", "1", "FR-Fresh", "x", str(now - 60), "1")
+    Q(S, "release-stale"); st = {r["map"]: r["state"] for r in rows(S)}
+    assert [m for m in st if st[m] == "queued"] == ["FR-Dead"], ("a claim of this minute is not taken away for the lane's last report or the map's old log (FR-Gardens01, FR-Crescendo)", st)
+    q = bq.load(S)
+    for r in q: r["since"] = r["since"] and "2026-01-01T00:00:00Z"
+    bq.save(S, q)
     rc, o = Q(S, "release-stale"); st = {r["map"]: r["state"] for r in rows(S)}
     assert st == {"FR-Dead": "queued", "FR-Live": "running", "FR-Idle": "queued", "FR-Hung": "queued", "FR-Fresh": "running"}, (st, o)
     assert Q(S, "done", "FR-Dead", "0", "--lane", "l0", "--pak", "/nonexistent")[0] == 5                          # the dead lane reports late: ignored, nothing changes
@@ -323,7 +337,7 @@ def memory_budget_claim():
     for i in range(7): Q(S, "add", "3", "full", "FR-B%d" % i, "host-a", "14", "t")
     got = []
     for i in range(6):
-        rc, o = Q(S, "claim", "l%d" % i, "host-a", "40", "--ram", "64", "--step", "10g", "--bake", "16g", "--reserve", "6"); got.append(rc)
+        rc, o = Q(S, "claim", "l%d" % i, "host-a", "31", "--ram", "64", "--step", "10g", "--bake", "16g", "--reserve", "6"); got.append(rc)
     assert got == [0, 0, 0, 0, 4, 4], got                       # 4 x 10 + one bake 16 = 56 <= 58; a fifth lane would need 66
     assert [r["step_gb"] for r in rows(S) if r["state"] == "running"] == ["10"] * 4 and {r["bake_gb"] for r in rows(S) if r["state"] == "running"} == {"16"}
     S = S_(); Q(S, "add", "3", "full", "FR-Mars", "host-a", "34", "t", "--env", "FINISH_MEM=34g"); Q(S, "add", "3.5", "full", "FR-Small", "host-a", "14", "t")

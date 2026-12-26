@@ -736,9 +736,96 @@ def p3cmds_rl_shape():
     for need in ("client_guard.sh", "p3spec.py", "is not the pak that passed", "host=$P3_HOST", "SPOT_N", "p3cmp.py", "later: ", "--bwlimit", "ionice -c3 nice -n 19", "oom=true"): assert need in t, need
     assert "look)" not in t and 'drop|walk' in t
 
-CASES = [("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+def nav_links_original():
+    """The author's cooked path graph (bundle level/nav.json.gz) is the measure: original had N lift/pad/team links and ours 0 holds the map; original
+    0 never does; without the file the old rule stays (FR-HighRoad-UC: original 6 lift links, ours 0; FR-Basilica-v2: original 0, ours 0)."""
+    import gzip, nav_links_check as N
+    T = tempfile.mkdtemp(); old = os.environ.get("MAPPORT_ORIG_NAV_ROOT")
+    try:
+        def put(m, classes):
+            os.makedirs(os.path.join(T, m, "bundle", "level"))
+            gzip.open(os.path.join(T, m, "bundle", "level", "nav.json.gz"), "wt").write(json.dumps({"objects": [{"class": "/Script/UnrealTournament." + c} for c in classes]}))
+        put("FR-Had", ["UTPathNode"] + ["UTReachSpec_Lift"] * 6 + ["UTReachSpec_Team"] * 20)
+        put("FR-None", ["UTPathNode", "UTReachSpec_JumpPad"])
+        os.environ["MAPPORT_ORIG_NAV_ROOT"] = T
+        ours = {"nodes": 300, "doors": 5, "pads": 2, "lifts": 1, "team": 18, "pad": 0, "lift": 0}
+        v, why = N.verdict(ours, N.original_counts("/c/FR-Had.umap")); assert v == "INFO" and "6 lift links" in why and "team" not in why, (v, why)      # doors work, lifts do not: said, not held
+        v, why = N.verdict(dict(ours, team=0), N.original_counts("/c/FR-Had.umap")); assert v == "FAIL" and "20 team links" in why, (v, why)
+        v, why = N.verdict(dict(ours, lift=4), N.original_counts("/c/FR-Had.umap")); assert v == "OK", (v, why)
+        v, why = N.verdict(dict(ours, team=0, lift=0, pads=0, lifts=0), N.original_counts("/c/FR-None.umap")); assert v == "OK", "original had no team link: ours has none, never a reason to hold"
+        v, why = N.verdict(dict(ours, pad=0), N.original_counts("/c/FR-None.umap")); assert v == "INFO" and "1 pad links" in why, (v, why)
+        v, why = N.verdict(dict(ours, team=0, pad=0), N.original_counts("/c/FR-None.umap")); assert v == "FAIL", (v, why)      # no link of any kind is left
+        assert N.original_counts("/c/FR-Nofile.umap") is None and N.verdict(dict(ours, team=0), None)[0] == "FAIL", "without the original the old rule stays (doors without team links)"
+    finally:
+        shutil.rmtree(T)
+        if old is None: os.environ.pop("MAPPORT_ORIG_NAV_ROOT", None)
+        else: os.environ["MAPPORT_ORIG_NAV_ROOT"] = old
+
+def original_mesh_survives():
+    """FR-U-Party: the zero-normal repair deleted 8 originals before their replacement existed; now it keeps the bytes and leaves read-only content alone"""
+    s = read("mesh_normals_inplace.py"); g = {"os": os}; exec(s[s.index("def keep_original("):s.index("# end of the file helpers")], g)
+    d = tempfile.mkdtemp(); f = d + "/Tuba.uasset"; open(f, "w").write("orig"); why, saved = g["keep_original"](f); assert why == "" and list(saved) == [f]
+    os.remove(f); assert g["put_back"](saved) and open(f).read() == "orig" and os.listdir(d) == ["Tuba.uasset"] and not g["put_back"]({})
+    os.chmod(d, 0o555)
+    try: assert os.getuid() == 0 or "read-only" in g["keep_original"](f)[0]
+    finally: os.chmod(d, 0o755)
+    assert s.index("keep_original(asset_file(p))") < s.index("EAL.delete_asset(p)")
+def floor_check_embedded_nav_sample():
+    """FR-SteakIsland FLOOR-CHECK FAIL deep=39: every point sits on COLLISION_Landscape, 20-65 uu under its surface (nav mesh below the collision
+    surface on a slope), inside a big BlockingVolume.  The old loop ignored the volume, swept again from the point without lifting, found the
+    landscape overlapping, ignored that too and fell to the lowest volume: "deep 2970".  Pawns and bots stand on that landscape.
+    Numbers are nav520 of the run (point z 1828, landscape top 1769, lowest blocking volume top -1250); FR-Schwanstein / FR-Serenity_UT4 show the same note."""
+    import floor_sweep as FS
+    HH = 108.0
+    class Body:
+        def __init__(s, name, lo, hi, solid_top=None): s.name, s.lo, s.hi, s.top = name, lo, hi, solid_top
+    vol = Body("BlockingVolume_6", -1.0e6, 1.0e6, None)          # contains the point, never the floor
+    land = Body("COLLISION_Landscape", -1.0e6, 1769.0, 1769.0)    # one-sided surface: the capsule overlaps while its bottom is below the top
+    low = Body("BlockingVolume7", -1762.0, -738.0, -1250.0)
+    world = [vol, land, low]
+    def sweep(x, y, z0, zb, ign):
+        for b in world:
+            if b in ign: continue
+            if b is vol or (b is land and z0 - HH < b.top): return (True, True, 0, 0, None, None, 0, 0, 0, b, None)
+        best = None
+        for b in world:
+            if b in ign or b.top is None: continue
+            c = b.top + HH
+            if c <= z0 and c >= zb and (best is None or c > best[0]): best = (c, b)
+        return None if best is None else (True, False, 0, 0, type("V", (), {"z": best[0]})(), None, 0, 0, 0, best[1], None)
+    zc = 1828.0
+    t, z0, inside, ign = FS.sweep_down(sweep, -5988.0, 3204.0, zc, -12500.0, [], lambda a: a.name)
+    assert t and not t[1] and t[9] is land, "the floor is the landscape, not %s (ignored %s)" % (t and t[9] and t[9].name, inside)
+    assert inside == ["BlockingVolume_6"], inside
+    assert max(0.0, zc - t[4].z) == 0.0, "drop 0, not 2970"
+    # the old loop (lift for the first body only) really gave the fall
+    def old(sweep, x, y, zc, killz, ign):
+        for lift in (0.0, 60.0, 150.0):
+            t = sweep(x, y, zc + lift, killz, ign)
+            if not (t and t[1]): break
+        inside = []
+        while t and t[1] and len(inside) < 4:
+            if t[9] is None: break
+            inside.append(t[9].name); ign = ign + [t[9]]; t = sweep(x, y, zc, killz, ign)
+        return t, inside
+    to, io = old(sweep, 0, 0, zc, -12500.0, [])
+    assert io == ["BlockingVolume_6", "COLLISION_Landscape"] and to[9] is low and zc - to[4].z > 1337, "the old loop must reproduce the 2970 uu fall: %s" % io
+    # a genuinely missing floor still falls: no landscape
+    world[:] = [vol, low]
+    t, z0, inside, ign = FS.sweep_down(sweep, 0, 0, zc, -12500.0, [], lambda a: a.name)
+    assert t[9] is low and zc - t[4].z > 1337, "no floor under the point: still DEEP"
+    assert "floor_sweep.sweep_down(" in read("floor_check.py") and "for lift in (0.0, 60.0, 150.0)" not in read("floor_check.py"), "floor_check uses the shared loop"
+def cooked_links_against_the_log():
+    """what the game loads must hold the links the editor counted before it saved: none left of a kind, or under 40 %, holds the map (FR-City: 25 team links in the log, 0 saved)"""
+    import nav_links_check as N
+    log = "NAV-SPECS before save UTPathNode=1092 UTReachSpec_HighJump=17326 UTReachSpec_JumpPad=26 UTReachSpec_Lift=6 UTReachSpec_Team=46\n"
+    assert N.lost_since(log, {"team": 46, "pad": 26, "lift": 6}) == "" and N.lost_since(log, {"team": 23, "pad": 13, "lift": 3}) == ""      # FR-CaveAssault: counted twice by the old builder
+    assert "team 46 -> 0" in N.lost_since(log, {"team": 0, "pad": 26, "lift": 6}) and "pad 26 -> 4" in N.lost_since(log, {"team": 46, "pad": 4, "lift": 6})
+    assert N.lost_since("", {"team": 0, "pad": 0, "lift": 0}) == ""
+    assert "--log" in read("rebake.sh") and "--cooked" in read("tools/batch59/release_map.py")
+CASES = [("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
          ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("sublevel_merge", sublevel_merge), ("volume_properties_chocolate", volume_properties_chocolate),
-         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape)]
+         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape)]

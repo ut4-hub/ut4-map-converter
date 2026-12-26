@@ -38,16 +38,51 @@ def unfinished(nodes, linked, share):
     return share < 0.9 and (tail * dens >= 8 or share == 0.0 and nodes >= 200)
 
 
-def verdict(c):
+def original_counts(path):
+    """UTReachSpec_Team / _JumpPad / _Lift counts of the author's own cooked path graph (<mapsrc>/<Map>/bundle/level/nav.json.gz, where the source pak had one).
+    None without that file: the rules below then stay as they were.  Root: MAPPORT_ORIG_NAV_ROOT, else <MAPPORT_DATA>/mapsrc-out."""
+    import gzip
+    m = os.path.splitext(os.path.basename(path))[0]
+    root = os.environ.get("MAPPORT_ORIG_NAV_ROOT") or os.path.join(os.environ.get("MAPPORT_DATA", ""), "mapsrc-out")
+    f = os.path.join(root, m, "bundle", "level", "nav.json.gz")
+    if not os.path.isfile(f): return None
+    try: txt = gzip.open(f, "rt").read()
+    except Exception: return None
+    n = collections.Counter(re.findall(r'"class":\s*"/Script/UnrealTournament\.(UTReachSpec_\w+|UTPathNode)"', txt))
+    return None if not n["UTPathNode"] else {"team": n["UTReachSpec_Team"], "pad": n["UTReachSpec_JumpPad"], "lift": n["UTReachSpec_Lift"]}
+
+
+def verdict(c, orig=None):
     if not c["nodes"]: return "FAIL", "the map has no path nodes"
+    if orig is not None:
+        # the original is the measure: it had links of a kind and ours has none (the map has such actors) = ours lost them or its level differs there;
+        # the original had none = nothing to hold for, whatever the actors.
+        lost = ["%d %s links" % (orig[k], k) for k, a in (("team", "doors"), ("pad", "pads"), ("lift", "lifts")) if orig[k] > 0 and c[a] and not c[k]]
+        # held: the team links are lost, or every kind is; only lifts or only pads lost = said, not held (bots play, they do not use those)
+        if lost: return "FAIL" if (orig["team"] and c["doors"] and not c["team"]) or not (c["team"] or c["pad"] or c["lift"]) else "INFO", "the original had %s, ours has 0" % " and ".join(lost)
+        return "OK", "original: team=%d pad=%d lift=%d" % (orig["team"], orig["pad"], orig["lift"])
     if c["doors"] and not c["team"]: return "FAIL", "team doors without any link: bots cannot use doors, pads or lifts"
     if not c["doors"] and (c["pads"] or c["lifts"]) and not (c["pad"] or c["lift"]): return "INFO", "no link for any pad or lift"
     return "OK", ""
 
 
+def lost_since(log, c):
+    """'' or what the cooked level lost against the editor's last "NAV-SPECS before save" line (--log <Map>_naved.txt).  The builder of 2026-12-25 and before counted every
+    link twice, so half is no loss."""
+    l = [x for x in log.splitlines() if x.startswith("NAV-SPECS before save")]
+    if not l: return ""
+    had = {k: int((re.search(r"UTReachSpec_%s=(\d+)" % n, l[-1]) or [0, 0])[1]) for k, n in (("team", "Team"), ("pad", "JumpPad"), ("lift", "Lift"))}
+    return ", ".join("%s %d -> %d" % (k, h, c[k]) for k, h in had.items() if h and c[k] < 0.4 * h)
+
+
 if __name__ == "__main__":
+    logf = ([a[6:] for a in sys.argv[1:] if a.startswith("--log=")] or [""])[0]
     ck = "--cooked" in sys.argv; p = [a for a in sys.argv[1:] if not a.startswith("--")][0]
-    try: c = counts(p, ck); v, why = verdict(c)
+    try:
+        c = counts(p, ck); orig = original_counts(p); v, why = verdict(c, orig)
+        if ck and logf and os.path.isfile(logf):
+            l = lost_since(open(logf, errors="replace").read(), c)
+            if l: v, why = "FAIL", "links lost between the path build and the cooked level: " + l
     except Exception as e: print("NAV-LINKS-CHECK NA %s: %s" % (type(e).__name__, e)); sys.exit(0)
     try:
         r = reach(p); why += "%s jump links: %d of %d nodes, pass reached %.0f %%" % (";" if why else "", r[1], r[0], 100 * r[2])

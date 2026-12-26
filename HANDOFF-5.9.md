@@ -3965,3 +3965,40 @@ Sweep, 124 FR maps (`mapsrc-out/*/bundle/other` class dumps against `mapsrc/map.
 - **host-c can't ssh to host-a;** its files go through the Mac. host-e has no key on it.
 - **CTF gate:** open until a no-BSP map (Platforms) and a folder-case map (LavaGiant) are rebuilt, and the sky check has seen the last 8 stock maps. Left out of the CTF queue:
   CTF-Bloxeh, HillVille, NovemberCE-Xaer0 (two versions each; after Utulek), CTF-Hex-V6-3 (dump runs out of memory), 49 entries without a download, 1 download error.
+
+## 5th shift, 00:35Z - 02:15Z 2026-12-26: host lists, own script copy per job, publishing counted from the release
+
+### How it runs now
+- **Lanes:** host-a 6, host-b 4 (a2-5 is off while the client slot is the brake; host-b gets no more), host-c 2 (push lanes a1-1, a1-2: host-a drives them, `batch59_push_job.sh`),
+  host-d 2, host-e 3 (driven from the Mac, heat gate before the claim). One light bake at a time per host. The lane table and the real host names are in the local settings, outside git.
+- **Host lists** (`hostlist.tsv`): host-d and host-e have a list of about 200 maps each. A list is a reservation, not a wall. Nothing may exist only on those two hosts.
+- **Memory:** a claim must fit beside the running jobs (`MAPPORT_RAM_BUDGET_MB`); host-d keeps 4 GB. host-d also: at most one of light bake, big copy, client run at a time.
+- **Own scripts per job** (`job_scripts.sh`, d77aed8): every job copies the scripts it started with to `<work>/job-scripts/w<ID>` and runs from there. The installer takes `.scripts.lock`.
+  An install no longer changes a running job. `MAPPORT_OWN_SCRIPTS=0` = the old way.
+- **Public maps are counted from the release's asset lists** (`auto/unpublished.py`, every 20 min), not from the archive. `UNPUBLISHED.md` beside `STATUS.md` lists every map that is not
+  public with its next step; `never.tsv` = maps that are not to be published (FR-TestMap). Goal: 122.
+- **Release gate** (`release_map.py`): a judged bot match of exactly that pak, look, drop, and a finished path graph in the saved AND the cooked level. `--nav-ok` is for a map whose original has no graph either.
+- **Drop and walk points** come from the build's own outputs when nobody wrote any (`auto/p3spec.py`): 25 of 92 hand-made lines come out identical, 46 differ only in the order or in tied points, 20 hand-made
+  ones start in a volume that hurts or without a floor, 1 is unexplained. A hand-made line is never overwritten.
+- **Grouped editor starts** are on for the import groups: `MULTI_LEGS` = `G1,G2,G3,G4`. Import 1169 -> 642 s (FR-Pits), 1118 -> 592 s (FR-RuinCombat). R1 (before the bake) and RP1 (repair) are NOT proven, so
+  don't write `1` into the file yet. Off again: remove the file.
+
+### New fault classes
+| Class | Cause | Fix | Guard | Affected |
+|---|---|---|---|---|
+| Old stair rule drops BSP pieces | convex cut of stairs lost pieces | stair rule before this shift | `floor check`, capsule sweep | published maps, rebuilt behind the never-built ones |
+| Dead step ignored | a leg without its done marker was only a WARN | `step_dead` stops the build | regression `dead_step_stops_the_build` | Platforms, Schwanstein, Rooftops (rebuilds queued) |
+| Hanging light bake | no log line for 15 min | bake watchdog; the map goes to another host | `BAKE-CHECK FAIL ... watchdog` | MeltDown family |
+| Paused bake taken for a hang | the guard counted a heat pause as log silence | 25be5af | `test_rootless_guard.sh` (needs GNU stat) | host-e |
+| Repair deletes the original mesh first | `mesh_normals_inplace.py` deleted before the replacement existed | d466363: bytes kept, read-only content left alone, exit 29 `WRONG-HOST` sends the map elsewhere | regression `original_mesh_survives` | U-Party; the shared tree was not damaged |
+| Floor check reports falls through solid ground | after an ignored body the capsule was not lifted again | 1f08f8e `floor_sweep.py` | regression case | SteakIsland (39 points), Schwanstein, Serenity |
+| Landscape in one mesh runs out of memory | 16 M triangles in one description | on agent/trouble1, editor proof open | regression case | Mars, TheObservatory |
+| Volume body far larger than its hull | open (BlockingVolume_6: 20,000 uu too large, invisible) | open | open: bounds against the authored hull | SteakIsland; sweep ordered |
+| Fresh claim taken away | the stale rule looked at the map's old log and the lane's last report | afc229b | `release_stale_rules` | Gardens01, Crescendo (no harm) |
+
+### Facts worth keeping
+- **Path links are not lost by a later save.** All 21 finished builds since the "wait before save" fix hold exactly the logged links in the cooked level. An uncooked `.umap` answers only "present" (1), never a count.
+- **The path graph is not repeatable:** the same saved level gave 375 to 395 nodes and 49 or 51 team links in four runs (FR-Pits). Differences below about 5 % mean nothing.
+- **host-d's AMD GPU** draws thick white streaks near the pawn that host-b does not show (FR-Pits, cause unknown). So no looks there; drops and walks only after the comparison on 3 maps.
+- `claims/<Map>/fatal` can be left over from an earlier failed attempt; compare its time with the pak.
+- A picture comparison by numbers missed the streaks (mean difference 0.2 to 2.0 of 255). Someone has to look.

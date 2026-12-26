@@ -3,6 +3,7 @@
 #   1. burst 70-85-91-97-70: tests paused at 91, our container paused at 97, all resumed (container first? oldest first, tests last) at 70, NO kill
 #   2. 97 constant with everything of ours paused: killed after RL_GUARD_KILL_AFTER_S, GUARD_TRIPPED says the heat is not ours
 #   3. the guard restarted while a container is paused: it is unpaused at start, PAUSED_BUILDS gone
+#   4. a bake log that was silent only because the bake was paused is not a hang: no trip after the resume (the 2026-12 false alarm); a log silent while running still trips
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; T=$(mktemp -d); trap 'rm -rf "$T"; [ -z "${GP:-}" ] || kill "$GP" 2>/dev/null' EXIT; fail=0
 ok() { echo "PASS $1"; }; bad() { echo "FAIL $1"; fail=1; }
@@ -17,7 +18,7 @@ case "$1" in
   pause) [ "$(st "$2")" = running ] && echo paused > "$F/$2.state";;
   unpause) [ "$(st "$2")" = paused ] && echo running > "$F/$2.state";;
   stop|kill|rm) echo stopped > "$F/${@: -1}.state";;
-  stats) echo "50%";;
+  stats) cat "$F/cpu" 2>/dev/null || echo "50%";;
 esac; exit 0
 D
 chmod +x "$T/fake/docker"
@@ -52,4 +53,16 @@ echo "1 ut4-mapport-w9" > "$T/base/state/paused.list"; echo "1 ut4-mapport-w9" >
 w "is ut4-mapport-w9 running && [ ! -f $T/base/PAUSED_BUILDS ]" && ok "restart: unpaused at start, PAUSED_BUILDS removed" || bad "restart: w9=$(state ut4-mapport-w9)"
 echo paused > "$T/fake/ut4-mapport-w9.state"; echo "1 ut4-mapport-w9" > "$T/base/state/paused.list"; stopg
 w "is ut4-mapport-w9 running" && ok "guard end: unpaused" || bad "guard end: w9=$(state ut4-mapport-w9)"
+# --- 4 a paused stretch is not silence
+if ! stat -c %Y "$T" >/dev/null 2>&1; then echo "SKIP silence test: the guard needs GNU stat (this machine has none); run it on a build host"; exit $fail; fi
+rm -f "$T/fake/"*.state "$T/base/GUARD_TRIPPED" "$T/base/state/guard.samples"; : > "$T/fake/order"; mk ut4-mapport-w9; echo "5%" > "$T/fake/cpu"
+echo "$T/bake.log" > "$T/base/state/watch.log"; : > "$T/bake.log"
+export RL_GUARD_LOG_SILENT_S=3; setT 94 0.1; start
+w "is ut4-mapport-w9 paused" && ok "silence test: paused at 94 C" || bad "silence test: not paused"
+sleep 5; [ ! -f "$T/base/GUARD_TRIPPED" ] && ok "silent log while paused (longer than the limit): no trip" || bad "tripped while paused"
+setT 70 0.1; w "is ut4-mapport-w9 running"; sleep 1.5
+[ ! -f "$T/base/GUARD_TRIPPED" ] && ok "right after the resume: the paused stretch is not counted as silence" || bad "tripped right after the resume: $(head -1 "$T/base/GUARD_TRIPPED")"
+stopg; rm -f "$T/base/GUARD_TRIPPED" "$T/base/state/paused.list"; rm -f "$T/fake/"*.state; : > "$T/fake/order"; mk ut4-mapport-w9; touch -t 202001010000 "$T/bake.log"; setT 70 0.1; start
+w "[ -f $T/base/GUARD_TRIPPED ]" && grep -q "silent" "$T/base/GUARD_TRIPPED" && ok "a log silent while running and idle still trips" || bad "silent+idle did not trip"
+wait "$GP" 2>/dev/null; GP=""; unset RL_GUARD_LOG_SILENT_S
 exit $fail

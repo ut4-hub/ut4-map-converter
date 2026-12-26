@@ -16,6 +16,7 @@
   bq.py lane-end LANE REASON | block MAP REASON | unblock MAP | wants HOST | list [--json]
   bq.py rm MAP     take a queued/blocked map out (not a running one)
 Exit 2 = bad arguments.  All tables are rewritten atomically; a half-written line is ignored."""
+import calendar
 import json, os, re, sys, time, hashlib, subprocess
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -195,6 +196,13 @@ def job_caps(r, step, bake):
     return step, bake
 
 
+def really_free(rows, host, step, bake, ram, reserve, free, over=1.35):
+    """The caps are ceilings the jobs hardly reach (host-a 2026-12-26: four jobs with 50 GB of caps used 8 of 61 GB and two lanes stood still).  A job may also start
+    when the memory that IS free holds it, one whole bake and the reserve; the sum of the caps stays under 1.35 x RAM.  Every container keeps its own cap."""
+    ok, steps, bk = budget_ok(rows, host, step, bake, ram, reserve)
+    return free >= step + bk + reserve and steps + bk <= over * ram
+
+
 def budget_ok(rows, host, cand_step, cand_bake, ram, reserve, default_step=10.0, default_bake=16.0):
     """sum of the non-bake caps of the jobs running on the host (with the new one) + ONE bake cap (the largest) must fit RAM minus the reserve"""
     steps, bakes = [cand_step], [cand_bake]
@@ -225,7 +233,7 @@ def c_claim(S, args, out):
         if not ram:                                    # the old rule: the job's minimum memory against the free memory
             return num(r["mingb"], 0) <= free
         st, bk = job_caps(r, lstep, lbake)
-        return st <= free and budget_ok(rows, host, st, bk, ram, reserve)[0]
+        return st <= free and (budget_ok(rows, host, st, bk, ram, reserve)[0] or really_free(rows, host, st, bk, ram, reserve, free))
     fits = [r for r in cand if fits_row(r)]
     if not fits:
         return 4
@@ -337,7 +345,8 @@ def c_done(S, args, out):
         event(S, "AWAY %s back in the queue (build host vanished; no retry counted)" % m)
         out("requeued: build host away, no retry consumed")
         return 0
-    infra = (rc in INFRA_RC) or bool(INFRA_RX.search(tail[-6000:]))
+    wrong_host = "FATAL: WRONG-HOST" in tail[-6000:]
+    infra = (rc in INFRA_RC) or wrong_host or bool(INFRA_RX.search(tail[-6000:]))
     # a job that ends with an error within 2 minutes built nothing: the host is not set up, or the map's input is wrong.  Back in the queue for the OTHER lanes;
     # a second lane failing the same way = the map's own fault (trouble).  Two such failures in a row on one lane: the lane must stop (exit 8) and an alert
     # stands, so one broken host cannot send the whole queue to trouble (host-d 2026-12-25: 39 jobs in 40 s).
@@ -360,6 +369,7 @@ def c_done(S, args, out):
         row.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", infra="1", note="retry after infrastructure failure: " + reason)
         if "bake stopped by the watchdog" in tail and row["type"] != "repair":
             row["note"] = "not-on %s: its light bake hung there" % (lhost or "-")
+        if wrong_host: row.update(infra="0", note="not-on %s: its content is read-only and this map has meshes to repair there" % (lhost or "-"))      # not a try
         save(S, rows)
         event(S, "RETRY %s (infrastructure) rc=%d" % (m, rc))
         out("requeued once: infrastructure cause")
@@ -511,6 +521,11 @@ def c_lane_why(S, args, out):
     return 0
 
 
+def since_epoch(r):
+    try: return calendar.timegm(time.strptime(r["since"], "%Y-%m-%dT%H:%M:%SZ"))
+    except (ValueError, KeyError): return 0
+
+
 def c_release(S, args, out):
     hb = int(opt(args, "--hb-max", "1800"))
     lm = int(opt(args, "--log-max", "7200"))
@@ -523,12 +538,13 @@ def c_release(S, args, out):
         if l is None or now - l.get("seen", 0) > hb:
             why = "owner dead: no heartbeat from lane %s for %s min" % (r["lane"], "?" if l is None else int((now - l.get("seen", 0)) / 60))
         elif l.get("map") != r["map"]:
+            if now - since_epoch(r) < 300: continue      # just claimed: the lane's report is still the one of its last job (a1-1 2026-12-26: a claim taken away in the same second)
             if l.get("container"):
                 out("NOT released %s: lane %s reports no such job but a container of its worker id still runs" % (r["map"], r["lane"]))
                 continue
             why = "owner dead: lane %s works on %s now" % (r["lane"], l.get("map") or "nothing")
-        elif not l.get("container") and l.get("logmtime", 0) and now - l["logmtime"] > lm:
-            why = "log unchanged for %d min and no container runs" % int((now - l["logmtime"]) / 60)
+        elif not l.get("container") and l.get("logmtime", 0) and now - max(l["logmtime"], since_epoch(r)) > lm:      # a fresh claim still shows the map's old log
+            why = "log unchanged for %d min and no container runs" % int((now - max(l["logmtime"], since_epoch(r))) / 60)
         if why:
             r.update(state="queued", lane="", host="", since="", step_gb="", bake_gb="", note="released: " + why)
             n += 1

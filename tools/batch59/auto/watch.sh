@@ -102,6 +102,8 @@ p3_slots() {
 # a live file that is not the installed one (last line of install.log for that file): somebody wrote past the installer.  On 2026-12-26 a script copied five
 # unreleased files over symlinks; two maps lost their Blueprint actors before anybody saw it.
 drift_check() {
+  # an install is running: the files are swapped before their lines stand in install.log (host-b 2026-12-26, a false alert); the next round looks again
+  if command -v flock >/dev/null 2>&1 && [ -e "${DRIFT_DIR:-$HERE/..}/.scripts.lock" ] && ! flock -s -n "${DRIFT_DIR:-$HERE/..}/.scripts.lock" true; then return 0; fi
   local w="${DRIFT_DIR:-$HERE/..}" bad; [ -s "$w/install.log" ] || return 0
   bad=$(awk -F'\t' '$3 !~ /^clone:/ {h[$3]=$4} END{for(f in h) print f"\t"h[f]}' "$w/install.log" | while IFS=$'\t' read -r f h; do
     for p in "$w/$f" "$w/auto/${f##*/}" "$w/${f##*/}"; do [ -f "$p" ] || continue; s=$(sha256sum "$p"); [ "${s:0:${#h}}" = "$h" ] || printf '%s ' "$f"; break; done; done)

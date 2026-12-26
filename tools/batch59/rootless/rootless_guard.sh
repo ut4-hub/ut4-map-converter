@@ -90,8 +90,10 @@ while :; do
     [ -n "$hp" ] && awk -v a="$hp" -v b="$psi" 'BEGIN{exit !(a>b)}' && psi=$hp
   fi
   anyp=0; [ -s "$PAUSEDL" ] && anyp=1
+  # a paused stretch is not silence: the log's age counts from the later of its last write and the moment our containers were last resumed
+  [ $anyp = 1 ] && resumed_at=$(date +%s); [ "${prev_anyp:-0}" = 1 ] && [ $anyp = 0 ] && resumed_at=$(date +%s); prev_anyp=$anyp
   wl=$(cat "$RL_STATE/watch.log" 2>/dev/null || true); wa=-
-  if [ $anyp = 0 ] && [ -n "$wl" ] && [ -f "$wl" ]; then wa=$(( $(date +%s) - $(stat -c %Y "$wl") )); if [ "$wa" -gt "${RL_GUARD_LOG_SILENT_S:-900}" ]; then
+  if [ $anyp = 0 ] && [ -n "$wl" ] && [ -f "$wl" ]; then lm=$(stat -c %Y "$wl"); [ "${resumed_at:-0}" -gt "$lm" ] && lm=$resumed_at; wa=$(( $(date +%s) - lm )); if [ "$wa" -gt "${RL_GUARD_LOG_SILENT_S:-900}" ]; then
       # silent AND idle = hang; silent but busy (shader compiles, Lightmass) is normal work
       cpu=$(docker stats --no-stream --format '{{.CPUPerc}}' $(rl_containers) 2>/dev/null | tr -d '%' | awk '{s+=$1}END{print int(s)}')
       [ "${cpu:-0}" -lt "${RL_GUARD_IDLE_CPU:-25}" ] && why="bake log $wl silent for ${wa}s and the container idle (${cpu:-0}% CPU) with the render node in use (GPU hang?)"
