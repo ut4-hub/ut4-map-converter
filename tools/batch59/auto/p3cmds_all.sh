@@ -83,6 +83,10 @@ runc() {
 later() { for k in drop walk; do { [ "$k" = drop ] && [ $DO_D = 1 ] || [ "$k" = walk ] && [ $DO_W = 1 ]; } && rc_ $k "$1"; done; }
 OOMNOTE=""
 runc
+# the client died at its start (SIGSEGV before the map was loaded, "map loaded=False, crashed=True", seen as rc=139 after 8 s on FR-Emberstorm 2026-12-26): no step ran, so no result.  The check loop's own rule: one retry; the second death is an infrastructure end
+if [ "$rc" = 0 ] && grep -q "map loaded=False, crashed=True" "$OUTD/run_client.log" 2>/dev/null; then
+  echo "the client died at its start (map not loaded): one repeat"; cp "$OUTD/run_client.log" "$OUTD/run_client.try1.log" 2>/dev/null; R="$R-r2"; runc
+fi
 # the client was killed by its memory cap: the job is repeated ONCE with a cap of P3_OOM_CAP_G (default 24) GB when the host keeps P3_OOM_KEEP_G (default 8) GB free beyond it; a result that only exists at the higher cap carries "client-memory=<cap>" in its first line
 if [ "$rc" = 0 ] && grep -q "oom=true" "$W/out/view_$R.log" 2>/dev/null; then
   CAPG="${P3_OOM_CAP_G:-24}"; CURG="${P3R_MEM%[gG]}"; AV="${P3_MEMAVAIL_G:-$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 0)}"
@@ -98,6 +102,9 @@ for k in drop walk; do
   { [ "$k" = drop ] && [ $DO_D = 1 ]; } || { [ "$k" = walk ] && [ $DO_W = 1 ]; } || continue
   RES="$W/out/${k}_$R.res"; LOGF=dropq.log; [ "$k" = walk ] && LOGF=walkq.log
   if [ ! -s "$RES" ]; then echo "$k: no result file"; rc_ $k 1; continue; fi
+  # a walk where no step ran at all (not_run = all steps) or a client that died before the map: no result, an infrastructure end with a repeat and a cool-down, never "done"
+  if [ "$k" = walk ] && grep -qE "^WALK-CHECK INCONCLUSIVE died=0 of ([0-9]+) not_run=\1( |$)" "$RES"; then echo "fast failure: $k: no step ran (the client ended before the first step)"; rc_ $k 79; continue; fi
+  if grep -q "map loaded=False, crashed=True" "$OUTD/run_client.log" 2>/dev/null; then echo "fast failure: $k: the client died at its start twice"; rc_ $k 79; continue; fi
   if grep -q "^INCOMPLETE" "$RES"; then echo "$k: later: $(grep '^INCOMPLETE' "$RES" | head -1 | cut -c1-120)"; rc_ $k 79; continue; fi
   sed -i "1s/\$/ host=$P3_HOST one-start$OOMNOTE/" "$RES"; cp "$RES" "$OUTD/"
   n3 "cat >> $D/verify59-n3/floor3/$LOGF" < "$RES" || { rc_ $k 1; continue; }
