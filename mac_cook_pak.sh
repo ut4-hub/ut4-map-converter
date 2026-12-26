@@ -43,6 +43,7 @@ insums "Content/RecoveredMaps/$MAP.umap" || { say "FATAL: the level Content/Reco
 for bd in "$HAND"/Content/*/"${MAP}"_BuiltData.*; do [ -e "$bd" ] || continue; r="${bd#$HAND/}"
   insums "$r" || { say "FATAL: $r is in the hand-off but not in SHA256SUMS: no cook"; exit 5; }; done
 say "copy checked against SHA256SUMS: $nsum files equal"
+CF=$(python3 "$(dirname "$0")/case_fold.py" --sums "$HAND/SHA256SUMS" 2>&1 | tail -1); say "$CF"; case "$CF" in "CASE-FOLD-CHECK FAIL"*) say "FATAL: two folders that differ only in case in the hand-off: no cook"; exit 15;; esac
 COOK="$S/cooked/$MAP/Mac"; rm -rf "$S/cooked/$MAP"; mkdir -p "$COOK" "$OUT"
 t0=$(date +%s)
 # the cook splits -Map= at "+": such a name (FR-Heist+) goes in through a list file, as in rebake.sh

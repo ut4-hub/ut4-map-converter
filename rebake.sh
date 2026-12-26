@@ -595,6 +595,14 @@ if has closure; then
   say "  closure packages: $(wc -l < $W/${MAP}-closure.txt)"
 fi
 
+# CASE-FOLD-CHECK: two folders of the Content tree that differ only in case (Maps/P4V + Maps/p4v) hide each other from the cook: packages under the older one
+# "do not exist" (FR-Emberstorm, RiverCity, Garden, Hill 2026-12-26).  Refuse before the cook, naming both spellings.  MAPPORT_CASE_FOLD_CHECK=0 = off.
+if has cook && [ "${MAPPORT_CASE_FOLD_CHECK:-1}" = 1 ] && [ -f "$SC/case_fold.py" ]; then
+  CF=$(python3 "$SC/case_fold.py" "$MAPPORT_CONTENT" "$W/${MAP}-closure.txt" 2>&1 | tail -1);
+  say "  $CF"
+  case "$CF" in "CASE-FOLD-CHECK FAIL"*) say "REBAKE INCOMPLETE rc=15: $MAP"; exit 15;; esac
+fi
+
 for PLAT in ${PLATFORMS//,/ }; do
   COOKDIR="$COOKROOT/$PLAT"
   if has cook; then

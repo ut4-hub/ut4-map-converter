@@ -15,4 +15,9 @@ foreach ($bd in Get-ChildItem -Path (Join-Path $HandOff 'Content') -Recurse -Fil
 $bad = @()
 foreach ($k in $e.Keys) { $f = Join-Path $Copy $k; if (-not (Test-Path -LiteralPath $f) -or ((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLower() -ne $e[$k])) { $bad += $k; if ($bad.Count -ge 5) { break } } }
 if ($bad.Count -gt 0) { Refuse ('the copy differs from the hand-off (missing or other checksum): ' + ($bad -join ' ')) }
+# two folders that differ only in case (Maps/P4V + Maps/p4v): this disk ignores case and would merge them, the Linux cook hides one from the other
+$dirs = @{}
+foreach ($k in $e.Keys) { $p = $k.Split('/'); for ($i = 1; $i -lt $p.Count; $i++) { $pre = ($p[0..($i-1)] -join '/'); $dirs[$pre.ToLower()] += @($pre) } }
+$tw = @(); foreach ($v in $dirs.Values) { $u = @($v | Sort-Object -Unique -CaseSensitive); if ($u.Count -gt 1) { $tw += ($u -join ' | ') } }
+if ($tw.Count -gt 0) { Refuse ('CASE-FOLD-CHECK FAIL folders that differ only in case: ' + ($tw[0..([Math]::Min(5,$tw.Count-1))] -join '; ')) }
 Write-Output "OK ${Map}: the copy equals the hand-off ($($e.Count) files, sha256)"; exit 0
