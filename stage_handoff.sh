@@ -39,7 +39,7 @@ NETVER=$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); print(v.ge
 # own source, "<Map>-Recovered" for a reconstruction.  It is the stem of this host's Linux pak (rebake.sh:
 # MAPPORT_PAK_PLAIN), so Windows / Mac name the map as Linux does: <stem>-<Plat>NoEditor.pak, <stem>-version.txt.
 STEM="$MAP-Recovered"; [ "${MAPPORT_PAK_PLAIN:-0}" = 1 ] && STEM="$MAP"
-L=$(ls "$MAPPORT_RECOVERED/$MAP/paks/" 2>/dev/null | grep -E -- '-LinuxNoEditor\.pak$' | head -1); [ -n "$L" ] && STEM="${L%-LinuxNoEditor.pak}"
+L=$(ls "$MAPPORT_RECOVERED/$MAP/paks/" 2>/dev/null | grep -E -- '-LinuxNoEditor\.pak$' | head -1) || true; [ -n "$L" ] && STEM="${L%-LinuxNoEditor.pak}"
 printf '%s\n' "$STEM" > "$H/PAKSTEM"
 cat > "$H/README.txt" <<EOF
 $MAP - uncooked UE $MAPPORT_UE_VERSION map, staged $(date -u +%FT%TZ)

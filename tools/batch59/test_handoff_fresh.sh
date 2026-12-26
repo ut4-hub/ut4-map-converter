@@ -39,6 +39,8 @@ HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" > "$S/o.txt" 2>
 rm -f "$S/content/RecoveredMaps/MatFix/M_New.uasset"; touch "$CKD/M_Gone.uasset"
 HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" > "$S/o.txt" 2>&1; [ $? = 5 ] && grep -q "M_Gone" "$S/o.txt" && [ ! -e "$S/out/FR-X/STAGED" ]; ok $? "a package of the Linux cook that this host does not have = FATAL 5, no STAGED"
 rm -rf "$S/rec/FR-X/cooked"
+# a host that has no Linux pak of the map (the pak lives on the batch host): staging must still work and keep the default stem (FR-Canyon_MMT 2026-12-26: it died after wiping the old hand-off)
+rm -f "$S/rec/FR-X/paks/"*; HANDOFF_ANY_LEVEL=1 bash "$S/scr/stage_handoff.sh" FR-X "$S/out" > "$S/o.txt" 2>&1; [ $? = 0 ] && [ -f "$S/out/FR-X/STAGED" ] && [ "$(cat "$S/out/FR-X/PAKSTEM")" = FR-X-Recovered ]; ok $? "no Linux pak on this host: staged, default stem"
 # --- handoff_deliver (fake ssh: runs the command here)
 mkdir -p "$T/bin"; cat > "$T/bin/ssh" <<'FS'
 #!/bin/bash
