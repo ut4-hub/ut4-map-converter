@@ -3669,3 +3669,26 @@ def rebuilt_blueprint_classes_count_by_the_saved_level():
         shutil.rmtree(T)
 
 CASES.append(("rebuilt_blueprint_classes_count_by_the_saved_level", rebuilt_blueprint_classes_count_by_the_saved_level))
+
+
+def qa_gate_writes_its_done_marker_after_a_failure():
+    """qa_gate.py ended after its verdict without a done line: run_editor.sh (notrun_finish) then booked 'ended without its done marker'
+    for every run, and a hard finding looked like a step that did not run.  The marker is the LAST status line, after the FAILURE lines."""
+    src = read("qa_gate.py").rstrip().splitlines()
+    assert src[-1].startswith('m("done")'), src[-1]
+    assert any(l.startswith("for f in failures:") for l in src[-4:]) and src[-2].strip().startswith('m("  FAILURE'), src[-4:]
+    T = tempfile.mkdtemp()
+    try:
+        st = T + "/qa.txt"; open(st, "w").write("FAIL x\nQA-GATE: FAIL (1 structural failures, fidelity_unresolved=0)\n  FAILURE: x\ndone\n")
+        env = dict(os.environ, MAPPORT_NOTRUN_FILE=T + "/nr.tsv")
+        r = subprocess.run(["bash", "-c", '. "%s/mapport_env.sh" >/dev/null 2>&1; notrun_finish qa_gate "%s" "" 1; cat "$MAPPORT_NOTRUN_FILE" 2>/dev/null' % (ROOT, st)],
+                           env=env, capture_output=True, text=True)
+        assert "qa_gate" not in r.stdout, "a status file ending in done is a step that ran: %r %r" % (r.stdout, r.stderr[-200:])
+        open(st, "w").write("QA-GATE: FAIL (1 structural failures, fidelity_unresolved=0)\n  FAILURE: x\n")
+        r = subprocess.run(["bash", "-c", '. "%s/mapport_env.sh" >/dev/null 2>&1; notrun_finish qa_gate "%s" "" 1; cat "$MAPPORT_NOTRUN_FILE" 2>/dev/null' % (ROOT, st)],
+                           env=env, capture_output=True, text=True)
+        assert "done marker" in r.stdout, "without the marker the step is booked as not run: %r" % r.stdout
+    finally:
+        shutil.rmtree(T)
+
+CASES.append(("qa_gate_writes_its_done_marker_after_a_failure", qa_gate_writes_its_done_marker_after_a_failure))
