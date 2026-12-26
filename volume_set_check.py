@@ -26,7 +26,7 @@ try:
         skipped = {str(e.get("Name")) for e in ex if e.get("Type") == "UTWaterVolume"}
     if vs and os.path.exists(vs):
         skipped |= set(re.findall(r"skip redundant \w+ '([^']+)'", open(vs, errors="replace").read())) | set(re.findall(r"SKIP \w+ (\S+): no recoverable", open(vs, errors="replace").read()))
-    ue.load_map(PKG)
+    world_ = ue.load_map(PKG)
     actual = []
     for a in ue.actors().get_all_level_actors():
         try: actual.append((a.get_actor_label(), a.get_class().get_name()))
@@ -47,6 +47,28 @@ try:
             except Exception: wv = None
             bad += V.water_flag_problems(lab, cn, wv, ae.get("Type"), (ae.get("Properties") or {}).get("bWaterVolume"))
         except Exception as ex2: bad.append("%s: damage / bPainCausing not read (%r)" % (lab, ex2))       # an unread volume is no pass
+    # the size side: our volume covers the author's zone (a volume that exists but is a default cube covers 3 percent of Nova_WIP2's cylinder)
+    try:
+        import volume_parts as _VP
+        OBJ = [v for v in (getattr(unreal.ObjectTypeQuery, "OBJECT_TYPE_QUERY%d" % i, None) for i in range(1, 33)) if isinstance(v, unreal.ObjectTypeQuery)]
+        tw = world_
+        for a in ue.actors().get_all_level_actors():
+            try: lab = a.get_actor_label(); cn = a.get_class().get_name()
+            except Exception: continue
+            if cn not in ("UTPainVolume", "PainCausingVolume", "KillZVolume"): continue
+            nm = lab[len("Recon_Vol_"):] if lab.startswith("Recon_Vol_") else lab[len("RESTORED_"):] if lab.startswith("RESTORED_") else lab
+            ae = auth.get(nm)
+            if not ae or ae.get("Type") not in ("UTPainVolume", "PainCausingVolume", "KillZVolume", "UTKillZVolume"): continue
+            au = _VP.author_volume(ex, nm)
+            path = a.get_path_name()
+            def _inside(p, path=path):
+                got = unreal.SystemLibrary.sphere_overlap_actors(tw, unreal.Vector(*p), 2.0, OBJ, unreal.Volume, [])
+                if isinstance(got, tuple): got = got[-1]
+                return any(g.get_path_name() == path for g in (got or []))
+            sh, nn = _VP.coverage_of_author(au, _inside)
+            if sh is not None and nn >= 50: bad += V.coverage_problems(lab, sh)
+    except Exception as ex3:
+        m("VOLUME-COVERAGE INFO not run: %r" % (ex3,))
     m("VOLUME-SET-CHECK %s expected=%d+%d skipped=%d in_level=%d%s" % ("FAIL" if bad else "OK", len(expected), len(other), len(skipped), sum(1 for _l, c in actual if c in V.SWIM_DAMAGE or c in V.IMPORTED), (": " + "; ".join(bad[:10])) if bad else "") + note)
 except Exception as ex_:
     m("VOLUME-SET-CHECK FAIL the check raised %r" % (ex_,))
