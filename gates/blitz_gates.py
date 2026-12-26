@@ -74,12 +74,36 @@ def cnv(detail, reason="blocked"):
 
 
 # ---------------------------------------------------------------- G4 / G5 (cqa)
-def gates_from_cqa(w, mp):
+def cqa_fresh(txt, path, level_sha=None, level_mtime=None, fp=None):
+    """None when the collision result is still valid for the level the gates judge, else the reason it is NOT-JUDGED.
+    The result carries a fingerprint of the collision-relevant content (QA-FP line: collision_fingerprint.py: mesh actors with transform and collision setting,
+    the meshes' collision flags / shape / triangle counts, volumes, doors); the gates' editor leg writes the same value for its level (collision_fp).  Equal =
+    fresh, even when lights and nav saved the level afterwards; different = the level changed where a pawn can stand since the check.  A result without a
+    fingerprint (an older check) or a gate run without one is accepted only when the result is not older than the level files (mtime).  QA-LEVEL (level
+    checksum) is information only: lights and nav change it after every check."""
+    mf = re.search(r"QA-FP ([0-9a-f]{64})", txt)
+    if mf and fp:
+        return None if mf.group(1) == fp else "the collision result is of another state of the level (collision fingerprint %s, the level judged %s): repeat the check" % (mf.group(1)[:12], fp[:12])
+    if level_mtime is not None and os.path.getmtime(path) < level_mtime:
+        return "the collision result is older than the level files and carries no matching fingerprint (result %s, level %s): repeat the check on this level" % (
+            time.strftime("%m-%dT%H:%M", time.localtime(os.path.getmtime(path))), time.strftime("%m-%dT%H:%M", time.localtime(level_mtime)))
+    return None
+
+
+def gates_from_cqa(w, mp, level_sha=None, level_mtime=None, fp=None):
     p = os.path.join(w, "%s_cqa.txt" % mp)
     if not os.path.exists(p):
         d = cnv("no %s_cqa.txt (collision_qa leg [15.5] did not run/produce a verdict)" % mp)
         return dict(d), dict(d)
     txt = open(p, encoding="utf-8", errors="replace").read()
+    why = cqa_fresh(txt, p, level_sha, level_mtime, fp)
+    if why:
+        d = cnv("NOT-JUDGED: " + why, reason="stale")
+        return dict(d), dict(d)
+    mnj = re.search(r"QA-COLLISION: NOT-JUDGED (.*)", txt)
+    if mnj:
+        d = cnv("NOT-JUDGED: the collision check judged nothing: " + mnj.group(1), reason="not-judged")
+        return dict(d), dict(d)
     mv = re.search(r"QA-COLLISION:\s*(PASS|FAIL)(.*)", txt)
     if not mv:
         d = cnv("%s_cqa.txt present but no QA-COLLISION verdict line" % mp)
@@ -270,10 +294,29 @@ def level_checksums(mp, rec):
     return out
 
 
+def static_fp(w, mp):
+    """collision fingerprint the gates' editor leg wrote for the level it judged (None when absent)."""
+    try:
+        return json.load(open(os.path.join(w, "%s-blitz_gates_static.json" % mp))).get("collision_fp")
+    except Exception:
+        return None
+
+
+def level_mtime(mp, rec):
+    """Newest file time of the level files (umap, BuiltData) the gates judge, or None."""
+    root = os.environ.get("MAPPORT_CONTENT")
+    for d in ([os.path.join(root, "RecoveredMaps")] if root else []) + [rec]:
+        u, b = os.path.join(d, mp + ".umap"), os.path.join(d, mp + "_BuiltData.uasset")
+        if os.path.exists(u) and os.path.exists(b) and os.path.getsize(u) and os.path.getsize(b):
+            return max(os.path.getmtime(u), os.path.getmtime(b))
+    return None
+
+
 def build(mp, w, rec):
     gates = {}
     gates.update(gates_static(w, mp))
-    g4, g5 = gates_from_cqa(w, mp)
+    _lc = level_checksums(mp, rec)
+    g4, g5 = gates_from_cqa(w, mp, _lc.get("level_sha256"), level_mtime(mp, rec), static_fp(w, mp))
     gates["G4"] = g4
     gates["G5"] = g5
     gates["G8"] = gate_completeness(w, rec, mp)
