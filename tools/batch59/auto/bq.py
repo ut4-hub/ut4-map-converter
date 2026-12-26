@@ -566,6 +566,18 @@ def c_block(S, args, out):
     return 0
 
 
+def c_not_on(S, args, out):
+    """not-on MAP HOST REASON: a queued job that this host cannot do (memory, read-only content); the other hosts still take it"""
+    rows = load(S)
+    r = next((r for r in rows if len(args) > 1 and r["map"] == args[0] and r["state"] == "queued"), None)
+    if not r:
+        out("not queued, or usage: not-on MAP HOST REASON")
+        return 1
+    r["note"] = "not-on %s: %s" % (args[1], " ".join(args[2:]) or "set by hand")
+    save(S, rows)
+    return 0
+
+
 def c_unblock(S, args, out):
     rows = load(S)
     r = next((r for r in rows if r["map"] == args[0] and r["state"] == "blocked"), None)
@@ -971,7 +983,7 @@ def c_list(S, args, out):
 
 
 COMMANDS = {"add": c_add, "claim": c_claim, "done": c_done, "requeue-class": c_requeue, "release-stale": c_release, "heartbeat": c_heartbeat,
-            "lane-end": c_lane_end, "lane-why": c_lane_why, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "p3-requeue": c_p3_requeue, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
+            "not-on": c_not_on, "lane-end": c_lane_end, "lane-why": c_lane_why, "p3-claim": c_p3_claim, "p3-beat": c_p3_beat, "p3-done": c_p3_done, "p3-requeue": c_p3_requeue, "wants-p3": c_wants_p3, "test-claim": c_test_claim, "test-beat": c_test_beat, "test-done": c_test_done, "test-fail": c_test_fail, "wants-test": c_wants_test, "required": c_required, "scale": c_scale, "host-report": c_host_report, "alert": c_alert, "alert-clear": c_alert_clear, "block": c_block, "unblock": c_unblock, "rm": c_rm, "wants": c_wants, "list": c_list}
 
 
 def main(argv):

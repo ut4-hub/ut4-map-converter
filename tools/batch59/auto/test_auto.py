@@ -747,6 +747,17 @@ def p3_skipped_is_its_own_state_and_comes_back():
     finally:
         os.environ.pop("AUTO_PUBLISHED_DIR", None)
 
+@case
+def not_on_keeps_a_map_off_one_host():
+    """FR-TheObservatory: a terrain step needs 16 GB, one host only gives 12, and the retry could have gone there again"""
+    import tempfile
+    S = tempfile.mkdtemp()
+    assert Q(S, "add", "1", "full", "FR-X", "host-a", "10", "t")[0] == 0 and Q(S, "not-on", "FR-X", "host-c", "needs 16 GB")[0] == 0
+    mem = ["60", "--ram", "60", "--step", "7", "--bake", "12"]
+    assert Q(S, "claim", "l1", "host-c", *mem)[0] == 1
+    rc, o = Q(S, "claim", "l2", "host-a", *mem); assert rc == 0 and o.startswith("FR-X"), o
+    assert Q(S, "not-on", "FR-X", "host-c", "x")[0] == 1      # running: left alone
+
 def main():
     bad = 0
     for f in CASES:
