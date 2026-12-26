@@ -39,6 +39,7 @@ def vp(name, loc, rot, kind):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("mapdir"); ap.add_argument("out")
+    ap.add_argument("--dump", default=os.environ.get("MAPPORT_JSON", ""), help="the author's actors dump (BSP tree): an objective camera inside solid is moved")
     ap.add_argument("--pak"); ap.add_argument("--engine", default=""); ap.add_argument("--platform", default="Linux")
     a = ap.parse_args()
     S = os.path.join(a.mapdir, "mapsrc") if os.path.isdir(os.path.join(a.mapdir, "mapsrc")) else a.mapdir
@@ -104,9 +105,21 @@ def main():
             best = max(ffa, key=lambda l: min(sum((l[0][i] - c[i]) ** 2 for i in range(3)) for c in chosen))
             chosen.append([best[0][0], best[0][1], best[0][2] + 50.0])
             out.append(vp("start_ffa_%d" % (k + 2), (best[0][0], best[0][1], best[0][2] + 50.0), (0.0, best[1][1], 0.0), "player_start"))
+    region = None
+    if a.dump and os.path.exists(a.dump):
+        try:
+            import bsp_region, source_floor, viewpoint_camera
+            _dump = json.load(open(a.dump, encoding="utf-8"))
+            if bsp_region._tree(_dump) is not None:
+                region = lambda x, y, z: bsp_region.region(_dump, x, y, z, source_floor._pt_in_poly)
+        except Exception as ex:
+            print("warning: no solid test for the objective cameras (%r)" % (ex,), file=sys.stderr)
     for c, loc, rot, nm in objectives[:3]:
         f = fwd((0.0, rot[1], 0.0))
         cam = (loc[0] + f[0] * 450.0, loc[1] + f[1] * 450.0, loc[2] + 260.0)
+        if region is not None:
+            cam, note = viewpoint_camera.choose(loc, rot[1], region)
+            if note: print("VIEWPOINT-CHECK %s: %s" % (nm, note))
         out.append(vp(re.sub(r"_C$", "", c), cam, look(cam, (loc[0], loc[1], loc[2] + 60.0)), "objective"))
     for o, loc, rot in lineups[:2]:
         ct = (o.get("props") or {}).get("CameraLocation")
