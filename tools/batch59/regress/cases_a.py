@@ -1982,17 +1982,24 @@ def landscape_blocks_unloaded_and_oom_retry():
 
 def ready_record_plain_call_never_ready():
     """2026-12-26: ready_record.py FR-Mars without options flipped a held map to ready.  A plain call keeps a pending/failed record, and with no record at all it writes
-    pending, never ready; only --from-checker or --release turn a map ready."""
+    pending, never ready; only --from-checker or --release turn a map ready.  The fixture passes every gate (reviewed kill height line in killz_ok.tsv), so --from-checker
+    is ready here and the plain calls are what the assertions test."""
+    import hashlib
+    sha = hashlib.sha256(b"pak").hexdigest()
     def run(args, old=None):
         T = tempfile.mkdtemp()
         try:
             os.makedirs(T + "/W/ready"); os.makedirs(T + "/W/batch59"); os.makedirs(T + "/R/FR-Held/paks")
             open(T + "/R/FR-Held/paks/FR-Held-Recovered-LinuxNoEditor.pak", "w").write("pak"); open(T + "/R/FR-Held/FR-Held.umap", "w").write("")
+            open(T + "/W/batch59/killz_ok.tsv", "w").write("FR-Held\t%s\treviewed\n" % sha)
+            open(T + "/W/batch59/volumes_ok.tsv", "w").write("FR-Held\t%s\treviewed\n" % sha)
             if old: json.dump(old, open(T + "/W/ready/FR-Held.json", "w"))
             env = dict(os.environ, MAPPORT_WORK=T + "/W", MAPPORT_RECOVERED=T + "/R", MAPPORT_DATA=T)
             subprocess.run([sys.executable, os.path.join(ROOT, "ready_record.py"), "FR-Held"] + args, env=env, capture_output=True, text=True, cwd=T)
             return json.load(open(T + "/W/ready/FR-Held.json"))
         finally: shutil.rmtree(T)
+    r = run(["--from-checker"])
+    assert r["status"] == "ready", "fixture: --from-checker must make this map ready (else the checks below prove nothing): %s" % r.get("reason")
     r = run([])
     assert r["status"] != "ready", "a plain call with no record must not be ready: %s" % r["status"]
     r = run([], {"status": "pending", "reason": "HOLD: x"})
