@@ -85,15 +85,16 @@ m("LIGHT-CHECK %s disabled=%d%s" % ("FAIL" if _bad else "OK", _dead, (" still en
 # ---- the power the bake starts with, against the source dump (light_sum.py): a cap that was not undone shows here
 try:
     import json, light_sum
-    _src = light_sum.source_sums(json.load(open(os.environ["MAPPORT_JSON"], encoding="utf-8")))
-    _lvl = {}
+    _keys = set()
+    _src = light_sum.source_sums(json.load(open(os.environ["MAPPORT_JSON"], encoding="utf-8")), _keys)
+    _rows = []
     for a in actors:
         for c in a.get_components_by_class(unreal.LightComponent):
-            _cn = c.get_class().get_name()
             try:
                 if not c.get_editor_property("affects_world") or not c.is_visible(): continue
-                n_, s_ = _lvl.get(_cn, (0, 0.0)); _lvl[_cn] = (n_ + 1, s_ + float(c.get_editor_property("intensity")))
+                _rows.append((a.get_actor_label(), a.get_name(), c.get_name(), c.get_class().get_name(), float(c.get_editor_property("intensity"))))
             except Exception: pass
+    _lvl = light_sum.level_sums(_rows, _keys)
     m(light_sum.verdict(_src, _lvl))
 except Exception as ex:
     m("LIGHT-SUM INFO not run: %r" % ex)
