@@ -15,7 +15,7 @@ def m(s):
 LIST = os.environ.get("MAPPORT_DOORLIST") or os.path.join(os.path.dirname(os.path.abspath(_f)) if _f else ".", "door_unlock.tsv")
 rws = dp.rows(open(LIST, encoding="utf-8").read(), NAME)
 if not rws:
-    m("DOORUNLOCK-CHECK OK 0 doors listed for %s" % NAME); raise SystemExit
+    m("DOORUNLOCK-CHECK OK 0 doors listed for %s" % NAME); m("done"); raise SystemExit
 def prop(a, *names):
     for n in names:
         try: return n, a.get_editor_property(n)
@@ -45,3 +45,4 @@ world = ue.load_map(PKG)
 after = {k: v[3] for k, v in snap(doors()).items()}
 bad = dp.problems(rws, live, after)
 m("DOORUNLOCK-CHECK %s %d doors listed, %d set, saved=%s%s" % ("FAIL" if bad or not ok else "OK", len(rws), changed, ok, (": " + "; ".join(bad)) if bad else ""))
+m("done")
