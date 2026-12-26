@@ -32,7 +32,8 @@
 # Log: $MAPPORT_WORK/batch59/logs/<Map>.log (the build), <Map>.reconvert.log (this script); a remote host copies both
 # to the batch host's batch59/logs/.
 _HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"; for _p in "$_HD" "$_HD/.." "$_HD/../.." "$_HD/../../.."; do [ -f "$_p/hostenv.sh" ] && { . "$_p/hostenv.sh"; break; }; done; type hostenv_need >/dev/null 2>&1 || { echo "$0: hostenv.sh not found next to the scripts" >&2; exit 78; }
-hostenv_need SSH_BATCH
+LENT=${RECONVERT_LENT:-0}      # 1 = a lent host (the laptop): no batch host reachable from here, the push job stages the level and delivers the results (repair mode only)
+if [ "$LENT" = 1 ]; then SSH_BATCH=lent; else hostenv_need SSH_BATCH; fi
 D0=$PWD; D=${MAPPORT_DATA:-$PWD}; [ -f "$D/mapport_host.env" ] || D=/mnt/nvme/ut4/mapport
 BH=${FINISH_BH:-$SSH_BATCH}; BD=${FINISH_BD:-/mnt/nvme/ut4/mapport}
 REMOTE=1; [ "$D" = "$BD" ] && REMOTE=0
@@ -68,7 +69,7 @@ export MAPPORT_WORKER_ID=${FINISH_ID:-$DEFID}
 export MAPPORT_BAKE_LOCK=$B/bake.lock MAPPORT_NAV_SOFT=1 MAPPORT_COLLISION_SOFT=1 MAPPORT_AUDIT_SOFT=1 MAPPORT_VISMESH_SOFT=1
 say() { echo "$(date -u +%FT%TZ) $*" >> $L; }
 VP=$MAPPORT_RECOVERED/$M/viewpoints.json; VPB=$B/logs/$M.viewpoints.before-reconvert.json
-if [ $REMOTE = 1 ]; then
+if [ $REMOTE = 1 ] && [ $LENT = 0 ]; then
   . "$CL/batch59_remote_lib.sh"           # RB, rsh, rwrite, rcopy, remote_push, remote_pending
   MS=${FINISH_MAPSRC:-$BD/mapsrc-out/$M}; HERE_LINE="built on $(hostname) in $MAPPORT_DATA"
   [ ! -x ./mapport_mounts.sh ] || ./mapport_mounts.sh >> $L 2>&1 || { say "FAILED $M: mount preflight failed"; exit 3; }
@@ -88,7 +89,7 @@ BK=${FINISH_BACKUP:-$MAPPORT_WORK/reconvert-backup}/$M/$(date -u +%Y%m%dT%H%M%SZ
 for f in $P $ST $MAPPORT_CONTENT/RecoveredMaps/$M.umap $MAPPORT_CONTENT/RecoveredMaps/${M}_BuiltData.uasset $MAPPORT_WORK/ready/$M.json; do
   [ -e "$f" ] || continue; cp -p "$f" $BK/ || { say "FAILED $M: backup of $f failed (nothing replaced)"; exit 5; }
 done
-if [ $REMOTE = 1 ] && rsh "[ -f $BD/work-mapport/ready/'$M'.json ]"; then rcopy -t "$BH:$BD/work-mapport/ready/$M.json" $BK/ || { say "FAILED $M: backup of the record from $BH failed (nothing replaced)"; exit 5; }; fi
+if [ $REMOTE = 1 ] && [ $LENT = 0 ] && rsh "[ -f $BD/work-mapport/ready/'$M'.json ]"; then rcopy -t "$BH:$BD/work-mapport/ready/$M.json" $BK/ || { say "FAILED $M: backup of the record from $BH failed (nothing replaced)"; exit 5; }; fi
 say "backup in $BK: $(ls $BK | tr '\n' ' ')"
 [ "${RECONVERT_MODE:-full}" = finish ] || rm -f $ST          # a convert that fails must not be judged by the previous build's status (rebake.sh only truncates it when it starts)
 # true when the newest finished run in the reconvert log that touched the level failed (a refusal, rc 25, touched nothing)
@@ -255,6 +256,12 @@ ok=0; case "${RECONVERT_MODE:-full}" in repair|finish) [ $rc = 0 ] || lit=FAILED
 [ $REMOTE = 1 ] || printf '%s\n' "$line" >> $B/results.tsv
 if [ $ok = 1 ] && [ "${FINISH_KEEP_VIEWPOINTS:-1}" = 1 ] && [ -s $VPB ] && ! cmp -s $VP $VPB; then
   cp -p $VP $B/logs/$M.viewpoints.regenerated.json; cp -p $VPB $VP.tmp && mv $VP.tmp $VP; say "viewpoints.json differed from the previous build's: previous one put back"
+fi
+# a lent host ends here: the result is judged, the push job (the Mac) copies pak, status and logs to the batch host and hands the level off there
+if [ $LENT = 1 ]; then
+  [ "${RECONVERT_MODE:-full}" = repair ] || { say "RECONVERT-LENT refused: only RECONVERT_MODE=repair runs on a lent host"; exit 2; }
+  if [ $ok = 1 ]; then say "RECONVERT-LENT OK $M rc=$rc secs=$(( $(date +%s)-t0 ))"; exit 0; fi
+  say "RECONVERT-LENT FAILED $M convert_rc=$rc lighting=${lit:--} cook=${cook:--} pak=${pak:--}"; exit 1
 fi
 if [ $REMOTE = 1 ]; then
   # outputs, logs and statuses to the batch host, where ready_record.py and the check loop read them.  Its

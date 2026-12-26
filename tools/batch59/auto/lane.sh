@@ -88,7 +88,8 @@ while :; do
       *) say "WAIT script set sync rc=$src: $(echo "$sout" | tail -n 1)"; sleep_hb "$SLEEP"; continue;;
     esac; fi
   ram=$(ram_gb)
-  out=$(bq claim "$LANE" "$HOSTN" "$mem" --ram "$ram" --step "$STEP_MEM" --bake "$BAKE_MEM" --reserve "$RESERVE_GB"); rc=$?
+  TYPES_ARG=(); [ -n "$(extra TYPES)" ] && TYPES_ARG=(--types "$(extra TYPES)")      # lanes.conf extra TYPES=repair: this lane takes only these job types (a repair of any home host)
+  out=$(bq claim "$LANE" "$HOSTN" "$mem" --ram "$ram" --step "$STEP_MEM" --bake "$BAKE_MEM" --reserve "$RESERVE_GB" ${TYPES_ARG[@]+"${TYPES_ARG[@]}"}); rc=$?
   case $rc in
     0) :;;
     1) say "queue empty (no job this host can take): lane ends"; bq lane-end "$LANE" "queue empty" >/dev/null 2>&1; break;;
