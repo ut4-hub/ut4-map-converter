@@ -13,7 +13,12 @@ LOG="${2:-$MAPPORT_WORK/run_editor_mainloop.log}"
 export MAPPORT_STATUS="${3:-${MAPPORT_STATUS:-$MAPPORT_WORK/mainloop_status.txt}}"
 MAPPORT_DOCKER_NAME="${MAPPORT_DOCKER_NAME:-ut4-mapport-loop}"
 # a map with a big landscape needs more than the lane cap for the nav build (the caller sets MAPPORT_NAV_MEM from the landscape leg's triangle counts)
-[ -n "${MAPPORT_NAV_MEM:-}" ] && MAPPORT_MEM="$MAPPORT_NAV_MEM"
+if [ -n "${MAPPORT_NAV_MEM:-}" ]; then
+  # never more than the host has free now (6 GB stay), and never below the lane's own cap
+  _nm="${MAPPORT_NAV_MEM%[gG]}"; _lm="${MAPPORT_MEM%[gG]}"
+  _av0=$(( $(awk '/^MemAvailable/{print $2}' "${MAPPORT_MEMINFO:-/proc/meminfo}" 2>/dev/null || echo 0) / 1048576 - 6 ))
+  case "$_nm$_lm" in *[!0-9]*|'') ;; *) [ "$_av0" -gt 0 ] && [ "$_nm" -gt "$_av0" ] && _nm=$_av0; [ "$_nm" -lt "$_lm" ] && _nm=$_lm; MAPPORT_MEM="${_nm}g";; esac
+fi
 launch() {
   mapport_wait_mem || true
   timeout "${MAPPORT_MAINLOOP_TIMEOUT:-1800}" bash -c "$(declare -f mapport_docker); mapport_docker \"\$@\"" _ \
