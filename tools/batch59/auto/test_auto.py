@@ -55,6 +55,19 @@ def host_lists_are_a_reservation_not_a_wall():       # also: no list ranks above
     t = status.build(S, _t.time())[0]; line = [x for x in t.splitlines() if x.startswith("| ha | 4 (1/2/1)")]; assert line and "| 1 of 4 | 0 | 1 |" in line[0] and "50 (last 1 maps)" in line[0], t[t.index("## Host lists"):][:600]
 
 @case
+def idle_host_alert_after_15_minutes():
+    """a host that has built nothing for 15 minutes while jobs wait for it: an alert FILE and one event line, not only a line of STATUS.md; it goes away when the host builds"""
+    import status
+    S = S_(); Q(S, "add", "3", "full", "FR-Wait", "ha", "14", "w"); Q(S, "heartbeat", "l1", "ha", "0", "-", "-", "0", "0")
+    now = time.time(); al = os.path.join(S, "alerts", "idle-host-ha")
+    status.build(S, now); assert not os.path.exists(al) and os.path.exists(os.path.join(S, "idle", "ha")), os.listdir(S)       # the clock starts at the first idle round
+    status.build(S, now + 14 * 60); assert not os.path.exists(al)
+    txt, a = status.build(S, now + 16 * 60); assert os.path.exists(al) and "built nothing for 16 min while 1 job(s) wait" in open(al).read() and any("host ha has built nothing" in x for x in a), a
+    status.build(S, now + 26 * 60); ev = open(os.path.join(S, "events.log")).read(); assert ev.count("ALERT host ha has built nothing") == 1, ev      # one event line, not one per round
+    Q(S, "claim", "l1", "ha", "20"); status.build(S, now + 27 * 60)
+    assert not os.path.exists(al) and not os.path.exists(os.path.join(S, "idle", "ha"))                                           # it builds again: the alert is gone
+
+@case
 def hung_bake_goes_to_another_host():
     S = S_(); Q(S, "add", "2", "full", "FR-V", "ha", "14", "t"); Q(S, "claim", "l1", "ha", "20")
     lg = os.path.join(S, "v.log"); put(lg, "x\n  BAKE-CHECK FAIL bake stopped by the watchdog: hang: log silent\n")
