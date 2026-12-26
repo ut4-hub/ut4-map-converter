@@ -651,16 +651,21 @@ def last_pak_sha(batch, m):
 
 
 def measured_killz(batch, m, sha):
-    rows = [l.rstrip("\n").split("\t") for l in open(os.path.join(batch, "headless.tsv"), encoding="utf-8", errors="replace")]
-    h = rows[0]
-    im, isha, ik = h.index("map"), h.index("sha256"), h.index("killz")
+    """killz column of the bot-test rows of exactly this pak (headless.tsv and the rows pulled from the other hosts)."""
     v = None
-    for g in rows[1:]:
-        if len(g) > ik and g[im] == m and g[isha] == sha:
-            try:
-                v = float(g[ik])
-            except ValueError:
-                pass
+    for fn in ("headless.tsv", os.path.join("auto", "pull", "remote_headless.tsv")):
+        try:
+            rows = [l.rstrip("\n").split("\t") for l in open(os.path.join(batch, fn), encoding="utf-8", errors="replace")]
+            h = rows[0]
+            im, isha, ik = h.index("map"), h.index("sha256"), h.index("killz")
+        except (OSError, ValueError, IndexError):
+            continue
+        for g in rows[1:]:
+            if len(g) > ik and g[im] == m and g[isha] == sha:
+                try:
+                    v = float(g[ik])
+                except ValueError:
+                    pass
     return v
 
 
