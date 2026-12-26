@@ -23,6 +23,8 @@ they reach claims/<Map>/buildwarn and the map is held.
   SUBLEVEL-CHECK FAIL n streaming sublevel(s) ...   the source World streams other levels (LevelStreaming* exports in <Map>-actors.json); the dumper
       and every leg read the PERSISTENT level only, so what those levels hold (landscape, meshes, BSP: FR-RuinCombat_FlagRun_Demo streams
       FR-Ruins_Landscape and its whole play area at z 14000-16000 is missing: 302 of 303 deaths were falls) is not in the map.
+  START-SAFE-CHECK FAIL <start> in <volume> ...   start_safe_check.py (<Map>-actors.json, <Map>_rebuildvols.txt): a start inside a kill / pain volume that no team-safe
+      volume of its own team covers with a strictly higher priority; VOLUME-BODIES samples=0 is only a WARN there
 Nothing is printed for a map without these status files (a found-source map has no convert legs).
 exit 0 always; the lines are the result.
 """
@@ -161,6 +163,16 @@ def findings(W, M):
     sl = [x for x in sublevels(p("-actors.json")) if not x[2]]          # merged ones are in the map (merge_sublevels.py)
     if sl:
         out.append("SUBLEVEL-CHECK FAIL %d streaming sublevel(s) of the source are not in the map (only the persistent level is converted): %s" % (len(sl), " ".join(a.rsplit("/", 1)[-1].split(".")[0] for _, a, _m in sl[:3])))
+    # ---- a start inside a kill / pain volume without a team-safe volume of its team above it (start_safe_check.py: FR-BrokenStreet's red rooms inside the kill slab)
+    try:
+        if os.path.exists(p("-actors.json")):
+            import json, start_safe_check as ssc
+            rv = p("_rebuildvols.txt")
+            lvl, ls = ssc.check(json.load(open(p("-actors.json"), encoding="utf-8")), open(rv, errors="ignore").read() if os.path.exists(rv) else "")
+            if lvl == "FAIL":
+                out.append(ssc.summary(ls)[:400])
+    except Exception as ex:
+        out.append("START-SAFE-CHECK FAIL the check could not run: %r" % (ex,))
     return [s.replace(";", ",") for s in out]      # ';' separates findings in claims/<Map>/buildwarn
 
 if __name__ == "__main__":
