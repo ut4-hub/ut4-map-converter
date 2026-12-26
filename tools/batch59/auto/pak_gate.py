@@ -6,7 +6,7 @@
                   -> trouble: ground was lost in the conversion (FR-LostMemories: 9 of 16 starts, 285 of 285 deaths were falls)
                   accepted by hand (the author's own gap): batch59/claims/<Map>/acceptfloor
 gate() -> (class, evidence, notes); class "" = to the bot test.  A check that cannot run never holds a pak: it gives a note (event GATE-NOTE)."""
-import glob, os, re, subprocess, sys
+import glob, os, re, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -41,10 +41,55 @@ def floor(S, m):
     return (L[-1] if L else "FLOOR-CHECK NA no line in the build status"), os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(S)), "claims", m, "acceptfloor"))
 
 
+def author_route_note(S, m):
+    """AUTHOR-ROUTE note + one row per (map, source checksum) in <S>/author_route.tsv.  Never raises, never holds: "" when the source is not here.
+    The source is mapsrc-out/<Map> (nav.json.gz + mapsrc/map.json) beside the work folder, or AUTO_MAPSRC/<Map>."""
+    try:
+        import hashlib
+        sys.path.insert(0, os.path.join(HERE, "..", "check"))
+        import author_route as AR
+        W = os.path.dirname(os.path.dirname(os.path.abspath(S)))
+        src = os.path.join(os.environ.get("AUTO_MAPSRC") or os.path.join(os.path.dirname(W), "mapsrc-out"), m)
+        nav, mp = os.path.join(src, "bundle", "level", "nav.json.gz"), os.path.join(src, "mapsrc", "map.json")
+        if not (os.path.isfile(nav) and os.path.isfile(mp)):
+            return ""
+        h = hashlib.sha256()
+        for p in (nav, mp):
+            with open(p, "rb") as f:
+                for blk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(blk)
+        ck = h.hexdigest()[:12]
+        d = AR.evaluate(AR._load(nav), AR._load(mp), name=m)
+        tsv = os.path.join(S, "author_route.tsv")
+        have = set()
+        try:
+            for l in open(tsv, errors="replace"):
+                p = l.rstrip("\n").split("\t")
+                if len(p) > 3:
+                    have.add((p[1], p[2]))
+        except OSError:
+            pass
+        if (m, ck) not in have:
+            row = [time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), m, ck, d["verdict"], ",".join(d.get("legs", [])),
+                   "%s/%s" % (d.get("reached", "-"), d.get("total", "-")), d.get("unlimited", "-"), (d.get("why", "") or "-").replace("\t", " ")[:160]]
+            os.makedirs(S, exist_ok=True)
+            new = not os.path.isfile(tsv)
+            with open(tsv, "a") as f:
+                if new:
+                    f.write("time\tmap\tsource_sha12\tverdict\tlegs\treached\tunlimited\twhy\n")
+                f.write("\t".join(row) + "\n")
+        return "AUTHOR-ROUTE %s source=%s %s" % (d["verdict"], ck, ",".join(d.get("legs", [])))[:160]
+    except Exception as e:
+        return "AUTHOR-ROUTE NA %s" % str(e)[:80]
+
+
 def gate(S, m, pak):
     if os.environ.get("AUTO_PAK_GATE") == "0":
         return "", "", []
     notes = []
+    ar = author_route_note(S, m)
+    if ar:
+        notes.append(ar)
     fl, acc = floor(S, m)
     mo = re.search(r"FLOOR-CHECK FAIL fall=(\d+).*?\[[^\]]*\bstart:(\d+)", fl)
     # DEEP = there is floor, only far below (FR-Spacecadet_01: the unused default PlayerStart at the origin, 1604 uu up): the check's own line holds the release, not the test
