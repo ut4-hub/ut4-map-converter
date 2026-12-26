@@ -225,6 +225,7 @@ if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
   [ -n "$VP" ] && say "  $VP"                      # the author's gameplay properties of every volume (volume_props.py); FAIL holds the map
   VE="$(grep -a '^VOLUME-EXTENT-CHECK' "$W/${MAP}_rebuildvols.txt" 2>/dev/null | tail -1 | cut -c1-400)"
   [ -n "$VE" ] && say "  $VE"                      # a body that reaches outside its authored hull bounds (bv_tops.extent_probes); FAIL holds the map
+  grep -a '^VOLUME-PRIORITY' "$W/${MAP}_rebuildvols.txt" 2>/dev/null | cut -c1-300 | while IFS= read -r L_; do say "  $L_"; done      # a team volume raised over an author kill slab (volume_priority.py): one line per change, for the release note
 fi
 
 if has bpactors; then
