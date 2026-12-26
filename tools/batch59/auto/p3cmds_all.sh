@@ -74,11 +74,23 @@ ionice -c3 nice -n 19 rsync -a --bwlimit="${P3_BWLIMIT:-30m}" "$N3:$D/recovered/
 scp -q -o BatchMode=yes "$N3:$D/recovered/$M/viewpoints.json" "$W/out/vp/$M.json" || { for k in drop walk; do has $k && rc_ $k 1; done; exit 1; }
 export P3R_CLIENT="${P3R_CLIENT:-$B/checker-client/Linux}" P3R_OUT="$W/out" P3R_TOOLS="$CK" P3R_MEM="${P3R_MEM:-${CLIENT_CAP:-6g}}" CROUCH=1
 case "$K" in all) CARGS=("${DARGS[@]}" "${WARGS[@]}");; drop) CARGS=("${DARGS[@]}");; walk) CARGS=("${WARGS[@]}");; esac
-if [ "${P3_GUARD:-0}" = 1 ]; then
-  MAPPORT_BAKE_LOCK="${MAPPORT_BAKE_LOCK:-$B/work-mapport/batch59/bake.lock}" MAPPORT_HOST_ENV="$B/mapport_host.env" MAPPORT_ENV_SH="${MAPPORT_ENV_SH:-$B/ut4-map-converter/mapport_env.sh}" CLIENT_CAP="${CLIENT_CAP:-6g}" \
-    bash "$CK/client_guard.sh" "$R" -- bash "$CK/p3run.sh" "$K" "$R" "$M" "$PAK" "${CARGS[@]}" > "$OUTD/run_client.log" 2>&1; rc=$?
-else bash "$CK/p3run.sh" "$K" "$R" "$M" "$PAK" "${CARGS[@]}" > "$OUTD/run_client.log" 2>&1; rc=$?; fi
+runc() {
+  if [ "${P3_GUARD:-0}" = 1 ]; then
+    MAPPORT_BAKE_LOCK="${MAPPORT_BAKE_LOCK:-$B/work-mapport/batch59/bake.lock}" MAPPORT_HOST_ENV="$B/mapport_host.env" MAPPORT_ENV_SH="${MAPPORT_ENV_SH:-$B/ut4-map-converter/mapport_env.sh}" CLIENT_CAP="${CLIENT_CAP:-6g}" \
+      bash "$CK/client_guard.sh" "$R" -- bash "$CK/p3run.sh" "$K" "$R" "$M" "$PAK" "${CARGS[@]}" > "$OUTD/run_client.log" 2>&1; rc=$?
+  else bash "$CK/p3run.sh" "$K" "$R" "$M" "$PAK" "${CARGS[@]}" > "$OUTD/run_client.log" 2>&1; rc=$?; fi
+}
 later() { for k in drop walk; do { [ "$k" = drop ] && [ $DO_D = 1 ] || [ "$k" = walk ] && [ $DO_W = 1 ]; } && rc_ $k "$1"; done; }
+OOMNOTE=""
+runc
+# the client was killed by its memory cap: the job is repeated ONCE with a cap of P3_OOM_CAP_G (default 24) GB when the host keeps P3_OOM_KEEP_G (default 8) GB free beyond it; a result that only exists at the higher cap carries "client-memory=<cap>" in its first line
+if [ "$rc" = 0 ] && grep -q "oom=true" "$W/out/view_$R.log" 2>/dev/null; then
+  CAPG="${P3_OOM_CAP_G:-24}"; CURG="${P3R_MEM%[gG]}"; AV="${P3_MEMAVAIL_G:-$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 0)}"
+  if [ "$CURG" -lt "$CAPG" ] 2>/dev/null && [ "${AV:-0}" -ge $(( CAPG + ${P3_OOM_KEEP_G:-8} )) ]; then
+    echo "oom at a cap of ${P3R_MEM}: repeating once with ${CAPG}g (${AV} GB available on this host)"
+    export P3R_MEM="${CAPG}g"; OOMNOTE=" client-memory=${CAPG}g"; R="$R-m$CAPG"; runc
+  else echo "oom at a cap of ${P3R_MEM}: no repeat (cap ${CAPG}g, ${AV} GB available, ${P3_OOM_KEEP_G:-8} GB must stay free)"; fi
+fi
 [ "$rc" = 79 ] && { echo "later: client run stopped or not started: $(tail -1 "$OUTD/run_client.log" | cut -c1-100)"; later 79; exit 79; }
 [ "$rc" = 0 ] || { echo "client run failed rc=$rc: $(tail -1 "$OUTD/run_client.log" | cut -c1-100)"; later "$rc"; exit "$rc"; }
 grep -q "oom=true" "$W/out/view_$R.log" 2>/dev/null && { echo "later: the client was killed by its memory cap (oom=true): no verdict"; later 79; exit 79; }
@@ -87,7 +99,7 @@ for k in drop walk; do
   RES="$W/out/${k}_$R.res"; LOGF=dropq.log; [ "$k" = walk ] && LOGF=walkq.log
   if [ ! -s "$RES" ]; then echo "$k: no result file"; rc_ $k 1; continue; fi
   if grep -q "^INCOMPLETE" "$RES"; then echo "$k: later: $(grep '^INCOMPLETE' "$RES" | head -1 | cut -c1-120)"; rc_ $k 79; continue; fi
-  sed -i "1s/\$/ host=$P3_HOST one-start/" "$RES"; cp "$RES" "$OUTD/"
+  sed -i "1s/\$/ host=$P3_HOST one-start$OOMNOTE/" "$RES"; cp "$RES" "$OUTD/"
   n3 "cat >> $D/verify59-n3/floor3/$LOGF" < "$RES" || { rc_ $k 1; continue; }
   echo "$k: $(tail -1 "$RES" | cut -c1-100)"
   # a walk with falls, dead pawns or steps nobody could judge is a FINDING, not "done and fine": rc 74 (the row is done, the note says FINDING; the result is in walkq.log)
