@@ -73,5 +73,5 @@ while :; do
     bq p3-done "$ID" "$MAP" "$k" "$krc" "$NOTE" >/dev/null 2>&1; say "END $MAP $k rc=$krc"; [ "$krc" = 79 ] && [ "$FAST" = 0 ] && sleep "${P3_LATER_S:-120}"
   done
   if [ "$FAST" = 1 ]; then FASTF=$((FASTF+1)); else FASTF=0; fi
-  if [ "$FASTF" -ge 3 ]; then say "3 jobs in a row failed in under ${P3_FAST_S:-30} s: the lane stops, the jobs went back without a try"; bq event "P3-LANE-STOP $ID: 3 jobs in a row failed in under ${P3_FAST_S:-30} s (last $MAP rc=$rc); jobs back in the queue, no try counted" >/dev/null 2>&1; touch "$STOPF"; break; fi
+  if [ "$FASTF" -ge 3 ]; then say "3 jobs in a row failed in under ${P3_FAST_S:-30} s: the lane stops, the jobs went back without a try"; bq event "P3-LANE-STOP $ID: 3 jobs in a row failed in under ${P3_FAST_S:-30} s (last $MAP rc=$rc); jobs back in the queue, no try counted" >/dev/null 2>&1; bq alert "p3lane-$ID" "$ID STOPPED: 3 jobs in a row failed in under ${P3_FAST_S:-30} s (last $MAP rc=$rc: $(tail -1 "$OUT/run.log" | cut -c1-100)); jobs went back with a cool-down; rm the p1.stop file to start it again" >/dev/null 2>&1; touch "$STOPF"; break; fi
 done

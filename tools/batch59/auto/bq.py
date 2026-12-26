@@ -842,6 +842,7 @@ def c_wants_test(S, args, out):
 
 P3_COLS = ["prio", "map", "kind", "sha256", "state", "runner", "since", "beat", "tries", "note"]
 P3_KINDS = ("look", "drop", "walk")
+P3_COOL_S = int(os.environ.get("AUTO_P3_COOL_S", "900"))
 P3_SKIP_RETRY_S = int(os.environ.get("AUTO_P3_SKIP_RETRY_S", "1800"))
 
 
@@ -926,7 +927,8 @@ def c_p3_claim(S, args, out):
     first = {m: i for i, m in enumerate(r[0] for r in A.read_tsv(os.path.join(S, "p3first.list"), 1, False))}   # p3-first: before everything else
     host = runner.rsplit("-", 1)[0]
     looks = "look" in kinds                                          # a host that can do looks: repeats of another host's finding first, then looks, drops and walks only when no look waits
-    cand = sorted((r for r in rows if r["state"] == "queued" and r["kind"] in kinds and r["map"] in cur and "not-on:%s " % host not in r["note"] + " "),
+    cool = lambda r: r["note"].startswith("cool:") and time.time() - num(r["beat"], 0) < P3_COOL_S      # a job that just failed without a client start waits before anybody claims it again
+    cand = sorted((r for r in rows if r["state"] == "queued" and r["kind"] in kinds and r["map"] in cur and "not-on:%s " % host not in r["note"] + " " and not cool(r)),
                   key=lambda r: (looks and "not-on:" not in r["note"], looks and "not-on:" not in r["note"] and r["kind"] != "look",
                                  first.get(r["map"], 9999), r["prio"], r["kind"] == "walk", order.get(r["map"], 9999), P3_KINDS.index(r["kind"])))
     if not cand:
@@ -965,7 +967,11 @@ def c_p3_done(S, args, out):
             elif args[3] == "76":                                                     # a finding on a host whose results are provisional: another host runs the job again
                 r.update(state="queued", runner="", tries="0", note=("not-on:%s %s" % (args[0].rsplit("-", 1)[0], " ".join(args[4:])))[:200])
             elif args[3] == "79":                                                     # later (a slot or client limit): back in the queue, the try is not counted
-                r.update(state="queued", runner="", tries=str(max(0, int(num(r["tries"], 1)) - 1)), note=(" ".join(args[4:]) or "later")[:200])
+                note = (" ".join(args[4:]) or "later")[:200]
+                if note.startswith("fast failure"):                                   # failed without a client start (a command list too long, a missing input): not claimed again for P3_COOL_S, by any host
+                    r.update(state="queued", runner="", tries=str(max(0, int(num(r["tries"], 1)) - 1)), beat=str(int(time.time())), note="cool: " + note[:190])
+                else:
+                    r.update(state="queued", runner="", tries=str(max(0, int(num(r["tries"], 1)) - 1)), note=note)
             else:
                 r.update(state="done" if ok else ("queued" if int(num(r["tries"], 0)) < 2 else "failed"), runner=r["runner"] if ok else "", note=(" ".join(args[4:]) or "ok")[:200])
             p3_save(S, rows)

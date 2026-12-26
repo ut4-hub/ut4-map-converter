@@ -885,6 +885,9 @@ def p3lane_stops_after_three_fast_failures():
     assert sum(1 for r in rows if r["state"] == "failed") == 0 and all(r["tries"] == "0" for r in rows if r["state"] == "queued"), rows       # no try burnt, nothing failed
     assert sum(1 for r in rows if r["state"] == "queued") == 4, rows
     assert "P3-LANE-STOP" in open(os.path.join(S, "events.log")).read()
+    assert "STOPPED" in open(os.path.join(S, "alerts", "p3lane-host-b-p1")).read()                                            # a stopped lane shows in STATUS.md
+    assert Q(S, "p3-claim", "host-b-p9", "drop")[1].split("\t")[0] == "FR-A4" and Q(S, "p3-claim", "host-b-p9", "drop")[0] == 1, "the three that failed without a client start are in a cool-down: only the fourth map is claimed"
+    os.environ["AUTO_P3_COOL_S"] = "0"
     assert os.path.exists(os.path.join(base, "work-mapport", "batch59", "auto-lanes", "p1.stop"))                                            # stays off until somebody looks
     # a swapped script ends a running lane: the signature of p3lane.sh / p3.conf / p3cmds*.sh is compared before every claim
     t = open(os.path.join(HERE, "p3lane.sh")).read(); assert 'SIG0=$(sig)' in t and '"$(sig)" = "$SIG0"' in t
