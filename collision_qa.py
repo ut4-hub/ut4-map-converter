@@ -435,7 +435,7 @@ def run_probes():
     # passed VACUOUSLY.  The reachspecs outered to each node DO carry world
     # positions (JumpStart/JumpEnd), so those are the stood-here points.
     node_fail = []
-    node_hazard = []; node_nosrc = []; node_ph = []; node_air = []
+    node_hazard = []; node_nosrc = []; node_ph = []; node_air = []; node_solid = []
     nodes = 0
     reach_fail = []
     reach_edges = reach_direct = reach_astar = reach_skip = 0
@@ -494,17 +494,26 @@ def run_probes():
                 _mn = os.path.basename(DUMP_JSON).replace("-actors.json", "").replace(".json", "")
                 _lj = os.path.join(os.path.dirname(DUMP_JSON), _mn + "-landheights.json")
             _terrain = source_floor.load_terrain(_lj) if os.path.exists(_lj) else None
-            _cls = source_floor.classify_nodes(node_fail, dump, _bnd, _terrain, all_points=pts)
+            try:
+                import bsp_region
+                _bt = bsp_region._tree(dump)
+                _solid = (lambda _x, _y, _z: bsp_region.walk(_bt, _x, _y, _z) == "solid") if _bt is not None else None
+            except Exception as _e:
+                _solid = None; m("NODE-SOLID skipped: %s" % _e)
+            _cls = source_floor.classify_nodes(node_fail, dump, _bnd, _terrain, all_points=pts, solid=_solid)
             node_hazard = [n for n in node_fail if _cls.get(n[0]) == "hazard"]
             node_nosrc = [n for n in node_fail if _cls.get(n[0]) == "nosource"]
             node_ph = [n for n in node_fail if _cls.get(n[0]) == "placeholder"]
             node_air = [n for n in node_fail if _cls.get(n[0]) == "air"]
-            node_fail = [n for n in node_fail if _cls.get(n[0]) not in ("hazard", "nosource", "placeholder", "air")]
+            node_solid = [n for n in node_fail if _cls.get(n[0]) == "solid"]
+            node_fail = [n for n in node_fail if _cls.get(n[0]) not in ("hazard", "nosource", "placeholder", "air", "solid")]
         except Exception as _e:
             m("NODE-CLASS skipped: %s" % _e)
         _phz = collections.Counter(round(n[3]) for n in node_ph)
-        m("ORIGINAL-WALKABLE oracle: nodes=%d no-floor=%d in-author-hazard=%d no-floor-in-source=%d placeholder %s: %d, air: %d"
-          % (nodes, len(node_fail), len(node_hazard), len(node_nosrc), ",".join("z=%d" % k for k in sorted(_phz)) or "z=none", len(node_ph), len(node_air)))
+        m("ORIGINAL-WALKABLE oracle: nodes=%d no-floor=%d in-author-hazard=%d no-floor-in-source=%d placeholder %s: %d, air: %d, in author solid: %d"
+          % (nodes, len(node_fail), len(node_hazard), len(node_nosrc), ",".join("z=%d" % k for k in sorted(_phz)) or "z=none", len(node_ph), len(node_air), len(node_solid)))
+        for nm, x, y, z in node_solid[:LISTMAX]:
+            m("NODE-SOLID %s (%.0f,%.0f,%.0f) - the point lies inside the author's own BSP solid: no floor can exist there" % (nm, x, y, z))
         for nm, x, y, z in node_ph[:3]:
             m("NODE-PLACEHOLDER %s (%.0f,%.0f,%.0f) - the author's z here is a constant used for 'no z' (same z on many points far from the terrain): not a floor to test" % (nm, x, y, z))
         for nm, x, y, z in node_air[:LISTMAX]:
@@ -731,8 +740,8 @@ def run_probes():
         pass_through = _hard
     fails = (len(client_bad) + len(stair_fail) + len(pass_through) + len(node_fail)
              + len(hover_hard) + len(reach_fail))
-    m("QA-COLLISION: %s client_passthrough_meshes=%d stairs_fail=%d grid_passthrough=%d grid_hover=%d nodes_nofloor=%d/%d nodes_hazard=%d nodes_nosource=%d reach_fail=%d/%d (allowed %d) nodes_placeholder=%d nodes_air=%d"
-      % ("PASS" if fails <= MAXFAIL else "FAIL", len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(node_hazard), len(node_nosrc), len(reach_fail), reach_edges, MAXFAIL, len(node_ph), len(node_air)))
+    m("QA-COLLISION: %s client_passthrough_meshes=%d stairs_fail=%d grid_passthrough=%d grid_hover=%d nodes_nofloor=%d/%d nodes_hazard=%d nodes_nosource=%d reach_fail=%d/%d (allowed %d) nodes_placeholder=%d nodes_air=%d nodes_solid=%d"
+      % ("PASS" if fails <= MAXFAIL else "FAIL", len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(node_hazard), len(node_nosrc), len(reach_fail), reach_edges, MAXFAIL, len(node_ph), len(node_air), len(node_solid)))
     m("done")
 
 
