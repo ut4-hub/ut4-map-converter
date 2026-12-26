@@ -9,8 +9,13 @@
 # same rule (commit on origin/fidelity-v4, compile, RIDES ALONG + INSTALL_ACK, install.log), target = the CLONE's copy at the same
 # repo path.  The clone's checkout is never touched otherwise (no checkout, no reset).  A host with H_<id>_BUNDLE=1 has no repository checkout:
 # INSTALL_CLONE_DEST=<dir> names where its clone-run files live, else they are refused there.
-# install_legs.sh <host> --status    lists every installed leg whose live content is not the tip's (origin/fidelity-v4), and every
-# script the tip's convert_map.sh / rebake.sh / batch59_check.sh call that is missing from the work dir.  Read-only.
+# install_legs.sh <host> --status    EVERYTHING that runs on the host against the tip (origin/fidelity-v4): the work dir (also tools/batch59 scripts), its auto/ folder,
+# the check loop's folders (H_<id>_CHECKDIRS), the clone-run files, and SECOND COPIES (twins) of clone-run files in the work dir / check folders; every script the tip's
+# convert_map.sh / rebake.sh / batch59_check.sh call that is missing.  One line per difference, then ONE total line "SCRIPT-DRIFT <host id> <n> files: ...".  Read-only.
+# The work is tools/batch59/script_drift.py (taken from the commit being compared, run on the host); the same script runs hourly from watch.sh.
+# Only the clone's copy of a clone-run file is valid.  Installing one replaces its twin in the work dir / check folders by the same version (the old twin is kept as
+# <name>.old-<date>), because some callers find the work dir's copy first (batch59_push_job.sh, level_b.sh).
+# H_<id>_CLONE_RUN=<dir> in hosts.local.env: where the host's clone-run files live (INSTALL_CLONE_DEST overrides it); H_<id>_CHECKDIRS="<dir> ...": the check loop's folders.
 # INSTALL_DEST=<dir> installs into another live dir of that host instead of the work dir (the checker's dir).
 # LOCAL FILES (hosts.local.env, lanes.conf, hosts.conf of tools/batch59/local/: real hosts, not in git, so outside the commit check): an install copies the ones the host lacks
 # to <work dir>/local/ and <clone>/tools/batch59/local/ of the host and prints the sha256 of each; install_legs.sh <host> --local copies only them, also over older ones.  The scripts
@@ -78,7 +83,8 @@ if [ "$MODE" = install ] && [ -z "${REGRESS_INNER:-}" ]; then
 fi
 # host-d has no clone with access to the repository: the pushed branch travels as a git bundle into a private repository
 # there (its "origin"), so that the checks below run on the same history as on the other hosts
-CLONE_RUN_DEST="${INSTALL_CLONE_DEST:-}"; [ -z "$CLONE_RUN_DEST" ] && [ -z "$BUNDLE" ] && CLONE_RUN_DEST="$CLONE"
+CLONE_RUN_DEST="${INSTALL_CLONE_DEST:-$(hostenv_var "$H" CLONE_RUN)}"; [ -z "$CLONE_RUN_DEST" ] && [ -z "$BUNDLE" ] && CLONE_RUN_DEST="$CLONE"
+CHECKDIRS="${INSTALL_CHECKDIRS:-$(hostenv_var "$H" CHECKDIRS)}"
 [ "$MODE" = local ] && { copy_local; exit 0; }
 if [ "$MODE" = install ]; then for f in "$@"; do
   case "$f" in ready_record.py|batch59_worker.sh|batch59_worker_remote.sh|batch59_remote_lib.sh|build_from_mapsrc.sh|mapsrc.py|stage_handoff.sh|map_aliases.json|map_name_ok.sh)
@@ -89,43 +95,18 @@ if [ -n "$BUNDLE" ]; then
   ssh "$SSH" "bash -c 'set -e; mkdir -p $CLONE; cd $CLONE; [ -d .git ] || { git init -q; git remote add origin $CLONE/origin.bundle; git config remote.origin.fetch +refs/remotes/origin/fidelity-v4:refs/remotes/origin/fidelity-v4; }; cat > origin.bundle.new; mv origin.bundle.new origin.bundle'" < "$BT/b"; rm -rf "$BT"
 fi
 if [ "$MODE" = status ]; then
-ssh "$SSH" bash -s -- "$CLONE" "$W" "$C" "${CLONE_RUN_DEST:--}" <<'STATUS'
-set -uo pipefail
-CLONE=$1; W=$2; C=$3; CD=$4; [ "$CD" = - ] && CD=""      # ssh drops an empty argument
-cd "$CLONE"; git fetch -q origin 2>/dev/null; FULL=$(git rev-parse "$C" 2>/dev/null) || { echo "the host's clone does not know ${C:0:10}: run an install first (it fetches)"; exit 3; }
-CRL="ready_record.py batch59_worker.sh batch59_worker_remote.sh batch59_remote_lib.sh build_from_mapsrc.sh mapsrc.py stage_handoff.sh map_aliases.json map_name_ok.sh"
-cmpone() {  # $1 repo path  $2 live path  $3 label
-  [ -f "$2" ] || return 1
-  want=$(git show "$FULL:$1" 2>/dev/null | sha1sum | cut -d' ' -f1); have=$(sha1sum "$2" | cut -d' ' -f1)
-  [ "$want" = "$have" ] && return 0
-  base=""; n=0; for c in $(git log --format=%H -60 "$FULL" -- "$1"); do n=$((n+1)); [ "$(git show "$c:$1" | sha1sum | cut -d' ' -f1)" = "$have" ] && { base=$c; break; }; done
-  if [ -n "$base" ]; then echo "BEHIND  $3  live = ${base:0:8}, tip is $((n-1)) commit(s) newer: $(git log --format=%h -1 "$FULL" -- "$1")"; else echo "DIFFERS $3  live matches none of the last 60 commits of the file (hand-edited, older, or newer than the tip)"; fi
-  return 0; }
-echo "== $W vs origin/fidelity-v4 ${FULL:0:10}"
-nd=0; nm=0
-for f in $(git ls-tree -r --name-only "$FULL" | grep -E '^([^/]+\.(py|sh)|gates/[^/]+)$'); do
-  case " $CRL " in *" $f "*) continue;; esac
-  b=$f; [ -f "$W/$b" ] || continue
-  out=$(cmpone "$f" "$W/$b" "$b") ; rc=$?; [ -n "$out" ] && { echo "$out"; nd=$((nd+1)); }
-done
-echo "-- called by the tip's convert_map.sh / rebake.sh / batch59_check.sh but not in the work dir:"
-for s in $(for t in convert_map.sh rebake.sh batch59_check.sh; do git show "$FULL:$t" 2>/dev/null; done | grep -oE '\$(W|SC)/[A-Za-z0-9_]+\.(py|sh)' | sed -E 's#\$(W|SC)/##' | sort -u); do
-  [ -f "$W/$s" ] || { git cat-file -e "$FULL:$s" 2>/dev/null && { echo "MISSING $s (in the repo, not installed)"; nm=$((nm+1)); } || echo "MISSING $s (not in the repo at the tip either)"; }
-done
-if [ -n "$CD" ]; then echo "== clone-run files in $CD"
-  for f in $CRL; do
-    [ -f "$CD/$f" ] || { echo "MISSING $f (clone-run, not in $CD)"; continue; }
-    out=$(cmpone "$f" "$CD/$f" "$f"); [ -n "$out" ] && { echo "$out"; nd=$((nd+1)); }
-  done
-else echo "== clone-run files: INSTALL_CLONE_DEST not given for this host: not checked"; fi
-echo "== $nd file(s) differ from the tip, $nm referenced script(s) missing"
-STATUS
-exit 0
+  # the comparison runs ON the host (script_drift.py of the commit that is compared goes over ssh as the program text)
+  CA=(); for d in $CHECKDIRS; do CA+=(--check-dir "$d"); done
+  echo "== $H: $W against origin/fidelity-v4 ${C:0:10}"
+  { ssh "$SSH" "cd $(printf %q "$CLONE") && git fetch -q origin 2>/dev/null; python3 - --clone $(printf %q "$CLONE") --work $(printf %q "$W") --ref $(printf %q "$C") --host $(printf %q "$H") ${CLONE_RUN_DEST:+--clone-run $(printf %q "$CLONE_RUN_DEST")} $( [ ${#CA[@]} -gt 0 ] && printf '%q ' "${CA[@]}")" \
+      < <(git show "$C:tools/batch59/script_drift.py") ; } 2>&1 || true
+  [ -n "$CLONE_RUN_DEST" ] || echo "NOTE clone-run files not checked: no clone destination for $H (set H_<id>_CLONE_RUN in hosts.local.env)"
+  exit 0
 fi
 INSTALL_ACK=$(printf %s "${INSTALL_ACK:-}" | tr -s " \n" ",")      # spaces would become extra file arguments on the other side
-ssh "$SSH" bash -s -- "$CLONE" "$W" "$C" "$WHO" "${INSTALL_ACK:-none}" "${CLONE_RUN_DEST:--}" "$@" <<'REMOTE'
+ssh "$SSH" bash -s -- "$CLONE" "$W" "$C" "$WHO" "${INSTALL_ACK:-none}" "${CLONE_RUN_DEST:--}" "$W${CHECKDIRS:+ $CHECKDIRS}" "$@" <<'REMOTE'
 set -euo pipefail
-CLONE=$1; W=$2; C=$3; WHO=$4; ACK=$5; CD=$6; [ "$CD" = - ] && CD=""; shift 6
+CLONE=$1; W=$2; C=$3; WHO=$4; ACK=$5; CD=$6; TWD=$7; [ "$CD" = - ] && CD=""; shift 7
 cd "$CLONE"; git fetch -q origin
 git merge-base --is-ancestor "$C" origin/fidelity-v4 || { echo "REFUSED: $C is not on origin/fidelity-v4 (commit and push first)"; exit 3; }
 FULL=$(git rev-parse "$C"); T=$(mktemp -d "$W/.install.XXXXXX"); trap 'rm -rf "$T"' EXIT
@@ -174,6 +155,14 @@ for f in "$@"; do
   cp "$T/$f" "$dst.new.$$"; mv "$dst.new.$$" "$dst"
   printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "${FULL:0:10}" "$b" "$(sha256sum "$dst" | cut -c1-16)" "$WHO" >> "$W/install.log"
   echo "installed $b @ ${FULL:0:10}"
+  if is_clone_run "$f"; then      # the twin: a second copy of a clone-run file in the work dir / a check folder is replaced by the same version, the old one kept under a name
+    for td in $TWD; do tw="$td/$(basename "$f")"
+      [ -f "$tw" ] && [ "$tw" != "$dst" ] && ! cmp -s "$tw" "$dst" || continue
+      mv "$tw" "$tw.old-$(date -u +%Y%m%d%H%M%S)"; cp "$dst" "$tw.new.$$"; mv "$tw.new.$$" "$tw"
+      printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "${FULL:0:10}" "twin:$tw" "$(sha256sum "$tw" | cut -c1-16)" "$WHO" >> "$W/install.log"
+      echo "twin of $b replaced: $tw (the old one kept as $(basename "$tw").old-*)"
+    done
+  fi
 done
 # one complete hand-off with what is installed now (every file can be fine and the path between them broken); the lock goes first, the test takes its shared side
 if command -v flock >/dev/null 2>&1; then exec 8>&-; fi

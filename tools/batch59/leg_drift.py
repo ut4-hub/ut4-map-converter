@@ -48,7 +48,7 @@ called = set(re.findall(r"\$(?:W|SC|\{W\}|MAPPORT_WORK)/([A-Za-z0-9_]+\.(?:py|sh
 for b in sorted(called - set(live)):
     if not os.path.exists(legs + "/" + b) and b not in ok: drift.append("%s MISSING%s" % (b, "" if b in tip else " (not in the repository)"))
 if a.map: open("%s/%s_legs.txt" % (a.work, a.map), "w").write("".join("%s\t%s\n" % (h, b) for b, h in sorted(live.items())))
-line = "LEG-DRIFT %s %d legs%s%s" % ("FAIL" if drift else "OK", len(live), ": " if drift else "", "; ".join(drift)); print(line[:1500])
+line = ("LEG-DRIFT FAIL %d of %d legs differ: %s" % (len(drift), len(live), "; ".join(drift))) if drift else "LEG-DRIFT OK %d legs" % len(live); print(line[:1500])
 if drift and not a.show:
     sig = hashlib.sha1("\n".join(drift).encode()).hexdigest(); s = a.work + "/.leg_drift"; old = rd(s).split()
     if len(old) != 2 or old[0] != sig or time.time() - float(old[1]) > 21600:

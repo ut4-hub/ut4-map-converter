@@ -13,7 +13,7 @@ printf 'a1\thost-a\tlocal\n' > "$T/local/lanes.conf"
 export PATH="$T/bin:$PATH" REGRESS_INNER=1     # the gate is tested below with env -u
 git init -q --bare "$T/origin.git"; git clone -q "$T/origin.git" "$T/L" 2>/dev/null; cd "$T/L"
 git config user.email t@t; git config user.name t; git checkout -q -b fidelity-v4
-mkdir -p gates; echo 'x=1' > leg.py; echo 'echo one' > ready_record.py; echo '#!/bin/bash' > batch59_worker.sh; echo 'echo $W/gone.py' > convert_map.sh; echo 'y=1' > gone.py
+mkdir -p gates; echo 'x=1' > leg.py; echo 'echo one' > ready_record.py; echo '#!/bin/bash' > batch59_worker.sh; echo 'echo $W/gone.py' > convert_map.sh; echo 'y=1' > gone.py; mkdir -p tools/batch59; cp "$H/script_drift.py" tools/batch59/
 git add -A; git commit -q -m c1; git push -q origin fidelity-v4 2>/dev/null
 echo 'x=2' > leg.py; echo 'print(2)' > ready_record.py; git commit -qam c2; git push -q origin fidelity-v4 2>/dev/null
 C2=$(git rev-parse HEAD)
@@ -25,7 +25,8 @@ S=$(bash "$H/install_legs.sh" host-a --status 2>&1)
 echo "$S" | grep -q 'BEHIND  leg.py'; ok $? "--status: leg.py in the work dir is BEHIND the tip"
 echo "$S" | grep -q 'DIFFERS convert_map.sh'; ok $? "--status: a hand-edited convert_map.sh DIFFERS"
 echo "$S" | grep -q 'MISSING gone.py'; ok $? "--status: a script the tip calls and the work dir lacks is MISSING"
-echo "$S" | grep -q 'BEHIND  ready_record.py'; ok $? "--status: the clone-run ready_record.py is BEHIND too"
+echo "$S" | grep -q 'BEHIND  clone/ready_record.py'; ok $? "--status: the clone-run ready_record.py is BEHIND too"
+echo "$S" | grep -q '^SCRIPT-DRIFT host-a [0-9]* files: .*convert_map.sh' && [ "$(echo "$S" | grep -c '^SCRIPT-DRIFT')" = 1 ]; ok $? "--status: ONE total line per host, naming the files"
 out=$(bash "$H/install_legs.sh" host-a "$C2" ready_record.py batch59_worker.sh 2>&1); rc=$?
 [ $rc = 0 ] && [ "$(cat "$T/hostclone/c/ready_record.py")" = 'print(2)' ]; ok $? "a clone-run file is installed into the CLONE ($rc)"
 [ ! -f "$T/work/ready_record.py" ]; ok $? "... and not into the work dir"
@@ -54,4 +55,25 @@ cp "$T/local/hosts.local.env" "$T/master.bak"; printf 'H_host_a_OWN=1\nH_host_a_
 mkdir -p "$T/s" "$T/nohome"; cp "$H/install_legs.sh" "$H/../../hostenv.sh" "$T/s/"
 out=$(env -u MAPPORT_LOCAL HOME="$T/nohome" bash "$T/s/install_legs.sh" host-a "$C2" leg.py 2>&1); rc=$?; [ $rc = 78 ] && echo "$out" | grep -q 'hosts.local.env is missing'; ok $? "no local file: stops with a clear message ($rc)"
 out=$(bash "$H/install_legs.sh" nohost "$C2" leg.py 2>&1); echo "$out" | grep -q "unknown host id"; ok $? "an id that is not in the local file is refused"
+# second copies (twins) of clone-run files: only the clone's copy is valid.  --status reports a twin that differs, the installer replaces it and keeps the old one under a name
+mkdir -p "$T/chk"; echo 'stale twin' > "$T/work/ready_record.py"; echo 'stale twin' > "$T/chk/ready_record.py"; echo 'echo mine' > "$T/chk/other.sh"
+S=$(INSTALL_CHECKDIRS="$T/chk" bash "$H/install_legs.sh" host-a --status 2>&1)
+echo "$S" | grep -q '^TWIN    ready_record.py (work)'; ok $? "twin: --status reports the stale second copy in the work dir"
+echo "$S" | grep -q '^TWIN    check1/ready_record.py'; ok $? "twin: ... and in a check folder"
+echo "$S" | grep -q '^SCRIPT-DRIFT host-a [0-9]* files: .*ready_record.py (work)'; ok $? "twin: ... and the total line names it"
+out=$(INSTALL_CHECKDIRS="$T/chk" bash "$H/install_legs.sh" host-a "$C4" ready_record.py 2>&1); rc=$?
+[ $rc = 0 ] && cmp -s "$T/work/ready_record.py" "$T/hostclone/c/ready_record.py" && cmp -s "$T/chk/ready_record.py" "$T/hostclone/c/ready_record.py"; ok $? "twin: the installer replaces both twins by the clone's version ($rc)"
+[ "$(cat "$T"/work/ready_record.py.old-* | head -1)" = 'stale twin' ] && ls "$T"/chk/ready_record.py.old-* > /dev/null 2>&1; ok $? "twin: the old copies are kept under a name (nothing deleted)"
+grep -q 'twin:' "$T/work/install.log"; ok $? "twin: the replacement is logged in install.log"
+S=$(INSTALL_CHECKDIRS="$T/chk" bash "$H/install_legs.sh" host-a --status 2>&1)
+echo "$S" | grep -q 'TWIN'; [ $? != 0 ]; ok $? "twin: --status no longer lists a twin, and the kept .old copies are not read as scripts"
+# a clone-run file the clone lacks, and a check folder that does not exist
+mv "$T/hostclone/c/batch59_worker.sh" "$T/bw.keep"; S=$(bash "$H/install_legs.sh" host-a --status 2>&1); mv "$T/bw.keep" "$T/hostclone/c/batch59_worker.sh"
+echo "$S" | grep -q '^MISSING clone/batch59_worker.sh'; ok $? "missing: a clone-run file the clone lacks is reported"
+S=$(INSTALL_CHECKDIRS="$T/nodir" bash "$H/install_legs.sh" host-a --status 2>&1)
+echo "$S" | grep -q 'MISSING check1'; ok $? "missing: a check folder that does not exist is reported"
+# the accepted list: a differing file named in drift_ok.tsv is shown as ACCEPTED and not counted
+git -C "$T/L" show HEAD:tools/batch59/script_drift.py > /dev/null; mkdir -p "$T/L/tools/batch59"; printf 'leg.py\theld back on purpose\n' > "$T/L/tools/batch59/drift_ok.tsv"; echo 'x=9' > "$T/L/leg.py"; git -C "$T/L" add -A; git -C "$T/L" commit -qm c5; git -C "$T/L" push -q origin fidelity-v4 2>/dev/null
+echo 'x=1' > "$T/work/leg.py"
+S=$(bash "$H/install_legs.sh" host-a --status 2>&1); echo "$S" | grep -q '^ACCEPTED leg.py (held back on purpose)' && ! echo "$S" | grep '^SCRIPT-DRIFT' | grep -q 'leg.py'; ok $? "accepted: a file in drift_ok.tsv is listed as ACCEPTED and not counted"
 echo "$fail failed"; exit $((fail>0))
