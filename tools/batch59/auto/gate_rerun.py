@@ -12,9 +12,14 @@
      verdict (HELD) are recomputed from the gates when that happens.
   5. Installed into the work dir ($GR_W/<Map>-blitz_gates.json) ONLY when the file's pak_sha256 is this pak's AND its level_sha256 is this pak's level, and no gate is FAIL.  A FAIL file is
      reported with every finding in full and stays in the driver's directory.
-Output lines: RESULT <Map> pak <12> level <12>: <verdict> <summary>; one FINDING line per failed/not-judged gate (full text); INSTALLED / NOT INSTALLED.  Exit 0 done, 1 refused, 4 same result, 79 later.
+  0. LOCK: an exclusive lock on the build host (GR_LOCK, default <work>/batch59/gate_rerun.lock) is taken first and held by this process until the result is installed or refused: every check
+     loop on every host asks the one build host, and the driver's tree, log and container are shared.  Busy after --lock-wait seconds (default 300) = exit 79 "later", nothing noted.
+  The driver runs as our own child in its own process group with a time limit ON this host (GR_TIMEOUT seconds, default 2100): on a timeout that child's group is ended by its PID and the containers
+  named in GR_CONTAINERS (default the driver's two names) that appeared during the run are removed by their exact names; nothing is installed.  A driver that fails or leaves no fresh result file =
+  one TROUBLE line (exit 2, not noted).  The pak's sha256 and level are read again right before the install: changed during the run = NOT INSTALLED (exit 79).
+Output lines: RESULT <Map> pak <12> level <12>: <verdict> <summary>; one FINDING line per failed/not-judged gate (full text); INSTALLED / NOT INSTALLED.  Exit 0 done, 1 refused, 2 TROUBLE (driver failed / timed out / no result), 4 same result, 79 later.
 Env: GR_REC, GR_W (work-mapport), GR_HANDOFF, GR_DRIVER (default: gates_driver.sh beside this file), GR_RESULT (default: GD_S/gc/W3-{M}/{M}-blitz_gates.json), GR_COMPLETE_CMD, GR_ROWS."""
-import argparse, datetime, hashlib, json, os, shutil, subprocess, sys, time
+import argparse, datetime, fcntl, hashlib, json, os, shutil, signal, subprocess, sys, time
 
 REC = os.environ.get("GR_REC", "/mnt/nvme/ut4/mapport/recovered"); W = os.environ.get("GR_W", "/mnt/nvme/ut4/mapport/work-mapport")
 HO = os.environ.get("GR_HANDOFF", "/mnt/ut4-ddc/handoff"); ROWS = os.environ.get("GR_ROWS", os.path.join(W, "batch59", "gate_rerun.tsv"))
@@ -65,20 +70,52 @@ def result_word(d):
     return "PASS" if d.get("verdict") == "PASS" else "HELD"
 
 
+def containers():
+    try: return set(subprocess.run(["docker", "ps", "--format", "{{.Names}}"], capture_output=True, text=True, timeout=60).stdout.split())
+    except Exception: return set()
+
+
 def run_driver(m):
+    """-> (gate file dict, path) or (None, why).  The driver is our own child in its own process group, limited by GR_TIMEOUT seconds here on the build host."""
     drv = os.environ.get("GR_DRIVER") or "bash " + os.path.join(os.path.dirname(os.path.abspath(__file__)), "gates_driver.sh")
-    subprocess.run(drv + " " + m, shell=True, stdin=subprocess.DEVNULL, capture_output=True, text=True)
     p = (os.environ.get("GR_RESULT") or os.path.join(os.environ.get("GD_S", "/mnt/nvme/ut4/mapport/bpprops-scratch2"), "gc", "W3-{M}", "{M}-blitz_gates.json")).replace("{M}", m)
-    return json.load(open(p)), p
+    try: os.remove(p)      # a result left by an earlier run must never be taken for this one
+    except OSError: pass
+    names = [x for x in os.environ.get("GR_CONTAINERS", "ut4-bpprops-cqa,ut4-mapport-loop").split(",") if x]
+    before = containers(); t0 = time.time()
+    ch = subprocess.Popen(drv + " " + m, shell=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    try: rc = ch.wait(timeout=int(os.environ.get("GR_TIMEOUT", "2100")))
+    except subprocess.TimeoutExpired:
+        for sig in (signal.SIGTERM, signal.SIGKILL):      # the group of the child WE started (its PID is the group id), nothing else
+            try: os.killpg(ch.pid, sig)
+            except OSError: pass
+            try: ch.wait(timeout=20); break
+            except subprocess.TimeoutExpired: pass
+        for n in names:
+            if n in containers() - before or any(x.startswith(n + "-w") for x in containers() - before):
+                for x in sorted(c for c in containers() - before if c == n or c.startswith(n + "-w")): subprocess.run(["docker", "rm", "-f", x], capture_output=True, timeout=120)
+        return None, "the gates driver ran longer than %s s: ended by its PID, its new container removed by name, nothing installed" % os.environ.get("GR_TIMEOUT", "2100")
+    if rc != 0: return None, "the gates driver ended with rc %d" % rc
+    if not os.path.exists(p): return None, "the gates driver left no fresh result file (%s)" % p
+    try:
+        if os.path.getmtime(p) < t0 - 1: return None, "the gates driver left no fresh result file (%s)" % p
+        return json.load(open(p)), p
+    except (OSError, ValueError) as e: return None, "the gates driver left no readable result file (%s)" % type(e).__name__
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(); ap.add_argument("map"); ap.add_argument("--wait", type=int, default=0); a = ap.parse_args(argv); m = a.map
+    ap = argparse.ArgumentParser(); ap.add_argument("map"); ap.add_argument("--wait", type=int, default=0); ap.add_argument("--lock-wait", type=int, default=300); a = ap.parse_args(argv); m = a.map
     pak = os.path.join(REC, m, "paks", m + "-Recovered-LinuxNoEditor.pak")
     if not os.path.isfile(pak): print("REFUSED %s: no pak" % m); return 1
     try: lv = open(pak + ".level_sha256").read().strip()
     except OSError: lv = ""
     if not lv: print("REFUSED %s: the pak has no level checksum (.level_sha256)" % m); return 1
+    os.makedirs(os.path.dirname(ROWS), exist_ok=True); lk = open(os.environ.get("GR_LOCK", os.path.join(W, "batch59", "gate_rerun.lock")), "w"); tl = time.time()
+    while True:
+        try: fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB); break
+        except OSError:
+            if time.time() - tl >= a.lock_wait: print("LATER %s: another gate run holds the lock (waited %d s): nothing was run, nothing noted" % (m, a.lock_wait)); return 79
+            time.sleep(5)
     ps = sha(pak); t0 = time.time()
     while True:
         if handoff_level(m) == lv: break
@@ -89,10 +126,14 @@ def main(argv=None):
     mine = [r for r in rows if r[:3] == [m, ps[:12], lv[:12]]]
     if mine and mine[-1][3] not in ("NOT-JUDGED",): print("ALREADY RAN %s pak %s level %s: %s (not run again)" % (m, ps[:12], lv[:12], mine[-1][3])); return 0
     d, p = run_driver(m)
-    if not judged_all(d) and os.environ.get("GR_COMPLETE_CMD") and "assets missing" in json.dumps(d).lower():
+    if d is not None and not judged_all(d) and os.environ.get("GR_COMPLETE_CMD") and "assets missing" in json.dumps(d).lower():
         subprocess.run(os.environ["GR_COMPLETE_CMD"] + " " + m, shell=True, stdin=subprocess.DEVNULL, capture_output=True, text=True); d, p = run_driver(m)
+    if d is None: print("TROUBLE %s pak %s: %s" % (m, ps[:12], p)); return 2
     if str(d.get("pak_sha256")) != ps or str(d.get("level_sha256")) != lv:
         print("REFUSED %s: the gate file is for pak %s level %s, this pak is %s level %s: not installed" % (m, str(d.get("pak_sha256"))[:12], str(d.get("level_sha256"))[:12], ps[:12], lv[:12])); return 1
+    try: still = sha(pak) == ps and open(pak + ".level_sha256").read().strip() == lv
+    except OSError: still = False
+    if not still: print("NOT INSTALLED %s: the pak (or its level checksum) changed during the run: the result is not used, the new pak is handled at its own turn" % m); return 79
     d, ch = annotate(d); word = result_word(d); summ = d.get("gate_summary", "")
     print("RESULT %s pak %s level %s: %s %s" % (m, ps[:12], lv[:12], word, summ))
     for k, v in sorted(d["gates"].items(), key=lambda kv: int(kv[0][1:])):
