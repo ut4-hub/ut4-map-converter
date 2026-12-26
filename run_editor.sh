@@ -18,7 +18,8 @@ launch() {
 launch; rc=$?
 if [ $rc -eq 143 ] || [ $rc -eq 137 ]; then
   echo "KILLED-LOWMEM rc=$rc (host OOM killer) - retrying once: $SCRIPT" >&2
-  cp "$LOG" "$LOG.killed" 2>/dev/null; launch; rc=$?
+  # the same cap would kill it again (FR-TheObservatory: a landscape of 297 components at 8 GB): the second try gets the light bake's cap
+  cp "$LOG" "$LOG.killed" 2>/dev/null; MAPPORT_MEM="${FINISH_BAKE_MEM:-${MAPPORT_BAKE_MEM:-$MAPPORT_MEM}}"; echo "  second try with $MAPPORT_MEM" >&2; launch; rc=$?
   [ $rc -eq 143 ] || [ $rc -eq 137 ] && echo "KILLED-LOWMEM again rc=$rc: $SCRIPT" >&2
 fi
 echo "rc=$rc log=$LOG"
