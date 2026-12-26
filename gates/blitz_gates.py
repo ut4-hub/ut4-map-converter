@@ -107,20 +107,20 @@ def gates_from_cqa(w, mp):
 # ---------------------------------------------------------------- G8 (completeness)
 def gate_completeness(w, rec, mp):
     cj = os.path.join(w, "%s-completeness.json" % mp)
-    if not os.path.exists(cj):
-        # try to build it (needs <MAP>-accounting.json from self_audit/audit_census)
-        acc = (os.path.join(rec, "%s-accounting.json" % mp),
-               os.path.join(w, "%s-accounting.json" % mp))
-        if any(os.path.exists(x) for x in acc):
-            try:
-                subprocess.run([sys.executable, _find("completeness.py"),
-                                mp, rec, w], check=False,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            except Exception:
-                pass
+    acc = [x for x in (os.path.join(rec, "%s-accounting.json" % mp), os.path.join(w, "%s-accounting.json" % mp)) if os.path.exists(x)]
+    newest = max([os.path.getmtime(x) for x in acc] or [0])
+    # a census older than this build's accounting belongs to an earlier build (FR-Farage 2026-12-26: "SkySphere unhandled" out of a two days old file): built again, never reused
+    if acc and (not os.path.exists(cj) or os.path.getmtime(cj) < newest):
+        try:
+            subprocess.run([sys.executable, _find("completeness.py"), mp, rec, w], check=False,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
     if not os.path.exists(cj):
         return cnv("no completeness.json and no accounting.json to build it "
                    "(self-audit census leg did not run)")
+    if os.path.getmtime(cj) < newest:
+        return cnv("completeness.json is older than this build's accounting.json and could not be built again")
     c = json.load(open(cj))
     ev = {k: c.get(k) for k in ("class", "parity_regression", "missing_count",
                                 "invisible_mesh_fails", "nomesh_residual",
