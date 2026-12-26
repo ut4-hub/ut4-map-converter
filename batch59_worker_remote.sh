@@ -64,7 +64,8 @@ while read -r M <&3; do
   line=$(printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s' "$M" "$LBL" "$rc" "${lit:--}" "${cook:--}" "${pak:--}" "$mb" "$(( $(date +%s)-t0 ))" "$(date -u +%FT%TZ)")
   ok=0; [ "$lit" = OK ] && [ "$cook" = OK ] && [ "$pak" = OK ] && [ -s "$P" ] && [ -s "$MAPPORT_RECOVERED/$M/viewpoints.json" ] && ok=1
   # outputs, logs and statuses to the batch host, where ready_record.py and the check loop read them
-  up=0; remote_push "$M" || up=1
+  up=0; REMOTE_LOSS_REPORT_ONLY=1 remote_push "$M" || up=1      # a full build (with a bake) builds other actors than the pak before: reported, not holding
+  [ -z "${REMOTE_LOSS_FAIL:-}" ] || { ok=0; lit="${lit:-}"; echo "$REMOTE_LOSS_FAIL"; }
   rcopy -t "$B/logs/$M.log" "$BH:$RB/logs/" || up=1
   if [ $up != 0 ]; then
     # not a map failure: nothing is recorded, the claim stays (owner names this host), the outputs stay here
@@ -74,7 +75,7 @@ while read -r M <&3; do
   if [ $ok = 1 ]; then
     remote_pending "$M"
   else
-    why="build incomplete: convert_rc=$rc lighting=${lit:--} cook=${cook:--} pak=${pak:--}"
+    why="build incomplete: convert_rc=$rc lighting=${lit:--} cook=${cook:--} pak=${pak:--}${REMOTE_LOSS_FAIL:+ $REMOTE_LOSS_FAIL}"
     fatal=$(grep -aE "FATAL|KILLED" "$B/logs/$M.log" | tail -1 | cut -c1-160)
     rwrite "$RB/claims/$M/fatal" "$fatal"
     rsh "cd $BD && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh && python3 ut4-map-converter/ready_record.py '$M' --mapsrc $BD/mapsrc-out/'$M' --host $BH --fail '$(printf '%s' "$why $fatal" | tr -d "'")' >/dev/null"

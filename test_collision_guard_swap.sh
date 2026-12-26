@@ -25,4 +25,14 @@ mk; standin 'exit 0'; lstand 'exit 2'; r=$(LG=1 run); [ "$r" = 3 ] && [ "$(sum "
 mk; standin 'exit 1'; lstand 'exit 0'; r=$(LG=1 run); [ "$r" = 1 ] && [ "$(sum "$T/final.pak")" = "$OLD" ]; ok $? "collision guard FAIL stays a FAIL whatever the loss check says"
 rm -f "$T/final.pak"; printf 'new pak\n' > "$T/new.pak"; standin 'exit 0'; lstand 'exit 1'; r=$(LG=1 run); [ "$r" = 0 ] && [ -e "$T/final.pak" ]; ok $? "first build (no old pak): nothing to compare"
 mk; standin 'exit 0'; lstand 'echo "  LOSS actor X gone"; exit 1'; r=$(MAPPORT_LOSS_REPORT_ONLY=1 LG=1 run); [ "$r" = 0 ] && [ "$(sum "$T/final.pak")" = "$NEW" ] && grep -q "LOSS-GUARD REPORT" "$T/out.txt"; ok $? "full build: a loss is reported, the new pak is renamed"
+# the loss guard never skips without a line
+rm -f "$T/final.pak"; printf 'new pak\n' > "$T/new.pak"; standin 'exit 0'; lstand 'exit 0'; r=$(LG=1 run); [ "$r" = 0 ] && grep -q "LOSS-GUARD NOT-RUN no old pak here" "$T/out.txt" && grep -q "LOSS-GUARD NOT-RUN no old pak here" "$T/rep.txt"; ok $? "no old pak: the line LOSS-GUARD NOT-RUN no old pak here is written (output and report)"
+# loss_handin.sh: the same rule where a pak is handed in from another host
+li() { LOSS_CHECK="bash $T/loss.sh" bash "$H/loss_handin.sh" M "$T/new.pak" "$T/old.pak" "$T/ok.txt" "${1:-0}"; }
+printf 'new\n' > "$T/new.pak"; rm -f "$T/old.pak"; o=$(li); r=$?; [ $r = 0 ] && [ "$o" = "LOSS-GUARD NOT-RUN no old pak here" ]; ok $? "hand-in: no old pak = the NOT-RUN line, exit 0"
+printf 'old\n' > "$T/old.pak"; lstand 'exit 0'; o=$(li); r=$?; [ $r = 0 ] && echo "$o" | grep -q "^LOSS-GUARD PASS"; ok $? "hand-in: nothing lost = PASS line"
+lstand 'echo "  LOSS actor X gone"; exit 1'; o=$(li); r=$?; [ $r = 1 ] && echo "$o" | grep -q "^LOSS-GUARD FAIL: .*LOSS actor X gone"; ok $? "hand-in: a loss = FAIL line with the list, exit 1 (the caller does not hand the pak in)"
+o=$(li 1); r=$?; [ $r = 0 ] && echo "$o" | grep -q "^LOSS-GUARD REPORT"; ok $? "hand-in: a full build reports the loss and does not hold"
+lstand 'exit 2'; o=$(li); r=$?; [ $r = 0 ] && echo "$o" | grep -q "^LOSS-GUARD NOT-JUDGED"; ok $? "hand-in: a level that cannot be read = NOT-JUDGED line"
+lstand 'echo "args: $*"; exit 0'; echo X > "$T/ok.txt"; o=$(li); echo "$o" | grep -q -- "--allow $T/ok.txt"; ok $? "hand-in: the loss-ok list is taken along (--allow)"
 echo "$n tests, $bad failed"; [ $bad = 0 ]

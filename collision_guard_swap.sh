@@ -26,6 +26,9 @@ if [ "${MAPPORT_LOSS_GUARD:-1}" = 1 ] && [ -s "$FINAL" ] && { [ $rc -eq 0 ] || [
     mv -f "$NEW" "$FINAL.LOSS-GUARD-FAIL"; echo "LOSS-GUARD FAIL $PLAT: $(head -3 "$REP.loss" | tr '\n' ' ' | cut -c1-600) -- full list $REP.loss; the new pak is $FINAL.LOSS-GUARD-FAIL, the old pak stays"; exit 1
   elif [ $LRC -ne 0 ] && [ $rc -eq 0 ]; then rc=3; fi         # could not be read: not judged
 fi
+if [ "${MAPPORT_LOSS_GUARD:-1}" = 1 ] && [ ! -s "$FINAL" ] && { [ $rc -eq 0 ] || [ $rc -eq 3 ]; }; then      # never silent: a step that did not run says so
+  echo "LOSS-GUARD NOT-RUN no old pak here"; echo "LOSS-GUARD NOT-RUN no old pak here" >> "$REP"
+fi
 case $rc in
   0) mv -f "$NEW" "$FINAL" && rm -f "$FINAL.collision-not-judged" && echo "COLLISION-GUARD $PLAT PASS (${S}s): $(head -1 "$REP")" || { echo "COLLISION-GUARD $PLAT DID NOT RUN: rename failed"; exit 2; }; exit 0;;
   3) : > "$FINAL.collision-not-judged" && mv -f "$NEW" "$FINAL" && echo "COLLISION-GUARD NOT-JUDGED $PLAT (${S}s): $(head -2 "$REP" | tr '\n' ' ' | cut -c1-600) -- build finished, release held (marker $FINAL.collision-not-judged)" || { echo "COLLISION-GUARD $PLAT DID NOT RUN: rename failed"; exit 2; }; exit 3;;

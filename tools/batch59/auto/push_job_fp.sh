@@ -220,7 +220,7 @@ stat_ok=0
 for try in 1 2 3 4 5 6 7 8 9; do          # "away" only after nine contacts over about 3 minutes (each one waits 20 s)
   fpin "cd '$WB' && tar cf - recovered/'$M'" | bhin "tar xf - -C '$TMP'" ; a=(${PIPESTATUS[@]})
   [ "${a[0]}" = 0 ] && [ "${a[1]}" = 0 ] || { sleep 20; continue; }
-  fpin "cd '$WB/work-mapport' && ls | grep -E '^$M(_.*\.(txt|log)|_rebake\.status.*|-selfaudit\.txt|-closure\.txt)\$' | tar cf - -T - ; true" | bhin "tar xf - -C '$TMP/legs'" ; b=(${PIPESTATUS[@]})
+  fpin "cd '$WB/work-mapport' && ls | grep -E '^$M(_.*\.(txt|log)|_rebake\.status.*|-selfaudit\.txt|-closure\.txt|-loss-ok\.txt)\$' | tar cf - -T - ; true" | bhin "tar xf - -C '$TMP/legs'" ; b=(${PIPESTATUS[@]})
   [ "${b[1]}" = 0 ] || { sleep 20; continue; }
   fpin "cat '$WB/work-mapport/batch59/logs/$M.log'" | bhin "cat > '$TMP/build.log'" && { stat_ok=1; break; }; sleep 20
 done
@@ -232,11 +232,18 @@ if [ "$rc" = 0 ]; then
 fi
 # ---- deliver on the batch host: back up what is replaced, swap in, results line, record, check queue (the batch worker's own steps)
 st="$TMP/legs/${M}_rebake.status"
+LOSSREP=$([ "$T" = repair ] && echo 0 || echo 1)      # a full build (with a bake) builds other actors than the pak before: reported, not holding (as rebake.sh)
 res=$(bh "set -u; cd '$BD' && . ./mapport_host.env && . ut4-map-converter/mapport_env.sh; W=\$MAPPORT_WORK; B=\$W/batch59; M='$M'; TMP='$TMP'; rc='$rc'; secs=$(( $(date +%s) - t0 ))
   g() { grep -aoE \"\$1\" \"\$TMP/legs/\${M}_rebake.status\" 2>/dev/null | tail -1 | awk '{print \$NF}'; }
   lit=\$(g 'LIGHTING (KEPT )?(OK|FAILED)'); cook=\$(g 'COOK Linux (OK|FAILED)'); pak=\$(g 'PAK Linux (OK|FAILED)')
   P=\$TMP/recovered/\$M/paks/\$M-Recovered-LinuxNoEditor.pak; ok=0
   [ \"\$lit\" = OK ] && [ \"\$cook\" = OK ] && [ \"\$pak\" = OK ] && [ -s \"\$P\" ] && [ -s \"\$TMP/recovered/\$M/viewpoints.json\" ] && ok=1
+  if [ \$ok = 1 ]; then      # the loss guard of the hand-in: the pak lying here against the new one, before the new one replaces it (loss_handin.sh; never silent)
+    OLDP=\$MAPPORT_RECOVERED/\$M/paks/\$M-Recovered-LinuxNoEditor.pak
+    if [ -f ut4-map-converter/loss_handin.sh ]; then lg=\$(bash ut4-map-converter/loss_handin.sh \$M \$P \$OLDP \$TMP/legs/\$M-loss-ok.txt $LOSSREP 2>&1); lrc=\$?
+    else lg='LOSS-GUARD NOT-RUN loss_handin.sh is not installed on the batch host'; lrc=0; fi
+    echo \"\$lg\"; [ \$lrc = 0 ] || { echo LOSS-GUARD-FAIL; exit 0; }
+  fi
   BK=\$W/reconvert-backup/\$M/\$(date -u +%Y%m%dT%H%M%SZ); mkdir -p \$BK
   for f in \$MAPPORT_RECOVERED/\$M/paks/\$M-Recovered-LinuxNoEditor.pak \$W/\${M}_rebake.status \$W/ready/\$M.json; do [ -e \$f ] && cp -p \$f \$BK/; done
   mkdir -p \$MAPPORT_RECOVERED/\$M && rsync -a --chmod=u+w \$TMP/recovered/\$M/ \$MAPPORT_RECOVERED/\$M/ && rsync -rt \$TMP/legs/ \$W/ && cp -p \$TMP/build.log \$B/logs/\$M.log || { echo DELIVER-FAILED; exit 9; }
@@ -249,6 +256,9 @@ res=$(bh "set -u; cd '$BD' && . ./mapport_host.env && . ut4-map-converter/mappor
 say "delivery: ${res:-none} (rc $drc)"
 [ $drc -eq 255 ] && away "connection to the batch host lost during delivery (temp dir kept: $TMP)"
 echo "$res" | grep -q DELIVER-FAILED && away "delivery on the batch host failed (temp dir kept)"
+if echo "$res" | grep -q '^LOSS-GUARD-FAIL'; then lgl=$(echo "$res" | grep -a '^LOSS-GUARD FAIL' | head -n 1 | cut -c1-300); say "$lgl -- the new pak is NOT handed in (it stays in $TMP on the batch host), the old pak stays"
+  bh "printf '%s\t%s\t%s\t%s\n' \$(date -u +%FT%TZ) $LBL $M '$(printf %s "$lgl" | tr -d "'\\" | cut -c1-200)' >> '$RB/host_alerts.tsv'" >/dev/null 2>&1; exit 1; fi
+echo "$res" | grep -a '^LOSS-GUARD' | head -n 1 | while read -r l; do say "$l"; done
 # ---- hand-off: staged on the laptop (its content tree has the map's assets), copied to the share's folder through this pipe, verified by sha256 of every file,
 #      STAGED last (the consumers wait for it).  A failure keeps the laptop's copy (nothing may exist only there is the rule: it is then kept AND alerted).
 HAND="${FP_HANDOFF_DIR:-/mnt/ut4-ddc/handoff}"; KEEP=0

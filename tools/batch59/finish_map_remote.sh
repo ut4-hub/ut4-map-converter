@@ -35,6 +35,7 @@ fi
 [ $rc = 0 ] && [ ! -s "$VP" ] && say "no viewpoints.json for $M (source $LMS)"
 if [ $rc = 0 ] && [ -s "$P" ] && [ -s "$MAPPORT_RECOVERED/$M/viewpoints.json" ]; then
   remote_push "$M" ${VPX[@]+"${VPX[@]}"} || { say "FINISH FAILED $M: could not copy the outputs to $BH (rebake rc=0; nothing recorded)"; exit 4; }
+  [ -z "${REMOTE_LOSS_FAIL:-}" ] || { say "FINISH FAILED $M: $REMOTE_LOSS_FAIL -- the new pak is NOT handed in, the old pak on $BH stays"; exit 5; }
   REMOTE_NOQ="${FINISH_NOQ:-0}" remote_pending "$M" "${FINISH_MAPSRC:-$BD/mapsrc-out/$M}" "${FINISH_ORIGIN:-mapsrc}" "${FINISH_HOLD:-built; awaiting the client check}"
   say "FINISH OK $M"; rcopy -t "$L" "$BH:$RB/logs/" || true
 else say "FINISH FAILED $M rc=$rc"; exit 1; fi

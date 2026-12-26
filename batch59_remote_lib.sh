@@ -15,8 +15,19 @@ rcopy() { local i rc=1; for i in 1 2 3; do rsync -e "${SSH[*]}" "$@"; rc=$?; [ $
 remote_push() {
   local M="$1" O up=0 X=() W="$MAPPORT_WORK"; shift
   [ -f "$W/batch59/list.txt" ] && while read -r O; do case "$O" in "$M"[-_]*) X+=(--exclude="$O[-_.]*");; esac; done < "$W/batch59/list.txt"
-  if [ -d "$MAPPORT_RECOVERED/$M" ]; then rcopy -a "$@" "$MAPPORT_RECOVERED/$M/" "$BH:$BD/recovered/$M/" || up=1; fi
-  rcopy -rtO "${X[@]}" --include="${M}_*.txt" --include="${M}_*.log" --include="${M}_*.tsv" --include="${M}_rebake.status" --include="${M}-selfaudit.txt" --include="${M}-closure.txt" --exclude='*' "$W/" "$BH:$BD/work-mapport/" || up=1
+  # the loss guard of the hand-in: the pak lying on the batch host against the new one, before the new one replaces it (loss_handin.sh, the same rule as collision_guard_swap.sh).  FAIL = the new pak
+  # is NOT copied (REMOTE_LOSS_FAIL names why; the caller ends the job as failed), the old one stays.  No old pak there = the line says so.  Never silent.
+  REMOTE_LOSS_FAIL=""; local LX=() NP="$MAPPORT_RECOVERED/$M/paks/$M-Recovered-LinuxNoEditor.pak" HL; HL="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+  if [ -s "$NP" ]; then
+    local OT lg lrc; OT=$(mktemp -d "${TMPDIR:-/tmp}/lossold.XXXXXX")
+    rsh "[ -s '$BD/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak' ]" && { rcopy -t "$BH:$BD/recovered/$M/paks/$M-Recovered-LinuxNoEditor.pak" "$OT/old.pak" || rm -f "$OT/old.pak"; }
+    if [ -f "$HL/loss_handin.sh" ]; then lg=$(bash "$HL/loss_handin.sh" "$M" "$NP" "$OT/old.pak" "$W/$M-loss-ok.txt" "${REMOTE_LOSS_REPORT_ONLY:-0}" 2>&1); lrc=$?
+    else lg="LOSS-GUARD NOT-RUN loss_handin.sh is not installed on this host"; lrc=0; fi
+    echo "$lg"; rm -rf "$OT"
+    [ $lrc = 0 ] || { REMOTE_LOSS_FAIL="$lg"; LX+=(--exclude="paks/*.pak"); }
+  fi
+  if [ -d "$MAPPORT_RECOVERED/$M" ]; then rcopy -a ${LX[@]+"${LX[@]}"} "$@" "$MAPPORT_RECOVERED/$M/" "$BH:$BD/recovered/$M/" || up=1; fi
+  rcopy -rtO "${X[@]}" --include="${M}_*.txt" --include="${M}_*.log" --include="${M}_*.tsv" --include="${M}_rebake.status" --include="${M}-selfaudit.txt" --include="${M}-closure.txt" --include="${M}-loss-ok.txt" --exclude='*' "$W/" "$BH:$BD/work-mapport/" || up=1
   return $up
 }
 # handoff_once <Map> <converter dir>: stage the hand-off here and deliver it to the share.  Non-zero when either did not happen.

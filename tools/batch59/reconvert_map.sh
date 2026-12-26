@@ -354,7 +354,8 @@ if [ $REMOTE = 1 ]; then
   # outputs, logs and statuses to the batch host, where ready_record.py and the check loop read them.  Its
   # viewpoints.json stays as it is when the previous one is kept (or the build failed): people add viewpoints there.
   X=(); [ -s $VPB ] && { [ "${FINISH_KEEP_VIEWPOINTS:-1}" = 1 ] || [ $ok = 0 ]; } && X=(--exclude=/viewpoints.json)
-  up=0; remote_push "$M" "${X[@]}" || up=1; rcopy -t $B/logs/$M.log "$BH:$RB/logs/" || up=1
+  up=0; REMOTE_LOSS_REPORT_ONLY=$([ "${RECONVERT_MODE:-full}" = full ] && echo 1 || echo 0) remote_push "$M" "${X[@]}" || up=1; rcopy -t $B/logs/$M.log "$BH:$RB/logs/" || up=1
+  [ -z "${REMOTE_LOSS_FAIL:-}" ] || { say "RECONVERT FAILED $M: $REMOTE_LOSS_FAIL -- the new pak is NOT handed in, the old pak on $BH stays"; exit 5; }
   [ $up = 0 ] || { say "RECONVERT FAILED $M: could not copy the outputs to $BH (convert_rc=$rc lighting=${lit:--} cook=${cook:--} pak=${pak:--}; nothing recorded; results line not written: $line)"; exit 4; }
   rwrite "$RB/results.tsv" "$line"$'\n' append
 fi
