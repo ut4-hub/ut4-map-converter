@@ -196,6 +196,10 @@ if ml_on R1 && { has lights || has prep || has volumes; } && { ! has lights || g
     rm -f "$W/${MAP}_lrc.txt"
     MAPPORT_STATUS=$W/${MAP}_lrc.txt ml_add lrc $SC/light_rotation_check.py $W/${MAP}_lrc.log
   fi
+  if { has volumes || has lights; } && [ -f "$SC/decal_rotation_check.py" ]; then
+    rm -f "$W/${MAP}_drc.txt"
+    MAPPORT_STATUS=$W/${MAP}_drc.txt ml_add drc $SC/decal_rotation_check.py $W/${MAP}_drc.log
+  fi
   # the kill height is the author's (auto_killz.py, rule=source) in EVERY rebuild: a level converted by an older rule keeps its own value through a re-cook (Emberstorm -711 for -1000)
   # The collision check of the convert (<Map>_cqa.txt) runs BEFORE the volume bodies of a repair: a node whose floor is a BlockingVolume
 # (FR-Cheops n362, FR-D-Day-v3 n528/n529) failed there and the repair kept that stale verdict.  A check older than this run's volume bodies
@@ -209,6 +213,15 @@ if [ "${MAPPORT_CQA_REFRESH:-1}" = 1 ] && has volumes && [ -f "$W/${MAP}_cqa.txt
     MAPPORT_DOCKER_NAME=ut4-rebake-loop bash "$SC/run_editor_mainloop.sh" "$SC/collision_qa.py" "$W/${MAP}_cqa.log" "$W/${MAP}_cqa.txt" >/dev/null 2>&1 || true
   [ -s "$W/${MAP}_cqa.txt" ] || mv -f "$W/${MAP}_cqa.stale.txt" "$W/${MAP}_cqa.txt"      # the repeat produced nothing: keep the old verdict (it is marked STALE)
   say "  $(grep -a 'QA-COLLISION:' "$W/${MAP}_cqa.txt" 2>/dev/null | tail -1 | cut -c1-300)"
+  # the rotation of every author DecalActor (a rotation missing in the dump is the class default -90: class_rot_default.py).  The faithful restore sets it in a full build; a level
+  # that was handed off before is repaired WITHOUT a bake by RECONVERT_MODE=repair REPAIR_ONLY=decals.  FAIL or no line = TROUBLE, except in a repair without faithful restore: known item.
+  if [ -f "$SC/decal_rotation_check.py" ]; then
+    ml_ran R1 drc || { rm -f "$W/${MAP}_drc.txt"; MAPPORT_STATUS=$W/${MAP}_drc.txt ed "$SC/decal_rotation_check.py" "$W/${MAP}_drc.log"; }
+    DRC="$(grep -a '^DECAL-ROTATION-CHECK' "$W/${MAP}_drc.txt" 2>/dev/null | tail -1 | cut -c1-400)"
+    say "  ${DRC:-DECAL-ROTATION-CHECK FAIL the leg did not finish (see $W/${MAP}_drc.log)}"
+    if ! has lights && [ "${FAITHFUL_RAN:-0}" != 1 ] && case "$DRC" in "DECAL-ROTATION-CHECK FAIL"*) true;; *) false;; esac; then say "  DECAL-ROTATION INFO known, repaired by REPAIR_ONLY=decals"; notrun_clear decal_rotation_check
+    else case "$DRC" in "DECAL-ROTATION-CHECK OK"*) notrun_clear decal_rotation_check;; *) notrun_add decal_rotation_check "${DRC:-no DECAL-ROTATION-CHECK line: the check did not run or did not finish}";; esac; fi
+  fi
 fi
 
 if [ -f "$SC/auto_killz.py" ] && [ -s "$MAPPORT_JSON" ] && [ "${MAPPORT_KILLZ_REBAKE:-1}" = 1 ]; then

@@ -6,10 +6,20 @@ horizontal (the DirectionalLight template is pitch -46) and 207 spot lights on 3
 SOURCE of the values: the class default object's root component in the 5.9 editor (read 2026-12-26: DirectionalLight pitch -46.0, SpotLight pitch -90.0,
 SkyLight 0).  NOT read from the original's 4.15 engine; the dumps support it (131 directional and 375 spot rotations are listed in 125 FR dumps and none of
 them is exactly 0/0/0, while 4 directional and 207 spot lights have none: the omitted value is a non-zero default, a deliberate 0/0/0 would be written).
-Lights only so far; other classes (decals, Blueprint component templates) are a second step."""
+DecalActor (2026-12-26): the root DecalComponent's template rotation is pitch -90 (5.9 CDO, unconfirmed for 4.15; indirect evidence: 73 floor-arrow decals of
+FR-CelticCavesV14 have no rotation in the dump and a decal lying at 0/0/0 would project sideways).  The hand-off levels stored 0/0/-0.0 for all 128 checked decals
+without a dump rotation (CelticCavesV14, Loh-IV, MeltDown2025a, Crescendo, Canyon_MMT, City, Scrapyard).  Unlike a light, a decal's roll DOES matter (it turns the
+pattern: arrows), so decals are compared with rot_angle (the whole rotation), lights with deviation (the beam only).
+Blueprint component templates are a further step (bp_templates).
+Other non-neutral 5.9 roots, read from the editor, NOT from 4.15 (unconfirmed): DirectionalLight scale 2.5, AtmosphericFog location z -100000, Landscape scale
+(128,128,256), BoxReflectionCapture scale (1000,1000,400), LightmassPortal scale (10,100,100): see DEFAULT_SCALE / DEFAULT_LOC."""
 import math
 
-DEFAULT_ROT = {"DirectionalLight": (-46.0, 0.0, 0.0), "SpotLight": (-90.0, 0.0, 0.0)}      # (pitch, yaw, roll)
+DEFAULT_ROT = {"DirectionalLight": (-46.0, 0.0, 0.0), "SpotLight": (-90.0, 0.0, 0.0), "DecalActor": (-90.0, 0.0, 0.0)}      # (pitch, yaw, roll); 5.9 values, 4.15 unconfirmed
+DEFAULT_SCALE = {"DirectionalLight": (2.5, 2.5, 2.5), "BoxReflectionCapture": (1000.0, 1000.0, 400.0), "LightmassPortal": (10.0, 100.0, 100.0),
+                 "Landscape": (128.0, 128.0, 256.0)}      # 5.9 CDO root scale, 4.15 unconfirmed; listed by default_xform_check, only the visible ones are corrected
+DEFAULT_LOC = {"AtmosphericFog": (0.0, 0.0, -100000.0)}      # 5.9 CDO root location, 4.15 unconfirmed
+FULL_ROT = ("DecalActor",)      # classes whose roll shows (compare with rot_angle, not deviation)
 
 def base(cls):
     return str(cls or "").rsplit(".", 1)[-1].rsplit("'", 1)[0].split("/")[-1]
@@ -29,3 +39,14 @@ def deviation(a, b):
     fa, fb = forward(a[0], a[1]), forward(b[0], b[1])
     d = max(-1.0, min(1.0, sum(x * y for x, y in zip(fa, fb))))
     return math.degrees(math.acos(d))
+
+def _quat(r):
+    p, y, ro = (math.radians(v) / 2.0 for v in r)       # UE order: yaw about Z, pitch about Y, roll about X
+    cp, sp, cy, sy, cr, sr = math.cos(p), math.sin(p), math.cos(y), math.sin(y), math.cos(ro), math.sin(ro)
+    return (cr * sp * sy - sr * cp * cy, -cr * sp * cy - sr * cp * sy, cr * cp * sy - sr * sp * cy, cr * cp * cy + sr * sp * sy)
+
+def rot_angle(a, b):
+    """angle in degrees of the whole rotation between two (pitch, yaw, roll) rotations, roll included (a decal's arrow turns with it)"""
+    qa, qb = _quat(a), _quat(b)
+    d = min(1.0, abs(sum(x * y for x, y in zip(qa, qb))))
+    return math.degrees(2.0 * math.acos(d))
