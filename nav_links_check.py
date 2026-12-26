@@ -9,9 +9,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
 def counts(path, cooked):
-    if cooked:
+    n = None
+    try:      # the export table of a saved (uncooked) level reads too: counts of objects, not 0/1 presence (FR-LostMemories: 5 pad links, the name table said 1)
         import cooked_pkg
         n = collections.Counter(e["class"] for e in cooked_pkg.read(path)["exports"])
+        if not n["UTPathNode"] and not cooked: n = None
+    except Exception:
+        if cooked: raise
+        n = None
+    if n is not None:
         return {"doors": sum(v for k, v in n.items() if "TeamDoor" in k), "pads": sum(v for k, v in n.items() if re.search(r"(JumpPad\w*_C|^UTJumpPad)$", k)),
                 "lifts": sum(v for k, v in n.items() if re.search(r"Lift\w*_C$", k)), "team": n["UTReachSpec_Team"], "pad": n["UTReachSpec_JumpPad"], "lift": n["UTReachSpec_Lift"], "nodes": n["UTPathNode"]}
     b = open(path, "rb").read(); has = lambda pat: int(re.search(pat, b) is not None)
