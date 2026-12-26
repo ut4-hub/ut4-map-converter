@@ -72,6 +72,24 @@ def dump_actors(dump):
     return acts
 
 
+def matinee_only_cameras(a, by_name):
+    """True when every actor the Matinee's groups drive is a CameraActor (a camera move: looks only).  A Matinee with a group that drives anything else (door, mover, light), or with an
+    actor that cannot be resolved, is not."""
+    try:
+        infos = (a.get("Properties") or {}).get("GroupActorInfos") or []
+        n = 0
+        for g in infos:
+            for r in g.get("Actors") or []:
+                nm = str((r or {}).get("ObjectName", "")).rsplit(".", 1)[-1].rstrip("'")
+                t = by_name.get(nm)
+                if t is None or t != "CameraActor":
+                    return False
+                n += 1
+        return n > 0
+    except Exception:
+        return False
+
+
 def base_name(n):
     n = re.sub(r"_\d+$", "", n)
     n = re.sub(r"\d+$", "", n)
@@ -196,9 +214,13 @@ def build_accounting(map_name, workdir=W, content_dir=None, registry_path=None,
         if b.get("kind") == "actor" and not b.get("mesh_expected", 0):
             return None
         return b
+    type_by_name = {x.get("Name"): x.get("Type") for x in actors}
     for a in actors:
         cls, name = a.get("Type", "?"), a.get("Name", "?")
-        if bp_ok(name, cls) and cls not in handled and name not in faithful:
+        if cls == "MatineeActor" and matinee_only_cameras(a, type_by_name):
+            d = {"disposition": "known-gap", "severity": "looks", "note": "Matinee drives only CameraActors (camera move lost; no gameplay effect)"}
+            gap_hits.setdefault(cls, "looks")
+        elif bp_ok(name, cls) and cls not in handled and name not in faithful:
             b = bp_ok(name, cls)
             d = {"disposition": "substituted", "leg": "restore_bp_actors",
                  "note": "built as %s (%s, %d mesh components%s)" % (

@@ -109,6 +109,16 @@ def gate_completeness(w, rec, mp):
     cj = os.path.join(w, "%s-completeness.json" % mp)
     acc = [x for x in (os.path.join(rec, "%s-accounting.json" % mp), os.path.join(w, "%s-accounting.json" % mp)) if os.path.exists(x)]
     newest = max([os.path.getmtime(x) for x in acc] or [0])
+    # the census (accounting.json) is written by the self-audit; legs that ran after it (Blueprint actors, faithful restore) change what it must count.  Older than one of their records = built again
+    # (offline, no editor).  FR-CastleTest03 2026-12-26: "BP_TrebuchetSpawn_C unhandled" although the leg built both, its record being 4 minutes newer than the census.
+    legs = [os.path.join(w, "%s-%s.json" % (mp, n)) for n in ("bpactors", "faithful")]
+    if acc and any(os.path.exists(x) and os.path.getmtime(x) > newest for x in legs) and os.environ.get("MAPPORT_GATES_NO_AUDIT_REFRESH") != "1":
+        try:
+            subprocess.run([sys.executable, _find("self_audit.py"), mp, "--workdir", w], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
+        acc = [x for x in (os.path.join(rec, "%s-accounting.json" % mp), os.path.join(w, "%s-accounting.json" % mp)) if os.path.exists(x)]
+        newest = max([os.path.getmtime(x) for x in acc] or [0])
     # a census older than this build's accounting belongs to an earlier build (FR-Farage 2026-12-26: "SkySphere unhandled" out of a two days old file): built again, never reused
     if acc and (not os.path.exists(cj) or os.path.getmtime(cj) < newest):
         try:
