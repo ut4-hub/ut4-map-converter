@@ -119,6 +119,7 @@ if [ "$T" = repair ]; then
   hl=$(bh "head -n 1 '$HAND/$M/LEVEL_SHA256' 2>/dev/null" | tr -d ' \r\n'); rl=$(bh "python3 -c \"import json; print(json.load(open('$W/ready/$M.json')).get('paks',{}).get('linux',{}).get('level_sha256',''))\" 2>/dev/null" | tr -d ' \r\n')
   if [ -n "$hl" ] && [ -n "$rl" ]; then
     [ "$hl" = "$rl" ] || refuse "the hand-off level (${hl:0:12}) is not the level of the last Linux pak (${rl:0:12}): the repair would start from another level"
+  elif [ "${REPAIR_HANDOFF_OK:-0}" = 1 ]; then say "hand-off level taken as the last build's by the row (REPAIR_HANDOFF_OK=1): neither checksum is known, the time rule is not applied"
   else
   [ -n "$hs" ] && [ -n "$bu" ] && [ "$hs" \> "$bu" -o "$hs" = "$bu" ] || refuse "the hand-off (staged ${hs:-?}) is not newer than the last build (${bu:-no record}): the repair would start from an old level"
   fi

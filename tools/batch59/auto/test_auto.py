@@ -1455,6 +1455,26 @@ def away_within_seconds_counts_as_a_quick_host_failure():
         assert all(r["tries"] == "0" for r in rows(S) if r["lane"] == ""), "no try used"
     finally: bq.SICK_PAUSE = old
 
+@case
+def same_refusal_twice_in_a_row_is_trouble_not_a_third_claim():
+    """2026-12-26 FR-Flux_UT4: refused 7 times in half a minute with "the hand-off ... is not newer than the last build" (rc 254 within seconds): the same map refused with the same reason twice in
+    a row goes to TROUBLE with that reason; another reason, or a job that ran between, starts the count again"""
+    import tempfile
+    S = S_(); lg = os.path.join(tempfile.mkdtemp(), "j.log"); bq.SICK_PAUSE = 0.0
+    def refuse(why):
+        open(lg, "w").write("x\nREFUSED: %s\n" % why)
+        rc, o = Q(S, "claim", "l1", "ha", "20"); assert rc == 0, o
+        return Q(S, "done", o.split("\t")[0], "254", "--lane", "l1", "--pak", "-", "--commit", "c", "--log", lg, "--secs", "2")
+    Q(S, "add", "2", "full", "FR-Loop", "ha", "14", "t")
+    refuse("the hand-off is old")
+    assert [r["state"] for r in rows(S)] == ["queued"]
+    refuse("another reason")
+    assert [r["state"] for r in rows(S)] == ["queued"], "a different reason starts again"
+    refuse("another reason")
+    assert not rows(S), "same reason twice: out of the queue"
+    tr = [r for r in bq.trouble_rows(S) if r["map"] == "FR-Loop"]; assert tr and tr[0]["class"] == "away-refused" and "another reason" in tr[0]["reason"], tr
+    bq.SICK_PAUSE = 300.0
+
 def main():
     bad = 0
     for f in CASES:
