@@ -33,3 +33,60 @@ def resolve(rel, idx):
     if not c:
         return None, "none"
     return None, "ambiguous:" + "|".join(sorted(c))
+
+
+# ---- the converter's own rename: a recovered mesh keeps the author's name plus "_N" -------------------------------
+FIT_TOL = 8.0   # uu per axis: hull envelope vs mesh bounds ("same extent within a few units")
+
+
+def hull_dims(hulls):
+    """hulls: list of vertex lists [(x,y,z),...] -> (dx,dy,dz) of the box around all of them, or None."""
+    pts = [v for h in hulls for v in h]
+    if not pts:
+        return None
+    return tuple(max(p[i] for p in pts) - min(p[i] for p in pts) for i in range(3))
+
+
+def fits(hull_d, mesh_d, tol=FIT_TOL):
+    return bool(hull_d and mesh_d and all(abs(a - b) <= tol for a, b in zip(hull_d, mesh_d)))
+
+
+def resolve_n(rel, idx, hulls, mesh_dims_of, tol=FIT_TOL):
+    """exact key first (resolve); else key + "_N" with exactly ONE candidate whose bounds fit the hull file.
+    mesh_dims_of(path) -> (dx,dy,dz) of the asset's bounds.  -> (path, why) with why 'ok', 'ok_N', 'none',
+    'ambiguous:...', 'ambiguous_N:...' or 'bounds_N:<hull dims> vs <mesh dims>'."""
+    p, why = resolve(rel, idx)
+    if p or why != "none":
+        return p, why
+    c = idx.get(rel + "_N") or []
+    if not c:
+        return None, "none"
+    if len(c) > 1:
+        return None, "ambiguous_N:" + "|".join(sorted(c))
+    hd, md = hull_dims(hulls), mesh_dims_of(c[0])
+    if not fits(hd, md, tol):
+        return None, "bounds_N:%s vs %s" % (tuple(round(v) for v in hd) if hd else None, tuple(round(v) for v in md) if md else None)
+    return c[0], "ok_N"
+
+
+def resolve_targets(rel, idx, hulls, mesh_dims_of, tol=FIT_TOL):
+    """Every asset that must carry the author's hulls: the exact-key asset AND the converter's "_N" twin (the level
+    places the twin; the plain one often exists beside it).  -> (targets [(path, why)], problems [text]).
+    Rules: exact key first; the twin only with exactly ONE candidate whose bounds fit the hull file; more than one
+    candidate or unfitting bounds = a problem line, never a guess.  No target and no problem = nothing named like it."""
+    targets, problems = [], []
+    p, why = resolve(rel, idx)
+    if p:
+        targets.append((p, why))
+    elif why != "none":
+        problems.append(why)
+    c = idx.get(rel + "_N") or []
+    if len(c) > 1:
+        problems.append("ambiguous_N:" + "|".join(sorted(c)))
+    elif len(c) == 1:
+        hd, md = hull_dims(hulls), mesh_dims_of(c[0])
+        if fits(hd, md, tol):
+            targets.append((c[0], "ok_N"))
+        else:
+            problems.append("bounds_N:%s vs %s" % (tuple(round(v) for v in hd) if hd else None, tuple(round(v) for v in md) if md else None))
+    return targets, problems

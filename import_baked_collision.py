@@ -207,35 +207,46 @@ if TRUTH and os.path.isdir(TRUTH):
         # StaticMesh assets of the tree (hull_resolve); more than one candidate = unresolved, never a guess
         rel = f[:-5]
         n_files += 1
-        tgt, why = hr.resolve(rel, SM_INDEX)
-        if not tgt:
-            unresolved.append((f, why))
-            m("B-UNRESOLVED %s (%s)" % (f, why))
+        def _dims(path):
+            try:
+                _b = ue.assets.load_asset(path).get_bounds()
+                return (_b.box_extent.x * 2, _b.box_extent.y * 2, _b.box_extent.z * 2)
+            except Exception:
+                return None
+        targets, problems = hr.resolve_targets(rel, SM_INDEX, conv, _dims)
+        for pr_ in problems:
+            m("B-PROBLEM %s (%s)" % (f, pr_))
+        if not targets:
+            unresolved.append((f, "; ".join(problems) or "none"))
+            m("B-UNRESOLVED %s (%s)" % (f, "; ".join(problems) or "none"))
             continue
-        smx = ue.assets.load_asset(tgt)
-        bsx = smx.get_editor_property("body_setup")
-        try:
-            have = len(bsx.get_editor_property("agg_geom").get_editor_property("convex_elems")) if bsx is not None else 0
-        except Exception:
-            have = 0
-        if have:
-            # hulls from another leg (or an earlier run): never put them on twice
-            m("B-SKIP %s already has %d hulls" % (tgt, have)); already += 1
-            continue
-        if bsx is None:
-            smx.set_editor_property("body_setup", unreal.BodySetup())
+        for tgt, why in targets:
+            if why == "ok_N":
+                m("B-NAME %s -> %s (the converter's _N twin, bounds fit the hull file)" % (f, tgt))
+            smx = ue.assets.load_asset(tgt)
             bsx = smx.get_editor_property("body_setup")
-        agg = unreal.KAggregateGeom()
-        elems = [make_convex(v) for v in conv]
-        elems = [e2 for e2 in elems if e2]
-        if not elems:
-            continue
-        agg.set_editor_property("convex_elems", elems)
-        bsx.set_editor_property("agg_geom", agg)
-        bsx.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_DEFAULT)
-        ue.assets.save_asset(tgt)
-        applied += 1
-        m("B: %s <- %d authored hulls (flag=UseDefault, source-pak truth)" % (tgt, len(elems)))
+            try:
+                have = len(bsx.get_editor_property("agg_geom").get_editor_property("convex_elems")) if bsx is not None else 0
+            except Exception:
+                have = 0
+            if have:
+                # hulls from another leg (or an earlier run): never put them on twice
+                m("B-SKIP %s already has %d hulls" % (tgt, have)); already += 1
+                continue
+            if bsx is None:
+                smx.set_editor_property("body_setup", unreal.BodySetup())
+                bsx = smx.get_editor_property("body_setup")
+            agg = unreal.KAggregateGeom()
+            elems = [make_convex(v) for v in conv]
+            elems = [e2 for e2 in elems if e2]
+            if not elems:
+                continue
+            agg.set_editor_property("convex_elems", elems)
+            bsx.set_editor_property("agg_geom", agg)
+            bsx.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_DEFAULT)
+            ue.assets.save_asset(tgt)
+            applied += 1
+            m("B: %s <- %d authored hulls (flag=UseDefault, source-pak truth)" % (tgt, len(elems)))
 m("authored-hull meshes applied=%d already-had-hulls=%d" % (applied, already))
 m("B-UNRESOLVED %d of %d hull files (warning; not a FAIL yet)" % (len(unresolved), n_files))
 m("done")
