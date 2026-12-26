@@ -12,6 +12,7 @@ they reach claims/<Map>/buildwarn and the map is held.
       been removed since (<Map>_holepatch_rm.txt newer than the patch run), the patched nodes count again.
       Reviewed case: claims/<Map>/acceptfloornodes (first line = reason; applied by batch59_check.sh).
   FLOORNODE-CHECK OK 0 of N author path nodes without pawn floor
+  FLOORNODE-LIP-CHECK OK k of N author path nodes sit on the lip of a platform: <name>(x,y,z)->floor(x,y,z) ...   (information; lip_node.py)
   HOLEPATCH-CHECK FAIL k invisible HolePatch colliders in the map stand in for missing ground: (x,y) ...
       patch_nofloor.py's old behaviour (MAPPORT_HOLEPATCH=1), or a map built before the leg became report-only.
       They go with a re-convert (or patch_nofloor.py MAPPORT_HOLEPATCH=remove); a rebake from lights keeps them.
@@ -105,6 +106,12 @@ def findings(W, M):
             out.append("FLOORNODE-CHECK FAIL %d of %d author path nodes have no pawn floor: %s%s%s" % (n, N, " ".join(names[:3]), tail, extra))
         else:
             out.append("FLOORNODE-CHECK OK 0 of %d author path nodes without pawn floor%s" % (N, extra))
+        lips = []
+        for line in open(cqa, errors="ignore"):      # lip nodes (lip_node.py): counted and listed, not silent; they do not hold the map
+            m4 = re.match(r"NODE-LIP (\S+) \((-?\d+),\s*(-?\d+),\s*(-?\d+)\) floor=\((-?\d+),(-?\d+),(-?\d+)\)", line)
+            if m4: lips.append("%s(%s,%s,%s)->floor(%s,%s,%s)" % ((m4.group(1).replace("UTPathNode_", "n"),) + m4.groups()[1:]))
+        if lips:
+            out.append("FLOORNODE-LIP-CHECK OK %d of %d author path nodes sit on the lip of a platform (pawn floor within 200 uu and 80 in height, none in the source under the point): %s" % (len(lips), N, " ".join(lips[:12])))
         if nsrc:      # the source has no floor there either: a human looks (FR-MiddlePoint 40 of 40); accept with claims/<Map>/acceptfloornodes
             out.append("FLOORNODE-NOSOURCE-CHECK FAIL %d of %d author path nodes have no floor in the source either (no BSP plane, landscape or mesh bounds under them) - needs a look: %s" % (nsrc, N, " ".join(srcnames[:3])))
     elif os.path.exists(cqa):

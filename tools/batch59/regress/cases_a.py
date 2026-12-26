@@ -497,6 +497,49 @@ def failed_repair_puts_the_level_back():
     os.system("rm -rf " + d)
     t = read("tools/batch59/reconvert_map.sh"); i = t.index("restore_after_failed_repair() {"); j = t.index("if [ \"${RECONVERT_MODE:-full}\" = repair ]; then repair")
     assert "cp -p" not in t[i:j] and "cp -p" not in t[t.index("level put back from the hand-off") - 700:t.index("level put back from the hand-off")], "cp -p fails with 'Operation not supported' when the source dir has ACLs (the hand-off dir; 8-Ball 2026-12-26)"
+def lip_rule_no_gap_maps():
+    """2026-12-26: FR-Lifted01 n1106/n974 and FR-HornWood04 n700/n1001/n1028 are JumpStart points on the lip of a platform: a pawn floor 80..200 uu away
+    (editor probe, complete closure), nothing under the point in the source -> lip nodes, not a missing floor"""
+    sys.path.insert(0, ROOT); import lip_node as ln, math
+    def disc(hx, hy, hz, r=60.0):
+        return lambda px, py: hz if math.hypot(px - hx, py - hy) <= r else None
+    N = [("FR-Lifted01 n1106", (-1304, -1912, 790), (-1193, -1867, 751)), ("FR-Lifted01 n974", (-1643, -1045, 847), (-1563, -1045, 864)),
+         ("FR-HornWood04 n700", (-2916, -14142, -157), (-2916 - 47, -14142 - 110, -161)), ("FR-HornWood04 n1001", (-2056, -13752, -102), (-2056 - 85, -13752 - 85, -117)),
+         ("FR-HornWood04 n1028", (-1674, -13614, -93), (-1674 + 185, -13614 - 75, -126))]
+    for nm, (x, y, z), (hx, hy, hz) in N:
+        v, info = ln.judge(x, y, z, disc(hx, hy, hz), [("Rock_A", True)], 0)
+        assert v == "lip" and info["d"] <= 200 and abs(info["dz"]) <= 80, (nm, v, info)
+def lip_rule_real_gap():
+    """the counterexamples: the source has floor under the point and we do not -> gap whatever lies nearby; no floor in reach -> gap"""
+    sys.path.insert(0, ROOT); import lip_node as ln, math, source_floor as sf
+    near = lambda px, py: 100.0 if math.hypot(px - 60, py) <= 30 else None
+    assert ln.judge(0, 0, 100, near, [], 0)[0] == "lip"
+    v, why = ln.judge(0, 0, 100, near, [("SM_Floor_7", False)], 0); assert v == "gap" and "no collision body" in why, (v, why)   # a mesh over the point without a body in our level
+    v, why = ln.judge(0, 0, 100, near, [], 2); assert v == "gap" and "cannot be resolved" in why, (v, why)                        # a source mesh we cannot place
+    assert ln.judge(0, 0, 100, lambda px, py: 100.0 if math.hypot(px - 260, py) <= 30 else None, [], 0)[0] == "gap"                # floor 260 uu away
+    assert ln.judge(0, 0, 100, lambda px, py: 10.0 if math.hypot(px - 60, py) <= 30 else None, [], 0)[0] == "gap"                 # floor 90 below
+    # FR-Crescendo class: the author's floor is a BlockingVolume over the point (its body was lost): not a lip, however near our floor is
+    dump = [{"Type": "BlockingVolume", "Name": "BlockingVolume36", "Outer": "PersistentLevel"}, {"Type": "BrushComponent", "Name": "BrushComponent0", "Outer": "BlockingVolume36"}]
+    b = {"BlockingVolume36": ((-100.0, -100.0, 0.0), (100.0, 100.0, 120.0))}
+    c, un = sf.mesh_candidates(dump, b, 0.0, 0.0, 100.0, polys=[], land=[]); assert un == 1 and c == [], (c, un)
+    assert ln.judge(0, 0, 100, near, [(n, True) for n in c], un)[0] == "gap"
+    # a BSP plane in reach under the point is a source floor as well; a mesh box that holds the point is a candidate, one that does not is not
+    poly = [([(-50, -50, 90), (50, -50, 90), (50, 50, 90), (-50, 50, 90)], (0, 0, 1))]
+    assert sf.mesh_candidates([], {}, 0.0, 0.0, 100.0, polys=poly, land=[])[1] == 1
+    d2 = [{"Type": "StaticMeshComponent", "Name": "S0", "Outer": "R1"}, {"Type": "StaticMeshComponent", "Name": "S0", "Outer": "R2"}]
+    bb = {"R1": ((-300.0, -300.0, -500.0), (300.0, 300.0, 150.0)), "R2": ((900.0, 900.0, 0.0), (1000.0, 1000.0, 100.0))}
+    assert sf.mesh_candidates(d2, bb, 0.0, 0.0, 100.0, polys=[], land=[]) == (["R1"], 0)
+def lip_rule_wired():
+    """collision_qa applies the rule, prints NODE-LIP, counts nodes_lip; qa_findings lists them; a Blueprint lift is found by its label"""
+    c = read("collision_qa.py"); q = read("qa_findings.py")
+    assert "import lip_node" in c and "NODE-LIP" in c and "nodes_lip=%d" in c and "_chain(_a) + [_a.get_actor_label()]" in c
+    assert "FLOORNODE-LIP-CHECK" in q and "NODE-LIP" in q
+    sys.path.insert(0, ROOT); import lift_cols as lc
+    assert lc.actor_column((800, -9808, 950), ["Actor", "Generic_Lift_2way"], lambda n: None) is not None
+    import tempfile, qa_findings as qf
+    T = tempfile.mkdtemp(); M = "FR-X"
+    open(T + "/FR-X_cqa.txt", "w").write("NODE-LIP UTPathNode_1106.JumpStart (-1304,-1912,790) floor=(-1193,-1867,751) d=120 dz=-39 - lip\nQA-COLLISION: PASS client_passthrough_meshes=0 stairs_fail=0 grid_passthrough=0 grid_hover=0 nodes_nofloor=0/174 nodes_hazard=0 nodes_nosource=0 reach_fail=0/10 nodes_lip=1 (allowed 0)\ndone\n")
+    import shutil; shutil.rmtree(T)
 def _fake_unreal(disk):
     """ue_compat with a tiny in-memory asset store: {package: [class, tag]}"""
     import types
@@ -1486,7 +1529,7 @@ def material_step_rebuilds_on_decision_mismatch():
     os.system("rm -rf " + d)
 
 
-CASES = [("material_step_rebuilds_on_decision_mismatch", material_step_rebuilds_on_decision_mismatch), ("mat_decision_stale_gardens", mat_decision_stale_gardens), ("team_safe_start_not_judged", team_safe_start_not_judged), ("killz_pak_matches_author_emberstorm", killz_pak_matches_author_emberstorm), ("skymat_repair_flag", skymat_repair_flag), ("ppv_serenity_volumes", ppv_serenity_volumes), ("matfix_usage_runtime_line", matfix_usage_runtime_line), ("volume_priority_brokenstreet", volume_priority_brokenstreet), ("trigger_doors_proof", trigger_doors_proof), ("bp_static_mesh_bind", bp_static_mesh_bind), ("look_loop_never_sets_ready", look_loop_never_sets_ready), ("publish_gate_reads_the_verdict", publish_gate_reads_the_verdict), ("skycube_legs_guard", skycube_legs_guard), ("failed_repair_puts_the_level_back", failed_repair_puts_the_level_back), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
+CASES = [("lip_rule_no_gap_maps", lip_rule_no_gap_maps), ("lip_rule_real_gap", lip_rule_real_gap), ("lip_rule_wired", lip_rule_wired), ("material_step_rebuilds_on_decision_mismatch", material_step_rebuilds_on_decision_mismatch), ("mat_decision_stale_gardens", mat_decision_stale_gardens), ("team_safe_start_not_judged", team_safe_start_not_judged), ("killz_pak_matches_author_emberstorm", killz_pak_matches_author_emberstorm), ("skymat_repair_flag", skymat_repair_flag), ("ppv_serenity_volumes", ppv_serenity_volumes), ("matfix_usage_runtime_line", matfix_usage_runtime_line), ("volume_priority_brokenstreet", volume_priority_brokenstreet), ("trigger_doors_proof", trigger_doors_proof), ("bp_static_mesh_bind", bp_static_mesh_bind), ("look_loop_never_sets_ready", look_loop_never_sets_ready), ("publish_gate_reads_the_verdict", publish_gate_reads_the_verdict), ("skycube_legs_guard", skycube_legs_guard), ("failed_repair_puts_the_level_back", failed_repair_puts_the_level_back), ("no_zen_wait", no_zen_wait), ("light_sum_bake_start", light_sum_bake_start), ("landscape_blocks_memory", landscape_blocks_memory), ("landscape_material_slots", landscape_material_slots), ("volume_extent_probes_steakisland", volume_extent_probes_steakisland), ("volume_hull_sliver_steakisland", volume_hull_sliver_steakisland), ("no_kill_by_pattern", no_kill_by_pattern), ("look_queue_order", look_queue_order), ("push_jobs_answer_the_lane", push_jobs_answer_the_lane), ("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),

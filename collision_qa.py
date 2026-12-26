@@ -76,7 +76,7 @@ def _prop(_a):
     return g
 for _a in actors:
     _loc = _a.get_actor_location()
-    _col = _lc.actor_column((_loc.x, _loc.y, _loc.z), _chain(_a), _prop(_a))
+    _col = _lc.actor_column((_loc.x, _loc.y, _loc.z), _chain(_a) + [_a.get_actor_label()], _prop(_a))   # the label too: a Blueprint lift whose class did not load is a plain Actor (FR-Lifted01 Generic_Lift_2way)
     if _col is None:
         continue
     LIFT_COLS.append(_col)
@@ -434,7 +434,7 @@ def run_probes():
     # passed VACUOUSLY.  The reachspecs outered to each node DO carry world
     # positions (JumpStart/JumpEnd), so those are the stood-here points.
     node_fail = []
-    node_hazard = []; node_nosrc = []
+    node_hazard = []; node_nosrc = []; node_lip = []
     nodes = 0
     reach_fail = []
     reach_edges = reach_direct = reach_astar = reach_skip = 0
@@ -494,7 +494,34 @@ def run_probes():
             node_fail = [n for n in node_fail if _cls.get(n[0]) not in ("hazard", "nosource")]
         except Exception as _e:
             m("NODE-CLASS skipped: %s" % _e)
-        m("ORIGINAL-WALKABLE oracle: nodes=%d no-floor=%d in-author-hazard=%d no-floor-in-source=%d" % (nodes, len(node_fail), len(node_hazard), len(node_nosrc)))
+        # LIP rule (lip_node.py): a failing node with a pawn floor within 200 uu / 80 in height AND no source floor directly under it is a lip node
+        node_lip = []
+        try:
+            import lip_node
+            _byl = {_a.get_actor_label(): _a for _a in actors}
+            def _answers(_lab):
+                _a = _byl.get(_lab)
+                if _a is None or _lab not in _bnd: return False
+                (_x0, _y0, _z0), (_x1, _y1, _z1) = _bnd[_lab]
+                for _i in range(5):
+                    for _j in range(5):
+                        _px = _x0 + (_x1 - _x0) * (_i + 0.5) / 5.0; _py = _y0 + (_y1 - _y0) * (_j + 0.5) / 5.0
+                        _h = line_complex(unreal.Vector(_px, _py, _z1 + 10.0), unreal.Vector(_px, _py, _z0 - 10.0))
+                        if _h and hit_actor_name(_h) == _a.get_name(): return True
+                return False
+            _pl, _ld = source_floor.up_polys(dump), source_floor.landscape_quads(dump)
+            for _n in list(node_fail):
+                _nm, _x, _y, _z = _n
+                _cn, _unres = source_floor.mesh_candidates(dump, _bnd, _x, _y, _z, polys=_pl, land=_ld)
+                _ff = lambda px, py, _z=_z: sweep_floor_z(sweep_simple(unreal.Vector(px, py, _z + 150.0), unreal.Vector(px, py, _z - 300.0)))
+                _v, _info = lip_node.judge(_x, _y, _z, _ff, [(c, _answers(c)) for c in _cn], _unres)
+                if _v == "lip":
+                    node_lip.append((_n, _info)); node_fail.remove(_n)
+        except Exception as _e:
+            m("NODE-LIP skipped: %s" % _e)
+        m("ORIGINAL-WALKABLE oracle: nodes=%d no-floor=%d in-author-hazard=%d no-floor-in-source=%d lip=%d" % (nodes, len(node_fail), len(node_hazard), len(node_nosrc), len(node_lip)))
+        for (nm, x, y, z), inf in node_lip[:60]:
+            m("NODE-LIP %s (%.0f,%.0f,%.0f) floor=(%.0f,%.0f,%.0f) d=%.0f dz=%.0f - lip of a platform: pawn floor nearby, none in the source under the point" % (nm, x, y, z, inf["floor"][0], inf["floor"][1], inf["floor"][2], inf["d"], inf["dz"]))
         for nm, x, y, z in node_hazard[:40]:
             m("NODE-HAZARD %s (%.0f,%.0f,%.0f) - in an author hazard volume (death fan / kill / pain): no floor expected" % (nm, x, y, z))
         for nm, x, y, z in node_nosrc[:40]:
@@ -717,8 +744,8 @@ def run_probes():
         pass_through = _hard
     fails = (len(client_bad) + len(stair_fail) + len(pass_through) + len(node_fail)
              + len(hover_hard) + len(reach_fail))
-    m("QA-COLLISION: %s client_passthrough_meshes=%d stairs_fail=%d grid_passthrough=%d grid_hover=%d nodes_nofloor=%d/%d nodes_hazard=%d nodes_nosource=%d reach_fail=%d/%d (allowed %d)"
-      % ("PASS" if fails <= MAXFAIL else "FAIL", len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(node_hazard), len(node_nosrc), len(reach_fail), reach_edges, MAXFAIL))
+    m("QA-COLLISION: %s client_passthrough_meshes=%d stairs_fail=%d grid_passthrough=%d grid_hover=%d nodes_nofloor=%d/%d nodes_hazard=%d nodes_nosource=%d reach_fail=%d/%d nodes_lip=%d (allowed %d)"
+      % ("PASS" if fails <= MAXFAIL else "FAIL", len(client_bad), len(stair_fail), len(pass_through), len(hover_hard), len(node_fail), nodes, len(node_hazard), len(node_nosrc), len(reach_fail), reach_edges, len(node_lip), MAXFAIL))
     m("done")
 
 

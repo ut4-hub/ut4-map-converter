@@ -115,6 +115,37 @@ def mesh_items(dump, bounds):
         out.append(("unknown", w[0]) if w is not None else ("everywhere", None))
     return out
 
+def mesh_candidates(dump, bounds, x, y, z, unknown_r=600.0, polys=None, land=None):
+    """For the lip rule (lip_node.py): the source mesh actors whose real world bounds hold the point's xy and reach the window [z-REACH, z+UP]
+    (names, as keys of `bounds`), and the number of source mesh components that cannot be resolved near the point (no bounds from the level,
+    origin within unknown_r in xy and in the window UNKNOWN_DZ, or an unresolvable transform): those can hide a floor, so they block the rule."""
+    own, unresolved = set(), 0
+    # a source floor that is not a mesh (BSP plane in reach, landscape under the point, the author's BlockingVolume floor over the point) is a floor
+    # the source HAS: the point cannot be a lip (FR-Crescendo: three nodes stood on BlockingVolume36, a volume body our level had lost)
+    for p_, n_ in (up_polys(dump) if polys is None else polys):
+        if z - REACH <= plane_z(p_, n_, x, y) <= z + UP and _pt_in_poly(x, y, p_): unresolved += 1
+    for q_ in ((landscape_quads(dump) if land is None else land) or []):
+        if _pt_in_poly(x, y, q_): unresolved += 1
+    names = {e.get("Name"): e.get("Type") for e in dump}
+    for e in dump:
+        if e.get("Type") == "BrushComponent" and "Blocking" in str(names.get(e.get("Outer"))):
+            b = (bounds or {}).get(e.get("Outer"))
+            if b is not None:
+                (x0, y0, z0), (x1, y1, z1) = b
+                if x0 <= x <= x1 and y0 <= y <= y1 and z1 >= z - REACH and z0 <= z + UP: unresolved += 1
+            else: unresolved += 1
+    for i, e in enumerate(dump):
+        if e.get("Type") not in ("StaticMeshComponent", "InstancedStaticMeshComponent", "HierarchicalInstancedStaticMeshComponent"): continue
+        b = (bounds or {}).get(e.get("Outer")) if e.get("Type") == "StaticMeshComponent" else None
+        if b is not None:
+            (x0, y0, z0), (x1, y1, z1) = b
+            if x0 <= x <= x1 and y0 <= y <= y1 and z1 >= z - REACH and z0 <= z + UP: own.add(e.get("Outer"))
+            continue
+        w = _comp_world(dump, i)
+        if w is None: unresolved += 1
+        elif abs(w[0][0] - x) <= unknown_r and abs(w[0][1] - y) <= unknown_r and z + UNKNOWN_DZ[0] <= w[0][2] <= z + UNKNOWN_DZ[1]: unresolved += 1
+    return sorted(own), unresolved
+
 def classify(x, y, z, polys, landscape, meshes, hazards):
     if in_hazard(x, y, z, hazards): return "hazard"
     if landscape is None: return "floor"                    # landscape could not be read: undetermined
