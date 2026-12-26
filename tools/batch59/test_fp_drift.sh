@@ -39,6 +39,10 @@ echo other > "$G/rec/SS_M.uasset"
 ok "guard: a file of that name with ANOTHER checksum does not count" '[ "$(gm)" = "SS_M.uasset" ]'
 rm "$G/rec/SS_M.uasset"; cp "$G/lap/Content/RecoveredMaps/SS_M.uasset" "$G/tree/RecoveredMaps/"
 ok "guard: the batch host's content tree counts too" '[ -z "$(gm)" ]'
+echo master > "$G/lap/Content/RecoveredMaps/M_RecoveredPBR.uasset"; mkdir -p "$G/lap/Content/RecoveredMaps/CollFix"; echo cf > "$G/lap/Content/RecoveredMaps/CollFix/SM_X.uasset"
+ok "guard: a shared master is missing on the batch host: named" '[ "$(gm | sort | tr "\n" " ")" = "CollFix/SM_X.uasset M_RecoveredPBR.uasset " ]'
+echo older > "$G/tree/RecoveredMaps/M_RecoveredPBR.uasset"; mkdir -p "$G/tree/RecoveredMaps/CollFix"; echo cf0 > "$G/tree/RecoveredMaps/CollFix/SM_X.uasset"
+ok "guard: a shared master whose name is in the batch host's tree counts although its bytes differ" '[ -z "$(gm)" ]'
 ok "the job runs the guard before it deletes the map scratch, keeps it and marks it" 'a=$(grep -n "guard_missing\|GUARD_LOOP" "$f" | head -1 | cut -d: -f1); b=$(grep -n "^fp \"cd .\$WB. && rm -rf mapsrc-out/.\$M." "$f" | head -1 | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ] && grep -q "KEPT-\$M" "$f"'
 ok "a kept scratch stops the next preflight from wiping it" 'a=$(grep -n "state/KEPT-" "$f" | head -1 | cut -d: -f1); b=$(grep -n "^if \[ -z \"\$have_rc\" \]" "$f" | head -1 | cut -d: -f1); [ -n "$a" ] && [ "$a" -lt "$b" ]'
 S="$HERE/auto/fp_sync.sh"
