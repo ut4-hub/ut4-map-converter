@@ -64,6 +64,8 @@ P=$BD/work-mapport/batch59/auto/release/linux.tsv; pub=" \$(sed -n 's/-Recovered
   c=$CL/\$m; [ -f "\$m" ] || continue
   # a map with a build queue row (queued, running or blocked: a rebuild or repair is coming, the pak is about to change) gets no look here, unless a reviewer named it in p3first.list
   if grep -v '^#' $BD/work-mapport/batch59/auto/build.queue 2>/dev/null | awk -F'\t' -v m="\$m" '\$3==m{f=1} END{exit !f}' && ! grep -qxF -- "\$m" $BD/work-mapport/batch59/auto/p3first.list 2>/dev/null; then continue; fi
+  # a map whose client memory runs away (claims/<Map>/noclient, or a hold that says "client memory") gets no client from this loop until the file is gone: it would only be killed by the cap again
+  if [ -f $BD/work-mapport/batch59/claims/\$m/noclient ] || grep -qi 'client memory' $BD/work-mapport/batch59/claims/\$m/hold 2>/dev/null; then continue; fi
   if [ -d "\$c" ]; then
     { read -r ol op ot _ < "\$c/owner"; } 2>/dev/null || { ol=; op=; ot=\$(stat -c %Y "\$c"); }
     why=""
@@ -130,6 +132,9 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
   # the queue's priority list (named maps first) for the client lock queue of this host (client_queue.sh reads <lock>.first); a failed copy keeps the old list
   { bh "cat $BD/work-mapport/batch59/auto/p3first.list 2>/dev/null" > "${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}.first.new" && mv -f "${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}.first.new" "${UT4_CLIENT_LOCK:-/tmp/ut4-client.lock}.first"; } 2>/dev/null || true
   client_sync; CH=$(client_hash)
+  # no client start unless its cap plus CHECK_KEEP_G (6) GB of memory are available (builds and other clients run beside it); CHECK_MEMAVAIL_G is the test hook
+  _cg=$(printf '%s' "${UT4VIEW_DOCKER_ARGS-}" | sed -n 's/.*--memory[ =]\([0-9]*\)g.*/\1/p'); _av="${CHECK_MEMAVAIL_G:-$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 99)}"
+  if [ "$_av" -lt $(( ${_cg:-12} + ${CHECK_KEEP_G:-6} )) ]; then echo "[check] only ${_av} GB available, the client cap needs ${_cg:-12}+${CHECK_KEEP_G:-6}: waiting"; sleep 60; continue; fi
   if [ -n "${CHECK_PAUSE_LOCK:-}" ] && lock_held "$CHECK_PAUSE_LOCK"; then sleep 30; continue; fi
   # idle preference: the loop that holds a map's claim also runs its bot match, which doubles the client time per map;
   # a loop that sees another UT client container on its OWN host (a tester's run, another loop's) lets the other loops
@@ -142,6 +147,9 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
     Q="$QS"; IFS=$'\t' read -r M QM <<<"$(bh "$(qclaim "$(pgrep -f "bash batch59_chec[k].sh" | tr '\n' ' ')")" | head -1)"
   fi
   if [ -z "$M" ]; then sleep "${CHECK_IDLE_S:-60}"; continue; fi
+  # one check per request: this loop's own last row of the map is newer than the queue entry (a request, a new pak, a rebuild touches the entry later): the entry is a duplicate (a look repeated 3 min after its PASS, 2026-12-26)
+  _lr=$(awk -F'\t' -v m="$M" '$1==m && $2!="botmatch" {t=$9} END{print t}' "$RES" 2>/dev/null); _ls=$(date -u -d "${_lr:-1970-01-01T00:00:00Z}" +%s 2>/dev/null || echo 0); _qs=$(bh "stat -c %Y $Q/$M 2>/dev/null" | head -1)
+  if [ "${CHECK_DEDUP:-1}" = 1 ] && [ "$Q" = "$Q0" ] && [ "${_ls:-0}" -gt 0 ] && [ "${_qs:-9999999999}" -le "$_ls" ]; then echo "[check] $M: the queue entry is older than this loop's last result ($_lr): dropped as a duplicate"; bh "$(qdrop); $(qrel)"; cd "$OUT"; continue; fi
   mkdir -p "$OUT/$M"; cd "$OUT/$M"
   IFS=$'\t' read -r PAKF RORIGIN RMAPSRC <<<"$(bh "$(recinfo)" | head -1)"
   PAKF=${PAKF:-$M-Recovered-LinuxNoEditor.pak}; RORIGIN=${RORIGIN:-mapsrc}; RMAPSRC=${RMAPSRC:-$BD/mapsrc-out/$M}
