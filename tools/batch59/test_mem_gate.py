@@ -62,6 +62,28 @@ try:
     # 9. run: reserves for the command and drops it afterwards
     d = tempfile.mkdtemp(); e = env(d)
     check(gate(e, "run", "--mb", "30000", "--step", "x", "--", "true").returncode == 0 and gate(e, "run", "--mb", "30000", "--step", "x", "--", "true").returncode == 0, "run twice in a row: the reservation was dropped after the first")
+    # 10. containers WITHOUT a reservation (old frozen jobs, clients, hand probes): counted with their cap, or the measured peak of their step name
+    d = tempfile.mkdtemp(); dk = os.path.join(d, "docker.txt"); open(dk, "w").write("ut4-oldjob-w3 20000\n"); e = env(d, docker=dk)
+    st = gate(e, "status").stdout; check("ut4-oldjob-w3 (no reservation) 20000" in st, "a running container without a reservation counts with its cap (%r)" % st)
+    check(gate(e, "reserve", "--mb", "15000", "--step", "x", "--pid", str(holder()), "--wait", "1").returncode == 4, "so a 15000 start next to it (20000 of 31808) waits")
+    for v in (8000, 8000, 8000): gate(e, "record", "--step", "ut4-oldjob", "--peak", str(v))
+    st = gate(e, "status").stdout; check("ut4-oldjob-w3 (no reservation) 9200" in st, "with 3 measured peaks of its step name it counts 9200 (%r)" % st)
+    check(gate(e, "reserve", "--mb", "15000", "--step", "x", "--pid", str(holder()), "--wait", "1").returncode == 0, "and the same 15000 start now goes")
+    # 11. a named reservation is dropped when its container was seen and is gone, although the starter process lives on; or when it never showed up
+    d = tempfile.mkdtemp(); dk = os.path.join(d, "docker.txt"); open(dk, "w").write(""); e = env(d, docker=dk, MEMGATE_PENDING_S="30"); hh = holder()
+    r = gate(e, "reserve", "--mb", "25000", "--step", "client", "--name", "ut4view-a", "--pid", str(hh)); check(r.returncode == 0, "named reservation made")
+    check(gate(e, "reserve", "--mb", "10000", "--step", "x", "--pid", str(holder()), "--wait", "1").returncode == 4, "while its container is pending it counts")
+    open(dk, "w").write("ut4view-a 25000\n"); gate(e, "status")
+    open(dk, "w").write(""); st = gate(e, "status").stdout; check("ut4view-a" not in st and "ours hold 0 " in st, "seen and gone again: dropped although its starter lives (%r)" % st)
+    d = tempfile.mkdtemp(); dk = os.path.join(d, "docker.txt"); open(dk, "w").write(""); e = env(d, docker=dk, MEMGATE_PENDING_S="1")
+    gate(e, "reserve", "--mb", "25000", "--step", "client", "--name", "ut4view-b", "--pid", str(holder())); time.sleep(1.5)
+    check("ours hold 0 " in gate(e, "status").stdout, "never seen within MEMGATE_PENDING_S: dropped")
+    # 12. a 30 GB host (a smaller host): one job holds 18 GB, a second job (16 GB) cannot start: it WAITS (rc 4 after its wait), it consumes nothing and leaves only WAIT events (no failure)
+    d = tempfile.mkdtemp(); e = env(d, total=30720)
+    check(gate(e, "reserve", "--mb", "18432", "--step", "job", "--kind", "job", "--job", "A", "--pid", str(holder())).returncode == 0, "first job holds 18 GB of 22528")
+    r = gate(e, "reserve", "--mb", "16384", "--step", "job", "--kind", "job", "--job", "B", "--pid", str(holder()), "--wait", "1"); ev = open(os.path.join(d, "events.log")).read()
+    check(r.returncode == 4 and "WAIT B" in ev.replace("-:", "B:") or ("WAIT" in ev and r.returncode == 4), "second job waits (rc %d) and says WAIT with the holders (%r)" % (r.returncode, ev[:200]))
+    check(gate(e, "reserve", "--mb", "4096", "--step", "small", "--pid", str(holder())).returncode == 0, "a small start (4 GB) still fits in the 4 GB left")
 finally:
     for p in sleepers: p.kill()
 print("PASS" if not fail else "FAILED %d" % len(fail)); sys.exit(1 if fail else 0)

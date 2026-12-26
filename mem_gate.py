@@ -10,19 +10,24 @@ MemTotal minus 8 GB, and MemAvailable must hold the new peak as well (foreign me
       The decision and the reservation are made under one lock per host, so two starts cannot both see the same free memory.  The reservation belongs to a process (--pid,
       default: the caller's parent) and is dropped as soon as that process is gone; once the container named by --name is visible it is counted by its own entry only.
   release ID            drop a reservation (also done by the death of its process)
-  run --mb CAP ... -- CMD...   reserve, run CMD, release (the reservation belongs to this process)
+  run --mb CAP --step STEP [--name CONTAINER] [--job JOB] -- CMD...
+      THE entry point for hand probes, voice runs and anything else that starts a container: reserve (wait if there is no room), run CMD, release.  Example:
+      mem_gate.sh run --mb 12288 --step client --name ut4view-hand-1 -- docker run --rm --name ut4view-hand-1 --memory 12g IMAGE ...
   record --step S --size Z --peak MB   a measured peak (written by the steps themselves)
   peak --step S --size Z --cap MB      the expected peak used for the sum
   status                 who holds how much
+Containers of ours that run WITHOUT a reservation (old frozen jobs, clients, hand starts) are counted with their cap, or with the measured peak recorded for their step name
+(the name without -w<id>) when peaks.tsv has one; without a cap they count MEMGATE_UNCAPPED_MB.  They are seen through docker ps / docker inspect, names matching MEMGATE_NAME_RX only.
 Expected peak = the cap, or, when peaks.tsv has measured values for this step and size: max measured * 1.5 with fewer than 3 values, * 1.15 with 3 or more, never above the cap.
 A job (--kind job) reserves for its whole run; the steps of that job (--job JOB) take over that reservation: a job counts max(its own reservation, the sum of its steps).
 Environment: MEMGATE_DIR (state, default /tmp/ut4-memgate), MEMGATE_RESERVE_MB (8192), MEMGATE_AVAIL_MARGIN_MB (0), MEMGATE_POLL_S (10), MEMGATE_MAX_WAIT_S (21600),
-MEMGATE_UNCAPPED_MB (16384, a running container of ours without a cap), MEMGATE_NAME_RX, and for tests MEMGATE_FAKE_TOTAL_MB / MEMGATE_FAKE_AVAIL_MB / MEMGATE_FAKE_DOCKER."""
+MEMGATE_UNCAPPED_MB (16384, a running container of ours without a cap), MEMGATE_PENDING_S (600), MEMGATE_NAME_RX, and for tests MEMGATE_FAKE_TOTAL_MB / MEMGATE_FAKE_AVAIL_MB / MEMGATE_FAKE_DOCKER."""
 import fcntl, json, os, re, subprocess, sys, time
 
 D = os.environ.get("MEMGATE_DIR", "/tmp/ut4-memgate")
 RESERVE = int(os.environ.get("MEMGATE_RESERVE_MB", "8192")); MARGIN = int(os.environ.get("MEMGATE_AVAIL_MARGIN_MB", "0"))
 POLL = float(os.environ.get("MEMGATE_POLL_S", "10")); MAXWAIT = float(os.environ.get("MEMGATE_MAX_WAIT_S", "21600"))
+PENDING_S = float(os.environ.get("MEMGATE_PENDING_S", "600"))
 UNCAPPED = int(os.environ.get("MEMGATE_UNCAPPED_MB", "16384")); NAME_RX = re.compile(os.environ.get("MEMGATE_NAME_RX", "^ut4"))
 
 def now(): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -95,20 +100,32 @@ def expected(step, size, cap):
 
 def holders(extra=None):
     """-> (sum of expected peaks of ours, list of (label, mb)).  A job counts max(its own reservation, the sum of its steps)."""
-    run = ours(); es = entries(); groups = {}; lines = []; solo = 0; named = set()
+    run = ours(); es = entries(); groups = {}; lines = []; solo = 0; named = set(); keep = []
     for e in es:
-        if e.get("name"): named.add(e["name"])
-    items = list(es) + ([extra] if extra else [])
+        # a reservation with a container name is "pending" until that container is seen; once it was seen and is gone again (or it never showed up within PENDING_S: the
+        # start failed), the reservation is dropped, even though the starter process (a long-lived shell) is still alive
+        if e.get("name"):
+            if e["name"] in run and not e.get("seen"):
+                e["seen"] = True
+                try: json.dump({k: v for k, v in e.items() if k != "id"}, open(os.path.join(D, "res", e["id"]), "w"))
+                except OSError: pass
+            if (e.get("seen") and e["name"] not in run) or (not e.get("seen") and time.time() - e.get("t", 0) > PENDING_S):
+                try: os.remove(os.path.join(D, "res", e["id"]))
+                except OSError: pass
+                continue
+            named.add(e["name"])
+        keep.append(e)
+    items = keep + ([extra] if extra else [])
     for e in items:
         j = e.get("job") or ""
-        if e.get("name") and e["name"] not in run and e is not extra and not alive(e.get("pid", 0)): continue
         if j:
             g = groups.setdefault(j, {"job": 0, "steps": 0}); g["job" if e.get("kind") == "job" else "steps"] += e["mb"]
         else: solo += e["mb"]
-        lines.append(("%s%s" % (e.get("label", "?"), "/" + e["name"] if e.get("name") else ""), e["mb"]))
+        if e is not extra: lines.append(("%s%s" % (e.get("label", "?"), "/" + e["name"] if e.get("name") else ""), e["mb"]))
     for n, cap in run.items():
         if n in named: continue                      # counted by its entry
-        mb = cap if cap > 0 else UNCAPPED; solo += mb; lines.append((n + ("" if cap > 0 else " (no cap)"), mb))
+        mb = expected(re.sub(r"-w\d+$", "", n), "", cap) if cap > 0 else UNCAPPED      # WITHOUT a reservation (old frozen jobs, hand starts): its cap, or the measured peak recorded for its step name
+        solo += mb; lines.append((n + (" (no reservation)" if cap > 0 else " (no cap, no reservation)"), mb))
     return solo + sum(max(g["job"], g["steps"]) for g in groups.values()), lines
 
 def decide(req):
@@ -133,7 +150,7 @@ def cmd_reserve(a, own_pid=None):
                 json.dump(req, open(os.path.join(D, "res", rid), "w")); print(rid); return 0, rid
         if time.time() - t0 > maxw: event("TIMEOUT %s waited %d s for %d MB" % (label, time.time() - t0, mb)); return 4, None
         if time.time() - last >= 300 or last == 0:
-            event("WAIT %s needs %d MB; ours hold %d of %d MB (%s); available %d MB" % (label, mb, used, limit, ", ".join("%s=%d" % x for x in lines) or "-", av)); last = time.time()
+            event("WAIT %s needs %d MB: with it ours would hold %d of the %d MB allowed (now: %s); available %d MB" % (label, mb, used, limit, ", ".join("%s=%d" % x for x in lines) or "-", av)); last = time.time()
         time.sleep(POLL)
 
 def cmd_release(rid):
