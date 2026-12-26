@@ -19,7 +19,7 @@ A pak is skipped when a result with the same (sha256, SAMPLE_VERSION, image id) 
 JUDGE_VERSION its saved logs are judged again (no new match); with another SAMPLE_VERSION or image id it runs again at low priority
 behind new paks.  Infrastructure errors and server crashes get ONE retry, then class error / crash-*.
 
-Memory: a pak over 400 MB, or a map whose earlier run peaked near the cap, gets twice --mem (6g for 3g).  A container killed under its cap (rc 137) is
+Memory: a queue line may carry "mem" (e.g. "6g"); else a pak over 400 MB, or a map whose earlier run peaked near the cap, gets twice --mem (6g for 3g).  A container killed under its cap (rc 137) is
 never a verdict: the pak is run once more with twice the cap, and a second kill is INFRA (routing/oom_repeats.tsv names the repeat).
 Reconciliation (every --reconcile-secs, default 600): each `DONE <Map> rc=0 new pak <sha12>` of the events log (--events, default DIR/events.log, a copy
 of the pipeline's log) that has neither a table row nor a queue line is queued, one line in DIR/reconcile.log each.  A pak the nav-links gate kept out of
@@ -293,7 +293,7 @@ class Daemon:
         pak = self.pak_file(e)
         if not pak:
             append_line(self.p("routing", "need_resend.tsv"), "%s\t%s\t%s" % (e["map"], e["sha256"], now())); return
-        mem = H.mem_for(pak, self.a.mem, self.history_mb(e["map"])); oom = False; attempt = 0
+        mem = e.get("mem") or H.mem_for(pak, self.a.mem, self.history_mb(e["map"])); oom = False; attempt = 0
         while attempt < 2:
             attempt += 1
             try:

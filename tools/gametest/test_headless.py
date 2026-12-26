@@ -280,6 +280,16 @@ class DaemonRules(unittest.TestCase):
         finally: headless.test_pak = old
         mem_seen.extend(calls); return self.d.load_result(e)
 
+    def test_a_queue_line_can_name_its_cap(self):
+        import headless
+        path, sha = self._fake_pak(); e = dict(map="FR-A", sha256=sha, pak=path, ts="1", mem="6g"); seen = []
+        def fake(pak, m, g, secs, out, cpus, mem, shares, runs, wall, fps, tag, image, stop_early=True):
+            seen.append(mem); return dict(verdict="PASS", fps=30, reason="", runs=2, game_s=600, lost_share=0, kills=1, deaths=1, pickups=1, captures=1, rounds=1, speed=1)
+        old = headless.test_pak; headless.test_pak = fake; self.d.a.screen_fps = 0
+        try: self.d.run_pak(e, "img")
+        finally: headless.test_pak = old
+        self.assertEqual(seen, ["6g"])
+
     def test_an_oom_kill_is_repeated_once_with_twice_the_cap_and_is_never_a_verdict(self):
         seen = []
         r = self._run_pak(["oom", dict(verdict="PASS", fps=30, reason="", runs=2, game_s=600, lost_share=0, kills=1, deaths=1, pickups=1, captures=1, rounds=1, speed=1)], seen)
