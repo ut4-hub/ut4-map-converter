@@ -2180,6 +2180,26 @@ def cas_flags_complex_only_meshes():
     c = read("cas_flags.py"); assert "CAS-FLAGS-CHECK" in c and "converter_built" in c and "MAPPORT_CASFLAGS" in c
 
 
+def volume_set_and_recon_prefix():
+    """FudgeFactory (UTWaterVolume2), Foundry-WIP6 (4 pain volumes) and ChocolateFactory lost their reconstructed volumes after the volume leg: relocate_maplocal.py destroyed every
+    actor labelled Recon_* (its own proxies are Recon_<mesh>), Recon_Vol_* with them.  It keeps Recon_Vol_* now, and VOLUME-SET-CHECK (volume_set_check.py, before the cook) compares the
+    level's KillZ / pain / water volumes with the author's: missing, extra and doubled ones fail (LostMemories: an old box beside the new one still lets swimmers swim)."""
+    import volume_box_check as V
+    exp = ["UTWaterVolume2", "UTPainVolume_1", "KillZVolume_1"]
+    ok = [("Recon_Vol_UTPainVolume_1", "UTPainVolume"), ("Recon_Vol_UTWaterVolume2", "UTPainVolume"), ("Recon_Vol_KillZVolume_1", "KillZVolume"), ("PainCausingVolume_2", "PainCausingVolume"), ("COLLISION_BSP_0", "StaticMeshActor")]
+    assert V.set_problems(exp, set(), ok, ["PainCausingVolume_2"]) == [], V.set_problems(exp, set(), ok, ["PainCausingVolume_2"])
+    assert V.set_problems(exp, set(), ok[2:], ["PainCausingVolume_2"]) == ["missing Recon_Vol_UTPainVolume_1", "missing Recon_Vol_UTWaterVolume2"], "the Fudge / Foundry state: all gone"
+    assert V.set_problems(exp, {"UTWaterVolume2"}, [ok[0], ok[2]], []) == [], "a water volume the leg skipped on purpose is not missing"
+    two = ok + [("Recon_Vol_UTPainVolume_1", "UTPainVolume")]
+    assert V.set_problems(exp, set(), two, ["PainCausingVolume_2"]) == ["extra Recon_Vol_UTPainVolume_1 (twice)"], V.set_problems(exp, set(), two, ["PainCausingVolume_2"])
+    old = ok + [("UTWaterVolume_7", "UTWaterVolume")]
+    assert V.set_problems(exp, set(), old, ["PainCausingVolume_2"]) == ["extra UTWaterVolume_7 (not in the author's data)"]
+    rl = read("relocate_maplocal.py"); assert 'startswith("Recon_") and not a.get_actor_label().startswith("Recon_Vol_")' in rl, "relocate keeps the reconstructed volumes"
+    rb = read("rebake.sh"); assert "VOLUME-SET-CHECK" in rb and rb.index("volume_set_check.py") < rb.index("=== [6/7] COOK"), "the check runs before the cook"
+    assert "VOLUME-SET-CHECK" in read("volume_set_check.py")
+
+
+
 def volume_other_classes_cheops():
     """FR-Cheops / Cheops-v01 / Chopse lost their PainCausingVolumes (no leg rebuilt them): reconstruct_volumes.py makes the ones the level lacks as Recon_Vol_<name> from the
     author's brush; VOLUME-SET-CHECK judges PainCausingVolume / PhysicsVolume / UTCustomPhysicsVolume / UTKillZVolume too.  Cheops: two 5 dmg/s volumes at (-749,5385,-269), (619,5385,-269)."""
