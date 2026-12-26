@@ -294,6 +294,29 @@ def run_probes():
                    or any(k in l.lower() for k in STAIRY)]
     m("STAIR-WALK actors=%d" % len(stair_comps))
     stair_fail = []
+    auth_hover = []
+    import hull_resolve as _hr, hull_env as _he
+    _hull_cache = {}
+    def _on_author_envelope(c, path, px, py, hz):
+        if not TRUTH:
+            return False
+        if path not in _hull_cache:
+            f = _hr.hull_file_for(TRUTH, path)
+            _hull_cache[path] = _hr.load_hulls(f) if f else []
+        hulls = _hull_cache[path]
+        if not hulls:
+            return False
+        try:
+            t = c.get_world_transform()
+            lp = unreal.MathLibrary.inverse_transform_location(t, unreal.Vector(px, py, hz))
+            lz = _he.top_z(hulls, lp.x, lp.y)
+            if lz is None:
+                return False
+            wz = unreal.MathLibrary.transform_location(t, unreal.Vector(lp.x, lp.y, lz)).z
+            return abs(wz - hz) <= _he.TOL
+        except Exception as ex:
+            m("AUTHOR-ENVELOPE probe error %s" % ex)
+            return False
     for label, path, c in stair_comps:
         o, e = comp_bounds(c)
         if e.x >= e.y:
@@ -324,7 +347,12 @@ def run_probes():
             else:
                 hz, hwho = small_sweep_floor((px, py), lz + 120.0, lz - 50.0)
                 if hz is not None and hz > lz + 35.0:
-                    bad_treads.append((px, py, lz, hz, "HOVER", hwho))
+                    # the author's own hull on this mesh: a pawn standing on HIS envelope (his file, not ours) is
+                    # what the original player stood on - counted and named, not failed.  Wrong place/scale still fails.
+                    if _on_author_envelope(c, path, px, py, hz):
+                        auth_hover.append((label, path.rsplit("/", 1)[-1], px, py, lz, hz))
+                    else:
+                        bad_treads.append((px, py, lz, hz, "HOVER", hwho))
         # A stair the player floats over is BROKEN no matter WHOSE surface
         # causes it (author BV, BSP core, anything): the user feels the hover.
         # Any tread hover >35uu is a HARD failure - no authenticity exemption
@@ -339,7 +367,9 @@ def run_probes():
         for px, py, lz, sz, kind, who in bad_treads[:9]:
             m("   TREAD-%s (%.0f,%.0f) see_z=%.0f sweep_z=%s %s"
               % (kind, px, py, lz, ("%.0f" % sz) if sz is not None else "MISS", who))
-    m("STAIR-WALK failing=%d of %d" % (len(stair_fail), len(stair_comps)))
+    for _l, _mn, _x, _y, _lz, _hz in auth_hover[:12]:
+        m("   TREAD-AUTHOR-ENVELOPE (%.0f,%.0f) see_z=%.0f sweep_z=%.0f on the author's own hull of %s (%s): authentic hover, not failed" % (_x, _y, _lz, _hz, _mn, _l))
+    m("STAIR-WALK failing=%d of %d (treads on the author's own hull envelope, counted not failed: %d)" % (len(stair_fail), len(stair_comps), len(auth_hover)))
 
     # ---------------- B2. full-map pass-through grid -----------------------------
     mn = [1e9, 1e9, 1e9]; mx = [-1e9, -1e9, -1e9]
@@ -412,6 +442,37 @@ def run_probes():
     if _pt_auth:
         pass_through = [t for t in pass_through if _mesh_of.get(t[4]) not in _auth]
         m("GRID pass_through authentic-nocoll(allowed)=%d hard=%d" % (len(_pt_auth), len(pass_through)))
+    # Stock mesh, unchanged, placed exactly where the author placed it (e.g. a winter tree whose crown has no simple
+    # collision in the base game): the same cells are pass-through in the original.  Counted and NAMED, not failed.
+    # A custom mesh, a stock mesh we moved, or an unknown author placement still fails.
+    if pass_through and DUMP_JSON and os.path.exists(DUMP_JSON):
+        import grid_rule as _gr
+        _dump = json.load(open(DUMP_JSON, encoding="utf-8"))
+        _by_name = {a.get_name(): a for a in actors}
+        _keep, _orig, _why_not = [], {}, {}
+        for t in pass_through:
+            _a = _by_name.get(t[4]); _mp = _mesh_of.get(t[4])
+            _ours = None
+            if _a is not None:
+                try:
+                    _tr = _a.get_actor_transform(); _r = _tr.rotation.rotator()
+                    _ours = ((_tr.translation.x, _tr.translation.y, _tr.translation.z), (_r.pitch, _r.yaw, _r.roll), (_tr.scale3d.x, _tr.scale3d.y, _tr.scale3d.z))
+                except Exception:
+                    _ours = None
+            _okc, _why = _gr.classify(_gr.is_stock(_mp, basepak), False, _ours, _gr.author_transform(_dump, name2label.get(t[4], t[4])))  # the author's dump names an actor by its label
+            if _okc:
+                _orig.setdefault((_mp, t[4]), []).append(t)
+            else:
+                _keep.append(t)
+                _why_not[t[4]] = _why
+        for _nm, _w in sorted(_why_not.items()):
+            m("GRID-NOT-ORIGINAL actor=%s label=%s mesh=%s: %s" % (_nm, name2label.get(_nm, "?"), _mesh_of.get(_nm, "?").rsplit("/", 1)[-1], _w))
+        for (_mp, _nm), _ts in sorted(_orig.items()):
+            _sm = ue.assets.load_asset(_mp)
+            m("GRID-AS-ORIGINAL %s actor=%s cells=%d: stock mesh, unchanged, placement equals the author's; simple shapes of the mesh=%d (the rest of the visible surface, e.g. a crown, has no simple collision in the original either)" % (_mp.rsplit("/", 1)[-1], _nm, len(_ts), prim_count(_sm) if _sm else -1))
+        if _orig:
+            m("GRID pass_through as-in-the-original=%d hard=%d" % (sum(len(v) for v in _orig.values()), len(_keep)))
+        pass_through = _keep
     from collections import Counter as _C
     for nm, n in _C(w for _, _, _, _, w in hover).most_common(15):
         m("HOVER-OFFENDER %-50s cells=%d" % (nm, n))

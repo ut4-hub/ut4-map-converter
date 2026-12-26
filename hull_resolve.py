@@ -104,3 +104,33 @@ def trace_flag_name(author_flag):
     return {"": "CTF_USE_DEFAULT", "none": "CTF_USE_DEFAULT", "usedefault": "CTF_USE_DEFAULT",
             "usesimpleandcomplex": "CTF_USE_SIMPLE_AND_COMPLEX", "usesimpleascomplex": "CTF_USE_SIMPLE_AS_COMPLEX",
             "usecomplexassimple": "CTF_USE_COMPLEX_AS_SIMPLE"}.get(s)
+
+
+def load_hulls(path):
+    """Convex hulls (lists of (x,y,z)) of an author hull file (BodySetup AggGeom ConvexElems), [] when none/unreadable."""
+    import json
+    try:
+        d = json.load(open(path))
+    except Exception:
+        return []
+    out = []
+    for e in d:
+        if e.get("Type") == "BodySetup":
+            for ce in (((e.get("Properties") or {}).get("AggGeom") or {}).get("ConvexElems") or []):
+                v = [(float(q.get("X", 0)), float(q.get("Y", 0)), float(q.get("Z", 0))) for q in (ce.get("VertexData") or [])]
+                if len(v) >= 4:
+                    out.append(v)
+    return out
+
+
+def hull_file_for(truth_dir, mesh_pkg):
+    """The author hull file of a mesh package '/Game/a/b/Name' or its converter twin '.../Name_N' (case-insensitive), else None."""
+    import os
+    rel = mesh_pkg[len("/Game/"):] if mesh_pkg.startswith("/Game/") else mesh_pkg.lstrip("/")
+    names = {f.lower(): f for f in os.listdir(truth_dir)} if os.path.isdir(truth_dir) else {}
+    for r in (rel, rel[:-2] if rel.endswith("_N") else None):
+        if r:
+            f = names.get((r.replace("/", "_") + ".json").lower())
+            if f:
+                return os.path.join(truth_dir, f)
+    return None
