@@ -427,6 +427,7 @@ nav_build() {
     "NAV-BOUNDS-CHECK FAIL"*) if [ "${NAV_BOUNDS_REFRESHED:-0}" = 0 ] && [ -f "$SC/build_navmesh.py" ]; then
         NAV_BOUNDS_REFRESHED=1; say "  $NBC"; say "  refreshing the nav bounds (build_navmesh.py), then the graph again"
         MAPPORT_STATUS=$W/${MAP}_navbounds.txt ed "$SC/build_navmesh.py" "$W/${MAP}_navbounds.log"
+        leg_done navbounds "nav bounds refresh"
         nav_build "bounds refreshed"; return
       else say "  $NBC"; fi;;
     "NAV-BOUNDS-CHECK OK"*) [ "${NAV_BOUNDS_REFRESHED:-0}" = 0 ] || say "  ${NBC/CHECK OK/CHECK OK (refreshed)}";;

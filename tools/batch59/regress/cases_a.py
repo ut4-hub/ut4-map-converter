@@ -1173,6 +1173,9 @@ def no_zen_wait():
         os.makedirs(d + "/bin", exist_ok=True); open(d + "/bin/timeout", "w").write('#!/bin/bash\nshift; exec "$@"\n'); os.chmod(d + "/bin/timeout", 0o755)
         o = subprocess.run(["bash", "-c", '. "%s/mapport_env.sh" >/dev/null 2>&1; echo "$MAPPORT_DDC_ARGS "; echo "$MAPPORT_EDITOR_ARGS"' % ROOT], env=env, capture_output=True, text=True).stdout
         assert want in o and "Zen" not in o, o
+        env["MAPPORT_EDITOR_ARGS"] = "-EnablePlugins=X -DDC=(ProjectPak,EnginePak,ZenLocal,ZenShared,Shared,Cloud) -SharedDataCachePath=%s/ddc -LocalDataCachePath=/x -keep" % d
+        o = subprocess.run(["bash", "-c", '. "%s/mapport_env.sh" >/dev/null 2>&1; . "%s/mapport_env.sh" >/dev/null 2>&1; echo "$MAPPORT_EDITOR_ARGS "' % (ROOT, ROOT)], env=env, capture_output=True, text=True).stdout
+        assert want in o and "Zen" not in o and o.count("-DDC=") == 1 and o.count("-SharedDataCachePath=") == 1 and "-EnablePlugins=X" in o and "-keep" in o, "inherited: " + o
 
 
 def skycube_legs_guard():
