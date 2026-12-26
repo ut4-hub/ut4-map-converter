@@ -30,3 +30,12 @@ def problems(name, center, size, rot, got_origin, got_half, got_rot, tol=8.0):
     for i, a in enumerate(("pitch", "yaw", "roll")):
         if _dyaw(got_rot[i], want[i]) > 0.5: out.append("%s: %s %.1f, source %.1f (the box is not rotated like the source brush)" % (name, a, got_rot[i], want[i]))
     return out
+
+def inside(center, size, rot, pt):
+    """is the world point inside the oriented box (centre, local size, (pitch, yaw, roll))?  The inverse rotation of _rot, tolerance 0."""
+    p, y, r = rot or (0.0, 0.0, 0.0)
+    x, yy, z = pt[0] - center[0], pt[1] - center[1], pt[2] - center[2]
+    cy, sy = math.cos(math.radians(-y)), math.sin(math.radians(-y)); x1, y1 = x * cy - yy * sy, x * sy + yy * cy
+    cp, sp = math.cos(math.radians(-p)), math.sin(math.radians(-p)); x2, z2 = x1 * cp + z * sp, -x1 * sp + z * cp
+    cr, sr = math.cos(math.radians(-r)), math.sin(math.radians(-r)); y3, z3 = y1 * cr - z2 * sr, y1 * sr + z2 * cr
+    return abs(x2) <= size[0] / 2 and abs(y3) <= size[1] / 2 and abs(z3) <= size[2] / 2

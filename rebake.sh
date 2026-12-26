@@ -156,6 +156,12 @@ if ml_on R1 && { has lights || has prep || has volumes; } && { ! has lights || g
       MAPPORT_STATUS=$W/${MAP}_reloc2.txt MAPPORT_MATFIX_DIR=/Game/RecoveredMaps/MatFix ml_add reloc2 $SC/relocate_maplocal.py $W/${MAP}_reloc2.log
     fi
   fi
+  # volrec: KillZ / pain / water volumes rebuilt from the author's brushes with the brush rotation (reconstruct_volumes.py drops its Recon_Vol_* and respawns them; nothing else
+  # in the level changes, no light bake).  Before the nav build, which reads them; VOLUME-BOX-CHECK FAIL holds the map (2026-12-26: Megapheus, LostMemories, ChocolateFactory).
+  if has volumes && [ -f "$SC/reconstruct_volumes.py" ] && [ "${MAPPORT_VOLREC:-1}" = 1 ]; then
+    rm -f "$W/${MAP}_volrec.txt"
+    MAPPORT_STATUS=$W/${MAP}_volrec.txt ml_add volrec $SC/reconstruct_volumes.py $W/${MAP}_volrec.log
+  fi
   if { has volumes || has lights; } && [ -f "$SC/rebuild_volumes.py" ]; then
     rm -f "$W/${MAP}_rebuildvols.txt"
     MAPPORT_STATUS=$W/${MAP}_rebuildvols.txt ml_add vols $SC/rebuild_volumes.py $W/${MAP}_rebuildvols.log
@@ -238,6 +244,12 @@ fi
 # (claims/<Map>/buildwarn), like PREP-CHECK FAIL.
 if has volumes || [ "${FAITHFUL_RAN:-0}" = 1 ]; then
   say "=== [1b/7] volume collision bodies (rebuild_volumes.py)"
+  if has volumes && [ -f "$SC/reconstruct_volumes.py" ] && [ "${MAPPORT_VOLREC:-1}" = 1 ]; then
+    ml_ran R1 volrec || { rm -f "$W/${MAP}_volrec.txt"; MAPPORT_STATUS=$W/${MAP}_volrec.txt ed "$SC/reconstruct_volumes.py" "$W/${MAP}_volrec.log"; }
+    leg_done volrec "volume reconstruction (reconstruct_volumes.py)"
+    grep -aE '^(VOLUME-BOX-CHECK|VOLUME-CLASSES|ROTATED )' "$W/${MAP}_volrec.txt" 2>/dev/null | cut -c1-500 | while IFS= read -r L_; do say "  $L_"; done      # FAIL holds the map (buildwarn_lines.sh)
+    grep -aq '^VOLUME-BOX-CHECK' "$W/${MAP}_volrec.txt" 2>/dev/null || say "  VOLUME-BOX-CHECK FAIL the leg wrote no verdict (see ${MAP}_volrec.log)"
+  fi
   ml_ran R1 vols || rm -f "$W/${MAP}_rebuildvols.txt"
   [ -f "$SC/rebuild_volumes.py" ] && { ml_ran R1 vols || MAPPORT_STATUS=$W/${MAP}_rebuildvols.txt ed "$SC/rebuild_volumes.py" "$W/${MAP}_rebuildvols.log"; }
   VB="$(grep -a '^VOLUME-BODIES' "$W/${MAP}_rebuildvols.txt" 2>/dev/null | tail -1 | cut -c1-300)"

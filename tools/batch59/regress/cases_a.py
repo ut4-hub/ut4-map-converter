@@ -1217,6 +1217,16 @@ def volume_rotation_megapheus():
     assert bad and "yaw" in bad[0], bad
     assert V.problems("k", c, size, rot, c, (25800.0, 1725.0, 27250.0), rot), "an unrotated half extent is told apart"
     assert not V.problems("k", (0, 0, 0), (100, 200, 300), None, (0, 0, 0), (50, 100, 150), (0, 0, 0)), "no rotation: plain box"
+    # FR-LostMemories UTWaterVolume_1: the author's box 4599 x 14600 x 1374, yaw -40, centre (1719,-248); the world AABB was 12908 x 14141.  Two swim points of the
+    # old box lie outside the real one, the control point inside.
+    lc, ls, lr = (1719.0, -248.0, 0.0), (4599.0, 14600.0, 1374.0), (0.0, -40.0, 0.0)
+    lh = V.expected_half(ls, lr)
+    assert abs(2 * lh[0] - 12908) < 1 and abs(2 * lh[1] - 14141) < 1, "the old AABB the build made: %s" % (lh,)
+    assert not V.inside(lc, ls, lr, (2904, -2670, 0)) and not V.inside(lc, ls, lr, (3798, -1850, 0)), "outside the real box"
+    assert V.inside(lc, ls, lr, (-1710, -3614, 0)), "the control point is inside"
+    assert all(abs(a - b) <= 1 for a, b in zip(ls, (4599, 14600, 1374)))
+    rb = read("rebake.sh"); assert "ml_add volrec" in rb and "VOLUME-BOX-CHECK" in rb and rb.index("ml_add volrec") < rb.index("ml_add vols "), "volrec leg before the volume bodies, in the volumes group"
+    assert "VOLUME-CLASSES" in read("reconstruct_volumes.py") and "AttachParent" in read("reconstruct_volumes.py"), "classes and parented volumes are named in the log"
     rv = read("reconstruct_volumes.py")
     assert "VOLUME-BOX-CHECK" in rv and "volume_box_check" in rv and "set_actor_rotation" in rv and "def rotated" in rv
 

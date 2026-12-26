@@ -245,6 +245,22 @@ for e in exports:
     if rotated(bb[2]):
         m("ROTATED %s %s: yaw %.1f pitch %.1f roll %.1f, oriented box %.0f x %.0f x %.0f uu (the old world AABB would be larger by the rotation)" % (t, e.get("Name"), bb[2][1], bb[2][0], bb[2][2], bb[1][0], bb[1][1], bb[1][2]))
 
+# --- VOLUME-CLASSES: what this leg rebuilds and what it leaves to the T3D import (rebuild_volumes.py gives those their bodies), counted, never silent ---
+_other = {}
+for e in exports:
+    t = e.get("Type") or ""
+    if t.endswith("Volume") and t not in vols and t not in ("LightmassImportanceVolume", "NavMeshBoundsVolume", "PostProcessVolume", "LightmassCharacterIndirectDetailVolume", "AudioVolume"):
+        _other[t] = _other.get(t, 0) + 1
+_parented = []
+for t in vols:
+    for (e, c, sz, rot) in vols[t]:
+        bc = resolve_ref((e.get("Properties") or {}).get("BrushComponent"))
+        ap = ((bc.get("Properties", {}) if bc else {}) or {}).get("AttachParent")
+        if ap: _parented.append(str(e.get("Name")))
+m("VOLUME-CLASSES INFO rebuilt here: %s; not rebuilt here (T3D import keeps the source transform, rotation included; bodies by rebuild_volumes.py): %s; with an AttachParent (relative transform used as world, a rotated parent is NOT handled): %d%s" % (
+    ", ".join("%s=%d" % (t, len(v)) for t, v in sorted(vols.items())), ", ".join("%s=%d" % kv for kv in sorted(_other.items())) or "none",
+    len(_parented), (" (" + ", ".join(_parented[:6]) + ")") if _parented else ""))
+
 def covered_by_pain(wc, we):
     """A water volume is redundant if a pain volume's centre sits inside it --
     UTPainVolume is BOTH a water volume (bWaterVolume=true in its ctor -> swim)
