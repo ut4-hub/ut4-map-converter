@@ -273,6 +273,11 @@ def status_alerts():
     assert "waits (memory: 3 GB free)" in text and "switched off on purpose" in text and not any("wait1" in a or "off1" in a for a in alerts), (text, alerts)
     assert any("idle lane idle1" in a for a in alerts) and any("2 failures in a row" in a for a in alerts), alerts
     assert "| FR-C+ | blocked | blocked: not Blitz |" in text and "maps per hour" in text and "| FR-X | trouble |" in text, text
+    os.makedirs(os.path.join(S, "release"), exist_ok=True); rel = os.path.join(S, "release", "linux.tsv"); hl = os.path.join(S, "headless.tsv"); keep = open(hl).read() if os.path.exists(hl) else None
+    open(rel, "w").write("FR-PubGood-Recovered-LinuxNoEditor.pak\t%s\tx\nFR-PubBad-LinuxNoEditor.pak\t%s\tx\n" % ("a" * 64, "b" * 64))
+    open(hl, "w").write("map\tsha256\tverdict\treason\nFR-PubGood\t%s\tPASS\t\nFR-PubBad\t%s\tNO-CAPTURE\troute=no\n" % ("a" * 64, "b" * 64))
+    al = status.build(S)[1]; assert any("FR-PubBad" in a and "route=no" in a for a in al) and not any("FR-PubGood" in a for a in al), al      # FR-LavaGiant was public for 20 minutes unseen
+    os.remove(rel); os.remove(hl); keep is None or open(hl, "w").write(keep)
     status.main(["--state", S]); assert os.path.exists(os.path.join(S, "STATUS.md")) and status.main(["--state", S, "--check"]) == 0
     old = time.time() - 3600; os.utime(os.path.join(S, "STATUS.md"), (old, old)); assert status.main(["--state", S, "--check"]) == 1                 # older than 20 min
 

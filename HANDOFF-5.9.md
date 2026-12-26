@@ -4067,3 +4067,10 @@ Tools: `sky_batch_check.py` (many levels, one editor, read-only; `discover` mode
 - **Sky cube legs** (a59f82c, a0199d1) were merged but never installed on the build hosts: the FR-8-Ball repair ran the old import. `REPAIR_SKYCUBE` now stops at the start when a leg is missing.
 - **Look on host-a:** four maps compared with host-b (Scrapyard, Spacecadet_01, Pits, Aquarium), same verdict, picture difference at noise level. "missing usage flag SplineMeshes" in the client log varies from
   run to run on every host, so one clean log does not prove a map free of it.
+
+## 2026-12-26 04:00Z - 04:30Z: two maps public without a passing bot verdict
+- FR-LavaGiant (e6aecae72d30, NO-CAPTURE route=no) was public for Linux from 03:59Z, FR-EternalCave-V5 (28535294305c, NO-CAPTURE route=yes) for all three systems. Both pulled, lists signed again (SIGN-OK on all three), records back to pending, holds stay until a new pak passes.
+- Cause: both look loops set a record ready on a clean look alone (one with SCORECHECK=defer, one with its bot match as a note only); publishing asked nobody else. An empty file in batch59/scoreq means "bot match queued", never "playable".
+- Fix: publish_gate.py. publish_ready.sh (Linux, Mac, archive, bundles) and the Windows script read the headless verdict of exactly the record's Linux checksum. Only PASS, WEAK, DOOR go out, or a line in batch59/publish_exceptions.tsv: map, sha256, who, date, reason with the proof file. batch59_check.sh leaves a passed map pending (CHECK_SETS_READY=1 is for tests). Test cases publish_gate_reads_the_verdict, look_loop_never_sets_ready. Dry run with both checksums as ready records: refused by both scripts.
+- STATUS.md lists every public FR pak whose checksum has no passing verdict and no exception (every 10 minutes).
+- At the time of the fix 65 FR paks were public for Linux after LavaGiant's removal: 54 passing, 11 not; EternalCave-V5 pulled, ten under retest: District-v5, ChocolateFactory, Diesel, CWLv9d, Emberstorm, Megapheus-v01, Diofra, FFwip7, Fortress-V5, MiddlePoint.

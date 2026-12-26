@@ -8,6 +8,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import autolib as A
 import bq
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+
 DISK_MIN_GB = float(os.environ.get("AUTO_DISK_MIN_GB", "40"))
 MEM_MIN_GB = float(os.environ.get("AUTO_MEM_MIN_GB", "6"))
 HB_MAX = 120
@@ -162,6 +164,28 @@ def nav_states(S, maps_list, budget_s=40):
     return out
 
 
+def public_check(S):
+    """every public Linux FR pak against the last bot verdict of exactly its checksum, by the rule of the publishing gate (publish_gate.py): a slip shows by itself"""
+    f = os.path.join(S, "release", "linux.tsv")
+    if not os.path.isfile(f):
+        return [], []
+    try:
+        d = next(p for p in (os.path.join(HERE, "..", "..", ".."), os.path.join(HERE, "..")) if os.path.isfile(os.path.join(p, "publish_gate.py")))
+        if d not in sys.path: sys.path.append(d)
+        import publish_gate as G
+        v = next(p for p in (os.path.join(S, "headless.tsv"), os.path.join(S, "..", "headless.tsv")) if os.path.isfile(p)); G.table(v)
+    except Exception as e:
+        return [], ["public paks are not compared with the bot verdicts: %s %s" % (type(e).__name__, str(e)[:80])]
+    ok, bad = 0, []
+    for l in open(f):
+        c = l.rstrip("\n").split("\t"); m = re.sub(r"(-Recovered)?-LinuxNoEditor\.pak$", "", c[0])
+        if len(c) < 2 or not m.startswith("FR-"): continue
+        good, why = G.decide(m, c[1], v, os.path.join(S, "..", "publish_exceptions.tsv"))
+        if good: ok += 1
+        else: bad.append("public without a passing bot verdict: %s %s: %s" % (m, c[1][:12], why[:110]))
+    return ["## Public paks against their bot verdict", "", "- FR paks passing or with a written exception: %d; others: %d%s" % (ok, len(bad), " (see the alerts)" if bad else ""), ""], bad
+
+
 def build(S, now=None):
     now = now or time.time()
     q = bq.load(S)
@@ -214,6 +238,9 @@ def build(S, now=None):
         lost = [m for m in uni if maps[m][0] == "no list"]
         if lost:
             alerts.append("%d Blitz maps are in no list: %s" % (len(lost), " ".join(lost[:12])))
+    pc, bad = public_check(S)
+    L += pc
+    alerts += bad
     # lanes
     L += ["## Lanes", "", "| lane | host | state | job | since | last seen |", "|---|---|---|---|---|---|"]
     waiting = {h: bool(bq.candidates(q, h)) for h in {l.get("host", "") for l in lanes.values()}}
