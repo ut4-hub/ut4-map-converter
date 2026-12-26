@@ -248,6 +248,11 @@ for a in actors:
                         material_slot_name=slot.get_editor_property("material_slot_name"))
                     sch = True; n_slot += 1
             if sch:
+                if not ue.converter_built(pkg_of(sm), sm):      # a stock mesh is never saved in place: the component gets a copy
+                    np = matfix_copy(pkg_of(sm))
+                    if not np:
+                        m("FATAL: refusing to write stock asset %s (no copy possible)" % pkg_of(sm)); raise SystemExit(1)
+                    sm = unreal.load_asset(np); c.set_editor_property("static_mesh", sm); n_mesh += 1; dirty = True
                 sm.set_editor_property("static_materials", slots)
                 EAL.save_asset(pkg_of(sm))
         # component override materials

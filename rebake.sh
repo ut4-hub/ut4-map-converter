@@ -723,6 +723,8 @@ fi
 if has cook && [ "${MAPPORT_VOLSET_CHECK:-1}" = 1 ] && [ -f "$SC/volume_set_check.py" ] && [ -s "$MAPPORT_JSON" ]; then
   rm -f "$W/${MAP}_volset.txt"
   MAPPORT_VOLREC_STATUS=$W/${MAP}_volrec.txt MAPPORT_STATUS=$W/${MAP}_volset.txt ed "$SC/volume_set_check.py" "$W/${MAP}_volset.log"
+  # the saved level's volumes (class, place, gameplay properties) for the census credit (volume_credit.py); read-only
+  if [ -f "$SC/volume_record.py" ]; then MAPPORT_STATUS=$W/${MAP}_volrecord.txt ed "$SC/volume_record.py" "$W/${MAP}_volrecord.log"; say "  $(grep -a '^VOLUME-RECORD' "$W/${MAP}_volrecord.txt" 2>/dev/null | tail -1 | cut -c1-200)"; fi
   VS="$(grep -a '^VOLUME-SET-CHECK' "$W/${MAP}_volset.txt" 2>/dev/null | tail -1 | cut -c1-500)"
   say "  ${VS:-VOLUME-SET-CHECK FAIL the check wrote no verdict (see ${MAP}_volset.log)}"
 fi
@@ -730,6 +732,7 @@ fi
 # A door that is missing or only a plain Actor holds the map (FR-CYA 2026-12-26: no door at all; the Blueprint leg had never run).  Read-only editor start.  MAPPORT_DOORSET_CHECK=0 = off.
 if has cook && [ "${MAPPORT_DOORSET_CHECK:-1}" = 1 ] && [ -f "$SC/door_set_check.py" ] && [ -s "$MAPPORT_JSON" ]; then
   rm -f "$W/${MAP}_doorset.txt"
+  [ -f "$SC/door_unlock.tsv" ] || { say "  LIST-MISSING door_unlock.tsv is not in the script folder"; notrun_add door_unlock_list "LIST-MISSING door_unlock.tsv is not in the script folder"; }
   MAPPORT_DOORLIST="$SC/door_unlock.tsv" MAPPORT_STATUS=$W/${MAP}_doorset.txt ed "$SC/door_set_check.py" "$W/${MAP}_doorset.log"
   DS="$(grep -a '^DOOR-SET-CHECK' "$W/${MAP}_doorset.txt" 2>/dev/null | tail -1 | cut -c1-600)"
   say "  ${DS:-DOOR-SET-CHECK FAIL the check wrote no verdict (see ${MAP}_doorset.log)}"
@@ -777,6 +780,14 @@ for PLAT in ${PLATFORMS//,/ }; do
       bake_unlock
     fi
     CU=$(find "$COOKDIR" -name "$MAP.umap" | head -1)
+    # COOK-MISSING-GUARD: a package the cook called missing although its file is in stock content or the hand-off = no pak, TROUBLE naming file and asker; a missing or old log = TROUBLE too
+    # (cook_missing_guard.py; judges the log of THIS cook: t0 is set before it).  Missing in both copies / preview pictures: one line each in ${MAP}_cook_missing_$PLAT.txt, no stop.
+    if [ -f "$SC/cook_missing_guard.py" ] && [ "${MAPPORT_COOK_MISSING_GUARD:-1}" != 0 ]; then
+      CMG=$(python3 "$SC/cook_missing_guard.py" "$W/${MAP}_cook_$PLAT.log" --since "$t0" --stock "${MAPPORT_STOCK_CONTENT:-$MAPPORT_CONTENT}" --handoff "${MAPPORT_HANDOFF_ROOT:-/mnt/ut4-ddc/handoff}/$MAP/Content" \
+            --map "$MAP" --platform "$PLAT" --record "$W/${MAP}_cook_missing_$PLAT.txt" 2>&1 | tail -1); say "  $CMG"
+      case "$CMG" in "COOK-MISSING-GUARD OK"*) type notrun_clear >/dev/null 2>&1 && notrun_clear cook-missing;;
+        *) type notrun_add >/dev/null 2>&1 && notrun_add cook-missing "${CMG:-COOK-MISSING-GUARD gave no line}"; say "  TROUBLE cook-missing: no $PLAT pak for $MAP"; rm -rf "$COOKDIR"; rc_all=11; continue;; esac
+    fi
     say "  $(python3 "$SC/cook_missing.py" "$W/${MAP}_cook_$PLAT.log" "$MAPPORT_CONTENT" "$MAP" 2>&1 | tail -1)"
     # colour rule decided TWIN / REBASE but the cooked asset is still the old mask-as-colour stand-in (FR-Gardens01 rocks): warn only, a repair (mat_upgrade2.sh) rebuilds them
     if [ -f "$SC/mat_stale.py" ] && [ -n "$CU" ]; then say "  $(python3 "$SC/mat_stale.py" "$W/recovered-assets/$MAP/materials" "${CU%%/Content/*}/Content" 2>&1 | tail -1 | cut -c1-400)"; fi

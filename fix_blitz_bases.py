@@ -121,3 +121,4 @@ else:
         m("done")
     else:
         m("OBJECTIVE-CHECK FAIL " + why)
+        if CHECK: m("done")          # the check ran to its end: a FAIL is a verdict (gate G2 holds the map), not a step that did not run (FR-CYA 2026-12-26)

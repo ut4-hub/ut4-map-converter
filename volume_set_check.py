@@ -51,7 +51,7 @@ try:
     try:
         import volume_parts as _VP
         OBJ = [v for v in (getattr(unreal.ObjectTypeQuery, "OBJECT_TYPE_QUERY%d" % i, None) for i in range(1, 33)) if isinstance(v, unreal.ObjectTypeQuery)]
-        tw = world_
+        tw = world_; _cov = []
         for a in ue.actors().get_all_level_actors():
             try: lab = a.get_actor_label(); cn = a.get_class().get_name()
             except Exception: continue
@@ -66,7 +66,10 @@ try:
                 if isinstance(got, tuple): got = got[-1]
                 return any(g.get_path_name() == path for g in (got or []))
             sh, nn = _VP.coverage_of_author(au, _inside)
-            if sh is not None and nn >= 50: bad += V.coverage_problems(lab, sh)
+            if sh is not None and nn >= 50:
+                bad += V.coverage_problems(lab, sh); _cov.append((sh, lab))
+        _w = min(_cov) if _cov else None
+        m("VOLUME-COVERAGE %s volumes=%d worst=%s" % ("OK" if not _w or _w[0] >= 0.90 else "NOT-OK", len(_cov), ("%.0f %s" % (100 * _w[0], _w[1])) if _w else "-"))
     except Exception as ex3:
         m("VOLUME-COVERAGE INFO not run: %r" % (ex3,))
     m("VOLUME-SET-CHECK %s expected=%d+%d skipped=%d in_level=%d%s" % ("FAIL" if bad else "OK", len(expected), len(other), len(skipped), sum(1 for _l, c in actual if c in V.SWIM_DAMAGE or c in V.IMPORTED), (": " + "; ".join(bad[:10])) if bad else "") + note)

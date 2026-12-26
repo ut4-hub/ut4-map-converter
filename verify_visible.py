@@ -480,6 +480,27 @@ def rebuild_sanitized(sm):
 FORCE_REBUILD = set(p for p in os.environ.get("MAPPORT_FORCE_REBUILD", "").split(",") if p)
 
 _mesh_seen = set()
+_own = {}                    # stock mesh package -> the converter's copy that carries the repair
+def own_mesh(sm):
+    """The mesh a repair may write.  A stock mesh is never saved in place (2026-12-26: SM_ShockRifle_3p was rewritten in one host's shared tree, so every
+    later map cooked there differed from the other hosts): it is copied once under MATFIX_DIR, the caller points the component to the copy."""
+    name = pkg_of(sm)
+    if ue.converter_built(name, sm):
+        return sm
+    if name not in _own:
+        dst, have = ue.reloc_target(name, MATFIX_DIR)
+        if not have:
+            EAL.make_directory(MATFIX_DIR)
+            if not EAL.duplicate_asset(name, dst):
+                rec("FAIL-STOCK-COPY", name, "duplicate_asset failed")
+                m("FATAL: refusing to write stock asset %s (no copy possible)" % name)
+                raise SystemExit(1)
+            ue.reloc_mark(dst, name); created.append(dst)
+            rec("FIXED-STOCK-COPY", name, "repair goes to the copy " + dst)
+        _own[name] = dst
+        _mesh_seen.add(dst)
+    return unreal.load_asset(_own[name])
+
 def force_finite_bounds(sm):
     """Last resort for a mesh whose bounds are NaN/degenerate and whose sections
     won't rebuild (tris_out==0).  (1) enable allow_cpu_access + retry the
@@ -524,10 +545,10 @@ def force_finite_bounds(sm):
     return 0, bounds_finite(sm.get_bounds())
 
 def check_mesh(sm, fix_geometry=True):
-    """Audit + fix one StaticMesh asset: slot materials + finite bounds."""
+    """Audit + fix one StaticMesh asset: slot materials + finite bounds.  Returns the mesh the component must show (a stock mesh that needed a repair: its copy)."""
     name = pkg_of(sm)
     if name in _mesh_seen:
-        return
+        return unreal.load_asset(_own[name]) if name in _own else sm
     _mesh_seen.add(name)
     # slot materials
     slots = list(sm.get_editor_property("static_materials"))
@@ -541,8 +562,9 @@ def check_mesh(sm, fix_geometry=True):
                 material_slot_name=slot.get_editor_property("material_slot_name"))
             changed = True
     if changed:
+        sm = own_mesh(sm)
         sm.set_editor_property("static_materials", slots)
-        EAL.save_asset(name)
+        EAL.save_asset(pkg_of(sm))
         rec("FIXED-MESH-SLOTS", name, "rebound %d slot(s)" % len(slots))
     # finite bounds (NaN bounds -> renderer zeroes them -> mesh culled/invisible)
     b = sm.get_bounds()
@@ -553,17 +575,19 @@ def check_mesh(sm, fix_geometry=True):
             if not vec_finite(e):
                 ext_bad = True
                 if FIX:
+                    sm = own_mesh(sm)
                     sm.set_editor_property(prop, unreal.Vector(0, 0, 0))
         except Exception:
             pass
     if ext_bad and FIX:
-        EAL.save_asset(name)
+        EAL.save_asset(pkg_of(sm))
         b = sm.get_bounds()
         rec("FIXED-MESH-BOUNDSEXT", name, "zeroed NaN bounds extension")
     if bounds_finite(b) and name in FORCE_REBUILD and FIX and fix_geometry:
         # editor-side bounds can rebuild clean from DDC while the COOKED render
         # data still carries NaN (client log is the ground truth); force a
         # sanitized source rebuild so the next cook starts from clean geometry.
+        sm = own_mesh(sm)
         dropped, tris_out = rebuild_sanitized(sm)
         rec("FIXED-MESH-FORCEREBUILD", name,
             "dropped %d bad tris, kept %d (cooked-NaN suspect)" % (dropped, tris_out))
@@ -576,6 +600,7 @@ def check_mesh(sm, fix_geometry=True):
     # meshes that DID have render geometry.
     if bounds_degenerate(b):
         if FIX and fix_geometry:
+            sm = own_mesh(sm)
             dropped, tris_out = rebuild_sanitized(sm)
             b = sm.get_bounds()
             if tris_out == 0:
@@ -597,6 +622,7 @@ def check_mesh(sm, fix_geometry=True):
                 "extent=%s degenerate (zero/absurd) -> renderer culls -> INVISIBLE" % (b.box_extent,))
     if not bounds_finite(b):
         if FIX and fix_geometry:
+            sm = own_mesh(sm)
             dropped, tris_out = rebuild_sanitized(sm)
             b2 = sm.get_bounds()
             if bounds_finite(b2):
@@ -610,6 +636,7 @@ def check_mesh(sm, fix_geometry=True):
                     "NaN after sanitize -> forced finite (kept=%d ok=%s dropped=%d)" % (kept, ok2, dropped))
         else:
             rec("FAIL-MESH-NANBOUNDS", name, "NaN bounds -> renderer culls ALL instances (invisible)")
+    return sm
 
 # ---- walk the map -------------------------------------------------------------
 m("loading map %s" % OUTPKG)
@@ -648,7 +675,11 @@ for a in actors:
                 continue
         elif not will_ship(mpkg):
             rec("WARN-COMP-MESH-NOTSHIPPED", label, mpkg)
-        check_mesh(sm)
+        sm2 = check_mesh(sm)
+        if pkg_of(sm2) != pkg_of(sm):
+            c.set_editor_property("static_mesh", sm2)
+            rec("FIXED-COMP-STOCKCOPY", label, "%s -> %s" % (pkg_of(sm), pkg_of(sm2)))
+            map_dirty = True; sm = sm2
         # overrides
         ovr = list(c.get_editor_property("override_materials"))
         ochanged = False

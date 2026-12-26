@@ -66,6 +66,133 @@ def m(s):
     with open(SF, "a") as fh: fh.write(str(s) + "\n")
     unreal.log("BPACTORS: " + str(s))
 
+
+def link_movers(exports, cd, plan, choice, live, eas, world, lvl_i, labels):
+    import mover_twin as mt
+    GC = ue.load_class("/Game/RestrictedAssets/Blueprints/Doors/BP_GenericTriggeredDoor.BP_GenericTriggeredDoor_C")
+    rec = {"twins": {}, "links": [], "findings": [], "changed": False}
+    n_ex = len(exports)
+    # 1. links: the author's TargetBlueprints, then the calls proven in the level script
+    links = []                                    # (button label, target label, source, conditions)
+    for e in exports:
+        if e.get("OuterIdx") != lvl_i or not isinstance(e.get("Properties"), dict):
+            continue
+        for ref in e["Properties"].get("TargetBlueprints") or []:
+            ri = xc.ref_index(ref, n_ex) if ref else None
+            if ri is not None:
+                links.append((e["Name"], exports[ri]["Name"], "author", []))
+    lcf = os.environ.get("MAPPORT_LVLCALLS", os.path.join(os.path.dirname(SF), MAPN + "-lvlcalls.json"))
+    if os.path.exists(lcf):
+        for ev in json.load(open(lcf)).get("events", []):
+            for c in ev.get("calls", []):
+                if c["fn"] == "Activate":
+                    links.append((ev["volume"], c["target"], "level-script", sorted(set(ev.get("conditions", [])) | set(c.get("when", [])))))
+            for u in ev.get("unreadable", []):
+                rec["findings"].append("level script %s %s: %s" % (ev["volume"], ev["event"], u))
+    else:
+        m("MOVER-LEVEL-SCRIPT absent: %s (no source pak bytecode: only the author's own TargetBlueprints are linked)" % os.path.basename(lcf))
+    plan_by = dict((a["name"], a) for a in plan)
+    def is_button(b):
+        a_ = live.get(b)
+        if a_ is None:
+            return False
+        try: a_.get_editor_property("target_blueprints"); return True
+        except Exception: return False
+    # a call from a trigger volume or any actor that is not a stock button has no stock mechanism to carry it: named, not wired (only for targets that would be movers)
+    for b, t, src, conds in links:
+        if not is_button(b) and t in plan_by and t in live and mt.mover_spec((cd.get(plan_by[t]["class"]).ex if cd.get(plan_by[t]["class"]) is not None else []))[0] is not None:
+            rec["findings"].append("MOVER-LINK-UNWIRED %s -> %s (%s): %s is not a stock button" % (b, t, src, b))
+    links = [x for x in links if is_button(x[0])]
+    # 2. twins for the targets that are plain-actor stand-ins of straight movers
+    want = {}
+    for b, t, src, conds in links:
+        a = plan_by.get(t)
+        if a is None or t not in live or t in want:
+            continue
+        plain = (choice.get(a["class"]) or ("",))[0] == "actor" or live[t].get_class().get_path_name() == "/Script/Engine.Actor"
+        if not plain:
+            continue
+        c = cd.get(a["class"])
+        spec, why = mt.mover_spec(c.ex) if c is not None else (None, "no class dump")
+        if spec is None:
+            rec["findings"].append("MOVER-NOT-BUILT %s (%s): %s" % (t, bt.leaf(a["class"]), why)); continue
+        want[t] = (a, spec)
+    for t, (a, spec) in sorted(want.items()):
+        root = next((c for c in a["comps"] if c["name"] == a.get("root")), None) or a["comps"][0]
+        mesh_c = next((c for c in a["comps"] if c.get("mesh") and "StaticMeshComponent" in c["class"]), None)
+        old = live[t]
+        loc = unreal.Vector(*(mesh_c or root)["world"]["loc"])
+        tp = mt.twin_params(spec, tuple(root["world"]["rot"]))
+        mesh = unreal.load_asset(spec["mesh"]) if asset_ok_pkg(spec["mesh"]) else None
+        if mesh is None:
+            rec["findings"].append("MOVER-NOT-BUILT %s: mesh %s not in the tree" % (t, spec["mesh"])); continue
+        eas.destroy_actor(old)
+        d = eas.spawn_actor_from_class(GC, loc, unreal.Rotator(0, tp["actor_rot"][0], tp["actor_rot"][1]))
+        d.set_actor_label(t)
+        d.set_editor_property("door_end_height", tp["door_end_height"]); d.set_editor_property("door_open_speed", tp["door_open_speed"])
+        d.set_editor_property("stay_open_time", tp["stay_open_time"])
+        def part(n): return next(c for c in d.get_components_by_class(unreal.StaticMeshComponent) if c.get_name() == n)
+        for n in ("LockIcon1", "LockIcon2", "ProgressBar1", "ProgressBar2"):
+            c = part(n); c.set_editor_property("visible", False); c.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+        part("Door").set_editor_property("static_mesh", mesh)
+        door = part("Door")
+        wr = (mesh_c or root)["world"]["rot"]; ws = (mesh_c or root)["world"]["scale"]
+        door.set_world_rotation(unreal.Rotator(roll=wr[2], pitch=wr[0], yaw=wr[1]), False, False)
+        door.set_world_scale3d(unreal.Vector(*ws))
+        live[t] = d; rec["twins"][t] = {"class": a["class"], "travel": [round(x, 2) for x in tp["world_travel"]], "seconds": spec["duration"], "mesh": spec["mesh"]}
+        rec["changed"] = True
+        m("MOVER-TWIN %s (%s) -> BP_GenericTriggeredDoor travel=%s over %.1fs mesh=%s" % (t, bt.leaf(a["class"]), tuple(round(x) for x in tp["world_travel"]), spec["duration"], spec["mesh"].rsplit(".", 1)[-1]))
+    # 3. the buttons list their targets
+    by_btn = {}
+    for b, t, src, conds in links:
+        by_btn.setdefault(b, []).append((t, src, conds))
+    for b, lst in sorted(by_btn.items()):
+        btn = live.get(b)
+        if btn is None or not hasattr(btn, "get_editor_property"):
+            continue
+        try:
+            cur = [x for x in (btn.get_editor_property("target_blueprints") or []) if x is not None]
+        except Exception:
+            for t, src, conds in lst:
+                if t in rec["twins"]:
+                    rec["findings"].append("MOVER-LINK-UNWIRED %s -> %s: %s is not a stock button (no TargetBlueprints), %s" % (b, t, b, src))
+            continue
+        names = [x.get_actor_label() for x in cur]
+        for t, src, conds in lst:
+            if t not in rec["twins"] or t not in live:
+                continue
+            lost = mt.link_conditions_lost(conds)
+            rec["links"].append({"button": b, "target": t, "source": src, "conditions": conds, "lost": lost})
+            if lost:
+                m("MOVER-LINK-CONDITION-LOST %s -> %s (%s): %s of the author's script cannot be kept by the stock button" % (b, t, src, ", ".join(lost)))
+            if t not in names:
+                cur.append(live[t]); names.append(t)
+        btn.set_editor_property("target_blueprints", cur)
+        rec["changed"] = True
+    # level-script calls on actors that are not stock buttons (trigger volumes ...) are named, not wired
+    if rec["changed"]:
+        ok = ue.save_map(world, PKG)
+        w2 = ue.load_map(PKG); lv = labels()
+        ok2 = ue.save_map(w2, PKG) if not ok else ok
+        m("movers saved=%s" % ok2)
+        bad = []
+        for l_ in rec["links"]:
+            btn = lv.get(l_["button"]); tg = lv.get(l_["target"])
+            try: have = [x.get_actor_label() for x in btn.get_editor_property("target_blueprints") if x is not None]
+            except Exception: have = []
+            if tg is None or l_["target"] not in have or "BP_GenericTriggeredDoor" not in tg.get_class().get_path_name():
+                bad.append("%s -> %s" % (l_["button"], l_["target"]))
+        m("MOVERS-CHECK %s %d mover twin(s), %d link(s)%s" % ("FAIL" if bad or not ok2 else "OK", len(rec["twins"]), len(rec["links"]), (": missing in the saved level: " + ", ".join(bad)) if bad else ""))
+    for f_ in rec["findings"]:
+        m("MOVER-FINDING " + f_)
+    return rec
+
+
+def asset_ok_pkg(p):
+    try: return bool(ue.asset_exists(p.split(".", 1)[0]))
+    except Exception: return False
+
+
 def main():
     exports = json.load(open(JSON_IN, encoding="utf-8"))
     cd = bt.ClassDumps(DIRS)
@@ -143,6 +270,8 @@ def main():
             eas.destroy_actor(p)
 
     choice = {}
+    objective_icons, objective_working = {}, {}
+
     def choose(a):
         cp = a["class"]
         if cp in choice:
@@ -179,6 +308,18 @@ def main():
                 m("parent %s of %s not spawnable: %s" % (end, cp, err))
         if res is None:
             res = ("actor", "/Script/Engine.Actor", set(), None)
+        if res[0] in ("native", "ancestor") and bt.is_objective_native(end) and cp != end:
+            # a map-local child of a Blitz / CTF objective is never built as that class blindly: a working objective would be a live extra delivery point / flag spawner
+            # in the level (the objective step counts the source's), an icon (capsule switched off) is a plain actor with its meshes
+            dump = cd.get(cp)
+            why = bt.objective_icon_why(dump) if dump is not None else ""
+            if why:
+                res = ("actor", "/Script/Engine.Actor", set(), None)
+                objective_icons[cp] = why
+                m("BP-OBJECTIVE-ICON %s: child of %s, %s: built as a plain actor, not an objective" % (bt.leaf(cp), bt.leaf(end), why))
+            else:
+                objective_working[cp] = end
+                m("BP-OBJECTIVE-CHILD %s: child of %s with a working capsule: built as the native class, it is an objective of the original and the objective step must count it" % (bt.leaf(cp), bt.leaf(end)))
         choice[cp] = res
         return res
 
@@ -299,6 +440,20 @@ def main():
             if not ok_l2:
                 m("FATAL: the map could not be saved after the lights"); return
 
+    # movers a button (or the level script) activates: plain actors that stood in for a straight-moving Blueprint become stock BP_GenericTriggeredDoor twins with
+    # the author's mesh, travel and time, and the button's TargetBlueprints lists them.  Links come from the author's own TargetBlueprints and from calls PROVEN in the
+    # level script (<Map>-lvlcalls.json, lvl_calls.py); a call that is not unambiguous is a finding, never a guessed link.
+    mover_rec = {"twins": {}, "links": [], "findings": []}
+    if not DRY:
+        try:
+            mover_rec = link_movers(exports, cd, plan, choice, live, eas, world, lvl_i, labels)
+            if mover_rec.get("changed"):
+                world = ue.load_map(PKG); live = labels()
+        except Exception as ex:
+            import traceback
+            m("MOVERS-CHECK FAIL the mover leg raised %r: %s" % (ex, traceback.format_exc()[-400:].replace("\n", " | ")))
+            mover_rec = {"twins": {}, "links": [], "findings": ["leg raised"], "raised": True}
+
     # what is in the map now, per planned actor
     rec = {"built": {}, "missing": [], "classes": {}, "gaps": {}}
     per = {}
@@ -362,6 +517,8 @@ def main():
                                            ["%s(%.0f %.0f %.0f)" % (n_, x_, y_, z_) for n_, x_, y_, z_ in live_lights][:4]))
         if worst > 5.0:
             got = min(got, max(0, want - 1))      # a mesh that is not where the source has it does not count as built
+        if kind == "actor" and la.get_class().get_path_name() != "/Script/Engine.Actor":
+            kind = "twin"                          # a plain stand-in that the mover leg replaced by the stock door
         rec["built"][a["name"]] = {"class": a["class"], "as": la.get_class().get_path_name(), "kind": kind,
                                    "mesh_expected": want, "mesh_built": got, "timeline": a["timeline"], "max_offset": round(worst, 2),
                                    "light_expected": lwant, "light_built": lgot}
@@ -391,6 +548,9 @@ def main():
     rec["ignored"] = dict((bt.leaf(c), {"kind": v[0], "reason": v[1], "n": v[2]}) for c, v in ign.items())
     for c, v in sorted(ign.items()):
         m("BP-ACTOR ignored %s x%d (%s: %s)" % (bt.leaf(c), v[2], v[0], v[1][:120]))
+    rec["movers"] = mover_rec
+    rec["objective_icons"] = objective_icons
+    rec["objective_children"] = objective_working
     json.dump(rec, open(REC, "w"), indent=1)
     m("BP-ACTORS %s classes=%d actors=%d built=%d missing=%d classes_short=%d record=%s" % (
         "FAIL" if (rec["missing"] or short) else "OK", len(per), len(plan), len(rec["built"]), len(rec["missing"]), short, REC))
