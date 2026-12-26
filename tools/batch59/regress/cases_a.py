@@ -649,6 +649,21 @@ def p3spec_walk_nothing_to_test():
         assert r.returncode == 78 and "nothing to test" in r.stdout.splitlines()[-1] and not os.path.exists(P["specs"] + "/FR-Station.json"), (r.returncode, r.stdout)
     finally: shutil.rmtree(T)
 
+def gvdigest_pose_from_bugloc():
+    """host-b log: another thread's output cuts the BugItGo position line ('BugItGUE_PROFILER!...' then 'o -495.000000 ...'); the next line '?BugLoc=X=.. Y=.. Z=..' carries the same position."""
+    T = tempfile.mkdtemp()
+    try:
+        log = ('LogCsvProfiler: Display: Added CsvExecCommand - frame 1800 : BugItGo -495 2475 -1024 0 0 0\n'
+               '[2026.12.26-05.10.21:401][119]LogCsvProfiler: Display: CSVEvent "CsvExecCommand : BugItGo -495 2475 -1024 0 0 0" [Frame 1800]\n'
+               '[2026.12.26-05.10.21:401][119]LogCsvProfiler: Display: CSVEvent "CsvExecCommand : BugIt" [Frame 1804]\n'
+               '[2026.12.26-05.10.21:401][119]LogCheatManager: BugItGUE_PROFILER!BUGIT:/client/UnrealTournament/Saved/BugIt/Linux//_00000.txt\n'
+               'o -495.000000 2475.000000 -1065.516704 0.000000 0.000000 0.000000\n'
+               '[2026.12.26-05.10.21:402][119]LogCheatManager: ?BugLoc=X=-495.000 Y=2475.000 Z=-1065.517?BugRot=P=0.000000 Y=0.000000 R=0.000000\n')
+        open(T + "/l.log", "w").write(log)
+        o = subprocess.run([sys.executable, os.path.join(ROOT, "tools/batch59/check/gvdigest.py"), T + "/l.log"], capture_output=True, text=True).stdout
+        assert "pose=(-495 2475 -1066)" in o and "pose=(?)" not in o, o
+    finally: shutil.rmtree(T)
+
 def p3spec_never_over_hand_made():
     """--write adds a line / spec only when none exists; a hand-made one is printed and kept; a second run changes nothing"""
     p3spec, P, T = _p3tree(("FR-Diofra", "FR-Scrapyard"))
@@ -1152,4 +1167,4 @@ CASES = [("landscape_blocks_memory", landscape_blocks_memory), ("landscape_mater
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
          ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("sublevel_merge", sublevel_merge), ("volume_properties_chocolate", volume_properties_chocolate),
-         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("looks_and_drops_one_start", looks_and_drops_one_start), ("volume_client_lost_rows", volume_client_lost_rows), ("p3cmp_death_and_missing_pose", p3cmp_death_and_missing_pose)]
+         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("gvdigest_pose_from_bugloc", gvdigest_pose_from_bugloc), ("looks_and_drops_one_start", looks_and_drops_one_start), ("volume_client_lost_rows", volume_client_lost_rows), ("p3cmp_death_and_missing_pose", p3cmp_death_and_missing_pose)]
