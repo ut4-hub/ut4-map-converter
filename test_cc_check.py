@@ -33,6 +33,7 @@ assert cc_check.judge(summ(499, 499, 0), "x")[:2] == ("ok", "EMPTY")
 assert cc_check.judge(summ(499, 499, 200), "x")[:2] == ("ok", "REDUCED")
 assert cc_check.judge(summ(499, None, 499), "x")[0] == "notjudged"
 assert cc_check.judge(dict(status="empty", meshes=[], nav_len=124, nav_tris=0, render_tris=282), "x")[0] == "NOCOLL"
+assert cc_check.judge(dict(status="empty", meshes=[], nav_len=124, nav_tris=0, render_tris=0), "x")[0] == "ok"      # every section has collision switched off: a setting
 assert cc_check.judge(dict(status="unreadable", meshes=[]), "x")[0] == "notjudged"
 # build guard: LavaGiant good cook passes, the shared-cache cook (nav empty in 4 BSP meshes) fails, a missing player triangle fails, no verdict is trouble
 good = [("a", "ok", "ok"), ("b", "ok", "ok")]
@@ -43,4 +44,11 @@ assert cc_check.guard_code(good + [("c", "MISSING", "ok")]) == 1
 assert cc_check.guard_code(good + [("c", "notjudged", "ok")]) == 3
 assert cc_check.guard_code(good + [("c", "notjudged", "ok"), ("d", "MISSING", "ok")]) == 1
 assert cc_check.guard_code(good + [("c", "NOCOLL", "ok")]) == 0
+# collision_ok.tsv writer: one line per (map, sha256), newest wins, replaced lines to the history file
+import tempfile
+d = tempfile.mkdtemp(); p = os.path.join(d, "x.tsv")
+cc_check.write_row(p, "A\ts1\tcomplete\t1"); cc_check.write_row(p, "B\ts2\tcomplete\t2"); cc_check.write_row(p, "A\ts1\tMISSING\t1"); cc_check.write_row(p, "A\ts9\tcomplete\t1")
+rows = [l for l in open(p).read().splitlines() if not l.startswith("#")]
+assert rows == ["B\ts2\tcomplete\t2", "A\ts1\tMISSING\t1", "A\ts9\tcomplete\t1"], rows
+assert open(os.path.join(d, "x.history.tsv")).read() == "A\ts1\tcomplete\t1\n"
 print("ok")

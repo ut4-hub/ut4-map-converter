@@ -11,6 +11,7 @@ _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+import loss_ok
 PKG = os.environ.get("MAPPORT_OUTPKG", "/Game/RecoveredMaps/FR-Morbias")
 SF = os.environ.get("MAPPORT_STATUS", (__import__("os").environ.get("MAPPORT_WORK") or "/path/to/work-mapport") + "/navmesh_status.txt")
 open(SF, "w").close()
@@ -185,6 +186,7 @@ else:
         src = "arena (no source volume, no game actors)"
     for a in ours:
         lab = a.get_actor_label()
+        loss_ok.removed(a, 'build_navmesh', 'our earlier NavMeshBoundsVolume rebuilt')
         eas.destroy_actor(a)
         m("removed our earlier NavMeshBoundsVolume %s" % lab)
     for i, (name, c, rot, half) in enumerate(boxes):

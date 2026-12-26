@@ -102,7 +102,7 @@ def render_info(sm):
                 while p >= 0:
                     if p + 4 + 3 * T * w <= L:
                         ix = struct.unpack_from("<%d%s" % (3 * T, "H" if w == 2 else "I"), sm, p + 4)
-                        if max(ix) <= mx: return dict(T=T, ix=ix, pos=render_pos(sm, max(ix) + 1))
+                        if max(ix) <= mx: return dict(T=T, ix=ix, pos=render_pos(sm, max(ix) + 1), secs=[tuple(x) for x in secs])
                     p = sm.find(pat, p + 1)
     return None
 
@@ -130,6 +130,11 @@ def summary(uasset):
     r["nav_tris"] = sum(x["t"] for x in r["nav"])
     sm = ex.get("StaticMesh", [])
     ri = render_info(sm[0]) if len(sm) == 1 else None
+    if ri:   # only sections with collision switched on count as written collision (section field 5 = bEnableCollision); the others are a setting of the mesh
+        ci = []
+        for sc in ri["secs"]:
+            if sc[5]: ci += ri["ix"][sc[1]:sc[1] + 3 * sc[2]]
+        ri["ix_all"] = ri["ix"]; ri["ix"] = tuple(ci); ri["T_all"] = ri["T"]; ri["T"] = len(ci) // 3
     r["render_tris"] = ri["T"] if ri else None; r["render"] = ri
     if len(b) <= 80: r["status"] = "empty"; return r
     ms = find_trimesh(b)

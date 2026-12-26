@@ -3,7 +3,7 @@
 
 Per StaticMesh package of the pak under RecoveredMaps (BSP meshes, CollFix, all others):
   body   = triangles of the cooked Chaos triangle mesh in the BodySetup (what the player collides with)
-  render = triangles written in the same package's cooked StaticMesh export (LOD0 sections, proven by an index buffer of that size)
+  render = triangles of the collision-enabled sections (bEnableCollision) of the same package's cooked StaticMesh export (LOD0, proven by an index buffer of that size); sections with collision switched off are the mesh's own setting and not counted
   nav    = triangles in the cooked NavCollision (what the navmesh build sees)
 Player collision verdict (1), per mesh:
   ok       every render triangle of the cooked StaticMesh (same package) has the same three positions in the body mesh, or is a sliver under 1 uu2 (the cook drops those: 8 of 507 in LavaGiant BSP_4)
@@ -18,24 +18,18 @@ import cooked_coll as cc, cc_compare as C
 
 AREA_MIN = 1.0    # uu2: a render triangle with no counterpart in the body is a lost one only when it is at least this big (the cook drops slivers)
 
-# stock meshes whose cooked body is known to lack triangles that the render mesh has, in every pak ever built (also the untouched stock copy), independent of the cache.
-# Accepted only with exactly this body triangle count and these bounds; any other number flags.   name -> (body triangles, bounds rounded to 0.01)
-KNOWN_STOCK = {"sm_teamdeco_displaypanel_a": (54, (0.0, -62.5, -125.0, 10.0, 62.5, 125.0))}
-
 def judge(s, name=""):
     """-> (player verdict, nav verdict, body, render, nav)"""
     if s["status"] == "unreadable": return "notjudged", "notjudged", 0, None, 0, s
     body = sum(m["t"] for m in s["meshes"]); nav = s.get("nav_tris", 0); ren = s.get("render_tris")
     if s["status"] == "empty":
-        return ("NOCOLL" if ren else "notjudged"), "ok", 0, ren, nav, s
+        return ("notjudged" if ren is None else ("NOCOLL" if ren else "ok")), "ok", 0, ren, nav, s
     lt = None if (ren is not None and body == ren) else cc.lost_triangles(s)
     if ren is not None and body == ren: p = "ok"            # every render triangle is in the body: nothing can be lost
     elif ren is None or lt is None: p = "notjudged"
     else:
         big = [x for x in lt[0] if x[0] >= AREA_MIN]
         p = "MISSING" if big or body > ren else "ok"
-        ks = KNOWN_STOCK.get(name.split("/")[-1])
-        if p == "MISSING" and ks and body == ks[0] and len(s["meshes"]) == 1 and tuple(round(x, 2) + 0.0 for x in s["meshes"][0]["bounds"]) == ks[1]: p = "ok"; s["known_stock"] = True
         s["lost_big"] = big
     if s["nav_len"] > 200 and nav == 0: n = "notjudged"          # nav bytes present but no triangle soup found
     elif nav == body: n = "ok"
@@ -43,6 +37,28 @@ def judge(s, name=""):
     elif nav < body: n = "REDUCED"
     else: n = "notjudged"
     return p, n, body, ren, nav, s
+
+HEADER = "#map\tsha256\tplayer_collision\tmeshes_compared\tdate\tmissing_or_notjudged_meshes\tnav\n"
+
+def write_row(path, line):
+    """one line per (map, sha256), the newest wins: the whole file is rewritten to a temp file and renamed over the old one (readers never see a half file);
+    replaced lines go to <path minus .tsv>.history.tsv.  A lock file serialises concurrent writers."""
+    import fcntl, tempfile
+    with open(path + ".lock", "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        old = open(path).read().splitlines() if os.path.exists(path) else []
+        key = tuple(line.split("\t")[:2]); keep = []; gone = []
+        for l in old:
+            if l.startswith("#") or not l.strip(): continue
+            (gone if tuple(l.split("\t")[:2]) == key else keep).append(l)
+        # an older version of the same line from before the dedupe pass may exist several times: all of them go to history
+        if gone:
+            with open(path[:-4] + ".history.tsv", "a") as h:
+                for l in gone: h.write(l + "\n")
+        fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", dir=os.path.dirname(os.path.abspath(path)))
+        with os.fdopen(fd, "w") as f:
+            f.write(HEADER); f.write("\n".join(keep + [line]) + "\n")
+        os.chmod(tmp, 0o664); os.replace(tmp, path)
 
 def guard_code(rows):
     """build guard after the cook.  rows = [(name, player, nav, ...)].  0 = pass; 1 = FAIL (player collision less than written, or an empty / reduced nav part);
@@ -79,8 +95,6 @@ def main():
     if missing: v = "MISSING: " + "; ".join("%s is %d, should %d (%d render triangles lost, %.0f uu2)" % (short(r[0]), r[3], r[4], len(r[6]["lost_big"]), sum(x[0] for x in r[6]["lost_big"])) if "lost_big" in r[6] else "%s is %d, should %d" % (short(r[0]), r[3], r[4]) for r in missing)
     elif nj: v = "NOT-JUDGED %d of %d meshes: %s" % (len(nj), len(rows), ", ".join(short(r[0]) for r in nj))
     else: v = "PLAYER-COLLISION complete, %d meshes / 0 not judged" % len(rows)
-    ksn = sorted({short(r[0]) for r in rows if r[6].get("known_stock")})
-    if ksn and not missing: v += " (%s: body 54 of render 60 as in the stock mesh)" % ", ".join(ksn)
     if nocoll and not missing: v += " (%d without any collision: %s)" % (len(nocoll), ", ".join("%s render %d" % (short(r[0]), r[4]) for r in nocoll))
     print("%s %s %s" % (o.map, sha[:12], v))
     print("   NAV: %s" % ("all %d meshes ok" % len(rows) if not navbad else "; ".join("%s %s body %d nav %d" % (short(r[0]), r[2], r[3], r[5]) for r in navbad)))
@@ -91,10 +105,9 @@ def main():
     if o.v:
         for r in rows: print("   %-9s %-9s %-52s body %-7s render %-7s nav %s" % (r[1], r[2], r[0], r[3], r[4], r[5]))
     if o.append and sha:
-        new = not os.path.exists(o.append) or os.path.getsize(o.append) == 0
-        with open(o.append, "a") as f:
-            if new: f.write("#map\tsha256\tplayer_collision\tmeshes_compared\tdate\tmissing_or_notjudged_meshes\tnav\n")
-            f.write("\t".join((o.map, sha, "MISSING" if missing else ("NOT-JUDGED" if nj else "complete"), str(len(rows)), datetime.date.today().isoformat(), ",".join(short(r[0]) for r in (missing or nj)), "nav-ok" if not navbad else "nav-" + ",".join("%s:%s" % (short(r[0]), r[2]) for r in navbad))) + "\n")
+        line = "\t".join((o.map, sha, "MISSING" if missing else ("NOT-JUDGED" if nj else "complete"), str(len(rows)), datetime.date.today().isoformat(),
+                          ",".join(short(r[0]) for r in (missing or nj)), "nav-ok" if not navbad else "nav-" + ",".join("%s:%s" % (short(r[0]), r[2]) for r in navbad)))
+        write_row(o.append, line)
     if o.guard: return guard_code(rows)
     return 1 if missing or nj else 0
 
