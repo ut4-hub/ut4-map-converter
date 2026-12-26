@@ -3,6 +3,8 @@
 NOTJ: a step whose death is the author's team-safe volume (-875 within 10 frames) or a respawn more than 5000 uu away is not judged: WALK-CHECK NOT-JUDGED, never OK."""
 import sys, re, json, math
 spec = json.load(open(sys.argv[1])); dig = open(sys.argv[2], errors="replace").read()
+if isinstance(spec, dict):      # a raw command spec ({"raw": "<frame>:<command>,...", "end": N}, made by hand for a special probe): there are no steps to judge, the digest is the evidence (it crashed with AttributeError on 2026-12-26)
+    print("WALK-CHECK NOT-JUDGED raw command spec: no steps to judge, read the digest"); sys.exit(0)
 # by teleport target, not by count: a teleport line that is missing from the log (FR-CWLv9d wk-0513: frame 2600 gone) shifted every later step onto the NEXT step's pawn
 # (died=6 of 9 for pawns alive at their own start).  Entry i belongs to the first teleport after the previous one whose target is its start point; the section ends at the next teleport of any kind.
 TP = [(int(m[0]), [float(m[1]), float(m[2]), float(m[3])]) for m in re.findall(r"(?m)^== frame (\d+) teleport BugItGo (\S+) (\S+) (\S+)", dig)]
