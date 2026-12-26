@@ -217,6 +217,8 @@ while [ ! -f "$OUT/CHECK_STOP" ]; do
     grep -q "map loaded=True" view.log && ! grep -q "camera ended" "view/v1/$M/index.json" 2>/dev/null && break; cp view.log view.try$_try.log; cp "view/v1/$M/stdout.log" stdout.try$_try.log 2>/dev/null
   done
   if [ -n "$_HADDA" ]; then export UT4VIEW_DOCKER_ARGS="$_OLDDA"; else unset UT4VIEW_DOCKER_ARGS; fi
+  # the memory gate gave no client start (ut4view.sh exit 75): no result for the map; the claim is released and the queue entry stays, the loop tries again after a minute
+  if grep -q "memory gate: no start" view.log 2>/dev/null; then echo "[check] $M: the memory gate gave no client start: claim released, back later"; bh "$(qrel)"; cd "$OUT"; sleep 60; continue; fi
   if [ "$TAILON" = 1 ] && grep -q "crashed=True" view.log; then
     cp view.log view.tailcrash.log; cp "view/v1/$M/stdout.log" stdout.tailcrash.log 2>/dev/null; TAILON=0; DROPON=0; WALKON=0; unset UT4VIEW_TAIL_CMDS UT4VIEW_TAIL_FRAMES
     UT4VIEW_EXTRA_CMDS="705:DumpUnbuiltLightInteractions,712:getall BrushComponent BrushBodySetup,790:getall BrushComponent BrushBodySetup" UT4VIEW_MAPURL="/Game/RecoveredMaps/$M" bash "$HERE/ut4view.sh" -P "$PWD/$PAKF" ${P:+-p "$P"} -o "$PWD/view" -r v1 "$C" "$M" "$PWD/viewpoints.json" > view.log 2>&1
