@@ -24,7 +24,8 @@ case "$K" in
         if [ -z "$l" ]; then g=$(gen drop 2>&1 | cut -c1-300); [ -z "$g" ] || echo "$g"; l=$(n3 "grep -m1 '^$M|' $D/verify59-n3/floor3/dropq.list"); fi
         [ -n "$l" ] || { echo "skipped: no dropq.list line for $M and p3spec.py made none: $(echo "${g:-}" | tail -1 | cut -c1-120)"; exit 78; }
         IFS='|' read -r _ _ a b c <<< "$l"; ARGS=("$a" "$b" "$c"); LOGF=dropq.log;;
-  walk) n3 "test -f $D/verify59-n3/volrisk/specs/$M.json" || { g=$(gen walk 2>&1 | cut -c1-300); [ -z "$g" ] || echo "$g"; }
+  walk) sg=$(gen stale 2>&1 | tail -2 | tr '\n' ' ' | cut -c1-200); case "$sg" in *"set aside"*) echo "walk: $sg";; esac    # a spec of an older generator whose warm-up point is a red start is set aside and made again (as in p3cmds_all.sh)
+        n3 "test -f $D/verify59-n3/volrisk/specs/$M.json" || { g=$(gen walk 2>&1 | cut -c1-300); [ -z "$g" ] || echo "$g"; }
         n3 "test -f $D/verify59-n3/volrisk/specs/$M.json" || { echo "skipped: no volrisk spec for $M and p3spec.py made none: $(echo "${g:-}" | tail -1 | cut -c1-120)"; exit 78; }
         scp -q -o BatchMode=yes "$N3:$D/verify59-n3/volrisk/specs/$M.json" "$W/$M.spec.json" || exit 1; ARGS=("$W/$M.spec.json"); LOGF=walkq.log;;
   *) echo "unknown kind $K"; exit 2;;
