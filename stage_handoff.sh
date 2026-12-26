@@ -7,9 +7,11 @@
 # <root>/<Map>/STAGED last, so a consumer can wait for that file.
 set -euo pipefail
 . "$(dirname "$(readlink -f "$0")")/mapport_env.sh"
-MAP="$1"; H="$2/$MAP"; W="$MAPPORT_WORK"; C="$MAPPORT_CONTENT"
+MAP="$1"; HF="$2/$MAP"; H="$HF.new.$$"; W="$MAPPORT_WORK"; C="$MAPPORT_CONTENT"
 [ -s "$W/${MAP}-closure.txt" ] || { echo "FATAL: no closure for $MAP (run rebake)"; exit 2; }
 ls "$C/RecoveredMaps/${MAP}_BuiltData.uasset" >/dev/null 2>&1 || grep -q "_BuiltData$" "$W/${MAP}-closure.txt" || { [ "${HANDOFF_NOLIGHT:-0}" = 1 ] && echo "WARN: $MAP has no built lighting data" || { echo "FATAL: $MAP has no built lighting data"; exit 4; }; }
+# the new hand-off is built NEXT TO the old one (<Map>.new.<pid>) and swapped in by renaming at the very end: a script that dies in the middle leaves the old hand-off as it was (and the exit code is not 0)
+trap 'rc=$?; [ "$rc" = 0 ] || rm -rf "$H"' EXIT
 rm -rf "$H"; mkdir -p "$H/Content"
 cp "$W/${MAP}-closure.txt" "$H/closure.txt"
 { grep "^/Game/RecoveredMaps/" "$H/closure.txt" | sed 's#^/Game/##'; echo "RecoveredMaps/${MAP}_BuiltData"; } | sort -u | while read -r r; do
@@ -75,4 +77,19 @@ if [ -n "$LV" ]; then
 else echo "WARN: no level checksum (umap or BuiltData missing)"; fi
 ( cd "$H" && find Content closure.txt -type f | sort | xargs sha256sum > SHA256SUMS )
 date -u +%FT%TZ > "$H/STAGED"
-echo "staged $MAP: $(find "$H/Content" -type f | wc -l) files $(du -sh "$H" | cut -f1) -> $H"
+# checks of the new folder before the swap: STAGED, the level umap, the level checksum (when there is one), the checksum list matches the files
+{ [ -s "$H/STAGED" ] && [ -f "$H/Content/RecoveredMaps/$MAP.umap" ] && [ -s "$H/SHA256SUMS" ] && { [ -z "$LV" ] || [ "$(cat "$H/LEVEL_SHA256" 2>/dev/null)" = "$LV" ]; } && ( cd "$H" && sha256sum -c --quiet SHA256SUMS >/dev/null 2>&1 ); } || { echo "FATAL: the new hand-off of $MAP did not pass its own check; the old one is untouched"; exit 6; }
+# swap by renaming.  The old one goes to <root>/.old/<Map>-<time> (one previous version per map); its win64/ and mac64/ (the cooks' results) are copied into the new one ONLY when the level checksum is the same
+OLDLV=""; [ -d "$HF" ] && { OLDLV=$(cat "$HF/LEVEL_SHA256" 2>/dev/null | head -n 1 | tr -d ' \r\n') || true; [ -n "$OLDLV" ] || OLDLV=$(level_sha256 "$HF/Content/RecoveredMaps/$MAP.umap" "$HF/Content/RecoveredMaps/${MAP}_BuiltData.uasset" 2>/dev/null) || OLDLV=""; }
+if [ -d "$HF" ]; then
+  if [ -n "$LV" ] && [ "$OLDLV" = "$LV" ]; then
+    for _d in win64 mac64; do [ -d "$HF/$_d" ] && cp -a "$HF/$_d" "$H/$_d" && echo "kept $_d (same level ${LV:0:12})"; done
+  else
+    for _d in win64 mac64; do [ -d "$HF/$_d" ] && echo "NOT kept: $_d (the level is not the same: old ${OLDLV:0:12}, new ${LV:0:12}); it stays in $2/.old/$MAP-<time>"; done
+  fi
+  mkdir -p "$2/.old"; rm -rf "$2/.old/$MAP-"*; OLDDIR="$2/.old/$MAP-$(date -u +%Y%m%dT%H%M%SZ)"
+  mv "$HF" "$OLDDIR" || { echo "FATAL: could not move the old hand-off of $MAP aside; it is untouched"; exit 7; }
+fi
+mv "$H" "$HF" || { [ -n "${OLDDIR:-}" ] && mv "$OLDDIR" "$HF"; echo "FATAL: could not swap the new hand-off of $MAP in; the old one is back"; exit 7; }
+H="$HF"
+echo "staged $MAP: $(find "$H/Content" -type f | wc -l) files $(du -sh "$H" | cut -f1) -> $H (old one in $2/.old)"
