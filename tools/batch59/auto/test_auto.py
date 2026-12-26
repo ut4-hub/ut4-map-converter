@@ -1249,6 +1249,29 @@ def p3_first_add_and_requeue_any():
 
 
 @case
+def testq_compare_queues_every_pak_without_a_verdict():
+    S = S_(); d = tempfile.mkdtemp(); rd = tempfile.mkdtemp(); os.environ["AUTO_READY_DIR"] = rd
+    paks = {}
+    for m, body in (("FR-A", b"aaa"), ("FR-B", b"bbb"), ("FR-C", b"ccc")):
+        p = os.path.join(d, m + ".pak"); open(p, "wb").write(body); paks[m] = (p, bq.sha256(p))
+        json.dump({"map": m, "paks": {"linux": {"path": p}}}, open(os.path.join(rd, m + ".json"), "w"))
+    A.append_line(os.path.join(S, "test.queue"), ["FR-A", paks["FR-A"][0], paks["FR-A"][1], "c0", "2026-12-25T10:00:00Z"])      # already queued
+    os.makedirs(os.path.join(S, "pull"), exist_ok=True)
+    A.append_line(os.path.join(S, "pull", "phase3.tsv"), ["FR-B", paks["FR-B"][1], "pass", "x", "t"])                                  # already has a verdict
+    rc, o = Q(S, "testq-compare"); assert rc == 0 and "UNHASHED FR-C" in o and "WOULD-ADD" not in o, o       # never hashes under the lock
+    assert Q(S, "testq-hash")[1].startswith("3 pak(s) hashed")
+    rc, o = Q(S, "testq-compare"); assert rc == 0 and "WOULD-ADD FR-C" in o and "FR-A" not in o and "FR-B" not in o and "1 pak(s) would be added" in o, o
+    assert "FR-C" not in open(os.path.join(S, "test.queue")).read()                                                                      # dry run writes nothing
+    rc, o = Q(S, "testq-compare", "--apply"); assert rc == 0 and "ADD FR-C" in o, o
+    assert A.current_paks(S)["FR-C"]["sha256"] == paks["FR-C"][1]
+    rc, o = Q(S, "testq-compare", "--apply"); assert "0 pak(s) added" in o, o                                                           # twice: nothing new
+    open(paks["FR-C"][0], "wb").write(b"ccc2")                                                                                          # the pak changed on disk (any builder): a new line
+    assert "UNHASHED FR-C" in Q(S, "testq-compare")[1]; Q(S, "testq-hash")
+    rc, o = Q(S, "testq-compare", "--apply"); assert "ADD FR-C" in o and A.current_paks(S)["FR-C"]["sha256"] == bq.sha256(paks["FR-C"][0]), o
+    os.environ.pop("AUTO_READY_DIR", None)
+
+
+@case
 def p3_rm_removes_the_waiting_rows_of_the_current_pak():
     S = S_(); d = tempfile.mkdtemp(); os.environ["AUTO_PUBLISHED_DIR"] = tempfile.mkdtemp()
     for i, m in enumerate(("FR-P", "FR-Q")):
