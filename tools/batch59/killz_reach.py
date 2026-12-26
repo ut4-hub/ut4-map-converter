@@ -325,7 +325,7 @@ def down_floor_hits(faces):
     return out
 
 
-def bsp_floors(bsp):
+def bsp_floors_split(bsp):
     """[(x, y, z_min)] of the up-facing solid faces of the level model (its biggest Model), plus the solid DOWN-facing, nearly horizontal ones that can carry a pawn
     (down_floor_hits: a slab whose top face winds downward, FR-Farage 2026-12-26)."""
     ms = [o for o in (bsp.get("objects") or []) if str(o.get("class", "")).endswith(".Model")
@@ -356,7 +356,13 @@ def bsp_floors(bsp):
             z = min(p["Z"] for p in P)
             if area >= BSP_MIN_AREA:
                 out.append((sum(p["X"] for p in P) / n, sum(p["Y"] for p in P) / n, z))
-    return out + down_floor_hits(faces)
+    return out, down_floor_hits(faces)
+
+
+def bsp_floors(bsp):
+    """up-facing floors plus the down-facing candidates (what the build rule counts)."""
+    up, down = bsp_floors_split(bsp)
+    return up + down
 
 
 def nav_nodes(nav):
@@ -559,15 +565,19 @@ def check(mapdir, ours, author_override="auto"):
             if in_band(c) and not in_kill_box(x, y, f, boxes):
                 res["hits"].append(("node", x, y, c))
         ignored_far = 0
-        bsp_f = bsp_floors(bsp)
-        for x, y, z in bsp_f:
-            c = z + CROUCH_HALF
-            if not in_band(c) or in_kill_box(x, y, z, boxes):
-                continue
-            if z < ref_low - BSP_REACH:
-                ignored_far += 1
-                continue
-            (res["hits"] if in_box(x, y) else unsure_out).append(("bsp" if in_box(x, y) else "bsp(outside_play_box)", x, y, c))
+        bsp_up, bsp_down = bsp_floors_split(bsp)
+        for src, tagname in ((bsp_up, "bsp"), (bsp_down, "bsp_down")):
+            for x, y, z in src:
+                c = z + CROUCH_HALF
+                if not in_band(c) or in_kill_box(x, y, z, boxes):
+                    continue
+                if z < ref_low - BSP_REACH:
+                    ignored_far += 1
+                    continue
+                if tagname == "bsp_down":     # winding says floor, solid/empty is not provable from the export: a reviewer decides (UNSURE, never FAIL)
+                    unsure_out.append(("bsp_down(solid_empty_not_provable%s)" % ("" if in_box(x, y) else ",outside_play_box"), x, y, c))
+                else:
+                    (res["hits"] if in_box(x, y) else unsure_out).append(("bsp" if in_box(x, y) else "bsp(outside_play_box)", x, y, c))
         land, ncomp, lstep = landscape_samples(mapdir, actors)
         unsure_land = []
         if land:
@@ -635,7 +645,7 @@ def check(mapdir, ours, author_override="auto"):
         for x, y, z in land:
             if z + CROUCH_HALF >= K:
                 cover.setdefault((round(x / 300), round(y / 300)), []).append((x, y))
-        for x, y, z in bsp_f:
+        for x, y, z in bsp_up + bsp_down:
             if z + CROUCH_HALF >= K:
                 cover.setdefault((round(x / 300), round(y / 300)), []).append((x, y))
 
@@ -676,12 +686,21 @@ def check(mapdir, ours, author_override="auto"):
         res["verdict"] = "UNSURE"
         u = res["unsure"]
         res["details"] = "unsure=%d (mesh_with_collision_unknown_geometry_in_play_box=%d, landscape=%d, bsp_or_mesh_outside_play_box=%d) first=%s %s" % (
-            len(u), len(unsure_mesh), len(unsure_land), len(unsure_out), "; ".join("%s@(%.0f,%.0f,%.0f)" % (q[0], q[1], q[2], q[3]) for q in u[:4]), base)
+            len(u), len(unsure_mesh), len(unsure_land), len(unsure_out), "; ".join(_unsure_text(q, nodes) for q in u[:4]), base)
     else:
         res["verdict"], res["details"] = "OK", base
     if unmeasured and res["verdict"] != "UNSURE":
         res["details"] += " first_unmeasured=" + "; ".join("%s@(%.0f,%.0f,%.0f)" % u for u in unmeasured[:3])
     return res
+
+
+def _unsure_text(q, nodes):
+    """one unsure entry; a down-facing BSP candidate also names the nearest path node (horizontal distance, height of the pawn centre above it); room above is at least a crouched pawn by construction"""
+    t = "%s@(%.0f,%.0f,%.0f)" % (q[0], q[1], q[2], q[3])
+    if q[0].startswith("bsp_down") and nodes:
+        n = min(nodes, key=lambda p: (p[0] - q[1]) ** 2 + (p[1] - q[2]) ** 2)
+        t += "[nearest_path_node %.0f away, dz %+.0f, room_above>=%d]" % (math.hypot(n[0] - q[1], n[1] - q[2]), n[2] + CROUCH_HALF - q[3], 2 * CROUCH_HALF)
+    return t
 
 
 # ---------------------------------------------------------------- inputs: pak sha, measured kill height
