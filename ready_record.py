@@ -230,6 +230,8 @@ def killz_pak_gate():
     try:
         rows = [l.rstrip("\n").split("\t") for l in open(os.path.join(W, "batch59", "headless.tsv"), encoding="utf-8", errors="replace")]
         h = rows[0]; im, isha, ik = h.index("map"), h.index("sha256"), h.index("killz")
+        try: rows += [l.rstrip("\n").split("\t") for l in open(os.path.join(W, "batch59", "auto", "pull", "remote_headless.tsv"), encoding="utf-8", errors="replace")]      # same columns, matches of the other hosts
+        except OSError: pass
         for g in rows[1:]:
             if len(g) > ik and g[im] == M and g[isha] == lin["sha256"]:
                 try: meas = float(g[ik])
