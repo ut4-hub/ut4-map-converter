@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""test_pak_sanity.py: pak_list.py / pak_sanity.py (the publish check of Windows and Mac paks).  Offline: paks are built here in the v11 layout, plus the REAL file that was public with one entry
+(testdata/heist_plus_empty_windows.pak, FR-Heist+ Windows 2026-12-26: 500 bytes, only a version.txt)."""
+import os, struct, subprocess, sys, tempfile
+HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
+sys.path.insert(0, ROOT)
+import pak_list
+def fstr(s): b = s.encode() + b"\0"; return struct.pack("<i", len(b)) + b
+def make(path, names, pad=0):
+    """a v11 pak with a full directory index (the part pak_list reads); entry data is not real"""
+    body = b"x" * pad; dirs = {}
+    for n in names:
+        n = n.replace("UnrealTournament/", "", 1); d, f = n.rsplit("/", 1); dirs.setdefault("/" + d + "/", []).append(f)
+    fd = struct.pack("<i", len(dirs))
+    for d, fs in dirs.items():
+        fd += fstr(d) + struct.pack("<i", len(fs)) + b"".join(fstr(f) + struct.pack("<i", 0) for f in fs)
+    fdoff = len(body); body += fd
+    idx = fstr("../../../UnrealTournament/") + struct.pack("<iQ", len(names), 0) + struct.pack("<i", 0) + struct.pack("<i", 1) + struct.pack("<qq", fdoff, len(fd)) + b"\0" * 20 + struct.pack("<i", 0) + struct.pack("<i", 0)
+    ioff = len(body); body += idx
+    foot = b"\0" * 16 + b"\0" + struct.pack("<IIqq", pak_list.MAGIC, 11, ioff, len(idx)) + b"\0" * 20 + b"\0" * 160
+    open(path, "wb").write(body + foot)
+def run(*a):
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "pak_sanity.py")] + list(a), capture_output=True, text=True); return r.returncode, r.stdout.strip()
+T = tempfile.mkdtemp(); fail = 0
+def check(ok, name):
+    global fail; print("%s %s" % ("PASS" if ok else "FAIL", name)); fail |= 0 if ok else 1
+LIN = ["Content/RecoveredMaps/FR-A.umap", "Content/RecoveredMaps/FR-A_BuiltData.uasset", "Content/RecoveredMaps/FR-A_BuiltData.uexp", "Content/RecoveredMaps/CollFix/SM_X.uasset"]
+make(T + "/lin.pak", ["UnrealTournament/" + n for n in LIN], pad=1000)
+e = pak_list.entries(T + "/lin.pak"); check(len(e) == 4 and "unrealtournament/content/recoveredmaps/fr-a.umap" in e, "pak_list reads the full directory index (names joined with the mount point, lower case)")
+real = os.path.join(HERE, "testdata", "heist_plus_empty_windows.pak")
+rc, o = run(real, "--linux", T + "/lin.pak"); check(rc == 1 and o.startswith("REFUSE heist_plus_empty_windows.pak: no .umap among its 1 entries"), "the real FR-Heist+ Windows file (500 bytes, 1 entry) is refused: " + o[:80])
+make(T + "/ok.pak", ["UnrealTournament/" + n for n in LIN], pad=900); rc, o = run(T + "/ok.pak", "--linux", T + "/lin.pak"); check(rc == 0 and o.startswith("OK"), "a complete platform pak passes")
+make(T + "/nobd.pak", ["UnrealTournament/" + n for n in LIN if "BuiltData" not in n], pad=900); rc, o = run(T + "/nobd.pak", "--linux", T + "/lin.pak"); check(rc == 1 and "no BuiltData although the Linux pak has it" in o, "BuiltData missing while Linux has it: refused")
+make(T + "/nobd2.pak", ["UnrealTournament/" + n for n in LIN if "BuiltData" not in n], pad=900); make(T + "/lin2.pak", ["UnrealTournament/" + n for n in LIN if "BuiltData" not in n], pad=900)
+rc, o = run(T + "/nobd2.pak", "--linux", T + "/lin2.pak"); check(rc == 0, "no BuiltData in Linux either: fine")
+make(T + "/small.pak", ["UnrealTournament/" + n for n in LIN], pad=10); make(T + "/big.pak", ["UnrealTournament/" + n for n in LIN], pad=100000)
+rc, o = run(T + "/small.pak", "--linux", T + "/big.pak"); check(rc == 1 and "under 50%" in o, "under half the Linux size without a reason: refused")
+rc, o = run(T + "/small.pak", "--linux", T + "/big.pak", "--reason", "Windows pak has no shaders listed twice"); check(rc == 0, "... with a written reason: passes")
+open(T + "/junk.pak", "wb").write(b"not a pak" * 100); rc, o = run(T + "/junk.pak", "--linux", "-"); check(rc == 1 and "cannot read the pak" in o, "an unreadable file is refused, never judged fine")
+rc, o = run(T + "/ok.pak", "--linux", T + "/junk.pak"); check(rc == 1 and "cannot read the Linux pak" in o, "an unreadable Linux pak to compare with: refused")
+sys.exit(fail)

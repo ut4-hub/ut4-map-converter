@@ -279,8 +279,8 @@ if [ $ok = 1 ]; then
     # built here although another host's owner line stood: the checker and the repairs must look here now (no "built on" = the batch host)
     if grep -q "built on" "$B/claims/$M/owner" 2>/dev/null; then echo "w$MAPPORT_WORKER_ID $(date -u +%FT%TZ)" > "$B/claims/$M/owner"; say "owner line rewritten: built on the batch host"; fi
     python3 "$CL/ready_record.py" $M --mapsrc $ROOT/$M --host $BH --hold "built; awaiting the client check" >/dev/null
-    HOK=0; for _t in 1 2 3; do bash "$CL/stage_handoff.sh" $M /mnt/ut4-ddc/handoff > $B/logs/$M.handoff.log 2>&1 && { HOK=1; break; }; sleep "${HANDOFF_RETRY_S:-30}"; done
-    HW=""; [ $HOK = 1 ] || { HW="HANDOFF-CHECK FAIL the level was not handed off: $(tail -1 $B/logs/$M.handoff.log | cut -c1-160)"; say "$HW"; }
+    HOK=0; for _t in 1 2 3; do bash "$CL/stage_handoff.sh" $M "${MAPPORT_HANDOFF:-/mnt/ut4-ddc/handoff}" > $B/logs/$M.handoff.log 2>&1 && { HOK=1; break; }; sleep "${HANDOFF_RETRY_S:-30}"; done
+    HW=""; [ $HOK = 1 ] || { HW="HANDOFF-CHECK FAIL the level was not handed off: $(tail -1 $B/logs/$M.handoff.log | cut -c1-160)"; say "$HW"; printf '%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "w$MAPPORT_WORKER_ID" "$M" "HAND-OFF FAILED after 3 tries: $(tail -1 $B/logs/$M.handoff.log | cut -c1-160)" >> $B/host_alerts.tsv; }
     mkdir -p $B/claims/$M; { bash $SC/buildwarn_lines.sh $ST || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; [ -z "$HW" ] || echo "$HW"; } > $B/claims/$M/buildwarn
     [ "${FINISH_NOQ:-0}" = 1 ] || : > $B/checkq/$M
   fi

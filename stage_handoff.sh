@@ -43,7 +43,19 @@ Pak: every package of closure.txt that the target client's base pak does not shi
   ../../../UnrealTournament/$STEM-version.txt holding "$NETVER\\r\\n".
 Name: $STEM-<Windows|Mac>NoEditor.pak   (stem = the PAKSTEM file beside this README; same on every platform)
 Record the sha256 of the base-pak file list used; the publisher refuses paks built against another list.
+Level checksum: LEVEL_SHA256 beside this README (level_sha.sh).  Write it beside the pak you make, as <pak>.level_sha256: the publisher refuses a pak whose value is not the Linux pak's.
 EOF
+# the level checksum (level_sha.sh): of the files just staged.  The Linux pak of this host carries the one of the level it was cooked from (<pak>.level_sha256, rebake.sh): a staged level that
+# is not that one is the wrong level for the Mac and Windows cooks (FR-Station 2026-12-26: staged 25th, repaired 26th, and the old hand-off was cooked) = no hand-off at all.
+. "$(dirname "$(readlink -f "$0")")/level_sha.sh"
+LV=$(level_sha256 "$H/Content/RecoveredMaps/$MAP.umap" "$H/Content/RecoveredMaps/${MAP}_BuiltData.uasset") || LV=""
+if [ -n "$LV" ]; then
+  printf '%s\n' "$LV" > "$H/LEVEL_SHA256"
+  PS=$( { cat "$MAPPORT_RECOVERED/$MAP/paks/"*-LinuxNoEditor.pak.level_sha256 "$MAPPORT_RECOVERED/$MAP/paks/$MAP-LinuxNoEditor.pak.level_sha256" 2>/dev/null || true; } | head -n 1 | tr -d ' \r\n') || PS=""
+  if [ -n "$PS" ] && [ "$PS" != "$LV" ] && [ "${HANDOFF_ANY_LEVEL:-0}" != 1 ]; then
+    echo "FATAL: the level in this tree (${LV:0:12}) is not the level the Linux pak of $MAP was cooked from (${PS:0:12}): stage it on the host that built the pak (HANDOFF_ANY_LEVEL=1 = looked at)"; rm -f "$H/STAGED"; rm -rf "$H"; exit 4
+  fi
+else echo "WARN: no level checksum (umap or BuiltData missing)"; fi
 ( cd "$H" && find Content closure.txt -type f | sort | xargs sha256sum > SHA256SUMS )
 date -u +%FT%TZ > "$H/STAGED"
 echo "staged $MAP: $(find "$H/Content" -type f | wc -l) files $(du -sh "$H" | cut -f1) -> $H"
