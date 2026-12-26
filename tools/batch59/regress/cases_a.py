@@ -629,7 +629,7 @@ def p3spec_walk_scrapyard():
         lab = [s["l"] for s in spec[1:]]
         assert {"n44", "n134", "n110", "n48"} <= set(lab) and any(l.startswith("plug BlockingVolume_") for l in lab), lab
         assert all(s["t"] in ("drop", "walk") for s in spec[1:]) and all(len(s["p"]) == 3 for s in spec)
-        assert p3spec.cmd_len(spec) == 4025 <= p3spec.CMD_LIMIT, "same length as volrisk/mk.py makes of it on the host: %d" % p3spec.cmd_len(spec)
+        assert p3spec.cmd_len(spec) == 4025 + 42 <= p3spec.CMD_LIMIT, "same length as tools/batch59/check/p3_mkwalk.py makes of it (the host mk.py 4025 + the second volume list 42): %d" % p3spec.cmd_len(spec)
         assert json.loads(json.dumps(spec)) == spec
         for s in spec[1:]: assert s["p"][2] > -1000, s          # nothing at or under the kill height
     finally: shutil.rmtree(T)
@@ -969,9 +969,38 @@ def sampler_types():
     return r.returncode == 0, (r.stdout + r.stderr).strip()[-200:]
 
 
+def volume_client_lost_rows():
+    """a row of the client's volume list lost to another thread's log line must never turn into OK: one list with a cut row that kept its name is read, a row lost from a single list or from every list is UNKNOWN,
+    a lost row is filled from the second list, lists that differ and a body setup that is None in one list only are UNKNOWN, a dead volume stays FAIL"""
+    import gzip, importlib.util
+    sp = importlib.util.spec_from_file_location("vc", os.path.join(ROOT, "volume_client.py")); vc = importlib.util.module_from_spec(sp); sp.loader.exec_module(vc)
+    rows = gzip.open(os.path.join(ROOT, "tools/batch59/regress/fixtures/volume_list_cut.txt.gz"), "rt").read().split("\n"); rows = [r for r in rows if "BrushBodySetup" in r]
+    d = tempfile.mkdtemp()
+    def run(text):
+        open(d + "/l", "w").write(text); import io, contextlib
+        b = io.StringIO()
+        with contextlib.redirect_stdout(b): vc.main(d + "/l")
+        return b.getvalue().strip()
+    try:
+        one = "\n".join(rows) + "\n"; assert any(not re.match(r"^\[.*\]\d+\) BrushComponent", r) for r in rows), "the fixture has a cut row"
+        a = run(one); assert a.startswith("VOLUME-CLIENT OK volumes=45 dead=0"), a                                   # the cut row kept its actor name: counted
+        gone = [r for r in rows if "UTGameVolume4_0" not in r]; assert len(gone) == len(rows) - 1
+        assert run("\n".join(gone) + "\n").startswith("VOLUME-CLIENT UNKNOWN"), "a row lost from a single list"
+        both = "\n".join(gone) + "\n" + "\n".join(r.replace("[711]", "[900]") for r in gone) + "\n"
+        assert run(both).startswith("VOLUME-CLIENT UNKNOWN"), "a row lost from every list"
+        assert run("\n".join(gone) + "\n" + one).startswith("VOLUME-CLIENT OK volumes=45"), "a row lost from one of two lists is filled from the other"
+        diff = [r.replace("UTGameVolume4_0", "UTGameVolume99_0") for r in rows]
+        assert run(one + "\n".join(diff) + "\n").startswith("VOLUME-CLIENT UNKNOWN"), "lists that differ"
+        nb = [r.replace("BrushBodySetup = /Script", "BrushBodySetup = None #", 1) if "UTGameVolume4_0" in r else r for r in rows]
+        assert run(one + "\n".join(nb) + "\n").startswith("VOLUME-CLIENT UNKNOWN"), "a body setup in one list and none in the other"
+        dead = [re.sub(r"BrushBodySetup = \S+$", "BrushBodySetup = None", r) if "UTGameVolume4_0" in r else r for r in rows]
+        assert run("\n".join(dead) + "\n").startswith("VOLUME-CLIENT FAIL volumes=45 dead=1"), run("\n".join(dead) + "\n")
+    finally: shutil.rmtree(d)
+    assert read("tools/batch59/check/droptail.sh").count("getall BrushComponent BrushBodySetup") >= 2, "the drop probe reads the list twice"
+
 CASES = [("sampler_types", sampler_types), ("container_name_plus", container_name_plus), ("sky_material_fallbacks", sky_material_fallbacks), ("cube_dds_faces", cube_dds_faces), ("cube_master_kind", cube_master_kind), ("client_log_and_judged_match", client_log_and_judged_match), ("floor_check_embedded_nav_sample", floor_check_embedded_nav_sample), ("cooked_links_against_the_log", cooked_links_against_the_log), ("original_mesh_survives", original_mesh_survives), ("nav_links_original", nav_links_original), ("own_scripts_per_job", own_scripts_per_job), ("no_ignored_step", no_ignored_step), ("live_file_drift_alert", live_file_drift_alert), ("relocated_copies_keep_their_source", relocated_copies_keep_their_source), ("no_renderer_is_not_a_crash", no_renderer_is_not_a_crash), ("dead_step_stops_the_build", dead_step_stops_the_build), ("repair_after_a_failed_repair", repair_after_a_failed_repair), ("locks_wait_and_name_their_owner", locks_wait_and_name_their_owner), ("cook_killed_retries_with_bake_cap", cook_killed_retries_with_bake_cap), ("bsp_material_by_type", bsp_material_by_type), ("nav_links_diesel", nav_links_diesel), ("multi_groups_consistent", multi_groups_consistent), ("multi_proof_refuses", multi_proof_refuses), ("multi_compare_cut", multi_compare_cut), ("multi_legs_fake", multi_legs_fake), ("multi_legs_shell_glue", multi_legs_shell_glue), ("walk_judge_cut_run", walk_judge_cut_run), ("level_b_restores_live_lighting", level_b_restores_live_lighting), ("lucalis_stairs", lucalis_stairs), ("killz_author_value_loh_iv", killz_author_value_loh_iv),
          ("killz_no_author_value_ashes01_middlepoint", killz_no_author_value_ashes01_middlepoint), ("aquarium_volumes", aquarium_volumes),
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
          ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("sublevel_merge", sublevel_merge), ("volume_properties_chocolate", volume_properties_chocolate),
-         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("looks_and_drops_one_start", looks_and_drops_one_start)]
+         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("looks_and_drops_one_start", looks_and_drops_one_start), ("volume_client_lost_rows", volume_client_lost_rows)]

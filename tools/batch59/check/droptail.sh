@@ -19,6 +19,7 @@ case "${1:-}" in
     f=$((B+110)); PTS=("$1" "$1" "$2" "$3")
     for p in "${PTS[@]}"; do X="$X,$f:BugItGo $p 0 0 0"; for k in 4 30 70 120 170; do X="$X$(samp $((f+k)))"; done
       [ "${CROUCH:-1}" = 1 ] && X="$X,$((f+90)):ke * Crouch False,$((f+185)):ke * UnCrouch False"; f=$((f+200)); done
+    X="$X,$((B + 900)):getall BrushComponent BrushBodySetup"     # the volume list a second time, about 25 seconds after the first: volume_client.py takes the union (a row cut by another thread's log line)
     printf '%s\n%s\n' "$X" "$((f - B + 200))";;
   res) shift; L="${1:?stdout.log}"; M="${2:?Map}"; R="${3:?run id}"; PAK="${4:?pak}"; shift 4; [ $# -eq 3 ] || exit 2
     D=$(mktemp); trap 'rm -f "$D"' EXIT
