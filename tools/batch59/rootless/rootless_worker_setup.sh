@@ -82,7 +82,8 @@ if [ "$RL_CONTENT_MODE" = nfs ]; then
           done' < "$C/.rootless-content-nfs"
       date -u +%FT%TZ > "$L/.farm-complete"; say "content layer: $(find "$L" -type l | wc -l) links, $(du -sh "$L" | cut -f1)"
     fi
-    while read -r d; do content_mounts="$content_mounts -v $L/$d:/ue/UnrealTournament/Content/$d"; done < "$C/.rootless-content-nfs"
+    # each farm dir is bound twice: at the editor's own Content path and at the host-view path (scripts that take MAPPORT_CONTENT as an os path inside the container see the base through MAPPORT_DATA)
+    while read -r d; do content_mounts="$content_mounts -v $L/$d:/ue/UnrealTournament/Content/$d -v $L/$d:$C/$d"; done < "$C/.rootless-content-nfs"
     content_mounts="$content_mounts -v $RL_VOL_CONTENT:/c:ro"
   else
   while read -r d; do content_mounts="$content_mounts --mount type=volume,src=$RL_VOL_CONTENT,dst=/ue/UnrealTournament/Content/$d,volume-subpath=$d,readonly"; done < "$C/.rootless-content-nfs"

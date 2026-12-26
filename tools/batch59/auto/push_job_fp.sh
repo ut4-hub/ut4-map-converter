@@ -196,7 +196,7 @@ if [ "$rc" != 0 ]; then
 fi
 # a map whose build must WRITE materials into the shared content tree (the repair of stand-in materials; read-only here) is not for this host: the row goes back with not-on (no try, no TROUBLE) and the
 # map is entered in S/matfix.tsv (matfix_table.py) so that a --mat-free lane does not claim it again
-if [ "$rc" != 0 ] && fp "grep -aq 'MATSTANDIN-FIX-CHECK FAIL' '$WB/work-mapport/batch59/logs/$M.log' 2>/dev/null"; then
+if [ "$rc" != 0 ] && [ $(( $(date +%s) - t0 )) -ge 20 ] && fp "grep -aq 'MATSTANDIN-FIX-CHECK FAIL' '$WB/work-mapport/batch59/logs/$M.log' 2>/dev/null"; then      # a build that ended within seconds never wrote that log: the line is the earlier try's (four claims of CTF-Ranel were refused on it, and 99 was entered four times)
   bh "printf '%s\\t%s\\t%s\\n' '$M' 99 \"\$(date -u +%F)\" >> '$RB/auto/matfix.tsv'" >/dev/null 2>&1
   refuse "the build must write materials into the shared content tree (MATSTANDIN-FIX-CHECK FAIL): read-only here"
 fi
