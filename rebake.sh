@@ -330,7 +330,20 @@ if has prep; then
     say "  $(grep '^MESH-UV' $W/${MAP}_meshuv.txt 2>/dev/null | tail -1)"
   fi
   ml_ran R1 prep || MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ed "$SC/rebake_prep.py" "$W/${MAP}_rebakeprep.log"
-  grep -q "^done" "$W/${MAP}_rebakeprep.txt" || { say "FATAL: rebake_prep failed"; exit 5; }
+  # prep rebuilds the zero-normal meshes; a landscape (SM_*_Landscape_*) has millions of corners and its unshared copy needs about 3 GB per mesh on top of the editor: at the 8 GB step cap the editor is
+  # killed (rc=137 both tries) and the build ended rc=5 after two hours, again and again (FR-U-Party x3, FR-Mars).  Once more with the big cap (MAPPORT_PREP_MEM, else MAPPORT_BAKE_MEM, else 16g), one container
+  # of that size at a time; the status files of the killed try are kept.  A prep that still has no `done` ends with its own code 33, not 5.
+  if ! grep -q "^done" "$W/${MAP}_rebakeprep.txt" 2>/dev/null; then
+    PREP_MEM="${MAPPORT_PREP_MEM:-${MAPPORT_BAKE_MEM:-16g}}"
+    if [ "$PREP_MEM" != "$MAPPORT_MEM" ]; then
+      say "  bake prep did not finish at $MAPPORT_MEM (killed by the memory cap?): again with $PREP_MEM (one at a time on this host)"
+      cp "$W/${MAP}_rebakeprep.log" "$W/${MAP}_rebakeprep.killed.log" 2>/dev/null || true
+      bake_lock
+      MAPPORT_MEM="$PREP_MEM" MAPPORT_STATUS=$W/${MAP}_rebakeprep.txt ed "$SC/rebake_prep.py" "$W/${MAP}_rebakeprep.log"
+      bake_unlock
+    fi
+  fi
+  grep -q "^done" "$W/${MAP}_rebakeprep.txt" || { say "FATAL: rebake_prep did not finish at ${PREP_MEM:-$MAPPORT_MEM} either (see ${MAP}_rebakeprep.log: $(tail -c 200 "$W/${MAP}_rebakeprep.log" 2>/dev/null | tr '\n' ' ' | cut -c1-160)); not a transient host fault, the same call fails the same way"; exit 33; }
   grep "^LIGHT-CHECK" "$W/${MAP}_rebakeprep.txt" | tail -1 | cut -c1-240 | sed 's/^/  /' | tee -a "$ST"
   grep "^LIGHT-SUM" "$W/${MAP}_rebakeprep.txt" | tail -1 | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"     # the light power at bake start against the source (light_sum.py)
   say "  $(grep -E 'lightmap UVs|LightmassImportanceVolume' $W/${MAP}_rebakeprep.txt | tr '\n' ' ')"

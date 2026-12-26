@@ -500,7 +500,7 @@ if ! grep -q "^done fails=0" $W/${MAP}_vismesh.txt; then
   # we lost content the cooked pak had (REGRESSION, must fix); parity clean +
   # holes = the cooked ORIGINAL was itself incomplete (faithful to an incomplete
   # source, not our bug).  Hard mode (default) still FATALs.
-  if [ "${MAPPORT_VISMESH_SOFT:-0}" = "1" ] || [ -f "$W/VISMESH_SOFT" ]; then
+  if [ "${MAPPORT_VISMESH_HARD:-0}" != "1" ]; then       # first pass: the residual holds the release (NOMESH-CHECK / vismesh findings), the build goes on
     echo "WARN: visible-mesh residual for $MAP (soft mode -> exporting; parity check decides tier):"
     tail -5 $W/${MAP}_vismesh.txt
   else
@@ -716,7 +716,7 @@ if ! grep -q "QA-COLLISION: PASS" $W/${MAP}_cqa.txt; then
   # lost.  Hard mode (default) still FATALs.  A single unreachable nav node is a
   # bot-pathing gap, not missing content.
   if ! grep -q "QA-COLLISION: PASS" $W/${MAP}_cqa.txt; then
-    if [ "${MAPPORT_COLLISION_SOFT:-0}" = "1" ] || [ -f "$W/COLLISION_SOFT" ]; then
+    if [ "${MAPPORT_COLLISION_HARD:-0}" != "1" ]; then     # first pass: the residual holds the release (qa_findings.py CQA-CHECK FAIL), the build goes on
       echo "WARN: COLLISION QA residual for $MAP (soft mode -> exporting anyway):"
       grep -E "NODE-FAIL|CLIENT-PASSTHROUGH|TREAD-FAIL|GRID-FAIL" $W/${MAP}_cqa.txt | head -20 || true
     else
@@ -764,7 +764,9 @@ echo "=== [15.8] SELF-AUDIT (unified completeness + detector report; hard gate)"
 # once the batch restarts on the updated run_batch.sh.
 if ! python3 $SC/self_audit.py "$MAP" --workdir $W; then
   echo "SELF-AUDIT FAILED for $MAP"; tail -30 $W/$MAP-selfaudit.txt
-  if [ "${MAPPORT_AUDIT_SOFT:-0}" != "1" ] && [ ! -f "$W/AUDIT_SOFT" ]; then
+  # a gate failure of the FIRST pass holds the RELEASE (qa_findings.py: SELFAUDIT-CHECK FAIL), it does not stop the build: the converted level is cooked and packed for the phase-2 tests.
+  # MAPPORT_AUDIT_HARD=1 restores the old stop.
+  if [ "${MAPPORT_AUDIT_HARD:-0}" = "1" ]; then
     exit 24
   fi
 fi
