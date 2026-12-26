@@ -35,7 +35,7 @@ ok "good fetch: rc 0, HANDOFF-COPY OK line" '[ $rc = 0 ] && echo "$o" | grep -q 
 ok "the cook got the local copy as argument 2 and the base list as 4" 'grep -q "^FR-Z $T/work/FR-Z  $base$" "$T/out/args"'
 ok "the cache is the local folder with Buckets in it before the cook" '[ "$(cat "$T/out/ddc")" = "$T/ddc" ] && [ -f "$T/out/buckets" ]'
 ok "the copy is deleted after the cook, lock too" '[ ! -e "$T/work/FR-Z" ] && [ ! -e "$T/work/.lock" ]'
-ok "file times are kept (rsync -t)" '[ "$(cat "$T/out/mtime")" = "$(date -d 2020-12-01T01:01:00 +%s 2>/dev/null || date -j -f %Y%m%d%H%M 202012010101 +%s)" ]'
+ok "file times are kept (rsync -t)" '[ "$(cat "$T/out/mtime")" = "$(date -d 2020-12-01T01:01:00 +%s 2>/dev/null || date -j -f %Y%m%d%H%M%S 20201201010100 +%s)" ]'
 ok "handoff_fresh.sh judges the copy as the original (level checksum equal = OK)" 'grep -q "^OK FR-Z: hand-off level abc123level is the level" "$T/out/fresh"'
 o=$(LINUX_LEVEL_SHA=other run FR-Z "$base" 2>&1); ok "handoff_fresh.sh refuses on the copy as on the original (other level)" 'grep -q "^REFUSE FR-Z" "$T/out/fresh"'
 ( cd "$T/build/FR-Z" && rm LEVEL_SHA256 ); LINUX_PAK_EPOCH=$(date -d 2026-12-26T11:00:00Z +%s 2>/dev/null || date -j -u -f %Y-%m-%dT%H:%M:%SZ 2026-12-26T11:00:00Z +%s)
@@ -50,6 +50,7 @@ mkhand "$T/build" FR-Z 2026-12-26T10:00:00Z; rm "$T/build/FR-Z/STAGED"; o=$(run 
 mkhand "$T/build" FR-Z 2026-12-26T10:00:00Z
 cat > "$T/bin/rsync" <<R
 #!/bin/sh
+case " \$* " in *" --server "*) exec /usr/bin/rsync "\$@";; esac      # macOS: a local copy starts rsync a second time
 /usr/bin/rsync "\$@"; rc=\$?; n=\$(cat "$T/rcount" 2>/dev/null || echo 0); echo \$((n+1)) > "$T/rcount"
 [ \$n -lt \${CHANGE_TIMES:-1} ] && echo 2026-12-26T10:05:\$n"Z" > "$T/build/FR-Z/STAGED"
 exit \$rc

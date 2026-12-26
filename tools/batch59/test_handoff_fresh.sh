@@ -78,7 +78,7 @@ mkdir -p "$T/b1" "$T/hw"; printf 'export MAPPORT_HANDOFF=%s\n' "$T/hw" > "$T/b1/
 printf 'export MAPPORT_HANDOFF=%s\n' "$T/none" > "$T/b1/mapport_host.env"; v=$(bash "$R/tools/batch59/auto/handoff_ok.sh" "$T/b1" local); [ $? = 1 ] && echo "$v" | grep -q "NO hand-off target"; ok $? "handoff_ok: no folder, no push target: refused with a reason"
 printf 'export MAPPORT_HANDOFF=%s\nexport MAPPORT_HANDOFF_PUSH=fakehost:%s\n' "$T/none" "$T/hw" > "$T/b1/mapport_host.env"; PATH="$T/bin:$PATH" bash "$R/tools/batch59/auto/handoff_ok.sh" "$T/b1" local >/dev/null; ok $? "handoff_ok: a push target whose share is writable"
 # --- mac_cook_pak.sh: the copy is checked against SHA256SUMS before the cook (fake engine tree: the cook itself cannot start, only the checks run)
-U="$T/ue"; mkdir -p "$U/UnrealTournament/Content" "$T/ms"; echo '{}' > "$U/UnrealTournament/UnrealTournament.uproject"; echo base > "$T/base.txt"
+U="$T/ue"; mkdir -p "$U/UnrealTournament/Content" "$T/ms" "$T/ddc/Buckets"; echo '{}' > "$U/UnrealTournament/UnrealTournament.uproject"; echo base > "$T/base.txt"
 HM="$T/hm/FR-Y"; mkdir -p "$HM/Content/RecoveredMaps"; echo u > "$HM/Content/RecoveredMaps/FR-Y.umap"; echo b > "$HM/Content/RecoveredMaps/FR-Y_BuiltData.uasset"; echo /Game/RecoveredMaps/FR-Y > "$HM/closure.txt"
 ( cd "$HM" && find Content closure.txt -type f | LC_ALL=C sort | xargs shasum -a 256 > SHA256SUMS ); date -u +%FT%TZ > "$HM/STAGED"
 mkdir -p "$T/nopg"; printf '#!/bin/bash\nexit 1\n' > "$T/nopg/pgrep"; chmod +x "$T/nopg/pgrep"; printf '#!/bin/bash\necho Filesystem; echo "x 1 1 99 1%% /"\n' > "$T/nopg/df"; chmod +x "$T/nopg/df"
