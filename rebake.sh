@@ -633,6 +633,18 @@ if { has closure || has cook; } && [ "${MAPPORT_FLOOR_CHECK:-1}" = 1 ]; then
   else say "  FLOOR-CHECK NA floor_check.py not installed"; fi
 fi
 
+# WINDING (winding_qa.py, read-only): an author point (reach point) that stands on a floor of a placed complex-as-simple mesh that is wound as a ceiling: the game's
+# one-sided trimesh lets a pawn fall through it (FR-CWLv9d / FR-CanyonWIP4 tower ring, 2026-12-26).  Logs only ("WINDING-CHECK INFO ..."): MAPPORT_WINDING_HOLD=1 makes it "WINDING-CHECK FAIL" (holds the map, buildwarn_lines.sh).
+# MAPPORT_WINDING_CHECK=0 switches it off.
+if { has closure || has cook; } && [ "${MAPPORT_WINDING_CHECK:-1}" = 1 ] && [ -f "$SC/winding_qa.py" ] && [ -s "$MAPPORT_JSON" ]; then
+  if python3 "$SC/winding_check.py" "$MAPPORT_JSON" "$W/${MAP}_windpts.json" >/dev/null 2>&1; then
+    : > "$W/${MAP}_winding.txt"
+    MAPPORT_WINDING_POINTS=$W/${MAP}_windpts.json MAPPORT_STATUS=$W/${MAP}_winding.txt ed "$SC/winding_qa.py" "$W/${MAP}_winding.log"
+    WNDP=$(grep -a '^WINDING-CHECK' "$W/${MAP}_winding.txt" 2>/dev/null | tail -1 | cut -c1-400)
+    say "  ${WNDP:-WINDING-CHECK FAIL the check wrote no verdict (see $W/${MAP}_winding.log)}"
+  else say "  WINDING-CHECK NA no author points"; fi
+fi
+
 # OBJECTIVES.  By game type (blitz_objectives.py `type`: MAPPORT_GAMETYPE when set, else the map-name prefix):
 # Flag Run - the saved map must hold exactly the source's flag spawner and delivery point, at the source transform (24
 #   maps were built with a second pair at another map's coordinates, or a spawner there only).  Read-only run of the
