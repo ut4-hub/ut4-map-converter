@@ -36,6 +36,7 @@ for _p in reversed((os.environ.get("MAPPORT_LEGS_DIR", ""), os.path.dirname(os.p
 import ue_compat as ue
 import bp_templates as bt
 import bp_ignore
+import bp_light_create as blc
 assert hasattr(bt, "LIGHT_ADD") and hasattr(bt, "blueprint_owned"), "old bp_templates.py on the path: " + str(getattr(bt, "__file__", "?"))
 import xform_chain as xc
 
@@ -54,6 +55,12 @@ DRY = os.environ.get("MAPPORT_BPACTORS_DRY", "0") == "1"
 # written, so every mesh component of an actor built by this run is made Movable (lit by the dynamic lights and the sky, no
 # lightmap needed), and the level is saved only when something was imported
 LIT = os.environ.get("MAPPORT_BPACTORS_LIT", "0") == "1"
+# LIGHTS=1 (default): a source light component of a map-local Blueprint actor that is already in the map (placed as a plain actor / a twin /
+# a StaticMeshActor by an earlier leg) and has no light within 5 uu is created as a stand-alone BPLIGHT_<actor>_<component> light (bp_light_create.py)
+LIGHTS = os.environ.get("MAPPORT_BPACTORS_LIGHTS", "1") == "1"
+# assets no leg imports (no geometry in the bundle: skeletal meshes, their anim classes, particle systems): a NAMED known gap
+# (BP-ACTOR-GAP line, record "gaps"), not a failure of the class; a missing static mesh stays a failure
+GAP_KEYS = ("SkeletalMesh", "AnimClass", "Template")
 open(SF, "w").close()
 def m(s):
     with open(SF, "a") as fh: fh.write(str(s) + "\n")
@@ -262,15 +269,46 @@ def main():
             m("FATAL: the map could not be saved after the import")
             return
 
+    # lights of actors that were already in the map: created from the source (class template + instance values) at the source world position
+    lcreated = 0
+    if LIGHTS and not DRY:
+        for a in plan:
+            la = live.get(a["name"])
+            if la is None:
+                continue
+            own = []
+            try:
+                for c in la.get_components_by_class(unreal.SceneComponent):
+                    if isinstance(c, (unreal.PointLightComponent, unreal.SpotLightComponent)):
+                        w = c.get_world_location(); own.append((w.x, w.y, w.z))
+            except Exception as ex:
+                m("light scan %s failed %r" % (a["name"], ex)); continue
+            _present, todo_l = blc.missing(a, own, live, bt.leaf)
+            for c in todo_l:
+                try:
+                    s_, _lc = blc.create(unreal, eas, a, c, bt.leaf, m)
+                    live[blc.label_of(a["name"], c["name"])] = s_; lcreated += 1
+                    m("LIGHT-CREATED %s.%s (%s) at (%.0f %.0f %.0f)" % (a["name"], c["name"], bt.leaf(c["class"]), c["world"]["loc"][0], c["world"]["loc"][1], c["world"]["loc"][2]))
+                except Exception as ex:
+                    m("LIGHT-CREATE FAILED %s.%s %r" % (a["name"], c["name"], ex))
+        if lcreated:
+            ok_l = ue.save_map(world, PKG)
+            world = ue.load_map(PKG); live = labels()
+            ok_l2 = ue.save_map(world, PKG) if not ok_l else ok_l
+            m("lights created: %d (save=%s)" % (lcreated, ok_l2))
+            if not ok_l2:
+                m("FATAL: the map could not be saved after the lights"); return
+
     # what is in the map now, per planned actor
-    rec = {"built": {}, "missing": [], "classes": {}}
+    rec = {"built": {}, "missing": [], "classes": {}, "gaps": {}}
     per = {}
     for a in plan:
         la = live.get(a["name"])
         kind, sp = (choice.get(a["class"]) or ("existing", None))[:2]
         st = per.setdefault(a["class"], {"n": 0, "built": 0, "exp": 0, "got": 0, "kind": kind, "as": sp, "timeline": a["timeline"], "off": 0.0, "lexp": 0, "lgot": 0})
         st["n"] += 1
-        want = sum(1 for c in a["comps"] if c.get("mesh") and c["method"] != "UserConstructionScript")
+        gapm = set(cn for (cn, _ccl, k_, _as) in dropped.get(a["class"], []) if k_ == "SkeletalMesh")
+        want = sum(1 for c in a["comps"] if c.get("mesh") and c["method"] != "UserConstructionScript" and c["name"] not in gapm)
         if la is None:
             rec["missing"].append({"name": a["name"], "class": a["class"], "mesh_expected": want})
             st["exp"] += want
@@ -301,6 +339,13 @@ def main():
                     worst = max(worst, abs(w.x - sc["world"]["loc"][0]) + abs(w.y - sc["world"]["loc"][1]) + abs(w.z - sc["world"]["loc"][2]))
         except Exception as ex:
             m("verify fail %s %r" % (a["name"], ex))
+        for c in a["comps"]:
+            sl_ = live.get(blc.label_of(a["name"], c["name"]))
+            if sl_ is not None:
+                try:
+                    lc_ = sl_.get_component_by_class(unreal.LightComponent); w = lc_.get_world_location()
+                    live_lights.append((sl_.get_actor_label(), w.x, w.y, w.z))
+                except Exception: pass
         # lights: one live light per source light within 5 uu, whatever its name (a stock twin names its own)
         pool = list(live_lights)
         for c in a["comps"]:
@@ -328,7 +373,12 @@ def main():
     for cp, st in per.items():
         # what is missing from a class that was built, by name: mesh / light counts, and the assets the tree does not have
         # (a skeletal mesh or a particle system is not imported by any leg: no geometry in the bundle, see HANDOFF)
-        lost = sorted(set("%s.%s" % (c_, k_) for (c_, _cl, k_, _a) in dropped.get(cp, []) if k_ in ("SkeletalMesh", "StaticMesh", "Template")))
+        lost = sorted(set("%s.%s" % (c_, k_) for (c_, _cl, k_, _a) in dropped.get(cp, []) if k_ == "StaticMesh"))
+        gaps = sorted(set("%s.%s %s" % (c_, k_, a_) for (c_, _cl, k_, a_) in dropped.get(cp, []) if k_ in GAP_KEYS))
+        if gaps:
+            rec["gaps"][cp] = gaps
+            for g_ in gaps:
+                m("BP-ACTOR-GAP %s x%d %s (no geometry in the bundle: known gap, the actor stands without it)" % (bt.leaf(cp), st["n"], g_))
         bad = st["built"] < st["n"] or st["got"] < st["exp"] or st["off"] > 5.0 or st["lgot"] < st["lexp"] or bool(lost)
         short += 1 if bad else 0
         st["assets_missing"] = lost
@@ -348,7 +398,8 @@ def main():
     bad_cls = ["%s x%d" % (bt.leaf(c), st["n"]) for c, st in sorted(per.items()) if c in rec["classes"] and (
         st["built"] < st["n"] or st["got"] < st["exp"] or st["off"] > 5.0 or st["lgot"] < st["lexp"] or st.get("assets_missing"))]
     m("BP-ACTOR-CHECK %s %s" % ("FAIL" if bad_cls else "OK", ("%d class(es) short: %s" % (len(bad_cls), ", ".join(bad_cls))) if bad_cls
-                                else "every Blueprint actor class built with its meshes and lights"))
+                                else "every Blueprint actor class built with its meshes and lights%s" % (
+                                    " (known gaps, named in BP-ACTOR-GAP: %d)" % sum(len(v) for v in rec["gaps"].values()) if rec["gaps"] else "")))
     # the sky: an actor of the source level that makes it (a Blueprint with a star sphere and planes, a skybox mesh ...) must be in
     # the level with its meshes, Movable (a static 650000 uu sphere would stretch the bake), and its rotation if it had one
     sky_bad = 0
