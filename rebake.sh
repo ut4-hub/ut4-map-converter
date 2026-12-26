@@ -579,6 +579,9 @@ nav_build() {
   esac
   # NAV-FAIL = the graph was not finished, so nothing was saved
   NAVF=$(grep -a "^NAV-FAIL" "$W/${MAP}_naved.txt" | tail -1); [ -z "$NAVF" ] || say "  $NAVF"
+  # the collision of the level was not ready (private collision buckets, collision_ready.py): nothing was built; the job is TROUBLE (a nav graph of a floor without geometry is wrong without an error)
+  case "$NAVF" in *"collision not ready"*) type notrun_add >/dev/null 2>&1 && notrun_add nav "NAV-FAIL collision not ready: bodies without geometry after the wait"; say "  TROUBLE nav: $NAVF";; esac
+  grep -a "^COLLISION-READY" "$W/${MAP}_naved.txt" 2>/dev/null | tail -1 | sed 's/^/  /' | while IFS= read -r _l; do say "$_l"; done
   # the nav editor was killed by the memory cap twice: nothing is known about the graph.  Said so, and not built a third and fourth time at the same cap
   NAVMEM=$(grep -a "^NOT-CHECKED memory" "$W/${MAP}_naved.txt" 2>/dev/null | tail -1)
   if [ -n "$NAVMEM" ]; then

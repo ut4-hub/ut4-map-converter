@@ -68,6 +68,7 @@ set -euo pipefail
 # Host paths / editor image / memory cap: mapport_env.sh (all env-overridable,
 # so the pipeline ports to another build host without editing any script).
 . "$(dirname "$(readlink -f "$0")")/mapport_env.sh"
+type ddc_private_begin >/dev/null 2>&1 && ddc_private_begin "convert"      # private collision folders of this job (a caller's job folder is used when there is one)
 cd "$MAPPORT_WORK"
 # MAPPORT_MULTI_LEGS=1 or "G1,G2,G3,G4": groups of legs run as ONE editor start (multi_legs.py); default off.  A leg a group ran is not
 # launched again below (ml_ran G <leg> ||); the greps after each leg stay where they were.  Groups: G1 import..gameplay(+blitz),
@@ -105,7 +106,7 @@ wp=$(mapport_write_probe) || { echo "$wp"; echo "FATAL: WRONG-HOST a folder this
 [ -f "$SC/leg_drift.py" ] && { python3 "$SC/leg_drift.py" --work "$W" --legs "$SC" --clone "${MAPPORT_CLONE_RUN:-$MAPPORT_DATA/ut4-map-converter}" --map "$MAP" 2>&1 | tail -1 || true; }
 
 echo "=== [1/16] dump $PAK"
-PAKDIR=$(mktemp -d "$W/pakdir.XXXX"); trap 'rm -rf "$PAKDIR"' EXIT
+PAKDIR=$(mktemp -d "$W/pakdir.XXXX"); trap 'rm -rf "$PAKDIR"; type ddc_private_end >/dev/null 2>&1 && ddc_private_end' EXIT
 [ -n "$PAK" ] && cp "$PAK" "$PAKDIR/"
 if [ "$FROM_MAPSRC" = "1" ]; then
   [ -s "$MAPPORT_JSON" ] || { echo "FATAL: $MAPPORT_JSON missing (mapsrc.py restore first)"; exit 2; }
