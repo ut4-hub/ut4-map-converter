@@ -109,6 +109,21 @@ def gates_from_cqa(w, mp):
 
 # ---------------------------------------------------------------- G8 (completeness)
 def gate_completeness(w, rec, mp):
+    """G8 as before, and every actor that stands without its function (accounting.json built_without_logic) in the detail text: the reviewer writes the sentence from it"""
+    r = _gate_completeness(w, rec, mp)
+    try:
+        acc = next((json.load(open(x)) for x in (os.path.join(rec, "%s-accounting.json" % mp), os.path.join(w, "%s-accounting.json" % mp)) if os.path.exists(x)), {})
+        nl = ["%s x%d: %s" % (cp.rsplit(".", 1)[-1][:-2] if cp.endswith("_C") else cp.rsplit(".", 1)[-1], v.get("n", 1), v.get("what", ""))
+              for cp, v in sorted((acc.get("built_without_logic") or {}).items())]
+    except Exception:
+        nl = []
+    if nl and isinstance(r, dict):
+        r["detail"] = (r.get("detail") or "") + " | BUILT-WITHOUT-LOGIC (stands, does nothing): " + "; ".join(nl)
+        r.setdefault("evidence", {})["built_without_logic"] = nl
+    return r
+
+
+def _gate_completeness(w, rec, mp):
     cj = os.path.join(w, "%s-completeness.json" % mp)
     acc = [x for x in (os.path.join(rec, "%s-accounting.json" % mp), os.path.join(w, "%s-accounting.json" % mp)) if os.path.exists(x)]
     newest = max([os.path.getmtime(x) for x in acc] or [0])

@@ -3849,3 +3849,35 @@ def qa_gate_writes_its_done_marker_after_a_failure():
         shutil.rmtree(T)
 
 CASES.append(("qa_gate_writes_its_done_marker_after_a_failure", qa_gate_writes_its_done_marker_after_a_failure))
+
+
+def actors_without_function_need_a_sentence_castletest03():
+    """FR-CastleTest03 was released without a sentence although its two trebuchets do not fire (rally activation) and its fire pits only rest.  accounting.json built_without_logic
+    -> G8's detail lists them; release_map.py refuses until the text names them or --nologic-ok gives a reason."""
+    sys.path.insert(0, os.path.join(ROOT, "tools", "batch59")); import importlib, nologic_check as nc; importlib.reload(nc)
+    acc = {"built_without_logic": {"/Game/tidu/FR_CastleTest01/BP_TrebuchetSpawn.BP_TrebuchetSpawn_C": {"n": 2, "what": "rally activation"},
+                                   "/Game/tidu/FR_CastleTest01/FirePit_BP.FirePit_BP_C": {"n": 2, "what": "timeline movement"}}}
+    assert nc.lines(acc) == ["BP_TrebuchetSpawn x2: rally activation", "FirePit_BP x2: timeline movement"], nc.lines(acc)
+    r = nc.refusal(acc, None, None)
+    assert r and r.startswith("actors without function: ") and "BP_TrebuchetSpawn x2: rally activation" in r and "FirePit_BP x2: timeline movement" in r and "--nologic-ok" in r and "--text" in r, r
+    assert nc.refusal(acc, "the trebuchets do not fire and the fire pits only burn", None) is None, "both named in the text"
+    r = nc.refusal(acc, "the trebuchets do not fire", None); assert r and "FirePit_BP" in r and "Trebuchet" not in r, "one named, the other still asked: %r" % r
+    assert nc.refusal(acc, "", "author's trebuchets only throw fireballs at the rally point, no player effect") is None
+    assert nc.refusal({}, None, None) is None and nc.refusal({"built_without_logic": {}}, "", None) is None, "nothing without function: no refusal"
+    # G8 lists them in its detail
+    import audit_census
+    sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "gates"))
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("blitz_gates_t", os.path.join(ROOT, "gates", "blitz_gates.py")); g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)
+    T = tempfile.mkdtemp()
+    try:
+        json.dump(acc, open(T + "/FR-X-accounting.json", "w"))
+        time.sleep(0.02); json.dump({"class": "GAPS-RECOVERABLE", "missing": [], "invisible_mesh_fails": 0, "nomesh_residual": 0}, open(T + "/FR-X-completeness.json", "w"))
+        res = g.gate_completeness(T, T, "FR-X")
+        assert "BUILT-WITHOUT-LOGIC" in res["detail"] and "BP_TrebuchetSpawn x2: rally activation" in res["detail"], res
+        assert res["evidence"]["built_without_logic"] == nc.lines(acc), res["evidence"]
+    finally:
+        shutil.rmtree(T)
+    rm = read("tools/batch59/release_map.py"); assert '"--nologic-ok"' in rm and "nologic_check.refusal(_acc, a.text, a.nologic_ok)" in rm
+
+CASES.append(("actors_without_function_need_a_sentence_castletest03", actors_without_function_need_a_sentence_castletest03))
