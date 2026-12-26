@@ -355,7 +355,7 @@ class Daemon:
     GATE_RX = re.compile(r"^(\S+)\tGATE (\S+) (nav-links.*no bot test.*)$")
 
     def done_paks(self):
-        """events.log (a copy of the pipeline's log) -> {(map, sha12): note}.  note is set where the nav-links gate kept the pak out of the bot test."""
+        """events.log (a copy of the pipeline's log) -> {(map, sha12): note}, the newest DONE pak of each map only.  note is set where the nav-links gate kept the pak out of the bot test."""
         path = self.a.events or self.p("events.log"); out = {}; last = {}
         try: lines = open(path, errors="replace").read().splitlines()
         except FileNotFoundError: return out
@@ -366,7 +366,7 @@ class Daemon:
             m = self.GATE_RX.match(l)
             if m and m.group(2) in last:
                 out[last[m.group(2)]] = "nav-links gate: " + m.group(3).strip()[:120]
-        return out
+        return {k: v for k, v in out.items() if last.get(k[0]) == k}   # a map's older DONE paks are superseded by its newest
 
     def find_pak(self, mapname, sha12):
         """-> (path, sha256) of the pak with that sha prefix, from the inbox or the pak roots (--pak-roots); None if no copy is here"""

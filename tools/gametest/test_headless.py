@@ -364,6 +364,10 @@ class DaemonRules(unittest.TestCase):
         self._events("2026-12-26T09:00:00Z\tDONE FR-A rc=0 new pak " + sa[:12]); os.remove(self.d.p("queue", "queue.jsonl"))
         self.assertEqual(self.d.reconcile(), 0)
 
+    def test_reconcile_skips_a_pak_that_a_newer_done_line_replaced(self):
+        open(self.d.p("events.log"), "w").write("t1\tDONE FR-A rc=0 new pak " + "a" * 12 + "\nt2\tDONE FR-A rc=0 new pak " + "b" * 12 + "\n")
+        self.assertEqual(list(self.d.done_paks()), [("FR-A", "b" * 12)])
+
     def test_the_note_of_a_gate_skip_reaches_result_and_row(self):
         import headless
         path, sha = self._fake_pak(); e = dict(map="FR-A", sha256=sha, pak=path, ts="1", note="nav-links gate: x")
