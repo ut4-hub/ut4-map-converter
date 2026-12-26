@@ -157,6 +157,15 @@ while :; do
   fi
   if [ "${WATCH_STATUS:-0}" = 1 ] && [ $((now-last_status)) -ge 600 ]; then python3 "$HERE/status.py" --state "$S" >> "$LOG" 2>&1; last_status=$now; fi
   if [ "${WATCH_STATUS:-0}" != 1 ] && [ "$BQ" = local ]; then :; fi
+  # script drift, at most hourly, read-only: every script this host runs against the head of origin/fidelity-v4 (script_drift.py, the check behind install_legs.sh --status);
+  # ONE line in the event log, also when it is 0:  SCRIPT-DRIFT <host> <n> files: <names> (head <hash>).  Nothing is changed, installed or killed here.
+  if [ $((now-$(cat "$LD/script_drift.last" 2>/dev/null || echo 0))) -ge "${WATCH_DRIFT_SECS:-3600}" ] && [ -f "$HERE/../script_drift.py" ]; then
+    echo "$now" > "$LD/script_drift.last"
+    cda=(); for d in $(hostenv_var "$HOSTN" CHECKDIRS); do cda+=(--check-dir "$d"); done
+    crd=$(hostenv_var "$HOSTN" CLONE_RUN); cl=$(hostenv_var "$HOSTN" CLONE); wk=$(hostenv_var "$HOSTN" WORK)
+    sd=$(timeout 120 python3 "$HERE/../script_drift.py" --clone "${cl:-$BASE/ut4-map-converter}" --work "${wk:-$BASE/work-mapport}" ${crd:+--clone-run "$crd"} ${cda[@]+"${cda[@]}"} --host "$HOSTN" --short 2>&1 8>&- | tail -n 1)
+    case "$sd" in "SCRIPT-DRIFT "*) bq event "$sd" >/dev/null 2>&1;; *) bq event "SCRIPT-DRIFT $HOSTN NA check did not run: ${sd:0:120}" >/dev/null 2>&1;; esac
+  fi
   if st=$(python3 "$HERE/status.py" --state "$S" --check 2>&1); then rm -f "$S/alerts/status-stale" 2>/dev/null; else mkdir -p "$S/alerts" 2>/dev/null; echo "$st" > "$S/alerts/status-stale" 2>/dev/null; fi
   # this host's load: 20 s of /proc/stat, free RAM, lanes, tests -> S/hosts/<host>.json (status.py: the 10-minute rules)
   hi=$(python3 "$HERE/hostinfo.py" --seconds "${WATCH_CPU_SECS:-20}" "$HOSTN" 2>/dev/null 8>&-) && [ -n "$hi" ] && { bq host-report $hi >/dev/null 2>&1; read -r _h cpu _ <<< "$hi"; echo "$cpu" > "$LD/cpu.last"; }

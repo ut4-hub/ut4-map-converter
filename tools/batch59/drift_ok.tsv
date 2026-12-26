@@ -4,3 +4,5 @@ bv_tops.py	called only from the checker dirs
 extract_batch.sh	extraction runs on host-c
 mapsrc_batch.py	export runs on host-c
 publish_ready.sh	runs on the publishing machine
+light_sum.py	held back on purpose with rebake_prep.py (1578284): needs an editor proof before it is installed
+rebake_prep.py	held back on purpose (1578284): needs an editor proof before it is installed
