@@ -42,8 +42,23 @@ def specs():
     return n
 
 
-unreal.SystemLibrary.execute_console_command(world, "RebuildNavigation")
-m("RebuildNavigation issued t=%.0fs" % (time.time() - T0))
+# Guard BEFORE the wait: the level must not carry the arena box when the map source has its own volumes (nav_bounds_guard.py).  FR-Decimatus-Beta005W:
+# arena box, 6754 nodes against the author's 451, the step ran into its 3600 s limit.  rebake.sh refreshes the bounds (build_navmesh.py) and starts again once.
+try:
+    import nav_bounds_guard as _nbg
+    _labels = [a.get_actor_label() for a in ue.actors().get_all_level_actors() if a.get_class().get_name() == "NavMeshBoundsVolume"]
+    _v = _nbg.bounds_verdict(_labels, _nbg.source_volumes(os.environ.get("MAPPORT_JSON", "")))
+except Exception as _ex:
+    _v = "NAV-BOUNDS-CHECK NA guard not run: %r" % (_ex,)
+m(_v)
+if _v.startswith("NAV-BOUNDS-CHECK FAIL"):
+    m("NAV-FAIL the nav bounds are the arena box, the graph was not built: map NOT saved")
+    unreal.SystemLibrary.quit_editor()
+_BLOCKED = _v.startswith("NAV-BOUNDS-CHECK FAIL")
+
+if not _BLOCKED:
+    unreal.SystemLibrary.execute_console_command(world, "RebuildNavigation")
+    m("RebuildNavigation issued t=%.0fs" % (time.time() - T0))
 
 def on_tick(dt):
     state["ticks"] += 1
@@ -109,5 +124,6 @@ def on_tick(dt):
     except Exception as ex:
         m("tick err %r" % ex)
 
-state["cb"] = unreal.register_slate_post_tick_callback(on_tick)
-m("tick callback registered")
+if not _BLOCKED:
+    state["cb"] = unreal.register_slate_post_tick_callback(on_tick)
+    m("tick callback registered")
