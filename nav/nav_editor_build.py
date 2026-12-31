@@ -1,7 +1,7 @@
 """Ticking-editor navmesh build: run in FULL editor main loop (not commandlet).
 Rebuilds navigation, waits for async generation to finish, saves the map, quits.
 Writes progress to MAPPORT_STATUS."""
-import unreal, os, time
+import unreal, os, time, json
 import sys as _sys, os as _os
 _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
@@ -53,20 +53,28 @@ def place_lift_exits():
     try:
         import lift_exits as _le
         ex = _le.author_exits(_le.nav_json_path(PKG.rsplit("/", 1)[-1]))
-        if not ex: return "LIFT-EXITS NA no lift spec in the author's graph (file missing or none): UT's own exit search only"
-        lifts, have = [], []
+        try: owner = _le.author_exit_lifts(json.load(open(os.environ.get("MAPPORT_JSON", ""))))
+        except Exception: owner = {}
+        lifts, have, orphans = [], [], {}
         for a in ue.actors().get_all_level_actors():
             if a.get_class().get_name() == "UTLiftExit":
                 p = a.get_actor_location(); have.append((p.x, p.y, p.z))
+                if a.get_editor_property("my_lift") is None: orphans[a.get_actor_label()] = (a, (p.x, p.y, p.z))
             elif isinstance(a, unreal.UTLift):
                 o, _e = a.get_actor_bounds(False); lifts.append((a.get_actor_label(), o.x, o.y, a))
+        by = {l[0]: l[3] for l in lifts}
+        # an exit of the author's level comes in without its lift (the level text import drops the reference): give it back
+        bind, unbound = _le.rebind([(k, v[1]) for k, v in orphans.items()], [l[:3] for l in lifts], owner, ex)
+        for label, name in bind: orphans[label][0].set_editor_property("my_lift", by[name])
+        tail = " rebound=%d%s" % (len(bind), "".join("; WARN exit %s has no lift" % u for u in unbound))
+        if not ex: return "LIFT-EXITS NA no lift spec in the author's graph (file missing or none): UT's own exit search only" + tail
         place, skip = _le.plan(ex, [l[:3] for l in lifts], have)
-        by = {l[0]: l[3] for l in lifts}; n = 0
+        n = 0
         for name, (x, y, z) in place:
             e = ue.actors().spawn_actor_from_class(unreal.UTLiftExit, unreal.Vector(x, y, z), unreal.Rotator(0, 0, 0))
             e.set_editor_property("my_lift", by[name]); e.set_actor_label("MAPPORT_LiftExit"); n += 1
         bad = [s for s in skip if "already" not in s[1]]
-        return "LIFT-EXITS OK author_exits=%d placed=%d already=%d skipped=%d lifts=%d%s" % (len(ex), n, len(skip) - len(bad), len(bad), len(lifts), "".join("; skipped %s: %s" % (tuple(round(v) for v in s[0]), s[1]) for s in bad))
+        return "LIFT-EXITS OK author_exits=%d placed=%d already=%d skipped=%d lifts=%d%s%s" % (len(ex), n, len(skip) - len(bad), len(bad), len(lifts), tail, "".join("; skipped %s: %s" % (tuple(round(v) for v in s[0]), s[1]) for s in bad))
     except Exception as ex_:
         return "LIFT-EXITS NA not placed: %r" % (ex_,)
 m(place_lift_exits())

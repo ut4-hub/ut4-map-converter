@@ -240,7 +240,8 @@ def main():
             except Exception: pass
         return out
     live = labels()
-    todo = [a for a in plan if a["name"] not in live]
+    # RESTORED_<name> = the placing legs' stock actor for this one (the map's own copy of Generic_Lift): no second, plain actor on top
+    todo = [a for a in plan if a["name"] not in live and "RESTORED_" + a["name"] not in live]
     m("source actors of map-local Blueprint classes: %d (already in the map: %d)" % (len(plan), len(plan) - len(todo)))
 
     # stock Blueprint index (basename -> package), as import_gameplay reads it

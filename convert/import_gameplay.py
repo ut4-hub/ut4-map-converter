@@ -141,6 +141,7 @@ existing = {a.get_actor_label() for a in eas.get_all_level_actors()}
 spawned, skipped = {}, {}
 LIGHT_OVR = {}     # light overrides applied from the dump, by property
 import bp_light_values as blv
+import lift_cols
 _LIGHT_BY_OUTER = blv.index(exports)
 adopted = []      # actors created although their construction script raised (see SPAWN-ADOPT)
 # MAPPORT_GAMEPLAY_ONLY="Generic_Lift,..." = REPAIR of an already built map: only source actors whose class name contains
@@ -192,6 +193,11 @@ for e in exports:
         # prefer Blueprints/Pickups paths on ambiguity
         cands = sorted(cands, key=lambda p: ("/Blueprints/" not in p and "/Pickups/" not in p, len(p)))
         cls = ue.assets.load_blueprint_class(cands[0])
+    if cls is None and lift_cols.has_stock_lift_parts(props):
+        # the map's own copy of Generic_Lift (lift_cols.py): the stock lift with the author's values, not a plain actor
+        cls = ue.assets.load_blueprint_class(lift_cols.STOCK_LIFT)
+        if cls is not None:
+            m("LIFT-STOCK %s: class %s is the map's own lift with the parts of Generic_Lift: placed as the stock lift with the author's values" % (name, b))
     if cls is None:
         cls = getattr(unreal, b, None)          # native class fallback
         try:

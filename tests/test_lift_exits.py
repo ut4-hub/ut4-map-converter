@@ -29,6 +29,19 @@ ok(not place3 and all("author" in s[1] for s in skip3), "a lift too far from the
 ok(le.plan(ex, [])[0] == [], "no lift, no exit")
 ok(le.author_exits(os.path.join(d, "none.gz")) == [], "missing file: no exits")
 open(os.path.join(d, "bad.gz"), "wb").write(b"junk"); ok(le.author_exits(os.path.join(d, "bad.gz")) == [], "unreadable file: no exits")
+# an author-placed exit comes back from the level import without its lift (FR-Lifted01: 0 of 7 lift links)
+dump = [{"Name": "UTLiftExit_1", "Properties": {"MyLift": {"ObjectName": "Generic_Lift_C'FR-X:PersistentLevel.Generic_Lift_632'"}}},
+        {"Name": "UTLiftExit_4", "Properties": {"MyLift": {"ObjectName": "Generic_Lift_2way_C'FR-X:PersistentLevel.Generic_Lift_2way'"}}},
+        {"Name": "UTPathNode_1", "Properties": {}}]
+owner = le.author_exit_lifts(dump)
+ok(owner == {"UTLiftExit_1": "Generic_Lift_632", "UTLiftExit_4": "Generic_Lift_2way"}, "the author's exit -> lift names")
+ours = [("RESTORED_Generic_Lift_632", 0.0, 0.0), ("RESTORED_Generic_Lift_2way", 800.0, -9755.0)]
+bind, un = le.rebind([("UTLiftExit_1", (1, 2, 3)), ("UTLiftExit_4", (4, 5, 6))], ours, owner, [])
+ok(bind == [("UTLiftExit_1", "RESTORED_Generic_Lift_632"), ("UTLiftExit_4", "RESTORED_Generic_Lift_2way")] and not un, "each exit gets the lift the author named")
+bind, un = le.rebind([("X", (875, -10388, 69))], lifts, {}, ex)
+ok(bind == [("X", "Generic_Lift")], "no name: the lift at the author's lift spec of this exit point")
+ok(le.rebind([("Y", (1, 1, 1))], lifts, {}, ex) == ([], ["Y"]), "no name and no spec: reported, not guessed")
 s = open(os.path.join(HERE, "nav_editor_build.py")).read()
 ok("import lift_exits" in s and "UTLiftExit" in s and "LIFT-EXITS" in s, "nav_editor_build.py places the exits before the build and says so")
+ok("rebind(" in s and '"my_lift") is None' in s and "has no lift" in s, "nav_editor_build.py gives exits without a lift their lift and names what stays unbound")
 print("%d failed" % len(fails)); sys.exit(1 if fails else 0)

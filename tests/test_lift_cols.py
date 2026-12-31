@@ -23,6 +23,13 @@ c0 = D["specs"][0]["Properties"]["LiftCenter"]
 ok(lc.in_column(cols, c0["X"], c0["Y"], c0["Z"]), "the author's lift centre is inside its column")
 ok(not lc.in_column(cols, c0["X"] + 9000, c0["Y"], c0["Z"]), "a point 9000 away is not")
 ok(not lc.in_column(cols, c0["X"], c0["Y"], c0["Z"] + 3000), "a point far above the column is not")
+own = {"Lift Destination": {"Z": 800}, "Lift Move": {}, "Mesh": {}, "Top Preview": {}, "Scene1": {}}
+ok(lc.has_stock_lift_parts(own), "a map's own copy of Generic_Lift (FR-Lifted01 Generic_Lift_2way) is placed as the stock lift")
+ok(not lc.has_stock_lift_parts({"Lift Destination": {"Z": 800}, "Mesh": {}}), "a mover with only a destination is not")
+ok(not lc.has_stock_lift_parts(None), "no properties")
+g_ = open(os.path.join(HERE, "import_gameplay.py")).read()
+ok("has_stock_lift_parts" in g_ and "STOCK_LIFT" in g_ and "LIFT-STOCK" in g_, "import_gameplay.py places such a class as the stock lift and says so")
+ok('"RESTORED_" + a["name"] not in live' in open(os.path.join(HERE, "restore_bp_actors.py")).read(), "restore_bp_actors.py builds no second actor on the stock lift")
 for f in ("collision_qa.py", "patch_nofloor.py"):
     s = open(os.path.join(HERE, f)).read()
     ok("import lift_cols" in s and "reachspec_columns" in s and "get_super_class" in s, f + " takes its lift columns from lift_cols (parent class, property, reach specs)")

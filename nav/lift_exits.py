@@ -33,6 +33,38 @@ def author_exits(path):
     return out
 
 
+def author_exit_lifts(dump):
+    """{UTLiftExit actor name: lift actor name} of the author's level (the actor dump).  The level text import keeps the exit
+    actor but not its reference to the lift, so every author-placed exit came back with MyLift empty: the nav build then says
+    "Failed to generate lift paths" for it and the lift has no link."""
+    out = {}
+    for e in dump or []:
+        if not isinstance(e, dict) or not str(e.get("Name", "")).startswith("UTLiftExit"): continue
+        ref = (e.get("Properties") or {}).get("MyLift")
+        if isinstance(ref, dict): ref = ref.get("ObjectName")
+        mm = re.search(r"[.:]([^.:']+)'?$", str(ref or ""))
+        if mm: out[e["Name"]] = mm.group(1)
+    return out
+
+
+def rebind(orphans, lifts, owner, exits):
+    """orphans: [(label, (x,y,z))] exit actors with no lift; lifts: [(label, x, y)]; owner: author_exit_lifts(); exits: author_exits().
+    The lift is the one the author's exit names (label as is or RESTORED_<name>); else the lift nearest to the centre of the author's
+    lift spec at this exit point.  -> (bind [(exit label, lift label)], unbound [exit label])"""
+    bind, unbound, names = [], [], set(l[0] for l in lifts)
+    for label, pos in orphans:
+        src = owner.get(label)
+        hit = next((n for n in (src, "RESTORED_%s" % src) if src and n in names), None)
+        if hit is None:
+            c = next((c for c, x in exits if all(abs(x[i] - pos[i]) < 1.0 for i in range(3))), None)
+            if c is not None and lifts:
+                best = min(lifts, key=lambda l: (l[1] - c[0]) ** 2 + (l[2] - c[1]) ** 2)
+                if ((best[1] - c[0]) ** 2 + (best[2] - c[1]) ** 2) ** 0.5 <= MAX_CENTER_DIST: hit = best[0]
+        if hit is None: unbound.append(label)
+        else: bind.append((label, hit))
+    return bind, unbound
+
+
 def nav_json_path(map_name, root=None):
     root = root or os.environ.get("MAPPORT_ORIG_NAV_ROOT") or os.path.join(os.environ.get("MAPPORT_DATA", ""), "mapsrc-out")
     return os.path.join(root, map_name, "bundle", "level", "nav.json.gz")

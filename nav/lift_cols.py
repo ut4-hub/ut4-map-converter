@@ -12,6 +12,15 @@ LIFT_RE = re.compile(r"(Generic_?Lift|UTLiftAuto|UTLift|Elevator)", re.I)
 DEST_PROPS = ("Lift Destination", "lift_end_offset", "LiftEndOffset", "lift_destination")
 DEFAULT_RISE = 512.0
 
+STOCK_LIFT = "/Game/RestrictedAssets/Blueprints/Lift/Generic_Lift"
+STOCK_LIFT_PARTS = ("Lift Destination", "Lift Move", "Mesh", "Top Preview")
+
+def has_stock_lift_parts(props):
+    """props: the dump's properties of a placed actor.  True for a map's own copy of Generic_Lift (FR-Lifted01 Generic_Lift_2way):
+    a destination, the lift timeline, the lift mesh and the top preview.  Such a class is not in the tree (its graph is not
+    recoverable), so it is placed as the stock lift with the author's values - a plain actor would be no lift at all."""
+    return all(k in (props or {}) for k in STOCK_LIFT_PARTS)
+
 def class_is_lift(chain):
     """chain: class names, the actor's class first, then its parents."""
     return any(LIFT_RE.search(str(n)) for n in chain if n)
