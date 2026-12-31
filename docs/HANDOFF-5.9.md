@@ -4115,3 +4115,10 @@ Merged: two door leaves of one matinee stand open; a one-shot mesh rise is a sto
 has `Activate` / `Deactivate`, and no actor, button or level blueprint bytecode names the three actors: they never move in the author's map either (they are not the
 start-room doors).  **Fix** `door_set_plan.inert`; `door_set_check.py` reads `<work>/<Map>-level_funcs.json` (`tools/levelscript/run.sh` on the source pak) and the
 class dumps; without the bytecode nothing counts as inert.  **Guard** the verdict line names every door it counts that way.  Case `door_nothing_opens_needs_no_door_function`.
+
+## 2026-12-31: U-Party launchers - what the author's class does (not built yet)
+`FreeJump_C` (8 placed), read from the source pak with `tools/levelscript` (suffix `FreeJump.uasset`): a UTCharacter overlapping `Trigger` (box 16 half x scale 5)
+gets `CharacterMovement.AddImpulse(Boost, true)` (world space, added to its velocity; class default -1200,100,2000), plus a sound and an emitter.  A repair would be a
+class-wide leg: recognise this pattern in the class bytecode and place a stock jump pad with the matching launch.  U-Party also still needs over 15 GB on the client.
+## 2026-12-31: Cliffhanger Generic_Lift4_1514
+Not the lift-exit fault above: the author's level has no UTLiftExit actor (`LIFT-EXITS ... placed=7 already=0`); the nav log names UTLiftExit_6 as not linked to the navmesh.
