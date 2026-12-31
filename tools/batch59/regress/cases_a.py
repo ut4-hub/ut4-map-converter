@@ -4550,3 +4550,27 @@ def matinee_pairs_and_rises_are_planned():
     assert "LIFT-TWIN" in ot and "PLATE-OPEN" in ot and "Generic_Lift" in ot and "lift_destination" in ot and "to_rot" in ot, "editor step"
 
 CASES.append(("matinee_pairs_and_rises_are_planned", matinee_pairs_and_rises_are_planned))
+
+
+def door_nothing_opens_needs_no_door_function():
+    """door_set_plan.inert (FR-CYA DoorCtru_Dice): a door class that only waits for Activate, named by no actor and not by the level blueprint's
+    bytecode, never opens in the author's map either; with a caller, an overlap binding, a tick or no bytecode it stays a FAIL"""
+    sys.path.insert(0, ROOT); import importlib, door_set_plan as P; importlib.reload(P)
+    cls = [{"Type": "BlueprintGeneratedClass", "Name": "D_C", "SuperStruct": {"ObjectName": "Class'Actor'"}, "Properties": {}}] + [{"Type": "Function", "Name": n} for n in ("Activate", "Deactivate", "UserConstructionScript", "ExecuteUbergraph_D", "Timeline_0__UpdateFunc")]
+    author = [("D2", "DiceDoor_C", {})]
+    ex = [{"Name": "D2", "Outer": "PersistentLevel", "Properties": {}}]
+    assert P.inert(author, ex, {"DiceDoor_C": cls}, "[]") == ["D2"]
+    assert P.inert(author, ex, {"DiceDoor_C": cls}, None) == [] and P.inert(author, ex, {}, "[]") == [], "no bytecode / no class dump: not proven"
+    assert P.inert(author, ex, {"DiceDoor_C": cls}, '"D2_ExecuteUbergraph_M_RefProperty"') == []
+    assert P.inert(author, ex, {"DiceDoor_C": cls}, "ObjectName: DiceDoor_C") == [], "the script asks for every door of the class"
+    button = {"Name": "B", "Outer": "PersistentLevel", "Properties": {"TargetBlueprints": [{"ObjectName": "DiceDoor_C'M:PersistentLevel.D2'"}]}}
+    assert P.inert(author, ex + [button], {"DiceDoor_C": cls}, "[]") == []
+    assert P.inert(author, ex, {"DiceDoor_C": cls + [{"Type": "Function", "Name": "ReceiveTick"}]}, "[]") == []
+    bound = [dict(cls[0], Properties={"DynamicBindingObjects": [{}]})] + cls[1:]
+    assert P.inert(author, ex, {"DiceDoor_C": bound}, "[]") == []
+    ours = [{"label": "D2", "cls": "Actor"}]
+    assert "FAIL" in P.verdict(author, ours) and "OK" in P.verdict(author, ours, still=["D2"]) and "never opens" in P.verdict(author, ours, still=["D2"])
+    assert "FAIL" in P.verdict(author, [], still=["D2"]), "it must still be in the level"
+    assert "P.inert(" in read("door_set_check.py")
+
+CASES.append(("door_nothing_opens_needs_no_door_function", door_nothing_opens_needs_no_door_function))

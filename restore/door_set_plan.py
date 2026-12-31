@@ -10,7 +10,7 @@ that can do what the author's class does:
                                       so the door stands shut (or open) for good; that is a FAIL naming the author's class
 A door missing, doubled or only a stand-in is a problem; the caller prints DOOR-SET-CHECK FAIL.  Why (2026-12-26): FR-CYA went through the build with no door at all
 (the Blueprint leg had never run on it), Kingscoast / Honeycomb / Chill_V2 / Aycombohon likewise or with plain Actors, and the gate read 'team: None' on every door."""
-import re
+import json, re
 
 DOOR_RE = re.compile(r"door", re.I)
 SKIP_TYPES = {"StaticMeshActor", "BlockingVolume", "AmbientSound", "Brush", "Model", "Polys", "PlayerStart"}
@@ -40,6 +40,37 @@ def author_doors(exports):
         t = str(e.get("Type") or "")
         if not t or t in SKIP_TYPES or not DOOR_RE.search(t) or SKIP_RE.search(t): continue
         out.append((str(e.get("Name")), t, e.get("Properties") or {}))
+    return out
+
+
+# the only ways into a door class that somebody else has to call; a class with any other function (ReceiveTick, ReceiveBeginPlay, a custom event) may move by itself
+CALLED_ONLY = re.compile(r"^(Activate|Deactivate|SetInstigator|UserConstructionScript|ExecuteUbergraph_.*|.*__UpdateFunc|.*__FinishedFunc)$")
+
+
+def waits_for_a_call(class_dump):
+    """class_dump: the export list of the door's Blueprint class.  True when it is a direct child of Actor that binds no overlap / hit event and has
+    no function the engine runs by itself: it moves only when something else calls Activate."""
+    cls = next((e for e in class_dump or [] if e.get("Type") == "BlueprintGeneratedClass"), None)
+    if not cls or "'Actor'" not in str((cls.get("SuperStruct") or {}).get("ObjectName")): return False
+    if (cls.get("Properties") or {}).get("DynamicBindingObjects"): return False
+    return all(CALLED_ONLY.match(str(e.get("Name"))) for e in class_dump if e.get("Type") == "Function")
+
+
+def inert(author, exports, class_dumps, level_script):
+    """names of the author's doors that nothing in the author's map can open (FR-CYA DoorCtru_Dice): family "other", a class that only waits for a call
+    (class_dumps {type: export list}), no property of another actor names the door, and the level blueprint's bytecode (level_script: the text of
+    level_funcs.json; None = not dumped, then nothing is inert) names neither the door nor its class.  A plain actor standing in the placed pose IS
+    the author's door then."""
+    out = []
+    if not level_script: return out
+    for name, t, _pr in author:
+        if family(t) != "other" or not waits_for_a_call(class_dumps.get(t)): continue
+        word = re.compile(r"(?<![A-Za-z0-9])(%s(?![A-Za-z0-9])|%s)" % (re.escape(name), re.escape(t)))
+        if word.search(level_script): continue
+        ref = re.compile(r"PersistentLevel\.%s(?![A-Za-z0-9_])" % re.escape(name))
+        if any(ref.search(json.dumps(e.get("Properties") or {})) for e in exports
+               if isinstance(e, dict) and e.get("Name") != name and e.get("Outer") != name and e.get("Type") != "Level"): continue
+        out.append(name)
     return out
 
 
@@ -78,8 +109,11 @@ def problems(author, ours, unlocked=()):
     return bad
 
 
-def verdict(author, ours, unlocked=()):
-    bad = problems(author, ours, unlocked)
+def verdict(author, ours, unlocked=(), still=()):
+    """still: inert()'s names - they must be in the level like every door, but need no door function"""
+    held = [a for a in author if a[0] in still and len(find(a[0], ours)) == 1]
+    bad = problems([a for a in author if a not in held], ours, unlocked)
     if not author: return "DOOR-SET-CHECK OK 0 doors in the author's level"
-    if not bad: return "DOOR-SET-CHECK OK %d doors, all in the level with the author's function, team and lock" % len(author)
+    note = "; %d of them the author's map never opens (no caller): %s" % (len(held), ", ".join(a[0] for a in held)) if held else ""
+    if not bad: return "DOOR-SET-CHECK OK %d doors, all in the level with the author's function, team and lock%s" % (len(author), note)
     return "DOOR-SET-CHECK FAIL %d problem(s) in %d doors: %s" % (len(bad), len(author), "; ".join(bad[:6]) + (" ..." if len(bad) > 6 else ""))

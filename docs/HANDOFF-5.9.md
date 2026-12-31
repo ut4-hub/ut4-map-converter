@@ -4109,3 +4109,9 @@ Unit tests: `tests/test_lift_cols.py`, `tests/test_lift_exits.py`.
 ## 2026-12-31: matinee door pairs and one-shot rises (branch agent/trouble1-d, FR-U-Party)
 Merged: two door leaves of one matinee stand open; a one-shot mesh rise is a stock Generic_Lift twin or a plate at its upper key (`door_plan.py`,
 `open_trigger_doors.py`, case `matinee_pairs_and_rises_are_planned`).  U-Party's launchers are still missing.
+
+## 2026-12-31: a "door" that nothing in the author's map opens (FR-CYA DoorCtru_Dice x3)
+**Symptom** DOOR-SET-CHECK FAIL "author class DoorCtru_Dice_C, ours a plain Actor: no door function".  **Cause** the check counted by the class name.  The class only
+has `Activate` / `Deactivate`, and no actor, button or level blueprint bytecode names the three actors: they never move in the author's map either (they are not the
+start-room doors).  **Fix** `door_set_plan.inert`; `door_set_check.py` reads `<work>/<Map>-level_funcs.json` (`tools/levelscript/run.sh` on the source pak) and the
+class dumps; without the bytecode nothing counts as inert.  **Guard** the verdict line names every door it counts that way.  Case `door_nothing_opens_needs_no_door_function`.
