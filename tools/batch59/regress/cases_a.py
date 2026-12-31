@@ -4593,3 +4593,25 @@ def door_nothing_opens_needs_no_door_function():
     assert "P.inert(" in read("door_set_check.py")
 
 CASES.append(("door_nothing_opens_needs_no_door_function", door_nothing_opens_needs_no_door_function))
+
+def team_deco_is_not_a_door_but_a_real_extra_door_still_counts():
+    """G6 (FR-Fallen-v14): three BP_TeamDeco_SpawnShield_C actors labelled BP_TeamDoor8/9/10 were counted as team doors ('8 team doors, the author has 5').  The class decides: BP_TeamDeco* is never a door;
+    a real BP_TeamDoor_C beyond the author's count is still an extra door (count FAIL)."""
+    import importlib.util
+    sp = importlib.util.spec_from_file_location("mapsrc_truth_td", os.path.join(ROOT, "gates/mapsrc_truth.py")); M = importlib.util.module_from_spec(sp); sp.loader.exec_module(M)
+    assert M.is_door_actor("BP_TeamDeco_SpawnShield_C", "BP_TeamDoor8", True) == (False, False), "a spawn shield with a door label and a team is deco"
+    assert M.is_door_actor("BP_TeamDeco_Crate_C", "BP_TeamDoor_x") == (False, False)
+    assert M.is_door_actor("BP_TeamDoor_C", "BP_TeamDoor5") == (True, True)
+    assert M.is_door_actor("BP_TeamDoor_C", "Door", False) == (True, True), "class name alone"
+    assert M.is_door_actor("BP_Door_C", "plain door") == (True, False), "a plain door is not a team door"
+    assert M.is_door_actor("StaticMeshActor", "SM_Wall") == (False, False)
+    assert M.is_door_actor("BP_Door_C", "d", True) == (True, True), "an int team property still makes a door a team door"
+    author = [dict(id="D%d" % i, loc=[i * 500, 0, 250], locked=i > 2, team=None) for i in range(5)]
+    live = [dict(loc=a["loc"], locked=a["locked"], team=0) for a in author]
+    rows = [("BP_TeamDoor_C", "BP_TeamDoor%d" % i, True) for i in range(5)] + [("BP_TeamDeco_SpawnShield_C", "BP_TeamDoor%d" % i, True) for i in (8, 9, 10)]
+    team = [dict(l) for l, r in zip(live + [dict(loc=[0, 0, 500], locked=False, team=0)] * 3, rows) if M.is_door_actor(*r)[1]]
+    assert len(team) == 5 and M.compare_doors(author, team)[0] == "PASS", M.compare_doors(author, team)
+    extra = live + [dict(loc=[9000, 0, 250], locked=False, team=0)]
+    st, tx = M.compare_doors(author, extra); assert st == "FAIL" and "6 team door" in tx and "author has 5" in tx, (st, tx)
+
+CASES.append(("team_deco_is_not_a_door_but_a_real_extra_door_still_counts", team_deco_is_not_a_door_but_a_real_extra_door_still_counts))

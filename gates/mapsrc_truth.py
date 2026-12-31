@@ -42,6 +42,15 @@ def load(path):
                 out["doors"].append(dict(id=e.get("id"), team=p.get("MyTeam"), locked=bool(p.get("bStartsGameLocked", False)), loc=_loc(e)))
     return out if n else None
 
+def is_door_actor(cls_name, label, has_int_team=False):
+    """(is a door-like actor, is a TEAM door).  The CLASS decides: BP_TeamDeco* (spawn shields, weapon shields, crates, signs) is deco and never a door, whatever the author named the
+    placed actor (FR-Fallen-v14: BP_TeamDeco_SpawnShield_C actors labelled BP_TeamDoor8/9/10 were counted as 3 extra team doors).  Any other class counts as before: 'teamdoor' in the class
+    or label, or an int team property."""
+    c = (cls_name or "").lower(); lb = (label or "").lower()
+    if "teamdeco" in c: return False, False
+    door = "door" in (c + " " + lb)
+    return door, bool(door and ("teamdoor" in (c + lb) or has_int_team))
+
 TIGHT_XY, TIGHT_Z = 25.0, 50.0      # "the same place": PASS; further than this but inside the gate's old limits = SOFT with the numbers; beyond = FAIL
 
 def _grade(dxy, dz, tol_xy, tol_z):
