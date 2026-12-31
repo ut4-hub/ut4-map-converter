@@ -4094,3 +4094,18 @@ Tools: `sky_batch_check.py` (many levels, one editor, read-only; `discover` mode
 ## Default material grid and stale colour stand-ins (agent/sky2, 2026-12-26)
 - **Check `bundle/level/bsp.json.gz` before calling a grid a fault.** FR-Hydrodam's floor and walls show the engine checker because all 1369 BSP surfaces of the author's map name `/Engine/EngineMaterials/WorldGridMaterial` (no slot loss, no MatFix, no cook loss; its "missing=1" is the author's own map path). Share of BSP surfaces on WorldGridMaterial in the source (124 bundles): FR-CWLv9d 100%, FR-Hydrodam 100%, FR-Schwanstein 99%, FR-Heist+ 99%, FR-CastleRush 96%, FR-SleepyHoIIow 95%, FR-citadel 91%, FR-ChurchAttackA3 66%, FR-Scrapyard 53%, FR-BrokenStreet 52%, FR-Coastal 43%, FR-Lucalis and FR-MeltNite 38%; 56 more maps 5 to 37%. Some of those surfaces may be hidden shell polys: not separated.
 - **Black rocks with white speckles (FR-Gardens01/02/03 `M_Shell_Rock2`):** the colour rule (matcolor.py) says TWIN of the stock M_Shell_Rock, but the cooked asset is the old M_RecoveredPBR instance with `shell_pebbles` (a mask) as BaseColor, made before the rule existed and kept by the build. Of 43 built maps with cooked files, 5 carry a stale decided material: Gardens01/02/03 (M_Shell_Rock2 on the PBR stand-in, M_Shell_Grass_Dark2 on the sandstone default), FR-Aquarium (fish_banner, REBASE) and FR-CastleTest03 (M_Shell_Plank2, TWIN). Proven cause: `_make_material` in import_recovered.py logged `mat exists (kept)` for any existing asset unless MAPPORT_MAT_UPGRADE=1 (repair); now `decision_mismatch` rebuilds an OUR-stand-in instance the colour rule would build differently, log line `mat decision-rebuild`. `mat_stale.py` prints `MAT-DECISION-CHECK OK|FAIL` after the cook (rebake.sh, warn only); the repair is `mat_upgrade2.sh` (REPAIR_MAT, default on in repair mode). Regression case `mat_decision_stale_gardens`.
+
+## 2026-12-31: a map's own lift, and author lift exits without their lift (FR-Lifted01: 0 of 7 lift links)
+**Symptom** NAV-LINKS-CHECK FAIL, no lift link: neither for the map's own lift Blueprint (`Generic_Lift_2way`) nor for the stock `Generic_Lift` beside it.
+**Cause 1** The map's own copy of Generic_Lift is not in the tree (a Blueprint graph is not recoverable), so the Blueprint leg built a plain actor: no lift at all.
+**Cause 2** `UTLiftExit` actors of the author come in through the level text import without `MyLift`.  `place_lift_exits` saw "already there" and placed nothing;
+the path builder says "Failed to generate lift paths" for such an exit and the lift has no link.  Class-wide: every author-placed lift exit.
+**Fix** `lift_cols.has_stock_lift_parts` (Lift Destination, Lift Move, Mesh, Top Preview): `import_gameplay.py` places such a class as the stock Generic_Lift with
+the author's values (log `LIFT-STOCK`), `restore_bp_actors.py` builds nothing on top of it.  Its own graph behaviour (e.g. "2way") is NOT reproduced: the stock lift's is.
+`nav_editor_build.py` gives every exit without a lift the lift the author's level names, else the lift at the author's lift spec (`lift_exits.rebind`).
+**Guard** `LIFT-EXITS ... rebound=N; WARN exit <label> has no lift` in the nav log; NAV-LINKS-CHECK still holds a map with under half of the author's lift links.
+Unit tests: `tests/test_lift_cols.py`, `tests/test_lift_exits.py`.
+
+## 2026-12-31: matinee door pairs and one-shot rises (branch agent/trouble1-d, FR-U-Party)
+Merged: two door leaves of one matinee stand open; a one-shot mesh rise is a stock Generic_Lift twin or a plate at its upper key (`door_plan.py`,
+`open_trigger_doors.py`, case `matinee_pairs_and_rises_are_planned`).  U-Party's launchers are still missing.
