@@ -9,6 +9,7 @@ Player collision verdict (1), per mesh:
   ok       every render triangle of the cooked StaticMesh (same package) has the same three positions in the body mesh, or is a sliver under 1 uu2 (the cook drops those: 8 of 507 in LavaGiant BSP_4)
   MISSING  at least one render triangle >= 1 uu2 has no counterpart in the body, or (an empty body is NOCOLL)
   NOCOLL   empty body stub (67 bytes): the mesh has no collision in this pak (also in a cook with the bad cache records hidden: LavaGiant volcano_base, volcanoback); listed, not counted as missing
+  (a body of convex hulls only is ok when every render triangle lies on one of its cooked hulls)
   notjudged  body, render count or package not readable: never counted as ok
 Nav verdict (2), per mesh: ok when nav triangles == body triangles; EMPTY when body > 0 and nav = 0; REDUCED when 0 < nav < body.
 Exit 0 = player collision complete and nothing not judged; 1 = MISSING or not judged; 2 = tool error.  With --guard: 0 pass, 1 FAIL (player collision missing, or nav EMPTY/REDUCED), 3 TROUBLE (not judged), 2 tool error."""
@@ -24,6 +25,9 @@ def judge(s, name=""):
     body = sum(m["t"] for m in s["meshes"]); nav = s.get("nav_tris", 0); ren = s.get("render_tris")
     if s["status"] == "empty":
         return ("notjudged" if ren is None else ("NOCOLL" if ren else "ok")), "ok", 0, ren, nav, s
+    if s["status"] == "convex":          # simple hulls only, every render triangle on one of them (cooked_coll.find_hulls); nav is built from the hulls, so it may differ by a few triangles
+        n = "EMPTY" if nav == 0 else ("REDUCED" if nav < ren else "ok")
+        return "ok", n, ren, ren, nav, s
     lt = None if (ren is not None and body == ren) else cc.lost_triangles(s)
     if ren is not None and body == ren: p = "ok"            # every render triangle is in the body: nothing can be lost
     elif ren is None or lt is None: p = "notjudged"
