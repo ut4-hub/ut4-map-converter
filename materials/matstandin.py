@@ -74,6 +74,9 @@ def verdict(j, data, parent_data=None, parent_generic=False):
     if data is None:
         return "missing", ["no asset"]
     par, names = wanted(j)
+    if not par and data is not None:
+        # the author's instance names no parent (the dump has none): there is nothing to rebuild it on and no parent to expose a parameter
+        return "ok", ["WARN PARENT-UNKNOWN the author's dump names no parent: %d parameters not judged" % len(names)]
     par_ok = (not par) or par.encode() in data
     vals = param_values(j)
     # RefractionDepthBias 0.0 is the engine default: an instance that leaves it out is the same as the author's

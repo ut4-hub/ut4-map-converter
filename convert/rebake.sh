@@ -355,7 +355,7 @@ if has bpactors; then
     rm -f "$W/${MAP}_splinebodies.txt"
     MAPPORT_STATUS=$W/${MAP}_splinebodies.txt ed "$SC/spline_bodies.py" "$W/${MAP}_splinebodies.log"
     grep -aq '^done' "$W/${MAP}_splinebodies.txt" 2>/dev/null || echo "SPLINE-BODY-CHECK FAIL the leg did not finish (see ${MAP}_splinebodies.log)" >> "$W/${MAP}_splinebodies.txt"
-    grep -a '^SPLINE-BODIES\|^SPLINE-BODY-CHECK FAIL' "$W/${MAP}_splinebodies.txt" 2>/dev/null | cut -c1-300 | sed 's/^/  /' | tee -a "$ST"
+    grep -a '^SPLINE-BODIES\|^SPLINE-BODY-CHECK FAIL\|^AUTHOR-HULL' "$W/${MAP}_splinebodies.txt" 2>/dev/null | cut -c1-300 | sed 's/^/  /' | tee -a "$ST"
   fi
   grep -aq '^done' "$W/${MAP}_bpactors.txt" 2>/dev/null || say "  BP-ACTOR-CHECK FAIL the leg did not finish (see ${MAP}_bpactors.log)"
   grep -a '^BP-ACTORS\|^BP-ACTOR-CHECK\|^SKY-ACTOR-CHECK\|^LAUNCH\|^LIT ' "$W/${MAP}_bpactors.txt" 2>/dev/null | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"

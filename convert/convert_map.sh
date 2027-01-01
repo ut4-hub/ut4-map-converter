@@ -189,7 +189,7 @@ if [ "${MAPPORT_MATSTANDIN:-1}" = 1 ] && [ -d "$MSRC/materials" ] && [ -f "$SC/r
     grep -a "^MATSTANDIN-FIX" $W/${MAP}_matfix.txt | cut -c1-300
     grep -q "^done" $W/${MAP}_matfix.txt || step_dead "repair_standin_materials leg produced no done marker"
   fi
-  python3 $SC/matstandin.py check "$MSRC" "$PROJ_CONTENT" $W/${MAP}_bsptex.txt | cut -c1-300 | tee $W/${MAP}_matstandin.txt
+  python3 $SC/matstandin.py check "$MSRC" "$PROJ_CONTENT" $W/${MAP}_bsptex.txt | cut -c1-300 | tee $W/${MAP}_matstandin.txt || true     # a FAIL holds the map (qa_findings.py), it does not end the conversion
 fi
 
 # ---- group G1 (MAPPORT_MULTI_LEGS): [3] import, [3.4] reloc, [3.45] volumes, [3.5] bv hulls, [4] gameplay and, on FR/Blitz maps, [5] [6] [7]
@@ -679,7 +679,7 @@ fi
 echo "=== [13/16] navmesh (bounds + ticking-editor build)"
 if [ -f "$SC/spline_bodies.py" ]; then
   ml_ran G4 splinebodies || MAPPORT_STATUS=$W/${MAP}_splinebodies.txt bash $SC/run_editor.sh $SC/spline_bodies.py $W/${MAP}_splinebodies.log
-  grep -a "^SPLINE-BODIES\|^SPLINE-BODY-CHECK FAIL" $W/${MAP}_splinebodies.txt 2>/dev/null | cut -c1-300     # a FAIL is a SPLINEBODY-CHECK finding (qa_findings.py): the checker holds the pak
+  grep -a "^SPLINE-BODIES\|^SPLINE-BODY-CHECK FAIL\|^AUTHOR-HULL" $W/${MAP}_splinebodies.txt 2>/dev/null | cut -c1-300     # a FAIL is a SPLINEBODY-CHECK finding (qa_findings.py): the checker holds the pak
   grep -aq "^done" $W/${MAP}_splinebodies.txt 2>/dev/null || step_dead "spline bodies leg produced no done marker: the walkway collision is not in the level (see ${MAP}_splinebodies.log)"
 fi
 ml_ran G4 navbounds || MAPPORT_STATUS=$W/${MAP}_navbounds.txt bash $SC/run_editor.sh $SC/build_navmesh.py $W/${MAP}_navbounds.log

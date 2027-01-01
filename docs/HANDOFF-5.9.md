@@ -4182,3 +4182,8 @@ and a map's own class has its class name there (`lift_cols.is_own_lift`).  The s
 ### 2026-12-31: lifts, plates and door pairs never looked at (FR-U-Party)
 
 - Symptom: a lift, a moving plate and two doors stood still. Cause: the level events (the proof open_trigger_doors.py works from) were only wanted when door_plan.candidates found a single door-NAMED mesh; a mapsrc build has no pak to make them from and said nothing. Fix: candidates() is every matinee-moved collision mesh; without <Map>-lvlevents.json the build is held (DOORS-CHECK FAIL). The files are made with tools/levelscript/run.sh on the source pak and kept in the work dir. Guard: regress case on candidates().
+
+### 2026-12-31: stand-in check ended the conversion (FR-Horus_WIP03); recovered meshes lost the author's floor (FR-RicSim_Bathroom-v01)
+
+- Symptom: build ended after 83 s. Cause: an instance whose dump names no parent was "incomplete", and the check's exit code ended convert_map.sh (set -e, pipefail). Fix: PARENT-UNKNOWN is a warning; the check line cannot end the conversion (a FAIL still holds the map). Guard: tests/test_matstandin_parent.py.
+- Symptom: pawn falls at an author path node on a trash bag scaled 25x. Cause: recovered meshes collide with their triangles; the author's pawn stood on the mesh's hull, 800 uu higher. Fix: spline_bodies.py adds the author's hulls as a hidden body where they stand 60 uu or more over the triangles (lib/author_hulls.py, AUTHOR-HULL-CHECK). Guard: tests/test_author_hulls.py. Not covered: rotated box elements, spheres, capsules.
