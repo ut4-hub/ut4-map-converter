@@ -157,7 +157,11 @@ def _orphan_at(cls, loc):
                 return x
     return None
 for e in exports:
-    if e.get("Type") != "UObject" or e.get("Outer") != "PersistentLevel":
+    if e.get("Outer") != "PersistentLevel":
+        continue
+    # "UObject" = an actor of a class the dumper knows no name for.  A map's own lift has its class name as the type (FR-Lifted01
+    # Generic_Lift_2way_C): it is taken when it has the parts of Generic_Lift and its class is not in the tree (lift_cols.py).
+    if e.get("Type") != "UObject" and not lift_cols.is_own_lift(e, lambda p: ue.asset_exists(p)):
         continue
     if ONLY and not any(o in (e.get("ClassPath") or "").rsplit(".", 1)[-1] for o in ONLY):
         continue

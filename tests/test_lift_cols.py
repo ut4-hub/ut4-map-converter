@@ -27,6 +27,12 @@ own = {"Lift Destination": {"Z": 800}, "Lift Move": {}, "Mesh": {}, "Top Preview
 ok(lc.has_stock_lift_parts(own), "a map's own copy of Generic_Lift (FR-Lifted01 Generic_Lift_2way) is placed as the stock lift")
 ok(not lc.has_stock_lift_parts({"Lift Destination": {"Z": 800}, "Mesh": {}}), "a mover with only a destination is not")
 ok(not lc.has_stock_lift_parts(None), "no properties")
+# the dump's type of such an actor is its class name, not "UObject": the placing leg must not drop it there (first build of the fix did)
+e_ = {"Type": "Generic_Lift_2way_C", "ClassPath": "/Game/X/Generic_Lift_2way.Generic_Lift_2way_C", "Properties": own}
+ok(lc.is_own_lift(e_, lambda p: False), "own lift class, not in the tree")
+ok(not lc.is_own_lift(e_, lambda p: True), "a class that is in the tree is left to the legs that load it")
+ok(not lc.is_own_lift(dict(e_, Properties={}), lambda p: False), "another Blueprint actor is not taken")
+ok("is_own_lift" in open(os.path.join(HERE, "import_gameplay.py")).read(), "import_gameplay.py takes it past its type filter")
 g_ = open(os.path.join(HERE, "import_gameplay.py")).read()
 ok("has_stock_lift_parts" in g_ and "STOCK_LIFT" in g_ and "LIFT-STOCK" in g_, "import_gameplay.py places such a class as the stock lift and says so")
 ok('"RESTORED_" + a["name"] not in live' in open(os.path.join(HERE, "restore_bp_actors.py")).read(), "restore_bp_actors.py builds no second actor on the stock lift")

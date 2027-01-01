@@ -21,6 +21,11 @@ def has_stock_lift_parts(props):
     recoverable), so it is placed as the stock lift with the author's values - a plain actor would be no lift at all."""
     return all(k in (props or {}) for k in STOCK_LIFT_PARTS)
 
+def is_own_lift(export, asset_exists):
+    """a placed actor of a map's own copy of Generic_Lift: the parts of it, and a /Game class that is not in the tree."""
+    pkg = str((export or {}).get("ClassPath") or "").split(".", 1)[0]
+    return pkg.startswith("/Game/") and has_stock_lift_parts(export.get("Properties")) and not asset_exists(pkg)
+
 def class_is_lift(chain):
     """chain: class names, the actor's class first, then its parents."""
     return any(LIFT_RE.search(str(n)) for n in chain if n)
