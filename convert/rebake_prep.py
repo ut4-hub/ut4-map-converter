@@ -298,6 +298,12 @@ for a in livs:
     if _liv_extent(a) < 50.0:                 # an empty brush does not count (CTF-Castle baked with importance radius 0)
         m("LightmassImportanceVolume %s has no extent -> replaced by a fitted one" % a.get_actor_label())
         loss_ok.removed(a, 'rebake_prep', 'LightmassImportanceVolume without extent replaced by a fitted one'); eas.destroy_actor(a)
+# a volume the author drew hundreds of kilometres wide (CTF-w00t-v04: half 363k uu; the volumetric grid is clamped and Lightmass crashes)
+LIV_MAX = float(os.environ.get("MAPPORT_LIV_MAX", "150000"))
+for a in [x for x in actors if isinstance(x, unreal.LightmassImportanceVolume) and x in livs]:
+    if _liv_extent(a) > LIV_MAX:
+        m("LightmassImportanceVolume %s oversized (half %.0f uu, limit %.0f) -> replaced by a fitted one" % (a.get_actor_label(), _liv_extent(a), LIV_MAX))
+        loss_ok.removed(a, 'rebake_prep', 'oversized LightmassImportanceVolume replaced by a fitted one'); eas.destroy_actor(a); livs.remove(a)
 livs = [a for a in livs if _liv_extent(a) >= 50.0] if livs else []
 has_liv = bool(livs)
 ok = ue.save_map(world, PKG)

@@ -4199,3 +4199,7 @@ and a map's own class has its class name there (`lift_cols.is_own_lift`).  The s
 ### 2027-01-01: BSP floor with empty navigation collision (FR-Lucalis, FR-TheObservatory) -- fix NOT YET PROVEN
 
 - NavCollision is cached under the body setup's guid; the stub was presumably made while the body had no triangles yet. rebuild_bsp_textured.py now builds each bucket mesh a second time after its collision settings (new guid). The proof is the collision guard of the next Lucalis / TheObservatory build.
+
+### 2027-01-01: Lightmass crash after clamping the volumetric grid (CTF-w00t-v04)
+
+- Cause: the author's importance volume is 363k uu half width (brush 58k scaled 6x). Not a converter error, but 5.9 crashes on it. Fix: rebake_prep replaces a volume wider than 150000 uu (MAPPORT_LIV_MAX) by a fitted one. Guard: tests/test_liv_max.py.
