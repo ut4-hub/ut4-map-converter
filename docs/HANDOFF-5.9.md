@@ -4213,5 +4213,5 @@ Symptom: the rebuilt level had no door/lift step at all. Cause: the build (start
 actor dump and level events the current planner finds them (door pair SM_Door_15/SM_Door2 opened, G_Lift_SM_26 and Plate2 as lifts). Fix: queued rebuild. Guard added:
 a crash of `door_plan.py candidates` was swallowed and read as "no movers"; it now writes DOORS-CHECK FAIL, which holds the map. Before judging a fix on a rebuild,
 compare the build's converter commit with the fix commit.
-Same day, FR-RicSim_Bathroom-v01 n3507 (pawn dies): the floor there is the author's hull of trash_bag_single (scale 25, 3181 local units times scale above its
-triangles at the worst sample). The failing build predates the author-hull fix; the queued rebuild must show the node passing.
+Same day, FR-RicSim_Bathroom-v01 n3507 (pawn dies): the floor there is the author's hull of trash_bag_single (scale 25; at the node the hull top is 765 uu above its
+triangles). The failing build predates the author-hull fix; the queued rebuild must show the node passing.
