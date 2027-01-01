@@ -4215,3 +4215,7 @@ a crash of `door_plan.py candidates` was swallowed and read as "no movers"; it n
 compare the build's converter commit with the fix commit.
 Same day, FR-RicSim_Bathroom-v01 n3507 (pawn dies): the floor there is the author's hull of trash_bag_single (scale 25; at the node the hull top is 765 uu above its
 triangles). The failing build predates the author-hull fix; the queued rebuild must show the node passing.
+
+### 2027-01-01: empty navigation collision, cause found (15 of 123 builds, mostly CTF)
+
+- Symptom: COLLISION-GUARD "NAV: <bsp mesh> EMPTY body N nav 0". Cause: the job's private LegacyNavCollision folder is shared by all steps of the job; an editor step leaves an empty stub there and the cook takes it. Proof: two cooks of the failed CTF-Hackscanize level with an empty folder gave navigation collision on all 5 BSP meshes (the pipeline's cook had 2 empty). Fix: rebake.sh empties that bucket before each cook (ddc_private_fresh). Guard: tests/test_cook_fresh_nav.sh. Maps refused for this only: a resume (closure, cook, pak) is enough.

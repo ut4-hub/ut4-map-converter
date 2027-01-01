@@ -275,6 +275,18 @@ ddc_private_end() {     # only the process that made the folder removes it, and 
   case "$MAPPORT_DDC_PRIV_DIR" in "$(ddc_private_base)"/job-*) rm -rf "$MAPPORT_DDC_PRIV_DIR";; esac
   unset MAPPORT_DDC_PRIV_DIR MAPPORT_DDC_PRIV_OWNER
 }
+# ddc_private_fresh <bucket>: the job's private folders of that bucket start empty again (the records so far are moved aside, not mounted any more).  The cook needs it for
+# LegacyNavCollision: an editor step that loads a mesh before its physics mesh is there leaves an EMPTY navigation collision under (body guid, render key), both of which depend
+# on the content only, and the cook then ships that stub (collision guard "NAV: <mesh> EMPTY").  A cook with an empty bucket builds it from the loaded mesh.
+ddc_private_fresh() {
+  local d
+  [ -n "${MAPPORT_DDC_PRIV_DIR:-}" ] && [ -d "$MAPPORT_DDC_PRIV_DIR" ] || return 0
+  case "$MAPPORT_DDC_PRIV_DIR" in "$(ddc_private_base)"/job-*) ;; *) return 0;; esac
+  for d in "$MAPPORT_DDC_PRIV_DIR"/*/"$1"; do
+    [ -d "$d" ] || continue
+    rm -rf "$d.before" && mv "$d" "$d.before" || { echo "DDC-COLLISION cannot empty $d" >&2; return 1; }
+  done
+}
 # ddc_private_args: sets _DDCP_ARGS (docker -v list, a bash array), _DDCP_CHECK (container folders that must hold the marker), _DDCP_WHERE (the line's path); returns 1 = cannot (message on stderr)
 ddc_private_args() {
   _DDCP_ARGS=(); _DDCP_CHECK=""; _DDCP_WHERE=""

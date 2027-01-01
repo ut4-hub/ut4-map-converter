@@ -773,6 +773,8 @@ for PLAT in ${PLATFORMS//,/ }; do
     case "$MAP" in *+*) echo "$PKG" > "$W/${MAP}_cookmap.lst"; COOK_MAP_ARG="-PackageListFile=$W/${MAP}_cookmap.lst";; esac
     COOK_GPU_ARGS="$GPU_ARGS"; [ "${MAPPORT_COOK_GPU:-}" = none ] && COOK_GPU_ARGS=""
     cook_run() {
+      # no navigation collision record of an earlier step reaches the cook (mapport_env.sh ddc_private_fresh)
+      type ddc_private_fresh >/dev/null 2>&1 && ddc_private_fresh LegacyNavCollision
       MAPPORT_DOCKER_ARGS="$COOK_GPU_ARGS" MAPPORT_NOTRUN_STEP=cook mapport_docker "ut4-rebake-${MAP//[^A-Za-z0-9_.-]/_}" \
         ./UnrealTournament/Binaries/Linux/UnrealTournamentEditor-Cmd /ue/UnrealTournament/UnrealTournament.uproject \
         -run=Cook "$COOK_MAP_ARG" -TargetPlatform="$PLAT" -unversioned -noiostore -OutputDir="$COOKDIR" \
