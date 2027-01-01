@@ -43,6 +43,8 @@ vps = json.load(open(sys.argv[1])); vps = vps.get("viewpoints", vps) if isinstan
 warm, step, settle, res = int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
 cmds = ["30:ke * StartMatch",  "%d:God" % (warm - 95), "35:ke * SetWeaponHand HAND_Hidden", "300:ke * SetWeaponHand HAND_Hidden", "%d:ke * SetWeaponHand HAND_Hidden" % (warm - 130),
         "%d:set CharacterMovementComponent GravityScale 0" % (warm - 110), "%d:SwitchWeapon 3" % (warm - 100), "%d:ke * SetWeaponHand HAND_Hidden" % (warm - 90), "%d:ShowFlag.SkeletalMeshes 0" % (warm - 30), "%d:ShowHUD" % (warm - 20)]
+# BugItGo teleports the pawn and the character's teleport effect (white strands at screen centre) stayed in front of the camera in every shot: no effect classes
+cmds.append("%d:set UTCharacter TeleportEffect ()" % (warm - 105))
 for i, v in enumerate(vps):
     f = warm + i * step
     x, y, z = v["loc"]; p, yw, r = v.get("rot", [0, 0, 0])
