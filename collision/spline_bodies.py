@@ -216,7 +216,7 @@ for aname, comps in sorted(found.items()):
             if not ok: fails += 1
 # ---- the author's simple collision of recovered meshes where it stands over their triangles (author_hulls.py) --------------
 def hull_mesh(name, hulls):
-    """a static mesh whose triangles are the hulls' (complex-as-simple: what is in it is what blocks)"""
+    """a static mesh whose triangles are the hulls' and whose convex elements block"""
     full = DIR + "/" + name
     if ue.asset_exists(full):
         ue.assets.delete_asset(full)
@@ -233,7 +233,10 @@ def hull_mesh(name, hulls):
     bs = sm.get_editor_property("body_setup")
     if bs is None:
         sm.set_editor_property("body_setup", unreal.BodySetup()); bs = sm.get_editor_property("body_setup")
-    bs.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+    agg = unreal.KAggregateGeom()          # convex elements, as the spline bodies: the triangles alone gave no collision to hit (FR-Nova_CUP 17 of 17)
+    agg.set_editor_property("convex_elems", [e for e in (make_convex(h) for h in hulls) if e])
+    bs.set_editor_property("agg_geom", agg)
+    bs.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_SIMPLE_AS_COMPLEX)
     ue.assets.save_asset(full)
     return unreal.load_asset(full)
 
@@ -249,9 +252,12 @@ def author_hull_bodies():
             if h:
                 want[str(j.get("name") or f[:-5])] = (h, j.get("positions") or [], j.get("indices") or [])
     made, rises, bad, n = {}, {}, 0, 0
-    for a in list(eas.get_all_level_actors()):
-        if a.get_actor_label().startswith("COLLISION_"):
-            continue
+    if not CHECK_ONLY:       # the bodies of an earlier run go first: a destroyed actor must not be met again (second run raised)
+        for a in list(eas.get_all_level_actors()):
+            if a.get_actor_label().startswith("COLLISION_AuthorHull_"):
+                by_label.pop(a.get_actor_label(), None)
+                eas.destroy_actor(a)
+    for a in [x for x in eas.get_all_level_actors() if not x.get_actor_label().startswith("COLLISION_")]:
         for ci, c in enumerate(a.get_components_by_class(unreal.StaticMeshComponent)):
             sm = c.get_editor_property("static_mesh")
             if not sm:
@@ -260,6 +266,8 @@ def author_hull_bodies():
             key = leaf if leaf in want else (leaf[:-2] if leaf.endswith("_N") and leaf[:-2] in want else None)
             if key is None or not sm.get_path_name().startswith("/Game/") or c.get_collision_enabled() == unreal.CollisionEnabled.NO_COLLISION \
                     or c.get_collision_response_to_channel(unreal.CollisionChannel.ECC_PAWN) != unreal.CollisionResponseType.ECR_BLOCK:       # a pawn passes it: nothing to stand on
+                continue
+            if c.get_editor_property("mobility") == unreal.ComponentMobility.MOVABLE:      # a door or lift: a body left standing would block the way for good
                 continue
             tf = c.get_world_transform()
             sz = round(abs(tf.scale3d.z), 3)
@@ -272,9 +280,6 @@ def author_hull_bodies():
             if not CHECK_ONLY:
                 if key not in made:
                     made[key] = hull_mesh("SM_%s_AuthorHull_%s" % (MAP_BASE, "".join(ch if ch.isalnum() else "_" for ch in key)), want[key][0])
-                old = by_label.get(label)
-                if old is not None:
-                    eas.destroy_actor(old)
                 ba = eas.spawn_actor_from_class(unreal.StaticMeshActor, tf.translation, tf.rotation.rotator())
                 ba.set_actor_label(label)
                 ba.set_actor_scale3d(tf.scale3d)
@@ -299,11 +304,12 @@ def author_hull_bodies():
     m("AUTHOR-HULLS %d component(s), check failures=%d" % (n, bad))
     return bad
 
-try:
-    fails += author_hull_bodies()
+try:                # counted on its own line (AUTHOR-HULLS): these are not spline bodies
+    author_hull_bodies()
 except Exception as ex:
     import traceback
-    m("AUTHOR-HULL-CHECK FAIL the step raised: %r %s" % (ex, traceback.format_exc()[-400:].replace("\n", " | "))); fails += 1
+    m("AUTHOR-HULL-CHECK FAIL the step raised: %r %s" % (ex, traceback.format_exc()[-400:].replace("\n", " | ")))
+    m("AUTHOR-HULLS NOT-FINISHED, check failures=1")
 m("SPLINE-BODIES %d actors %d hulls, check failures=%d" % (n_act, n_hull, fails))
 if not CHECK_ONLY:
     m("save_map ok=%s" % ue.save_map(world, PKG))

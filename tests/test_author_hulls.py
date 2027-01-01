@@ -22,4 +22,7 @@ assert ah.hulls_of(dict(col, DefaultInstance={"CollisionProfileName": "NoCollisi
 assert len(ah.hulls_of({"AggGeom": {"BoxElems": [{"X": 10, "Y": 10, "Z": 10, "Center": {"Z": 5}}]}})[0]) == 8
 code = open(next(p for p in (os.path.join(HERE, "spline_bodies.py"), os.path.join(HERE, "..", "collision", "spline_bodies.py")) if os.path.exists(p))).read()
 assert "author_hulls.worst_rise" in code and "AUTHOR-HULL" in code
+body = code[code.index("def hull_mesh"):code.index("def author_hull_bodies")]
+assert '"convex_elems"' in body and "CTF_USE_SIMPLE_AS_COMPLEX" in body, "the body blocks with convex elements"
+assert "ComponentMobility.MOVABLE" in code, "movers get no standing body"
 print("test_author_hulls OK")

@@ -18,6 +18,7 @@ they reach claims/<Map>/buildwarn and the map is held.
   LANDSCAPE-CHECK FAIL ...      import_landscape.py's verdict, repeated
   KILLZ-CHECK FAIL ...          auto_killz.py's verdict (<Map>_killz.txt), repeated
   BVHULL-CHECK FAIL ...         rebuild_bv_from_hulls.py's verdict (<Map>_bvh.txt), repeated
+  AUTHORHULL-CHECK FAIL ...     spline_bodies.py: the hidden body made from a recovered mesh's author hull is not hit by a trace (not a spline)
   SPLINEBODY-CHECK FAIL ...     spline_bodies.py (<Map>_splinebodies.txt): a trace down the middle of an author body of a spline mesh component misses it
                                 (no author spline data = NOT-JUDGED line in that file, no finding)
   BSP-MATERIAL-CHECK FAIL ...   rebuild_bsp_textured.py's verdict (<Map>_bsptex.txt): more than 2 % (MAPPORT_BSP_MATERIAL_FAIL_SHARE) of the polys that name an author
@@ -172,6 +173,12 @@ def findings(W, M):
             out.append("SPLINEBODY-CHECK FAIL %d spline body check(s) failed: %s" % (int(mo.group(1)), l[:200]))
     elif os.path.exists(sb) and not any(re.match(r"^done", x) for x in open(sb, errors="ignore")):
         out.append("SPLINEBODY-CHECK FAIL the spline_bodies leg did not finish (see %s_splinebodies.log)" % M)
+    # ---- the author's hulls of recovered meshes (spline_bodies.py, AUTHOR-HULLS line): a body the trace does not hit holds the pak
+    l = last(sb, r"^AUTHOR-HULLS ") if os.path.exists(sb) else None
+    mo = re.search(r"check failures=(\d+)", l) if l else None
+    if mo and int(mo.group(1)) > 0:
+        first = last(sb, r"^AUTHOR-HULL-CHECK FAIL") or ""
+        out.append("AUTHORHULL-CHECK FAIL %d author collision hull(s) of recovered meshes not hit, e.g. %s" % (int(mo.group(1)), first[23:160]))
     # ---- the BSP shell lost polys on the way (rebuild_bsp_textured.py: BSP-CHECK FAIL)
     bt = p("_bsptex.txt")
     l = last(bt, r"^BSP-CHECK") if os.path.exists(bt) else None

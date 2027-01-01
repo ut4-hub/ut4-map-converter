@@ -106,6 +106,9 @@ open(os.path.join(T, "FR-Coastal_splinebodies.txt"), "w").write("SPLINE-BODIES 1
 ok(not any(x.startswith("SPLINEBODY") for x in qf.findings(T, "FR-Coastal")), "spline body guard OK: no finding")
 open(os.path.join(T, "FR-Coastal_splinebodies.txt"), "w").write("author spline components with convex bodies: 0 actors, 0 components\nSPLINE-BODIES NOT-JUDGED: no author body\nSPLINE-BODIES 0 actors 0 hulls, check failures=0\ndone\n")
 ok(not any(x.startswith("SPLINEBODY") for x in qf.findings(T, "FR-Coastal")), "no author spline data: NOT-JUDGED, no finding, build goes on")
+open(os.path.join(T, "FR-Coastal_splinebodies.txt"), "w").write("AUTHOR-HULL-CHECK FAIL table_2 table rise=90 at (1 2 3)\nAUTHOR-HULLS 3 component(s), check failures=1\nSPLINE-BODIES 0 actors 0 hulls, check failures=0\ndone\n")
+_f = qf.findings(T, "FR-Coastal")
+ok(any(x.startswith("AUTHORHULL-CHECK FAIL 1") and "table_2" in x for x in _f) and not any(x.startswith("SPLINEBODY") for x in _f), "a hull body failure is named as one, not as a spline")
 os.remove(os.path.join(T, "FR-Coastal_splinebodies.txt"))
 os.remove(os.path.join(T, "FR-Coastal_bvh.txt")); os.remove(os.path.join(T, "FR-Coastal_killz.txt"))
 

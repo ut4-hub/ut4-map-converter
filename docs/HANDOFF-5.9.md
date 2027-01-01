@@ -4191,3 +4191,7 @@ and a map's own class has its class name there (`lift_cols.is_own_lift`).  The s
 ### 2026-12-31: lift links missing (FR-Lifted01 0 of 7, FR-Heist+ 3 of 7)
 
 - Symptom: NAV-LINKS-CHECK lift under the original; "UTLiftExit failed to generate lift paths". Cause: no navmesh polygon on the lift at stops away from its resting place (the lift's own geometry export does not arrive). Fix: nav_editor_build.py puts a thin slab under the platform top at every stop for the build and removes it before the save (nav/lift_stops.py). Proof: FR-Lifted01 count-only nav build 0 -> 6 of 7. Guard: tests/test_lift_stops.py, nav_links_check.py.
+
+### 2027-01-01: every author-hull body failed its check (FR-Nova_CUP 17, FR-Nexus_WIP1 1), reported as "spline body"
+
+- Cause: the bodies had triangles only and no collision elements, so nothing blocked; a second run also met actors the first had destroyed; a movable (door, lift) could have got a standing body. Fix: convex elements as the spline bodies; earlier bodies removed first; movable components skipped; own finding AUTHORHULL-CHECK. Guard: tests/test_author_hulls.py, tests/test_qa_findings.py.
