@@ -65,6 +65,11 @@ def param_values(j):
         if n: out[n] = x.get("Value")
     return out
 
+def has_name(data, n):
+    """is the parameter name in the saved package?  The name table holds an FName without its number: "Param_0" is stored as "Param" plus an int beside it"""
+    base = re.match(r"^(.+?)_(?:0|[1-9][0-9]*)$", n)
+    return n.encode() in data or bool(base) and base.group(1).encode() in data
+
 def verdict(j, data, parent_data=None, parent_generic=False):
     """parent_data: bytes of the parent's asset in our tree (None: not known); parent_generic: the author's parent is a material of his own map that
     we only have as our generic rebuild.  A parameter that is missing on our instance is
@@ -80,7 +85,7 @@ def verdict(j, data, parent_data=None, parent_generic=False):
     par_ok = (not par) or par.encode() in data
     vals = param_values(j)
     # RefractionDepthBias 0.0 is the engine default: an instance that leaves it out is the same as the author's
-    miss = [n for n in names if n.encode() not in data and not (n in ENGINE_DEFAULTS and _eq(vals.get(n), ENGINE_DEFAULTS[n]))]
+    miss = [n for n in names if not has_name(data, n) and not (n in ENGINE_DEFAULTS and _eq(vals.get(n), ENGINE_DEFAULTS[n]))]
     if par_ok and not miss:
         return "ok", []
     if par_ok:
@@ -89,7 +94,7 @@ def verdict(j, data, parent_data=None, parent_generic=False):
         for n in miss:
             if generic:
                 warn.append(n)
-            elif parent_data is not None and n.encode() not in parent_data:
+            elif parent_data is not None and not has_name(parent_data, n):
                 warn.append(n)
             else:
                 fail.append(n)
