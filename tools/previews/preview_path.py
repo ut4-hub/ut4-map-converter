@@ -255,11 +255,12 @@ def pans(points):
 
 def record_cmds(segs):
     # the camera is the player's own pawn (a spectator's view does not follow BugItGo): no damage, no gravity,
-    # no weapon or arms in view (skeletal meshes off), no HUD
+    # no weapon or arms in view (inventory discarded, weapon hidden), no HUD. Skeletal meshes stay on:
+    # the CTF and Blitz flags and the weapon pickups are skeletal meshes
     c = ["30:ke * StartMatch", "35:ke * SetWeaponHand HAND_Hidden", "300:ke * SetWeaponHand HAND_Hidden",
          "%d:set CharacterMovementComponent GravityScale 0" % (WARM - 110), "%d:ke * DiscardAllInventory" % (WARM - 100), "%d:God" % (WARM - 95),
          "%d:ke * SetWeaponHand HAND_Hidden" % (WARM - 90), "%d:r.MotionBlurQuality 0" % (WARM - 40),
-         "%d:ShowFlag.SkeletalMeshes 0" % (WARM - 30), "%d:ShowFlag.Particles 0" % (WARM - 25), "%d:ShowHUD" % (WARM - 20)]
+         "%d:ShowFlag.Particles 0" % (WARM - 25), "%d:ShowHUD" % (WARM - 20)]
     f, shots = WARM, 0
     for seg in segs:
         (p, r) = seg[0]
