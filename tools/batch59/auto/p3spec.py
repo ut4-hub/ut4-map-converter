@@ -35,6 +35,7 @@ import collections, fcntl, gzip, json, math, os, re, sys, time
 DROP_LIFT = 112          # pawn centre above the node floor (the hand-made lines: floor + 112)
 NODE_LIFT = 10           # a path node position lies this far above its floor (killz_rule.NODE_LIFT)
 PLUG_LIFT = 110
+START_HALF = 92          # a PlayerStart lies this far above its floor
 MIN_SEP = 300            # two drop points of one line are at least this far apart (xy)
 CMD_LIMIT = 13800        # mk.py refuses 14000
 MAX_WALKS = 2
@@ -229,7 +230,12 @@ def candidates(M, P, vols, srcmap):
         nodes = sorted(((round(r["x"]), round(r["y"]), round(r["floor_z"]), "nav") for r in rows), key=lambda t: t[2])
         src = "floor check nav samples"
     if not nodes:
-        return [], ["no author path nodes and no floor check samples"], src
+        # maps without either (many CTF maps: no path nodes in the dump, no floor table): the author's player starts are standing points (actor = capsule centre)
+        nodes = sorted(((round(l[0]), round(l[1]), round(l[2]) - START_HALF, "start") for l in (actor_loc(x) for x in (srcmap or {}).get("actors", [])
+                       if "PlayerStart" in str(x.get("class", "")).split(".")[-1]) if l), key=lambda t: t[2])
+        src = "player starts"
+    if not nodes:
+        return [], ["no author path nodes, no floor check samples and no player start"], src
     bad = node_fails(P["work"], M)
     badxy = {(k[0], k[1], k[2] - NODE_LIFT) for k in bad}
     kz = kill_z(P["work"], srcmap, M)

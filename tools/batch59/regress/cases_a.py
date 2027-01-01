@@ -731,6 +731,18 @@ def p3spec_drop_leaves_out_nodes_without_floor():
         assert "1125 -5602" not in line and "1 without pawn floor" in notes[0], (line, notes)
     finally: shutil.rmtree(T)
 
+def p3spec_drop_from_player_starts():
+    """a CTF map with no path node and no floor table got no drop line at all (P3-BLOCKED-NO-POINT-LIST, so no release): the author's player starts stand in"""
+    p3spec, P, T = _p3tree(("FR-Diofra",))
+    try:
+        os.remove(T + "/src/FR-Diofra/bundle/level/nav.json.gz")
+        for f in os.listdir(P["work"]): os.remove(P["work"] + "/" + f)
+        starts = [{"class": "/Script/UnrealTournament.UTTeamPlayerStart", "props": {}, "sub": [{"props": {"RelativeLocation": {"X": x, "Y": 0, "Z": 92}}}]} for x in (0, 1000, 2000)]
+        json.dump({"actors": starts}, open(T + "/src/FR-Diofra/mapsrc/map.json", "w"))
+        line, notes = p3spec.drop_line("FR-Diofra", P)
+        assert line and line.split("|", 2)[2] == "0 0 112|1000 0 112|2000 0 112" and "player starts" in notes[0], (line, notes)
+    finally: shutil.rmtree(T)
+
 def p3spec_walk_scrapyard():
     """FR-Scrapyard: warm = first PlayerStart; every NODE-FAIL node and every BlockingVolume floor of the floor check becomes a drop (named); the command list fits mk.py's limit"""
     p3spec, P, T = _p3tree(("FR-Scrapyard",))
@@ -4069,7 +4081,7 @@ CASES = [("water_box_is_not_clipped_to_a_small_surface_mesh", water_box_is_not_c
          ("aycombohon_blueprints", aycombohon_blueprints), ("city_landscape", city_landscape), ("heist_plus_name", heist_plus_name),
          ("coastal_no_save_without_change", coastal_no_save_without_change), ("case_differing_folders", case_differing_folders),
          ("no_bsp_step_platforms", no_bsp_step_platforms), ("platforms_qa_gate", platforms_qa_gate), ("shell_actors_not_twins", shell_actors_not_twins), ("sublevel_merge", sublevel_merge), ("volume_properties_chocolate", volume_properties_chocolate),
-         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_all_starts_marked", p3spec_walk_all_starts_marked), ("p3spec_warm_not_in_enemy_safe_volume", p3spec_warm_not_in_enemy_safe_volume), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("looks_and_drops_one_start", looks_and_drops_one_start), ("volume_client_lost_rows", volume_client_lost_rows), ("p3cmp_death_and_missing_pose", p3cmp_death_and_missing_pose)]
+         ("install_hook_present", install_hook_present), ("level_b_never_writes_live", level_b_never_writes_live), ("p3spec_drop_equals_hand_made", p3spec_drop_equals_hand_made), ("p3spec_drop_keeps_pawns_out_of_hazards", p3spec_drop_keeps_pawns_out_of_hazards), ("p3spec_drop_leaves_out_nodes_without_floor", p3spec_drop_leaves_out_nodes_without_floor), ("p3spec_drop_from_player_starts", p3spec_drop_from_player_starts), ("p3spec_walk_scrapyard", p3spec_walk_scrapyard), ("p3spec_walk_all_starts_marked", p3spec_walk_all_starts_marked), ("p3spec_warm_not_in_enemy_safe_volume", p3spec_warm_not_in_enemy_safe_volume), ("p3spec_walk_nothing_to_test", p3spec_walk_nothing_to_test), ("p3spec_never_over_hand_made", p3spec_never_over_hand_made), ("p3cmds_calls_the_generator", p3cmds_calls_the_generator), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("p3cmp_tolerance_and_deaths", p3cmp_tolerance_and_deaths), ("p3lane_host_column", p3lane_host_column), ("client_guard_lock_and_kill_rules", client_guard_lock_and_kill_rules), ("p3cmds_rl_shape", p3cmds_rl_shape), ("looks_and_drops_one_start", looks_and_drops_one_start), ("volume_client_lost_rows", volume_client_lost_rows), ("p3cmp_death_and_missing_pose", p3cmp_death_and_missing_pose)]
 
 
 def rebuilt_blueprint_classes_count_by_the_saved_level():
