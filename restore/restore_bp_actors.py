@@ -332,7 +332,8 @@ def main():
     nojunk = 0
     for a in todo:
         kind, sp, names, root = choose(a)
-        if kind == "actor" and not any(any(h in bt.leaf(c["class"]) for h in PAYLOAD) for c in a["comps"]):
+        # a light is something to show too, also one that is off until the graph switches it on (FR-CYA activationCya)
+        if kind == "actor" and not any(bt.leaf(c["class"]) in bt.LIGHT_ADD or any(h in bt.leaf(c["class"]) for h in PAYLOAD) for c in a["comps"]):
             nojunk += 1                 # pure logic (a trigger box and a graph): a plain actor would stand in for nothing
             continue
         try:
@@ -489,7 +490,7 @@ def main():
     rec = {"built": {}, "missing": [], "classes": {}, "gaps": {}}
     per = {}
     for a in plan:
-        la = live.get(a["name"])
+        la = live.get(a["name"]) or live.get("RESTORED_" + a["name"])     # the stock actor a placing leg put there is this one
         kind, sp = (choice.get(a["class"]) or ("existing", None))[:2]
         st = per.setdefault(a["class"], {"n": 0, "built": 0, "exp": 0, "got": 0, "kind": kind, "as": sp, "timeline": a["timeline"], "off": 0.0, "lexp": 0, "lgot": 0})
         st["n"] += 1

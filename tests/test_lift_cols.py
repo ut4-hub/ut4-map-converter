@@ -27,6 +27,13 @@ own = {"Lift Destination": {"Z": 800}, "Lift Move": {}, "Mesh": {}, "Top Preview
 ok(lc.has_stock_lift_parts(own), "a map's own copy of Generic_Lift (FR-Lifted01 Generic_Lift_2way) is placed as the stock lift")
 ok(not lc.has_stock_lift_parts({"Lift Destination": {"Z": 800}, "Mesh": {}}), "a mover with only a destination is not")
 ok(not lc.has_stock_lift_parts(None), "no properties")
+ok(lc.has_stock_lift_parts({"Lift Move": {}, "Mesh": {}, "Top Preview": {}}), "a lift that keeps the class's destination is a lift (FR-CYA Generic_Lift_1335)")
+import json, tempfile
+with tempfile.TemporaryDirectory() as d_:
+    json.dump([{"Name": "Default__L_C", "Properties": {"Lift Destination": {"X": 0, "Y": 0, "Z": 200}, "Lift Time": 2.0, "Other": 1}}], open(os.path.join(d_, "Game_A_L.json"), "w"))
+    got_, added_ = lc.with_class_defaults({"Lift Time": 5.0}, lc.class_defaults("/Game/A/L.L_C", ["", d_]))
+    ok(got_ == {"Lift Time": 5.0, "Lift Destination": {"X": 0, "Y": 0, "Z": 200}} and added_ == ["Lift Destination"], "class defaults fill what the placement leaves unset, never what it sets")
+    ok(lc.class_defaults("/Game/A/Missing.Missing_C", [d_]) is None, "no dump")
 # the dump's type of such an actor is its class name, not "UObject": the placing leg must not drop it there (first build of the fix did)
 e_ = {"Type": "Generic_Lift_2way_C", "ClassPath": "/Game/X/Generic_Lift_2way.Generic_Lift_2way_C", "Properties": own}
 ok(lc.is_own_lift(e_, lambda p: False), "own lift class, not in the tree")

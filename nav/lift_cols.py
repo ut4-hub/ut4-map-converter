@@ -12,14 +12,35 @@ LIFT_RE = re.compile(r"(Generic_?Lift|UTLiftAuto|UTLift|Elevator)", re.I)
 DEST_PROPS = ("Lift Destination", "lift_end_offset", "LiftEndOffset", "lift_destination")
 DEFAULT_RISE = 512.0
 
+import json, os
+
 STOCK_LIFT = "/Game/RestrictedAssets/Blueprints/Lift/Generic_Lift"
-STOCK_LIFT_PARTS = ("Lift Destination", "Lift Move", "Mesh", "Top Preview")
+STOCK_LIFT_PARTS = ("Lift Move", "Mesh", "Top Preview")
+# what a lift does and looks like: a placed lift that leaves one of these alone has the CLASS default, not the stock lift's
+LIFT_VALUES = ("Lift Destination", "Lift Time", "Wait at top time", "Retrigger Delay", "WaitToTriggerTime", "Lift Mesh", "Mesh Scale")
 
 def has_stock_lift_parts(props):
     """props: the dump's properties of a placed actor.  True for a map's own copy of Generic_Lift (FR-Lifted01 Generic_Lift_2way):
-    a destination, the lift timeline, the lift mesh and the top preview.  Such a class is not in the tree (its graph is not
+    the lift timeline, the lift mesh and the top preview (a destination only where it differs from the class default:
+    FR-CYA Generic_Lift_1335 has none and stood as a static platform).  Such a class is not in the tree (its graph is not
     recoverable), so it is placed as the stock lift with the author's values - a plain actor would be no lift at all."""
     return all(k in (props or {}) for k in STOCK_LIFT_PARTS)
+
+def class_defaults(class_path, dirs):
+    """the class default object's properties of /Game/x/Y.Y_C, from the first dump Game_x_Y.json in dirs; None = no dump"""
+    stem = str(class_path or "").split(".", 1)[0].strip("/").replace("/", "_")
+    for d in dirs:
+        f = os.path.join(d, stem + ".json") if d else ""
+        if stem and os.path.isfile(f):
+            for e in json.load(open(f)):
+                if str(e.get("Name", "")).startswith("Default__"):
+                    return e.get("Properties") or {}
+    return None
+
+def with_class_defaults(props, defaults):
+    """(the placed lift's properties with the class defaults filled in, the names filled in)"""
+    added = [k for k in LIFT_VALUES if k not in (props or {}) and k in (defaults or {})]
+    return dict(props or {}, **{k: defaults[k] for k in added}), added
 
 def is_own_lift(export, asset_exists):
     """a placed actor of a map's own copy of Generic_Lift: the parts of it, and a /Game class that is not in the tree."""

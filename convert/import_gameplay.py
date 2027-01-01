@@ -202,6 +202,17 @@ for e in exports:
         cls = ue.assets.load_blueprint_class(lift_cols.STOCK_LIFT)
         if cls is not None:
             m("LIFT-STOCK %s: class %s is the map's own lift with the parts of Generic_Lift: placed as the stock lift with the author's values" % (name, b))
+            # values the placement leaves at the author's class default (dump of the class: <map>-bpdump or the mapsrc bundle)
+            mp_ = os.path.basename(JSON_IN).rsplit("-actors.json", 1)[0]
+            dirs_ = [os.path.join(os.path.dirname(JSON_IN), mp_ + "-bpdump")] + os.environ.get("MAPPORT_BPCLASS_DIRS", "").split(":")
+            dirs_.append(os.path.join(os.environ.get("MAPPORT_DATA", ""), "mapsrc-out", mp_, "bundle", "other"))
+            cdo_ = lift_cols.class_defaults(cp, dirs_)
+            if cdo_ is None:
+                m("LIFT-DEFAULTS MISSING %s: no dump of class %s, unset values are the stock lift's" % (name, b))
+            else:
+                props, added_ = lift_cols.with_class_defaults(props, cdo_)
+                if added_:
+                    m("LIFT-DEFAULTS %s: from the author's class defaults: %s" % (name, added_))
     if cls is None:
         cls = getattr(unreal, b, None)          # native class fallback
         try:
