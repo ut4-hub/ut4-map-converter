@@ -79,9 +79,10 @@ def _vertex_arrays(b, fmt, size):
         n, = struct.unpack_from("<i", b, o)
         if 4 <= n <= 256 and o + 4 + 3 * size * n <= L:
             v = struct.unpack_from("<%d%s" % (3 * n, fmt), b, o + 4)
-            if all(math.isfinite(x) and abs(x) < 1e6 and (x == 0 or abs(x) > 1e-3) for x in v) :
+            # an author's hull has float noise for zero (-0.000105, 4e-06): only what no coordinate can be is refused (a misread gives numbers under 1e-12)
+            if all(math.isfinite(x) and abs(x) < 1e6 and (x == 0 or abs(x) > 1e-12) for x in v):
                 pts = [v[i:i + 3] for i in range(0, 3 * n, 3)]
-                if len(set(pts)) > 3: out.append(pts); o += 4 + 3 * size * n; continue
+                if len(set(pts)) > 3 and max(max(v[i::3]) - min(v[i::3]) for i in (0, 1, 2)) > 0.5: out.append(pts); o += 4 + 3 * size * n; continue
         o += 1
     return out
 
