@@ -4195,3 +4195,7 @@ and a map's own class has its class name there (`lift_cols.is_own_lift`).  The s
 ### 2027-01-01: every author-hull body failed its check (FR-Nova_CUP 17, FR-Nexus_WIP1 1), reported as "spline body"
 
 - Cause: the bodies had triangles only and no collision elements, so nothing blocked; a second run also met actors the first had destroyed; a movable (door, lift) could have got a standing body. Fix: convex elements as the spline bodies; earlier bodies removed first; movable components skipped; own finding AUTHORHULL-CHECK. Guard: tests/test_author_hulls.py, tests/test_qa_findings.py.
+
+### 2027-01-01: BSP floor with empty navigation collision (FR-Lucalis, FR-TheObservatory) -- fix NOT YET PROVEN
+
+- NavCollision is cached under the body setup's guid; the stub was presumably made while the body had no triangles yet. rebuild_bsp_textured.py now builds each bucket mesh a second time after its collision settings (new guid). The proof is the collision guard of the next Lucalis / TheObservatory build.

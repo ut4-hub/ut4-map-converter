@@ -390,6 +390,9 @@ def build_bucket_mesh(name, polys):
         bs.set_editor_property("double_sided_geometry", True)
     except Exception as ex:
         m("double_sided_geometry not set: %r" % ex)
+    # build once more now that the body setup is as it ships: a new body guid, so the navigation collision (cached under that guid) is
+    # made from a body that has its triangles (FR-Lucalis BSP_45, FR-TheObservatory BSP_3/6: EMPTY nav, the guard refused the pak)
+    sm.build_from_static_mesh_descriptions([desc])
     ue.assets.save_asset(full)
     return sm, ntris
 
