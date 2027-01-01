@@ -30,7 +30,7 @@ Walk spec: warm = the first PlayerStart of the map (as the hand-made specs do); 
   walk  toward a thin BlockingVolume at a drop-off ("rail"), start 350 uu before its face on BSP floor, 90 steps (the volume must hold the pawn)
 Steps in hazard / team-safe volumes are left out.  The command list of mk.py is limited to 14000 characters: steps are added by priority until it is full.
 """
-import collections, fcntl, gzip, json, math, os, re, sys, time
+import collections, fcntl, gzip, json, math, os, re, shutil, sys, tarfile, time
 
 DROP_LIFT = 112          # pawn centre above the node floor (the hand-made lines: floor + 112)
 NODE_LIFT = 10           # a path node position lies this far above its floor (killz_rule.NODE_LIFT)
@@ -109,8 +109,21 @@ def read_tsv(p):
     return out
 
 
+def unpack_bundle(srcdir, M):
+    """bundle/ of a map's source from its <Map>.mapsrc-bundle.tar.gz when only the archive is there (most CTF sources: the checks then found no BSP and no path nodes)"""
+    d = os.path.join(srcdir, M); b = os.path.join(d, "bundle"); t = os.path.join(d, M + ".mapsrc-bundle.tar.gz")
+    if os.path.isdir(b) or not os.path.isfile(t): return
+    tmp = b + ".tmp-%d" % os.getpid()
+    try:
+        with tarfile.open(t) as tf: tf.extractall(tmp, filter="data")
+        os.rename(tmp, b)
+    except (OSError, tarfile.TarError, TypeError):
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def path_nodes(srcdir, M):
     """[(x, y, floor z, name)] of the distinct JumpStart / JumpEnd points of the nav output; name = n<path node number>."""
+    unpack_bundle(srcdir, M)
     j = _jload(os.path.join(srcdir, M, "bundle", "level", "nav.json.gz"))
     out = {}
     if not j:

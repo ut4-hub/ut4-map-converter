@@ -134,6 +134,14 @@ if rec.get("origin") == "mapsrc":
         import importlib.util
         kp = next(q for q in (os.environ.get("MAPPORT_KILLZ_REACH"), D + "/ut4-map-converter/tools/batch59/killz_reach.py", os.path.join(os.path.dirname(os.path.abspath(__file__)), "killz_reach.py")) if q and os.path.exists(q))
         sp = importlib.util.spec_from_file_location("killz_reach", kp); kr = importlib.util.module_from_spec(sp); sp.loader.exec_module(kr)
+        _bd = D + "/mapsrc-out/%s" % M          # a source that is only an archive has no bundle/level/bsp.json.gz to judge from: unpack it
+        if not os.path.isdir(_bd + "/bundle") and os.path.isfile("%s/%s.mapsrc-bundle.tar.gz" % (_bd, M)):
+            import shutil, tarfile
+            _tmp = _bd + "/bundle.tmp-%d" % os.getpid()
+            try:
+                with tarfile.open("%s/%s.mapsrc-bundle.tar.gz" % (_bd, M)) as _tf: _tf.extractall(_tmp, filter="data")
+                os.rename(_tmp, _bd + "/bundle")
+            except Exception: shutil.rmtree(_tmp, ignore_errors=True)
         kv = kr.gate(D + "/mapsrc-out", B, M, sha, rd(B + "/killz_ok.tsv"))
     except Exception as e: kv = (False, "killz-reach: UNREADABLE tool: %s: %s" % (type(e).__name__, e), None)
     if kv[0]: note.append(kv[1])
