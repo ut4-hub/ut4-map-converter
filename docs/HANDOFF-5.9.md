@@ -4128,3 +4128,6 @@ The recover leg brings no SoundCue / SoundWave / ParticleSystem of a map's own. 
 least one), and a map pak that ships its own SoundWave crashes a dedicated server without the SoundWave fix (`tools/gametest/soundwave_scan.py`).  So recovering
 them has to wait for a released server with that fix; only cues whose waves are all in the base game could be rebuilt before (one per map).  The horn "script"
 (`HornActivate_NoEffect_C`) is a Blueprint graph and is not recoverable as such.
+
+Follow-up (same day, 9feb05b): the first build with the lift fix still left `Generic_Lift_2way` a plain actor - the placing leg only read dump type `UObject`,
+and a map's own class has its class name there (`lift_cols.is_own_lift`).  The second build logs `LIFT-STOCK`; read `LIFT-EXITS` and NAV-LINKS-CHECK of that build.
