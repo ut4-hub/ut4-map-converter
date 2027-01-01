@@ -505,6 +505,11 @@ def ue_text(v, asset_ok=None):
 def safe_name(n):
     return re.sub(r"[^A-Za-z0-9_]", "_", n)
 
+def stock_door_copy(base, stock):
+    """True when a map-local class is a same-named copy of a stock door Blueprint (a map's own BP_GenericProximityDoor): the stock one opens, a plain
+    Actor stands shut for good (CTF-AreaN23 and the other maps that copied the door into their own folder)"""
+    return base == stock and "Door" in stock and stock.startswith("BP_")
+
 def leaf(class_path):
     return (class_path or "").rsplit(".", 1)[-1]
 

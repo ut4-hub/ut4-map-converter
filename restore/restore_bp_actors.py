@@ -289,7 +289,7 @@ def main():
                 core = re.sub(r"^(Base|BP_)", "", b)
                 head = len(b) >= 8 and base.startswith(b) and base != b
                 inside = native_gameplay and len(core) >= 6 and core.lower() in base.lower()
-                if head or inside:
+                if head or inside or bt.stock_door_copy(base, b):
                     cands.append((len(b), b, sorted(pkgs, key=lambda p: ("/Blueprints/" not in p, len(p)))[0]))
             for _n, b, pkgp in sorted(cands, reverse=True):
                 tp = "%s.%s_C" % (pkgp, b)
