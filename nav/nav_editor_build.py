@@ -103,6 +103,14 @@ if not _BLOCKED and os.environ.get("MAPPORT_PAD_BOX", "1") != "0":
     except Exception as _ex:
         m("PAD-BOX NA %r" % (_ex,))
 
+_LIFTFLOORS = []
+if not _BLOCKED and os.environ.get("MAPPORT_LIFT_STOPS", "1") != "0":
+    try:
+        import lift_stops
+        _LIFTFLOORS = lift_stops.spawn(unreal, ue.actors().get_all_level_actors(), m)
+    except Exception as _ex:
+        m("LIFT-STOP-FLOOR NA %r" % (_ex,))
+
 _PROXIES = []
 if not _BLOCKED and os.environ.get("MAPPORT_NAV_PROXY_POINTS"):
     # nav_proxy.py: thin slabs under the starts that sit on a complex-only mesh the nav build ignores; removed before the save
@@ -171,6 +179,12 @@ def on_tick(dt):
                         m(_l)
                         if "FAIL" in _l: _left.append(_l)
                 except Exception as _ex: _left.append("PAD-BOX restore error %r" % (_ex,))
+            if _LIFTFLOORS:
+                try:
+                    import lift_stops
+                    _n = lift_stops.remove(unreal, _LIFTFLOORS, m)
+                    if _n != len(_LIFTFLOORS): _left.append("LIFT-STOP-FLOOR removed %s of %d" % (_n, len(_LIFTFLOORS)))
+                except Exception as _ex: _left.append("LIFT-STOP-FLOOR remove error %r" % (_ex,))
             if _PROXIES:
                 try:
                     import nav_proxy
