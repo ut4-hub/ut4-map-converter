@@ -9,6 +9,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; D="$(cd "$1" && pwd)"; cd "$D" || exit 1
 mkdir -p out paks logs; touch failed.tsv
 exec 8>worker.lock; flock -n 8 || exit 0
 sync_client() {
+  while pgrep -f -- "--dir $D/client" > /dev/null; do sleep 30; done      # an installer is at work: never two, never a half client
   [ -n "$(find .client-synced -mmin -720 2>/dev/null)" ] && return 0
   XDG_DATA_HOME="$D/xdg" XDG_CONFIG_HOME="$D/xdg" bash -c 'set -o pipefail; curl -fsSL https://ut4-hub.github.io/ut4-install/install.sh | bash -s -- --line 5.9 --nightly --no-maps --dir "$0"' "$D/client" > client_sync.log 2>&1 < /dev/null && touch .client-synced
 }
