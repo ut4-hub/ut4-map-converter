@@ -290,7 +290,12 @@ class UmapDump
         //   ArchetypePath  the object template (CDO or component template)
         //   OuterIdx       export index of the outer (-1 = package root)
         //   Flags          raw EObjectFlags
-        var arr = Newtonsoft.Json.Linq.JArray.Parse(JsonConvert.SerializeObject(exports));
+        // through a temporary file, never one string: a level with about 10,000 exports serialises past .NET's string limit ("Out of memory", CTF-Hex)
+        Newtonsoft.Json.Linq.JArray arr;
+        var tmp = outJson + ".tmp";
+        using (var w = new JsonTextWriter(new StreamWriter(tmp))) JsonSerializer.CreateDefault().Serialize(w, exports);
+        using (var r = new JsonTextReader(new StreamReader(tmp))) arr = Newtonsoft.Json.Linq.JArray.Load(r);
+        File.Delete(tmp);
         if (pkg is Package lp)
         {
             int n = Math.Min(lp.ExportMap.Length, arr.Count);
@@ -304,7 +309,7 @@ class UmapDump
                 jo["Flags"] = ex.ObjectFlags;
             }
         }
-        File.WriteAllText(outJson, arr.ToString(Formatting.Indented));
+        using (var w = new JsonTextWriter(new StreamWriter(outJson)) { Formatting = Formatting.Indented }) arr.WriteTo(w);
         Console.Error.WriteLine($"Wrote {outJson}");
     }
 
