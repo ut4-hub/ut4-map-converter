@@ -15,7 +15,8 @@ CLIENT="$(cd "$1" && pwd)"; MAP="$2"; PAK="$(cd "$(dirname "$3")" && pwd)/$(base
 mkdir -p "$(dirname "$4")"; OUT="$(cd "$(dirname "$4")" && pwd)/$(basename "$4")"
 IMAGE="${PREVIEW_IMAGE:-ut4-mapport-editor:mesa24}"; FFI="${PREVIEW_FFMPEG_IMAGE:-ut4-previews-ffmpeg}"; MEM="${PREVIEW_MEM_G:-14}"
 W="$OUT.work"; rm -rf "$W"; mkdir -p "$W/paks" "$W/frames"
-[ "${PREVIEW_KEEP:-0}" = 1 ] || trap 'rm -rf "$W"' EXIT
+ONEXIT=':'; [ "${PREVIEW_KEEP:-0}" = 1 ] || ONEXIT='rm -rf "$W"'
+trap "$ONEXIT" EXIT
 case "$MAP" in CTF-*) MODE=CTF;; FR-*) MODE=FlagRun;; TDM-*) MODE=TDM;; DUEL-*) MODE=Duel;; *) MODE=DM;; esac
 
 for f in "$CLIENT"/UnrealTournament/Content/Paks/* "$PAK"; do ln -f "$f" "$W/paks/" 2>/dev/null || cp "$f" "$W/paks/"; done
@@ -27,6 +28,7 @@ client() {
   [ "${#cmds}" -le 14000 ] || { echo "command list too long (${#cmds})"; return 2; }
   exec 9>>/tmp/ut4-client.lock
   CQ_PRIO=9; . "$HERE/client_queue.sh"; cq_lock 9 /tmp/ut4-client.lock "preview-$MAP"
+  trap "$ONEXIT" EXIT                 # cq_lock sets its own EXIT trap: put ours back
   avail=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo)
   if [ "$avail" -lt $((MEM + 4)) ]; then echo "only ${avail} GB available"; exec 9>&-; return 75; fi
   cn="ut4view-preview-$$-$tag"

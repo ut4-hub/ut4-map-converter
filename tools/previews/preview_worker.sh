@@ -30,7 +30,7 @@ while [ ! -e STOP ]; do
     rm -f "out/$KEY.sha"
     bash "$HERE/preview_map.sh" client/Linux "$MAP" "$PAK" "out/$KEY" >> "$LOG" 2>&1; rc=$?
   else echo "FAIL: pak download or checksum" >> "$LOG"; rc=1; fi
-  rm -f "$PAK" current
+  rm -f "$PAK" current; rm -rf "out/$KEY.work"
   s=$(( $(date +%s) - t0 ))
   if [ $rc = 0 ]; then echo "$SHA" > "out/$KEY.sha"; rm -f "out/$KEY".*.log; echo "$(date -u +%FT%TZ) OK $KEY ${s}s $(grep -a '^plan:' "$LOG" | tail -1)" >> worker.log
   elif [ $rc = 75 ]; then echo "$(date -u +%FT%TZ) waiting for memory ($KEY)" >> worker.log; sleep 300

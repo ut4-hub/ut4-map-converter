@@ -172,7 +172,7 @@ def assign(work):
     pending = [w for w in work if doc.get(w[0], {}).get("pak_sha256") != w[2]]
     up = []
     for h, weight in hosts():
-        r = sh(SSH + [h, "mkdir -p %s/bin %s/out && cat %s/current 2>/dev/null; echo ---; cat %s/failed.tsv 2>/dev/null" % ((REMOTE,) * 4)])
+        r = sh(SSH + [h, "mkdir -p %s/bin %s/out && cat %s/current 2>/dev/null; echo ---; cat %s/failed.tsv 2>/dev/null; true" % ((REMOTE,) * 4)])
         if r.returncode:
             continue
         cur, _, failed = r.stdout.partition("---\n")
@@ -200,7 +200,7 @@ def assign(work):
         must(SSH + [h, "cat > %s/todo.tmp && mv %s/todo.tmp %s/todo.tsv" % ((REMOTE,) * 3)],
              input="".join("\t".join(w) + "\n" for w in lists[h]))
         if lists[h]:
-            must(SSH + [h, "cd %s && [ ! -e STOP ] && setsid nohup bash bin/preview_worker.sh . >> worker.out 2>&1 < /dev/null & true" % REMOTE])
+            must(SSH + [h, "cd %s || exit 1; if [ ! -e STOP ]; then setsid nohup bash bin/preview_worker.sh . >> worker.out 2>&1 < /dev/null & fi" % REMOTE])
     return pending, dead
 
 
