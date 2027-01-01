@@ -40,7 +40,11 @@ else:
     world = ue.load_map(PKG)
     ext = unreal.Vector(150.0, 150.0, 250.0); n = {"red": 0, "blue": 0}; on = 0
     for a in ue.actors().get_all_level_actors():
-        k = bo.base_kind_of_class(a.get_class().get_name())
+        cn = a.get_class().get_name(); team = None
+        if cn.startswith("BP_CTFFlagBase"):
+            try: team = a.get_editor_property("team_num")
+            except Exception as ex: m("TeamNum of %s not readable: %r" % (a.get_actor_label(), ex)); continue
+        k = bo.base_kind_of_class(cn, team)
         if k is None: continue
         n[k] += 1; loc = a.get_actor_location()
         try:

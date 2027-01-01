@@ -11,7 +11,7 @@ so a lookup by name misses them (that put their objectives at another map's coor
 
 Other game types (the objective checks must not report Flag Run findings on them):
   game_type(map_name, gametype=None) -> "FR" | "CTF" | "OTHER"   (mapsrc/record gametype when given, else the name prefix)
-  flag_bases(exports) -> {"red": [obj...], "blue": [obj...]}      CTF flag bases of the dump, by class
+  flag_bases(exports) -> {"red": [obj...], "blue": [obj...]}      CTF flag bases of the dump, by class (BP_CTFFlagBase: and TeamNum)
   ctf_verdict(n_src, n_live, on_nav) -> (ok, text)                 "red=1 blue=1 on_nav=2/2"
   `python3 blitz_objectives.py type <Map> [<gametype>]` prints FR | CTF | OTHER (rebake.sh).
 """
@@ -49,8 +49,9 @@ def game_type(map_name, gametype=None):
     return "OTHER"
 
 
-def base_kind_of_class(cn):
-    """CTF flag base by class: UTRedFlagBase(_C) -> "red", UTBlueFlagBase(_C) -> "blue" (the Flag Run classes are not bases)."""
+def base_kind_of_class(cn, team=None):
+    """CTF flag base by class: UTRedFlagBase(_C) -> "red", UTBlueFlagBase(_C) -> "blue" (the Flag Run classes are not bases);
+    BP_CTFFlagBase(_C), the one class for both teams, by its TeamNum (0 or not saved = red, 1 = blue)."""
     cn = cn or ""
     if kind_of_class(cn):
         return None
@@ -58,6 +59,8 @@ def base_kind_of_class(cn):
         return "red"
     if cn.startswith("UTBlueFlagBase"):
         return "blue"
+    if cn.startswith("BP_CTFFlagBase"):
+        return {0: "red", 1: "blue"}.get(int(team or 0))
     return None
 
 
@@ -112,7 +115,7 @@ def flag_bases(exports):
     for e in exports:
         if not isinstance(e, dict) or e.get("Outer") not in (None, "PersistentLevel"):
             continue
-        kind = base_kind_of_class(class_of(e))
+        kind = base_kind_of_class(class_of(e), (e.get("Properties") or {}).get("TeamNum"))
         if kind is None:
             continue
         rc = _resolve(exports, (e.get("Properties") or {}).get("RootComponent"))

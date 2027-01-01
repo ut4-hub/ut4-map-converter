@@ -78,3 +78,11 @@ assert abs(t3["spawner"][0]["rot"][1] - 90) < 0.01
 ex4 = [comp("DummyRoot", {}), actor("UTRedFlagBase_1", SP, 0)]
 assert bo.objectives(ex4)["spawner"] == [], "no transform and no parent: still not usable"
 print("blitz_objectives: attached root ok")
+
+# BP_CTFFlagBase: one class for both teams, the team is TeamNum (not saved when 0); it was counted as no base at all (red=0 blue=0 on working maps)
+CB = "/Game/RestrictedAssets/Proto/UT3_Pickups/Flag/BP_CTFFlagBase.BP_CTFFlagBase_C"
+blue = actor("BP_CTFFlagBase_2", CB, 1); red = actor("BP_CTFFlagBase2", CB, 0); red["Properties"].pop("TeamNum", None); blue["Properties"]["TeamNum"] = 1
+fb = bo.flag_bases([root(1, 2, 3), root(4, 5, 6), red, blue] + ex)
+assert [o["name"] for o in fb["red"]] == ["BP_CTFFlagBase2"] and [o["name"] for o in fb["blue"]] == ["BP_CTFFlagBase_2"], fb
+assert bo.base_kind_of_class("BP_CTFFlagBase_C", 0) == "red" and bo.base_kind_of_class("BP_CTFFlagBase_C", 1) == "blue"
+print("blitz_objectives: BP_CTFFlagBase ok")

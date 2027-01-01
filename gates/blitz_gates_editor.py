@@ -148,7 +148,8 @@ def introspect(world):
         if k:
             live_obj[k].append(a)
         elif bo.base_kind_of_class(cn):
-            live_bases[bo.base_kind_of_class(cn)].append(a)
+            team = a.get_editor_property("team_num") if cn.startswith("BP_CTFFlagBase") else None
+            live_bases[bo.base_kind_of_class(cn, team)].append(a)
         if mst.is_door_actor(cn, lb)[0]:
             doors.append(a)
         # hazard volumes: native UTBoxWaterVolume (carries pain flags), UTPainVolume,
