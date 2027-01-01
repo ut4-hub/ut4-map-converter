@@ -4131,3 +4131,13 @@ them has to wait for a released server with that fix; only cues whose waves are 
 
 Follow-up (same day, 9feb05b): the first build with the lift fix still left `Generic_Lift_2way` a plain actor - the placing leg only read dump type `UObject`,
 and a map's own class has its class name there (`lift_cols.is_own_lift`).  The second build logs `LIFT-STOCK`; read `LIFT-EXITS` and NAV-LINKS-CHECK of that build.
+
+2026-12-31 Lightmass crash "Array index out of bounds: N into an array of size N" (FR-Mars, no pak).
+- Symptom: the bake stops right after "Marking Irradiance Photons complete".
+- Cause: converter collision meshes made with the fast mesh build (spline bodies and other hidden bodies) were saved with
+  an all-zero LightingGuid. Lightmass looks geometry up by that id, so all of them shared one mesh; one with more
+  triangles read past its end (3510 = 1170 triangles, the smallest spline body; the others have up to 1638). Maps where
+  nothing reads past the end are only lit with the wrong hidden shapes (hidden bodies cast no shadow).
+- Fix: rebake_prep gives every hidden /Game/RecoveredMaps mesh a lighting id (lib/light_guid.py: a property change
+  runs the full build, which computes the id from the mesh).
+- Guard: LIGHT-ID-CHECK OK|FAIL in the rebake status; tests/test_light_guid.py.

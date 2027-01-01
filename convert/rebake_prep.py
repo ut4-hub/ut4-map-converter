@@ -18,6 +18,7 @@ for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK',
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
 import loss_ok
+import light_guid
 PKG = os.environ["MAPPORT_OUTPKG"]
 SF = os.environ.get("MAPPORT_STATUS", "/tmp/rebake_prep.txt")
 MAXRES = int(os.environ.get("MAPPORT_LM_MAXRES", "1024"))
@@ -101,6 +102,7 @@ except Exception as ex:
     m("LIGHT-SUM INFO not run: %r" % ex)
 seen, fixed, kept, hidden, nouv, zeron, ownpath = set(), 0, 0, 0, 0, 0, 0
 skipped_tree = 0
+LIT_ID, NO_ID = set(), []   # hidden converter meshes that got a Lightmass id (light_guid.py)
 REPLACED = {}   # old mesh path -> rebuilt mesh (see ue.clone_with_normals)
 lo = [1e18, 1e18, 1e18]; hi = [-1e18, -1e18, -1e18]; nb = 0
 for a in actors:
@@ -119,6 +121,11 @@ for a in actors:
                     c.set_editor_property("cast_shadow", False); hidden += 1
             except Exception:
                 pass
+            p = mesh.get_path_name()
+            if p.startswith("/Game/RecoveredMaps/") and p not in LIT_ID:
+                LIT_ID.add(p)
+                why = light_guid.give_lighting_id(mesh, lambda pkg: ue.assets.save_asset(pkg, False))
+                if why: NO_ID.append("%s: %s" % (mesh.get_name(), why))
             continue
         if isinstance(a, unreal.StaticMeshActor) and c.mobility == unreal.ComponentMobility.STATIC:
             o, e = a.get_actor_bounds(False)
@@ -224,6 +231,7 @@ if nb:
         except Exception as ex:
             m("sky dome check error %s %r" % (a.get_actor_label(), ex))
 m("recovered meshes: own_path_meshes=%d sky_domes_noshadow=%d lightmap UVs generated=%d kept_authored=%d hidden_noshadow=%d FAILED_no_uv=%d zero_normal_meshes_fixed=%d%s" % (ownpath, domes, fixed, kept, hidden, nouv, zeron, " skipped_tree=%d" % skipped_tree if skipped_tree else ""))
+m(light_guid.verdict(len(LIT_ID), NO_ID))
 
 try:
     ws = world.get_world_settings()

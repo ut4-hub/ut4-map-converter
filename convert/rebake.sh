@@ -434,6 +434,7 @@ if has prep; then
   grep -q "^done" "$W/${MAP}_rebakeprep.txt" || { say "FATAL: rebake_prep did not finish at ${PREP_MEM:-$MAPPORT_MEM} either (see ${MAP}_rebakeprep.log: $(tail -c 200 "$W/${MAP}_rebakeprep.log" 2>/dev/null | tr '\n' ' ' | cut -c1-160)); not a transient host fault, the same call fails the same way"; exit 33; }
   grep "^LIGHT-CHECK" "$W/${MAP}_rebakeprep.txt" | tail -1 | cut -c1-240 | sed 's/^/  /' | tee -a "$ST"
   grep "^LIGHT-SUM" "$W/${MAP}_rebakeprep.txt" | tail -1 | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"     # the light power at bake start against the source (light_sum.py)
+  grep "^LIGHT-ID-CHECK" "$W/${MAP}_rebakeprep.txt" | tail -1 | cut -c1-240 | sed 's/^/  /' | tee -a "$ST"    # hidden collision meshes: a Lightmass id each (light_guid.py)
   say "  $(grep -E 'lightmap UVs|LightmassImportanceVolume' $W/${MAP}_rebakeprep.txt | tr '\n' ' ')"
   # zero-normal meshes still in use after prep (users a Blueprint rebuilds on load): the map's own mesh asset is
   # replaced in place by a copy of its _N clone; that leg repeats the check, and its verdict is the one shown
