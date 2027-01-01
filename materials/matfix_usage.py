@@ -32,6 +32,7 @@ _f = globals().get('__file__') or ''
 for _p in (_os.environ.get('MAPPORT_SCRIPTS') or _os.environ.get('MAPPORT_WORK', ''), _os.path.dirname(_os.path.abspath(_f)) if _f else '', _os.path.dirname(_os.path.dirname(_os.path.abspath(_f))) if _f else ''):
     if _p and _p not in _sys.path: _sys.path.insert(0, _p)
 import ue_compat as ue
+import bp_templates
 
 PKG = os.environ["MAPPORT_OUTPKG"]
 SF = os.environ.get("MAPPORT_STATUS", "/tmp/matfix_usage.txt")
@@ -170,7 +171,7 @@ for a in actors:
                 # such components.
                 ov = c.get_editor_property("override_materials")
                 has_ov = i < len(ov) and ov[i] is not None
-                ucs = c.get_name().startswith("NODE_Add")
+                ucs = bp_templates.rebuilt_on_load(c.get_name(), a.get_class().get_path_name())
                 mp = pkg_of(c.static_mesh)
                 how = "slot" if (owned(mp) and not has_ov) else "none" if ucs else "override"
                 if DRY:

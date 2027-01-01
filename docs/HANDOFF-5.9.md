@@ -4141,3 +4141,11 @@ and a map's own class has its class name there (`lift_cols.is_own_lift`).  The s
 - Fix: rebake_prep gives every hidden /Game/RecoveredMaps mesh a lighting id (lib/light_guid.py: a property change
   runs the full build, which computes the id from the mesh).
 - Guard: LIGHT-ID-CHECK OK|FAIL in the rebake status; tests/test_light_guid.py.
+
+2026-12-31 FR-TheObservatory walkways (2 plain actors, 29 spline meshes).
+- Symptom: MATFIX-USAGE-MAT ... lacks SplineMeshes: 29 component slots -> NOT COPIED (29 NOT FIXED); the client draws the
+  default material there. The geometry itself is built (BP-ACTOR meshes=29/29).
+- Cause: matfix_usage took every NODE_Add... component for one a construction script rebuilds on load, also on a plain actor
+  where no script runs and an override is saved like any other.
+- Fix: bp_templates.rebuilt_on_load(component, actor class): only actors of a Blueprint class.
+- Guard: tests/test_rebuilt_on_load.py; the NOT FIXED count of the MATFIX-USAGE-MAT line.

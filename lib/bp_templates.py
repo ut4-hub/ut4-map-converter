@@ -43,6 +43,13 @@ def ucs_node(comp_name):
     m = re.match(r"^(NODE_Add[A-Za-z]+Component-\d+)(?:_\d+)?$", comp_name or "")
     return m.group(1) if m else None
 
+def rebuilt_on_load(comp_name, actor_class_path):
+    """True when a construction script makes the component again on every load, so that nothing set on it in the level
+    survives: the name of a script node (NODE_Add...) on an actor of a Blueprint class.  The same name on a plain
+    actor (or any native class) is an ordinary saved component: no script runs there (FR-TheObservatory: 29 walkway
+    spline meshes on two plain actors kept a stock material without the spline-mesh flag)."""
+    return bool(ucs_node(comp_name)) and not str(actor_class_path or "").startswith("/Script/")
+
 class ClassDump(object):
     def __init__(self, exports):
         self.ex = exports
