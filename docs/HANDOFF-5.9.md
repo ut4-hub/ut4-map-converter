@@ -4187,3 +4187,7 @@ and a map's own class has its class name there (`lift_cols.is_own_lift`).  The s
 
 - Symptom: build ended after 83 s. Cause: an instance whose dump names no parent was "incomplete", and the check's exit code ended convert_map.sh (set -e, pipefail). Fix: PARENT-UNKNOWN is a warning; the check line cannot end the conversion (a FAIL still holds the map). Guard: tests/test_matstandin_parent.py.
 - Symptom: pawn falls at an author path node on a trash bag scaled 25x. Cause: recovered meshes collide with their triangles; the author's pawn stood on the mesh's hull, 800 uu higher. Fix: spline_bodies.py adds the author's hulls as a hidden body where they stand 60 uu or more over the triangles or reach past them (lib/author_hulls.py, AUTHOR-HULL-CHECK). Guard: tests/test_author_hulls.py. Not covered: rotated box elements, spheres, capsules.
+
+### 2026-12-31: lift links missing (FR-Lifted01 0 of 7, FR-Heist+ 3 of 7)
+
+- Symptom: NAV-LINKS-CHECK lift under the original; "UTLiftExit failed to generate lift paths". Cause: no navmesh polygon on the lift at stops away from its resting place (the lift's own geometry export does not arrive). Fix: nav_editor_build.py puts a thin slab under the platform top at every stop for the build and removes it before the save (nav/lift_stops.py). Proof: FR-Lifted01 count-only nav build 0 -> 6 of 7. Guard: tests/test_lift_stops.py, nav_links_check.py.
