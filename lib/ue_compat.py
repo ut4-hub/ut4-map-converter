@@ -561,6 +561,17 @@ def editor_world():
 # load_map changed nothing; after the flush below 396 of 400).  Call this after EVERY load_map and before the first
 # query of a leg that runs under run_editor.sh.  Returns (answering, tested): tested = up to `sample` StaticMeshActors
 # with collision enabled, answering = how many a complex line trace through their bounds hits.  It changes no asset.
+PROBE_OFFSETS = ((0.0, 0.0), (0.5, 0.5), (-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5))
+
+def _collides(a):
+    # an actor or component with collision switched off never answers a trace: not evidence that the scene is missing
+    try:
+        if not a.get_actor_enable_collision(): return False
+        c = a.get_editor_property("static_mesh_component")
+        return "NO_COLLISION" not in str(c.get_collision_enabled())
+    except Exception:
+        return True
+
 def world_ready_for_traces(world, log=None, sample=400):
     def census():
         n = hit = 0
@@ -571,9 +582,13 @@ def world_ready_for_traces(world, log=None, sample=400):
             except Exception:
                 continue
             if e.x < 1.0 and e.y < 1.0: continue
+            if not _collides(a): continue
             n += 1
-            if unreal.SystemLibrary.line_trace_single(world, unreal.Vector(o.x, o.y, o.z + e.z + 50.0), unreal.Vector(o.x, o.y, o.z - e.z - 50.0),
-                                                      unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, True, [], unreal.DrawDebugTrace.NONE, False):
+            # the centre line misses a ring, an arch or a frame: four more lines at half the extent, each way
+            if any(unreal.SystemLibrary.line_trace_single(world, unreal.Vector(o.x + dx * e.x, o.y + dy * e.y, o.z + e.z + 50.0),
+                                                          unreal.Vector(o.x + dx * e.x, o.y + dy * e.y, o.z - e.z - 50.0),
+                                                          unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, True, [], unreal.DrawDebugTrace.NONE, False)
+                   for dx, dy in PROBE_OFFSETS):
                 hit += 1
             if n >= sample: break
         return hit, n
