@@ -44,7 +44,14 @@ client() {
     "$IMAGE" ./UnrealTournament/Binaries/Linux/UnrealTournament UnrealTournament "$url?Game=$MODE?$opts" \
     -windowed -ResX=640 -ResY=360 -nosound -unattended -NOSPLASH -log -nocrashreports -NoCrashReportClient -RenderOffscreen \
     -benchmark -fps=30 -benchmarkseconds=$(( frames * 8 / 5 / 30 + 5 )) -csvCaptureFrames="$frames" "-csvExecCmds=$cmds" \
-    -ExecCmds="r.HighResScreenshotDelay 4" > "$W/$tag.log" 2>&1
+    -ExecCmds="r.HighResScreenshotDelay 4" > "$W/$tag.log" 2>&1 9>&- &
+  local run=$!
+  # some GPUs hang while the client shuts down: once it has asked to exit, it gets 20 s, then the container goes
+  while kill -0 $run 2>/dev/null; do
+    if grep -aq "Engine exit requested" "$W/$tag.log" 2>/dev/null; then sleep 20; docker rm -f "$cn" >/dev/null 2>&1; break; fi
+    sleep 3
+  done
+  wait $run
   echo "$tag client rc=$? $(date -u +%T)"
   docker rm -f "$cn" >/dev/null 2>&1
   exec 9>&-
