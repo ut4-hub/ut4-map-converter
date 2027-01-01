@@ -49,7 +49,7 @@ client() {
   # no need to wait for the rest of the benchmark once the last command is done; and some GPUs hang while the
   # client shuts down
   while kill -0 $run 2>/dev/null; do
-    if [ "$(grep -ac "$mark" "$W/$tag.log" 2>/dev/null)" -ge "$count" ] || grep -aq "Engine exit requested" "$W/$tag.log" 2>/dev/null; then
+    if [ "$(grep -ac "$mark" "$W/$tag.log" 2>/dev/null || true)" -ge "$count" ] 2>/dev/null || grep -aq "Engine exit requested" "$W/$tag.log" 2>/dev/null; then
       sleep 8; docker rm -f "$cn" >/dev/null 2>&1; break
     fi
     sleep 3
