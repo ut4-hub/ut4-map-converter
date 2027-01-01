@@ -7,6 +7,7 @@ import hull_env
 
 RISE_MIN = 60.0      # uu at the component's scale: less than a step and a half is a pawn standing a little low, not a hole
 GRID = 12
+HOLE_MIN = 8         # samples of GRID x GRID with hull and no triangle at all: the author's floor reaches past the surface
 
 def hulls_of(collision):
     """convex and box elements of a mesh's collision (mesh-local), [] when the author's mesh collides with its triangles"""
@@ -54,7 +55,7 @@ def worst_rise(hulls, positions, indices, scale_z):
     x0, x1 = min(p[0] for p in pts), max(p[0] for p in pts)
     y0, y1 = min(p[1] for p in pts), max(p[1] for p in pts)
     floor = min(p[2] for p in positions)
-    best, at = 0.0, None
+    best, at, holes = 0.0, None, []
     for i in range(GRID):
         x = x0 + (x1 - x0) * (i + 0.5) / GRID
         for j in range(GRID):
@@ -63,7 +64,11 @@ def worst_rise(hulls, positions, indices, scale_z):
             if top is None:
                 continue
             r = render_top(positions, indices, x, y)
+            if r is None:
+                holes.append((x, y, top))
             rise = (top - (floor if r is None else r)) * abs(scale_z)
             if rise > best:
                 best, at = rise, (x, y, top)
+    if best < RISE_MIN and len(holes) >= HOLE_MIN:       # a thin surface: nothing under the author's feet there at all
+        return RISE_MIN, holes[len(holes) // 2]
     return best, at
