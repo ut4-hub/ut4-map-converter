@@ -1506,6 +1506,7 @@ def trigger_doors_proof():
     ex[1]["Properties"]["GroupActorInfos"][0]["Actors"][0]["ObjectPath"] = "x.7"
     ex[7]["Name"] = "Slab7"; ex[8]["Outer"] = "Slab7"
     ex[0]["Properties"]["GroupActorInfos"].append(dict(ex[1]["Properties"]["GroupActorInfos"][0]))
+    ex[4]["Properties"]["InterpGroups"].append(ex[4]["Properties"]["InterpGroups"][0])
     assert sorted({(c["matinee"], c["actor"]) for c in DP.candidates(ex)}) == [("MatA", "Door_A1"), ("MatA", "Slab7"), ("MatB", "Slab7")], DP.candidates(ex)
     cm = read("convert_map.sh")
     assert "DOORS-CHECK FAIL no level events" in cm and "levelfuncs" in cm and "door_plan.py candidates" in cm, "the build makes the level-event file or fails"
