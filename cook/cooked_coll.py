@@ -2,7 +2,8 @@
 """cooked_coll.py <cooked .uasset> ...  - read-only: the cooked collision of a static mesh package (BodySetup export) in plain Python.
 Cooked UE 5.9 BodySetup holds the Chaos triangle mesh as: int32 N, N x 3 float32 (vertices), int32 0, int32 T, T x 3 index (uint16 when N < 65536 else uint32),
 then the exact float32 bounds (min xyz, max xyz) of the vertices.  A candidate is accepted ONLY when all of this holds (indices < N, bounds equal the vertex bounds
-bit for bit); anything else with a body bigger than the empty stub is unreadable, never same.   ASSUMED (not proven for all meshes): one triangle mesh per body; no convex elements."""
+bit for bit); anything else with a body bigger than the empty stub is unreadable, never same.   ASSUMED (not proven for all meshes): one triangle mesh per body.
+A collision-only mesh built from simple hulls (spline ramp bodies) has no triangle mesh at all: status "convex" (see find_hulls)."""
 import os, struct, math, hashlib, sys
 import cooked_pkg
 
@@ -71,6 +72,40 @@ def _find_nav(b, upto):
         if not any(q["off"] <= r["off"] and r["end"] <= q["end"] for q in res): res.append(r)
     return res
 
+def _vertex_arrays(b, fmt, size):
+    """every  int32 N (4..256), N x 3 <fmt>  in the bytes that looks like vertices -> list of vertex lists"""
+    out = []; o = 0; L = len(b)
+    while o + 4 <= L:
+        n, = struct.unpack_from("<i", b, o)
+        if 4 <= n <= 256 and o + 4 + 3 * size * n <= L:
+            v = struct.unpack_from("<%d%s" % (3 * n, fmt), b, o + 4)
+            if all(math.isfinite(x) and abs(x) < 1e6 and (x == 0 or abs(x) > 1e-3) for x in v) :
+                pts = [v[i:i + 3] for i in range(0, 3 * n, 3)]
+                if len(set(pts)) > 3: out.append(pts); o += 4 + 3 * size * n; continue
+        o += 1
+    return out
+
+HULL_TOL = 0.5      # uu: a cooked hull keeps the author's vertices as float32
+
+def _among(p, verts): return any(abs(p[0] - q[0]) < HULL_TOL and abs(p[1] - q[1]) < HULL_TOL and abs(p[2] - q[2]) < HULL_TOL for q in verts)
+
+def find_hulls(b, render):
+    """A body that holds only convex elements.  -> the cooked hulls (vertex lists) that carry the whole mesh, or None.
+    Accepted only when all of this holds: the body has authored elements (float64 vertex arrays of AggGeom), each counted cooked hull (float32 array)
+    takes every vertex from one authored element, and EVERY collision-enabled render triangle has its three corners on one cooked hull (the visible
+    mesh IS the hulls, so the player collides with all of it).  A visual mesh with a few simple boxes does not pass."""
+    if not render or not render.get("pos") or not render["ix"]: return None
+    authored = _vertex_arrays(b, "d", 8)
+    hulls = [h for h in _vertex_arrays(b, "f", 4) if any(all(_among(p, a) for p in h) for a in authored)] if authored else []
+    if not hulls: return None
+    P = render["pos"]; ix = render["ix"]; used = []
+    for k in range(0, len(ix), 3):
+        tri = [P[3 * i:3 * i + 3] for i in ix[k:k + 3]]
+        h = next((h for h in hulls if all(_among(p, h) for p in tri)), None)
+        if h is None: return None
+        if h not in used: used.append(h)
+    return used
+
 def render_pos(sm, nv):
     """render vertex positions: stored as  int32 12, int32 N, int32 12, int32 N, N x 3 float32  (N >= every index + 1); None when not found"""
     p = sm.find(struct.pack("<i", 12))
@@ -138,7 +173,11 @@ def summary(uasset):
     r["render_tris"] = ri["T"] if ri else None; r["render"] = ri
     if len(b) <= 80: r["status"] = "empty"; return r
     ms = find_trimesh(b)
-    if not ms: r["status"] = "unreadable"; r["why"] = "no consistent triangle mesh in %d bytes" % len(b); return r
+    if not ms:
+        hulls = find_hulls(b, ri)
+        if hulls:
+            r["status"] = "convex"; r["hulls"] = sorted(sorted(tuple(h_p) for h_p in h) for h in hulls); return r
+        r["status"] = "unreadable"; r["why"] = "no consistent triangle mesh in %d bytes" % len(b); return r
     r["status"] = "ok"; r["meshes"] = ms; return r
 
 if __name__ == "__main__":

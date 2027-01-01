@@ -121,6 +121,9 @@ def compare(a, b):
     if a["status"] == "empty" and b["status"] == "empty": return "same", "no collision in both", None, None, None, None
     if a["status"] != b["status"]:
         return "different", "pak %s, ref %s" % (a["status"], b["status"]), None, None, (a["meshes"] or [None])[0], (b["meshes"] or [None])[0]
+    if a["status"] == "convex":
+        v = "same" if a["hulls"] == b["hulls"] else "different"
+        return v, "convex hulls only: %d / %d" % (len(a["hulls"]), len(b["hulls"])), None, None, None, None
     if len(a["meshes"]) != len(b["meshes"]): return "different", "%d vs %d triangle meshes" % (len(a["meshes"]), len(b["meshes"])), None, None, None, None
     det = []; ta = {}; tb = {}; verdict = "same"
     for ma, mb in zip(a["meshes"], b["meshes"]):

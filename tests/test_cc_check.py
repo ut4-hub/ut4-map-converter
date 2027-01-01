@@ -44,6 +44,25 @@ assert cc_check.guard_code(good + [("c", "MISSING", "ok")]) == 1
 assert cc_check.guard_code(good + [("c", "notjudged", "ok")]) == 3
 assert cc_check.guard_code(good + [("c", "notjudged", "ok"), ("d", "MISSING", "ok")]) == 1
 assert cc_check.guard_code(good + [("c", "NOCOLL", "ok")]) == 0
+# a collision-only mesh (convex hulls only): ok when every render triangle lies on a cooked hull that comes from an authored element
+H = [(0, 0, 0), (100, 0, 0), (0, 100, 0), (0, 0, 100)]; F = (0, 1, 2, 0, 1, 3, 0, 2, 3, 1, 2, 3)
+def hull_body(authored, cooked):
+    b = b"\0" * 16
+    for h in authored: b += struct.pack("<i", len(h)) + b"".join(struct.pack("<3d", *v) for v in h)
+    b += b"\0" * 16
+    for h in cooked: b += struct.pack("<i", len(h)) + b"".join(struct.pack("<3f", *v) for v in h)
+    return b + b"\0" * 16
+def rnd(verts, ix): return dict(pos=tuple(x for v in verts for x in v), ix=ix)
+B = hull_body([H], [H])
+assert len(cc.find_hulls(B, rnd(H, F))) == 1
+assert cc.find_hulls(B, rnd(H + [(500, 500, 500)], F + (0, 1, 4))) is None      # a visible triangle off every hull
+assert cc.find_hulls(hull_body([], [H]), rnd(H, F)) is None                     # no authored element: stray float data is not a hull
+assert cc.find_hulls(hull_body([H], []), rnd(H, F)) is None                     # nothing cooked
+assert cc.find_hulls(B, None) is None
+def conv(nav_tris): return dict(status="convex", meshes=[], hulls=[], nav_len=500, nav_tris=nav_tris, render_tris=4, render=None)
+assert cc_check.judge(conv(4), "x")[:4] == ("ok", "ok", 4, 4)
+assert cc_check.judge(conv(0), "x")[1] == "EMPTY"
+assert cc_check.judge(conv(2), "x")[1] == "REDUCED"
 # collision_ok.tsv writer: one line per (map, sha256), newest wins, replaced lines to the history file
 import tempfile
 d = tempfile.mkdtemp(); p = os.path.join(d, "x.tsv")
