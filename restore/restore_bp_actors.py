@@ -374,6 +374,18 @@ def main():
         world = ue.load_map(PKG)
         live = labels()
         m("imported: labels %d -> %d (save=%s)" % (n0, len(live), ok))
+        # a stock light built for a map-local light Blueprint (SpotLight-Flicker_C -> SpotLight) has the engine's Stationary default: movable, no shadows,
+        # as every other local light of the conversion (faithful_restore.forced_light_props), or the QA gate 'lights_all_movable' fails the whole map
+        nlm = 0
+        for a in todo:
+            la = live.get(a["name"])
+            if la is None or la.get_class().get_name().endswith("_C"): continue
+            for c in la.get_components_by_class(unreal.PointLightComponent):      # SpotLightComponent is a subclass
+                try:
+                    c.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE); c.set_editor_property("cast_shadows", False); nlm += 1
+                except Exception as ex:
+                    m("light mobility %s.%s failed %r" % (a["name"], c.get_name(), ex))
+        if nlm: m("stock light components of built actors made Movable: %d" % nlm)
         if LIT:
             nmov = ntot = 0
             for a in todo:
