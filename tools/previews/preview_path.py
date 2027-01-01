@@ -260,6 +260,8 @@ def record_cmds(segs):
          "%d:set CharacterMovementComponent GravityScale 0" % (WARM - 110), "%d:ke * DiscardAllInventory" % (WARM - 100), "%d:God" % (WARM - 95),
          "%d:ke * SetWeaponHand HAND_Hidden" % (WARM - 90), "%d:r.MotionBlurQuality 0" % (WARM - 40),
          "%d:ShowFlag.SkeletalMeshes 0" % (WARM - 30), "%d:ShowFlag.Particles 0" % (WARM - 25), "%d:ShowHUD" % (WARM - 20)]
+    # BugItGo teleports the pawn: no teleport effect classes, or its strands stay in front of the camera
+    c.append("%d:set UTCharacter TeleportEffect ()" % (WARM - 105))
     f, shots = WARM, 0
     for seg in segs:
         (p, r) = seg[0]
