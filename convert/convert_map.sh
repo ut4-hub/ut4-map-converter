@@ -644,7 +644,9 @@ fi
 # The level-event file is made here when a matinee moves a collision mesh (door, lift, plate: any name) and the file is missing: dumper `levelfuncs` on the source pak, then lvl_triggers.py.  A source without a
 # pak (mapsrc restore) has no bytecode: DOORS-CHECK FAIL no level events holds the map, so a map cannot pass with shut doors unnoticed.
 if [ ! -s "$W/$MAP-lvlevents.json" ] && [ "${MAPPORT_TRIGGER_DOORS:-1}" = 1 ] && [ -s "$MAPPORT_JSON" ]; then
-  DCAND=$(python3 $SC/door_plan.py candidates "$MAPPORT_JSON" 2>/dev/null || true)
+  # a crash here must not read as "no movers": the step would be skipped and the map would pass with shut doors and dead lifts
+  DCAND=$(python3 $SC/door_plan.py candidates "$MAPPORT_JSON" 2>$W/${MAP}_doorcand.err) \
+    || echo "DOORS-CHECK FAIL the matinee movers could not be read: $(tail -1 $W/${MAP}_doorcand.err)" | tee $W/${MAP}_doors.txt
   if [ -n "$DCAND" ]; then
     echo "=== [12.09] level events for the matinee movers: $(echo "$DCAND" | wc -l) mover(s)"
     if [ -n "$PAK" ] && [ -d "$PAKDIR" ] && [ "$FROM_MAPSRC" != "1" ]; then

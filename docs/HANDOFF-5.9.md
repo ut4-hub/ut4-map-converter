@@ -4207,3 +4207,11 @@ and a map's own class has its class name there (`lift_cols.is_own_lift`).  The s
 ### 2027-01-01: one path, different meshes across map paks (docs/ASSET-DUPLICATION.md), CollFix
 
 - Measured on the Linux paks: 197 CollFix names are in 2 or more maps, 4 differ in geometry: one stock mesh got different names-to-source mappings per host (volcano rocks), and winding_fix.py added triangles to a shared copy (SM_Shell_Rock_B). With both maps installed one gets the other's mesh. Fix: the copy's name always holds the source hash; winding_fix copies to <name>__<Map> first. Guard: tests/test_collfix_names.py. Not checked: the other 200 or so differing paths (materials, textures, non-CollFix folders). Existing paks keep their old names until rebuilt.
+
+### 2026-12-31: FR-U-Party rebuild still without lift, plate and doors
+Symptom: the rebuilt level had no door/lift step at all. Cause: the build (started 02:43Z, pak converter 69c47b3d64) ran on scripts older than 851ec10; on its own
+actor dump and level events the current planner finds them (door pair SM_Door_15/SM_Door2 opened, G_Lift_SM_26 and Plate2 as lifts). Fix: queued rebuild. Guard added:
+a crash of `door_plan.py candidates` was swallowed and read as "no movers"; it now writes DOORS-CHECK FAIL, which holds the map. Before judging a fix on a rebuild,
+compare the build's converter commit with the fix commit.
+Same day, FR-RicSim_Bathroom-v01 n3507 (pawn dies): the floor there is the author's hull of trash_bag_single (scale 25, 3181 local units times scale above its
+triangles at the worst sample). The failing build predates the author-hull fix; the queued rebuild must show the node passing.
