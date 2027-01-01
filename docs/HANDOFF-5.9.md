@@ -4122,3 +4122,9 @@ gets `CharacterMovement.AddImpulse(Boost, true)` (world space, added to its velo
 class-wide leg: recognise this pattern in the class bytecode and place a stock jump pad with the matching launch.  U-Party also still needs over 15 GB on the client.
 ## 2026-12-31: Cliffhanger Generic_Lift4_1514
 Not the lift-exit fault above: the author's level has no UTLiftExit actor (`LIFT-EXITS ... placed=7 already=0`); the nav log names UTLiftExit_6 as not linked to the navmesh.
+
+## 2026-12-31: dropped ambient cues, music, horns and effects (FR-Kargo-V2, FR-HornWood05) - looked at, not changed
+The recover leg brings no SoundCue / SoundWave / ParticleSystem of a map's own.  The cues play the map's own waves (Kargo-V2 46 of 47, HornWood05 5 of 6 with at
+least one), and a map pak that ships its own SoundWave crashes a dedicated server without the SoundWave fix (`tools/gametest/soundwave_scan.py`).  So recovering
+them has to wait for a released server with that fix; only cues whose waves are all in the base game could be rebuilt before (one per map).  The horn "script"
+(`HornActivate_NoEffect_C`) is a Blueprint graph and is not recoverable as such.
