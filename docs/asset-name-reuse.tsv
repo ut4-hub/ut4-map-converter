@@ -1,0 +1,1001 @@
+asset	class	maps_referencing	share	maps_with_source_bytes	distinct_source_contents	content_status	bytes59_one_copy	size_source
+/Game/restrictedassets/weapons/weapon_base_effects/particles/p_weapon_timer_01b	ParticleSystem	1116	0.898	0	0	in base pak	0	in base
+/Game/restrictedassets/weapons/rocketlauncher/bp_rocketlauncher	BlueprintGeneratedClass	1042	0.838	0	0	in base pak	0	in base
+/Game/restrictedassets/weapons/flak/bp_flakcannon	BlueprintGeneratedClass	1036	0.833	0	0	in base pak	0	in base
+/Game/restrictedassets/weapons/linkgun/bp_linkgun	BlueprintGeneratedClass	1014	0.816	0	0	in base pak	0	in base
+/Game/restrictedassets/weapons/shockrifle/shockrifle	BlueprintGeneratedClass	998	0.803	0	0	in base pak	0	in base
+/Game/restrictedassets/weapons/minigun/bp_minigun	BlueprintGeneratedClass	950	0.764	0	0	in base pak	0	in base
+/Engine/enginematerials/worldgridmaterial	Material	924	0.743	0	0	in base pak	0	in base
+/Game/restrictedassets/weapons/sniper/bp_sniper	BlueprintGeneratedClass	877	0.706	0	0	in base pak	0	in base
+/Game/restrictedassets/pickups/armor/armor_chest	BlueprintGeneratedClass	828	0.666	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/lift/m_liftpreview	Material	813	0.654	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/jumppad/m_jumppad_cone	Material	808	0.650	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/jumppad/jumppadmat	Material	798	0.642	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/jumppad/basejumppad	CurveFloat	793	0.638	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/lift/generic_lift	CurveFloat	792	0.637	0	0	in base pak	0	in base
+/Game/restrictedassets/pickups/powerups/bp_udamage	BlueprintGeneratedClass	752	0.605	0	0	in base pak	0	in base
+/Game/restrictedassets/pickups/armor/armor_shieldbelt	BlueprintGeneratedClass	708	0.570	0	0	in base pak	0	in base
+/Game/restrictedassets/weapons/biorifle/bp_biorifle	BlueprintGeneratedClass	648	0.521	0	0	in base pak	0	in base
+/Game/restrictedassets/pickups/armor/armor_thighpads	BlueprintGeneratedClass	574	0.462	0	0	in base pak	0	in base
+/Engine/enginesky/m_sky_panning_clouds2	Material	560	0.451	0	0	in base pak	0	in base
+/Game/restrictedassets/pickups/armor/armor_small	BlueprintGeneratedClass	470	0.378	0	0	in base pak	0	in base
+/Game/restrictedassets/weapons/grenadelauncher/bp_grenadelauncher	BlueprintGeneratedClass	439	0.353	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/meshes/generic/sm_sheet_500	StaticMesh	430	0.346	0	0	in base pak	0	in base
+/Engine/basicshapes/cube	StaticMesh	395	0.318	0	0	in base pak	0	in base
+/Game/restrictedassets/weapons/redeemer/bp_redeemer	BlueprintGeneratedClass	338	0.272	0	0	in base pak	0	in base
+/Game/restrictedassets/weapons/lightningrifle/bp_lightningrifle	BlueprintGeneratedClass	278	0.224	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/teamdecos/textures/i_teamb	Texture2D	264	0.212	0	0	in base pak	0	in base
+/Game/restrictedassets/proto/overlord/m_securityturret_emissive	Material	251	0.202	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/lift/meshes/sm_genericlift	StaticMesh	245	0.197	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/teamdecos/textures/i_teamr	Texture2D	245	0.197	0	0	in base pak	0	in base
+/Game/restrictedassets/pickups/powerups/bp_jumpboots	BlueprintGeneratedClass	236	0.190	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/teamdecos/materials/m_teamdeco_displaybox	Material	203	0.163	0	0	in base pak	0	in base
+/Engine/basicshapes/cylinder	StaticMesh	197	0.158	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/teamdecos/meshes/sm_teamdeco_chevrons	StaticMesh	191	0.154	0	0	in base pak	0	in base
+/Engine/enginematerials/defaultphysicalmaterial	PhysicalMaterial	186	0.150	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/teamdecos/materials/m_teamdeco_chevrons	Material	183	0.147	0	0	in base pak	0	in base
+/Game/restrictedassets/proto/overlord/m_securitydoor_lock	Material	166	0.134	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/teamdecos/materials/m_teamdeco_interact	Material	163	0.131	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/lift/meshes/sm_techlift_tall	StaticMesh	160	0.129	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/teamdecos/materials/m_teamdeco_spawnshield	Material	157	0.126	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/teamdecos/meshes/sm_teamdeco_crate	StaticMesh	157	0.126	0	0	name only (no bytes in records)	10925	measured 5.9
+/Game/restrictedassets/blueprints/doors/bp_teamdoor	CurveFloat	156	0.126	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/teamdecos/meshes/sm_teamdeco_spawnshield	StaticMesh	155	0.125	0	0	in base pak	0	in base
+/Game/restrictedassets/pickups/pickup_proto/materials/health_lightpan	MaterialInstanceConstant	153	0.123	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/teamdecos/meshes/sm_teamdeco_banner	StaticMesh	152	0.122	0	0	in base pak	0	in base
+/Engine/basicshapes/basicshapematerial	Material	151	0.121	0	0	in base pak	0	in base
+/Game/restrictedassets/pickups/bp_supplychest	CurveFloat	151	0.121	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/teamdecos/materials/m_teamdeco_banner	Material	148	0.119	0	0	in base pak	0	in base
+/Game/restrictedassets/weapons/enforcer/enforcer	BlueprintGeneratedClass	148	0.119	0	0	in base pak	0	in base
+/Game/startercontent/textures/t_perlin_noise_m	textures	135	0.109	135	3	in base pak	0	in base
+/Game/restrictedassets/environments/teamdecos/materials/m_teamdeco_lightdetail	Material	134	0.108	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/teamdecos/meshes/sm_teamdeco_lightdetail	StaticMesh	120	0.097	0	0	in base pak	0	in base
+/Game/restrictedassets/pickups/powerups/bp_berserk	BlueprintGeneratedClass	118	0.095	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/meshes/generic/shape_cube	StaticMesh	117	0.094	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_pipea_100_bent90	StaticMesh	112	0.090	0	0	in base pak	0	in base
+/Engine/basicshapes/sphere	StaticMesh	106	0.085	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_pipea_200	StaticMesh	103	0.083	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_pipea_600	StaticMesh	102	0.082	0	0	in base pak	0	in base
+/Game/restrictedassets/tutorials/materials/m_tut_environment_floor	MaterialInstanceConstant	102	0.082	0	0	in base pak	0	in base
+/Game/restrictedassets/pickups/powerups/bp_invis	BlueprintGeneratedClass	101	0.081	0	0	in base pak	0	in base
+/Game/restrictedassets/tutorials/materials/m_tut_environment_wall	MaterialInstanceConstant	95	0.076	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/lift/curves/easein-out	CurveFloat	92	0.074	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/indicators/m_indicator_chevron	Material	91	0.073	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/misc/m_shell_glass_e	MaterialInstanceConstant	91	0.073	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/lightfunctions/cubemap_dappledlight01	TextureCube	88	0.071	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/castle/m_shell_plank	Material	88	0.071	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/teamdecos/meshes/sm_teamdeco_exitsign	StaticMesh	88	0.071	0	0	name only (no bytes in records)	4087	measured 5.9
+/Game/restrictedassets/blueprints/doors/bp_genericproximitydoor	BlueprintGeneratedClass	86	0.069	0	0	in base pak	0	in base
+/Engine/maptemplates/t_screendirt02_w	Texture2D	84	0.068	0	0	in base pak	0	in base
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/wet/t_environment_materials_wet_wall	textures	84	0.068	84	1	verified same	5137608	measured 5.9
+/Game/restrictedassets/environments/teamdecos/materials/m_teamdeco_exitsign	Material	83	0.067	0	0	name only (no bytes in records)	108394	measured 5.9
+/Game/restrictedassets/environments/materials/blank_concrete	Material	82	0.066	0	0	in base pak	0	in base
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/materiallayers/ml_infil1_metal_base_light	other	81	0.065	81	1	verified same	905	measured 5.9
+/Game/restrictedassets/environments/liandri/meshes/lights/sm_liandri_flourescent_lightbulb	StaticMesh	80	0.064	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/textures/t_vista_01	TextureCube	80	0.064	0	0	name only (no bytes in records)	11145539	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_base_metal_light_d	textures	80	0.064	80	1	verified same	309357	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_base_metal_light_n	textures	80	0.064	80	1	verified same	351183	measured 5.9
+/Game/restrictedassets/environments/liandri/materials/decals/decal_liandri_lift	MaterialInstanceConstant	77	0.062	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/misc/m_shell_water	Material	77	0.062	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/startercontent/blueprints/assets/skybox	StaticMesh	76	0.061	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_pipea_300	StaticMesh	76	0.061	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/misc/m_shell_solidblack	Material	76	0.061	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/railings/sm_liandri_railing_strait01	StaticMesh	74	0.060	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/meshes/generic/shape_cylinder	StaticMesh	74	0.060	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/space/meshes/sm_starsphere	StaticMesh	73	0.059	0	0	in base pak	0	in base
+/Game/restrictedassets/epic/infiltrator/env/materials/materiallayers/infil1/metal/ml_infil1_shiny_grey_1	other	73	0.059	73	1	verified same	891	measured 5.9
+/Game/restrictedassets/environments/industrial/materials/proxymeshes/m_industrial_proxy_light_01	materials	71	0.057	71	3	differs: 3 contents	138579	measured 5.9
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_pipecap_01	StaticMesh	71	0.057	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/wood/sm_castle_woodplank01	StaticMesh	71	0.057	0	0	in base pak	0	in base
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/materiallayers/ml_infil1_metal_rust_03	other	71	0.057	71	1	verified same	896	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_rust_03_d	textures	70	0.056	70	1	verified same	141362	measured 5.9
+/Game/restrictedassets/environments/outside/meshes/wood/sm_woodboard_01	StaticMesh	69	0.056	0	0	in base pak	0	in base
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_rust_03_n	textures	69	0.056	69	1	verified same	351174	measured 5.9
+/Game/restrictedassets/blueprints/button/bp_generic_button	CurveFloat	68	0.055	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/indicators/bp_def_indicator_direction	CurveFloat	68	0.055	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/biotower/materials/mi_ev_lightbeam_bt_01	MaterialInstanceConstant	68	0.055	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/rk/sm_plane300	StaticMesh	68	0.055	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/materials/blank_concrete2	Material	68	0.055	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/decal_liandri_hazstripes_orange	MaterialInstanceConstant	67	0.054	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/meshes/wallrun/sm_wr_straight_500	StaticMesh	67	0.054	0	0	name only (no bytes in records)	1600	measured 5.9
+/Game/restrictedassets/environments/liandri/meshes/doora/sm_liandri_doora_floor_trim02_pillar_half	StaticMesh	66	0.053	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/tuba/meshes/sm_tuba_barrel_01	StaticMesh	65	0.052	0	0	in base pak	0	in base
+/Game/restrictedassets/weapons/minigun/bp_minigun_new	BlueprintGeneratedClass	65	0.052	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/button/m_generic_button	Material	64	0.051	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_pipea_200_bent90	StaticMesh	64	0.051	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/rocks/sm_rock_allup	StaticMesh	64	0.051	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/teamdecos/meshes/sm_teamdeco_displaypanel_a	StaticMesh	64	0.051	0	0	name only (no bytes in records)	3770	measured 5.9
+/Game/restrictedassets/environments/tuba/meshes/sm_waterplane	StaticMesh	64	0.051	0	0	in base pak	0	in base
+/Game/restrictedassets/tutorials/materials/m_tut_environment_wall_c	MaterialInstanceConstant	64	0.051	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/doora/sm_liandri_doora_floor_trim02_pillar	StaticMesh	63	0.051	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/indicators/sm_indicator_chevrons_bend_04	StaticMesh	62	0.050	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/industrial/materials/proxymeshes/m_industrial_proxy_fence_master	materials	62	0.050	62	33	differs: 33 contents	293079	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/materials/materiallayers/unv/wet/ml_unv_wet01	other	62	0.050	62	1	verified same	855	measured 5.9
+/Game/functions/engine_materialfunctions02/examplecontent/textures/flipbook	textures	61	0.049	61	1	verified same	-	no size
+/Game/restrictedassets/environments/liandri/meshes/rk/sm_canisters	StaticMesh	61	0.049	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/castle_misc/sm_firepot	StaticMesh	61	0.049	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/teamdecos/materials/m_teamdeco_panelmaster	Material	61	0.049	0	0	name only (no bytes in records)	106783	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/wet/t_environment_materials_wet_floor	textures	61	0.049	61	1	verified same	310935	measured 5.9
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_pipecap_02	StaticMesh	60	0.048	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/rk/sm_lightring	StaticMesh	60	0.048	0	0	in base pak	0	in base
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_rust_blends_02_m	textures	60	0.048	60	2	differs: 2 contents	176420	measured 5.9
+/Game/restrictedassets/environments/liandri/meshes/vents/sm_liandri_venta_light	StaticMesh	59	0.047	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/meshes/generic/sm_sheet_waterfall_500	StaticMesh	59	0.047	0	0	name only (no bytes in records)	4371	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/concrete/textures/t_infil1_base_brickwall_grime_01	textures	59	0.047	59	2	differs: 2 contents	1184043	measured 5.9
+/Game/restrictedassets/weapons/global/weapon_skins/tile_textures/patterns/t_techline	textures	59	0.047	59	1	verified same	14592	measured 5.9
+/Game/restrictedassets/environments/materials/blank_concrete3	Material	58	0.047	0	0	name only (no bytes in records)	107222	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/metal/t_metal_tiling01_n	textures	58	0.047	58	1	verified same	932734	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/vortex/g_blueglow_light	materials	57	0.046	57	4	differs: 4 contents	15992	measured 5.9
+/Game/restrictedassets/environments/shellresources/meshes/wallrun/sm_wr_corner_bend90_250	StaticMesh	56	0.045	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/meshes/wallrun/sm_wr_slope_500	StaticMesh	56	0.045	0	0	name only (no bytes in records)	1645	measured 5.9
+/Game/restrictedassets/environments/teamdecos/blueprints/bp_teamdeco_panel_a	CurveFloat	56	0.045	0	0	name only (no bytes in records)	7610	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/materiallayers/ml_infil1_underground_pipe_02	other	56	0.045	56	1	verified same	914	measured 5.9
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_pipeb_300	StaticMesh	55	0.044	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_pipe_cap01_doublesided	StaticMesh	55	0.044	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/wood/sm_woodboard_02	StaticMesh	55	0.044	0	0	in base pak	0	in base
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_underground_base_pipe_2_d	textures	55	0.044	55	1	verified same	351181	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_underground_base_pipe_2_n	textures	55	0.044	55	1	verified same	351183	measured 5.9
+/Game/restrictedassets/effects/atmos/flares/particles/p_lensflare	ParticleSystem	54	0.043	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_pipe_cap02_doublesided	StaticMesh	54	0.043	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/fx/materials/m_braziercoals_inst	MaterialInstanceConstant	54	0.043	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/stone/sm_castle_stone_bridge02	StaticMesh	54	0.043	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/castle/m_shell_wood	Material	54	0.043	0	0	name only (no bytes in records)	100454	measured 5.9
+/Game/restrictedassets/environments/textures/concrete/t_concrete_wall07	textures	54	0.043	54	3	differs: 3 contents	4249985	measured 5.9
+/Engine/enginesky/sm_skysphere	StaticMesh	53	0.043	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/m_floor_stains_combined	Material	53	0.043	0	0	in base pak	0	in base
+/Game/startercontent/textures/t_metal_rust_n	textures	53	0.043	53	1	verified same	5484766	measured 5.9
+/Game/restrictedassets/environments/industrial/materials/proxymeshes/m_industrial_proxy_conc_01	materials	52	0.042	52	4	differs: 4 contents	137856	measured 5.9
+/Game/restrictedassets/environments/outside/meshes/flags/sm_castle_flag01	StaticMesh	52	0.042	0	0	in base pak	0	in base
+/Game/restrictedassets/physicalmaterials/physmat_metal	PhysicalMaterial	52	0.042	0	0	in base pak	0	in base
+/Game/restrictedassets/audio/ambient/fire/a_fire_small02	SoundWave	51	0.041	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/biotower/materials/m_invisisblecollision_bt	Material	51	0.041	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/decal_liandri_hammer_logo1	MaterialInstanceConstant	51	0.041	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_pipea_300_bent90	StaticMesh	51	0.041	0	0	name only (no bytes in records)	25586	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/materials/materiallayers/infil1/metal/ml_infil1_dull_grey_1	other	51	0.041	51	1	verified same	888	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/metal/t_metal_metal03_d	textures	51	0.041	51	1	verified same	315546	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/metal/t_metal_metal03_n	textures	51	0.041	51	1	verified same	128309	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/t_underground_clamps01_m	textures	51	0.041	51	1	verified same	308306	measured 5.9
+/Game/restrictedassets/proto/ut3_pickups/flag/m_ctf_flagbase_blue	MaterialInstanceConstant	51	0.041	0	0	in base pak	0	in base
+/Engine/maptemplates/sm_template_map_floor	StaticMesh	50	0.040	0	0	name only (no bytes in records)	4976	measured 5.9
+/Game/maptemplates/sm_template_map_floor	meshes	50	0.040	50	2	differs: 2 contents	-	no size
+/Game/restrictedassets/blueprints/lift/meshes/sm_woodlift_tall	StaticMesh	50	0.040	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/decal_liandri_danger_mindstep	MaterialInstanceConstant	50	0.040	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/railings/sm_liandri_railing_cap02	StaticMesh	50	0.040	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/castletrim/sm_castle_metal_trim01b_050_circularhandle	StaticMesh	50	0.040	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/castle/m_shell_brick_b	MaterialInstanceConstant	50	0.040	0	0	name only (no bytes in records)	1509	measured 5.9
+/Game/restrictedassets/tutorials/materials/m_tut_environment_floor_b	MaterialInstanceConstant	50	0.040	0	0	name only (no bytes in records)	1553	measured 5.9
+/Game/startercontent/shapes/shape_plane	StaticMesh	50	0.040	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/trim/sm_liandri_sprocket_ring	StaticMesh	49	0.039	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/background/sm_mountains	StaticMesh	49	0.039	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/m_floor_stain_02	Material	48	0.039	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/rk/sm_disc	StaticMesh	48	0.039	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/foliage/grass/sm_fieldgrass_01	StaticMesh	48	0.039	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/castle/m_shell_plaster_b	MaterialInstanceConstant	48	0.039	0	0	name only (no bytes in records)	1519	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_ind_ribbed_b	MaterialInstanceConstant	48	0.039	0	0	name only (no bytes in records)	147589	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/t_plank_1_by_1_glass_n_dtx5	textures	48	0.039	48	1	verified same	24460	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/t_rb_glasstest_softalpha_01	textures	48	0.039	48	1	verified same	1142734	measured 5.9
+/Game/restrictedassets/environments/industrial/materials/proxymeshes/m_industrial_proxy_metal_01	MaterialInstanceConstant	47	0.038	0	0	name only (no bytes in records)	138030	measured 5.9
+/Game/restrictedassets/environments/liandri/materials/decals/decal_liandri_restrcited	MaterialInstanceConstant	47	0.038	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/m_floor_scuff1	Material	47	0.038	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/castle/m_shell_plank_scale1	MaterialInstanceConstant	47	0.038	0	0	in base pak	0	in base
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/materiallayers/ml_infil1_metal_scuffed	other	47	0.038	47	1	verified same	896	measured 5.9
+/Game/restrictedassets/environments/liandri/meshes/lights/sm_liandri_flourescent_light01_bottom	StaticMesh	46	0.037	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_pipe_cap_lightsmall	StaticMesh	46	0.037	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/rocks/sm_rock_square01	StaticMesh	46	0.037	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/meshes/rocks/sm_shell_rock_a	StaticMesh	46	0.037	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/teamdecos/materials/m_teamdeco_emissivelight	Material	46	0.037	0	0	name only (no bytes in records)	97453	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/materiallayers/ml_infil1_metals_pipe_1	other	46	0.037	46	1	verified same	892	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_scuffed_d	textures	46	0.037	46	1	verified same	295547	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_scuffed_n	textures	46	0.037	46	1	verified same	143959	measured 5.9
+/Game/startercontent/particles/materials/m_flare_01	materials	46	0.037	46	1	in base pak	0	in base
+/Game/startercontent/textures/t_concrete_tiles_n	textures	46	0.037	46	1	verified same	5327976	measured 5.9
+/Game/startercontent/textures/t_metal_rust_d	textures	46	0.037	46	2	differs: 2 contents	4785643	measured 5.9
+/Engine/maptemplates/sky/sunsetambientcubemap	TextureCube	45	0.036	0	0	name only (no bytes in records)	5143128	measured 5.9
+/Game/restrictedassets/environments/liandri/meshes/drill/sm_liandri_drill_middle_nopipes	StaticMesh	45	0.036	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/floors/sm_proto_floora	StaticMesh	45	0.036	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/fx/fire/effects/particles/fire/p_torchfire_02	ParticleSystem	45	0.036	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/materials/wood/mi_castle_wood_board01_b	MaterialInstanceConstant	45	0.036	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/rocks/sm_rock_rectangle03	StaticMesh	45	0.036	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/wood/sm_castle_woodplank04	StaticMesh	45	0.036	0	0	in base pak	0	in base
+/Game/restrictedassets/epic/infiltrator/env/infil1_background/material/redglow	materials	45	0.036	45	5	differs: 5 contents	16091	measured 5.9
+/Game/restrictedassets/environments/liandri/materials/decals/decal_liandri_2	MaterialInstanceConstant	44	0.035	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/decal_liandri_arrow3	MaterialInstanceConstant	44	0.035	0	0	name only (no bytes in records)	1429	measured 5.9
+/Game/restrictedassets/environments/liandri/meshes/walls/sm_liandri_walla_400	StaticMesh	44	0.035	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/meshes/wallrun/sm_wr_straight_bend90_500	StaticMesh	44	0.035	0	0	name only (no bytes in records)	4480	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infil1_courthouse/texture/t_tile_windowbars_02_n	textures	44	0.035	44	1	verified same	60529	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_metal_metal03_d	textures	44	0.035	44	2	differs: 2 contents	307151	measured 5.9
+/Game/restrictedassets/tutorials/materials/m_tut_frameicon	Material	44	0.035	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/lift/meshes/sm_woodlift_tall2	StaticMesh	43	0.035	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/industrial/materials/liandrirepurpose/m_industrial_metal_master	materials	43	0.035	43	1	verified same	489755	measured 5.9
+/Game/restrictedassets/environments/liandri/materials/decals/m_stain	Material	43	0.035	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_ceiling_pipes_1x1000	StaticMesh	43	0.035	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/wood/sm_castle_woodplank02	StaticMesh	43	0.035	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/meshes/generic/sm_sheet_250r	StaticMesh	43	0.035	0	0	in base pak	0	in base
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_copper_grime_n	textures	43	0.035	43	1	verified same	351189	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_metal_metal03_n	textures	43	0.035	43	2	differs: 2 contents	128318	measured 5.9
+/Game/restrictedassets/environments/liandri/materials/decals/decal_liandri_caution1	MaterialInstanceConstant	42	0.034	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/m_floor_stain_01	Material	42	0.034	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/m_glass2	Material	42	0.034	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_pipecap_03	StaticMesh	42	0.034	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/trim/sm_liandri_cylindrical_opening_whole001	StaticMesh	42	0.034	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/castle/m_shell_grate	Material	42	0.034	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_ind_floor_a	MaterialInstanceConstant	42	0.034	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_metal_ind_e	MaterialInstanceConstant	42	0.034	0	0	name only (no bytes in records)	147585	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/misc/m_shell_glass	Material	42	0.034	0	0	in base pak	0	in base
+/Game/restrictedassets/epic/infiltrator/env/materials/master/environment_basic_layered_master	materials	42	0.034	42	1	verified same	119047	measured 5.9
+/Game/restrictedassets/proto/overlord/sm_securitydoor	StaticMesh	42	0.034	0	0	in base pak	0	in base
+/Game/restrictedassets/tutorials/materials/m_tut_environment_wall_b	MaterialInstanceConstant	42	0.034	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/m_floor_dents	Material	41	0.033	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_pipe_bracket01	StaticMesh	41	0.033	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/meshes/wallrun/sm_wr_straight_bend90_750	StaticMesh	41	0.033	0	0	name only (no bytes in records)	4442	measured 5.9
+/Game/restrictedassets/epic/particleeffects/textures/cube/cavemap_interior_cube	cubemaps	41	0.033	73	4	differs: 4 contents	779022	measured 5.9
+/Game/restrictedassets/environments/industrial/lights/sm_walllight_02	meshes	40	0.032	40	2	differs: 2 contents	19824	measured 5.9
+/Game/restrictedassets/environments/liandri/meshes/doora/sm_liandri_doora_floor_trim01_strait_half	StaticMesh	40	0.032	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/floors/sm_proto_floorb_trim	StaticMesh	40	0.032	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/gate/sm_castle_gate_whole_large	StaticMesh	40	0.032	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/ancient/m_shell_anc_base_e	materials	40	0.032	39	1	verified same (where bytes exist)	2230	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_metal_ind_b	MaterialInstanceConstant	40	0.032	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/natural/m_shell_dirt	MaterialInstanceConstant	40	0.032	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/meshes/sm_sheet_500_tesselated	StaticMesh	40	0.032	0	0	name only (no bytes in records)	352911	measured 5.9
+/Game/restrictedassets/environments/space/meshes/sm_planet	StaticMesh	40	0.032	0	0	in base pak	0	in base
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/materials/m_infil1_underground_pipe_clamps_04	materials	40	0.032	40	1	verified same	247025	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/t_underground_clamp04_m	textures	40	0.032	40	1	verified same	298400	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/t_underground_clamp04_n	textures	40	0.032	40	1	verified same	1032080	measured 5.9
+/Game/restrictedassets/epic/particleeffects/textures/noise/t_heattile3_n	textures	40	0.032	40	1	verified same	270826	measured 5.9
+/Game/startercontent/materials/m_metal_rust	materials	40	0.032	40	2	differs: 2 contents	111598	measured 5.9
+/Game/startercontent/textures/t_concrete_tiles_d	textures	40	0.032	40	2	differs: 2 contents	1739796	measured 5.9
+/Game/startercontent/textures/t_detail_rocky_n	textures	40	0.032	40	1	verified same	1399698	measured 5.9
+/Game/bt/map/blueprints/bp_btgate	other	39	0.031	39	3	differs: 3 contents	7581	estimated from 4.15
+/Game/bt/map/blueprints/enum_gatetype	other	39	0.031	39	1	verified same	574	estimated from 4.15
+/Game/bt/map/meshes/bt_gate_plane	meshes	39	0.031	39	1	verified same	1552	estimated from 4.15
+/Game/bt/shared/ic_gate	other	39	0.031	39	1	verified same	756	estimated from 4.15
+/Game/restrictedassets/audio/ambient/exteriors/air_wind18	SoundWave	39	0.031	0	0	in base pak	0	in base
+/Game/restrictedassets/effects/fire/particles/fx_fire1	ParticleSystem	39	0.031	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/decal_liandri_arrow	MaterialInstanceConstant	39	0.031	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/floors/sm_proto_floorb_trim_200	StaticMesh	39	0.031	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_pipe_bracket02_wallmount	StaticMesh	39	0.031	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/merged/sm_merged_castlewoodenpillar	StaticMesh	39	0.031	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_ind_ribbed	MaterialInstanceConstant	39	0.031	0	0	name only (no bytes in records)	147558	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/wallrun/mi_wr_wall_01	MaterialInstanceConstant	39	0.031	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/meshes/rocks/sm_shell_rock_b	StaticMesh	39	0.031	0	0	name only (no bytes in records)	47112	measured 5.9
+/Game/restrictedassets/environments/teamdecos/meshes/sm_teamdeco_weaponshield	StaticMesh	39	0.031	0	0	in base pak	0	in base
+/Game/restrictedassets/epic/infiltrator/env/materials/materiallayers/infil1/metal/ml_infil1_city_yellowpaint01	other	39	0.031	39	1	verified same	913	measured 5.9
+/Game/startercontent/textures/t_concrete_tiles_m	textures	39	0.031	39	2	differs: 2 contents	1938206	measured 5.9
+/Game/startercontent/textures/t_concrete_tiles_variation_m	textures	39	0.031	39	1	verified same	5220	measured 5.9
+/Game/startercontent/textures/t_rock_sandstone_d	textures	39	0.031	39	3	in base pak	0	in base
+/Game/ultradynamicsky/blueprints/ultra_dynamic_sky_bp	other	39	0.031	39	1	verified same	12560	estimated from 4.15
+/Game/ultradynamicsky/materials/cloud_dark_color	other	39	0.031	39	1	verified same	578	estimated from 4.15
+/Game/ultradynamicsky/materials/cloud_layer	other	39	0.031	39	1	verified same	4128	estimated from 4.15
+/Game/ultradynamicsky/materials/cloud_light_color	other	39	0.031	39	1	verified same	593	estimated from 4.15
+/Game/ultradynamicsky/materials/cloud_shadows	materials	39	0.031	39	1	verified same	62667	estimated from 4.15
+/Game/ultradynamicsky/materials/filter_clouds	other	39	0.031	39	1	verified same	450	estimated from 4.15
+/Game/ultradynamicsky/materials/horizon_base_color	other	39	0.031	39	1	verified same	647	estimated from 4.15
+/Game/ultradynamicsky/materials/moon	other	39	0.031	39	1	verified same	3029	estimated from 4.15
+/Game/ultradynamicsky/materials/moon_intensity	other	39	0.031	39	1	verified same	455	estimated from 4.15
+/Game/ultradynamicsky/materials/moon_position	other	39	0.031	39	1	verified same	474	estimated from 4.15
+/Game/ultradynamicsky/materials/night_filter	other	39	0.031	39	1	verified same	453	estimated from 4.15
+/Game/ultradynamicsky/materials/scale_radial_gradient_around_white	other	39	0.031	39	1	verified same	472	estimated from 4.15
+/Game/ultradynamicsky/materials/shine_intensity	other	39	0.031	39	1	verified same	506	estimated from 4.15
+/Game/ultradynamicsky/materials/stars_intensity	other	39	0.031	39	1	verified same	494	estimated from 4.15
+/Game/ultradynamicsky/materials/sun_cloudy_color	other	39	0.031	39	1	verified same	579	estimated from 4.15
+/Game/ultradynamicsky/materials/sun_color	other	39	0.031	39	1	verified same	619	estimated from 4.15
+/Game/ultradynamicsky/materials/sun_highlight_radius	other	39	0.031	39	1	verified same	466	estimated from 4.15
+/Game/ultradynamicsky/materials/ultra_dynamic_sky_mat	materials	39	0.031	39	1	verified same	33174	estimated from 4.15
+/Game/ultradynamicsky/materials/zenith_base_color	other	39	0.031	39	1	verified same	588	estimated from 4.15
+/Game/ultradynamicsky/meshes/ultra_dynamic_sky_sphere	meshes	39	0.031	39	1	verified same	795135	estimated from 4.15
+/Game/ultradynamicsky/textures/rgb_clouds	textures	39	0.031	39	1	verified same	8612233	estimated from 4.15
+/Game/ultradynamicsky/textures/wisps+stars+moonsprites	textures	39	0.031	39	1	verified same	1671820	estimated from 4.15
+/Game/restrictedassets/effects/m_transparentgrey	Material	38	0.031	0	0	name only (no bytes in records)	233662	measured 5.9
+/Game/restrictedassets/environments/fort/meshes/sm_fort_waterfall_01	StaticMesh	38	0.031	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/drill/sm_liandri_drill_upper	StaticMesh	38	0.031	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/lights/sm_liandri_flourescent_light02	StaticMesh	38	0.031	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/rk/sm_fan_blades	StaticMesh	38	0.031	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/castletrim/sm_castle_metalcircle	StaticMesh	38	0.031	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/gate/sm_castle_gate_whole01	StaticMesh	38	0.031	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_metal_ind_d	MaterialInstanceConstant	38	0.031	0	0	name only (no bytes in records)	147554	measured 5.9
+/Game/restrictedassets/environments/shellresources/meshes/wallrun/sm_wr_straight_bend90_1000	StaticMesh	38	0.031	0	0	name only (no bytes in records)	4452	measured 5.9
+/Game/restrictedassets/tutorial/customaccessories/materials/basematerial	materials	38	0.031	38	24	differs: 24 contents	59707	measured 5.9
+/Engine/basicshapes/cone	StaticMesh	37	0.030	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/environmentaldamage/utdmg_lava	BlueprintGeneratedClass	37	0.030	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/railings/sm_liandri_railing_strait02	StaticMesh	37	0.030	0	0	name only (no bytes in records)	25183	measured 5.9
+/Game/restrictedassets/environments/outside/meshes/castletrim/sm_castle_chaina	StaticMesh	37	0.030	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/rocks/sm_rock_shale02	StaticMesh	37	0.030	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/wood/sm_castle_woodplank03	StaticMesh	37	0.030	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/castle/m_shell_brick	Material	37	0.030	0	0	name only (no bytes in records)	100460	measured 5.9
+/Game/restrictedassets/environments/tuba/meshes/sm_tuba_barrel_03	StaticMesh	37	0.030	0	0	in base pak	0	in base
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/paint/t_yellow_paint_d	textures	37	0.030	37	2	differs: 2 contents	1235985	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/paint/t_yellow_paint_n	textures	37	0.030	37	2	differs: 2 contents	1398317	measured 5.9
+/Game/restrictedassets/tutorials/materials/m_tut_environment_detail_a_blue	MaterialInstanceConstant	37	0.030	0	0	in base pak	0	in base
+/Game/restrictedassets/tutorials/meshes/sm_tut_crate	StaticMesh	37	0.030	0	0	name only (no bytes in records)	-	no size
+/Game/startercontent/materials/m_metal_steel	Material	37	0.030	0	0	name only (no bytes in records)	120434	measured 5.9
+/Engine/enginedamagetypes/dmgtypebp_environmental	BlueprintGeneratedClass	36	0.029	0	0	in base pak	0	in base
+/Engine/maptemplates/sky/daylightambientcubemap	TextureCube	36	0.029	0	0	in base pak	0	in base
+/Game/restrictedassets/effects/fabiom/mat_shockwave	materials	36	0.029	36	1	in base pak	0	in base
+/Game/restrictedassets/effects/fabiom/shockwave	textures	36	0.029	36	1	in base pak	0	in base
+/Game/restrictedassets/environments/industrial/crates/crate_08/crate8_agd	textures	36	0.029	36	4	differs: 4 contents	2222962	measured 5.9
+/Game/restrictedassets/environments/liandri/meshes/drill/drill	StaticMesh	36	0.029	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/walldecos/sm_liandri_framepowerclamp	StaticMesh	36	0.029	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/materials/slimepit	Material	36	0.029	0	0	name only (no bytes in records)	271023	measured 5.9
+/Game/restrictedassets/environments/outside/meshes/castletrim/sm_castle_metal_holder	StaticMesh	36	0.029	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/castle/m_shell_wood_dark	MaterialInstanceConstant	36	0.029	0	0	name only (no bytes in records)	1511	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/misc/m_shell_glass_b	MaterialInstanceConstant	36	0.029	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/meshes/rocks/sm_shell_rock_c	StaticMesh	36	0.029	0	0	in base pak	0	in base
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_copper_shiny_n	textures	36	0.029	36	1	verified same	351189	measured 5.9
+/Game/restrictedassets/epic/particleeffects/textures/noise/t_tilingnoise03	textures	36	0.029	36	2	differs: 2 contents	1430709	measured 5.9
+/Game/restrictedassets/tutorials/materials/textmaterial_tut	Material	36	0.029	0	0	in base pak	0	in base
+/Game/bt/map/material/m_helix_beam_bunnytrack	materials	35	0.028	35	2	differs: 2 contents	53290	estimated from 4.15
+/Game/bt/map/sounds/snd_bt_checkpointtouch	other	35	0.028	35	1	verified same	19516	estimated from 4.15
+/Game/bt/shared/ic_checkpoint	BlueprintGeneratedClass	35	0.028	35	1	verified same (where bytes exist)	993	estimated from 4.15
+/Game/bt/shared/ic_leaderboard	BlueprintGeneratedClass	35	0.028	35	2	differs: 2 contents	740	estimated from 4.15
+/Game/bt/shared/ic_practicemode	BlueprintGeneratedClass	35	0.028	35	1	verified same (where bytes exist)	861	estimated from 4.15
+/Game/restrictedassets/audio/ambient/fans/machine_fan04	SoundWave	35	0.028	0	0	in base pak	0	in base
+/Game/restrictedassets/audio/music/music_godown	SoundWave	35	0.028	0	0	name only (no bytes in records)	6301287	measured 5.9
+/Game/restrictedassets/effects/fabiom/sm_rock_03	meshes	35	0.028	35	1	verified same	6340	measured 5.9
+/Game/restrictedassets/environments/industrial/materials/proxymeshes/m_industrial_proxy_metal_02	MaterialInstanceConstant	35	0.028	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/doora/sm_liandri_doora_floor_trim01_strait	StaticMesh	35	0.028	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/doora/sm_liandri_doora_middle	StaticMesh	35	0.028	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_valve_whole	StaticMesh	35	0.028	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_pipe_cap_lightsmall_3cluster	StaticMesh	35	0.028	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/rk/sm_fan_cylinder	StaticMesh	35	0.028	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/walldecos/sm_liandri_doorsecurity	StaticMesh	35	0.028	0	0	name only (no bytes in records)	16185	measured 5.9
+/Game/restrictedassets/environments/outside/meshes/castletrim/sm_castle_metal_trim01b_50	StaticMesh	35	0.028	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/foliage/ut/plant_4	StaticMesh	35	0.028	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/castle/m_shell_brick_c	MaterialInstanceConstant	35	0.028	0	0	name only (no bytes in records)	1509	measured 5.9
+/Game/restrictedassets/environments/shellresources/meshes/rocks/sm_shell_dirtmound	StaticMesh	35	0.028	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/meshes/wallrun/sm_wr_straight_bend90_1250	StaticMesh	35	0.028	0	0	name only (no bytes in records)	4421	measured 5.9
+/Game/restrictedassets/environments/tuba/materials/m_blackback	Material	35	0.028	0	0	in base pak	0	in base
+/Game/restrictedassets/epic/infiltrator/env/infil1_courthouse/texture/t_rb_plankmask_01	textures	35	0.028	35	1	verified same	102329	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/t_metaltiling02	textures	35	0.028	35	2	differs: 2 contents	2321748	measured 5.9
+/Game/restrictedassets/tutorials/materials/m_tut_environment_detail_redteam	materials	35	0.028	35	2	differs: 2 contents	193588	measured 5.9
+/Game/startercontent/materials/m_metal_gold	Material	35	0.028	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/industrial/whitebox_meshes/crate_barrel_05	meshes	34	0.027	34	2	differs: 2 contents	524872	measured 5.9
+/Game/restrictedassets/environments/liandri/materials/decals/decal_ruststreak01_mi	MaterialInstanceConstant	34	0.027	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/m_decal_circle2	MaterialInstanceConstant	34	0.027	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/grate/m_liandri_fence_mesh_metal	MaterialInstanceConstant	34	0.027	0	0	name only (no bytes in records)	932580	measured 5.9
+/Game/restrictedassets/environments/liandri/materials/rk/m_liandri_disc	MaterialInstanceConstant	34	0.027	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_pipeb_300_double	StaticMesh	34	0.027	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_pipecap_valve_notop	StaticMesh	34	0.027	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/walldecos/sm_liandri_techbit_02	StaticMesh	34	0.027	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/materials/flags/mi_castle_flag_blue	MaterialInstanceConstant	34	0.027	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/rocks/sm_rock_rectangle01	StaticMesh	34	0.027	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/natural/m_shell_rock	Material	34	0.027	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/meshes/wallrun/sm_wr_slopeout_bend90_1000	StaticMesh	34	0.027	0	0	name only (no bytes in records)	4076	measured 5.9
+/Game/restrictedassets/environments/teamdecos/materials/m_teamdeco_weaponshield	Material	34	0.027	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/tuba/meshes/sm_tuba_barrel_02	StaticMesh	34	0.027	0	0	in base pak	0	in base
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/model/ind_light_cage_3	meshes	34	0.027	33	2	differs: 2 contents	67110	measured 5.9
+/Game/restrictedassets/sand/meshes/statue01	StaticMesh	34	0.027	0	0	name only (no bytes in records)	264886	measured 5.9
+/Engine/editorlandscaperesources/datalayer	LandscapeLayerInfoObject	33	0.027	0	0	name only (no bytes in records)	-	no size
+/Game/bt/map/blueprints/bp_btcheckpoint	other	33	0.027	33	3	differs: 3 contents	8082	estimated from 4.15
+/Game/bt/map/blueprints/bp_btleaderboard	other	33	0.027	33	3	differs: 3 contents	8538	estimated from 4.15
+/Game/bt/map/blueprints/wb_leaderboard_m	other	33	0.027	33	1	verified same	1366	estimated from 4.15
+/Game/bt/map/blueprints/wb_leaderslot_m	other	33	0.027	33	3	differs: 3 contents	3235	estimated from 4.15
+/Game/bt/map/effects/ps_bunnytrack_checkpoint	other	33	0.027	33	2	differs: 2 contents	2800	estimated from 4.15
+/Game/restrictedassets/blueprints/indicators/sm_indicator_chevrons_bend_03	StaticMesh	33	0.027	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/decal_deco_master_inst5_inst2	MaterialInstanceConstant	33	0.027	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/doora/sm_liandri_doora_floor_trim02_strait_half_blindstall	StaticMesh	33	0.027	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/wires/sm_liandri_wire_bpready	StaticMesh	33	0.027	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/textures/tilingtextures/t_rubber_d	textures	33	0.027	33	1	verified same	3909043	measured 5.9
+/Game/restrictedassets/environments/outside/textures/foliage/ivy/leaftest	textures	33	0.027	33	1	verified same	838775	measured 5.9
+/Game/restrictedassets/environments/shellresources/meshes/generic/shape_plane	StaticMesh	33	0.027	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/meshes/rocks/sm_shell_rock_e	StaticMesh	33	0.027	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/meshes/rocks/sm_shell_rock_f	StaticMesh	33	0.027	0	0	name only (no bytes in records)	7102	measured 5.9
+/Game/restrictedassets/environments/shellresources/meshes/rocks/sm_shell_rock_g	StaticMesh	33	0.027	0	0	name only (no bytes in records)	84828	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/materials/m_cagelight_03	materials	33	0.027	33	1	verified same	780	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/light_cage_3_e	textures	33	0.027	33	2	differs: 2 contents	4071	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/light_cage_3_m	textures	33	0.027	33	1	verified same	242340	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/light_cage_3_n	textures	33	0.027	33	1	verified same	234517	measured 5.9
+/Game/restrictedassets/meshes/templatecube_rounded	StaticMesh	33	0.027	0	0	in base pak	0	in base
+/Game/restrictedassets/testmap_assets/sm_skydome	StaticMesh	33	0.027	0	0	in base pak	0	in base
+/Game/restrictedassets/tutorials/materials/m_tut_environment_detail_e	MaterialInstanceConstant	33	0.027	0	0	in base pak	0	in base
+/Game/startercontent/materials/m_concrete_tiles	materials	33	0.027	33	1	verified same	117517	measured 5.9
+/Game/heatmap/heatmap	other	32	0.026	32	2	differs: 2 contents	970	estimated from 4.15
+/Game/heatmap/hm_link	materials	32	0.026	32	2	differs: 2 contents	9843	estimated from 4.15
+/Game/heatmap/hm_movementsolid	materials	32	0.026	32	1	verified same	21678	estimated from 4.15
+/Game/heatmap/mat_opaque/hm_death	materials	32	0.026	32	1	verified same	7319	estimated from 4.15
+/Game/heatmap/mat_opaque/hm_kill	materials	32	0.026	32	1	verified same	10311	estimated from 4.15
+/Game/heatmap/mat_opaque/hm_suicide	materials	32	0.026	32	2	differs: 2 contents	7172	estimated from 4.15
+/Game/heatmap/mat_seetrough/hm_deathst	materials	32	0.026	32	1	verified same	20367	estimated from 4.15
+/Game/heatmap/mat_seetrough/hm_killst	materials	32	0.026	32	1	verified same	45431	estimated from 4.15
+/Game/heatmap/mat_seetrough/hm_movementst	materials	32	0.026	32	1	verified same	21638	estimated from 4.15
+/Game/heatmap/mat_seetrough/hm_suicidest	materials	32	0.026	32	2	differs: 2 contents	20236	estimated from 4.15
+/Game/heatmap/pc_heatmap	other	32	0.026	32	2	differs: 2 contents	811	estimated from 4.15
+/Game/heatmap/renamepossibilities	other	32	0.026	32	1	verified same	626	estimated from 4.15
+/Game/heatmap/sphere	other	32	0.026	32	4	differs: 4 contents	6196	estimated from 4.15
+/Game/heatmap/splineactor	other	32	0.026	32	1	verified same	1056	estimated from 4.15
+/Game/heatmap/splinemov	other	32	0.026	32	2	differs: 2 contents	1249	estimated from 4.15
+/Game/restrictedassets/environments/liandri/materials/decals/decal_deco_master_inst3_inst	MaterialInstanceConstant	32	0.026	0	0	name only (no bytes in records)	1515	measured 5.9
+/Game/restrictedassets/environments/liandri/materials/decals/decal_deco_master_inst42	MaterialInstanceConstant	32	0.026	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/decal_liandri_haz_black	MaterialInstanceConstant	32	0.026	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/pipes/mi_liandri_pipes_pipea_dirtysteel_ml	MaterialInstanceConstant	32	0.026	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/walldecos/sm_liandri_deco_clamp	StaticMesh	32	0.026	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/merged/sm_merged_sidebridgeredfloor01	StaticMesh	32	0.026	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/foliage/ut/plant_1	StaticMesh	32	0.026	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/stone/sm_castle_stone_bridge01	StaticMesh	32	0.026	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/castle/m_shell_plaster_c	MaterialInstanceConstant	32	0.026	0	0	name only (no bytes in records)	1519	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_ind_ribbed_c	MaterialInstanceConstant	32	0.026	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/meshes/s_gate	StaticMesh	32	0.026	0	0	name only (no bytes in records)	17650	measured 5.9
+/Game/restrictedassets/environments/skies/t_skytest	textures	32	0.026	32	3	differs: 3 contents	432920	measured 5.9
+/Game/restrictedassets/environments/teamdecos/meshes/sm_teamdeco_weaponshield_cylinder	meshes	32	0.026	32	1	verified same	7188	measured 5.9
+/Game/restrictedassets/environments/tuba/meshes/sm_tuba_barrel_04	StaticMesh	32	0.026	0	0	name only (no bytes in records)	158751	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/materiallayers/ml_infil1_metal_scratches_01	other	32	0.026	32	1	verified same	911	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/materials/m_infil1_underground_pipe_clamps_02	materials	32	0.026	32	2	differs: 2 contents	245042	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_scratches_01_d	textures	32	0.026	32	1	verified same	237224	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_scratches_01_n	textures	32	0.026	32	1	verified same	259012	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/metal/t_metal_metal01_r	textures	32	0.026	32	1	verified same	524123	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/t_underground_clamps01_ao	textures	32	0.026	32	1	verified same	44853	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/t_underground_clamps01_n	textures	32	0.026	32	1	verified same	858590	measured 5.9
+/Game/startercontent/textures/t_tech_hex_tile_m	textures	32	0.026	32	1	verified same	254419	measured 5.9
+/Game/startercontent/textures/t_tech_hex_tile_n	textures	32	0.026	32	1	verified same	420731	measured 5.9
+/Game/heatmap/heatmapvisualizer	other	31	0.025	31	5	differs: 5 contents	13240	estimated from 4.15
+/Game/restrictedassets/audio/music/music_foregonedestruction	SoundWave	31	0.025	0	0	in base pak	0	in base
+/Game/restrictedassets/effects/fogsheet/01_-_default	materials	31	0.025	31	4	differs: 4 contents	97292	measured 5.9
+/Game/restrictedassets/environments/facingworlds/decals/dm_floor_face_dirt01	Material	31	0.025	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/industrial/materials/proxymeshes/m_industrial_proxy_tech_05	materials	31	0.025	31	2	differs: 2 contents	138033	measured 5.9
+/Game/restrictedassets/environments/liandri/materials/decals/decal_arrow_master	Material	31	0.025	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/m_decal_stain2	Material	31	0.025	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/rk/m_liandri_floor1	materials	31	0.025	31	2	differs: 2 contents	120491	measured 5.9
+/Game/restrictedassets/environments/liandri/materials/rk/m_metal_panels	MaterialInstanceConstant	31	0.025	0	0	name only (no bytes in records)	-	no size
+/Game/restrictedassets/environments/liandri/meshes/doora/sm_liandri_doora_floor_trim02_strait_half_blinds	StaticMesh	31	0.025	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/rk/sm_liandri_pipea_600	StaticMesh	31	0.025	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/sm_liandri_hatcha	StaticMesh	31	0.025	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/wires/sm_wires01	StaticMesh	31	0.025	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/textures/rk/t_floor_circles	textures	31	0.025	31	1	verified same	579771	measured 5.9
+/Game/restrictedassets/environments/liandri/textures/rk/t_floor_circles_n	textures	31	0.025	31	1	verified same	508223	measured 5.9
+/Game/restrictedassets/environments/outside/materials/decals/m_decal_rock_dirt	Material	31	0.025	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/castletrim/sm_castle_metal_trim01c_500	StaticMesh	31	0.025	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/castletrim/sm_castle_stone_trim03_arch01	StaticMesh	31	0.025	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/ground/sm_hump_01	StaticMesh	31	0.025	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/rocks/sm_rock_shale01	StaticMesh	31	0.025	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/rocks/sm_rock_spike	StaticMesh	31	0.025	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/textures/foliage/clovers/t_clover_01_n	textures	31	0.025	31	1	verified same	1138711	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/ancient/m_shell_anc_base_d	MaterialInstanceConstant	31	0.025	0	0	name only (no bytes in records)	2230	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/castle/m_shell_brick_d	MaterialInstanceConstant	31	0.025	0	0	name only (no bytes in records)	1496	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/misc/m_shell_emissive	Material	31	0.025	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/tuba/materials/ppm_waterfog	Material	31	0.025	0	0	name only (no bytes in records)	35142	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infil1_buildings/texture/t_crazylightmask_01	textures	31	0.025	31	1	verified same	38162	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/materials/functions/mf_bumpoffsetwindows	other	31	0.025	31	1	verified same	870	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/materials/materiallayers/gridmaterials/glass/ml_plank_and_tile_glass	other	31	0.025	31	1	verified same	912	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/materials/surfaces/metal/m_metal_genericmetal01	materials	31	0.025	31	1	verified same	1856	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/t_windowparallax_details	textures	31	0.025	31	1	verified same	32052	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/window_roomshape_heights	textures	31	0.025	31	1	verified same	29597	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/model/sm_underground_pipe_clamp05	meshes	31	0.025	31	1	verified same	130632	measured 5.9
+/Game/restrictedassets/epic/particleeffects/environment/materialfunctions/mf_fuzzyshading	other	31	0.025	31	1	verified same	858	measured 5.9
+/Game/restrictedassets/epic/particleeffects/environment/textures/ice/t_cave_ice_noise_d	textures	31	0.025	31	2	differs: 2 contents	552699	measured 5.9
+/Game/restrictedassets/physicalmaterials/physmat_stone	PhysicalMaterial	31	0.025	0	0	in base pak	0	in base
+/Game/startercontent/materials/m_metal_burnished_steel	Material	31	0.025	0	0	name only (no bytes in records)	110226	measured 5.9
+/Game/startercontent/textures/t_wood_floor_walnut_d	textures	31	0.025	31	3	differs: 3 contents	4000650	estimated from 4.15
+/Game/startercontent/textures/t_wood_floor_walnut_n	textures	31	0.025	31	1	verified same	3894770	estimated from 4.15
+/Game/restrictedassets/environments/liandri/materials/decals/m_decal_stain	Material	30	0.024	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/m_concretewall_medium	MaterialInstanceConstant	30	0.024	0	0	name only (no bytes in records)	1703	measured 5.9
+/Game/restrictedassets/environments/liandri/meshes/lift/sm_liandri_jumppad_02	StaticMesh	30	0.024	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_ceiling_pipes_bracket_double	StaticMesh	30	0.024	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_pipecap_04	StaticMesh	30	0.024	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/vents/sm_liandri_venta	StaticMesh	30	0.024	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/castletrim/sm_castle_metal_trim01c_250	StaticMesh	30	0.024	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/rocks/sm_rock_arrowhead	StaticMesh	30	0.024	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/rocks/sm_rock_gen_rk_01	StaticMesh	30	0.024	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/stone/sm_castle_stone_bridge03	StaticMesh	30	0.024	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/textures/foliage/ivy/2_a	textures	30	0.024	30	2	differs: 2 contents	655072	measured 5.9
+/Game/restrictedassets/environments/outside/textures/foliage/ivy/leaftest_n	textures	30	0.024	30	1	verified same	2943282	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/castle/m_shell_flagstones	Material	30	0.024	0	0	name only (no bytes in records)	103989	measured 5.9
+/Game/restrictedassets/environments/tuba/meshes/sm_fern_01	StaticMesh	30	0.024	0	0	name only (no bytes in records)	87241	measured 5.9
+/Game/restrictedassets/environments/tuba/meshes/sm_fern_02	StaticMesh	30	0.024	0	0	name only (no bytes in records)	84487	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/materiallayers/ml_infil1_metal_base_dark	other	30	0.024	30	1	verified same	885	estimated from 4.15
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_dark_d	textures	30	0.024	30	2	differs: 2 contents	313793	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_dark_n	textures	30	0.024	30	2	differs: 2 contents	351165	measured 5.9
+/Game/startercontent/textures/t_wood_floor_walnut_m	textures	30	0.024	30	3	differs: 3 contents	2221025	estimated from 4.15
+/Game/startercontent/textures/t_wood_oak_n	textures	30	0.024	30	1	verified same	5358623	measured 5.9
+/Engine/enginesounds/reverbsettings/mountains	ReverbEffect	29	0.023	0	0	name only (no bytes in records)	780	measured 5.9
+/Game/enginematerials/randomangles	textures	29	0.023	29	1	verified same	-	no size
+/Game/restrictedassets/environments/automotivematerials/materials/functions/worldalignedtexture_bumpoffset	other	29	0.023	29	1	verified same	946	measured 5.9
+/Game/restrictedassets/environments/automotivematerials/textures/leather/t_leather_01_ao	textures	29	0.023	29	1	verified same	1315027	measured 5.9
+/Game/restrictedassets/environments/automotivematerials/textures/leather/t_leather_01_n	textures	29	0.023	29	1	verified same	5509807	measured 5.9
+/Game/restrictedassets/environments/automotivematerials/textures/leather/t_leather_01_r	textures	29	0.023	29	1	verified same	2077470	measured 5.9
+/Game/restrictedassets/environments/automotivematerials/textures/leather/t_perforation_n	textures	29	0.023	29	1	verified same	50787	measured 5.9
+/Game/restrictedassets/environments/automotivematerials/textures/leather/t_perforationmask	textures	29	0.023	29	1	verified same	33781	measured 5.9
+/Game/restrictedassets/environments/chill/prototype/meshes/statues/sm_chill_druid01_rk	StaticMesh	29	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/decal_deco_master_inst5	MaterialInstanceConstant	29	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/decal_liandri_maintenance	MaterialInstanceConstant	29	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/rk/m_liandri_fence_mesh_white	MaterialInstanceConstant	29	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/rk/m_liandri_ramp_plane_chrome	MaterialInstanceConstant	29	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/doora/sm_liandri_doora_floor_trim02_strait_half	StaticMesh	29	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/optimizations/sm_liandri_cylindrical_opening_whole_optimized	StaticMesh	29	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/materials/foliage/ivy/bark2	materials	29	0.023	29	1	verified same	196153	measured 5.9
+/Game/restrictedassets/environments/outside/materials/foliage/ivy/bark2_inst	materials	29	0.023	29	1	verified same	1410	measured 5.9
+/Game/restrictedassets/environments/outside/materials/foliage/ivy/m_ivy_leaf_master	materials	29	0.023	29	1	verified same	216909	measured 5.9
+/Game/restrictedassets/environments/outside/materials/foliage/ivy/mi_ivy_leaf1	materials	29	0.023	29	2	differs: 2 contents	1445	measured 5.9
+/Game/restrictedassets/environments/outside/materials/wood/mi_woodbridge_01	MaterialInstanceConstant	29	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/castle_misc/sm_iron_gate	StaticMesh	29	0.023	0	0	name only (no bytes in records)	926537	measured 5.9
+/Game/restrictedassets/environments/outside/meshes/castle_misc/sm_plane	StaticMesh	29	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/foliage/ivy/ivytest2	meshes	29	0.023	29	1	verified same	54841	measured 5.9
+/Game/restrictedassets/environments/outside/meshes/rope/sm_rope_knot	StaticMesh	29	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/textures/foliage/ivy/2_n	textures	29	0.023	29	1	verified same	710816	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/tech/m_shell_sci_floor_c	materials	29	0.023	29	2	differs: 2 contents	2194	measured 5.9
+/Game/restrictedassets/environments/skies/m_skymaster	materials	29	0.023	29	2	differs: 2 contents	19966	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infil1_courthouse/texture/t_rb_plankmask_01c	textures	29	0.023	29	1	verified same	87631	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/concrete/textures/t_infil1_concrete_sidewalk_m	textures	29	0.023	29	1	verified same	447210	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/materials/m_infil1_metal_base_dark	materials	29	0.023	29	3	differs: 3 contents	84243	estimated from 4.15
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_white_painted_metal_n	textures	29	0.023	29	1	verified same	297084	measured 5.9
+/Game/restrictedassets/proto/overlord/m_progressbar	Material	29	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/proto/overlord/m_securityscanner_ring	materials	29	0.023	29	3	in base pak	0	in base
+/Game/restrictedassets/proto/overlord/sm_securityscanner_ring	meshes	29	0.023	29	1	in base pak	0	in base
+/Game/restrictedassets/sand/materials/sand01	Material	29	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/tutorials/materials/m_tut_environment_detail_d	MaterialInstanceConstant	29	0.023	0	0	name only (no bytes in records)	193563	measured 5.9
+/Game/startercontent/particles/materials/m_explosion_subuv	materials	29	0.023	29	2	in base pak	0	in base
+/Game/startercontent/textures/t_brick_clay_new_d	textures	29	0.023	29	2	differs: 2 contents	2236906	measured 5.9
+/Game/startercontent/textures/t_brick_clay_new_m	textures	29	0.023	29	2	differs: 2 contents	2262357	measured 5.9
+/Game/startercontent/textures/t_brick_clay_new_n	textures	29	0.023	29	1	verified same	5302165	measured 5.9
+/Game/startercontent/textures/t_explosion_subuv	textures	29	0.023	29	2	in base pak	0	in base
+/Game/bt/map/sounds/inactive-object	other	28	0.023	28	1	verified same	10746	estimated from 4.15
+/Game/restrictedassets/editorassets/m_utentryscreen_decal	Material	28	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/effects/particles/p_pipesteam_small_01	ParticleSystem	28	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/automotivematerials/materials/carpaint/m_carpaint	materials	28	0.023	28	2	differs: 2 contents	123807	measured 5.9
+/Game/restrictedassets/environments/automotivematerials/materials/functions/mf_sparkle_random	other	28	0.023	28	1	verified same	868	measured 5.9
+/Game/restrictedassets/environments/automotivematerials/textures/carbonfiber/t_metalflakes_n	textures	28	0.023	28	1	verified same	3758951	measured 5.9
+/Game/restrictedassets/environments/chill/prototype/meshes/banners/sm_chill_banner03	StaticMesh	28	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/m_concretewall_dark	MaterialInstanceConstant	28	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/pipes/mi_liandri_pipes_pipeb_dirtysteeldark	MaterialInstanceConstant	28	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/rk/m_liandri_ramp_clean01	MaterialInstanceConstant	28	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/rk/m_shiny_steel	Material	28	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/floorhatch/sm_liandri_floor_hatch01_j	StaticMesh	28	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/optimizations/sm_fan_guard_optimized	StaticMesh	28	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_ceiling_pipes_2x1000	StaticMesh	28	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_pipea_300_s_curve	meshes	28	0.023	28	4	differs: 4 contents	29888	measured 5.9
+/Game/restrictedassets/environments/liandri/meshes/walldecos/sm_liandri_wall_pad01	StaticMesh	28	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/wires/sm_liandri_wires_twisted_300	StaticMesh	28	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/materials/castle_misc/red	materials	28	0.023	28	1	verified same	97252	measured 5.9
+/Game/restrictedassets/environments/outside/meshes/castle_misc/sm_statue_male	StaticMesh	28	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/castletrim/sm_castle_bridge_metaltrim01_500	StaticMesh	28	0.023	0	0	name only (no bytes in records)	86967	measured 5.9
+/Game/restrictedassets/environments/outside/meshes/castletrim/sm_castle_chainb_link	StaticMesh	28	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/castletrim/sm_castle_metal_trim03_500_large	StaticMesh	28	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/textures/moss/t_moss_h	textures	28	0.023	28	2	differs: 2 contents	457644	estimated from 4.15
+/Game/restrictedassets/environments/shellresources/meshes/obstacles/sm_obs_gate	StaticMesh	28	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/skies/ds360_011_2048	TextureCube	28	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/textures/t_postprocessfx_screendirt01	Texture2D	28	0.023	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/douglasfir_desktop	StaticMesh	28	0.023	0	0	name only (no bytes in records)	592582	measured 5.9
+/Game/restrictedassets/epic/particleeffects/environment/materialfunctions/mf_wetdrips	other	28	0.023	28	1	verified same	846	measured 5.9
+/Game/restrictedassets/epic/particleeffects/environment/textures/t_cave_waterdrips_m	textures	28	0.023	28	1	verified same	1310563	measured 5.9
+/Game/restrictedassets/weapons/minigun/assets/minigunprojimpacteffect	other	28	0.023	28	1	verified same	1236	estimated from 4.15
+/Game/startercontent/particles/materials/m_burst	materials	28	0.023	28	1	in base pak	0	in base
+/Game/startercontent/particles/materials/m_radial_ramp	materials	28	0.023	28	1	in base pak	0	in base
+/Game/startercontent/particles/p_explosion	other	28	0.023	28	1	in base pak	0	in base
+/Game/startercontent/textures/t_burst_m	textures	28	0.023	28	1	in base pak	0	in base
+/Game/startercontent/textures/t_rock_marble_polished_d	textures	28	0.023	28	1	verified same	1818715	measured 5.9
+/Game/startercontent/textures/t_rock_sandstone_n	textures	28	0.023	28	1	in base pak	0	in base
+/Game/restrictedassets/audio/ambient/fire/a_fire_small01	SoundWave	27	0.022	0	0	name only (no bytes in records)	65835	measured 5.9
+/Game/restrictedassets/audio/ambient/water/water_goopy01	SoundWave	27	0.022	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/automotivematerials/materials/leather/m_leather	materials	27	0.022	27	1	verified same	120873	measured 5.9
+/Game/restrictedassets/environments/chill/prototype/grass/sm_chill_grass_01	meshes	27	0.022	27	1	verified same	37320	estimated from 4.15
+/Game/restrictedassets/environments/liandri/materials/decals/decal_liandri_hammer_logo2	MaterialInstanceConstant	27	0.022	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/m_decal_stain_1	MaterialInstanceConstant	27	0.022	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/pipes/mi_liandri_pipes_pipea_ml	MaterialInstanceConstant	27	0.022	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/drill/sm_liandri_drill_middle	StaticMesh	27	0.022	0	0	name only (no bytes in records)	102790	measured 5.9
+/Game/restrictedassets/environments/liandri/meshes/floorhatch/sm_liandri_floor_hatch_circular01	StaticMesh	27	0.022	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/floors/sm_proto_floor_panels_01	StaticMesh	27	0.022	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_pipe_bracket01_wallmount	StaticMesh	27	0.022	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/castletrim/sm_castle_metaltrim01a_250b	StaticMesh	27	0.022	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/rocks/sm_rock_rectangle02	StaticMesh	27	0.022	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/ancient/m_shell_anc_desertwall_a	MaterialInstanceConstant	27	0.022	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/ancient/m_shell_anc_floor_a	MaterialInstanceConstant	27	0.022	0	0	name only (no bytes in records)	1998	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/ancient/m_shell_anc_floor_snow_b	MaterialInstanceConstant	27	0.022	0	0	name only (no bytes in records)	1141	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_ind_floor_b	MaterialInstanceConstant	27	0.022	0	0	name only (no bytes in records)	147618	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/misc/m_shell_water_b	MaterialInstanceConstant	27	0.022	0	0	name only (no bytes in records)	1652	measured 5.9
+/Game/restrictedassets/environments/shellresources/meshes/wallrun/sm_wr_straight_bend90_1750	StaticMesh	27	0.022	0	0	name only (no bytes in records)	4463	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_white_painted_metal_d	textures	27	0.022	27	2	differs: 2 contents	285465	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/materials/materiallayers/unv/grime/ml_unv_grime01	other	27	0.022	27	1	verified same	865	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/materials/m_floor_tech_1	materials	27	0.022	27	1	verified same	236467	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/floor_tech_1_m	textures	27	0.022	27	1	verified same	761535	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/floor_tech_1_n	textures	27	0.022	27	1	verified same	610879	measured 5.9
+/Game/restrictedassets/tutorials/materials/m_tut_environment_detail_a	materials	27	0.022	27	2	differs: 2 contents	211068	measured 5.9
+/Engine/enginedebugmaterials/blackunlitmaterial	Material	26	0.021	0	0	name only (no bytes in records)	13038	estimated from 4.15
+/Game/enginedebugmaterials/blackunlitmaterial	materials	26	0.021	26	1	verified same	-	no size
+/Game/fantasydungeon/textures/basetexture/base_gray_d	textures	26	0.021	26	2	differs: 2 contents	501	estimated from 4.15
+/Game/restrictedassets/blueprints/doors/m_progress_circle	Material	26	0.021	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/doors/m_rallydoor_lock	Material	26	0.021	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/basemodularset/floors/floor_1000	meshes	26	0.021	26	1	verified same	2257	measured 5.9
+/Game/restrictedassets/environments/chill/prototype/meshes/stonearch/sm_chill_stonearch_circle	StaticMesh	26	0.021	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/industrial/ibeams/sm_industrial_ibeam_connector01	meshes	26	0.021	26	1	verified same	99496	estimated from 4.15
+/Game/restrictedassets/environments/liandri/materials/decals/decal_liandri_vertical2	MaterialInstanceConstant	26	0.021	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/floors/mi_liandri_proto_floorc_01_ml	MaterialInstanceConstant	26	0.021	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/lift/sm_liandri_lift_tubeb	StaticMesh	26	0.021	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_pipea_300_bent45	StaticMesh	26	0.021	0	0	name only (no bytes in records)	12867	measured 5.9
+/Game/restrictedassets/environments/outside/fx/fire/effects/particles/fire/p_torchfire	ParticleSystem	26	0.021	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/materials/decals/m_decal_moss	Material	26	0.021	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/materials/foliage/clovers/m_clover_master	materials	26	0.021	26	5	differs: 5 contents	204771	measured 5.9
+/Game/restrictedassets/environments/outside/materials/foliage/clovers/m_clover_master_inst	materials	26	0.021	26	1	verified same	1799	measured 5.9
+/Game/restrictedassets/environments/outside/merged/sm_merged_castleflaghanger2	StaticMesh	26	0.021	0	0	name only (no bytes in records)	861626	measured 5.9
+/Game/restrictedassets/environments/outside/merged/sm_merged_sidebridgeredfloor02	StaticMesh	26	0.021	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/castletrim/sm_castle_metalhangar_withchaina	StaticMesh	26	0.021	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/crystal/sm_crystal	StaticMesh	26	0.021	0	0	name only (no bytes in records)	77387	measured 5.9
+/Game/restrictedassets/environments/outside/meshes/elevator/sm_castle_elevator01	StaticMesh	26	0.021	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/torch/sm_castle_torch_whole	StaticMesh	26	0.021	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/wood/sm_castle_wood_plank_broken01	StaticMesh	26	0.021	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/textures/foliage/clovers/t_clover_01_d	textures	26	0.021	26	1	verified same	428553	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_metal_ind_f	MaterialInstanceConstant	26	0.021	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/natural/m_shell_dirt_lighter_inst	MaterialInstanceConstant	26	0.021	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/tech/m_shell_sci_floor_b	MaterialInstanceConstant	26	0.021	0	0	name only (no bytes in records)	2194	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/wallrun/mi_wr_wall_01_r	MaterialInstanceConstant	26	0.021	0	0	name only (no bytes in records)	139204	measured 5.9
+/Game/restrictedassets/environments/shellresources/meshes/generic/s_arch_inner	StaticMesh	26	0.021	0	0	name only (no bytes in records)	5733	measured 5.9
+/Game/restrictedassets/environments/shellresources/meshes/wallrun/sm_wr_slope_bend90_1000	StaticMesh	26	0.021	0	0	name only (no bytes in records)	3680	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/texture/t_male_statue_naked_ao	textures	26	0.021	26	1	verified same	93685	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/texture/t_male_statue_naked_n	textures	26	0.021	26	1	verified same	1043452	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/materials/materiallayers/unv/wet/groundwetness	other	26	0.021	26	1	verified same	881	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/concrete/t_concrete01_d	textures	26	0.021	26	1	verified same	1252348	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/wet/t_environment_materials_wet_tilingflow02	textures	26	0.021	26	1	verified same	657305	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/floor_tech_2_m	textures	26	0.021	26	1	verified same	165310	measured 5.9
+/Game/restrictedassets/epic/particleeffects/environment/materialfunctions/mf_cave_snow	other	26	0.021	26	1	verified same	849	measured 5.9
+/Game/restrictedassets/epic/particleeffects/environment/textures/ice/t_cave_ice_tiling_d	textures	26	0.021	26	1	verified same	532979	measured 5.9
+/Game/restrictedassets/proto/overlord/sm_securityscreen	StaticMesh	26	0.021	0	0	in base pak	0	in base
+/Game/startercontent/materials/m_brick_clay_new	materials	26	0.021	25	1	verified same (where bytes exist)	116920	measured 5.9
+/Game/startercontent/textures/t_metal_copper_d	textures	26	0.021	26	2	differs: 2 contents	4942881	measured 5.9
+/Game/startercontent/textures/t_wood_oak_d	textures	26	0.021	26	2	differs: 2 contents	4593123	measured 5.9
+/Engine/enginematerials/removesurfacematerial	Material	25	0.020	0	0	in base pak	0	in base
+/Game/fantasydungeon/textures/basetexture/base_flat_n	textures	25	0.020	25	2	differs: 2 contents	658	estimated from 4.15
+/Game/heatmap/heatmapdeployer	other	25	0.020	25	2	differs: 2 contents	3950	estimated from 4.15
+/Game/heatmap/heatmaploader	other	25	0.020	25	4	differs: 4 contents	4038	estimated from 4.15
+/Game/heatmap/heatmapstacker	other	25	0.020	25	2	differs: 2 contents	2862	estimated from 4.15
+/Game/heatmap/sm_mov_j	meshes	25	0.020	25	1	verified same	4722	estimated from 4.15
+/Game/heatmap/sm_mov_s	meshes	25	0.020	25	1	verified same	9168	estimated from 4.15
+/Game/restrictedassets/audio/music/brumalbattle_max	SoundWave	25	0.020	0	0	in base pak	0	in base
+/Game/restrictedassets/effects/particles/p_turbinedustswirling_01	ParticleSystem	25	0.020	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/chill/prototype/meshes/banners/sm_chill_banner02	StaticMesh	25	0.020	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/industrial/containers/container1ingame	StaticMesh	25	0.020	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/industrial/crates/crate_02/crate_2_m	textures	25	0.020	25	2	differs: 2 contents	339704	measured 5.9
+/Game/restrictedassets/environments/industrial/crates/crate_02/crate_2_n	textures	25	0.020	25	2	differs: 2 contents	4919461	measured 5.9
+/Game/restrictedassets/environments/industrial/crates/crate_02/m_crate_2	materials	25	0.020	25	2	differs: 2 contents	504599	measured 5.9
+/Game/restrictedassets/environments/liandri/materials/floors/mi_liandri_floor_tiling_02_black	MaterialInstanceConstant	25	0.020	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/rk/m_emissive_red	MaterialInstanceConstant	25	0.020	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/rk/m_glass_mrk	materials	25	0.020	25	3	differs: 3 contents	654971	measured 5.9
+/Game/restrictedassets/environments/liandri/materials/rk/m_glass_thick	Material	25	0.020	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/doora/sm_liandri_doora_floor_trim02_cap02	StaticMesh	25	0.020	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/doora/sm_liandri_doora_middle_4pcs	StaticMesh	25	0.020	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/floorhatch/sm_liandri_floor_hatch01_j_noclamps	StaticMesh	25	0.020	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/floors/sm_proto_floorc_half	StaticMesh	25	0.020	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/floors/sm_proto_floord	StaticMesh	25	0.020	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/floors/sm_proto_floore	StaticMesh	25	0.020	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/wires/sm_liandri_wires_twisted_1_500	StaticMesh	25	0.020	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/materials/m_worldgridmaterial	Material	25	0.020	0	0	name only (no bytes in records)	68920	measured 5.9
+/Game/restrictedassets/environments/outside/materials/wood/mi_castle_wood_plank01_variation3	MaterialInstanceConstant	25	0.020	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/metal/sm_castle_metal_board_square	StaticMesh	25	0.020	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/rope/sm_rope_500_coil02	StaticMesh	25	0.020	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/stone/sm_castle_stonetrim_250x100	StaticMesh	25	0.020	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/wood/sm_castle_wood_plank_broken02	StaticMesh	25	0.020	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_paintedmetal_ind_b	materials	25	0.020	25	2	differs: 2 contents	147634	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_paintedmetal_ind_c	MaterialInstanceConstant	25	0.020	0	0	name only (no bytes in records)	147635	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/misc/m_shell_water_anc_slow	MaterialInstanceConstant	25	0.020	0	0	name only (no bytes in records)	1222	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/natural/m_shell_rock_c	MaterialInstanceConstant	25	0.020	0	0	name only (no bytes in records)	312150	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/wallrun/mi_wr_glass_05	MaterialInstanceConstant	25	0.020	0	0	name only (no bytes in records)	250910	measured 5.9
+/Game/restrictedassets/environments/shellresources/meshes/generic/shape_sphere	StaticMesh	25	0.020	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/meshes/wallrun/sm_wr_straight_bend90_1500	StaticMesh	25	0.020	0	0	name only (no bytes in records)	4530	measured 5.9
+/Game/restrictedassets/environments/shellresources/meshes/wallrun/sm_wr_straightrampcap_500	StaticMesh	25	0.020	0	0	name only (no bytes in records)	1581	measured 5.9
+/Game/restrictedassets/environments/teamdecos/meshes/sm_teamdeco_dropship_body	StaticMesh	25	0.020	0	0	name only (no bytes in records)	21904	measured 5.9
+/Game/restrictedassets/environments/tuba/meshes/sm_tuba_stairs_250x250	StaticMesh	25	0.020	0	0	name only (no bytes in records)	21320	measured 5.9
+/Game/restrictedassets/environments/tuba/meshes/sm_tuba_watermesh	StaticMesh	25	0.020	0	0	name only (no bytes in records)	796082	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/model/ind_light_cage_1	StaticMesh	25	0.020	0	0	in base pak	0	in base
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/model/sm_underground_pipe_clamp01	meshes	25	0.020	25	1	verified same	19912	estimated from 4.15
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/floor_panel_3_m	textures	25	0.020	25	2	differs: 2 contents	765268	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/floor_panel_3_n	textures	25	0.020	25	1	verified same	112761	measured 5.9
+/Game/restrictedassets/epic/particleeffects/environment/textures/rock/t_caverock_detail_n	textures	25	0.020	25	1	verified same	1399784	measured 5.9
+/Game/restrictedassets/epic/particleeffects/environment/textures/t_glacier_cap_n	textures	25	0.020	25	1	verified same	1399769	measured 5.9
+/Game/restrictedassets/tutorials/materials/m_tut_environment_detail_c	MaterialInstanceConstant	25	0.020	0	0	in base pak	0	in base
+/Game/startercontent/materials/m_wood_oak	materials	25	0.020	25	2	differs: 2 contents	110034	measured 5.9
+/Game/startercontent/particles/p_fire	ParticleSystem	25	0.020	0	0	in base pak	0	in base
+/Game/heatmap/arrayofarrays	other	24	0.019	24	1	verified same	474	estimated from 4.15
+/Game/restrictedassets/audio/ambient/lights/neonlight01	SoundWave	24	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/audio/ambient/water/waterfall01	SoundWave	24	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/audio/music/music_chasingvoids	SoundWave	24	0.019	0	0	name only (no bytes in records)	10601176	measured 5.9
+/Game/restrictedassets/environments/chill/prototype/grass/chill_grassfoliagetype	other	24	0.019	24	5	differs: 5 contents	797	estimated from 4.15
+/Game/restrictedassets/environments/industrial/materials/proxymeshes/m_industrial_proxy_tech_01	materials	24	0.019	24	2	differs: 2 contents	138033	measured 5.9
+/Game/restrictedassets/environments/liandri/materials/decals/m_decal_stain_splatter	MaterialInstanceConstant	24	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/m_floor_staindirst_012	Material	24	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/floors/mi_liandri_floor_tiling_chrome	MaterialInstanceConstant	24	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/pipes/mi_liandri_pipes_pipea_dirtysteeldark_ml2	MaterialInstanceConstant	24	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/walldecos/sm_liandri_techbit_03	StaticMesh	24	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/walldecos/sm_liandri_wall_speaker01	StaticMesh	24	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/materials/bridge/mi_castle_wall02	MaterialInstanceConstant	24	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/materials/flags/mi_castle_flag_red	MaterialInstanceConstant	24	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/castletrim/sm_castle_metaltrim01a_250a	StaticMesh	24	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/gate/sm_castle_gate_whole_window	StaticMesh	24	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/torch/sm_castle_torch_wholeangle	StaticMesh	24	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/ancient/m_shell_anc_snow_a	materials	24	0.019	23	3	differs: 3 contents	1601	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/natural/m_shell_grass_dark	Material	24	0.019	0	0	name only (no bytes in records)	100489	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/concrete/textures/t_infil1_tunnel_base	textures	24	0.019	24	1	verified same	1268925	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/concrete/textures/t_infil1_tunnel_base_n	textures	24	0.019	24	1	verified same	1399811	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_copper_grime_d	textures	24	0.019	24	1	verified same	305854	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/materials/m_floor_tech_1_edge	materials	24	0.019	24	1	verified same	113203	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/t_underground_pipes_02_m	textures	24	0.019	24	1	verified same	204204	estimated from 4.15
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/t_underground_pipes_02_n	textures	24	0.019	24	1	verified same	226092	estimated from 4.15
+/Game/restrictedassets/epic/particleeffects/environment/materialfunctions/mf_snowmask	other	24	0.019	24	1	verified same	846	measured 5.9
+/Game/restrictedassets/epic/particleeffects/environment/textures/rock/t_cave_rock_detail_d	textures	24	0.019	24	1	verified same	1292093	measured 5.9
+/Game/restrictedassets/fonts/fntnumbers	textures	24	0.019	24	1	verified same	15848	measured 5.9
+/Game/startercontent/materials/m_glass	materials	24	0.019	23	2	differs: 2 contents	619238	measured 5.9
+/Game/ut4bombingrun/brdummys/ballspawndummy	other	24	0.019	24	3	differs: 3 contents	2472	estimated from 4.15
+/Game/ut4bombingrun/brdummys/bluegoaldummy	other	24	0.019	24	2	differs: 2 contents	2089	estimated from 4.15
+/Game/ut4bombingrun/brdummys/redgoaldummy	other	24	0.019	24	2	differs: 2 contents	2089	estimated from 4.15
+/Game/assault/eutasobjectivetype	other	23	0.019	23	2	differs: 2 contents	619	estimated from 4.15
+/Game/assault/fonts/dlnwide	other	23	0.019	23	1	verified same	384	estimated from 4.15
+/Game/assault/fonts/utasfont-dln-objcomplete	other	23	0.019	23	1	verified same	648	estimated from 4.15
+/Game/assault/fonts/utasfont-dln-sb-header	other	23	0.019	23	1	verified same	656	estimated from 4.15
+/Game/assault/fonts/utasfont-dln-scoreboard-playerinfo	other	23	0.019	23	1	verified same	667	estimated from 4.15
+/Game/assault/fonts/utasfont-dln-scoreboard-serverinfo	other	23	0.019	23	1	verified same	660	estimated from 4.15
+/Game/assault/fonts/utasfont-dln-scoreboard-topbar	other	23	0.019	23	1	verified same	647	estimated from 4.15
+/Game/assault/utasgamemessage	other	23	0.019	23	1	verified same	1567	estimated from 4.15
+/Game/assault/utasgamemode	BlueprintGeneratedClass	23	0.019	23	3	differs: 3 contents	3226	estimated from 4.15
+/Game/assault/utasgamestate	BlueprintGeneratedClass	23	0.019	23	3	differs: 3 contents	22626	estimated from 4.15
+/Game/assault/utasguideline	CurveFloat	23	0.019	23	1	verified same (where bytes exist)	3745	estimated from 4.15
+/Game/assault/utashud	other	23	0.019	23	3	differs: 3 contents	8170	estimated from 4.15
+/Game/assault/utashudwidget_gameclock	other	23	0.019	23	2	differs: 2 contents	1485	estimated from 4.15
+/Game/assault/utashudwidget_mapguide	other	23	0.019	23	3	differs: 3 contents	7695	estimated from 4.15
+/Game/assault/utashudwidget_nextobjective	other	23	0.019	23	3	differs: 3 contents	5980	estimated from 4.15
+/Game/assault/utashudwidget_objcompletebox	other	23	0.019	23	3	differs: 3 contents	5459	estimated from 4.15
+/Game/assault/utashudwidget_objectivelist	other	23	0.019	23	3	differs: 3 contents	4735	estimated from 4.15
+/Game/assault/utashudwidget_scoreboard	other	23	0.019	23	3	differs: 3 contents	24976	estimated from 4.15
+/Game/assault/utashudwidget_thankyou	other	23	0.019	23	3	differs: 3 contents	4422	estimated from 4.15
+/Game/assault/utasimpacthammer	other	23	0.019	23	3	differs: 3 contents	10354	estimated from 4.15
+/Game/assault/utasinfo	other	23	0.019	23	1	verified same	1079	estimated from 4.15
+/Game/assault/utasobjective	other	23	0.019	23	3	differs: 3 contents	13938	estimated from 4.15
+/Game/assault/utasplayercontroller	other	23	0.019	23	3	differs: 3 contents	4722	estimated from 4.15
+/Game/assault/utasplayerstate	other	23	0.019	23	3	differs: 3 contents	2612	estimated from 4.15
+/Game/assault/utasrallystick	other	23	0.019	23	3	differs: 3 contents	3978	estimated from 4.15
+/Game/assault/utasteamstart	other	23	0.019	23	3	differs: 3 contents	2429	estimated from 4.15
+/Game/assault/utastriggermessage	other	23	0.019	23	1	verified same	1662	estimated from 4.15
+/Game/restrictedassets/audio/character/male01/a_male01_slimeenter01_cue	SoundCue	23	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/audio/character/male01/a_male01_slimeexit01_cue	SoundCue	23	0.019	0	0	name only (no bytes in records)	805	measured 5.9
+/Game/restrictedassets/audio/showdown/a_spawnreminder	other	23	0.019	23	1	verified same	24222	estimated from 4.15
+/Game/restrictedassets/blueprints/button/m_generic_button_pressable_inst	MaterialInstanceConstant	23	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/wip/ewing/basejumppad_large	CurveFloat	23	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/industrial/whitebox_meshes/crate_tall_01	StaticMesh	23	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/decal_cautionwatchstep	materials	23	0.019	23	1	verified same	1543	measured 5.9
+/Game/restrictedassets/environments/liandri/materials/m_glass	materials	23	0.019	22	13	differs: 13 contents	405507	measured 5.9
+/Game/restrictedassets/environments/liandri/materials/rk/m_liandri_hose_rubber	MaterialInstanceConstant	23	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/anton/planemesh	StaticMesh	23	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/doora/sm_liandri_doora_floor_trim02_cap01	StaticMesh	23	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/doora/sm_liandri_doora_window_whole	StaticMesh	23	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/drill/bottom_drill	StaticMesh	23	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/floors/sm_proto_floora_4pcs	StaticMesh	23	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_ceiling_pipes_bracket	StaticMesh	23	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_pipea_300_bentcurve45	StaticMesh	23	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_pipea_y_bend	StaticMesh	23	0.019	0	0	name only (no bytes in records)	24152	measured 5.9
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_pipecap_valve_top	StaticMesh	23	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_valve_wheel	StaticMesh	23	0.019	0	0	name only (no bytes in records)	140737	measured 5.9
+/Game/restrictedassets/environments/liandri/meshes/trim/sm_liandritrim01_half_notop_half	StaticMesh	23	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/textures/landscape/t_landscape_crater_n3	textures	23	0.019	23	2	differs: 2 contents	5520101	measured 5.9
+/Game/restrictedassets/environments/outside/materials/decals/m_decal_moss_dark	MaterialInstanceConstant	23	0.019	0	0	name only (no bytes in records)	1358	measured 5.9
+/Game/restrictedassets/environments/outside/materials/foliage/moss/m_moss_fuzzy_master	materials	23	0.019	23	1	verified same	169304	estimated from 4.15
+/Game/restrictedassets/environments/outside/merged/sm_merged_tallwoodenbox	StaticMesh	23	0.019	0	0	name only (no bytes in records)	-	no size
+/Game/restrictedassets/environments/outside/meshes/gate/sm_castle_gate_beam_wood_metal	StaticMesh	23	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/metal/sm_castle_metal_board_rectangle	StaticMesh	23	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/wood/sm_woodspike_01	StaticMesh	23	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/castle/m_shell_plaster	Material	23	0.019	0	0	name only (no bytes in records)	100481	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/misc/m_shell_emissive_b	MaterialInstanceConstant	23	0.019	0	0	name only (no bytes in records)	1276	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/vortex/g_whitebox_red	materials	23	0.019	23	1	verified same	97112	measured 5.9
+/Game/restrictedassets/environments/shellresources/meshes/misc/sm_shell_longcrate	StaticMesh	23	0.019	0	0	name only (no bytes in records)	6999	measured 5.9
+/Game/restrictedassets/environments/shellresources/textures/wallrun/wallrun_arrow	textures	23	0.019	23	1	verified same	4914	estimated from 4.15
+/Game/restrictedassets/environments/teamdecos/materials/m_teamdeco_base	Material	23	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/materiallayers/ml_infil1_copper_grime	other	23	0.019	23	1	verified same	893	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/materials/m_infil1_metal_base_light	materials	23	0.019	23	1	verified same	107434	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/materials/m_infil1_underground_pipe_02	materials	23	0.019	23	1	verified same	334412	estimated from 4.15
+/Game/restrictedassets/epic/particleeffects/environment/materialfunctions/mf_cave_rock_01	other	23	0.019	23	1	verified same	881	measured 5.9
+/Game/restrictedassets/epic/particleeffects/environment/materialfunctions/mf_snowblend	other	23	0.019	23	1	verified same	849	measured 5.9
+/Game/restrictedassets/proto/ut3_weapons/wp_impacthammer/audio/a_weapon_impacthammer_lower01	other	23	0.019	23	1	verified same	9336	estimated from 4.15
+/Game/restrictedassets/proto/ut3_weapons/wp_impacthammer/audio/a_weapon_impacthammer_lower01_cue	other	23	0.019	23	1	verified same	1073	estimated from 4.15
+/Game/restrictedassets/tutorials/materials/m_tut_environment_detail_b	MaterialInstanceConstant	23	0.019	0	0	in base pak	0	in base
+/Game/restrictedassets/weapons/impacthammer/assets/impact_charge	other	23	0.019	23	1	verified same	5445	estimated from 4.15
+/Game/restrictedassets/weapons/impacthammer/assets/impact_charge_montage	other	23	0.019	23	1	verified same	1239	estimated from 4.15
+/Game/restrictedassets/weapons/impacthammer/assets/impact_equip	other	23	0.019	23	1	verified same	2326	estimated from 4.15
+/Game/restrictedassets/weapons/impacthammer/assets/impact_equip_montage	other	23	0.019	23	1	verified same	1190	estimated from 4.15
+/Game/restrictedassets/weapons/impacthammer/assets/impact_fire	other	23	0.019	23	1	verified same	1759	estimated from 4.15
+/Game/restrictedassets/weapons/impacthammer/assets/impact_fire_montage	other	23	0.019	23	1	verified same	1195	estimated from 4.15
+/Game/restrictedassets/weapons/impacthammer/assets/impact_putdown	other	23	0.019	23	1	verified same	2318	estimated from 4.15
+/Game/restrictedassets/weapons/impacthammer/assets/impact_putdown_montage	other	23	0.019	23	1	verified same	1191	estimated from 4.15
+/Game/startercontent/materials/m_metal_copper	materials	23	0.019	23	1	verified same	120579	measured 5.9
+/Game/startercontent/textures/t_concrete_poured_n	textures	23	0.019	23	1	verified same	5426947	measured 5.9
+/Game/startercontent/textures/t_ground_grass_d	textures	23	0.019	23	2	differs: 2 contents	2668277	measured 5.9
+/Engine/maptemplates/daylight	TextureCube	22	0.018	0	0	name only (no bytes in records)	1103682	measured 5.9
+/Game/restrictedassets/audio/ambient/exteriors/air_wind01	SoundWave	22	0.018	0	0	in base pak	0	in base
+/Game/restrictedassets/audio/music/music_blackholesunscreen	SoundWave	22	0.018	0	0	name only (no bytes in records)	10500995	measured 5.9
+/Game/restrictedassets/effects/godray/meshes/sm_godray	StaticMesh	22	0.018	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/automotivematerials/textures/wheel/t_wheelhub_r	textures	22	0.018	22	1	verified same	414704	estimated from 4.15
+/Game/restrictedassets/environments/chill/prototype/materials/m_chill_bridge_trim_master	materials	22	0.018	22	1	verified same	116638	measured 5.9
+/Game/restrictedassets/environments/chill/prototype/meshes/shields/sm_chill_metalshield02	StaticMesh	22	0.018	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/facingworlds/halloween/m_face_halloween_fence_01	materials	22	0.018	22	1	verified same	106328	measured 5.9
+/Game/restrictedassets/environments/industrial/doors/sm_doorframe_01	meshes	22	0.018	21	1	verified same (where bytes exist)	9395	measured 5.9
+/Game/restrictedassets/environments/industrial/railings/sm_railing_02_cap	meshes	22	0.018	22	3	differs: 3 contents	33725	measured 5.9
+/Game/restrictedassets/environments/liandri/materials/decals/decal_liandri_danger_presh2	MaterialInstanceConstant	22	0.018	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/decal_liandri_landingpad_2	MaterialInstanceConstant	22	0.018	0	0	name only (no bytes in records)	1447	measured 5.9
+/Game/restrictedassets/environments/liandri/materials/decals/decal_liandri_sign_standback	MaterialInstanceConstant	22	0.018	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/decal_liandri_vertical	MaterialInstanceConstant	22	0.018	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/m_stain2	Material	22	0.018	0	0	name only (no bytes in records)	158413	measured 5.9
+/Game/restrictedassets/environments/liandri/materials/rk/m_emissive_blue	MaterialInstanceConstant	22	0.018	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/doora/sm_liandri_doora_floor_trim02_pillar_half_90degree	StaticMesh	22	0.018	0	0	name only (no bytes in records)	-	no size
+/Game/restrictedassets/environments/liandri/meshes/floors/sm_proto_floora_notrimhalf	StaticMesh	22	0.018	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/pipes/sm_liandri_valve_wheel_seperate	StaticMesh	22	0.018	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/railings/sm_liandri_railing_angled01	StaticMesh	22	0.018	0	0	name only (no bytes in records)	16374	measured 5.9
+/Game/restrictedassets/environments/liandri/meshes/railings/sm_liandri_railing_corner02	StaticMesh	22	0.018	0	0	name only (no bytes in records)	63606	measured 5.9
+/Game/restrictedassets/environments/liandri/textures/dusk_hdr	TextureCube	22	0.018	0	0	name only (no bytes in records)	10633421	measured 5.9
+/Game/restrictedassets/environments/liandri/textures/landscape/t_landscape_crater_d3	textures	22	0.018	22	3	differs: 3 contents	2181380	measured 5.9
+/Game/restrictedassets/environments/outside/fx/fire/effects/particles/fire/p_brazierfire_02	ParticleSystem	22	0.018	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/castletrim/sm_castle_metal_trim01b_250b	StaticMesh	22	0.018	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/castlewall/sm_castle_wall02_500	StaticMesh	22	0.018	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/metal/sm_castle_metal_board_strip	StaticMesh	22	0.018	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/stone/sm_castle_stone_bridge04	StaticMesh	22	0.018	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/wood/sm_castle_wood_plank_broken05	StaticMesh	22	0.018	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/materials/misc/m_shell_water_fall_blackstone_01	materials	22	0.018	21	3	differs: 3 contents	1962	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/tech/m_shell_sci_floor_a	MaterialInstanceConstant	22	0.018	0	0	name only (no bytes in records)	2194	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/tech/m_shell_sci_windows_a_bg_b	MaterialInstanceConstant	22	0.018	0	0	name only (no bytes in records)	2218	measured 5.9
+/Game/restrictedassets/environments/teamdecos/meshes/sm_healstation_base	StaticMesh	22	0.018	0	0	name only (no bytes in records)	15347	measured 5.9
+/Game/restrictedassets/environments/teamdecos/textures/teamdeco_gradient_03	textures	22	0.018	22	1	verified same	2243	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/material/m_city_statue_master	materials	22	0.018	22	2	differs: 2 contents	2343	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/material/m_infil1_bronze_statue_cloakedwithsword	materials	22	0.018	22	1	verified same	1115	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/material/m_infil1_bronze_statue_master_cloaked	materials	22	0.018	22	1	verified same	1107	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/texture/t_cloakwithsword_ao	textures	22	0.018	22	2	differs: 2 contents	1434365	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/texture/t_cloakwithsword_n	textures	22	0.018	22	1	verified same	3303923	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/texture/t_female_statue_naked_ao	textures	22	0.018	22	1	verified same	266541	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/texture/t_female_statue_naked_n	textures	22	0.018	22	1	verified same	988423	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/texture/t_infil1_city_deco_planter_top_m	textures	22	0.018	22	1	verified same	496997	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/texture/t_infil1_city_decos_balustradetrim_metal_n	textures	22	0.018	22	1	verified same	966858	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infil1_courthouse/texture/t_infil1_courthouse_roof_d	textures	22	0.018	22	1	verified same	43991	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infil1_courthouse/texture/t_infil1_courthouse_roof_n	textures	22	0.018	22	1	verified same	85617	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infil1_courthouse/texture/t_infil1_courthouse_roof_trim_m	textures	22	0.018	22	1	verified same	550194	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/materiallayers/ml_infil1_city_statue_bronze	other	22	0.018	22	1	verified same	911	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/materiallayers/ml_infil1_copper_grime2	other	22	0.018	22	1	verified same	896	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_city_statue_bronze	textures	22	0.018	22	1	verified same	254581	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_bronze_grime	textures	22	0.018	22	1	verified same	312332	measured 5.9
+/Game/restrictedassets/epic/particleeffects/environment/textures/noise/t_cave_noise_14	textures	22	0.018	22	2	differs: 2 contents	1953943	measured 5.9
+/Game/restrictedassets/fonts/fntextreme	textures	22	0.018	176	8	differs: 8 contents	123403	measured 5.9
+/Game/restrictedassets/meshes/sm_ut4_logo	StaticMesh	22	0.018	0	0	in base pak	0	in base
+/Game/restrictedassets/proto/overlord/m_targetingbeamfx	materials	22	0.018	22	1	in base pak	0	in base
+/Game/restrictedassets/proto/overlord/turret_crosshair_rot	textures	22	0.018	22	1	verified same	12179	measured 5.9
+/Game/restrictedassets/tutorials/materials/m_tut_environment_detail_blueteam	materials	22	0.018	22	2	differs: 2 contents	193590	measured 5.9
+/Game/restrictedassets/tutorials/materials/m_tut_environment_master	Material	22	0.018	0	0	in base pak	0	in base
+/Game/restrictedassets/weapons/minigun/minigun_projectile	other	22	0.018	22	1	verified same	2793	estimated from 4.15
+/Game/startercontent/textures/t_ground_grass_n	textures	22	0.018	22	1	verified same	5594063	measured 5.9
+/Game/assault/audio/announcerassault/blueteamattacked	other	21	0.017	21	1	verified same	17229	estimated from 4.15
+/Game/assault/audio/announcerassault/blueteamdefended	other	21	0.017	21	1	verified same	16931	estimated from 4.15
+/Game/assault/audio/announcerassault/objective_accomplished	other	21	0.017	21	1	verified same	13807	estimated from 4.15
+/Game/assault/audio/announcerassault/redteamattacked	other	21	0.017	21	1	verified same	17459	estimated from 4.15
+/Game/assault/audio/announcerassault/redteamdefended	other	21	0.017	21	1	verified same	17091	estimated from 4.15
+/Game/assault/audio/announcerassault/youareattacking	other	21	0.017	21	1	verified same	12221	estimated from 4.15
+/Game/assault/audio/announcerassault/youaredefending	other	21	0.017	21	1	verified same	12114	estimated from 4.15
+/Game/assault/blueprints/autoturret/autoturret	other	21	0.017	21	3	differs: 3 contents	17121	estimated from 4.15
+/Game/assault/blueprints/autoturret/autoturret_base	meshes	21	0.017	21	1	verified same	2650	estimated from 4.15
+/Game/assault/blueprints/autoturret/autoturret_body	meshes	21	0.017	21	1	verified same	12918	estimated from 4.15
+/Game/assault/blueprints/autoturret/autoturret_pivot	meshes	21	0.017	21	1	verified same	6687	estimated from 4.15
+/Game/assault/blueprints/autoturret/bp_autoturrethud	other	21	0.017	21	2	differs: 2 contents	4079	estimated from 4.15
+/Game/assault/blueprints/autoturret/bp_autoturrethudspec	other	21	0.017	21	2	differs: 2 contents	3589	estimated from 4.15
+/Game/assault/blueprints/autoturret/ps_autoturret_laser	other	21	0.017	21	1	verified same	2774	estimated from 4.15
+/Game/assault/blueprints/autoturret/utas_autoturretfactory	other	21	0.017	21	2	differs: 2 contents	4923	estimated from 4.15
+/Game/assault/effects/hogp_arrow	materials	21	0.017	21	1	verified same	216470	estimated from 4.15
+/Game/assault/effects/hogp_downarrow	materials	21	0.017	21	1	verified same	214980	estimated from 4.15
+/Game/assault/effects/hogp_spinner	materials	21	0.017	21	1	verified same	216698	estimated from 4.15
+/Game/assault/effects/holdobjectivegroundplane	other	21	0.017	21	1	verified same	3332	estimated from 4.15
+/Game/assault/materials/hud_mat	materials	21	0.017	21	1	verified same	63679	estimated from 4.15
+/Game/assault/materials/m_flagcapture_glow_fx2	materials	21	0.017	21	1	verified same	109186	estimated from 4.15
+/Game/assault/textures/hud	textures	21	0.017	21	1	verified same	147993	estimated from 4.15
+/Game/assault/textures/obj_status	textures	21	0.017	21	1	verified same	9895	estimated from 4.15
+/Game/assault/textures/utas_destroy	textures	21	0.017	21	1	verified same	1489	estimated from 4.15
+/Game/assault/textures/utas_hold	textures	21	0.017	21	1	verified same	1014	estimated from 4.15
+/Game/assault/textures/utas_touch	textures	21	0.017	21	1	verified same	1169	estimated from 4.15
+/Game/assault/utasmoveractivator	other	21	0.017	21	1	verified same (where bytes exist)	672	estimated from 4.15
+/Game/bt/map/blueprints/bt_triggerable	BlueprintGeneratedClass	21	0.017	21	2	differs: 2 contents	1542	estimated from 4.15
+/Game/fantasydungeon/materials/basematerials/bese_material	materials	21	0.017	21	1	verified same	206619	estimated from 4.15
+/Game/fantasydungeon/textures/basetexture/base_black_d	textures	21	0.017	21	2	differs: 2 contents	492	estimated from 4.15
+/Game/maps/darkhell/materials/floor_tiles1/stone_tiles_001_bitmap_specular	textures	21	0.017	21	1	verified same	43738	estimated from 4.15
+/Game/maps/darkhell/materials/scifi_floor1/floor_emissive	textures	21	0.017	21	1	verified same	28504	estimated from 4.15
+/Game/restrictedassets/blueprints/doors/m_shootabledoor_lock	Material	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/environmentaldamage/utdmg_electricity	BlueprintGeneratedClass	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/environmentaldamage/utdmg_slimepit	BlueprintGeneratedClass	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/lift/meshes/sm_woodlift	StaticMesh	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/effects/particles/p_waterfallmist_base_03	ParticleSystem	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/asdf/staticmeshes/sm_asdf_liftmesh	StaticMesh	21	0.017	0	0	name only (no bytes in records)	448645	measured 5.9
+/Game/restrictedassets/environments/asdf/staticmeshes/sm_asdf_simplecrate	StaticMesh	21	0.017	0	0	name only (no bytes in records)	176624	measured 5.9
+/Game/restrictedassets/environments/chill/prototype/materials/m_chill_bridge_trim_01	materials	21	0.017	21	1	verified same	911	measured 5.9
+/Game/restrictedassets/environments/chill/prototype/materials/wooddoor/m_chill_wooddoor_master	Material	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/fort/landscapelayers/sand01_layerinfo	LandscapeLayerInfoObject	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/industrial/fences/sm_fence_01_mesh	meshes	21	0.017	21	3	differs: 3 contents	7877	measured 5.9
+/Game/restrictedassets/environments/industrial/lights/sm_walllight_01_lamp	meshes	21	0.017	21	2	differs: 2 contents	10735	measured 5.9
+/Game/restrictedassets/environments/industrial/materials/proxymeshes/m_industrial_proxy_light_02	materials	21	0.017	21	3	differs: 3 contents	138580	measured 5.9
+/Game/restrictedassets/environments/liandri/materials/floors/mi_liandri_proto_floora_01_ml	MaterialInstanceConstant	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/m_concrete_rk_color_master	materials	21	0.017	21	1	verified same	110346	measured 5.9
+/Game/restrictedassets/environments/liandri/materials/walls/mi_liandri_walla_ml	MaterialInstanceConstant	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/floors/sm_proto_floorb_trim_45in	StaticMesh	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/floors/sm_proto_floorc	StaticMesh	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/floors/sm_proto_floorf	StaticMesh	21	0.017	0	0	name only (no bytes in records)	-	no size
+/Game/restrictedassets/environments/liandri/meshes/lift/sm_liandri_jumppad_01	StaticMesh	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/lift/sm_liandri_lift_support	StaticMesh	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/optimizations/sm_liandri_window_track01_3	StaticMesh	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/wires/sm_liandri_wires_twisted_3_1000	StaticMesh	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/materials/decals/mi_decal_scratches01r	MaterialInstanceConstant	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/materials/metal/m_castle_metal_master	Material	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/materials/wood/mi_castle_wood_board03	MaterialInstanceConstant	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/merged/sm_merged_sm_castle_woodplank659	StaticMesh	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/castletrim/sm_castle_chainb	StaticMesh	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/castletrim/sm_castle_metal_trim01a_arch	StaticMesh	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/castletrim/sm_castle_metal_trim01c_250_90corner	StaticMesh	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/rocks/sm_rock_spike02	StaticMesh	21	0.017	0	0	name only (no bytes in records)	207992	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_metal_ind_d_red	MaterialInstanceConstant	21	0.017	0	0	name only (no bytes in records)	147553	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/vortex/g_orangeglow_light	materials	21	0.017	21	1	verified same	16039	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infil1_buildings/texture/windowfacadetile_m	textures	21	0.017	21	1	verified same	385918	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infil1_buildings/texture/windowfacadetile_n	textures	21	0.017	21	1	verified same	73810	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/mesh/statue_cloakedwithsword	meshes	21	0.017	21	1	verified same	753285	measured 5.9
+/Game/restrictedassets/physicalmaterials/physmat_wood	PhysicalMaterial	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/pickups/armor/armor_pickup	BlueprintGeneratedClass	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/proto/overlord/m_infoscreenbg	Material	21	0.017	0	0	in base pak	0	in base
+/Game/restrictedassets/proto/ut3_weapons/wp_enforcers/effects/p_wp_enforcers_3p_muzzleflash	other	21	0.017	21	1	verified same	6498	estimated from 4.15
+/Game/restrictedassets/proto/ut3_weapons/wp_enforcers/materials/m_enforcer_muzzleflash	materials	21	0.017	21	1	verified same	45891	estimated from 4.15
+/Game/restrictedassets/proto/ut3_weapons/wp_enforcers/materials/m_enforcer_sparkburst	materials	21	0.017	21	1	verified same	103909	estimated from 4.15
+/Game/restrictedassets/proto/ut3_weapons/wp_enforcers/meshes/s_muzzleflash	meshes	21	0.017	21	1	verified same	2976	estimated from 4.15
+/Game/restrictedassets/proto/ut3_weapons/wp_enforcers/textures/t_efx_star_flair	textures	21	0.017	21	2	differs: 2 contents	47736	estimated from 4.15
+/Game/restrictedassets/proto/ut3_weapons/wp_enforcers/textures/t_spark_burst	textures	21	0.017	21	1	verified same	30765	estimated from 4.15
+/Game/startercontent/materials/m_rock_sandstone	materials	21	0.017	20	2	in base pak	0	in base
+/Game/startercontent/textures/t_concrete_panels_n	textures	21	0.017	21	1	verified same	5371273	measured 5.9
+/Game/startercontent/textures/t_rock_smooth_granite_d	textures	21	0.017	21	2	differs: 2 contents	2197172	measured 5.9
+/Game/assault/utascinematiccamera	other	20	0.016	20	1	verified same	997	estimated from 4.15
+/Game/bt/map/effects/ps_electricity_3	other	20	0.016	20	2	differs: 2 contents	5116	estimated from 4.15
+/Game/bt/map/sounds/attenuation_multimover	other	20	0.016	20	1	verified same	582	estimated from 4.15
+/Game/bt/map/textures/killzonesprite	textures	20	0.016	20	1	verified same	64062	estimated from 4.15
+/Game/maps/darkhell/materials/metal_rust1/my_rust_ambient_occlusion	textures	20	0.016	20	1	verified same	4784326	estimated from 4.15
+/Game/maps/darkhell/materials/metal_rust1/my_rust_height	textures	20	0.016	20	1	verified same	1285863	estimated from 4.15
+/Game/maps/darkhell/materials/metal_rust1/my_rust_metallic	textures	20	0.016	20	1	verified same	7625	estimated from 4.15
+/Game/maps/darkhell/materials/metal_rust1/my_rust_normal	textures	20	0.016	20	1	verified same	5346377	estimated from 4.15
+/Game/maps/darkhell/materials/metal_rust1/my_rust_roughness	textures	20	0.016	20	1	verified same	3389124	estimated from 4.15
+/Game/mapscaler	other	20	0.016	20	2	differs: 2 contents	9716	estimated from 4.15
+/Game/restrictedassets/audio/ambient/fans/fan_large01	SoundWave	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/traproom/bp_traproom	CurveFloat	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/blueprints/wip/chrisk/laser/sm_glasswindow	StaticMesh	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/character/gibs/materials/m_gibs_skeleton_gold	materials	20	0.016	20	3	in base pak	0	in base
+/Game/restrictedassets/environments/chill/prototype/meshes/sm_circle	StaticMesh	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/chill/prototype/meshes/stonearch/sm_chill_stonearch_bent180	StaticMesh	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/chill/prototype/meshes/stonearch/sm_chill_stonearch_whole	StaticMesh	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/facingworlds/halloween/sm_face_halloween_fence_01	meshes	20	0.016	20	3	differs: 3 contents	48497	measured 5.9
+/Game/restrictedassets/environments/fort/landscapelayers/sand03_layerinfo	LandscapeLayerInfoObject	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/industrial/crates/sm_crate_02_stack	meshes	20	0.016	20	1	verified same	88841	measured 5.9
+/Game/restrictedassets/environments/industrial/materials/misc/m_fence_rk	MaterialInstanceConstant	20	0.016	0	0	name only (no bytes in records)	1374	measured 5.9
+/Game/restrictedassets/environments/industrial/materials/proxymeshes/m_industrial_proxy_glass_master	materials	20	0.016	20	8	differs: 8 contents	340264	estimated from 4.15
+/Game/restrictedassets/environments/industrial/scaffolding/sm_scaffolding_pole400	StaticMesh	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/decals/decal_liandri_sign_1zz13	MaterialInstanceConstant	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/materials/m_metal	materials	20	0.016	19	12	differs: 12 contents	64952	measured 5.9
+/Game/restrictedassets/environments/liandri/materials/volumetrics/mesh/s_ev_fogsheet_012	StaticMesh	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/doora/sm_liandri_doora_floor_trim02_strait	StaticMesh	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/lift/sm_liandri_lift_tubea	StaticMesh	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/lights/sm_liandri_flourescent_light01_wires01	StaticMesh	20	0.016	0	0	name only (no bytes in records)	278479	measured 5.9
+/Game/restrictedassets/environments/liandri/meshes/trim/sm_proto_trimskew_1pcs	StaticMesh	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/liandri/meshes/vents/sm_liandri_venta_base_single	StaticMesh	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/fx/fire/effects/particles/fire/p_brazierfire_01	ParticleSystem	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/materials/decals/m_markings_	Material	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/materials/foliage/moss/mi_moss_fuzzy_master_green	materials	20	0.016	20	1	verified same	1361	estimated from 4.15
+/Game/restrictedassets/environments/outside/materials/wood/mi_woodbridge_02	MaterialInstanceConstant	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/castle_misc/sm_skullhead	StaticMesh	20	0.016	0	0	name only (no bytes in records)	213487	measured 5.9
+/Game/restrictedassets/environments/outside/meshes/castle_misc/sm_statue_regal_1_low	StaticMesh	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/castletrim/sm_castle_metal_trim03_500_top_flat	StaticMesh	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/castletrim/sm_castle_stone_trim03_250a_bent90	StaticMesh	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/castletrim/sm_castle_stone_trim05_250	StaticMesh	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/metal/sm_castle_metal_board_corner	StaticMesh	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/outside/meshes/rocks/pebbles/pebbles_01_pbluv001	meshes	20	0.016	20	1	verified same	9926	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_paintedmetal_longcrate	MaterialInstanceConstant	20	0.016	0	0	name only (no bytes in records)	147617	measured 5.9
+/Game/restrictedassets/environments/shellresources/materials/misc/m_world_grid	Material	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/environments/shellresources/meshes/wallrun/sm_wr_slope_bend90_500	StaticMesh	20	0.016	0	0	name only (no bytes in records)	3672	measured 5.9
+/Game/restrictedassets/environments/teamdecos/materials/m_teamdeco_boostpad	materials	20	0.016	20	1	verified same	104563	measured 5.9
+/Game/restrictedassets/environments/teamdecos/meshes/sm_teamdeco_boostpad	meshes	20	0.016	20	1	verified same	2652	measured 5.9
+/Game/restrictedassets/environments/teamdecos/textures/teamdeco_arrows	textures	20	0.016	20	1	verified same	16776	measured 5.9
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/hero/douglasfir_hero	StaticMesh	20	0.016	0	0	name only (no bytes in records)	2695771	measured 5.9
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/opt/douglasfir_mobile	StaticMesh	20	0.016	0	0	name only (no bytes in records)	154893	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/concrete/materiallayers/ml_infil1_brickwall_grime	other	20	0.016	20	1	verified same	906	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_copper_base_n	textures	20	0.016	20	1	verified same	351186	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_copper_flat_n	textures	20	0.016	20	1	verified same	351186	measured 5.9
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_rusty_pipe_d	textures	20	0.016	20	2	differs: 2 contents	242102	measured 5.9
+/Game/restrictedassets/epic/particleeffects/textures/noise/t_tilingnoise12	textures	20	0.016	20	2	differs: 2 contents	2033907	estimated from 4.15
+/Game/restrictedassets/epic/particleeffects/textures/snow/t_snow01_packed	textures	20	0.016	20	1	verified same	15729	estimated from 4.15
+/Game/restrictedassets/maps/wip/ctf-nix2015-ut99/metalgrate/metal_thickgrating_base_color_mat	materials	20	0.016	20	2	differs: 2 contents	808	estimated from 4.15
+/Game/restrictedassets/tutorials/blueprints/armor_helmet_tut	BlueprintGeneratedClass	20	0.016	0	0	in base pak	0	in base
+/Game/restrictedassets/weapons/shockrifle/shockballbounce	other	20	0.016	20	1	verified same	3746	estimated from 4.15
+/Game/startercontent/props/materials/m_frame	materials	20	0.016	20	1	verified same	107087	measured 5.9
+/Game/startercontent/textures/t_brick_clay_old_n	textures	20	0.016	20	1	verified same	5241452	estimated from 4.15
+/Game/startercontent/textures/t_frame_m	textures	20	0.016	20	1	verified same	300188	measured 5.9
+/Game/startercontent/textures/t_frame_n	textures	20	0.016	20	1	verified same	1531633	measured 5.9
+/Game/startercontent/textures/t_ground_gravel_n	textures	20	0.016	20	1	verified same	5503856	measured 5.9
+/Game/startercontent/textures/t_wood_walnut_d	textures	20	0.016	20	1	verified same	4380770	measured 5.9
+/Engine/maptemplates/sky/sm_skysphere	StaticMesh	19	0.015	0	0	in base pak	0	in base
+/Game/maps/darkhell/materials/twintombs_gold_dirty2	materials	19	0.015	19	1	verified same	86566	estimated from 4.15
+/Game/restrictedassets/audio/ambient/exteriors/air_wind16	SoundWave	19	0.015	0	0	in base pak	0	in base
+/Game/restrictedassets/audio/movers/a_elevator_wood02_closestart_cue	SoundCue	19	0.015	0	0	in base pak	0	in base

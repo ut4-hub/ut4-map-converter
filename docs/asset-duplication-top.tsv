@@ -1,0 +1,501 @@
+asset	built59_maps	built59_contents	built59_bytes_one_copy	built59_duplicate_bytes	original415_paks	original415_contents	source_ref_maps	source_contents	content_status	in_base_pak
+/Game/restrictedassets/environments/textures/t_vista_01	22	1	11145539	234056319	0	0	80	0	name only (no bytes in records)	no
+/Game/restrictedassets/audio/music/music_chasingvoids	11	1	10601176	106011760	0	0	24	0	name only (no bytes in records)	no
+/Engine/maptemplates/sky/sunsetambientcubemap	19	1	5143128	92576304	0	0	45	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/basemodularset/t_ut_baseset_size	23	1	3570461	78550142	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/maps/dm-underland_builtdata	2	1	76280874	76280874	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/wet/t_environment_materials_wet_wall	15	1	5137608	71926512	85	1	84	1	verified same	no
+/Game/restrictedassets/environments/outside/textures/moss/t_moss_d	14	1	5163839	67129907	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/industrial/concreteslabs/t_tunnel_base_n	13	1	5419002	65028024	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/audio/music/music_blackholesunscreen	7	1	10500995	63005970	0	0	22	0	name only (no bytes in records)	no
+/Game/startercontent/materials/m_glass	88	1	619238	53873706	26	3	24	2	differs: 2 contents	no
+/Game/restrictedassets/environments/liandri/textures/dusk_hdr	6	1	10633421	53167105	0	0	22	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/metal/t_metal_plate_1	13	1	3825392	45904704	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/textures/concrete/t_concrete_wall07	10	1	4249985	38249865	54	3	54	3	differs: 3 contents	no
+/Game/restrictedassets/environments/industrial/concreteslabs/t_concreteslab_500x250_n	8	1	5189572	36327004	0	0	0	0	name only (no bytes in records)	no
+/Game/startercontent/textures/t_chair_n	15	1	2522419	35313866	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/rocks/t_rock_spike02_n	8	1	4726973	33088811	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/texture/t_cloakwithsword_n	11	1	3303923	33039230	22	1	22	1	verified same	no
+/Game/restrictedassets/environments/industrial/concreteslabs/t_concrete_tiling_02_n	7	1	5482202	32893212	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/facingworlds/skies/textures/ds360_face_mask_ldr	5	1	7876248	31504992	16	1	16	2	differs: 2 contents	no
+/Game/restrictedassets/environments/industrial/concreteslabs/t_tunnel_base	7	1	5100692	30604152	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/industrial/concreteslabs/t_concrete_tiling_02_a	7	1	4981841	29891046	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/industrial/crates/crate_02/crate_2_n	7	1	4919461	29516766	25	2	25	2	differs: 2 contents	no
+/Game/startercontent/textures/t_rock_basalt_n	6	1	5594060	27970300	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/liandri/textures/landscape/t_landscape_crater_n3	6	1	5520101	27600505	23	2	23	2	differs: 2 contents	no
+/Game/restrictedassets/environments/outside/textures/moss/t_ground_moss01_a	6	1	5494526	27472630	0	0	0	0	name only (no bytes in records)	no
+/Game/startercontent/textures/t_concrete_poured_n	6	1	5426947	27134735	24	1	23	1	verified same	no
+/Game/restrictedassets/environments/outside/textures/metal/t_metal_plate_1_n	14	1	2069560	26904280	0	0	0	0	name only (no bytes in records)	no
+/Game/startercontent/textures/t_concrete_panels_n	6	1	5371273	26856365	22	1	21	1	verified same	no
+/Game/restrictedassets/environments/outside/textures/rocks/t_rock_spike02_m	8	1	3705827	25940789	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/textures/concrete/t_tunnel_base	6	1	5100678	25503390	0	0	0	0	name only (no bytes in records)	no
+/Game/startercontent/textures/t_concrete_panels_d	6	1	4903817	24519085	18	1	17	1	verified same	no
+/Game/startercontent/textures/t_concrete_poured_d	6	1	4820975	24104875	15	1	14	1	verified same	no
+/Game/restrictedassets/audio/music/music_dissolution	5	1	5888663	23554652	0	0	19	0	name only (no bytes in records)	no
+/Game/startercontent/textures/t_rock_basalt_d	6	1	4499257	22496285	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/industrial/crates/crate_08/crate8_agd	11	1	2222962	22229620	36	4	36	4	differs: 4 contents	no
+/Game/restrictedassets/environments/skies/ds360_012mipson	3	1	10969323	21938646	0	0	3	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/rocks/desert_rock_izzie_normals	3	1	10583996	21167992	5	1	5	1	verified same	no
+/Game/restrictedassets/environments/liandri/materials/sky/t_dark_sky_rk	3	1	9225147	18450294	11	2	11	3	differs: 3 contents	no
+/Game/restrictedassets/environments/outside/textures/rocks/desert_rock_iz_normals	3	1	9084360	18168720	9	1	9	1	verified same	no
+/Game/restrictedassets/environments/outside/textures/rocks/t_rock_lichen_a	4	1	5594111	16782333	8	1	8	1	verified same	no
+/Game/restrictedassets/environments/skies/t_backgroundlandscape_n	4	1	5594108	16782324	0	0	0	0	name only (no bytes in records)	no
+/Game/startercontent/textures/t_metal_rust_n	4	1	5484766	16454298	54	1	53	1	verified same	no
+/Game/restrictedassets/environments/skies/ds360_011	3	1	8211597	16423194	0	0	3	0	name only (no bytes in records)	no
+/Game/startercontent/textures/t_wood_oak_n	4	1	5358623	16075869	30	1	30	1	verified same	no
+/Game/startercontent/textures/t_tableround_n	9	1	1974787	15798296	14	1	14	1	verified same	no
+/Game/restrictedassets/environments/outside/textures/ground/t_dirt_tiling01_a	4	1	5121702	15365106	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/industrial/concreteslabs/t_concreteslab_500x250_m	7	1	2555588	15333528	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/ground/mud_2_n	4	1	5009995	15029985	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/texture/t_cloakwithsword_ao	11	1	1434365	14343650	22	2	22	2	differs: 2 contents	no
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/t_metaltiling02	7	1	2321748	13930488	37	2	35	2	differs: 2 contents	no
+/Game/restrictedassets/environments/teamdecos/textures/teamdeco_panelcrap	29	1	475273	13307644	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/audio/music/music_godown	3	1	6301287	12602574	0	0	35	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/texture/t_concrete_dirty	4	1	4105628	12316884	17	2	17	2	differs: 2 contents	no
+/Game/restrictedassets/environments/liandri/textures/rk/hdr_op23_boilerroom	2	1	11756573	11756573	6	2	6	2	differs: 2 contents	no
+/Game/restrictedassets/environments/liandri/textures/tilingtextures/t_rubber_d	4	1	3909043	11727129	33	1	33	1	verified same	no
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/texture/t_male_statue_naked_n	12	1	1043452	11477972	26	1	26	1	verified same	no
+/Game/kitedemo/environments/rocks/medium_boulder_002/medium_boulder_002_n_4096	2	1	11419971	11419971	3	2	3	2	differs: 2 contents	no
+/Game/restrictedassets/environments/liandri/textures/rk/hdr_op23_rk_5	2	1	11399008	11399008	0	0	1	0	name only (no bytes in records)	no
+/Game/kitedemo/environments/rocks/medium_boulder_002/medium_boulder_002_d_cc_r	2	1	11365199	11365199	3	2	3	2	differs: 2 contents	no
+/Game/startercontent/textures/t_ground_grass_n	3	1	5594063	11188126	22	1	22	1	verified same	no
+/Game/restrictedassets/environments/outside/textures/stone/t_stone_irregular01_n	3	1	5476387	10952774	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/chill/prototype/textures/t_chill_ice1_n	3	1	5469552	10939104	9	2	9	2	differs: 2 contents	no
+/Game/restrictedassets/environments/shellresources/materials/natural/m_shell_rock_c	36	1	312150	10925250	0	0	25	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/liandri/textures/landscape/t_landscape_crater_d3	6	1	2181380	10906900	22	3	22	3	differs: 3 contents	no
+/Game/kitedemo/environments/trees/scotspine_01/t_scotspine_bark_01_n_tex	2	1	10901815	10901815	3	1	3	1	verified same	no
+/Game/restrictedassets/environments/outside/textures/moss/t_ground_moss01_n	3	1	5448938	10897876	15	1	14	1	verified same	no
+/Game/restrictedassets/environments/outside/textures/castlewall/t_castlewall_02_n_old	3	1	5387058	10774116	8	1	8	1	verified same	no
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/ds360_075_ref	2	1	10740007	10740007	4	1	4	3	differs: 3 contents	no
+/Game/startercontent/textures/t_concrete_tiles_n	3	1	5327976	10655952	47	1	46	1	verified same	no
+/Game/restrictedassets/environments/outside/textures/stone/t_stone_irregular01_a	3	1	5237597	10475194	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_lakebackisland_n	3	1	5212494	10424988	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/chill/prototype/textures/statues/t_chill_statue_winterhead_n	5	1	2599993	10399972	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/automotivematerials/textures/alcantara/t_alcantara_scatter_n	3	1	5181622	10363244	5	1	5	1	verified same	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_sm_backsiderocks_n	3	1	5120226	10240452	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_farisland_n	3	1	5000550	10001100	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/industrial/barrels/capsulebarrel_n	6	1	1996840	9984200	19	1	19	1	verified same	no
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/texture/t_female_statue_naked_n	11	1	988423	9884230	22	1	22	1	verified same	no
+/Game/startercontent/textures/t_metal_aluminum_d	3	1	4864137	9728274	0	0	0	0	name only (no bytes in records)	no
+/Game/textures/t_metal_aluminum_d	3	1	4850546	9701092	7	1	7	1	verified same	no
+/Game/startercontent/textures/t_metal_rust_d	3	1	4785643	9571286	46	2	46	2	differs: 2 contents	no
+/Game/restrictedassets/environments/chill/prototype/textures/t_environment_materials_wet_fluidnormal02	3	1	4715288	9430576	7	2	7	2	differs: 2 contents	no
+/Game/restrictedassets/environments/industrial/crates/crate_08/crate8_normal	6	1	1873250	9366250	16	1	16	1	verified same	no
+/Game/restrictedassets/environments/liandri/materials/grate/m_liandri_fence_mesh_metal	11	1	932580	9325800	0	0	34	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/chill/prototype/textures/statues/t_chill_statue_guardianscar_n	4	1	3092041	9276123	8	1	8	1	verified same	no
+/Game/startercontent/textures/t_frame_n	7	1	1531633	9189798	20	1	20	1	verified same	no
+/Game/startercontent/textures/t_wood_oak_d	3	1	4593123	9186246	26	2	26	2	differs: 2 contents	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/douglasfir_desktop_atlas_normal_tex	9	1	1122346	8978768	0	0	0	0	name only (no bytes in records)	no
+/Game/startercontent/textures/t_door_n	8	1	1269426	8885982	8	1	8	1	verified same	no
+/Game/restrictedassets/environments/statues/rk_desert_god_normals	4	1	2918034	8754102	8	1	8	1	verified same	no
+/Game/restrictedassets/proto/ut3_vehicles/vh_hellbender/textures/t_vh_hellbender_n	3	1	4375824	8751648	2	1	2	1	verified same	no
+/Game/restrictedassets/environments/statues/temple_test/rk_test_	4	1	2902261	8706783	7	1	7	1	verified same	no
+/Game/restrictedassets/environments/liandri/textures/tilingtextures/t_metalbare_n	3	1	4250048	8500096	0	0	0	0	name only (no bytes in records)	no
+/Game/startercontent/textures/t_lamp_n	4	1	2778424	8335272	10	1	9	1	verified same	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/hero/douglasfir_hero_atlas_normal_tex	6	1	1644072	8220360	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/industrial/pipes_hoses/t_pipe_painted_300_rk_d	3	1	4039803	8079606	11	2	11	2	differs: 2 contents	no
+/Game/restrictedassets/environments/shellresources/materials/wallrun/m_wr_glass_master	33	1	251273	8040736	0	0	5	0	name only (no bytes in records)	no
+/Game/startercontent/textures/t_ground_grass_d	4	1	2668277	8004831	23	2	23	2	differs: 2 contents	no
+/Game/restrictedassets/environments/skies/ds360_0122_2048	2	1	7821501	7821501	0	0	3	0	name only (no bytes in records)	no
+/Game/recoveredmaps/collfix/sm_mountains_84c35bb7	7	5	3895227	7790454	0	0	0	0	name only (no bytes in records)	no
+/Game/recoveredmaps/m_recoveredtranslucent	36	4	243396	7788672	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/particleeffects/textures/cube/cubenearentrance	5	1	1926837	7707348	18	1	18	3	differs: 3 contents	no
+/Game/restrictedassets/environments/tuba/textures/t_deadgrass_n	3	1	3840851	7681702	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/mesh/statue_cloakedwithsword	11	1	753285	7532850	21	2	21	1	verified same	no
+/Game/restrictedassets/environments/chill/prototype/textures/statues/t_chill_statue_winterhead_m	5	1	1864818	7459272	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/temple/statue_pillar_normals	4	1	2432978	7298934	9	1	8	1	verified same	no
+/Game/startercontent/textures/t_rock_marble_polished_d	5	1	1818715	7274860	28	1	28	1	verified same	no
+/Game/restrictedassets/environments/skies/overcastsky	3	1	3542992	7085984	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/industrial/pipes_hoses/t_pipe_300_rk_n	3	1	3502626	7005252	11	1	11	1	verified same	no
+/Game/restrictedassets/environments/tuba/textures/t_deadgrass_d	3	1	3493441	6986882	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/merged/sm_merged_redsidebox03	3	1	3446141	6892282	0	0	19	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/automotivematerials/textures/alcantara/t_alcantara_cloth_n	3	1	3337071	6674142	5	1	5	1	verified same	no
+/Engine/maptemplates/daylight	7	1	1103682	6622092	0	0	22	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/metal/t_metal_tiling01_n	8	1	932734	6529138	61	1	58	1	verified same	no
+/Game/recoveredmaps/m_recoveredpbr	64	3	106763	6512543	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/industrial/materials/misc/m_fence_rk_master	8	1	908949	6362643	0	0	9	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/foliage/ivy/leaftest_n	3	1	2943282	5886564	30	1	30	1	verified same	no
+/Game/restrictedassets/environments/outside/textures/rocks/blocky_rock_1_n	3	1	2931713	5863426	4	1	4	1	verified same	no
+/Game/startercontent/textures/t_chair_m	15	1	413158	5784212	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/skies/t_backgroundlandscape_m	4	1	1921353	5764059	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/foliage/clovers/t_clover_01_n	6	1	1138711	5693555	31	1	31	1	verified same	no
+/Game/restrictedassets/environments/industrial/pipes_hoses/t_pipe_painted_300_rk_mask	3	1	2816300	5632600	11	2	11	2	differs: 2 contents	no
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_copper_shiny_n	17	1	351189	5619024	37	1	36	1	verified same	no
+/Game/restrictedassets/environments/tuba/textures/t_sandsea_n	2	1	5594088	5594088	12	2	12	2	differs: 2 contents	no
+/Game/restrictedassets/environments/outside/textures/moss/t_ground_moss01_h	4	1	1860361	5581083	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/industrial/concreteslabs/t_underground_broken_concrete_02_n	2	1	5520411	5520411	15	1	14	1	verified same	no
+/Game/restrictedassets/environments/shellresources/materials/wallrun/mi_wr_glass_05	23	1	250910	5520020	0	0	25	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/moss/t_ground_moss02_a	2	1	5514634	5514634	3	1	3	1	verified same	no
+/Game/restrictedassets/environments/automotivematerials/textures/leather/t_leather_01_n	2	1	5509807	5509807	29	1	29	1	verified same	no
+/Game/shooterdemoassets/environment/textures/t_ffa_concretegroundplane_01_n	2	1	5487804	5487804	2	1	2	1	verified same	no
+/Game/restrictedassets/audio/ambient/water/amb_water_waterfall01	6	1	1095764	5478820	18	1	18	1	verified same (where bytes exist)	no
+/Game/startercontent/textures/t_brick_clay_beveled_n	2	1	5470613	5470613	11	1	11	1	verified same	no
+/Game/restrictedassets/environments/liandri/textures/tilingtextures/t_concrete_01_n	2	1	5470286	5470286	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/douglasfir_desktop_atlas_tex	9	1	681526	5452208	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/underground/hero/texture/t_infil1_underground_cooler_m	6	1	1086203	5431015	15	2	15	2	differs: 2 contents	no
+/Game/restrictedassets/environments/textures/metal/t_infil1_metal_rust_03_n	2	1	5424878	5424878	13	1	13	2	differs: 2 contents	no
+/Game/restrictedassets/environments/outside/textures/moss/t_ground_moss02_n	2	1	5423659	5423659	3	1	3	1	verified same	no
+/Game/restrictedassets/environments/chill/prototype/textures/statues/t_chill_statue_guardianscar_m	4	1	1806643	5419929	8	2	8	2	differs: 2 contents	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/hero/douglasfir_hero	3	1	2695771	5391542	0	0	20	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/shellresources/materials/natural/m_shell_clouds	12	1	482832	5311152	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_top3_n	2	1	5253108	5253108	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/particleeffects/environment/textures/t_cave_waterdrips_m	5	1	1310563	5242252	28	1	28	1	verified same	no
+/Game/restrictedassets/environments/outside/textures/wood/t_woodboard01_a	2	1	5236158	5236158	8	1	8	1	verified same	no
+/Game/startercontent/textures/t_brick_cut_stone_d	2	1	5213106	5213106	16	2	16	2	differs: 2 contents	no
+/Game/recoveredmaps/collfix/sm_sheet_500_tesselated	12	5	734893	5144113	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_backclose_n	2	1	5092049	5092049	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_sm_rock_rectangle03_n	2	1	5004616	5004616	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/texture/t_infil1_city_deco_planter_top_m	11	1	496997	4969970	22	2	22	1	verified same	no
+/Game/startercontent/textures/t_metal_copper_d	2	1	4942881	4942881	27	2	26	2	differs: 2 contents	no
+/Game/restrictedassets/environments/outside/textures/castlewall/t_castlewall_02_a_old	2	1	4922577	4922577	4	1	4	1	verified same	no
+/Game/startercontent/textures/t_wood_walnut_n	2	1	4921455	4921455	19	1	19	1	verified same	no
+/Game/restrictedassets/environments/outside/merged/sm_merged_centerstonebrickpile3	4	1	1636587	4909761	0	0	17	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/industrial/materials/liandrirepurpose/m_industrial_metal_master	11	1	489755	4897550	43	2	43	1	verified same	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_sm_rock_spike_n	2	1	4889528	4889528	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/sand/materials/sandwalltex1	2	1	4875300	4875300	3	2	3	2	differs: 2 contents	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/hero/douglasfir_hero_atlas_tex	6	1	971586	4857930	0	0	0	0	name only (no bytes in records)	no
+/Game/startercontent/textures/t_brick_cut_stone_n	2	1	4790723	4790723	18	1	18	1	verified same	no
+/Game/textures/t_metal_gold_n	4	2	2281710	4563420	8	1	8	1	verified same	no
+/Game/startercontent/textures/t_shelf_n	3	1	2227446	4454892	5	1	5	1	verified same	no
+/Game/restrictedassets/environments/teamdecos/materials/m_teamdeco_exitsign	42	1	108394	4444154	0	0	83	0	name only (no bytes in records)	no
+/Game/restrictedassets/proto/ut3_vehicles/vh_hellbender/textures/t_vh_hellbender_d	3	1	2219436	4438872	2	1	2	1	verified same	no
+/Game/restrictedassets/environments/industrial/materials/proxymeshes/m_industrial_proxy_metal_01	33	1	138030	4416960	0	0	47	0	name only (no bytes in records)	no
+/Game/startercontent/textures/t_wood_walnut_d	2	1	4380770	4380770	20	1	20	1	verified same	no
+/Game/restrictedassets/environments/industrial/concreteslabs/t_underground_broken_concrete_02_d	2	1	4376568	4376568	15	2	14	2	differs: 2 contents	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/opt/douglasfir_mobile_atlas_normal_tex	7	1	728788	4372728	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_copper_grime_n	13	1	351189	4214268	43	1	43	1	verified same	no
+/Game/restrictedassets/environments/shellresources/materials/natural/m_shell_rock_zblend_b	14	1	318638	4142294	0	0	13	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/materials/m_ferns	7	1	687628	4125768	0	0	1	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/liandri/textures/tilingtextures/t_metalbare_d	4	1	1370147	4110441	0	0	0	0	name only (no bytes in records)	no
+/Game/recoveredmaps/m_recoveredmasked	24	2	186507	4103164	0	0	0	0	name only (no bytes in records)	no
+/Game/recoveredmaps/collfix/statue01	13	2	370731	4078116	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_lakebackisland_d	3	1	1982031	3964062	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_sm_backsiderocks_d	3	1	1976468	3952936	0	0	0	0	name only (no bytes in records)	no
+/Game/startercontent/textures/t_water_m	4	1	1314860	3944580	15	2	15	2	differs: 2 contents	no
+/Game/recoveredmaps/matfix/m_chocolatepool	38	4	123156	3937512	0	0	0	0	name only (no bytes in records)	no
+/Game/startercontent/textures/t_brick_clay_beveled_d	2	1	3931823	3931823	9	2	9	2	differs: 2 contents	no
+/Game/restrictedassets/environments/outside/textures/rocks/rock_garble_normals	2	1	3890964	3890964	2	1	2	1	verified same	no
+/Game/restrictedassets/audio/ambient/water/amb_water_bumblingstream	4	1	1291827	3875481	7	1	7	1	verified same (where bytes exist)	no
+/Game/restrictedassets/environments/automotivematerials/textures/alcantara/t_alcantara_r	3	1	1907571	3815142	5	1	5	1	verified same	no
+/Game/restrictedassets/environments/outside/textures/ground/t_cave_dirt_d	4	1	1267669	3803007	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/metal/t_metal_metal02_d	4	1	1263007	3789021	13	1	13	1	verified same	no
+/Game/textures/t_metal_steel_d	4	2	1888559	3777118	9	1	9	1	verified same	no
+/Game/restrictedassets/environments/automotivematerials/textures/carbonfiber/t_metalflakes_n	2	1	3758951	3758951	28	1	28	1	verified same	no
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/concrete/t_concrete01_d	4	1	1252348	3757044	28	1	26	1	verified same	no
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/wet/t_environment_materials_wet_floor	13	1	310935	3731220	62	1	61	1	verified same	no
+/Game/startercontent/textures/t_tableround_m	9	1	464630	3717040	14	2	14	2	differs: 2 contents	no
+/Game/restrictedassets/environments/outside/meshes/castle_misc/sm_iron_gate	5	1	926537	3706148	0	0	29	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/statues/t_skullhead_occlusion	4	1	1229455	3688365	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/chill/prototype/textures/decals/decal_floor_rk	2	1	3674287	3674287	8	1	8	1	verified same	no
+/Game/restrictedassets/environments/rocks/jm_rock_scatterrocks01/t_desert_scatterrock_01_n	2	1	3601048	3601048	13	1	13	1	verified same	no
+/Game/restrictedassets/environments/outside/materials/wood/mi_castle_wood_board01_b_variation2	5	1	895750	3583000	0	0	6	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/materials/wood/mi_castle_wood_board01_b_variation3	5	1	895748	3582992	0	0	6	0	name only (no bytes in records)	no
+/Game/restrictedassets/maps/dm-underland	2	1	3579725	3579725	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_farisland_d	3	1	1783574	3567148	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/hero/douglasfir_hero_leaves_mat	6	1	704019	3520095	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/industrial/materials/proxymeshes/m_industrial_proxy_fence_master	13	1	293079	3516948	62	33	62	33	differs: 33 contents	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/douglasfirbark_normal_tex	11	1	351245	3512450	0	0	0	0	name only (no bytes in records)	no
+/Game/startercontent/textures/t_concrete_tiles_d	3	1	1739796	3479592	40	2	40	2	differs: 2 contents	no
+/Game/restrictedassets/environments/industrial/concreteslabs/m_concreteslab_master	7	1	578540	3471240	0	0	5	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/liandri/textures/rk/t_rock_chunk_rk_6_n	2	1	3362438	3362438	5	1	5	1	verified same	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_lakebackisland_mrs	3	1	1672783	3345566	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/industrial/foliage/t_ivy_n	4	1	1109050	3327150	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/shellresources/materials/castle/m_shell_wood	34	1	100454	3314982	0	0	54	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/underground/t_infil1_underground_toolbox_n	4	1	1080350	3241050	4	1	4	1	verified same	no
+/Game/restrictedassets/environments/teamdecos/materials/m_teamdeco_emissivelight	34	1	97453	3215949	0	0	46	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/shellresources/materials/castle/m_shell_brick	33	1	100460	3214720	0	0	37	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/hero/douglasfir_hero_fronds_mat	6	1	637831	3189155	0	0	1	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/shellresources/materials/natural/m_shell_rock_zblend_b_bsp	11	1	318648	3186480	0	0	15	0	name only (no bytes in records)	no
+/Game/restrictedassets/weapons/weapon_effects/textures/t_weapon_mf_02c	3	1	1591206	3182412	14	2	14	2	differs: 2 contents	no
+/Game/recoveredmaps/collfix/douglasfir_desktop	7	2	592588	3171320	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_farisland_r	3	1	1585433	3170866	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_sm_backsiderocks_r	3	1	1578654	3157308	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/crystal/t_crystal_normals	2	1	3145495	3145495	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/metal/t_metal_metal01_r	7	1	524123	3144738	34	1	32	1	verified same	no
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_bronze_grime	11	1	312332	3123320	22	1	22	1	verified same	no
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/metal/t_metal_metal02_n	4	1	1026960	3080880	14	1	14	1	verified same	no
+/Game/restrictedassets/environments/industrial/crates/crate_02/m_crate_2	7	1	504599	3027594	25	1	25	2	differs: 2 contents	no
+/Game/restrictedassets/environments/temple/meshes/deco/sm_temple_coffinbase_01	3	1	1512667	3025334	8	1	8	1	verified same	no
+/Game/restrictedassets/environments/outside/textures/metal/ig_n_normals	5	1	753327	3013308	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/teamdecos/materials/m_teamdeco_panelmaster	29	1	106783	2989924	0	0	61	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/shellresources/effects/twinmoons/m_stromboliansparks	6	1	592024	2960120	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/decals/rock_decal_rk_3_color	2	1	2926303	2926303	0	0	0	0	name only (no bytes in records)	no
+/Game/recoveredmaps/collfix/sm_tuba_watermesh	3	1	1460952	2921904	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/liandri/textures/decals/t_landing_pad_main_2	11	1	290821	2908210	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_paintedmetal_longcrate	20	1	147617	2804723	0	0	20	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/concrete/textures/t_infil1_tunnel_base_n	3	1	1399811	2799622	24	1	24	1	verified same	no
+/Game/restrictedassets/environments/automotivematerials/textures/alcantara/t_alcantaradetail_n	3	1	1399797	2799594	6	1	6	1	verified same	no
+/Game/restrictedassets/epic/particleeffects/environment/textures/rock/t_caverock_detail_n	3	1	1399784	2799568	26	1	25	1	verified same	no
+/Game/restrictedassets/epic/particleeffects/environment/textures/t_cave_dirt_fine_n	3	1	1399771	2799542	9	1	9	1	verified same	no
+/Game/startercontent/textures/t_detail_rocky_n	3	1	1399698	2799396	42	1	40	1	verified same	no
+/Game/kitedemo/environments/trees/scotspine_01/t_scotspine_bark_03_n	2	1	2798045	2798045	3	1	3	1	verified same	no
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/paint/t_yellow_paint_n	3	1	1398317	2796634	40	2	37	2	differs: 2 contents	no
+/Game/restrictedassets/environments/tuba/materials/mi_castlewall_04_tuba_d	7	1	465766	2794596	0	0	8	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/opt/douglasfir_mobile_atlas_tex	7	1	456355	2738130	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/hero/douglasfir_hero_branches_mat	6	1	543437	2717185	0	0	1	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/hero/douglasfir_hero_branches_2_mat	6	1	543436	2717180	0	0	1	0	name only (no bytes in records)	no
+/Game/recoveredmaps/collfix/douglasfir_hero_4bf4f0ab	3	2	2695879	2695879	0	0	0	0	name only (no bytes in records)	no
+/Game/recoveredmaps/collfix/sm_merged_sm_stingerbridge_01	2	1	2669274	2669274	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/texture/t_female_statue_naked_ao	11	1	266541	2665410	22	2	22	1	verified same	no
+/Game/restrictedassets/environments/automotivematerials/textures/alcantara/t_alcantara_bc	3	1	1331157	2662314	5	1	5	1	verified same	no
+/Game/restrictedassets/environments/shellresources/materials/wallrun/mi_wr_wall_01_uv	21	1	132355	2647100	0	0	10	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/ground/t_et_dirt_gravel_h	3	1	1296683	2593366	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/statues/t_skullhead_normals	4	1	862591	2587773	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/particleeffects/environment/textures/rock/t_cave_rock_detail_d	3	1	1292093	2584186	24	1	24	1	verified same	no
+/Game/restrictedassets/epic/infiltrator/env/infil1_courthouse/texture/infil1_courthouse_floor_d	2	1	2581830	2581830	6	1	6	1	verified same	no
+/Game/restrictedassets/environments/rocks/rk_rocks_zero/rk_rock_zero_5_height	4	1	859638	2578914	8	1	8	1	verified same	no
+/Game/restrictedassets/environments/shellresources/materials/natural/m_shell_rock_zblend_c	9	1	318641	2549128	0	0	14	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_city_statue_bronze	11	1	254581	2545810	22	1	22	1	verified same	no
+/Game/restrictedassets/environments/shellresources/meshes/rocks/sm_shell_rock_g	31	1	84828	2544840	0	0	33	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/concrete/textures/t_infil1_tunnel_base	3	1	1268925	2537850	24	1	24	1	verified same	no
+/Game/restrictedassets/environments/industrial/crates/crate_08/m_crate_8	6	1	504581	2522905	16	1	16	2	differs: 2 contents	no
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/paint/t_yellow_paint_d	3	1	1235985	2471970	40	2	37	2	differs: 2 contents	no
+/Game/restrictedassets/environments/tuba/materials/m_tuba_plaster	10	1	271398	2442582	0	0	7	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/opt/douglasfir_mobile_leaves_mat	7	1	404701	2428206	0	0	3	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/crystal/t_crystal_thickness	3	1	1211268	2422536	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/sm_merged_sm_rock_rectangle31	2	1	2417377	2417377	0	0	8	0	name only (no bytes in records)	no
+/Game/recoveredmaps/matfix/m_chocolateflow	22	2	127492	2378096	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/concrete/textures/t_infil1_base_brickwall_grime_01	3	1	1184043	2368086	59	2	59	2	differs: 2 contents	no
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_ind_ribbed_b	17	1	147589	2361424	0	0	48	0	name only (no bytes in records)	no
+/Game/kitedemo/textures/t_cliffrocktile_03_d	2	1	2352324	2352324	8	1	8	1	verified same	no
+/Game/restrictedassets/epic/particleeffects/textures/water/t_droplets_n	3	1	1165054	2330108	9	1	9	1	verified same	no
+/Game/restrictedassets/environments/shellresources/materials/castle/m_shell_plaster	24	1	100481	2311063	0	0	23	0	name only (no bytes in records)	no
+/Game/shooterdemoassets/environment/textures/t_publicphone_01_n	2	1	2292948	2292948	2	1	2	1	verified same	no
+/Game/recoveredmaps/collfix/sm_firepot	13	3	229199	2291927	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/floor_tech_1_m	4	1	761535	2284605	27	1	27	1	verified same	no
+/Game/restrictedassets/environments/basemodularset/m_basescale	23	1	102146	2247212	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/asdf/materials/m_decalriver	7	1	374263	2245578	0	0	2	0	name only (no bytes in records)	no
+/Game/startercontent/textures/t_brick_clay_beveled_m	2	1	2230728	2230728	9	2	9	2	differs: 2 contents	no
+/Game/restrictedassets/epic/particleeffects/environment/textures/ice/t_cave_ice_noise_d	5	1	552699	2210796	32	2	31	2	differs: 2 contents	no
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/metal/t_metal_metal03_d	8	1	315546	2208822	88	1	51	1	verified same	no
+/Game/restrictedassets/environments/asdf/materials/decals/mi_decal_waterflow	7	1	366848	2201088	0	0	18	0	name only (no bytes in records)	no
+/Game/startercontent/textures/t_rock_smooth_granite_d	2	1	2197172	2197172	21	2	21	2	differs: 2 contents	no
+/Game/restrictedassets/environments/outside/materiallayers/textures/wet/t_environment_materials_wet_floor	8	1	310945	2176615	0	0	0	0	name only (no bytes in records)	no
+/Game/shooterdemoassets/environment/textures/t_lvl_bench_01_n	2	1	2172372	2172372	2	1	2	1	verified same	no
+/Game/startercontent/audio/starter_wind05	6	1	433634	2168170	9	1	9	1	verified same (where bytes exist)	no
+/Game/restrictedassets/environments/outside/materials/rocks/m_rock_spike02_light	5	1	530126	2120504	0	0	3	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/shellresources/meshes/sm_sheet_500_tesselated	8	2	352911	2117470	0	0	40	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/opt/douglasfirbark_normal_tex	7	1	351253	2107518	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_base_metal_light_n	7	1	351183	2107098	81	1	80	1	verified same	no
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_rust_03_n	7	1	351174	2107044	71	1	69	1	verified same	no
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/floor_panel_2_n	3	1	1042649	2085298	12	1	12	1	verified same	no
+/Game/restrictedassets/environments/automotivematerials/textures/leather/t_leather_01_r	2	1	2077470	2077470	29	2	29	1	verified same	no
+/Game/startercontent/audio/starter_birds01	5	1	518111	2072444	9	1	9	1	verified same (where bytes exist)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/sm_merged_sm_rock_rectangle154_266	2	1	2064016	2064016	0	0	7	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/rocks/t_mungerock_r	2	1	2060796	2060796	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/industrial/crates/crate_02/crate_2_m	7	1	339704	2038224	25	2	25	2	differs: 2 contents	no
+/Game/recoveredmaps/collfix/sm_rock_allup	6	4	1016463	2032926	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/shellresources/textures/shell_wood	36	1	57873	2025555	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_backclose_d	2	1	2021959	2021959	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/douglasfir_desktop_leaves_mat	9	1	252521	2020168	0	0	0	0	name only (no bytes in records)	no
+/Game/recoveredmaps/collfix/sm_merged_sm_merged_sm_castle_woodplank695	2	1	2018468	2018468	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/liandri/textures/floors/t_floor_panels_02_m	2	1	2008001	2008001	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/shellresources/materials/wallrun/mi_wr_wall_01_r	15	1	139204	1948856	0	0	26	0	name only (no bytes in records)	no
+/Game/startercontent/textures/t_concrete_tiles_m	2	1	1938206	1938206	39	2	39	2	differs: 2 contents	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_sm_rock_spike_d	2	1	1933813	1933813	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_ind_ribbed	14	1	147558	1918254	0	0	39	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/shellresources/materials/natural/m_shell_rock_zblend_f	7	1	318636	1911816	8	1	9	2	differs: 2 contents	no
+/Game/restrictedassets/epic/particleeffects/textures/noise/t_tilingnoise11	2	1	1908845	1908845	13	2	12	1	verified same	no
+/Game/restrictedassets/environments/industrial/foliage/t_ivy_m	4	1	635143	1905429	0	0	0	0	name only (no bytes in records)	no
+/Game/startercontent/textures/t_metal_steel_d	2	1	1903039	1903039	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/castlewall/t_castlewall_02_m_old	3	1	947227	1894454	7	1	7	1	verified same	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/douglasfir_desktop_fronds_mat	9	1	234595	1876760	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_sm_rock_rectangle03_d	2	1	1872608	1872608	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/ground/t_cave_dirt_n	3	1	935071	1870142	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_top3_d	2	1	1868818	1868818	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/particleeffects/materials/water/m_waterdrop_subuv	4	1	622425	1867275	13	1	13	1	verified same	no
+/Game/restrictedassets/environments/tuba/materials/m_rock_gen_rk_01_tuba	4	1	621983	1865949	0	0	7	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_base_metal_light_d	7	1	309357	1856142	81	1	80	1	verified same	no
+/Game/restrictedassets/environments/outside/materials/wood/mi_castle_wood_spike02	3	1	927612	1855224	0	0	6	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/floor_tech_1_n	4	1	610879	1832637	27	1	27	1	verified same	no
+/Game/restrictedassets/environments/tuba/materials/mi_castle_stonetrim_03_tuba	4	1	608715	1826145	0	0	9	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/metal/ig_n_occlusion	5	1	453823	1815292	0	0	0	0	name only (no bytes in records)	no
+/Game/startercontent/audio/starter_wind06	4	1	602012	1806036	7	1	7	1	verified same	no
+/Game/startercontent/textures/t_frame_m	7	1	300188	1801128	20	1	20	1	verified same	no
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/metal/t_metal_metal03_r	4	1	597096	1791288	18	2	16	2	differs: 2 contents	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_sm_rock_rectangle03_mrs	2	1	1789428	1789428	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/opt/douglasfir_mobile_branches_mat	7	1	298229	1789374	0	0	1	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/industrial/concreteslabs/t_concreteslab_500x250broken_m	2	1	1782841	1782841	7	2	7	2	differs: 2 contents	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/douglasfir_desktop_branches_2_mat	9	1	219112	1752896	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/douglasfir_desktop_branches_mat	9	1	219107	1752856	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/industrial/foliage/t_ivy_d	4	1	581373	1744119	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/skies/t_skytest	5	1	432920	1731680	34	3	32	3	differs: 3 contents	no
+/Game/restrictedassets/environments/outside/merged/sm_merged_castleflaghanger2	4	2	861626	1723252	0	0	26	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/materials/m_rock_rectangle03_tuba2	4	1	572925	1718775	0	0	12	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/materials/m_rock_gen_rk_01_tuba_nomoss	4	1	572914	1718742	0	0	10	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/foliage/clovers/t_clover_01_d	5	1	428553	1714212	26	1	26	1	verified same	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_backclose_r	2	1	1712816	1712816	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/sm_merged_sm_rock_rectangle91	2	1	1711815	1711815	0	0	6	0	name only (no bytes in records)	no
+/Game/kitedemo/environments/trees/scotspine_01/t_scotspine_bark_03_d_tex	2	1	1683293	1683293	3	1	3	1	verified same	no
+/Game/recoveredmaps/collfix/sm_statue_male	8	4	419351	1679790	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/foliage/ivy/leaftest	3	1	838775	1677550	33	1	33	1	verified same	no
+/Game/restrictedassets/environments/industrial/materials/proxymeshes/m_industrial_proxy_light_01	13	1	138579	1662948	71	4	71	3	differs: 3 contents	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_top3_r	2	1	1656756	1656756	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/meshes/background/iceland_04_d	2	1	1631710	1631710	7	1	7	1	verified same	no
+/Game/recoveredmaps/collfix/sm_rock_shale01	4	3	1623437	1623437	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_metal_ind_e	12	1	147585	1623435	0	0	42	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_metal_ind_d	12	1	147554	1623094	0	0	38	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/shellresources/materials/natural/m_shell_rock_zblend_c_bsp	6	1	318650	1593250	7	1	8	2	differs: 2 contents	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/seaweeds/seaweed_cluster_hero_leaves_mat	5	1	394950	1579800	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/metal/t_metal_metal02_r	4	1	523370	1570110	13	1	13	1	verified same	no
+/Game/recoveredmaps/collfix/sm_shell_rock_b	28	3	62417	1560344	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/merged/sm_merged_redmiddleramp	2	1	1558497	1558497	0	0	16	0	name only (no bytes in records)	no
+/Game/shooterdemoassets/environment/textures/t_enviro_assets_01_n	2	1	1531405	1531405	2	1	2	1	verified same	no
+/Game/restrictedassets/environments/shellresources/textures/shell_brick_mask	35	1	44774	1522316	0	0	0	0	name only (no bytes in records)	no
+/Game/startercontent/props/materials/m_chair	15	1	108673	1521422	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/particleeffects/textures/water/t_droplets_litshaded_d	3	1	755429	1510858	9	1	9	1	verified same	no
+/Game/restrictedassets/environments/statues/temple_test/rk_test_sm	4	1	501903	1505709	7	1	7	1	verified same	no
+/Game/restrictedassets/environments/skies/sm_backgroundlandscape_2	2	1	1494937	1494937	0	0	12	0	name only (no bytes in records)	no
+/Game/shooterdemoassets/environment/textures/t_enviro_assets_01_d	2	1	1494000	1494000	2	1	2	1	verified same	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_sm_rock_spike_mrs	2	1	1490795	1490795	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/industrial/whitebox_meshes/crates8	3	1	744282	1488564	14	1	14	1	verified same	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/douglasfirbark_tex	11	1	148617	1486170	0	0	0	0	name only (no bytes in records)	no
+/Game/recoveredmaps/collfix/seaweed_cluster_hero	3	1	736520	1473040	0	0	0	0	name only (no bytes in records)	no
+/Game/shooterdemoassets/environment/textures/t_publicphone_01_d	2	1	1463763	1463763	2	1	2	1	verified same	no
+/Game/restrictedassets/environments/shellresources/materials/wallrun/mi_wr_wall_b	12	1	132863	1461493	0	0	16	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/sm_merged_sm_merged_sm_castle_woodplank695	2	1	1456614	1456614	0	0	5	0	name only (no bytes in records)	no
+/Game/recoveredmaps/collfix/sm_shell_rock_c	25	2	62887	1446544	0	0	0	0	name only (no bytes in records)	no
+/Game/startercontent/props/sm_tableround	9	1	180325	1442600	14	2	14	2	differs: 2 contents	no
+/Game/restrictedassets/environments/outside/textures/foliage/ivy/2_n	3	1	710816	1421632	29	1	29	1	verified same	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/seaweeds/fancoralskin_red_normal_tex	3	1	707833	1415666	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/asdf/staticmeshes/sm_asdf_simplecrate	9	1	176624	1412992	0	0	21	0	name only (no bytes in records)	no
+/Game/startercontent/textures/t_door_m	8	1	201277	1408939	8	1	8	1	verified same	no
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/marble/t_infil1_city_whitemarble01_n	2	1	1399818	1399818	6	1	6	1	verified same	no
+/Game/restrictedassets/epic/particleeffects/environment/textures/rock/t_caverock_detail_n_2	2	1	1399789	1399789	18	1	17	1	verified same	no
+/Game/speedtree/broadleafbark_normal_tex	3	2	1399787	1399787	2	1	2	1	verified same	no
+/Game/restrictedassets/epic/particleeffects/environment/textures/t_glacier_cap_n	2	1	1399769	1399769	26	1	25	1	verified same	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_rockstop_n	2	1	1399754	1399754	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/liandri/textures/rk/t_rock_lichen_n	2	1	1399747	1399747	5	1	5	1	verified same	no
+/Game/shooterdemoassets/environment/textures/t_vista_grass_n	2	1	1399725	1399725	2	1	2	1	verified same	no
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/floor_panel_2_m	3	1	694843	1389686	12	3	12	2	differs: 2 contents	no
+/Game/restrictedassets/environments/tuba/meshes/merged/sm_merged_sm_rock_rectangle55	2	1	1379130	1379130	0	0	4	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/sm_merged_sm_rock_rectangle38	2	1	1378401	1378401	0	0	5	0	name only (no bytes in records)	no
+/Game/assets/textures/t_floor_tech_1_n	2	1	1378004	1378004	6	1	6	1	verified same	no
+/Game/recoveredmaps/matfix/m_m_shockrifle_new_inst_rebuilt	23	1	62153	1367366	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_copper_shiny_d	6	1	271261	1356305	15	2	14	2	differs: 2 contents	no
+/Game/restrictedassets/environments/temple/temple_pillar_1_normals	2	1	1346563	1346563	5	1	5	1	verified same	no
+/Game/restrictedassets/environments/asdf/staticmeshes/sm_asdf_liftmesh	4	1	448645	1345935	0	0	21	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/metal/ig_n_cavity	5	1	334717	1338868	0	0	0	0	name only (no bytes in records)	no
+/Game/kitedemo/environments/trees/scotspine_01/scotspine_01_atlas_billboards_tex	2	1	1335021	1335021	3	1	3	1	verified same	no
+/Game/restrictedassets/environments/outside/materials/castle_misc/m_metal_plate	13	1	111031	1332372	0	0	8	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_paintedmetal_ind_c	10	1	147635	1328715	0	0	25	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/metal/t_metal_metal02c_d	2	1	1315063	1315063	6	1	6	1	verified same	no
+/Game/restrictedassets/environments/automotivematerials/textures/leather/t_leather_01_ao	2	1	1315027	1315027	29	2	29	1	verified same	no
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/wet/t_environment_materials_wet_tilingflow02	3	1	657305	1314610	26	1	26	1	verified same	no
+/Game/restrictedassets/environments/outside/textures/foliage/ivy/2_a	3	1	655072	1310144	30	2	30	2	differs: 2 contents	no
+/Game/restrictedassets/environments/shellresources/materials/natural/m_shell_grass_dark	14	1	100489	1306357	0	0	24	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/particleeffects/environment/textures/woodstruts/t_cave_woodstruts_topfronta_n	2	1	1301717	1301717	4	1	4	1	verified same	no
+/Game/restrictedassets/environments/tuba/textures/t_ferntile_n	7	1	215482	1292892	0	0	0	0	name only (no bytes in records)	no
+/Game/startercontent/textures/t_lamp_m	4	1	430871	1292613	10	1	9	1	verified same	no
+/Game/restrictedassets/environments/tuba/materials/mi_castlewall_04_tuba_towertrim_moss	3	1	646277	1292554	0	0	5	0	name only (no bytes in records)	no
+/Game/recoveredmaps/collfix/sm_liandri_doora_window_whole	2	1	1287934	1287934	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_lakefar_n	2	1	1287740	1287740	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/t_proxy_backspike_n	2	1	1283286	1283286	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/textures/t_cloth02_d	2	1	1278573	1278573	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/sm_merged_sm_rock_rectangle5	2	1	1278505	1278505	0	0	5	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/concrete/textures/t_infil1_concrete_wall02	2	1	1270160	1270160	16	1	16	1	verified same	no
+/Game/restrictedassets/environments/tuba/materials/mi_castle_bridge_stone_01_tuba	4	1	421126	1263378	0	0	15	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/particleeffects/environment/textures/t_cave_ivy_n	3	1	630506	1261012	8	1	8	1	verified same	no
+/Game/restrictedassets/environments/tuba/meshes/merged/sm_merged_sm_rock_gen_rk_63	2	1	1260275	1260275	0	0	3	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/materials/m_rock_allup_tuba	3	1	621848	1243696	0	0	7	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/materials/m_rock_statue_02	3	1	621847	1243694	0	0	3	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/materials/m_rock_arrowhead_tuba	3	1	621710	1243420	0	0	6	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/industrial/materials/proxymeshes/m_industrial_proxy_conc_01	10	1	137856	1240704	52	5	52	4	differs: 4 contents	no
+/Game/restrictedassets/environments/tuba/meshes/merged/sm_merged_sm_castle_woodplank25	3	1	618351	1236702	0	0	5	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/seaweeds/fancoralskin_red_tex	3	1	610900	1221800	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/materials/m_tuba_stonetrim_master	4	1	407029	1221087	0	0	1	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/marble/t_infil1_city_whitemarble01	2	1	1219469	1219469	7	1	7	1	verified same	no
+/Game/restrictedassets/environments/outside/materials/statues/mi_rock_statue_old2	3	1	608827	1217654	5	2	5	2	differs: 2 contents	no
+/Game/restrictedassets/environments/outside/merged/sm_merged_redsidestonestack	3	1	600825	1201650	0	0	15	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/textures/t_groundfoliage	2	1	1195102	1195102	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_ind_floor_b	9	1	147618	1180944	0	0	27	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/rocks/jm_rock_scatterrocks01/t_desert_scatterrock_01_h	2	1	1179544	1179544	13	2	13	1	verified same	no
+/Game/restrictedassets/environments/liandri/textures/rk/t_floor_circles	3	1	579771	1159542	31	1	31	1	verified same	no
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/t_rb_glasstest_softalpha_01	2	1	1142734	1142734	48	1	48	1	verified same	no
+/Game/restrictedassets/environments/chill/prototype/meshes/trees/wintertree_2	2	1	1118587	1118587	3	1	3	1	verified same	no
+/Game/gsc/materials/2k_moon	3	2	1107881	1107881	3	1	3	1	verified same	no
+/Game/restrictedassets/environments/rocks/jm_rock_large01/t_whitedesert_rocklarge01_h	2	1	1101122	1101122	7	1	7	1	verified same	no
+/Game/restrictedassets/environments/outside/textures/decals/rock_decal_rk_3_n	2	1	1094813	1094813	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/industrial/crates/sm_crate_08_f	6	1	218737	1093685	15	1	15	1	verified same	no
+/Game/restrictedassets/environments/chill/prototype/meshes/statues/sm_chill_statue_winterhead	5	1	266595	1066380	0	0	12	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/crystal/t_crystal_translucency	2	1	1064906	1064906	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/tutorials/materials/m_tut_environment_detail_a	6	1	211068	1055340	27	5	27	2	differs: 2 contents	no
+/Game/restrictedassets/environments/shellresources/materials/castle/m_shell_flagstones	11	1	103989	1039890	0	0	30	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/sm_merged_sm_rock_rectangle21	2	1	1038773	1038773	0	0	4	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/underground/infrastructure/textures/t_underground_clamp04_n	2	1	1032080	1032080	41	1	40	1	verified same	no
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/texture/t_male_statue_naked_ao	12	1	93685	1030535	26	1	26	1	verified same	no
+/Game/restrictedassets/effects/windblown/materials/m_blowingfog_01	5	1	255983	1023932	0	0	2	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/particleeffects/environment/textures/t_cave_ivy_d	3	1	510932	1021864	8	2	8	2	differs: 2 contents	no
+/Game/restrictedassets/environments/tuba/meshes/merged/sm_merged_island	2	1	1019729	1019729	0	0	3	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/liandri/textures/rk/t_floor_circles_n	3	1	508223	1016446	31	1	31	1	verified same	no
+/Game/recoveredmaps/collfix/sm_skydome	6	2	253848	1015392	0	0	0	0	name only (no bytes in records)	no
+/Game/recoveredmaps/collfix/sm_statue_regal_1_low	6	3	338136	1013905	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/metal/t_metal_dark_d	2	1	1007246	1007246	19	1	19	1	verified same	no
+/Game/restrictedassets/epic/particleeffects/environment/textures/woodstruts/t_cave_woodstruts_topfronta_d	2	1	1003159	1003159	4	1	4	1	verified same	no
+/Game/speedtree/broadleaf_mobile_atlas_tex	3	2	991931	991931	2	1	2	1	verified same	no
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/concrete/textures/t_infil1_concrete_wall02_n	2	1	981120	981120	16	1	16	1	verified same	no
+/Game/recoveredmaps/collfix/skybox	12	4	122444	979546	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/sm_merged_sm_tuba_barrel_39	2	1	977209	977209	0	0	5	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/sm_proxy_top3	2	1	975579	975579	0	0	3	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/shellresources/materials/wallrun/mi_wr_wall_01_b	8	1	139204	974428	0	0	15	0	name only (no bytes in records)	no
+/Game/restrictedassets/tutorials/materials/m_tut_environment_detail_redteam	6	1	193588	967940	35	2	35	2	differs: 2 contents	no
+/Game/restrictedassets/tutorials/materials/m_tut_environment_detail_d	6	1	193563	967815	0	0	29	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/seaweeds/seaweed_cluster_hero_atlas_tex	5	1	241905	967620	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/texture/t_infil1_city_decos_balustradetrim_metal_n	2	1	966858	966858	22	1	22	1	verified same	no
+/Game/restrictedassets/environments/industrial/materials/proxymeshes/m_industrial_proxy_tech_05	8	1	138033	966231	31	2	31	2	differs: 2 contents	no
+/Game/recoveredmaps/collfix/sm_rock_spike	3	2	959443	959443	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/shellresources/materials/natural/m_shell_rock_zblend_d	4	1	318638	955914	5	2	5	2	differs: 2 contents	no
+/Game/restrictedassets/environments/shellresources/textures/shell_metalpanel	24	1	41379	951717	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/underground/t_infil1_underground_toolbox_d	4	1	317144	951432	4	1	4	1	verified same	no
+/Game/restrictedassets/environments/outside/textures/decals/t_moss_circularalpha	3	1	469010	938020	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/materials/mi_castlewall_04_tuba_g	3	1	466115	932230	0	0	5	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/textures/mosstest_alpha_01	5	1	233033	932132	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/materials/mi_castlewall_04_tuba_e2	3	1	466060	932120	0	0	4	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/materials/mi_chillarch_stones_tuba	3	1	466041	932082	0	0	7	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/materials/mi_castlewall_04_tuba_towertrim_darker	3	1	465768	931536	0	0	8	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/sm_merged_sm_rock_rectangle67	2	1	915013	915013	0	0	5	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/seaweeds/fan_coral_cluster_hero_1_atlas_normal_tex	3	1	456545	913090	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/materials/mi_castlewall_04_tuba2	3	1	453153	906306	0	0	6	0	name only (no bytes in records)	no
+/Game/recoveredmaps/collfix/sm_rock_arrowhead	5	3	451501	903026	0	0	0	0	name only (no bytes in records)	no
+/Engine/enginematerials/defaulttextmaterialtranslucent	6	1	180309	901545	5	1	4	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/materials/textures/metal/t_metal_metal03_n	8	1	128309	898163	88	1	51	1	verified same	no
+/Game/restrictedassets/environments/outside/materials/wood/mi_castle_wood_spike01_wet_light	2	1	895805	895805	0	0	6	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/materials/wood/mi_castle_wood_plank_wet2	2	1	895725	895725	0	0	5	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/concrete/textures/t_infil1_concrete_floor01	2	1	895370	895370	18	2	18	2	differs: 2 contents	no
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_white_painted_metal_n	4	1	297084	891252	32	1	29	1	verified same	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/fir/opt/douglasfirbark_tex	7	1	146573	879438	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_paintedmetal_ind_a	7	1	146556	879336	0	0	18	0	name only (no bytes in records)	no
+/Game/recoveredmaps/collfix/sm_castle_flag01	5	3	438470	876940	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/seaweeds/fan_coral_cluster_hero_1	2	1	869877	869877	0	0	9	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/outside/textures/crystal/t_crystal_occlusion	2	1	864694	864694	0	0	0	0	name only (no bytes in records)	no
+/Game/startercontent/props/materials/m_tableround	9	1	107860	862880	14	2	14	1	verified same	no
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_white_painted_metal_d	4	1	285465	856395	27	2	27	2	differs: 2 contents	no
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/metals/texture/t_infil1_metal_rust_03_d	7	1	141362	848172	71	1	70	1	verified same	no
+/Game/startercontent/props/sm_chair	13	1	69704	836448	0	0	19	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/infil1_city_decos/texture/t_infil1_deco_citybannersoverlay_d	2	1	834489	834489	5	1	5	1	verified same	no
+/Game/restrictedassets/environments/industrial/materials/proxymeshes/m_industrial_proxy_light_02	7	1	138580	831480	21	4	21	3	differs: 3 contents	no
+/Game/restrictedassets/environments/industrial/materials/proxymeshes/m_industrial_proxy_metal_03	7	1	138033	828198	18	3	18	2	differs: 2 contents	no
+/Game/restrictedassets/environments/industrial/materials/proxymeshes/m_industrial_proxy_tech_01	7	1	138033	828198	24	3	24	2	differs: 2 contents	no
+/Game/restrictedassets/environments/skies/sm_groundfog	3	1	413587	827174	6	1	6	1	verified same	no
+/Game/restrictedassets/environments/outside/materials/foliage/clovers/m_clover_master	5	1	204771	819084	26	6	26	5	differs: 5 contents	no
+/Game/restrictedassets/environments/chill/prototype/materials/m_chill_bridge_trim_master	8	1	116638	816466	22	2	22	1	verified same	no
+/Game/restrictedassets/environments/tuba/meshes/speedtree/seaweeds/fan_coral_cluster_hero_1_leaves_mat	3	1	399861	799722	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/sm_tuba_watermesh	2	1	796082	796082	0	0	25	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/industrial/foliage/m_ivy_master	4	1	264503	793509	0	0	1	0	name only (no bytes in records)	no
+/Game/recoveredmaps/collfix/sm_rock_gen_rk_01	4	2	396622	793244	0	0	0	0	name only (no bytes in records)	no
+/Game/speedtree/broadleaf_desktop_atlas_tex	3	2	792095	792095	2	1	2	1	verified same	no
+/Game/restrictedassets/environments/tuba/meshes/merged/sm_merged_sm_tuba_barrel_49	2	1	783236	783236	0	0	14	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/industrial/decals/decal_wetstain_wip_rk	4	1	260222	780666	8	1	8	1	verified same	no
+/Game/restrictedassets/effects/fogsheet/01_-_default	9	1	97292	778336	32	4	31	4	differs: 4 contents	no
+/Game/restrictedassets/environments/shellresources/eggs/spacetraveller/sm_spacetraveller	3	1	388957	777914	0	0	10	0	name only (no bytes in records)	no
+/Game/startercontent/props/materials/m_door	8	1	109519	766633	8	1	8	1	verified same	no
+/Game/restrictedassets/environments/teamdecos/meshes/sm_teamdeco_crate	71	1	10925	764750	0	0	157	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/statues/rk_desert_god	4	1	249766	749298	8	1	8	1	verified same	no
+/Game/recoveredmaps/m_recoveredunlittranslucent	16	2	53211	744956	0	0	0	0	name only (no bytes in records)	no
+/Game/restrictedassets/pickups/decos/m_crown	6	1	148319	741595	8	1	8	2	differs: 2 contents	no
+/Game/restrictedassets/environments/shellresources/materials/industrial/m_shell_paintedmetal_ind_b	6	1	147634	738170	25	2	25	2	differs: 2 contents	no
+/Game/restrictedassets/environments/tuba/meshes/merged/sm_proxy_backclose	2	1	737066	737066	0	0	5	0	name only (no bytes in records)	no
+/Game/restrictedassets/epic/infiltrator/env/infrastructure/concrete/textures/t_infil1_concrete_floor01_n	2	1	736068	736068	19	1	19	1	verified same	no
+/Game/restrictedassets/environments/tuba/materials/m_tuba_mosstest_m	5	1	184017	736068	0	0	5	0	name only (no bytes in records)	no
+/Game/restrictedassets/environments/tuba/meshes/merged/sm_proxy_sm_backsiderocks	2	1	722224	722224	0	0	10	0	name only (no bytes in records)	no
+/Game/recoveredmaps/collfix/skull_antlers	3	1	360804	721608	0	0	0	0	name only (no bytes in records)	no
