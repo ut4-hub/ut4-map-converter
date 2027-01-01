@@ -27,10 +27,14 @@ while [ ! -e STOP ]; do
   sync_client || echo "$(date -u +%FT%TZ) client sync failed (client_sync.log)" >> worker.log
   [ -x client/Linux/UnrealTournament.sh ] || [ -d client/Linux/UnrealTournament/Binaries ] || { echo "$(date -u +%FT%TZ) no client" >> worker.log; sleep 300; continue; }
   echo "$KEY" > current; t0=$(date +%s); LOG="logs/$KEY.log"; PAK="paks/$KEY.pak"
-  if curl -fsSL --retry 3 -o "$PAK" "$URL" && echo "$SHA  $PAK" | sha256sum -c --quiet > "$LOG" 2>&1; then
+  # a stalled or failed download is the network's fault, not the map's: try again later
+  if ! curl -fsSL --retry 3 --speed-limit 100000 --speed-time 45 -o "$PAK" "$URL"; then
+    echo "$(date -u +%FT%TZ) download failed or stalled ($KEY), again in a minute" >> worker.log; rm -f "$PAK" current; sleep 60; continue
+  fi
+  if echo "$SHA  $PAK" | sha256sum -c --quiet > "$LOG" 2>&1; then
     rm -f "out/$KEY.sha"
     bash "$HERE/preview_map.sh" client/Linux "$MAP" "$PAK" "out/$KEY" >> "$LOG" 2>&1; rc=$?
-  else echo "FAIL: pak download or checksum" >> "$LOG"; rc=1; fi
+  else echo "FAIL: pak checksum" >> "$LOG"; rc=1; fi
   rm -f "$PAK" current; rm -rf "out/$KEY.work"
   s=$(( $(date +%s) - t0 ))
   if [ $rc = 0 ]; then echo "$SHA" > "out/$KEY.sha"; rm -f "out/$KEY".*.log; echo "$(date -u +%FT%TZ) OK $KEY ${s}s $(grep -a '^plan:' "$LOG" | tail -1)" >> worker.log

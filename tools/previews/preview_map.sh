@@ -21,9 +21,9 @@ case "$MAP" in CTF-*) MODE=CTF;; FR-*) MODE=FlagRun;; TDM-*) MODE=TDM;; DUEL-*) 
 
 for f in "$CLIENT"/UnrealTournament/Content/Paks/* "$PAK"; do ln -f "$f" "$W/paks/" 2>/dev/null || cp "$f" "$W/paks/"; done
 
-# client <tag> <map url> <options> <csv frames> <commands> <wall seconds>
+# client <tag> <map url> <options> <csv frames> <commands> <wall seconds> <log line of the last command> <its count>
 client() {
-  local tag=$1 url=$2 opts=$3 frames=$4 cmds=$5 wall=$6 avail cn d b
+  local tag=$1 url=$2 opts=$3 frames=$4 cmds=$5 wall=$6 mark=$7 count=$8 avail cn d b
   local MNT=()
   [ "${#cmds}" -le 14000 ] || { echo "command list too long (${#cmds})"; return 2; }
   exec 9>>/tmp/ut4-client.lock
@@ -46,9 +46,12 @@ client() {
     -benchmark -fps=30 -benchmarkseconds=$(( frames * 8 / 5 / 30 + 5 )) -csvCaptureFrames="$frames" "-csvExecCmds=$cmds" \
     -ExecCmds="r.HighResScreenshotDelay 4" > "$W/$tag.log" 2>&1 9>&- &
   local run=$!
-  # some GPUs hang while the client shuts down: once it has asked to exit, it gets 20 s, then the container goes
+  # no need to wait for the rest of the benchmark once the last command is done; and some GPUs hang while the
+  # client shuts down
   while kill -0 $run 2>/dev/null; do
-    if grep -aq "Engine exit requested" "$W/$tag.log" 2>/dev/null; then sleep 20; docker rm -f "$cn" >/dev/null 2>&1; break; fi
+    if [ "$(grep -ac "$mark" "$W/$tag.log" 2>/dev/null || true)" -ge "$count" ] 2>/dev/null || grep -aq "Engine exit requested" "$W/$tag.log" 2>/dev/null; then
+      sleep 8; docker rm -f "$cn" >/dev/null 2>&1; break
+    fi
     sleep 3
   done
   wait $run
@@ -59,16 +62,16 @@ client() {
 
 { read -r PFRAMES; read -r PCMDS; } < <(python3 -I "$HERE/preview_path.py" probe-cmds)
 URL="/Game/RecoveredMaps/$MAP"
-client probe "$URL" "BotFill=8?SpectatorOnly=1" "$PFRAMES" "$PCMDS" 900 || exit $?
+client probe "$URL" "BotFill=8?SpectatorOnly=1" "$PFRAMES" "$PCMDS" 900 "CsvExecCommand : getall CapsuleComponent" 240 || exit $?
 if ! grep -aq "/$MAP\.$MAP:PersistentLevel\." "$W/probe.log"; then
   URL="$MAP"                      # not under RecoveredMaps: the short name
-  client probe "$URL" "BotFill=8?SpectatorOnly=1" "$PFRAMES" "$PCMDS" 900 || exit $?
+  client probe "$URL" "BotFill=8?SpectatorOnly=1" "$PFRAMES" "$PCMDS" 900 "CsvExecCommand : getall CapsuleComponent" 240 || exit $?
 fi
 grep -aq "/$MAP\.$MAP:PersistentLevel\." "$W/probe.log" || { echo "FAIL: the map did not load"; cp "$W/probe.log" "$OUT.probe.log"; exit 1; }
 PLAN=$(python3 -I "$HERE/preview_path.py" path "$W/probe.log" "$MAP" "$W/cmds.txt") || { echo "FAIL: no camera path"; cp "$W/probe.log" "$OUT.probe.log"; exit 1; }
 echo "plan: $PLAN"
 RFRAMES=$(echo "$PLAN" | sed 's/^frames=\([0-9]*\).*/\1/'); SHOTS=$(echo "$PLAN" | sed 's/.* shots=\([0-9]*\).*/\1/')
-client record "$URL" "BotFill=0?ForceNoBots=1?ForceRespawn=1" "$RFRAMES" "$(cat "$W/cmds.txt")" 900 || exit $?
+client record "$URL" "BotFill=0?ForceNoBots=1?ForceRespawn=1" "$RFRAMES" "$(cat "$W/cmds.txt")" 900 "High resolution screenshot saved" "$SHOTS" || exit $?
 
 i=0
 for f in $(ls "$W"/saved/Screenshots/Linux/*.png 2>/dev/null | sort); do printf -v n '%04d' "$i"; mv "$f" "$W/frames/$n.png"; i=$((i + 1)); done
