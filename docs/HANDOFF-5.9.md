@@ -4167,3 +4167,9 @@ and a map's own class has its class name there (`lift_cols.is_own_lift`).  The s
 - Lucalis: "NAV: sm_fr_lucalis_bsp_45_n EMPTY body 2 nav 0", a flat floor of 2 triangles whose cooked NavCollision is the
   124-byte empty stub, while its editor settings equal its good neighbour's. NOT FIXED, cause not found. The same stub sits
   in one small BSP mesh of the FudgeFactory, Quarry and TestMap paks. The guard is right: the floor has no navigation.
+
+### 2026-12-31: node hand-off, a map's own lift without a destination, what FR-CYA still lacks
+
+- Symptom: a hand-off stopped with "No module named 'pak_list'". Cause: job_scripts_make gave the clone copy handoff_own_packages.py but not pak_list.py, which it imports. Fix: lib/job_scripts.sh copies both. Guard: tools/batch59/test_job_scripts_clone.sh imports the module from the clone copy alone.
+- Symptom: FR-CYA Generic_Lift_1335 a static platform. Cause: a lift was recognised by its parts including "Lift Destination", which a placement only carries where it differs from the class default. The other own lifts also got the stock lift's values for whatever they left unset. Fix: lift_cols.py needs the three parts only; import_gameplay.py fills unset lift values from the class dump (LIFT-DEFAULTS line; LIFT-DEFAULTS MISSING without a dump). Guard: tests/test_lift_cols.py. Also: restore_bp_actors.py counted the RESTORED_ stock stand-ins as missing (BP-ACTOR SHORT, UNHANDLED-CLASS in the account); it now counts them, and builds a logic-only actor that has a light.
+- Still lacking, not built on purpose: conveyor_C (its graph moves overlapping actors every tick at "speed"; the stock game has no conveyor class), explosionRF_bp2_C (radial forces with bAutoActivate false that only the graph fires; nothing to see).
