@@ -149,7 +149,7 @@ def introspect(world):
             live_obj[k].append(a)
         elif bo.base_kind_of_class(cn):
             live_bases[bo.base_kind_of_class(cn)].append(a)
-        if "door" in low:
+        if mst.is_door_actor(cn, lb)[0]:
             doors.append(a)
         # hazard volumes: native UTBoxWaterVolume (carries pain flags), UTPainVolume,
         # KillZVolume / any *Kill* volume.
@@ -298,7 +298,7 @@ def introspect(world):
             if isinstance(v, bool):
                 lock = v; break
         cn = cls(a)
-        is_team = ("teamdoor" in (cn + lbl(a)).lower()) or isinstance(t, int)
+        is_team = mst.is_door_actor(cn, lbl(a), isinstance(t, int))[1]
         try:
             _l = a.get_actor_location(); _loc = [_l.x, _l.y, _l.z]
         except Exception:

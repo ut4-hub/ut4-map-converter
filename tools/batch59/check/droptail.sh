@@ -4,7 +4,8 @@
 #                                                    gets it as UT4VIEW_TAIL_CMDS (relative, ut4view.sh puts it after the last picture): looks AND drops in ONE client start.
 #                                                    LOOKS_BEFORE=1: the run showed the map first (god mode, gravity 0, hidden meshes / HUD): the commands undo that.
 # droptail.sh res <stdout.log> <Map> <run id> <pak file> "<x y z>" "<x y z>" "<x y z>"     the result (the format of dropq.log's entries): "== utc Map run pak=<md5 12>", KillZ, the VOLUME-CLIENT line and the
-#                                                    sample lines; exit 3 and a last line "INCOMPLETE ..." when fewer than 21 samples were logged (client ended early: nothing to judge, the caller does not use it).
+#                                                    sample lines; exit 3 and a last line "INCOMPLETE ..." when fewer than 21 samples were logged (client ended early: nothing to judge, the caller does not use it),
+#                                                    or when the first pose of a low point is more than 100 from the requested place in XY, or more than 100 above it in Z (that place was not tested).
 # Looks that came first in the same log (their BugItGo / BugIt rows) are left out of the digest (GVD_TAIL=1: rows count from the "echo P3TAIL" marker command on).
 set -u
 HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -30,18 +31,6 @@ case "${1:-}" in
     GVD_TAIL=1 python3 -I "$(tool gvdigest.py)" "$L" "warm:$1" "low1:$1" "low2:$2" "low3:$3" > "$D"
     n=$(grep -c "pose=" "$D"); [ -z "${DIGEST_OUT:-}" ] || cp "$D" "$DIGEST_OUT"
     { echo "== $(date -u +%FT%TZ) $M $R pak=$(md5sum < "$PAK" | cut -c1-12)"; grep -a "KillZ = " "$L" | tail -1 | grep -o "KillZ = .*"; python3 -I "$(tool volume_client.py)" "$L"
-      # a point the pawn did not stand at: the requested place was inside geometry (or on a platform) and the pawn was moved or landed on something else, so that point tested nothing at the requested place
-      python3 -I -c 'import re,sys
-req={"low1":sys.argv[2],"low2":sys.argv[3],"low3":sys.argv[4]}; cur=None; last={}
-for l in open(sys.argv[1]).read().split("\n"):
-    m=re.match(r"-- (low\d)\b",l)
-    if m: cur=m.group(1); continue
-    if l.startswith("--"): cur=None; continue
-    m=re.search(r"pose=\((-?[\d.]+) (-?[\d.]+) (-?[\d.]+)\)",l)
-    if m and cur: last[cur]=tuple(float(x) for x in m.groups())
-for k in sorted(last):
-    r=[float(x) for x in req[k].split()]; g=last[k]
-    if abs(g[0]-r[0])>100 or abs(g[1]-r[1])>100 or g[2]-r[2]>100: print("NOTE moved by more than 100: %s requested (%g %g %g), the pawn stood at (%g %g %g): the requested place was not tested" % ((k,)+tuple(r)+g))' "$D" "$1" "$2" "$3"
       python3 -I -c 'import re,sys
 tp=[]; L=open(sys.argv[1]).read().split("\n")
 for l in L:
@@ -75,6 +64,22 @@ for b in blocks:
 print("%d %d" % (bad, cut))' "$D" > "$D.posechk"; read -r _bad _cut < "$D.posechk"; rm -f "$D.posechk"
       [ "${_bad:-1}" = 0 ] || { echo "INCOMPLETE: a pose line is missing from the log among the last samples of a point (no position for the verdict): repeat the run"; exit 3; }
       echo "NOTE: ${_cut} sample pose line(s) cut out of the log among the early samples of a point; the last two samples of every point are complete"
-    fi;;
+    fi
+    # first pose of each low point: a later pose can be a death respawn, and the last pose of a settled pawn is not where the drop started.
+    # XY more than 100 away, or Z more than 100 above the request, means the requested place was not tested.  Falling (Z below the request) is allowed.
+    moved=$(python3 -I -c 'import re,sys
+req={"low1":sys.argv[2],"low2":sys.argv[3],"low3":sys.argv[4]}; cur=None; first={}
+for l in open(sys.argv[1]).read().split("\n"):
+    m=re.match(r"-- (low\d)\b",l)
+    if m: cur=m.group(1); continue
+    if l.startswith("--"): cur=None; continue
+    m=re.search(r"pose=\((-?[\d.]+) (-?[\d.]+) (-?[\d.]+)\)",l)
+    if m and cur and cur not in first: first[cur]=tuple(float(x) for x in m.groups())
+for k in ("low1","low2","low3"):
+    if k not in first: continue
+    r=[float(x) for x in req[k].split()]; g=first[k]
+    if abs(g[0]-r[0])>100 or abs(g[1]-r[1])>100 or g[2]-r[2]>100:
+        print("INCOMPLETE: %s requested (%g %g %g), the pawn stood at (%g %g %g): the requested place was not tested" % ((k,)+tuple(r)+g)); break' "$D" "$1" "$2" "$3")
+    [ -z "$moved" ] || { echo "$moved"; exit 3; };;
   *) sed -n '2,10p' "$0"; exit 2;;
 esac
