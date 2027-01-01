@@ -37,7 +37,9 @@ def judge(s, name=""):
     if s["status"] == "empty":
         return ("notjudged" if ren is None else ("NOCOLL" if ren else "ok")), "ok", 0, ren, nav, s
     if s["status"] == "convex":          # simple hulls only, every render triangle on one of them (cooked_coll.find_hulls); nav is built from the hulls, so it may differ by a few triangles
-        n = "EMPTY" if nav == 0 else ("REDUCED" if nav < ren else "ok")
+        # the nav geometry of a hull body is the triangulated hulls (2V-4 triangles each), not the render triangles: complete when it has that surface
+        full = min(ren, sum(2 * len(set(map(tuple, h))) - 4 for h in s.get("hulls") or []) or ren)
+        n = "EMPTY" if nav == 0 else ("REDUCED" if nav < full else "ok")
         return "ok", n, ren, ren, nav, s
     lt = None if (ren is not None and body == ren) else cc.lost_triangles(s)
     if ren is not None and body == ren: p = "ok"            # every render triangle is in the body: nothing can be lost
