@@ -4159,3 +4159,11 @@ and a map's own class has its class name there (`lift_cols.is_own_lift`).  The s
   (instance value, else class default). The pad replaces the velocity where the script added to it.
 - Account: map_account lists them as section "launchers", status replaced. Guard: LAUNCH-CHECK OK|FAIL; tests/test_launchers.py.
 - Not covered: the jump sound (a map-own cue).
+
+2026-12-31 collision guard on FR-RicSim_Bathroom and FR-Lucalis (no shared cause).
+- RicSim: "MISSING ... bsp_8_n is 446, should 471 (1 render triangles lost, 1 uu2)". The lost triangle is a hairline: 1.1 uu2
+  over 30760 uu, 0.00007 uu wide; the cook welds its corners away. Fix: cc_check counts a lost triangle only when it is also
+  at least 0.01 uu wide (WIDTH_MIN). Guard: tests/test_cc_check.py.
+- Lucalis: "NAV: sm_fr_lucalis_bsp_45_n EMPTY body 2 nav 0", a flat floor of 2 triangles whose cooked NavCollision is the
+  124-byte empty stub, while its editor settings equal its good neighbour's. NOT FIXED, cause not found. The same stub sits
+  in one small BSP mesh of the FudgeFactory, Quarry and TestMap paks. The guard is right: the floor has no navigation.

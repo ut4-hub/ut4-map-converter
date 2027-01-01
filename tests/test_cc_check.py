@@ -71,3 +71,7 @@ rows = [l for l in open(p).read().splitlines() if not l.startswith("#")]
 assert rows == ["B\ts2\tcomplete\t2", "A\ts1\tMISSING\t1", "A\ts9\tcomplete\t1"], rows
 assert open(os.path.join(d, "x.history.tsv")).read() == "A\ts1\tcomplete\t1\n"
 print("ok")
+
+# a hairline is dropped by the cook however long it is (FR-RicSim_Bathroom); a narrow but real strip is not
+assert cc_check.width(((0, 0, 0), (30760, 0, 0), (15000, 0.00007, 0))) < cc_check.WIDTH_MIN
+assert cc_check.width(((0, 0, 0), (100, 0, 0), (50, 0.5, 0))) >= cc_check.WIDTH_MIN

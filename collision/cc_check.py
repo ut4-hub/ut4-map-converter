@@ -6,18 +6,29 @@ Per StaticMesh package of the pak under RecoveredMaps (BSP meshes, CollFix, all 
   render = triangles of the collision-enabled sections (bEnableCollision) of the same package's cooked StaticMesh export (LOD0, proven by an index buffer of that size); sections with collision switched off are the mesh's own setting and not counted
   nav    = triangles in the cooked NavCollision (what the navmesh build sees)
 Player collision verdict (1), per mesh:
-  ok       every render triangle of the cooked StaticMesh (same package) has the same three positions in the body mesh, or is a sliver under 1 uu2 (the cook drops those: 8 of 507 in LavaGiant BSP_4)
+  ok       every render triangle of the cooked StaticMesh (same package) has the same three positions in the body mesh, or is a sliver under 1 uu2 or a hairline under 0.01 uu wide (the cook drops those: 8 of 507 in LavaGiant BSP_4)
   MISSING  at least one render triangle >= 1 uu2 has no counterpart in the body, or (an empty body is NOCOLL)
   NOCOLL   empty body stub (67 bytes): the mesh has no collision in this pak (also in a cook with the bad cache records hidden: LavaGiant volcano_base, volcanoback); listed, not counted as missing
   (a body of convex hulls only is ok when every render triangle lies on one of its cooked hulls)
   notjudged  body, render count or package not readable: never counted as ok
 Nav verdict (2), per mesh: ok when nav triangles == body triangles; EMPTY when body > 0 and nav = 0; REDUCED when 0 < nav < body.
 Exit 0 = player collision complete and nothing not judged; 1 = MISSING or not judged; 2 = tool error.  With --guard: 0 pass, 1 FAIL (player collision missing, or nav EMPTY/REDUCED), 3 TROUBLE (not judged), 2 tool error."""
-import argparse, datetime, hashlib, os, sys
+import argparse, datetime, hashlib, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cooked_coll as cc, cc_compare as C
 
 AREA_MIN = 1.0    # uu2: a render triangle with no counterpart in the body is a lost one only when it is at least this big (the cook drops slivers)
+
+WIDTH_MIN = 0.01  # uu: nor when it is a hairline (area / longest edge): the cook welds its corners away, however long it is
+                  # (FR-RicSim_Bathroom BSP_8: 1.1 uu2 over 30760 uu, 0.00007 uu wide)
+
+def width(tri):
+    """the height of a triangle over its longest edge"""
+    a, b, c = tri
+    u = [b[i] - a[i] for i in range(3)]; v = [c[i] - a[i] for i in range(3)]
+    cr = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+    e = max(math.dist(a, b), math.dist(b, c), math.dist(a, c))
+    return math.sqrt(sum(x * x for x in cr)) / e if e else 0.0
 
 def judge(s, name=""):
     """-> (player verdict, nav verdict, body, render, nav)"""
@@ -32,7 +43,7 @@ def judge(s, name=""):
     if ren is not None and body == ren: p = "ok"            # every render triangle is in the body: nothing can be lost
     elif ren is None or lt is None: p = "notjudged"
     else:
-        big = [x for x in lt[0] if x[0] >= AREA_MIN]
+        big = [x for x in lt[0] if x[0] >= AREA_MIN and width(x[3]) >= WIDTH_MIN]
         p = "MISSING" if big or body > ren else "ok"
         s["lost_big"] = big
     if s["nav_len"] > 200 and nav == 0: n = "notjudged"          # nav bytes present but no triangle soup found
