@@ -356,7 +356,7 @@ if has bpactors; then
     grep -a '^SPLINE-BODIES\|^SPLINE-BODY-CHECK FAIL' "$W/${MAP}_splinebodies.txt" 2>/dev/null | cut -c1-300 | sed 's/^/  /' | tee -a "$ST"
   fi
   grep -aq '^done' "$W/${MAP}_bpactors.txt" 2>/dev/null || say "  BP-ACTOR-CHECK FAIL the leg did not finish (see ${MAP}_bpactors.log)"
-  grep -a '^BP-ACTORS\|^BP-ACTOR-CHECK\|^SKY-ACTOR-CHECK\|^LIT ' "$W/${MAP}_bpactors.txt" 2>/dev/null | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"
+  grep -a '^BP-ACTORS\|^BP-ACTOR-CHECK\|^SKY-ACTOR-CHECK\|^LAUNCH\|^LIT ' "$W/${MAP}_bpactors.txt" 2>/dev/null | cut -c1-400 | sed 's/^/  /' | tee -a "$ST"
 fi
 if has bplights; then
   say "=== [1d/7] Blueprint lights (repair_bp_lights.py)"

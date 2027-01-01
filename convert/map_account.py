@@ -138,6 +138,14 @@ def reason_for(cls, acc_by_class, registry):
     if cls in (r.get("known_gap") or {}): return "left out", "known gap (registry): %s" % r["known_gap"][cls].get("note", "")
     return "UNACCOUNTED", "no leg, no registry entry"
 
+def launcher_rows(rec, level):
+    """rows for the launcher Blueprints a stock jump pad stands in for (<Map>-bpactors.json "launchers"): replaced"""
+    per = collections.Counter(p["class"].rsplit(".", 1)[-1] for p in (rec or {}).get("launchers") or [])
+    have = level["actors"].get("UTJumpPad", 0)
+    return [dict(section="launchers", key=c, author=n, level=min(n, have), status="replaced" if have >= n else "partial: replaced",
+                 why="the Blueprint's launch script is not restored: a stock jump pad (UTJumpPad) with the script's velocity stands in", effect="play")
+            for c, n in sorted(per.items())]
+
 def account(author, level, acc, registry, counted):
     """pure core: -> rows [{section, key, author, level, status, why, effect}], notes [text]"""
     rows = []; byc = collections.defaultdict(list)
@@ -207,6 +215,8 @@ def run(mp, work, pak, out=None):
     except Exception: reg = None
     ai = author_inventory(dump); ai["map"] = mp
     rows = account(ai, lvl, acc, reg, True)
+    try: rows += launcher_rows(json.load(open(os.path.join(work, mp + "-bpactors.json"))), lvl)
+    except Exception: pass
     return rows, None
 
 def every(work, out, only=None, public=None):

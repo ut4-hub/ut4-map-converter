@@ -35,6 +35,7 @@ for _p in reversed((os.environ.get("MAPPORT_LEGS_DIR", ""), os.path.dirname(os.p
     if _p and _p not in sys.path: sys.path.insert(0, _p)
 import ue_compat as ue
 import bp_templates as bt
+import launchers
 import bp_ignore
 import bp_light_create as blc
 assert hasattr(bt, "LIGHT_ADD") and hasattr(bt, "blueprint_owned"), "old bp_templates.py on the path: " + str(getattr(bt, "__file__", "?"))
@@ -441,6 +442,35 @@ def main():
             if not ok_l2:
                 m("FATAL: the map could not be saved after the lights"); return
 
+    # launcher Blueprints (launchers.py): the actor stands as built (looks), a stock jump pad at its trigger does the throwing
+    pads = []
+    if not DRY:
+        for a in plan:
+            lv_ = launchers.launch_of(a, cd)
+            if lv_ is None or (live.get(a["name"]) is None and live.get("RESTORED_" + a["name"]) is None):
+                continue
+            label = "LAUNCHPAD_" + a["name"]
+            target, jt = launchers.pad_values(lv_["velocity"])
+            try:
+                pad = live.get(label)
+                if pad is None:
+                    pad = eas.spawn_actor_from_class(ue.load_class("/Script/UnrealTournament.UTJumpPad"), unreal.Vector(*lv_["loc"]), unreal.Rotator(0, 0, 0))
+                    pad.set_actor_label(label)
+                    live[label] = pad
+                pad.set_editor_property("jump_target", unreal.Vector(*target))
+                pad.set_editor_property("jump_time", jt)
+                box = next(c for c in pad.get_components_by_class(unreal.BoxComponent))
+                box.set_box_extent(unreal.Vector(*lv_["extent"]))
+                pads.append({"actor": a["name"], "class": a["class"], "variable": lv_["variable"], "velocity": list(lv_["velocity"])})
+                m("LAUNCH-PAD %s (%s): stock jump pad at (%.0f %.0f %.0f), velocity %s=(%.0f %.0f %.0f)" % ((a["name"], bt.leaf(a["class"])) + tuple(lv_["loc"]) + (lv_["variable"],) + tuple(lv_["velocity"])))
+            except Exception as ex:
+                m("LAUNCH-CHECK FAIL %s: no stand-in jump pad: %r" % (a["name"], ex))
+        if pads:
+            ok_p = ue.save_map(world, PKG)
+            world = ue.load_map(PKG); live = labels()
+            have = sum(1 for p_ in pads if "LAUNCHPAD_" + p_["actor"] in live)
+            m("LAUNCH-CHECK %s pads=%d/%d (save=%s)" % ("OK" if have == len(pads) else "FAIL", have, len(pads), ok_p))
+
     # movers a button (or the level script) activates: plain actors that stood in for a straight-moving Blueprint become stock BP_GenericTriggeredDoor twins with
     # the author's mesh, travel and time, and the button's TargetBlueprints lists them.  Links come from the author's own TargetBlueprints and from calls PROVEN in the
     # level script (<Map>-lvlcalls.json, lvl_calls.py); a call that is not unambiguous is a finding, never a guessed link.
@@ -560,6 +590,7 @@ def main():
     rec["ignored"] = dict((bt.leaf(c), {"kind": v[0], "reason": v[1], "n": v[2]}) for c, v in ign.items())
     for c, v in sorted(ign.items()):
         m("BP-ACTOR ignored %s x%d (%s: %s)" % (bt.leaf(c), v[2], v[0], v[1][:120]))
+    rec["launchers"] = pads
     rec["movers"] = mover_rec
     rec["objective_icons"] = objective_icons
     rec["objective_children"] = objective_working

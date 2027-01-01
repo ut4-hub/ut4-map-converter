@@ -4149,3 +4149,13 @@ and a map's own class has its class name there (`lift_cols.is_own_lift`).  The s
   where no script runs and an override is saved like any other.
 - Fix: bp_templates.rebuilt_on_load(component, actor class): only actors of a Blueprint class.
 - Guard: tests/test_rebuilt_on_load.py; the NOT FIXED count of the MATFIX-USAGE-MAT line.
+
+2026-12-31 FR-U-Party launchers (8 FreeJump actors stood as looks only).
+- Symptom: "launchers missing": nothing throws the player.
+- Cause: a map-local Blueprint does the throwing in its script (overlap, cast to character, AddImpulse of the variable Boost);
+  the actor is built as a plain actor, so the script is gone.
+- Fix: lib/launchers.py finds such classes in the class dumps (overlap binding + character cast + upward velocity variable);
+  restore_bp_actors puts a stock UTJumpPad at the trigger with JumpTarget/JumpTime that give the script's velocity
+  (instance value, else class default). The pad replaces the velocity where the script added to it.
+- Account: map_account lists them as section "launchers", status replaced. Guard: LAUNCH-CHECK OK|FAIL; tests/test_launchers.py.
+- Not covered: the jump sound (a map-own cue).
