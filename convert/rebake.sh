@@ -505,18 +505,22 @@ if has bake; then
     -Quality="$QUALITY" "$BAKE_MAP_ARG" -Messaging -UDPMESSAGING_TRANSPORT_UNICAST=127.0.0.1:16665 \
     -unattended -onethread -stdout -NoLogTimes -filemapcachesize=0 $RHI_ARGS $MAPPORT_DDC_ARGS $MAPPORT_COLLISION_ARGS > "$W/${MAP}_lightmass.log" 2>&1
   }
+  # bake_retry_cap <wanted g> <cap g> <available MB>: the wanted cap, or less when the host has less besides the 6000 MB of the others; a cap that is not bigger than
+  # the first one = no second try.  (2026-12-31: 25722 MB available, 24g wanted, and the map was given up although 19g could have run.)
+  bake_retry_cap() { local g=$1 fit=$(( ($3 - 6000) / 1024 )); [ "$g" -le "$fit" ] || g=$fit; [ "$g" -gt "$2" ] || g=$2; echo "$g"; }
   BAKE_CAP="${MAPPORT_BAKE_MEM:-$MAPPORT_MEM}"
   bake_run "$BAKE_CAP"
   rc=$?
   # Lightmass killed by the memory cap (the container's kernel OOM kill takes the Lightmass child, the editor lives on): "Expected N tasks, only M were reported" or rc=137.
   # One more try at 1.5 times the cap (at most MAPPORT_BAKE_RETRY_MAX, 24 GB) when the host has that much available besides the 6 GB the others need (FR-Forever-Beta003 at 12 GB).
   if { [ $rc -eq 137 ] || grep -aqE "Expected [0-9]+ tasks, only [0-9]+ were reported|Lightmass.*(Killed|out of memory)" "$W/${MAP}_lightmass.log" 2>/dev/null; } && [ ! -s "$W/${MAP}_bakestall.txt" ]; then
-    _g=$(( ${BAKE_CAP%g} * 3 / 2 )) 2>/dev/null || _g=0; _max="${MAPPORT_BAKE_RETRY_MAX:-24}"; _max="${_max%g}"; [ "$_g" -le "$_max" ] || _g="$_max"; _av=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
-    if [ "$_g" -gt "${BAKE_CAP%g}" ] && [ "${_av:-0}" -ge $(( _g * 1024 + 6000 )) ]; then
+    _g=$(( ${BAKE_CAP%g} * 3 / 2 )) 2>/dev/null || _g=0; _max="${MAPPORT_BAKE_RETRY_MAX:-24}"; _max="${_max%g}"; [ "$_g" -le "$_max" ] || _g="$_max"; _av=$(awk '/MemAvailable/{print int($2/1024)}' "${MAPPORT_MEMINFO:-/proc/meminfo}")
+    _g=$(bake_retry_cap "$_g" "${BAKE_CAP%g}" "${_av:-0}")
+    if [ "$_g" -gt "${BAKE_CAP%g}" ]; then
       say "  LIGHTING lost Lightmass tasks at ${BAKE_CAP} (memory cap): one more try at ${_g}g ($_av MB available)"
       cp "$W/${MAP}_lightmass.log" "$W/${MAP}_lightmass.oom.log" 2>/dev/null || true; rm -f "$BUILT"
       bake_run "${_g}g"; rc=$?
-    else say "  LIGHTING lost Lightmass tasks at ${BAKE_CAP} (memory cap); no second try: cap ${_g}g, $_av MB available"; fi
+    else say "  LIGHTING lost Lightmass tasks at ${BAKE_CAP} (memory cap); no second try: no bigger cap fits, $_av MB available"; fi
   fi
   bake_unlock
   [ -n "$WD" ] && { kill "$WD" 2>/dev/null; wait "$WD" 2>/dev/null; }
