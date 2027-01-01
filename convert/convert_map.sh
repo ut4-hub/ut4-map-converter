@@ -680,6 +680,7 @@ echo "=== [13/16] navmesh (bounds + ticking-editor build)"
 if [ -f "$SC/spline_bodies.py" ]; then
   ml_ran G4 splinebodies || MAPPORT_STATUS=$W/${MAP}_splinebodies.txt bash $SC/run_editor.sh $SC/spline_bodies.py $W/${MAP}_splinebodies.log
   grep -a "^SPLINE-BODIES\|^SPLINE-BODY-CHECK FAIL" $W/${MAP}_splinebodies.txt 2>/dev/null | cut -c1-300     # a FAIL is a SPLINEBODY-CHECK finding (qa_findings.py): the checker holds the pak
+  grep -aq "^done" $W/${MAP}_splinebodies.txt 2>/dev/null || step_dead "spline bodies leg produced no done marker: the walkway collision is not in the level (see ${MAP}_splinebodies.log)"
 fi
 ml_ran G4 navbounds || MAPPORT_STATUS=$W/${MAP}_navbounds.txt bash $SC/run_editor.sh $SC/build_navmesh.py $W/${MAP}_navbounds.log
 grep -q "^done" $W/${MAP}_navbounds.txt || step_dead "navigation bounds leg produced no done marker"

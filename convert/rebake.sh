@@ -261,6 +261,7 @@ if has lights; then
     say "  $(grep -a '^BP-ACTORS' $W/${MAP}_bpactors.txt 2>/dev/null | tail -1 | cut -c1-200)"
     if [ -f "$SC/spline_bodies.py" ]; then
       ml_ran R1 splinebodies || MAPPORT_STATUS=$W/${MAP}_splinebodies.txt ed "$SC/spline_bodies.py" "$W/${MAP}_splinebodies.log"
+      grep -aq '^done' "$W/${MAP}_splinebodies.txt" 2>/dev/null || { echo "SPLINE-BODY-CHECK FAIL the leg did not finish" >> "$W/${MAP}_splinebodies.txt"; say "  SPLINE-BODY-CHECK FAIL the leg did not finish (see ${MAP}_splinebodies.log)"; }
       say "  $(grep -a '^SPLINE-BODIES' $W/${MAP}_splinebodies.txt 2>/dev/null | tail -1 | cut -c1-200)"
     fi
   fi
@@ -353,6 +354,7 @@ if has bpactors; then
   if [ -f "$SC/spline_bodies.py" ]; then       # the author's bodies of spline mesh components, after the Blueprint step and before the navigation
     rm -f "$W/${MAP}_splinebodies.txt"
     MAPPORT_STATUS=$W/${MAP}_splinebodies.txt ed "$SC/spline_bodies.py" "$W/${MAP}_splinebodies.log"
+    grep -aq '^done' "$W/${MAP}_splinebodies.txt" 2>/dev/null || echo "SPLINE-BODY-CHECK FAIL the leg did not finish (see ${MAP}_splinebodies.log)" >> "$W/${MAP}_splinebodies.txt"
     grep -a '^SPLINE-BODIES\|^SPLINE-BODY-CHECK FAIL' "$W/${MAP}_splinebodies.txt" 2>/dev/null | cut -c1-300 | sed 's/^/  /' | tee -a "$ST"
   fi
   grep -aq '^done' "$W/${MAP}_bpactors.txt" 2>/dev/null || say "  BP-ACTOR-CHECK FAIL the leg did not finish (see ${MAP}_bpactors.log)"

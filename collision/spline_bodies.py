@@ -126,9 +126,10 @@ TQ = unreal.TraceTypeQuery.TRACE_TYPE_QUERY1
 n_act = n_hull = 0
 fails = 0
 
-_all_actors = list(eas.get_all_level_actors())
 def _others(ba):
-    return [a for a in _all_actors if a != ba]
+    """every other actor of the level, read NOW: a list kept from before holds the bodies of an earlier run that this run
+    destroys, and the trace call refuses a destroyed actor (FR-Mars: TypeError on actors_to_ignore, map not saved)"""
+    return [a for a in eas.get_all_level_actors() if a != ba]
 
 def body_actor(label):
     return by_label.get("COLLISION_SplineBody_" + label)
@@ -188,6 +189,7 @@ for aname, comps in sorted(found.items()):
     ba = body_actor(aname)
     if os.environ.get("MAPPORT_SPLINE_TEST_NOBODY") == "1" and ba is not None:
         ba.static_mesh_component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)   # in memory only, never saved: proves the guard fails without a body
+    ign = _others(ba)       # only the body is looked at: a rock or grass patch lying on the ramp is another actor's business
     for cname, hs in comps:
         for idx, pts in enumerate(hs):
             cx = sum(p[0] for p in pts) / len(pts); cy = sum(p[1] for p in pts) / len(pts)
@@ -195,7 +197,6 @@ for aname, comps in sorted(found.items()):
             if top is None:
                 m("SPLINE-BODY-CHECK FAIL %s %s hull %d: the middle point (%.0f,%.0f) is not inside the hull's own footprint" % (aname, cname, idx, cx, cy)); fails += 1; continue
             w0 = tf.transform_location(unreal.Vector(cx, cy, top + 300.0)); w1 = tf.transform_location(unreal.Vector(cx, cy, top - 300.0))
-            ign = _others(ba)       # only the body is looked at: a rock or grass patch lying on the ramp is another actor's business
             h = unreal.SystemLibrary.line_trace_single(world, w0, w1, TQ, False, ign, unreal.DrawDebugTrace.NONE, True)
             ok = False; hz = None; who = "?"
             if h:
