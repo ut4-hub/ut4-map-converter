@@ -4203,3 +4203,7 @@ and a map's own class has its class name there (`lift_cols.is_own_lift`).  The s
 ### 2027-01-01: Lightmass crash after clamping the volumetric grid (CTF-w00t-v04)
 
 - Cause: the author's importance volume is 363k uu half width (brush 58k scaled 6x). Not a converter error, but 5.9 crashes on it. Fix: rebake_prep replaces a volume wider than 150000 uu (MAPPORT_LIV_MAX) by a fitted one. Guard: tests/test_liv_max.py.
+
+### 2027-01-01: one path, different meshes across map paks (docs/ASSET-DUPLICATION.md), CollFix
+
+- Measured on the Linux paks: 197 CollFix names are in 2 or more maps, 4 differ in geometry: one stock mesh got different names-to-source mappings per host (volcano rocks), and winding_fix.py added triangles to a shared copy (SM_Shell_Rock_B). With both maps installed one gets the other's mesh. Fix: the copy's name always holds the source hash; winding_fix copies to <name>__<Map> first. Guard: tests/test_collfix_names.py. Not checked: the other 200 or so differing paths (materials, textures, non-CollFix folders). Existing paks keep their old names until rebuilt.

@@ -5,10 +5,10 @@ complex-as-simple collision".  Neither may edit the mesh of the shared editor tr
 both take the copy from here: /Game/RecoveredMaps/CollFix/<Name>, one per stock mesh, shared by every map on the
 host (it ships through each map's closure).  The copy carries its source package in the metadata tag CollFixSrc.
 
-Name rule (two different stock meshes may share a leaf name):
-  CollFix/<Name>            when free, or when it already is the copy of this source (tag equal; a copy made before
-                            the tag existed counts when its LOD0 triangle count and bounds extent equal the source's)
-  CollFix/<Name>_<8 hex>    otherwise (sha1 of the lower-cased source package), same test.
+Name rule: CollFix/<Name>_<8 hex of sha1 of the lower-cased source package> (16 hex if that is taken by another mesh), the
+same on every host.  An existing asset of that name counts when its metadata tag CollFixSrc is this source (a copy without
+the tag: same LOD0 triangle count and bounds extent).  A leg that changes the triangles for one map copies it again under
+that map's name first (winding_fix.py).
 An existing copy that already has the flag is NOT written again (it is shared: a rewrite per map would race between
 workers and change a file other maps' paks were cooked from).
 """
@@ -70,7 +70,10 @@ def copy_for(src_pkg, src_sm=None, log=None):
     if src_sm is None:
         src_sm = unreal.load_asset(src_pkg)
     name = src_pkg.rsplit("/", 1)[-1]
-    cands = [name, "%s_%s" % (name, hashlib.sha1(src_pkg.lower().encode("utf-8")).hexdigest()[:8])]
+    # the source is always part of the name: every installed map pak shares one path space, and "first come gets the plain
+    # name" gave different meshes one path on different build hosts (docs/ASSET-DUPLICATION.md: volcano_coverrock)
+    h = hashlib.sha1(src_pkg.lower().encode("utf-8")).hexdigest()
+    cands = ["%s_%s" % (name, h[:8]), "%s_%s" % (name, h[:16])]
     dst = None; cl = None; made = False
     for i, cand in enumerate(cands):
         p = CLONE_ROOT + "/" + cand

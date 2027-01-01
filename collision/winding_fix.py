@@ -42,6 +42,8 @@ def local_tris(d):
     return out
 
 done_meshes, fixed_tris, reported = set(), 0, 0
+repointed = 0
+MAPKEY = os.environ["MAPPORT_OUTPKG"].rsplit("/", 1)[-1]
 work = {}                                             # mesh package -> {"sm": mesh, "inst": [(world transform, bad points of this instance, label)]}
 for a in ue.actors().get_all_level_actors():
     try: comps = a.get_components_by_class(unreal.StaticMeshComponent)
@@ -90,6 +92,21 @@ for pkg, wk in sorted(work.items()):                  # one repair per mesh: the
             w("WINDING-FIX STOCK %s: %d author point(s) stand on %d ceiling-wound triangles, the mesh is not ours (not written)" % (pkg, npts, len(region))); reported += 1; continue
         if not APPLY:
             w("WINDING-FIX WOULD %s: mirror %d of %d triangles (%d points, %d instances)" % (pkg, len(region), len(lt), npts, len(wk["inst"]))); continue
+        if pkg.startswith("/Game/RecoveredMaps/CollFix/") and not pkg.endswith("__" + MAPKEY):
+            # a copy all maps share: the added triangles are this map's alone
+            mine = "%s__%s" % (pkg, MAPKEY)
+            if ue.asset_exists(mine): unreal.EditorAssetLibrary.delete_asset(mine)
+            new = unreal.EditorAssetLibrary.duplicate_asset(pkg, mine)
+            if new is None:
+                w("WINDING-FIX ERROR %s: no map-own copy, not written" % pkg); continue
+            for a in ue.actors().get_all_level_actors():
+                for comp in a.get_components_by_class(unreal.StaticMeshComponent) or []:
+                    cur = comp.get_editor_property("static_mesh")
+                    if cur and cur.get_path_name().split(".")[0] == pkg:
+                        comp.set_editor_property("static_mesh", new); repointed += 1
+            pkg, sm = mine, new
+            d = sm.get_static_mesh_description(0)
+            lt = local_tris(d)
         n = 0
         for i in sorted(region):
             _a, _b, _c, vis, g = lt[i]
@@ -101,5 +118,7 @@ for pkg, wk in sorted(work.items()):                  # one repair per mesh: the
         w("WINDING-FIX %s: mirrored %d of %d triangles for %d point(s) on %d instance(s) (reversed copy added, original kept)" % (pkg, n, len(lt), npts, len(wk["inst"])))
     except Exception as ex:
         w("WINDING-FIX ERROR %s: %r" % (pkg, ex))
+if repointed:
+    w("WINDING-FIX repointed %d component(s) to map-own copies, save_map ok=%s" % (repointed, ue.save_map(world, os.environ["MAPPORT_OUTPKG"])))
 w("WINDING-FIX-SUMMARY %s meshes=%d triangles=%d stock_reported=%d" % ("applied" if APPLY else "report-only", len(done_meshes), fixed_tris, reported))
 w("done")
