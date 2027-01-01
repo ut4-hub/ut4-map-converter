@@ -258,7 +258,8 @@ def author_hull_bodies():
                 continue
             leaf = sm.get_path_name().split(".")[0].rsplit("/", 1)[-1]
             key = leaf if leaf in want else (leaf[:-2] if leaf.endswith("_N") and leaf[:-2] in want else None)
-            if key is None or not sm.get_path_name().startswith("/Game/") or c.get_collision_enabled() == unreal.CollisionEnabled.NO_COLLISION:
+            if key is None or not sm.get_path_name().startswith("/Game/") or c.get_collision_enabled() == unreal.CollisionEnabled.NO_COLLISION \
+                    or c.get_collision_response_to_channel(unreal.CollisionChannel.ECC_PAWN) != unreal.CollisionResponseType.ECR_BLOCK:       # a pawn passes it: nothing to stand on
                 continue
             tf = c.get_world_transform()
             sz = round(abs(tf.scale3d.z), 3)

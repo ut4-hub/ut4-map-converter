@@ -12,7 +12,8 @@ def hulls_of(collision):
     """convex and box elements of a mesh's collision (mesh-local), [] when the author's mesh collides with its triangles"""
     c = collision or {}
     flag = str(c.get("CollisionTraceFlag", ""))
-    if "ComplexAsSimple" in flag:
+    prof = str((c.get("DefaultInstance") or {}).get("CollisionProfileName", ""))
+    if "ComplexAsSimple" in flag or any(w in prof for w in ("NoCollision", "Overlap", "Trigger")):
         return []
     ag = c.get("AggGeom") or {}
     def pts(e, vs):
