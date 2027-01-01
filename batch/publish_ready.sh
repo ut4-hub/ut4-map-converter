@@ -169,6 +169,8 @@ if old.get("sha256") == new.get("sha256") and (old.get("oci") or {}).get("digest
     new["oci"] = old["oci"]
     json.dump(new, open(sys.argv[2], "w"), sort_keys=True, ensure_ascii=False, indent=1); open(sys.argv[2], "a").write("\n")
 PY
+      # GitHub refuses a file over 100 MB and the refusal rejects the whole push, every map in it: store such a file compressed (-n: same bytes, same output)
+      find "$tmp" -type f -size +95000000c -exec gzip -n -9 {} \;
       # copy only when the map code really differs from what the repo has (a drain with no news must not commit)
       if ! diff -rq "$tmp" "$MAPSRC_REPO/$gt/$MAP/mapsrc" >/dev/null 2>&1; then
         mkdir -p "$MAPSRC_REPO/$gt/$MAP"; rm -rf "$MAPSRC_REPO/$gt/$MAP/mapsrc"; cp -R "$tmp" "$MAPSRC_REPO/$gt/$MAP/mapsrc"; n_src=$((n_src+1))
@@ -205,8 +207,8 @@ for f in sorted(glob.glob(os.path.join(recs, "*", "*.json"))):
                "author": r.get("author"), "level_author": r.get("level_author")}
 # every map whose mapsrc is already in the sources repo is "converted" (map code exists), whether or not a 5.9 build record does
 repo = os.path.dirname(os.path.dirname(os.path.dirname(out)))
-for mj in sorted(glob.glob(os.path.join(repo, "*", "*", "mapsrc", "map.json"))):
-    try: name = json.load(open(mj)).get("name") or os.path.basename(os.path.dirname(os.path.dirname(mj)))
+for mj in sorted(glob.glob(os.path.join(repo, "*", "*", "mapsrc", "map.json")) + glob.glob(os.path.join(repo, "*", "*", "mapsrc", "map.json.gz"))):
+    try: name = json.load((__import__("gzip").open if mj.endswith(".gz") else open)(mj, "rt")).get("name") or os.path.basename(os.path.dirname(os.path.dirname(mj)))
     except Exception: continue
     if name not in maps:
         maps[name] = {"status": "converted", "reason": None, "engine": None, "origin": "mapsrc", "platforms": {}, "checks": None,
