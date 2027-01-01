@@ -4178,3 +4178,7 @@ and a map's own class has its class name there (`lift_cols.is_own_lift`).  The s
 
 - Symptom: TypeError on actors_to_ignore in spline_bodies.py, "StaticMeshActor ... ObjectInstance is null"; the map was not saved, walkway collision missing, and the build went on.
 - Cause: the ignore list of the guard trace was read once at start; on a run over a level that already has the bodies (rebake) the leg destroys the old body and the list still holds it. Fix: read per actor, after the new body is there. convert_map.sh stops (DEAD-STEP) without the done marker; rebake.sh writes SPLINE-BODY-CHECK FAIL. Guard: tests/test_spline_bodies.py.
+
+### 2026-12-31: lifts, plates and door pairs never looked at (FR-U-Party)
+
+- Symptom: a lift, a moving plate and two doors stood still. Cause: the level events (the proof open_trigger_doors.py works from) were only wanted when door_plan.candidates found a single door-NAMED mesh; a mapsrc build has no pak to make them from and said nothing. Fix: candidates() is every matinee-moved collision mesh; without <Map>-lvlevents.json the build is held (DOORS-CHECK FAIL). The files are made with tools/levelscript/run.sh on the source pak and kept in the work dir. Guard: regress case on candidates().

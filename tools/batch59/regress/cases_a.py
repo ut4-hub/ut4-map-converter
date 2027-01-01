@@ -1502,6 +1502,11 @@ def trigger_doors_proof():
     assert not pl4["open"] and pl4["findings"], pl4
     # a door-looking matinee mover with no level-event file must hold the build: candidates() names it, convert_map.sh makes the file (dumper levelfuncs) or writes DOORS-CHECK FAIL no level events
     assert sorted({c["actor"] for c in DP.candidates(ex)}) == ["Door_A1"], DP.candidates(ex)
+    # a plate or lift of ANY name needs the level events too, and so does each leaf of a door pair (FR-U-Party: never looked at)
+    ex[1]["Properties"]["GroupActorInfos"][0]["Actors"][0]["ObjectPath"] = "x.7"
+    ex[7]["Name"] = "Slab7"; ex[8]["Outer"] = "Slab7"
+    ex[0]["Properties"]["GroupActorInfos"].append(dict(ex[1]["Properties"]["GroupActorInfos"][0]))
+    assert sorted({(c["matinee"], c["actor"]) for c in DP.candidates(ex)}) == [("MatA", "Door_A1"), ("MatA", "Slab7"), ("MatB", "Slab7")], DP.candidates(ex)
     cm = read("convert_map.sh")
     assert "DOORS-CHECK FAIL no level events" in cm and "levelfuncs" in cm and "door_plan.py candidates" in cm, "the build makes the level-event file or fails"
     assert '"levelfuncs"' in read("dumper/Program.cs")

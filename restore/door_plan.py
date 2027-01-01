@@ -357,35 +357,31 @@ def plan(ex, events):
 
 
 def candidates(ex):
-    """matinees that move one door-looking StaticMeshActor (door name or mesh, one move track of at least 50 uu): the ones a missing
-    level-event file would leave shut.  -> list of {"matinee", "actor"}"""
+    """matinees that move a StaticMeshActor with collision (at least 50 uu or 20 degrees): everything plan() might open, lift or
+    fill - doors, door PAIRS, lifts and plates of any name - so the level events are needed to judge them.  A door-looking name
+    is no condition here (FR-U-Party: a lift, a plate and two door pairs were never looked at).  -> [{"matinee", "actor"}]"""
     d = Dump(ex)
     out = []
     for m in ex:
         if m.get("Type") != "MatineeActor":
             continue
-        group = []
-        for gi in (m.get("Properties") or {}).get("GroupActorInfos", []) or []:
-            for a in gi.get("Actors", []) or []:
-                group.append(d.get(a))
-        if len(group) != 1 or group[0] is None or group[0].get("Type") != "StaticMeshActor":
-            continue
-        act = group[0]
-        smc = d.comps(act["Name"], "StaticMeshComponent")
-        mesh = str(((smc[0].get("Properties") or {}).get("StaticMesh") or {}).get("ObjectName", "")) if smc else ""
-        if not (DOOR_RE.search(act["Name"]) or DOOR_RE.search(mesh)):
-            continue
-        moves, others = _move_keys(d, m)
-        if others or len(moves) != 1 or len(moves[0]) < 2:
-            continue
-        k0, k1 = moves[0][0][1], moves[0][-1][1]
-        if max(abs(k1[i] - k0[i]) for i in range(3)) >= 50:
-            out.append({"matinee": m["Name"], "actor": act["Name"]})
+        for ent in _motion(d, m):
+            act = ent.get("actor")
+            if act is None or act.get("Type") != "StaticMeshActor":
+                continue
+            smc = d.comps(act["Name"], "StaticMeshComponent")
+            body = (((smc[0].get("Properties") or {}) if smc else {}).get("BodyInstance") or {})
+            if "NoCollision" in str(body.get("CollisionProfileName", "")) + str(body.get("CollisionEnabled", "")):
+                continue
+            pos = [k[1] for k in ent.get("pos") or []]
+            rot = [k[1] for k in ent.get("rot") or []]
+            if any(max(abs(v[i] - pos[0][i]) for i in range(3)) >= 50 for v in pos) or any(max(_angle_delta(v[i], rot[0][i]) for i in range(3)) >= 20 for v in rot):
+                out.append({"matinee": m["Name"], "actor": act["Name"]})
     return out
 
 
 if __name__ == "__main__":
-    # door_plan.py candidates <actors.json> : one line per door-looking matinee mover (empty = nothing the level-event file could open)
+    # door_plan.py candidates <actors.json> : one line per matinee-moved collision mesh (empty = nothing the level-event file could open)
     if len(sys.argv) == 3 and sys.argv[1] == "candidates":
         for c in candidates(json.load(open(sys.argv[2], encoding="utf-8"))):
             print("%s %s" % (c["matinee"], c["actor"]))
