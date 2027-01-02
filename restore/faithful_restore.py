@@ -380,7 +380,9 @@ class Cooked(object):
 def is_light_family(clsname):
     return any(h in clsname for h in LIGHT_ACTOR_HINT)
 
-SHELL_PREFIXES = ("COLLISION_BSP_", "COLLISION_Landscape", "COLLISION_WorldBSP")
+# COLLISION_BlockingVolumes too (CTF-Rush-v02): an author StaticMeshActor at the origin (its middle floor, no saved location) was matched to this merged mesh by class
+# and place, patched onto it and then deleted with it ("merged-bv-mesh"): the floor was gone from the level
+SHELL_PREFIXES = ("COLLISION_BSP_", "COLLISION_Landscape", "COLLISION_WorldBSP", "COLLISION_BlockingVolumes")
 
 def is_shell_label(lab):
     """The world shell the BSP and landscape legs spawn (COLLISION_BSP_n, COLLISION_Landscape): StaticMeshActors at the world origin that carry
