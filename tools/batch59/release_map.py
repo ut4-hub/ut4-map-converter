@@ -46,8 +46,13 @@ if x:
 try:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import handoff_clear
     _lv = rd(P + ".level_sha256").strip()[:64] or "-"
-    bw, _hn = handoff_clear.clear(bw, os.path.join(os.environ.get("MAPPORT_HANDOFF", "/mnt/ut4-ddc/handoff"), M), _lv, os.path.getmtime(P),
-                                  next((q for q in (D + "/ut4-map-converter/handoff_fresh.sh", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "handoff_fresh.sh")) if os.path.exists(q)), ""))
+    _hf = os.path.join(os.environ.get("MAPPORT_HANDOFF", "/mnt/ut4-ddc/handoff"), M); _here = os.path.dirname(os.path.abspath(__file__))
+    _fresh = next((q for q in (os.path.join(_here, "handoff_fresh.sh"), D + "/ut4-map-converter/handoff_fresh.sh", os.path.join(_here, "..", "..", "batch", "handoff_fresh.sh")) if os.path.exists(q)), "")
+    # no release without the hand-off of exactly this pak: a failed staging leaves no text behind when the map already has a hold (15 maps released with none, 2027-01-02)
+    _h = subprocess.run(["bash", _fresh, _hf, _lv, str(int(os.path.getmtime(P)))], capture_output=True, text=True, timeout=60) if _fresh else None
+    if _h is None or _h.returncode != 0: bad.append("no current hand-off for Windows/Mac: " + (_h.stdout.strip()[:200] if _h else "handoff_fresh.sh not found"))
+    bw, _hn = handoff_clear.clear(bw, _hf, _lv, os.path.getmtime(P),
+                                  _fresh)
     if _hn: note.append(_hn)
     if len(_lv) != 64: bad.append("no level checksum beside this pak (%s.level_sha256): the Windows build takes its level from the record; write it from the build's level first" % os.path.basename(P))
 except ImportError: pass

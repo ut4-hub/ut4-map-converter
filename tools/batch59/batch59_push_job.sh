@@ -123,6 +123,7 @@ if [ $ok = 1 ]; then
   hcopy -t "$BH:$BD/work-mapport/batch59/logs/$M.handoff.log" "$B/logs/" || true
   { bash "$W/buildwarn_lines.sh" "$ST" || echo "BUILDWARN-CHECK FAIL buildwarn_lines.sh did not run"; } > "$B/claims/$M/buildwarn"
   if [ $HO = 0 ]; then   # no hand-off: the map is held (never queued for the check) until somebody stages it
+    echo "HANDOFF-CHECK FAIL the level was not handed off (logs/$M.handoff.log)" >> "$B/claims/$M/buildwarn"      # the hold below is not written over an existing one
     [ -e "$B/claims/$M/hold" ] || echo "hand-off to the share failed 3 times (see logs/$M.handoff.log)" > "$B/claims/$M/hold"
     alert "hand-off of $M failed 3 times; the map is held, no check queue entry"; say "DONE $M built, HAND-OFF FAILED, held: $line"; exit 0
   fi
