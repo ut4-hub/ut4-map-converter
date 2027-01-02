@@ -45,6 +45,8 @@ for d in Config Binaries Plugins Source Build; do [ -e "$P/$d" ] && ln -s "$P/$d
 for e in "$P"/Content/*; do b=$(basename "$e"); [ "$b" = RecoveredMaps ] || ln -s "$e" "$PROJ/Content/$b" 2>/dev/null || true; done
 # every top-level folder of the hand-off Content/ becomes a private real dir (RecoveredMaps, 58, ...)
 for hd in "$HAND"/Content/*/; do b=$(basename "$hd"); rm -f "$PROJ/Content/$b"; mkdir -p "$PROJ/Content/$b"; cp -R "$hd." "$PROJ/Content/$b/" || { say "FATAL: copy of $hd failed (share gone?): no cook"; exit 5; }; done
+# files directly in the hand-off's Content/ (a map's own root assets) too: only folders were copied, and the SHA256SUMS check refused the cook (CTF-TropicalIsland-v3, CTF-VaultCity_jd2004)
+for hf in "$HAND"/Content/*; do [ -f "$hf" ] || continue; b=$(basename "$hf"); rm -f "$PROJ/Content/$b"; cp "$hf" "$PROJ/Content/$b" || { say "FATAL: copy of $hf failed: no cook"; exit 5; }; done
 # a top folder that the stock game has too (StarterContent, Assets, ...) is the union of both: the hand-off's files win, every other stock file is linked in.
 # (2026-12-26 Ceres: the hand-off's 26 StarterContent textures hid the stock game's 104, and the cook left out what the map's own materials use)
 . "$HERE/mac_stock_union.sh" || { say "FATAL: mac_stock_union.sh is missing: no cook"; exit 5; }
