@@ -871,6 +871,12 @@ PY
     for f in "$ROOT/UnrealTournament/Content/RecoveredMaps/${MAP}_BuiltData".*; do
       [ -e "$f" ] && ! grep -qF "\"$f\"" "$RSP" && echo "\"$f\" \"../../../${f#$ROOT/}\"" >> "$RSP"
     done
+    # every installed map pak shares one path space: a shared collision copy without its source hash in the name (made by a converter before 30737cc, or left
+    # in a level built by one) can be a different mesh under the same path in another map's pak.  A fresh build that carries one is held.
+    UNHASHED=$(grep -oE 'RecoveredMaps/CollFix/[^".]+\.uasset' "$RSP" | grep -vE '_[0-9a-f]{8}([0-9a-f]{8})?(__[^/]+)?\.uasset$' | sed 's|.*/||; s|\.uasset$||' | sort -u | tr '\n' ' ')
+    if [ -z "$UNHASHED" ]; then say "  SHARED-COPY-CHECK OK"
+    elif [ "${RECONVERT_MODE:-}" = repair ]; then say "  SHARED-COPY INFO repair keeps old unhashed copies, needs a full rebuild: $(printf %s "$UNHASHED" | cut -c1-200)"
+    else say "  SHARED-COPY-CHECK FAIL collision copies without a source hash in the name: $(printf %s "$UNHASHED" | cut -c1-200)"; fi
     printf '%s\r\n' "$NETVER" > "$W/$STEM-version.txt"
     echo "\"$W/$STEM-version.txt\" \"../../../UnrealTournament/$STEM-version.txt\"" >> "$RSP"
     # the new pak is written under another name and replaces $PAK only after the collision guard (collision_guard_swap.sh); a kill before that leaves the old pak in place
