@@ -14,3 +14,6 @@ was checked in the author's data (class dump and actor components) before releas
 | CTF-DiamondSwordCE-UT99_metal-1 | BP_DiamondMovingLight x8 | rotating spot lights missing | build Blueprint lights |
 | CTF-DiamondSwordCE-UT99_metal-1 | ScrollingText2 x2 | scrolling wall text missing | convert TextRender actors |
 | CTF-Hypothermia | HeatMapDeployer, HeatMapLoader, HeatMapVisualizer | the author's heat map analysis tool is missing | none needed for play |
+| CTF-Abydoz-V2 | MatineeActor x1 | the camera fly-through does not play | convert Matinee camera tracks |
+| CTF-Clockwork | Clock_C x1 | the clock tower chimes do not sound | build Blueprint sounds |
+| CTF-CrazyLadysLilPets | BallSpawnDummy, BlueGoalDummy, RedGoalDummy | placeholder dummy props without meshes are missing | none needed for play |
