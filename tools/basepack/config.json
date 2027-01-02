@@ -1,0 +1,10 @@
+{
+ "min_maps": 2,
+ "part_max_mb": 256,
+ "cut_min_mb": 64,
+ "cut_max_age_h": 24,
+ "release": "draft",
+ "download_limit": "30M",
+ "min_free_gb": 60,
+ "netversion": "59000000"
+}
